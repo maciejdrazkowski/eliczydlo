@@ -351,8 +351,11 @@ def generuj(
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
         # tego, co poszło do urzędu, i nie wolno go nadpisać.
-        sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
-        sciezka_xml = katalog / f"JPK_V7K_{okres}{sufiks}.xml"
+        sciezka_xml = (
+            v7m.sciezka_korekty(katalog, "JPK_V7K", okres)
+            if dane.cel_zlozenia == 2
+            else katalog / f"JPK_V7K_{okres}.xml"
+        )
 
         if tekst_uzasadnienia is not None:
             podatki_korekta.zapisz(

@@ -15,6 +15,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -83,16 +84,16 @@ def nazwa_xml_wysylki(okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M") -
 
 
 def nazwa_upo(
-    okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M", korekta: bool = False
+    okres: str, srodowisko: str, *, rodzaj: str = "JPK_V7M", sufiks_korekty: str = ""
 ) -> str:
     """Nazwa pliku UPO wysyłki. Testowe UPO niesie znacznik `-TEST-`, więc nie da się
     go pomylić z potwierdzeniem złożenia, a nie nadpisze UPO produkcyjnego za ten
-    sam okres. UPO korekty niesie `_korekta` jak jej plik XML, więc nie zajmuje miejsca
-    UPO złożenia pierwotnego za ten sam okres."""
+    sam okres. UPO korekty niesie sufiks jej pliku XML (`_korekta`, `_korekta2`, ...),
+    więc każda korekta tego okresu ma własne UPO i nie zajmuje miejsca UPO złożenia
+    pierwotnego ani UPO poprzedniej korekty."""
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     znacznik = "" if srodowisko == "prod" else "-TEST"
-    cel = "_korekta" if korekta else ""
-    return f"{rodzaj}_{okres}{cel}{znacznik}-UPO.xml"
+    return f"{rodzaj}_{okres}{sufiks_korekty}{znacznik}-UPO.xml"
 
 
 #: Tabela rejestru złożeń dla każdego rodzaju deklaracji. Nazwy są stałymi modułu,
@@ -103,10 +104,12 @@ _TABELA_WYSYLKI_PO_RODZAJU: dict[str, str] = {
 }
 
 
-def _czy_korekta(sciezka_xml: Path) -> bool:
-    """Korekta ma własny plik XML z sufiksem `_korekta` (generatory V7M i V7K), więc jej
-    UPO też dostaje własną nazwę."""
-    return sciezka_xml.stem.endswith("_korekta")
+def _sufiks_korekty(sciezka_xml: Path) -> str:
+    """Sufiks `_korekta`, `_korekta2`, ... z nazwy pliku XML korekty (generatory V7M i V7K),
+    pusty dla złożenia pierwotnego. Plik korekty niesie numer, więc jej UPO dostaje własną
+    nazwę także przy kolejnej korekcie tego samego okresu."""
+    dopasowanie = re.search(r"_korekta\d*$", sciezka_xml.stem)
+    return dopasowanie.group(0) if dopasowanie else ""
 
 
 def _straz_pliku_upo(
@@ -122,7 +125,7 @@ def _straz_pliku_upo(
     istnieje, albo w plik wskazany przez wiersz tego samego okresu z INNEGO środowiska.
     UPO istniejącego pliku nie nadpisuje się nigdy: to dowód tego, co wróciło z bramki,
     a wysyłki nie da się cofnąć. Odmowa nie zostawia śladu w tabeli prób."""
-    nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, korekta=_czy_korekta(sciezka_xml))
+    nazwa = nazwa_upo(okres, srodowisko, rodzaj=rodzaj, sufiks_korekty=_sufiks_korekty(sciezka_xml))
     katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
     if (katalog / nazwa).exists():
         raise VatJpkError(
@@ -660,7 +663,7 @@ def wyslij_v7m_i_zapisz(
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
             sciezka_upo = katalog / nazwa_upo(
-                okres, srodowisko, korekta=_czy_korekta(sciezka_xml)
+                okres, srodowisko, sufiks_korekty=_sufiks_korekty(sciezka_xml)
             )
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"
@@ -845,7 +848,7 @@ def wyslij_v7k_i_zapisz(
         if upo_xml is not None:
             katalog = cfg.sciezka("biezace") / str(int(okres[:4])) / "jpk"
             sciezka_upo = katalog / nazwa_upo(
-                okres, srodowisko, rodzaj="JPK_V7K", korekta=_czy_korekta(sciezka_xml)
+                okres, srodowisko, rodzaj="JPK_V7K", sufiks_korekty=_sufiks_korekty(sciezka_xml)
             )
 
         status = "przetworzone" if wynik.przetworzone else "wyslane"

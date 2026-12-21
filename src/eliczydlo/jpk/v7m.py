@@ -493,6 +493,21 @@ class WynikGeneracji:
     xml_bytes: bytes
 
 
+def sciezka_korekty(katalog: Path, rodzaj: str, okres: str) -> Path:
+    """Plik korekty okresu: pierwszy wolny z nazw `_korekta`, `_korekta2`, `_korekta3`, ...
+
+    Każda korekta to osobna wysyłka z własnym UPO, a plik już zapisanej korekty jest dowodem
+    tego, co poszło do urzędu. Dlatego nazwa wybierana jest tak, żeby nie nadpisać żadnego
+    istniejącego pliku. Sufiks niesie też UPO tej korekty (`uslugi.jpk.nazwa_upo`)."""
+    numer = 1
+    while True:
+        sufiks = "_korekta" if numer == 1 else f"_korekta{numer}"
+        sciezka = katalog / f"{rodzaj}_{okres}{sufiks}.xml"
+        if not sciezka.exists():
+            return sciezka
+        numer += 1
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -615,9 +630,13 @@ def generuj(
         rok = int(okres[:4])
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
-        # tego, co poszło do urzędu, i nie wolno go nadpisać.
-        sufiks = "_korekta" if dane.cel_zlozenia == 2 else ""
-        sciezka_xml = katalog / f"JPK_V7M_{okres}{sufiks}.xml"
+        # tego, co poszło do urzędu, i nie wolno go nadpisać. Kolejna korekta tego samego
+        # okresu dostaje następny wolny numer, bo poprzednia korekta też jest już dowodem.
+        sciezka_xml = (
+            sciezka_korekty(katalog, "JPK_V7M", okres)
+            if dane.cel_zlozenia == 2
+            else katalog / f"JPK_V7M_{okres}.xml"
+        )
 
         if tekst_uzasadnienia is not None:
             podatki_korekta.zapisz(

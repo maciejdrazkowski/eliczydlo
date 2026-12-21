@@ -22,6 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
+from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
@@ -987,8 +988,9 @@ def _upo_z_bramki(upo: bytes):
 
 
 def test_nazwy_upo_korekty_i_v7k_niosa_wlasny_znacznik():
-    assert uslugi_jpk.nazwa_upo("2026-08", "prod", korekta=True) == "JPK_V7M_2026-08_korekta-UPO.xml"
-    assert uslugi_jpk.nazwa_upo("2026-08", "test", korekta=True) == "JPK_V7M_2026-08_korekta-TEST-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-08", "prod", sufiks_korekty="_korekta") == "JPK_V7M_2026-08_korekta-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-08", "test", sufiks_korekty="_korekta") == "JPK_V7M_2026-08_korekta-TEST-UPO.xml"
+    assert uslugi_jpk.nazwa_upo("2026-08", "prod", sufiks_korekty="_korekta2") == "JPK_V7M_2026-08_korekta2-UPO.xml"
     assert uslugi_jpk.nazwa_upo("2026-10", "test", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-TEST-UPO.xml"
     assert uslugi_jpk.nazwa_upo("2026-10", "prod", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-UPO.xml"
     assert uslugi_jpk.nazwa_xml_wysylki("2026-10", "test", rodzaj="JPK_V7K") == "JPK_V7K_2026-10-TEST.xml"
@@ -1074,6 +1076,53 @@ def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, 
         "SELECT sciezka_upo FROM jpk_v7m_wysylka ORDER BY id"
     ).fetchall()
     assert [w[0] for w in wiersze] == [str(pierwotne.sciezka_upo), str(korekta.sciezka_upo)]
+
+
+def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path, conn, kontekst):
+    """Druga korekta tego samego okresu to osobna wysyłka (zlecenie F18). Dostaje plik `_korekta2`
+    i UPO z tym numerem. Pliki i UPO wcześniejszych wysyłek nie są nadpisywane."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    wysylki = (
+        (None, b"<UPO>PIERWOTNE</UPO>"),
+        ("_korekta", b"<UPO>KOREKTA</UPO>"),
+        ("_korekta2", b"<UPO>KOREKTA2</UPO>"),
+    )
+    wyniki = []
+    for sufiks, upo in wysylki:
+        if sufiks is not None:
+            xml = tmp_path / f"JPK_V7M_2026-08{sufiks}.xml"
+            xml.write_bytes(_PRZYKLAD_MF.read_bytes())
+            conn.execute(
+                "UPDATE jpk_v7m_deklaracja SET sciezka_xml = ? WHERE okres = ?", (str(xml), "2026-08")
+            )
+            conn.commit()
+        with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(upo))) as client:
+            wyniki.append(
+                uslugi_jpk.wyslij_v7m_i_zapisz(
+                    cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+                )
+            )
+
+    assert [w.sciezka_upo.name for w in wyniki] == [
+        "JPK_V7M_2026-08-UPO.xml",
+        "JPK_V7M_2026-08_korekta-UPO.xml",
+        "JPK_V7M_2026-08_korekta2-UPO.xml",
+    ]
+    assert [w.sciezka_upo.read_bytes() for w in wyniki] == [
+        b"<UPO>PIERWOTNE</UPO>",
+        b"<UPO>KOREKTA</UPO>",
+        b"<UPO>KOREKTA2</UPO>",
+    ]
+
+
+def test_sciezka_korekty_bierze_pierwszy_wolny_numer_i_nie_nadpisuje(tmp_path):
+    (tmp_path / "JPK_V7M_2026-08_korekta.xml").write_bytes(b"<stara/>")
+    assert jpk_v7m.sciezka_korekty(tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta2.xml"
+    (tmp_path / "JPK_V7M_2026-08_korekta2.xml").write_bytes(b"<druga/>")
+    assert jpk_v7m.sciezka_korekty(tmp_path, "JPK_V7M", "2026-08") == tmp_path / "JPK_V7M_2026-08_korekta3.xml"
+    assert (tmp_path / "JPK_V7M_2026-08_korekta.xml").read_bytes() == b"<stara/>"
+    assert (tmp_path / "JPK_V7M_2026-08_korekta2.xml").read_bytes() == b"<druga/>"
 
 
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
