@@ -34,7 +34,7 @@ from fastapi.responses import Response
 from markupsafe import Markup
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
-from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
@@ -128,9 +128,6 @@ def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
         "kolumna": p.kolumna_kosztu,
         "odliczenie": p.prawo_do_odliczenia,
         "proporcja": str(p.proporcja) if p.proporcja is not None else "",
-        # Formularz reguły przyjmuje proporcję jako PROCENT (parsuj_procent);
-        # ułamek zamienia trasa, nie szablon.
-        "proporcja_procent": str(p.proporcja * 100) if p.proporcja is not None else "",
         "srodek_trwaly": "tak" if p.srodek_trwaly else "nie",
         "token_zapisz": operacje.nowy_token(),
         "token_odrzuc": operacje.nowy_token(),
@@ -589,12 +586,6 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
                 "kolumna": regula.kolumna_kosztu,
                 "odliczenie": regula.prawo_do_odliczenia,
                 "proporcja": str(regula.proporcja) if regula.proporcja is not None else "",
-                # Formularz przyjmuje proporcję jako PROCENT (86 → 0.86 przez
-                # parsuj_procent), reguła trzyma ułamek — przelicza trasa,
-                # nie szablon (szablony nie mają arytmetyki).
-                "proporcja_procent": str(regula.proporcja * 100)
-                if regula.proporcja is not None
-                else "",
                 "srodek_trwaly": "tak" if regula.srodek_trwaly else "nie",
                 "nip": regula.sprzedawca_nip,
             },
@@ -621,12 +612,12 @@ def pobierz_xml(request: Request, faktura_id: int) -> Response:
 
 def _proporcja(odliczenie: str, napis: str) -> Any:
     """`None` poza odliczeniem częściowym, inaczej `Decimal` z
-    `core.kwoty.parsuj_procent` (ułamek 0-1); zły napis to 400 zanim token
+    `core.kwoty.parsuj_proporcje_ulamek` (ułamek 0-1); zły napis to 400 zanim token
     zostanie zużyty, żeby dało się poprawić pole."""
     if odliczenie != "czesciowe":
         return None
     try:
-        return parsuj_procent(napis)
+        return parsuj_proporcje_ulamek(napis)
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
 
@@ -1000,11 +991,11 @@ def zaplata_kasowa(
 
 def _proporcja_reguly(odliczenie: str, napis: str) -> Any:
     """`None` poza odliczeniem częściowym, inaczej `Decimal` z
-    `core.kwoty.parsuj_procent` — ta sama droga co przy księgowaniu."""
+    `core.kwoty.parsuj_proporcje_ulamek` — ta sama droga co przy księgowaniu."""
     if odliczenie != "czesciowe":
         return None
     try:
-        return parsuj_procent(napis)
+        return parsuj_proporcje_ulamek(napis)
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Proporcja odliczenia: {blad}") from blad
 

@@ -213,7 +213,7 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
     )
     assert odp.status_code == 200, odp.text
     (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)

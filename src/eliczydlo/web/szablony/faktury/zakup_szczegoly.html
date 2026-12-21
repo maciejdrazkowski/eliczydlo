@@ -48,8 +48,8 @@
     <input type="month" id="miesiac" name="miesiac" value="{{ f.miesiac }}" required>
     {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, regula.kolumna if regula else "15") }}
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, regula.odliczenie if regula else "pelne") }}
-    <label for="proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
-    <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 86"{% if regula and regula.proporcja_procent %} value="{{ regula.proporcja_procent }}"{% endif %}>
+    <label for="proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
+    <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,86"{% if regula and regula.proporcja %} value="{{ regula.proporcja }}"{% endif %}>
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "nie") }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
@@ -79,8 +79,8 @@
     <label for="termin">Termin płatności</label>
     <input type="date" id="termin" name="termin" required>
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}
-    <label for="proporcja_d">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
-    <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 86">
+    <label for="proporcja_d">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
+    <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 0,86">
     {{ wybor_segmentow("srodek_trwaly", "Środek trwały", (("tak", "Tak"), ("nie", "Nie"))) }}
     <button type="submit">Zadekretuj</button>
   </form>

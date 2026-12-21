@@ -16,7 +16,31 @@ from eliczydlo.core.kwoty import (
     parsuj_kwote,
     parsuj_procent,
     parsuj_proporcje_procent,
+    parsuj_proporcje_ulamek,
 )
+
+
+@pytest.mark.parametrize(
+    "tekst, oczekiwana",
+    [
+        ("0,5", Decimal("0.5")),
+        ("0.5", Decimal("0.5")),
+        ("50%", Decimal("0.5")),
+        ("50,00%", Decimal("0.5")),
+        ("0,5%", Decimal("0.005")),
+        (" 0,86 ", Decimal("0.86")),
+    ],
+)
+def test_proporcja_ulamek_0_5_to_polowa_jak_w_cli(tekst: str, oczekiwana: Decimal) -> None:
+    """`0,5` w oknie i na stronie to ten sam udział co `--proporcja 0.5` w CLI (50%), a nie 0,005."""
+    assert parsuj_proporcje_ulamek(tekst) == oczekiwana
+
+
+@pytest.mark.parametrize("tekst", ["50", "1", "0", "1,5", "-0,5", "abc"])
+def test_proporcja_ulamek_odmawia_poza_przedzialem_bez_procentu(tekst: str) -> None:
+    """Liczba bez % poza przedziałem (0, 1) to odmowa: `50` nie jest ułamkiem."""
+    with pytest.raises(NieprawidloweDaneError):
+        parsuj_proporcje_ulamek(tekst)
 
 
 @pytest.mark.parametrize(

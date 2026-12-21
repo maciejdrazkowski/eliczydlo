@@ -19,7 +19,7 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
   PRZED wywołaniem `polecenia.zaksieguj_fakture_zakupu`
   (`uslugi.kpir.zaksieguj_zakup_i_eksportuj` pod spodem — inwariant
   eksportu audytowego). Proporcja odliczenia wpisywana jako procent i
-  zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_procent`
+  zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_proporcje_ulamek`
   (domena) — ten dialog sam nie dzieli przez 100.
 
 - `TerminDokonczeniaDekretacjiDialog` — pyta o termin płatności PRZED
@@ -65,7 +65,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -240,7 +240,7 @@ class ZaksiegujZakupDialog(QDialog):
             self._combo_odliczenie.addItem(etykieta, kod)
 
         self._pole_proporcja = QLineEdit()
-        self._pole_proporcja.setPlaceholderText("np. 86 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
@@ -325,14 +325,14 @@ class ZaksiegujZakupDialog(QDialog):
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
-        `Decimal` gotowy z `core.kwoty.parsuj_procent` (ułamek 0-1).
+        `Decimal` gotowy z `core.kwoty.parsuj_proporcje_ulamek` (ułamek 0-1).
         Rzuca `NieprawidloweDaneError` (komunikat już pisany pod
         użytkownika w `core.kwoty`) na nieparsowalny tekst — wołający
         (ekran) łapie ten wyjątek i pokazuje go w oknie ostrzeżenia,
         zamiast wysyłać niepoprawną wartość na wątek roboczy."""
         if self._combo_odliczenie.currentData() != "czesciowe":
             return None
-        return parsuj_procent(self._pole_proporcja.text())
+        return parsuj_proporcje_ulamek(self._pole_proporcja.text())
 
     def srodek_trwaly(self) -> bool:
         return self._checkbox_srodek_trwaly.isChecked()
@@ -435,12 +435,12 @@ class RegulaZakupuDialog(QDialog):
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
-        `Decimal` z `core.kwoty.parsuj_procent` (ułamek 0-1). Rzuca
+        `Decimal` z `core.kwoty.parsuj_proporcje_ulamek` (ułamek 0-1). Rzuca
         `NieprawidloweDaneError` na nieparsowalny tekst — wołający
         (ekran) łapie go i pokazuje w oknie ostrzeżenia."""
         if self._combo_odliczenie.currentData() != "czesciowe":
             return None
-        return parsuj_procent(self._pole_proporcja.text())
+        return parsuj_proporcje_ulamek(self._pole_proporcja.text())
 
     def srodek_trwaly(self) -> bool:
         return self._checkbox_srodek_trwaly.isChecked()
@@ -1208,7 +1208,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
             self._combo_odliczenie.addItem(etykieta, kod)
 
         self._pole_proporcja = QLineEdit()
-        self._pole_proporcja.setPlaceholderText("np. 86 (%) — tylko dla odliczenia częściowego")
+        self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
@@ -1277,12 +1277,12 @@ class ZadekretujFaktureZakupuDialog(QDialog):
 
     def proporcja(self):
         """`None`, gdy prawo do odliczenia nie jest 'czesciowe' — inaczej
-        `Decimal` z `core.kwoty.parsuj_procent` (ułamek 0-1). Rzuca
+        `Decimal` z `core.kwoty.parsuj_proporcje_ulamek` (ułamek 0-1). Rzuca
         `NieprawidloweDaneError` na nieparsowalny tekst, tak samo jak
         `ZaksiegujZakupDialog.proporcja` wyżej."""
         if self._combo_odliczenie.currentData() != "czesciowe":
             return None
-        return parsuj_procent(self._pole_proporcja.text())
+        return parsuj_proporcje_ulamek(self._pole_proporcja.text())
 
     def srodek_trwaly(self) -> bool:
         return bool(self._combo_srodek_trwaly.currentData())
