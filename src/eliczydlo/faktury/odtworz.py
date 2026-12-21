@@ -58,6 +58,7 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from lxml import etree
 
@@ -493,9 +494,16 @@ def termin_platnosci_zakupu_z_xml(
     )
 
 
-def zaplaty_zakupu_z_xml(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal
-) -> list[tuple[date, Decimal]]:
+class ZaplataXml(NamedTuple):
+    """Zapłata zapisana w dokumencie faktury zakupu. `calosc` to `Zaplacono` (całe brutto z datą),
+    `False` to część z `ZaplataCzesciowa`."""
+
+    data: date
+    kwota: Decimal
+    calosc: bool
+
+
+def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutto: Decimal) -> list[ZaplataXml]:
     """Zapłaty zapisane w DOKUMENCIE faktury zakupu (KSeF, FA(3) `Platnosc`): `Zaplacono` z `DataZaplaty`
     (całe brutto z datą) albo `ZaplataCzesciowa` (kwota i data każdej części). Pusta lista, gdy dokument
     nie mówi o zapłacie. Brak ścieżki, pliku albo poprawnego XML to `ValueError`, a `Zaplacono` bez daty
@@ -522,7 +530,7 @@ def zaplaty_zakupu_z_xml(
             raise ValueError(
                 f"Faktura zakupu #{faktura_zakupu_id}: XML mówi 'zapłacono', ale nie podaje daty zapłaty."
             )
-        return [(date.fromisoformat(data), brutto)]
+        return [ZaplataXml(date.fromisoformat(data), brutto, True)]
     if fa.find(_SCIEZKA_ZNACZNIK_CZESCIOWEJ, _NS) is None:
         return []
     czesci = fa.findall(_SCIEZKA_ZAPLATA_CZESCIOWA, _NS)
@@ -530,7 +538,7 @@ def zaplaty_zakupu_z_xml(
         raise ValueError(
             f"Faktura zakupu #{faktura_zakupu_id}: XML mówi o zapłacie częściowej, ale nie podaje żadnej części."
         )
-    wynik: list[tuple[date, Decimal]] = []
+    wynik: list[ZaplataXml] = []
     for czesc in czesci:
         kwota = _tekst_opcjonalny(czesc, "f:KwotaZaplatyCzesciowej")
         data = _tekst_opcjonalny(czesc, "f:DataZaplatyCzesciowej")
@@ -538,7 +546,7 @@ def zaplaty_zakupu_z_xml(
             raise ValueError(
                 f"Faktura zakupu #{faktura_zakupu_id}: część zapłaty bez kwoty albo daty w XML."
             )
-        wynik.append((date.fromisoformat(data), Decimal(kwota)))
+        wynik.append(ZaplataXml(date.fromisoformat(data), Decimal(kwota), False))
     return wynik
 
 

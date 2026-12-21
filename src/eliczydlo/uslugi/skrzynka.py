@@ -4040,6 +4040,35 @@ def _pozycje_korekt_nabywcy(
     return tuple(pozycje)
 
 
+def _pozycje_wyjasnien_korekt(
+    conn: sqlite3.Connection, okres: str, dzisiaj: date
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Do wyjaśnienia w korektach VAT okresu: nadwyżka zapłat ponad brutto, faktura korygująca na minus
+    i zapłata z XML o innej dacie niż w ewidencji. Nie zmieniają JPK (program ich sam nie wlicza), więc
+    człowiek sprawdza zapis i decyduje, czy go poprawić."""
+    wyjasnienia = uslugi_korekty_vat.wyjasnienia_okresu(conn, okres)
+    if not wyjasnienia:
+        return ()
+    rok, miesiac = (int(okres[:4]), int(okres[5:7]))
+    rok, miesiac = (rok + 1, 1) if miesiac == 12 else (rok, miesiac + 1)
+    termin = terminarz_model.przesun_na_dzien_roboczy(date(rok, miesiac, 25))
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"korekta-wyjasnienie:{okres}:{w.rodzaj}:{w.strona}:{w.faktura_id}:{w.kwota}",
+            kategoria="Do decyzji",
+            waga="Średni",
+            tytul=f"Do wyjaśnienia w korektach za {okres}: {w.dowod}",
+            zdanie=f"{w.powod}. Kwota {w.kwota} zł nie wchodzi do JPK_V7M za {okres} sama.",
+            termin=termin,
+            termin_tekst=_termin_tekst(termin, dzisiaj),
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa="Sprawdź zapłaty i fakturoę w rejestrze VAT; JPK zmieni się dopiero po poprawieniu wpisu.",
+        )
+        for w in wyjasnienia
+    )
+
+
 def _terminy_vat26(conn: sqlite3.Connection) -> list[tuple[date, str]]:
     """Termin VAT-26 za każdy wpisany pojazd (art. 86a ust. 12): 25. dzień miesiąca po
     pierwszym wydatku, przesunięty na dzień roboczy, a nie później niż wysłanie JPK."""
@@ -4699,6 +4728,7 @@ def skrzynka_pracy(
         ("VAT-UE", lambda: _pozycje_vat_ue(conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
