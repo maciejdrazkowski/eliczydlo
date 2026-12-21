@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
 from cryptography.x509.oid import NameOID
 
+from eliczydlo.bledy import KsefError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -579,6 +580,25 @@ def test_dosylka_faktura_odrzucona_jest_osiagalna_dla_zastepczej(conn, cfg, monk
         "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (zastepcza.faktura_id,)
     ).fetchone()
     assert wiersz["zastepuje_fakture_id"] == odrzucana.faktura_id
+
+def test_dosylka_nie_wysyla_offline_do_innego_srodowiska(conn, cfg):
+    """Faktura wystawiona offline na produkcji nie może pójść do środowiska domyślnego (test).
+    Dosyłka odmawia przed uwierzytelnieniem, bez jednego żądania do KSeF, a faktura zostaje offline."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
+        faktury_wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
+            nabywca_nip="1111111111", tryb="offline", srodowisko="prod", http=klient_wystawienia,
+        )
+
+    def bez_zadan(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"dosyłka nie może wysyłać żądań: {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(bez_zadan)) as client:
+        with pytest.raises(KsefError, match="środowisku 'prod'"):
+            ksef_dosylka.dosylka(cfg, conn, http=client)
+
+    status = conn.execute("SELECT status FROM faktura_sprzedazy").fetchone()[0]
+    assert status == "offline"
 
 def test_dosylka_brak_pliku_xml_rzuca_czytelny_blad(conn, cfg):
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:

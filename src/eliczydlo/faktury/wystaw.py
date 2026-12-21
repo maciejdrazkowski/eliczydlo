@@ -722,9 +722,12 @@ def wystaw(
         )
 
     if tryb == "offline":
+        # Środowisko zapisane przy wystawieniu: dosyłka wyśle fakturę tylko tam.
+        srodowisko_offline = srodowisko or cfg.ksef_srodowisko_domyslne
         with transakcja(conn):
             conn.execute(
-                "UPDATE faktura_sprzedazy SET status = 'offline' WHERE id = ?", (szkic.id,)
+                "UPDATE faktura_sprzedazy SET status = 'offline', srodowisko_offline = ? WHERE id = ?",
+                (srodowisko_offline, szkic.id),
             )
             dziennik.zapisz(
                 conn,

@@ -123,7 +123,7 @@ def _faktury_offline(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     # Faktura zostaje ze statusem 'offline' i bez numeru KSeF i to jest
     # jej stan KOŃCOWY, nie zaległość.
     return conn.execute(
-        "SELECT id, numer, sciezka_xml, nr_ksef FROM faktura_sprzedazy "
+        "SELECT id, numer, sciezka_xml, nr_ksef, srodowisko_offline FROM faktura_sprzedazy "
         "WHERE status = 'offline' "
         "AND (offline_przypadek IS NULL OR offline_przypadek <> 'komunikat') "
         "ORDER BY id"
@@ -153,6 +153,26 @@ def _odmow_gdy_ma_juz_numer(wiersz: sqlite3.Row) -> None:
         "Jeśli numer w bazie jest pozostałością po czymś innym (np. ręcznej "
         "poprawce w środowisku testowym) — usuń go świadomie, też poza tym "
         "poleceniem, zanim ponowisz dosyłkę.", kod="ksef.numer_ksef_juz_nadany")
+
+
+def _odmow_gdy_srodowisko_inne(wiersz: sqlite3.Row, srodowisko: str) -> None:
+    """Straż PRZED uwierzytelnieniem: faktura offline idzie tylko do środowiska, w którym
+    została wystawiona. Wysłanie do innego (np. testowego zamiast produkcyjnego) to zły wpis
+    w KSeF, a brak zapisanego środowiska (wiersz sprzed migracji 0277) to pytanie do właściciela,
+    nie zgadywanie."""
+    zapisane = wiersz["srodowisko_offline"]
+    if zapisane is None:
+        raise KsefError(
+            f"Faktura {wiersz['numer']} (id={wiersz['id']}) ma status 'offline' bez zapisanego "
+            "środowiska KSeF (wystawiona przed migracją 0277). Dosyłka nie zgaduje, dokąd ją "
+            "wysłać. CO ZROBIĆ: ustal, w którym środowisku została wystawiona, i zapisz to świadomie.",
+            kod="ksef.dosylka")
+    if zapisane != srodowisko:
+        raise KsefError(
+            f"Faktura {wiersz['numer']} (id={wiersz['id']}) została wystawiona offline w środowisku "
+            f"'{zapisane}', a dosyłka ma iść do '{srodowisko}'. Dosyłka nie wysyła do innego "
+            f"środowiska niż zapisane. CO ZROBIĆ: uruchom dosyłkę ze środowiskiem '{zapisane}'.",
+            kod="ksef.dosylka")
 
 
 def dosylka(
@@ -205,11 +225,12 @@ def dosylka(
     # część faktur wysłaną, zanim odmowa dotarłaby do wołającego — a
     # jedna zablokowana faktura ma zatrzymać przebieg, nie zostać po
     # cichu pominięta.
+    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
     for wiersz in wiersze:
         odmow_gdy_otwarta(conn, wiersz["id"], wiersz["numer"])
         _odmow_gdy_ma_juz_numer(wiersz)
+        _odmow_gdy_srodowisko_inne(wiersz, srodowisko)
 
-    srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
     sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
     base_url = cfg.ksef_base_url(srodowisko)
 
