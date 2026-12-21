@@ -638,12 +638,13 @@ class EkwiwalentListy:
     lista_plac_id: int
     umowa_id: int
     dni: int
-    suma_wynagrodzen: Decimal
+    #: Miesięczna podstawa z § 15-17. `None` dla wpisu sprzed migracji 0267 (liczonego od sumy 12 miesięcy).
+    podstawa_miesieczna: Decimal | None
     wspolczynnik: Decimal
     kwota: Decimal
 
 
-_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, wspolczynnik, kwota"
+_KOLUMNY_EKWIWALENTU = "id, lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, wspolczynnik, kwota"
 
 
 def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
@@ -652,7 +653,7 @@ def _z_wiersza_ekwiwalentu(w: tuple) -> EkwiwalentListy:
         lista_plac_id=int(w[1]),
         umowa_id=int(w[2]),
         dni=int(w[3]),
-        suma_wynagrodzen=Decimal(w[4]),
+        podstawa_miesieczna=None if w[4] is None else Decimal(w[4]),
         wspolczynnik=Decimal(w[5]),
         kwota=Decimal(w[6]),
     )
@@ -681,14 +682,14 @@ def wstaw_ekwiwalent(
     lista_plac_id: int,
     umowa_id: int,
     dni: int,
-    suma_wynagrodzen: Decimal,
+    podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> int:
     kursor = conn.execute(
-        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, suma_wynagrodzen, "
+        "INSERT INTO ekwiwalent_urlopu_listy (lista_plac_id, umowa_placowa_id, dni, podstawa_miesieczna, "
         "wspolczynnik, kwota) VALUES (?, ?, ?, ?, ?, ?)",
-        (lista_plac_id, umowa_id, dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota)),
+        (lista_plac_id, umowa_id, dni, str(podstawa_miesieczna), str(wspolczynnik), str(kwota)),
     )
     return wymagany_lastrowid(kursor)
 
@@ -698,13 +699,13 @@ def aktualizuj_ekwiwalent(
     ekwiwalent_id: int,
     *,
     dni: int,
-    suma_wynagrodzen: Decimal,
+    podstawa_miesieczna: Decimal,
     wspolczynnik: Decimal,
     kwota: Decimal,
 ) -> None:
     conn.execute(
-        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, suma_wynagrodzen = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
-        (dni, str(suma_wynagrodzen), str(wspolczynnik), str(kwota), ekwiwalent_id),
+        "UPDATE ekwiwalent_urlopu_listy SET dni = ?, podstawa_miesieczna = ?, wspolczynnik = ?, kwota = ? WHERE id = ?",
+        (dni, str(podstawa_miesieczna), str(wspolczynnik), str(kwota), ekwiwalent_id),
     )
 
 

@@ -67,11 +67,11 @@ def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
     dialog._dni.setText("5")
-    dialog._suma.setText("72000,00")
+    dialog._podstawa.setText("6000,00")
     assert dialog.dane() == {
         "umowa_id": None,
         "dni_tekst": "5",
-        "suma_wynagrodzen_tekst": "72000,00",
+        "podstawa_miesieczna_tekst": "6000,00",
     }
 
 
@@ -82,5 +82,5 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     dialog._dni.setText("5")
     dialog._sprobuj_zaakceptowac()
     assert len(wywolania) == 1
-    assert "suma wynagrodzeń" in wywolania[0][-1]
+    assert "miesięczna podstawa" in wywolania[0][-1]
     assert dialog.result() == 0

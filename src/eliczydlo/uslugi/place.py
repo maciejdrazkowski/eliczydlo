@@ -2132,6 +2132,12 @@ def dodaj_pozycje_listy_plac(
         dni_przepracowane = int(dni_przepracowane_tekst)
     ekwiwalent = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     if ekwiwalent is not None:
+        if ekwiwalent.podstawa_miesieczna is None:
+            raise NieprawidloweDaneError(
+                "Ekwiwalent za urlop tej umowy liczono od sumy 12 miesięcy, sprzed poprawki. Wpisz go ponownie "
+                "z miesięczną podstawą (§ 15-17) na tej roboczej liście: program nie przelicza starej kwoty sam.",
+                kod="place.ekwiwalent",
+            )
         # Ekwiwalent za urlop (art. 171 § 4 Kodeksu pracy) to wynagrodzenie tej wypłaty: składki i zaliczka liczą się od sumy.
         brutto += ekwiwalent.kwota
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
@@ -3408,13 +3414,14 @@ def zapisz_ekwiwalent_urlopu_listy(
     lista_id: int,
     umowa_id: int,
     dni_tekst: str,
-    suma_wynagrodzen_tekst: str,
+    podstawa_miesieczna_tekst: str,
 ) -> WynikEkwiwalentu:
     """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
 
     Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
-    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę 12 miesięcznych wynagrodzeń z § 15-17 podaje
-    płatnik. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
+    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Miesięczną podstawę z § 15-17 (stałe składniki
+    z miesiąca nabycia prawa i średnie) podaje płatnik; suma 12 miesięcy dałaby wynik 12 razy za wysoki. Kwota
+    wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
     Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
     """
     lista = _lista_robocza(conn, lista_id)
@@ -3432,7 +3439,7 @@ def zapisz_ekwiwalent_urlopu_listy(
             kod="place.ekwiwalent",
         )
     dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
-    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, "Suma wynagrodzeń z 12 miesięcy")
+    podstawa = _nieujemna_kwota(podstawa_miesieczna_tekst, "Miesięczna podstawa ekwiwalentu (§ 15-17)")
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])
@@ -3440,7 +3447,7 @@ def zapisz_ekwiwalent_urlopu_listy(
     wspolczynnik_zapis = place_ekwiwalent.wspolczynnik_ekwiwalentu(rok, wymiar).quantize(
         Decimal("0.0000000001"), rounding=ROUND_HALF_UP
     )
-    kwota = place_ekwiwalent.ekwiwalent_za_dni(suma, wspolczynnik_zapis, dni)
+    kwota = place_ekwiwalent.ekwiwalent_za_dni(podstawa, wspolczynnik_zapis, dni)
     istniejacy = lista_plac.ekwiwalent_listy(conn, lista_id, umowa_id)
     with operacja(conn, kontekst), transakcja(conn):
         if istniejacy is None:
@@ -3449,7 +3456,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 lista_plac_id=lista_id,
                 umowa_id=umowa_id,
                 dni=dni,
-                suma_wynagrodzen=suma,
+                podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
             )
@@ -3459,7 +3466,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 conn,
                 istniejacy.id,
                 dni=dni,
-                suma_wynagrodzen=suma,
+                podstawa_miesieczna=podstawa,
                 wspolczynnik=wspolczynnik_zapis,
                 kwota=kwota,
             )
@@ -3475,7 +3482,7 @@ def zapisz_ekwiwalent_urlopu_listy(
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 "dni": dni,
-                "suma_wynagrodzen": str(suma),
+                "podstawa_miesieczna": str(podstawa),
                 "wspolczynnik": str(wspolczynnik_zapis),
                 "kwota": str(kwota),
             },

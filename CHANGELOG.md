@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Ekwiwalent za niewykorzystany urlop (`place lista ekwiwalent`, okno i strona): podstawa to miesięczne wynagrodzenie z § 15-17, a nie suma 12 miesięcy, która dawąa wynik 12 razy za wysoki. Wpisy sprzed poprawki (migracja 0267) nie mają podstawy: robocza lista odmawia pozycji, póki płatnik nie wpisze ekwiwalentu ponownie, a zatwierdzona zostaje bez zmian.
 - Ekwiwalent za niewykorzystany urlop (`place lista ekwiwalent`, okno i strona): współczynnik z § 19 liczy dni robocze po odjęciu świąt przypadających w sobotę, bo art. 130 § 2 Kodeksu pracy obniża wymiar czasu pracy o 8 godzin za każde święto w dzień inny niż niedziela. Dla 2026 r. wychodzi 251 dni zamiast 253, więc ekwiwalent za dzień jest wyższy. Zatwierdzone listy zostają bez zmian.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).

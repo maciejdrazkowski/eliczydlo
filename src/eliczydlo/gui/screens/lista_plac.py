@@ -371,7 +371,7 @@ class _DodajEwidencjeDialog(QDialog):
 
 
 class _DodajEkwiwalentDialog(QDialog):
-    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i suma 12 miesięcy wynagrodzeń (art. 171 KP)."""
+    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i miesięczna podstawa z § 15-17 (art. 171 KP)."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -379,13 +379,13 @@ class _DodajEkwiwalentDialog(QDialog):
         self._umowa = _lista_umow(umowy)
         self._dni = QLineEdit()
         self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
-        self._suma = QLineEdit()
-        self._suma.setPlaceholderText("np. 72000,00, suma 12 miesięcy wynagrodzeń (§ 15-17)")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("np. 6000,00, miesięczna podstawa wynagrodzenia (§ 15-17)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
         uklad_formularza.addRow("Dni urlopu:", self._dni)
-        uklad_formularza.addRow("Suma wynagrodzeń z 12 miesięcy (zł):", self._suma)
+        uklad_formularza.addRow("Miesięczna podstawa (zł):", self._podstawa)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -401,7 +401,7 @@ class _DodajEkwiwalentDialog(QDialog):
             (
                 ("umowa", self._umowa.currentData() is None),
                 ("dni urlopu", not self._dni.text().strip()),
-                ("suma wynagrodzeń", not self._suma.text().strip()),
+                ("miesięczna podstawa", not self._podstawa.text().strip()),
             )
         )
         if brakujace:
@@ -413,7 +413,7 @@ class _DodajEkwiwalentDialog(QDialog):
         return {
             "umowa_id": self._umowa.currentData(),
             "dni_tekst": self._dni.text().strip(),
-            "suma_wynagrodzen_tekst": self._suma.text().strip(),
+            "podstawa_miesieczna_tekst": self._podstawa.text().strip(),
         }
 
 

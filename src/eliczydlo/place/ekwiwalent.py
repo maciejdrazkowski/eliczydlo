@@ -4,14 +4,15 @@ Podstawa: rozporządzenie Ministra Pracy i Polityki Socjalnej z 8.01.1997 r. w s
 udzielania urlopu wypoczynkowego, ustalania i wypłacania wynagrodzenia za czas urlopu oraz ekwiwalentu
 pieniężnego za urlop (Dz.U. 1997 nr 2 poz. 14), w brzmieniu po zmianach z Dz.U. 2002 nr 214 poz. 1810,
 Dz.U. 2003 nr 230 poz. 2290 i Dz.U. 2009 nr 174 poz. 1353:
-- § 18 ust. 1 pkt 1: ekwiwalent za jeden dzień to suma miesięcznych wynagrodzeń z § 15-17 podzielona przez
-  współczynnik z § 19;
+- § 18 ust. 1 pkt 1: ekwiwalent za jeden dzień to miesięczna podstawa z § 15-17 podzielona przez współczynnik
+  z § 19 (podstawa za jeden miesiąc, a nie suma 12 miesięcy: dzielenie sumy przez miesięczny współczynnik
+  dałoby wynik 12 razy za wysoki);
 - § 19 ust. 2: współczynnik to liczba dni roku bez niedziel, świąt i dni wolnych z rozkładu w przeciętnie
   pięciodniowym tygodniu pracy, podzielona przez 12;
 - § 19 ust. 3: przy niepełnym wymiarze czasu pracy współczynnik obniża się proporcjonalnie do wymiaru.
 
-Czyste funkcje na `Decimal`, bez bazy. Sumę wynagrodzeń z § 15-17 podaje wołający: wynagrodzenie jednorazowe
-i nagrody z § 6 program nie odróżnia od stałego wynagrodzenia na listach.
+Czyste funkcje na `Decimal`, bez bazy. Miesięczną podstawę z § 15-17 podaje wołający: wynagrodzenie jednorazowe
+ i nagrody z § 6 program nie odróżnia od stałego wynagrodzenia na listach.
 """
 
 from __future__ import annotations
@@ -56,13 +57,13 @@ def wspolczynnik_ekwiwalentu(rok: int, wymiar_etatu: Decimal) -> Decimal:
     return Decimal(dni_robocze_roku(rok)) / dzielnik * wymiar_etatu
 
 
-def ekwiwalent_za_dni(suma_wynagrodzen: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:
-    """Ekwiwalent za `dni` dni urlopu (§ 18 ust. 1 pkt 1): suma miesięcznych wynagrodzeń / współczynnik za jeden dzień,
+def ekwiwalent_za_dni(podstawa_miesieczna: Decimal, wspolczynnik: Decimal, dni: int) -> Decimal:
+    """Ekwiwalent za `dni` dni urlopu (§ 18 ust. 1 pkt 1): miesięczna podstawa / współczynnik za jeden dzień,
     razy liczba dni. Zaokrąglenie do grosza dotyczy wyniku końcowego, nie dziennej stawki."""
-    if suma_wynagrodzen < 0:
-        raise NieprawidloweDaneError("Suma wynagrodzeń do ekwiwalentu nie może być ujemna.", kod="place.kwota")
+    if podstawa_miesieczna < 0:
+        raise NieprawidloweDaneError("Podstawa miesięczna ekwiwalentu nie może być ujemna.", kod="place.kwota")
     if wspolczynnik <= 0:
         raise NieprawidloweDaneError("Współczynnik ekwiwalentu musi być dodatni.", kod="place.kwota")
     if dni < 1:
         raise NieprawidloweDaneError("Ekwiwalent wymaga co najmniej jednego dnia urlopu.", kod="place.okres")
-    return (suma_wynagrodzen * dni / wspolczynnik).quantize(GROSZ, rounding=ROUND_HALF_UP)
+    return (podstawa_miesieczna * dni / wspolczynnik).quantize(GROSZ, rounding=ROUND_HALF_UP)
