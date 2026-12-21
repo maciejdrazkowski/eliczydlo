@@ -360,7 +360,8 @@ def ujmij_zly_dlug(
     koszt: str = Form(""),
 ) -> Response:
     """Wpis korekty z art. 18f CIT dla rozrachunku. Ta sama funkcja co `cit zle-dlugi ujmij`;
-    odmowa usługi wraca komunikatem i nic nie zapisuje. Kwota kosztowa idzie napisem; liczy ją usługa."""
+    odmowa usługi wraca komunikatem i nic nie zapisuje, a token zostaje do poprawki. Kwota kosztowa idzie
+    napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
     operacje.sprawdz_token(token_operacji)
@@ -377,7 +378,9 @@ def ujmij_zly_dlug(
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit_zly_dlug", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Ewidencja różnic", wynik, stan)
 
 

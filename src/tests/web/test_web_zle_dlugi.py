@@ -68,6 +68,32 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
 
 @SPOLKA
 @pokrywa_mutacje("ujmij_zly_dlug")
+def test_odmowa_bez_kosztu_zwalnia_token_do_poprawki(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Odmowa bez kwoty kosztowej nic nie zapisuje, więc zwalnia token: poprawione wysłanie z tym samym
+    tokenem wykonuje się, a nie wraca zapisany wynik pierwszej odmowy."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[str] = []
+
+    def szpieg(cfg, conn, *, kontekst, koszt_tekst, **kwargs):
+        wolania.append(koszt_tekst)
+        if not koszt_tekst.strip():
+            raise NieprawidloweDaneError("Podaj kwotę kosztową.", kod="cit.zly_dlug_koszt_nie_podano")
+        return 1
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rozrachunek": "7", "potwierdzam": "tak"}
+    odp_pierwsza = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "koszt": ""})
+    assert "Podaj kwotę kosztową." in odp_pierwsza.text
+
+    odp_druga = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "koszt": "1000,00"})
+    assert wolania == ["", "1000,00"]
+    assert "Ujęto korektę z art. 18f CIT (różnica nr 1)." in odp_druga.text
+
+
+@SPOLKA
+@pokrywa_mutacje("ujmij_zly_dlug")
 def test_wpis_nieistniejacego_rozrachunku_odmawia_bez_zapisu(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
