@@ -598,3 +598,26 @@ def test_automat_bez_wiersza_roznicy_blokuje_zaplate_z_rachunku_w_walucie_faktur
     assert blad.value.kod == "bank.roznica_inna_pozycja_bez_wiersza"
     assert _przypisanie(conn, reczna) == (None, None)
     assert _roznice(conn) == []
+
+
+def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn):
+    """Faktura 180,00 EUR, netto_pln 775,81 zł. Dwa przelewy z konta w złotych po 90,00 EUR.
+    Koszt NBP pierwszej części: 775,81 x 90 / 180 = 387,905, zaokrąglone w górę do 387,91 zł.
+    Druga część liczy się jako 775,81 - 387,91 = 387,90 zł, a nie jako osobne zaokrąglenie
+    387,91 zł, bo wtedy części dałyby 775,82 zł. Różnice: 391,50 - 387,91 = 3,59 zł i
+    392,00 - 387,90 = 4,10 zł kosztu."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto_pln="775.81")
+    pierwsza = _pozycja(conn, kwota="-391.50", data="2026-10-12")
+    druga = _pozycja(conn, kwota="-392.00", data="2026-10-13")
+
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("90.00"))
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("90.00"))
+
+    assert _roznice(conn) == [
+        (pierwsza, "2026-10-12", "387.91", "391.50", None),
+        (druga, "2026-10-13", "387.90", "392.00", None),
+    ]
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("0"), Decimal("3.59"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("0"), Decimal("4.10"), "dowod_wewnetrzny"),
+    ]
