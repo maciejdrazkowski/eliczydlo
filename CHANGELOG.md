@@ -149,7 +149,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
-- Faktura VAT RR ma klasę albo jakość produktu (art. 116 ust. 2 pkt 6 ustawy o VAT): `rr wystaw --klasa-jakosc`, pole w oknie i na stronie, kolumna na wydruku. Wystawienie bez klasy odmawia przed numerem RR. Faktury wystawione wcześniej nie mają klasy na wydruku, bo program jej nie zgaduje (migracja 0274).
+- Faktura VAT RR ma klasę albo jakość produktu (art. 116 ust. 2 pkt 6 ustawy o VAT): `rr wystaw --klasa-jakosc` i pole w oknie, kolumna na wydruku. Wystawienie bez klasy odmawia przed numerem RR. Strona przyjmuje to pole w trasie zapisu, ale formularza faktury RR na stronie jeszcze nie ma, więc wystawienia RR na stronie nie ma. Faktury wystawione wcześniej nie mają klasy na wydruku, bo program jej nie zgaduje (migracja 0274).
 - Zasiłek ZUS za pełny miesiąc 31-dniowy (kody 311, 312, 313, 319, 327) zapisuje się do bazy; wcześniej limit 30 dni odrzucał go wyjątkiem. Tabela zasiłków przebudowana migracją 0274.
 - Stawka krajowa dla dostawy WDT albo eksportu nie jest wpisywana na fakturę z kilkoma pozycjami: program odmawia, bo jedna stawka zaniżałaby VAT przy towarach o różnych stawkach (art. 42 ust. 12 ustawy o VAT). Taka dostawa nie wchodzi do JPK, dopóki nie ma stawki krajowej.
 - Wakacje składkowe (art. 17a ustawy o systemie ubezpieczeń społecznych) można zapisać tylko za jeden miesiąc w roku kalendarzowym; drugi wpis tej osoby w tym roku odmawia, zanim trafi do DRA.
