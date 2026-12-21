@@ -8300,10 +8300,15 @@ def wydruk_dokumentacji_polityki(
     )
 
 
-def dzien_dokumentacji_polityki(conn: sqlite3.Connection) -> str:
+def dzien_dokumentacji_polityki(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> str:
     """Dzień (RRRR-MM-DD), na który ekran i strona drukują dokumentację polityki: koniec ostatniego
     okresu obrotowego, jak `na_dzien` w `pobierz_sprawozdanie`. Pusty napis znaczy brak okresu, ten sam
     sentynel co w `DaneSprawozdania`.
+
+    Sygnatura `(cfg, conn, *, kontekst)` jak u każdego odczytu, który wątek okna i zdalny wątek
+    wołają z configiem. `cfg` i `kontekst` tu nie są potrzebne.
 
     Nie liczy sprawozdania, więc odmowa sprawozdania (np. brak roku poprzedniego) tego dnia
     nie blokuje: polityka nie zależy od bilansu."""

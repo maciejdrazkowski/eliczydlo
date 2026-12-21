@@ -594,7 +594,10 @@ def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
             lambda: ekran._etykieta_stan.text() == "Nie udało się wczytać sprawozdania.",
             timeout=10000,
         )
+        # Dzień dokumentacji przychodzi przez prawdziwy wątek okna (zlecenie `dzien_dokumentacji_polityki`
+        # z cfg i kontekstem), więc włączenie przycisku dowodzi, że adapter przyjął wywołanie wątku.
         qtbot.waitUntil(ekran._przycisk_dokumentacja.isEnabled, timeout=10000)
+        assert ekran._dzien_dokumentacji == _KONIEC
         assert not ekran._przycisk_eksport.isEnabled()
         assert not ekran._przycisk_xml.isEnabled()
     finally:

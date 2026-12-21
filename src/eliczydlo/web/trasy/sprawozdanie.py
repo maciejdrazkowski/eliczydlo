@@ -268,7 +268,9 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
     (`dzien_dokumentacji_polityki`). Odmowa sprawozdania jej nie blokuje."""
 
     def wykonaj(kon: KontekstEkranu) -> Path:
-        dzien = polecenia.dzien_dokumentacji_polityki(kon.conn)
+        dzien = polecenia.dzien_dokumentacji_polityki(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki")
+        )
         if not dzien:
             raise KsiegiError(
                 "Brak okresu obrotowego, więc nie ma dnia, na który opisać politykę.",
