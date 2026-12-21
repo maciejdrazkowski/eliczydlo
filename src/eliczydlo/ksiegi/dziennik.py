@@ -353,6 +353,34 @@ def zaksieguj(
     return dekret_id
 
 
+def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu odpisu zwalnia jego miesiąc w `odpis_amortyzacyjny`, w tej samej transakcji.
+
+    Wiersz odpisu wskazuje dekret (migracja 0035). Po stornie odpis nie jest w księgach, więc
+    wiersz ma zniknąć: UNIQUE (srodek_trwaly_id, miesiac) nie pozwoliłby zaksięgować miesiąca
+    ponownie, a plan, ewidencja i CIT czytają tę tabelę jako to, co weszło do ksiąg. Ślad
+    zostaje w dzienniku zdarzeń.
+    """
+    odpisy = conn.execute(
+        "SELECT id, srodek_trwaly_id, miesiac, kwota FROM odpis_amortyzacyjny WHERE dekret_id = ?",
+        (dekret_id,),
+    ).fetchall()
+    for odpis_id, srodek_trwaly_id, miesiac, kwota in odpisy:
+        conn.execute("DELETE FROM odpis_amortyzacyjny WHERE id = ?", (odpis_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpis_amortyzacyjny_storno",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed={
+                "odpis_id": odpis_id,
+                "dekret_id": dekret_id,
+                "miesiac": miesiac,
+                "kwota": str(kwota),
+            },
+        )
+
+
 def stornuj_czerwonym(
     conn: sqlite3.Connection,
     *,
@@ -421,6 +449,7 @@ def stornuj_czerwonym(
         conn.execute(
             "UPDATE dekret SET status = 'stornowany' WHERE id = ?", (dekret_id,)
         )
+        _zwolnij_miesiac_odpisu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",
