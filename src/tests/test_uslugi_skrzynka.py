@@ -757,6 +757,8 @@ def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
         assert pozycja.termin is None
         assert pozycja.termin_tekst == ""
         assert "art. 106ni" in pozycja.zdanie
+        assert "01.01.2028" in pozycja.zdanie
+        assert "1.01.2027" not in pozycja.zdanie
         assert "ksef przypadek" in pozycja.naprawa
         assert "--zakonczono" in pozycja.naprawa
 
@@ -810,6 +812,8 @@ def test_awaria_i_niedostepnosc_pozycja_otwarta_oraz_po_terminie(cfg, conn):
     assert pozycja_awarii.kategoria == "Terminy"
     assert pozycja_awarii.termin == date(2026, 8, 19)
     assert "art. 106nf" in pozycja_awarii.zdanie
+    assert "od 01.01.2028 grozi" in pozycja_awarii.zdanie
+    assert "1.01.2027" not in pozycja_awarii.zdanie
     pozycja_niedostepnosci = next(
         p
         for p in wynik_po_terminach.pozycje

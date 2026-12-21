@@ -17,10 +17,11 @@ Trzy granice, wszystkie trzy z listy wymagań kontrolek:
    pisze to wprost. Próg 120 000 zł i stawki bierze z rejestru reguł
    (`podatki.rejestr_regul`), nigdy z literału.
 3. **Czego program nie wie, wypisuje wprost.** Numery przepisów o
-   zmianach prawa od 1.01.2027 (kary KSeF, numer KSeF w tytule
-   przelewu, limit faktur poza KSeF) są potwierdzone w Dz.U. 2026
-   poz. 1263 (art. 106ni, 108g, 145m), a pozycje i tak każą sprawdzić
-   Dz.U. przed tą datą: program nowelizacji nie śledzi.
+   zmianach prawa od 1.01.2027 (numer KSeF w tytule przelewu, limit
+   faktur poza KSeF) są potwierdzone w Dz.U. 2026 poz. 1263 (art. 108g,
+   145m). Kary KSeF (art. 106ni) przesuwa Dz.U. 2026 poz. 1745 na
+   1.01.2028. Pozycje i tak każą sprawdzić Dz.U. przed tą datą: program
+   nowelizacji nie śledzi.
 """
 
 from __future__ import annotations
@@ -129,20 +130,20 @@ def faktury_offline24(conn: sqlite3.Connection, *, rok: int) -> FakturyOffline24
 
 
 
-# --- kontrola 6: kary KSeF od 1.01.2027 --------------------------------------
+# --- kontrola 6: kary KSeF od 1.01.2028 --------------------------------------
 
 
 #: Dzień wejścia w życie kar z art. 106ni ustawy o VAT — potwierdzony
-#: w akcie: przypis 23 tekstu jednolitego („Wejdzie w życie z dniem
-#: 1 stycznia 2027 r.") oraz art. 23 pkt 4 ustawy z 16.06.2023 r.
-#: (Dz.U. 2023 poz. 1598) w brzmieniu nadanym art. 2 pkt 5 lit. b
-#: ustawy z 5.08.2025 r. (Dz.U. 2025 poz. 1203). Stała, nie pochodna
+#: w akcie: art. 2 pkt 2 lit. b ustawy z 6.11.2026 r. (Dz.U. 2026
+#: poz. 1745) dodaje art. 23 pkt 5 ustawy z 16.06.2023 r. (Dz.U. 2023
+#: poz. 1598), według którego art. 1 pkt 24 w zakresie art. 106ni ust.
+#: 1–3 i 5–7 wchodzi w życie 1 stycznia 2028 r. Stała, nie pochodna
 #: dnia odczytu: to fakt z aktu.
-KSEF_KARY_OD = date(2027, 1, 1)
+KSEF_KARY_OD = date(2028, 1, 1)
 
 @dataclass(frozen=True)
 class StanPrawnyKSeF:
-    """Datowana odpowiedź na pytanie „czy od 1.01.2027 grożą kary".
+    """Datowana odpowiedź na pytanie „czy od 1.01.2028 grożą kary".
 
     Program NIE śledzi nowelizacji: to zdanie opisuje stan z dnia
     odczytu źródeł i wprost każe sprawdzić Dz.U. przed datą wejścia w
@@ -160,10 +161,10 @@ class StanPrawnyKSeF:
 def stan_prawny_kar_ksef(*, sprawdzono: date) -> StanPrawnyKSeF:
     """Stan prawny kar za faktury poza KSeF wg wiedzy programu.
 
-    Data wejścia w życie kar JEST potwierdzona w akcie: przypis 23
-    tekstu jednolitego (Dz.U. 2026 poz. 1263) oraz art. 23 pkt 4
-    ustawy z 16.06.2023 r. w brzmieniu z Dz.U. 2025 poz. 1203 dają
-    1.01.2027 r. Art. 106ni grozi karą do 100% kwoty podatku
+    Data wejścia w życie kar JEST potwierdzona w akcie: art. 23 pkt 5
+    ustawy z 16.06.2023 r. (Dz.U. 2023 poz. 1598) w brzmieniu z art. 2
+    pkt 2 lit. b ustawy z 6.11.2026 r. (Dz.U. 2026 poz. 1745) daje
+    1.01.2028 r. Art. 106ni grozi karą do 100% kwoty podatku
     wykazanego na fakturze wystawionej poza KSeF, a dla faktury bez
     wykazanego podatku do 18,7% kwoty należności ogółem. Program nie
     śledzi nowelizacji, więc `zdanie` i tak każe sprawdzić Dz.U.
@@ -176,10 +177,10 @@ def stan_prawny_kar_ksef(*, sprawdzono: date) -> StanPrawnyKSeF:
             f"obowiązują od {KSEF_KARY_OD.strftime('%d.%m.%Y')} r.: do "
             "100% kwoty podatku wykazanego na fakturze poza KSeF, a dla "
             "faktury bez podatku do 18,7% kwoty należności ogółem. "
-            "Data wejścia w życie jest potwierdzona w akcie (przypis 23 "
-            "t.j. Dz.U. 2026 poz. 1263 oraz art. 23 pkt 4 ustawy "
-            "z 16.06.2023 r., Dz.U. 2023 poz. 1598, w brzmieniu z Dz.U. "
-            f"2025 poz. 1203; stan sprawdzony "
+            "Data wejścia w życie jest potwierdzona w akcie (art. 23 pkt 5 "
+            "ustawy z 16.06.2023 r., Dz.U. 2023 poz. 1598, w brzmieniu z "
+            "art. 2 pkt 2 lit. b ustawy z 6.11.2026 r., Dz.U. 2026 poz. 1745; "
+            f"stan sprawdzony "
             f"{sprawdzono.strftime('%d.%m.%Y')}). "
             "Program nie śledzi nowelizacji — przed tą datą sprawdź Dz.U. "
             "i nie opieraj się na tym zdaniu."
