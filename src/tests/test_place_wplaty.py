@@ -175,6 +175,8 @@ def jdg(tmp_path: Path):
 def jdg_z_pracownica(tmp_path: Path):
     """JDG z pracownicą (zatwierdzona lista) i właścicielem na pełnym ZUS: DRA 2026-12."""
     cfg = _cfg_dra(tmp_path, forma="jdg")
+    # Kod QR składek wymaga numeru rachunku składkowego; `_cfg` go nie zapisuje.
+    cfg.dane_surowe["zus"]["rachunek_skladkowy"] = _RACHUNEK_ZUS
     conn = db.polacz(tmp_path / "jdg.db")
     db.migruj(conn)
     oznacz_podmiot(conn)
