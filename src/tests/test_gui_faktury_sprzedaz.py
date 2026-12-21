@@ -1717,3 +1717,41 @@ def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
     okres = jpk_dane.zbierz(conn, "2026-12")
     assert okres.k_19 == Decimal("1000.00")
     assert okres.k_20 == Decimal("230.00")
+
+
+def test_okno_zapisuje_gtu_i_tp_w_rejestrze_vat(
+    qtbot, watek_gotowy, pomost_zadan, mock_ksef_client, monkeypatch
+):
+    """Doradztwo za 1000,00 netto + 230,00 VAT (23 %) z oznaczeniami GTU_12 i TP wpisanymi w oknie. Wiersz
+    rejestru VAT ma kod 12 i tp = 1, a sumy JPK liczą K_19 = 1000,00 i K_20 = 230,00 (ręcznie). Przed
+    poprawką okno nie miało pól GTU ani TP, więc żadne oznaczenie nie trafiało do rejestru."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    monkeypatch.setattr(
+        kreator_modul.PotwierdzenieWysylkiDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(kreator_modul.QMessageBox, "information", lambda *a, **k: None)
+
+    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_SZKIC):
+        dialog = KreatorFakturyDialog(
+            cfg, watek, stan, 2026, http_klient_testowy=mock_ksef_client
+        )
+        qtbot.addWidget(dialog)
+    _wypelnij_kreator(dialog)
+    dialog._combo_tryb_vat.setCurrentText("vat")
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText("23")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 10))
+    dialog._data_sprzedazy.setDate(QDate(2026, 12, 10))
+    dialog._pole_gtu.setText("12")
+    dialog._checkbox_tp.setChecked(True)
+
+    with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
+        dialog._przycisk_wystaw.click()
+
+    conn = watek.conn
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT gtu_12, tp FROM rejestr_vat_sprzedaz").fetchone()
+    assert (wiersz["gtu_12"], wiersz["tp"]) == (1, 1)
+    okres = jpk_dane.zbierz(conn, "2026-12")
+    assert okres.k_19 == Decimal("1000.00")
+    assert okres.k_20 == Decimal("230.00")

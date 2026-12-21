@@ -1154,6 +1154,15 @@ def koryguj_fakture_z_formularza(
     )
 
 
+def kody_gtu_z_formularza(tekst: str) -> frozenset[str]:
+    """Kody GTU z pola okna (`"12"`, `"01,12"`, puste to brak oznaczeń). Odmowa przed rezerwacją
+    numeru i wysyłką, ten sam zapis co `--gtu` w CLI."""
+    try:
+        return rv_model.kody_gtu(tekst or "")
+    except ValueError as blad:
+        raise BladFormularzaFakturyError("GTU", str(blad)) from blad
+
+
 def wystaw_fakture_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

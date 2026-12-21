@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Okno kreatora faktury ma pola GTU (kody po przecinku) i TP. Oznaczenia idzą do faktury, wiersza rejestru VAT i JPK_V7M (GTU_xx, TP); wcześniej okno ich nie pokazywało, więc faktury z oznaczeniem GTU albo TP wychodziły bez niego. Nieznany kod GTU odmawia przed wysłaniem do KSeF.
 - Zwrot nadwyżki z P_53 w JPK_V7K (rozliczeniowy-25, vat-25, rozliczeniowy-180) docierał tylko do JPK_V7M: okno, strona i `jpk v7k --zwrot` go nie przekazywały, więc cała nadwyżka zostawała w P_62. Teraz idzie do P_54/P_55/P_56/P_58. Zwrot wybrany dla miesiąca, który nie niesie deklaracji kwartalnej, odmawia przed zapisem pliku.
 - Remanent początkowy datowany poza rokiem, za który jest zapisywany (np. 31.12.2025 dla 2026), jest odrzucany przed zapisem: wcześniej wpadał do miesiąca roku poprzedniego i psuł miesiące roku w KPiR. Odmowa dotyczy też miesiąca zamkniętego. Pole daty spisu w oknie przyjmuje tylko dni roku remanentu, a potwierdzenie pokazuje datę spisu.
 - Faktura do paragonu wystawiona w oknie kreatora niesie oznaczenie FP (pole wyboru z formularza): nie wchodzi do sum JPK_V7M, więc sprzedaż z raportu kasy RO nie jest liczona dwa razy (dotąd K_19 i K_20 wychodziły podwójnie). Strona i wiersz poleceń robiły to już wcześniej.

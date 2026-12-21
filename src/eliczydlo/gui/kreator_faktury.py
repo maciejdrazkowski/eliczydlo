@@ -301,6 +301,19 @@ class KreatorFakturyDialog(QDialog):
             "Wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT)."
         )
         formularz_kontrahent.addRow("", self._checkbox_fp)
+        # GTU i TP idą do rejestru VAT i do JPK_V7M, tak jak w CLI (`--gtu`, `--tp`) i na stronie.
+        self._pole_gtu = QLineEdit()
+        self._pole_gtu.setPlaceholderText("np. 12 albo 01,12")
+        self._pole_gtu.setToolTip(
+            "Kody GTU po przecinku, np. 12 dla usług doradczych, prawnych i marketingowych. "
+            "Puste pole to brak oznaczeń GTU. Nieznany kod odmawia przed wysyłką."
+        )
+        formularz_kontrahent.addRow("GTU (kody):", self._pole_gtu)
+        self._checkbox_tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
+        self._checkbox_tp.setToolTip(
+            "Oznaczenie TP w JPK_V7M: nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT)."
+        )
+        formularz_kontrahent.addRow("", self._checkbox_tp)
         # Wybór człowieka, bez domyślnej wartości: pusty napis to odmowa tam, gdzie pole jest wymagane.
         self._combo_rozlicza_podatek = QComboBox()
         self._combo_rozlicza_podatek.addItems(["", "tak", "nie"])
@@ -892,6 +905,7 @@ class KreatorFakturyDialog(QDialog):
             return
         try:
             zbuduj_dane = self._przygotuj_dane(nip, pozycje)
+            gtu = polecenia.kody_gtu_z_formularza(self._pole_gtu.text())
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
             return
@@ -920,6 +934,8 @@ class KreatorFakturyDialog(QDialog):
             # ignoruje; bez niego okno spółki dostałoby odmowę
             # `KonfiguracjaError`.
             termin=termin_platnosci,
+            gtu=gtu,
+            tp=self._checkbox_tp.isChecked(),
             http=self._http,
         )
 
@@ -1026,6 +1042,8 @@ class KreatorFakturyDialog(QDialog):
             tryb=self._tryb_wystawienia(),
             potwierdzono_9a=potwierdzono_9a,
             termin=termin_platnosci,
+            gtu=self._pole_gtu.text(),
+            tp=self._checkbox_tp.isChecked(),
             http=self._http,
         )
 
