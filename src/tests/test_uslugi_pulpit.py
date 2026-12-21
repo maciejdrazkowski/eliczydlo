@@ -12,6 +12,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import pulpit as uslugi_pulpit
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 
 
@@ -34,6 +35,39 @@ def _cfg(*, podatnik=None, podatki=None, jpk=None) -> Konfiguracja:
         "jpk": jpk or {},
     }
     return Konfiguracja(katalog_glowny=Path("."), dane_surowe=dane)
+
+
+#: Pakiet „KSeF od 2027" ma stałe daty 31.12.2026 i 1.01.2027 i pojawia się tylko
+#: w grudniu 2026, więc jego dzień przed terminem, dzień terminu i dzień po nim
+#: sprawdzają się bez reguł cyklicznych i bez zależności od dnia biegu.
+_OPISY_PAKIETU_KSEF = (
+    "Koniec wyjątku faktur poza KSeF",
+    "Kary za faktury poza KSeF",
+    "Numer KSeF w tytule przelewu",
+)
+_KONIEC_WYJATKU = date(2026, 12, 31)
+
+
+@pytest.mark.parametrize(
+    ("dzisiaj", "etykieta"),
+    [
+        (date(2026, 12, 30), "Jutro"),  # dzień przed terminem
+        (date(2026, 12, 31), "Dziś"),  # dzień terminu
+        (date(2027, 1, 1), None),  # dzień po terminie: pakiet znika z obu ekranów
+    ],
+)
+def test_termin_pakietu_ksef_ten_sam_na_pulpicie_i_w_skrzynce(conn, dzisiaj, etykieta):
+    cfg = _cfg()
+    pulpit = uslugi_pulpit.dane_pulpitu(conn=conn, cfg=cfg, rok=2026, dzisiaj=dzisiaj)
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+
+    daty_pulpitu = {t.data for t in pulpit.terminy if t.opis.startswith(_OPISY_PAKIETU_KSEF)}
+    pozycje = [p for p in skrzynka.pozycje if p.zrodlo == "KSeF od 2027"]
+    assert {p.termin for p in pozycje} == daty_pulpitu
+    if etykieta is None:
+        assert pozycje == []
+    else:
+        assert any(p.termin == _KONIEC_WYJATKU and p.termin_tekst == etykieta for p in pozycje)
 
 
 def test_dane_pulpitu_brak_remanentu_i_wszystkie_blokady(conn):
