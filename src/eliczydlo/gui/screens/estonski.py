@@ -32,12 +32,13 @@ from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
 from eliczydlo.podatki import estonski as podatki_estonski
 
 _POL_STAN = "estonski.stan"
+_POL_STATUS = "estonski.status"
 _POL_WARUNKI = "estonski.warunki"
 _POL_ZAW = "estonski.zawiadomienie"
 _POL_PODSTAWA = "estonski.podstawa"
 _POL_ZAPLATA = "estonski.zaplata"
 _POL_CIT8E = "estonski.cit8e"
-_ZAPISY = (_POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_ZAPLATA, _POL_CIT8E)
+_ZAPISY = (_POL_STATUS, _POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_ZAPLATA, _POL_CIT8E)
 
 
 def _data(tekst: str, nazwa: str) -> date:
@@ -94,6 +95,10 @@ class EkranEstonski(QWidget):
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
+        self._status_roku = QComboBox()
+        for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
+            self._status_roku.addItem(nazwa, userData=kod)
+        self._przycisk_status = QPushButton("Zapisz status stawki za rok")
 
         # 3. Podstawa ryczałtu i wpłaty
         self._rodzaj = QComboBox()
@@ -138,6 +143,9 @@ class EkranEstonski(QWidget):
         for pole in self._warunki.values():
             uklad.addWidget(pole)
         uklad.addWidget(self._przycisk_warunki)
+        uklad.addWidget(QLabel("Status stawki za rok z pola „Rok” u góry (ten sam zapis co `estonski status`)"))
+        uklad.addWidget(self._status_roku)
+        uklad.addWidget(self._przycisk_status)
         uklad.addWidget(QLabel("2. Zawiadomienie ZAW-RD"))
         uklad.addWidget(self._od_zaw)
         uklad.addWidget(self._data_zlozenia)
@@ -164,6 +172,7 @@ class EkranEstonski(QWidget):
         self._przycisk_odswiez.clicked.connect(self.odswiez_stan)
         self._przycisk_warunki.clicked.connect(self._zapisz_warunki)
         self._przycisk_zaw.clicked.connect(self._zloz_zawiadomienie)
+        self._przycisk_status.clicked.connect(self._zapisz_status)
         self._przycisk_podstawa.clicked.connect(self._dodaj_podstawe)
         self._przycisk_zaplata.clicked.connect(self._zaplac)
         self._przycisk_cit8e.clicked.connect(self._cit8e)
@@ -196,6 +205,14 @@ class EkranEstonski(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_WARUNKI, polecenia.zapisz_oswiadczenia_estonski,
             okres_od=okres_od, odpowiedzi=odpowiedzi, opis=f"Warunki ryczałtu od {okres_od.isoformat()}",
+        )
+
+    def _zapisz_status(self) -> None:
+        rok = self._rok.value()
+        self._zaslona.pokaz("Zapisywanie statusu…")
+        self._kontekst.wyslij(
+            self._watek, _POL_STATUS, polecenia.zapisz_status_roku_estonski,
+            rok=rok, status_stawki=self._status_roku.currentData(), opis=f"Status stawki za {rok} r.",
         )
 
     def _zloz_zawiadomienie(self) -> None:
@@ -284,7 +301,7 @@ class EkranEstonski(QWidget):
         if zestawienie.status_stawki is None:
             linie.append(
                 f"Za {zestawienie.rok} r. nie ma statusu stawki: program nie przenosi stawki z poprzedniego roku, "
-                "potwierdź go w wierszu poleceń `estonski status`."
+                "potwierdź go polem „Status stawki za rok” albo poleceniem `estonski status`."
             )
         else:
             linie.append(

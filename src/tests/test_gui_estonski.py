@@ -204,6 +204,28 @@ def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmiot
         watek.wait()
 
 
+def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rok.setValue(2027)
+        ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
+            ekran._przycisk_status.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall()
+        finally:
+            conn.close()
+        assert (2027, "pozostaly") in [tuple(s) for s in statusy]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_podstawa_z_ekranu_liczy_ryczalt_i_termin_wplaty(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # Podział 100 000 zł za 2026 uchwalony 30.06.2027: ryczałt 10 % = 10 000 zł, wpłata do 31.03.2028,
     # czyli do końca trzeciego miesiąca roku następnego (ten sam rachunek co w test_uslugi_estonski).

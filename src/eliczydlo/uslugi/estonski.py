@@ -176,7 +176,8 @@ def wymagany_status_roku(conn: sqlite3.Connection, rok: int) -> str:
     if status is None:
         raise PodatkiError(
             f"Nie ma statusu stawki ryczałtu za {rok} rok. Program nie przenosi stawki z poprzedniego roku: "
-            f"potwierdź status za {rok} rok (`estonski status`).",
+            f"potwierdź status za {rok} rok w polu „Status stawki za rok” w oknie albo na stronie, "
+            "albo poleceniem `estonski status`.",
             kod="podatki.estonski_brak_statusu_roku",
         )
     return status
