@@ -909,7 +909,7 @@ def naliczony_przed_utrata(
         "FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "LEFT JOIN zakup_zwiazany_ze_sprzedaza z ON z.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres LIKE ? "
+        "WHERE r.okres LIKE ? AND (r.prawo_do_odliczenia != 'brak' OR f.zrodlo = 'ksef') "
         "ORDER BY r.okres, r.faktura_zakupu_id",
         (f"{rok:04d}-%",),
     ).fetchall()
