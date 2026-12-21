@@ -1365,6 +1365,46 @@ def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path)
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
 
 
+def test_podzial_okresu_preferencyjnego_ciagnie_ulge_i_24_miesiace(tmp_path: Path):
+    """F04-G1 (wysoka): 05 70 od 1.01.2025, ulga od 1.01.2025 (miesiąc 1), 24 miesiące kończą się 31.12.2026.
+    Marzec 2026 opłacony: poprawa na 1 500,00 zł odmawia (zamknij na 31.03.2026). Po zamknięciu nowy okres od 1.04.2026
+    z podstawą 1 500,00 zł. Ulga zapisana z datą nowego okresu to restart i odmawia; z datą pierwotną przechodzi.
+    Kwiecień 2026 to miesiąc 16 licznika: emerytalna 1 500,00 x 19,52 % = 292,80 zł. Grudzień 2026 to miesiąc 24,
+    styczeń 2027 to miesiąc 25 i odmowa przed kwotami."""
+    conn, uid = _baza(tmp_path)
+    stary = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, stary, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 4, 10),
+        okres="2026-03",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknij okres na 2026-03-31") as blad:
+        podatki_ubezpieczenie.popraw_podstawe_okresu(conn, okres_id=stary, podstawa_deklarowana="1500.00")
+    assert blad.value.kod == "podatki.okres_rozliczony"
+
+    podatki_ubezpieczenie.zamknij_okres(conn, okres_id=stary, obowiazuje_do=date(2026, 3, 31))
+    nowy = _okres(conn, uid, "05 70 00", od=date(2026, 4, 1), podstawa="1500.00")
+
+    with pytest.raises(NieprawidloweDaneError) as restart:
+        _ulga(conn, nowy, "preferencyjne_skladki", od=date(2026, 4, 1), do=None)
+    assert restart.value.kod == "podatki.ulga_ciaglosc_preferencji"
+    _ulga(conn, nowy, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+
+    kwiecien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-04")
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    with pytest.raises(PodatkiError) as dwudziesty_piaty:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert kwiecien.podstawa == Decimal("1500.00")
+    assert kwiecien.emerytalne == Decimal("292.80")
+    assert grudzien.podstawa == Decimal("1500.00")
+    assert dwudziesty_piaty.value.kod == "podatki.preferencja_24_miesiace"
+
+
 def test_preferencyjna_minimum_2027_to_1485(tmp_path: Path):
     """Preferencyjna podstawa w 2027 r.: 30% minimalnego wynagrodzenia 4 950 zł (art. 18a ust. 1)
     daje 1 485,00 zł. Podstawa 1 485,00 zł przechodzi, 1 484,99 zł to odmowa."""
@@ -1502,6 +1542,30 @@ def test_poprawa_podstawy_odmawia_gdy_okres_ma_oplacony_miesiac(tmp_path: Path):
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 2, 10),
+        okres="2026-01",
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknij okres na 2026-01-31") as blad:
+        podatki_ubezpieczenie.popraw_podstawe_okresu(conn, okres_id=okres, podstawa_deklarowana="6019.80")
+    assert blad.value.kod == "podatki.okres_rozliczony"
+    podstawa = conn.execute(
+        "SELECT podstawa_deklarowana FROM okres_ubezpieczenia WHERE id = ?", (okres,)
+    ).fetchone()[0]
+    conn.close()
+    assert podstawa == "5652.00"
+
+
+def test_poprawa_podstawy_odmawia_gdy_miesiac_oplacony_skladkami_platnika(tmp_path: Path):
+    """F04-1 niska: miesiąc opłacony rodzajem `skladki_zus_platnika` (DRA płatnika, właściciel JDG z pracownikiem)
+    jest rozliczony. Okres od 1.01.2026 z podstawą 5 652,00 zł, za styczeń tylko przelew składek płatnika:
+    poprawa odmawia i wskazuje zamknięcie na 31.01.2026. Podstawa w bazie zostaje 5652.00."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         data_wplaty=date(2026, 2, 10),
         okres="2026-01",
         kwota=Decimal("1000.00"),

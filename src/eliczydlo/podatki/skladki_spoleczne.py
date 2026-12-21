@@ -100,7 +100,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 KOD_STANDARADOWE = ("0510", "0512")
 KOD_WSPOLPRACUJACY = "0511"
 KOD_ULGA_NA_START = "0540"
-KOD_PREFERENCYJNE = ("0570", "0572")
+KOD_PREFERENCYJNE = podatki_ubezpieczenie.KODY_PREFERENCYJNE
 KOD_MALY_ZUS_PLUS = ("0590", "0592")
 
 _GROSZ = Decimal("0.01")
@@ -1266,7 +1266,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     f"podstawy ({podatki_ubezpieczenie.sformatuj_do_czytania(o.kod_tytulu)}), "
                     "ale kartoteka nie ma zapisanej ulgi „preferencyjne_skladki” "
                     "obejmującej ten miesiąc. Zapisz ulgę (CLI: `podatki "
-                    "ulga-skladkowa`), bo kod tytułu bez zapisu ulgi to "
+                    "ulga-skladkowa`) z datą początku pierwotnej ulgi, jeśli okres dzieli poprzedni "
+                    "(24 miesiące nie zaczynają się od nowa). Kod tytułu bez zapisu ulgi to "
                     "twierdzenie bez pokrycia.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
             if poczatek_preferencji is None or ulga.obowiazuje_od < poczatek_preferencji:
@@ -1472,8 +1473,9 @@ def _kwoty_preferencyjne(
             f"Zadeklarowana podstawa preferencyjna {podstawa} zł jest niższa "
             f"niż dolna granica {dolna_granica} zł (30% minimalnego "
             f"wynagrodzenia {minimum} zł na {poczatek.isoformat()}, art. 18a "
-            "ust. 1 u.s.u.s.). Zwiększ podstawę w kartotece albo zgłoś ZUS "
-            "zmianę podstawy.", kod="podatki.zakres_skladek_nieobslugiwany"
+            "ust. 1 u.s.u.s.). Gdy okres ma już rozliczony miesiąc, nie poprawiaj podstawy wstecz: zamknij okres "
+            "na ostatnim dniu rozliczonego miesiąca i dodaj nowy okres z nową podstawą. Ulgę „preferencyjne_skladki” "
+            "zapisz w nowym okresie z datą początku pierwotnej ulgi, bo 24 miesiące nie zaczynają się od nowa.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
     podstawa_miesiaca = _podstawa_za_miesiac_startu(
         dni_podlegania=dni_podlegania,

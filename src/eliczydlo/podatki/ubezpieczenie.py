@@ -81,6 +81,9 @@ KOD_ZBIEGU_TYTULOW = "0510"
 #: (tabela `podstawa_mzp_roku`, migracja 0251), nie na okres, więc okres jej nie niesie.
 KODY_MZP: tuple[str, ...] = ("0590", "0592")
 
+#: Składki preferencyjne (art. 18a u.s.u.s.): 05 70 i 05 72. Jedno źródło dla składek i dla odmów okresu.
+KODY_PREFERENCYJNE: tuple[str, ...] = ("0570", "0572")
+
 #: Zakres programu w składkach ZUS, jednym zdaniem dla użytkownika. Ten sam
 #: tekst stoi w odmowie zaliczki i DRA, w oknie, na stronie i w konsoli.
 ZAKRES_SKLADEK = (
@@ -399,6 +402,19 @@ def zamknij_okres(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
             f"początku {przed.obowiazuje_od.isoformat()}.", kod="podatki.okres_ubezpieczenia"
         )
+    rozliczone = miesiace_rozliczone(conn, okres=przed)
+    if rozliczone:
+        ostatni = rozliczone[-1]
+        rok, miesiac = int(ostatni[:4]), int(ostatni[5:7])
+        koniec_ostatniego = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+        if obowiazuje_do < koniec_ostatniego:
+            raise NieprawidloweDaneError(
+                f"Okres ubezpieczenia nr {okres_id} ma miesiące rozliczone do {ostatni} (wpłacona składka "
+                f"albo złożona DRA). Zamknięcie na {obowiazuje_do.isoformat()} zostawia rozliczony miesiąc "
+                "poza tym okresem, a nowy okres przeliczyłby go po cichu. "
+                f"Zamknij na {koniec_ostatniego.isoformat()} albo później.",
+                kod="podatki.okres_rozliczony",
+            )
     with transakcja(conn):
         try:
             conn.execute(
@@ -412,11 +428,12 @@ def zamknij_okres(
     return przed, okres_o_id(conn, okres_id)
 
 
-#: Wpłaty za miesiąc okresu: składka społeczna właściciela i zdrowotna. Obie są płacone za miesiąc, więc
-#: wpłata którejkolwiek oznacza rozliczony miesiąc.
+#: Wpłaty za miesiąc okresu: składka społeczna właściciela, zdrowotna i składki płatnika z DRA (właściciel
+#: JDG wchodzi do tych sum jako osoba za siebie). Każda z nich oznacza rozliczony miesiąc.
 _RODZAJE_WPLAT_SKLADEK: tuple[str, ...] = (
     wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
     wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+    wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
 )
 
 
@@ -426,6 +443,12 @@ def miesiace_rozliczone(conn: sqlite3.Connection, *, okres: OkresUbezpieczenia) 
     sprawdza się wszystkie wpłaty i złożenia od tego miesiąca."""
     od = okres.obowiazuje_od.strftime("%Y-%m")
     do = okres.obowiazuje_do.strftime("%Y-%m") if okres.obowiazuje_do else None
+    return _rozliczone_w_zakresie(conn, od=od, do=do)
+
+
+def _rozliczone_w_zakresie(conn: sqlite3.Connection, *, od: str, do: str | None) -> tuple[str, ...]:
+    """Miesiące `RRRR-MM` z przedziału od..do (`do=None` bez końca), za które jest wpłata składek
+    albo złożona DRA. Wspólne dla okresu (`miesiace_rozliczone`) i dla roku podstawy MZP."""
     zaplacone = wplaty.okresy_z_wplata(conn, rodzaje=_RODZAJE_WPLAT_SKLADEK, od=od, do=do)
     zlozone = zlozenia_model.okresy_zlozone_warunkiem(
         conn, zlozenia_model.WARUNEK_DRA, od=od, do=do
@@ -437,6 +460,11 @@ def _odmowa_poprawy_rozliczonego(okres: OkresUbezpieczenia, rozliczone: tuple[st
     """Odmowa poprawy podstawy okresu, który obejmuje miesiące rozliczone. Podpowiada, jak zamknąć
     okres i otworzyć nowy z nową podstawą, bo poprawa wstecz zmieniłaby miesiące zapłacone albo zgłoszone."""
     lista = ", ".join(rozliczone)
+    sufiks = (
+        " Przy składkach preferencyjnych ulgę „preferencyjne_skladki” w nowym okresie zapisz z datą początku "
+        "pierwotnej ulgi (24 miesiące nie zaczynają się od nowa)."
+        if okres.kod_tytulu[:4] in KODY_PREFERENCYJNE else ""
+    )
     if okres.obowiazuje_do is None:
         ostatni = rozliczone[-1]
         rok, miesiac = int(ostatni[:4]), int(ostatni[5:7])
@@ -446,14 +474,14 @@ def _odmowa_poprawy_rozliczonego(okres: OkresUbezpieczenia, rozliczone: tuple[st
             "(wpłacona składka albo złożona DRA). Nowa podstawa zmieniłaby je po cichu, więc nie jest zapisana. "
             f"CO ZROBIĆ: zamknij okres na {koniec.isoformat()} (`podatki okres-zamknij --okres {okres.id} "
             f"--do {koniec.isoformat()}`), a nową podstawę wpisz w nowym okresie od "
-            f"{(koniec + timedelta(days=1)).isoformat()} (`podatki okres-ubezpieczenia`).",
+            f"{(koniec + timedelta(days=1)).isoformat()} (`podatki okres-ubezpieczenia`).{sufiks}",
             kod="podatki.okres_rozliczony",
         )
     nowy_od = okres.obowiazuje_do + timedelta(days=1)
     return NieprawidloweDaneError(
         f"Okres ubezpieczenia nr {okres.id} jest zamknięty na {okres.obowiazuje_do.isoformat()} "
         f"i obejmuje miesiące już rozliczone: {lista}. Podstawy tego okresu nie zmienia się wstecz. "
-        f"CO ZROBIĆ: nową podstawę wpisz w nowym okresie od {nowy_od.isoformat()} (`podatki okres-ubezpieczenia`).",
+        f"CO ZROBIĆ: nową podstawę wpisz w nowym okresie od {nowy_od.isoformat()} (`podatki okres-ubezpieczenia`).{sufiks}",
         kod="podatki.okres_rozliczony",
     )
 
@@ -512,6 +540,17 @@ def zapisz_podstawe_mzp(
             f"Nie ma osoby o numerze {ubezpieczony_id} w kartotece.", kod="podatki.podstawa_mzp"
         )
     poprzednia = podstawa_mzp_roku(conn, ubezpieczony_id=ubezpieczony_id, rok=rok)
+    if poprzednia is not None:
+        # Pierwszy wpis na rok przechodzi. Zmiana wpisanej kwoty przeliczy miesiące roku, które już
+        # są zapłacone albo zgłoszone w DRA, więc za takie miesiące odmawia.
+        rozliczone = _rozliczone_w_zakresie(conn, od=f"{rok}-01", do=f"{rok}-12")
+        if rozliczone:
+            raise NieprawidloweDaneError(
+                f"Podstawa Małego ZUS Plus na {rok} rok jest już wpisana ({poprzednia} zł), a miesiące "
+                f"{', '.join(rozliczone)} są rozliczone (wpłacona składka albo złożona DRA). Zmiana kwoty "
+                "przeliczyłaby je po cichu, więc nie jest zapisana. Kwota za ten rok zostaje bez zmian.",
+                kod="podatki.okres_rozliczony",
+            )
     with transakcja(conn):
         conn.execute(
             "INSERT INTO podstawa_mzp_roku (ubezpieczony_id, rok, kwota) VALUES (?, ?, ?) "
@@ -780,6 +819,8 @@ def zapisz_ulge(
                 "Prawo przedsiębiorców, art. 18a ust. 2 pkt 2 u.s.u.s.).",
                 kod="podatki.ulga_byly_pracodawca",
             )
+        if rodzaj == "preferencyjne_skladki":
+            _wymagaj_ciaglosci_preferencji(conn, okres_ubezpieczenia_id, obowiazuje_od)
         _wymagaj_przerwy_60_miesiecy(conn, okres_ubezpieczenia_id, obowiazuje_od, rodzaj)
     elif byly_pracodawca is not None:
         raise NieprawidloweDaneError(
@@ -841,6 +882,38 @@ def zapisz_ulge(
             ),
         )
         return wymagany_lastrowid(kursor)
+
+
+def _wymagaj_ciaglosci_preferencji(conn: sqlite3.Connection, okres_ubezpieczenia_id: int, od: date) -> None:
+    """Składki preferencyjne liczą 24 miesiące od pierwszej ulgi „preferencyjne_skladki” (art. 18a ust. 1
+    u.s.u.s.), nie od każdego okresu. Nowa ulga, która ciągnie się bez przerwy z ulgą sprzed `od`, zaczyna
+    się od daty tamtej ulgi: inaczej licznik ruszyłby od nowa i składki wyszłyby zaniżone. Ciągłość to
+    poprzednia ulga i jej okres kończące się najpóźniej dzień przed `od` albo później."""
+    wiersz = conn.execute(
+        "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_ubezpieczenia_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Okres ubezpieczenia nr {okres_ubezpieczenia_id} nie istnieje.", kod="podatki.ulga"
+        )
+    dzien_przed = (od - timedelta(days=1)).isoformat()
+    poczatek = conn.execute(
+        "SELECT MIN(u.obowiazuje_od) FROM ulga_skladkowa u "
+        "JOIN okres_ubezpieczenia o ON o.id = u.okres_ubezpieczenia_id "
+        "WHERE o.ubezpieczony_id = ? AND u.okres_ubezpieczenia_id <> ? "
+        "AND u.rodzaj = 'preferencyjne_skladki' AND u.obowiazuje_od < ? "
+        "AND (u.obowiazuje_do IS NULL OR u.obowiazuje_do >= ?) "
+        "AND (o.obowiazuje_do IS NULL OR o.obowiazuje_do >= ?)",
+        (wiersz[0], okres_ubezpieczenia_id, od.isoformat(), dzien_przed, dzien_przed),
+    ).fetchone()[0]
+    if poczatek is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Ulga „preferencyjne_skladki” od {od.isoformat()} nie zaczyna nowego liczenia: poprzednia ulga tej osoby "
+        f"ciągnie się bez przerwy od {poczatek}. Składki preferencyjne liczą 24 miesiące od pierwszej ulgi "
+        f"(art. 18a ust. 1 u.s.u.s.), więc zapisz ją z datą {poczatek}, a nie {od.isoformat()}.",
+        kod="podatki.ulga_ciaglosc_preferencji",
+    )
 
 
 def _wymagaj_przerwy_60_miesiecy(

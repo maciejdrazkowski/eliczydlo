@@ -150,6 +150,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Składki preferencyjne 05 70 po podziale okresu: odmowa poprawy podstawy (zamknij okres, dodaj nowy) ma działać. Ulgę „preferencyjne_skladki” w nowym okresie zapisuje się z datą początku pierwotnej ulgi, a nowa ulga z datą późniejszą niż ciągła poprzednia odmawia (`podatki.ulga_ciaglosc_preferencji`). 24 miesiące nie zaczynają się więc od nowa i składki nie wychodzą zaniżone.
+- Ile odkładać przy braku podstawy Małego ZUS Plus na rok pokazuje PIT i zdrowotną jako nieznane z powodem, zamiast odmawiać całego ekranu.
+- Zamknięcie okresu i zapis podstawy Małego ZUS Plus na rok odmawiają, gdy zmieniłyby miesiące już opłacone albo złożone w DRA (`podatki.okres_rozliczony`). Zamknięcie na dzień wcześniejszy niż ostatni rozliczony miesiąc też odmawia.
+- Miesiąc opłacony przelewem „Składki ZUS płatnika” (DRA) jest rozliczony przy poprawie podstawy okresu, tak jak wpłata składki właściciela.
 - Zapłata na metodzie kasowej w oknie (Faktury sprzedaży i Faktury zakupu): odmowa usługi, na przykład za fakturę spoza metody kasowej, wraca do ekranu, który odblokowuje się po komunikacie, zamiast zostawać zajęty. Lista faktur zakupu odświeża się po zapisie zapłaty, tak jak lista faktur sprzedaży.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).
