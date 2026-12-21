@@ -86,7 +86,7 @@ def test_cli_jednorazowe_po_rocznym_przechodzi(spolka, capsys):
         "--jednorazowe",
     )
     assert kod == 0
-    assert "zapisane" in capsys.readouterr().out
+    assert "zapisane (jednorazowe)." in capsys.readouterr().out
     assert _wiersze(spolka, "SELECT rok, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2027, 0), (2028, 1)]
 
 

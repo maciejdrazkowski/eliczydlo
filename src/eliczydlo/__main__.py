@@ -2700,7 +2700,7 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                 )
                 print(
                     f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
-                    f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'}))."
+                    f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'})."
                 )
                 return 0
             if args.cit8_strata_polecenie == "usun-odliczenie":
