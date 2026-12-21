@@ -74,6 +74,7 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
+        "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
         "lista_stop_wypadkowych",
         "lista_umow_placowych",

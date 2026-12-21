@@ -12,6 +12,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, zasiej_ksiegi
@@ -198,3 +199,32 @@ def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
     assert "Brak podpisu sprawozdania" in odp.text
     # Odmowa przed zapisem: nie ma wpisu dziennika zapisu XML.
     assert liczba_dziennika(ustawienia, "sprawozdanie_xml") == 0
+
+
+@pytest.fixture
+def spolka_sprzed_okresu(klient, konto, baza_ksiegowa, ustawienia):
+    """Spółka wpisana do KRS w 2020 r., z jedynym okresem 2027 i bez roku poprzedniego: bilans odmawia."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip, rok=2027)
+    zdarzenia_podmiotu.zapisz_zdarzenie(
+        baza_ksiegowa,
+        rodzaj="wpis_krs",
+        data=date(2020, 3, 15),
+        kontekst=kontekst_testowy(reason="wpis KRS strony odmowy", nip=ustawienia.cfg.firma_nip),
+    )
+    return baza_ksiegowa
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_bez_roku_poprzedniego_pokazuje_tresc_odmowy(
+    klient, konto, csrf_sesji, spolka_sprzed_okresu, forma_prawna
+):
+    # Strona pokazuje to, co zwróciła usługa, a nie „Nie ma żadnego okresu obrotowego”, i nie pokazuje wydruków,
+    # które ta sama odmowa blokuje. Dokumentacja polityki zostaje.
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    tekst = tekst_widoczny(strona.text)
+    assert "Spółka istnieje od 2020-03-15" in tekst
+    assert "Nie ma żadnego okresu obrotowego" not in tekst
+    assert "Eksportuj sprawozdanie" not in tekst
+    assert "Pobierz e-Sprawozdanie XML" not in tekst
+    assert "Dokumentacja polityki" in tekst

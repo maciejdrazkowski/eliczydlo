@@ -16,7 +16,6 @@ handlowe (KPiR: 404).
 
 from __future__ import annotations
 
-from datetime import date
 from collections.abc import Callable
 from pathlib import Path
 
@@ -262,14 +261,12 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
 
 @router.post(f"{EKRAN.sciezka}/dokumentacja-polityki")
 def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> Response:
-    """Dokumentacja polityki na dzień wyświetlanego sprawozdania, ten sam dzień co
-    okno (`na_dzien` z `pobierz_sprawozdanie`)."""
+    """Dokumentacja polityki na dzień ostatniego okresu, ten sam dzień co okno
+    (`dzien_dokumentacji_polityki`). Odmowa sprawozdania jej nie blokuje."""
 
     def wykonaj(kon: KontekstEkranu) -> Path:
-        dane = polecenia.pobierz_sprawozdanie(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: dokumentacja polityki")
-        )
-        if not dane.okres_nazwa:
+        dzien = polecenia.dzien_dokumentacji_polityki(kon.conn)
+        if dzien is None:
             raise KsiegiError(
                 "Brak okresu obrotowego, więc nie ma dnia, na który opisać politykę.",
                 kod="ksiegi.okres_brak",
@@ -278,7 +275,7 @@ def dokumentacja_polityki(request: Request, token_operacji: str = Form("")) -> R
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst("strona: dokumentacja polityki"),
-            na_dzien=date.fromisoformat(dane.na_dzien),
+            na_dzien=dzien,
         )
 
     return plik_po_operacji(

@@ -8300,6 +8300,16 @@ def wydruk_dokumentacji_polityki(
     )
 
 
+def dzien_dokumentacji_polityki(conn: sqlite3.Connection) -> date | None:
+    """Dzień, na który ekran i strona drukują dokumentację polityki: koniec ostatniego okresu
+    obrotowego, jak `na_dzien` w `pobierz_sprawozdanie`. `None`, gdy nie ma żadnego okresu.
+
+    Nie liczy sprawozdania, więc odmowa sprawozdania (np. brak roku poprzedniego) tego dnia
+    nie blokuje: polityka nie zależy od bilansu."""
+    okres = _okres_ostatni(conn)
+    return None if okres is None else okres.data_do
+
+
 # ---------------------------------------------------------------------
 # Sprawozdanie: progi, zatrudnienie i podpis — adaptery nad `uslugi.ksiegi`
 # dla okna i strony. Liczby i daty przychodzą jako napisy, tu się parsują,

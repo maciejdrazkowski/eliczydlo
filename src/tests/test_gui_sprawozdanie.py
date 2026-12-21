@@ -61,6 +61,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import zdarzenia_podmiotu
 from tests import test_ksiegi_sprawozdanie_xml as sprawozdanie_xml_testy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -535,13 +536,11 @@ def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
     try:
         ekran = okno._ekran_sprawozdanie
         assert ekran is not None
-        with qtbot.waitSignal(
-            pomost_zadan.wynik_gotowy,
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: ekran._dane is not None and ekran._przycisk_dokumentacja.isEnabled(),
             timeout=10000,
-            check_params_cb=_wynik_zlecenia(sprawozdanie_modul._POL_SPRAWOZDANIE),
-        ):
-            ekran.odswiez()
-        assert ekran._przycisk_dokumentacja.isEnabled()
+        )
 
         with qtbot.waitSignal(
             pomost_zadan.wynik_gotowy,
@@ -560,6 +559,44 @@ def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
         assert plik.read_text(encoding="utf-8").startswith(
             "Dokumentacja przyjętych zasad (polityki) rachunkowości\n"
         )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_bez_roku_poprzedniego_zostawia_dokumentacje_polityki(
+    qtbot, dwie_formy, pomost_zadan, monkeypatch
+):
+    """Spółka istnieje od 2020 (wpis KRS), a jedyny okres to 2027: bilans odmawia, bo nie ma roku
+    poprzedniego. Dokumentacja polityki nie zależy od bilansu, więc przycisk zostaje włączony,
+    a wydruk bilansu i e-Sprawozdanie zostają wyłączone."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    conn = db.polacz(spolka.sciezka_bazy)
+    try:
+        zdarzenia_podmiotu.zapisz_zdarzenie(
+            conn,
+            rodzaj="wpis_krs",
+            data=date(2020, 3, 15),
+            kontekst=kontekst_testowy(reason="wpis KRS testu odmowy", nip=NIP_SPOLKA),
+        )
+    finally:
+        conn.close()
+    # Odmowa pokazuje się w oknie jako dialog; test sprawdza stan ekranu, nie modal.
+    monkeypatch.setattr(sprawozdanie_modul, "pokaz_blad_domenowy", lambda *_args, **_kwargs: None)
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        ekran.odswiez()
+        qtbot.waitUntil(
+            lambda: ekran._etykieta_stan.text() == "Nie udało się wczytać sprawozdania.",
+            timeout=10000,
+        )
+        qtbot.waitUntil(ekran._przycisk_dokumentacja.isEnabled, timeout=10000)
+        assert not ekran._przycisk_eksport.isEnabled()
+        assert not ekran._przycisk_xml.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
