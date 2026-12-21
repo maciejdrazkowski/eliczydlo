@@ -977,7 +977,7 @@ class EkranDokumenty(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wartosci = dialog.wartosci()
-        plik = dialog.plik()
+        plik: Path | PlikZLaptopa | None = dialog.plik()
         # Zdalnie skan idzie bajtami (`PlikZLaptopa`, wątek zamienia go na `dodaj_umowe_z_bajtow`).
         # Wątek lokalny dostaje zwykłą ścieżkę. Brak skanu to `None`, bez żadnego pliku.
         if plik is not None and self._watek.tryb_zdalny:
