@@ -128,16 +128,18 @@ def _dziennik(conn: sqlite3.Connection, operacja_nazwa: str) -> int:
     )
 
 
-def test_otwarcie_30_09_2027_zamyka_rok_dniem_przed_i_zaklada_okres_likwidacji(spolka):
+def test_otwarcie_30_09_2027_skraca_rok_i_zaklada_okres_likwidacji(spolka):
     """Otwarcie 30.09.2027: rok podatkowy kończy się 29.09.2027 (CIT art. 8 ust. 6, UoR art. 12
-    ust. 2 pkt 6), okres 2027 zamknięty; okres likwidacji od 30.09.2027 do 31.12.2027."""
+    ust. 2 pkt 6). Okres 2027 zostaje skrócony do 29.09.2027 i pozostaje otwarty, bo zamknięcie
+    to osobne polecenie. Okres likwidacji od 30.09.2027 do 31.12.2027."""
     cfg, conn = spolka
     wynik = _otworz(cfg, conn)
 
-    assert wynik.dzien_zamkniecia == date(2027, 9, 29)
+    assert wynik.ostatni_dzien_okresu_przed == date(2027, 9, 29)
+    assert wynik.okres_przed_zamkniety is False
     assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
     assert _okresy(conn) == [
-        ("2027", "2027-01-01", "2027-09-29", "zamkniety"),
+        ("2027", "2027-01-01", "2027-09-29", "otwarty"),
         ("Likwidacja od 30.09.2027 do 31.12.2027", "2027-09-30", "2027-12-31", "otwarty"),
     ]
     otwarta = uslugi_likwidacja.stan(conn)
@@ -145,6 +147,31 @@ def test_otwarcie_30_09_2027_zamyka_rok_dniem_przed_i_zaklada_okres_likwidacji(s
     assert (otwarta.data_otwarcia, otwarta.podstawa) == (date(2027, 9, 30), _PODSTAWA)
     assert _dziennik(conn, "otwarcie_likwidacji") == 1
     assert _dziennik(conn, "skrocenie_okresu_obrotowego") == 1
+
+
+def test_okres_skrocony_zostaje_otwarty_i_przyjmuje_dekret_z_dniem_granicy(spolka):
+    """Otwarcie 30.09.2027: okres 2027 kończy się 29.09.2027 i jest nadal otwarty, więc dekret z datą
+    29.09.2027 przechodzi. Termin zamknięcia ksiąg (3 miesiące od 30.09.2027, czyli 30.12.2027) jest w skrzynce."""
+    cfg, conn = spolka
+    _otworz(cfg, conn)
+    assert _okresy(conn)[0] == ("2027", "2027-01-01", "2027-09-29", "otwarty")
+    with operacja(conn, _kontekst()):
+        ksiegi_dziennik.zaksieguj(
+            conn,
+            data_operacji=date(2027, 9, 29),
+            data_zaksiegowania=date(2027, 9, 29),
+            opis="przychód na granicy roku",
+            pozycje=[
+                PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("100"), opis=None),
+                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100"), opis=None),
+            ],
+            typ_dowodu="wewnetrzny",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM dekret WHERE data_operacji = '2027-09-29'").fetchone()[0] >= 1
+    assert (
+        date(2027, 12, 30),
+        "Zamknięcie ksiąg na dzień 2027-09-29, najpóźniej 3 miesiące od 2027-09-30 (UoR art. 12 ust. 2 pkt 6)",
+    ) in _terminy(cfg, conn, date(2027, 10, 1))
 
 
 def test_otwarcie_z_przyszlosci_odmawia_przed_zapisem(spolka):
@@ -162,13 +189,14 @@ def test_otwarcie_z_przyszlosci_odmawia_przed_zapisem(spolka):
     assert _dziennik(conn, "otwarcie_likwidacji") == 0
 
     wynik = _otworz(cfg, conn, dzis=date(2027, 9, 30))
-    assert wynik.dzien_zamkniecia == date(2027, 9, 29)
+    assert wynik.ostatni_dzien_okresu_przed == date(2027, 9, 29)
 
 
-def test_wynik_roku_przeksieguje_sie_na_dzien_przed_otwarciem(spolka):
+def test_wynik_roku_przeksieguje_sie_przy_zamknieciu_na_dzien_przed_otwarciem(spolka):
     """Przychód 100 zł z 10.03.2027 (konto 700 Ma, 130 Wn) daje wynik 100 zł za rok 1.01 do 29.09.2027.
-    Przeksięgowanie wyniku jest datowane 29.09.2027, nie 31.12.2027: zestawienie na 30.09
-    pokazuje zerowe konta wynikowe, a wynik nie jest policzony dwa razy."""
+    Otwarcie niczego nie przeksięgowuje. Przeksięgowanie powstaje dopiero przy zamknięciu okresu
+    (`ksiegi zamknij`) i jest datowane 29.09.2027, nie 31.12.2027: zestawienie na 30.09 pokazuje
+    zerowe konta wynikowe, a wynik nie jest policzony dwa razy."""
     cfg, conn = spolka
     with operacja(conn, _kontekst()):
         ksiegi_dziennik.zaksieguj(
@@ -182,8 +210,12 @@ def test_wynik_roku_przeksieguje_sie_na_dzien_przed_otwarciem(spolka):
             ],
             typ_dowodu="wewnetrzny",
         )
-    wynik = _otworz(cfg, conn)
-    assert wynik.wynik_finansowy == Decimal("100")
+    _otworz(cfg, conn)
+    assert conn.execute("SELECT COUNT(*) FROM dekret WHERE opis LIKE 'Przeksięgowanie%'").fetchone()[0] == 0
+
+    okres_id = int(conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0])
+    wynik_zamkniecia = ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
+    assert wynik_zamkniecia.wynik_finansowy == Decimal("100")
     daty = [
         str(w[0])
         for w in conn.execute("SELECT data_operacji FROM dekret WHERE opis LIKE 'Przeksięgowanie%'")

@@ -1057,9 +1057,15 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
+    if wynik.okres_przed_zamkniety:
+        stan_przed = "był już zamknięty"
+    else:
+        stan_przed = (
+            f"jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres {wynik.okres_przed_id}`"
+        )
     print(
         f"Likwidacja otwarta {wynik.data_otwarcia.isoformat()} (zdarzenie nr {wynik.likwidacja_id}).\n"
-        f"  Okres „{wynik.okres_przed_nazwa}” zamknięty na dzień {wynik.dzien_zamkniecia.isoformat()}.\n"
+        f"  Okres „{wynik.okres_przed_nazwa}” kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()} i {stan_przed}.\n"
         f"  Okres „{wynik.okres_likwidacji_nazwa}” do {wynik.koniec_okresu_likwidacji.isoformat()}."
     )
     conn.close()
@@ -14382,7 +14388,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
     ksiegi_likwidacja_parser = ksiegi_sub.add_parser(
-        "likwidacja", help="otwarcie likwidacji spółki: księgi zamykają się dniem przed otwarciem"
+        "likwidacja", help="otwarcie likwidacji spółki: okres obrotowy kończy się dniem przed otwarciem"
     )
     ksiegi_likwidacja_sub = ksiegi_likwidacja_parser.add_subparsers(dest="ksiegi_likwidacja_polecenie")
     ksiegi_likwidacja_otworz = ksiegi_likwidacja_sub.add_parser(
