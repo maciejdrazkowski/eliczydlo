@@ -38,7 +38,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13, jpk_kwartalny
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -4753,10 +4753,10 @@ def _polecenie_jpk_uzgodnij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
-    """`jpk podglad` — czytelny podgląd JPK_V7M z samego pliku, nie z bazy:
+    """`jpk podglad` — czytelny podgląd JPK_V7M albo JPK_V7K z samego pliku, nie z bazy:
     widać, co naprawdę pójdzie do urzędu, razem z rozbieżnościami pól P_
-    wobec ewidencji. Plik bierze z okresu (`jpk_v7m_deklaracja`) albo z
-    `--plik`; do urzędu nic nie idzie, nic się nie zapisuje.
+    wobec ewidencji. Plik bierze z okresu (`jpk_v7m_deklaracja` albo `jpk_v7k_deklaracja`,
+    wg metody podatnika) albo z `--plik`; do urzędu nic nie idzie, nic się nie zapisuje.
 
     Ta sama funkcja usługi co okno i strona (reguła twarda 4). Kod wyjścia
     1 znaczy „są rozbieżności" — tak jak przy `jpk uzgodnij`."""
@@ -4769,7 +4769,18 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         if args.plik:
             wynik = uslugi_jpk.podglad_v7m_z_pliku(Path(args.plik))
         elif args.okres:
-            wynik = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, args.okres)
+            # Metoda podatnika wybiera plik, tak jak okno i strona. Gdy profil nie rozstrzyga, program odmawia.
+            kwartalny = jpk_kwartalny(conn, args.okres, date.min)
+            if kwartalny is None:
+                print(
+                    f"BŁĄD: z profilu nie da się ustalić, czy za {args.okres} składasz JPK_V7M czy JPK_V7K. "
+                    "Uzupełnij metodę JPK w profilu VAT."
+                )
+                return 1
+            if kwartalny:
+                wynik = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, args.okres)
+            else:
+                wynik = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, args.okres)
         else:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
