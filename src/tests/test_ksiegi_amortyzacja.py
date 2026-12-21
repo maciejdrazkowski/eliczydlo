@@ -812,11 +812,12 @@ def test_jednorazowy_odpis_przyjecia_w_grudniu_wchodzi_do_korekty_bez_dekretu(sp
 def test_samochod_po_koncu_planu_bilansowego_odejmuje_koszt_po_limicie(spolka) -> None:
     """Samochód osobowy 200 000 zł, spalinowy 120 g/km (limit 100 000 zł, udział 0,5).
 
-    Podatkowa 12% to 2 000 zł miesięcznie. Bilansowa 50% to 8 333,33 zł przez 24 miesiące,
-    czyli do grudnia 2028. Odpis za styczeń 2027 zaksięgowany: nadwyżka 1 000 zł ponad limit
-    trafia do nkup. W 2029 r. nie ma raty bilansowej, więc każdy miesiąc zmniejsza dochód o koszt
+    Podatkowa 12% to 2 000 zł miesięcznie. Bilansowa 60% to 10 000 zł miesięcznie,
+    czyli 20 rat od stycznia 2027 do sierpnia 2028 bez reszty (200 000 / 10 000).
+    Odpis za styczeń 2027 zaksięgowany: nadwyżka 1 000 zł ponad limit trafia do nkup. W 2029 r. nie ma raty bilansowej, więc każdy miesiąc zmniejsza dochód o koszt
     po limicie: 2 000 × 0,5 = 1 000 zł, razem 12 000 zł. Przed poprawką odejmowano pełne
-    2 000 zł, czyli 24 000 zł.
+    2 000 zł, czyli 24 000 zł. Przy bilansowej 50% zostaje reszta 0,08 zł na 2029-01: ten miesiąc ma
+    zaplanowaną, niezaksięgowaną ratę, więc nie wchodzi do korekty i 2029 dałby 11 000 zł.
     """
     conn, _ = spolka
     srodek_id = _przyjmij_skladnik(
@@ -836,9 +837,9 @@ def test_samochod_po_koncu_planu_bilansowego_odejmuje_koszt_po_limicie(spolka) -
     )
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
         conn,
-        kontekst=kontekst_testowy("stawka 50%"),
+        kontekst=kontekst_testowy("stawka 60%"),
         srodek_trwaly_id=srodek_id,
-        stawka=Decimal("0.50"),
+        stawka=Decimal("0.60"),
     )
     uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
         conn,
