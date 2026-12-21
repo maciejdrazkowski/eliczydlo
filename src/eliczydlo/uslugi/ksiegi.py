@@ -81,7 +81,6 @@ from eliczydlo.ksiegi.rozrachunki import (
     Wiekowanie,
     ZgodnoscZKsiega,
 )
-from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -1089,6 +1088,15 @@ def pieczec_okresu(conn: sqlite3.Connection, okres_id: int) -> sqlite3.Row | Non
     return ksiegi_zamkniecie.pieczec(conn, okres_id)
 
 
+def _poczatek_spolki(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Data powstania spółki do odmowy bez roku poprzedniego; reguła w `zdarzenia_podmiotu`."""
+    # Import w ciele funkcji: `zdarzenia_podmiotu` ciągnie `uslugi.ustawienia` i łańcuch
+    # usług księgowych, który wraca do tego modułu.
+    from eliczydlo.uslugi import zdarzenia_podmiotu
+
+    return zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+
+
 def sprawozdanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1109,7 +1117,7 @@ def sprawozdanie(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=na_dzien)
     ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
-        spr, poczatek_spolki=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        spr, poczatek_spolki=_poczatek_spolki(cfg, conn)
     )
     # Załącznik nr 5 jest uproszczeniem tylko dla jednostki mikro i małej. Spółka
     # ponad progami małej go nie dostaje, więc odmowa jest tu, a nie w kliencie.
@@ -1291,7 +1299,7 @@ def progi_jednostki(
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
-        spr, poczatek_spolki=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        spr, poczatek_spolki=_poczatek_spolki(cfg, conn)
     )
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
     pozycje = list(ocena.pozycje)
@@ -1649,7 +1657,7 @@ def sprawozdanie_xml(
         )
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None, zalaczniki=ZALACZNIKI_XML)
     ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
-        spr, poczatek_spolki=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        spr, poczatek_spolki=_poczatek_spolki(cfg, conn)
     )
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
@@ -1803,7 +1811,7 @@ def eksportuj_sprawozdanie(
 
     Zapis pliku idzie przez `core.plik_wyniku.zapisz_wpis_z_plikiem`: wpis i bajty w jednej transakcji, plik po commicie."""
     ksiegi_sprawozdanie.wymagaj_roku_poprzedniego(
-        sprawozdanie, poczatek_spolki=zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+        sprawozdanie, poczatek_spolki=_poczatek_spolki(cfg, conn)
     )
     katalog = cfg.sciezka("biezace") / str(sprawozdanie.na_dzien.year) / "sprawozdanie"
     sciezka = katalog / ksiegi_eksport.nazwa_pliku_sprawozdania(sprawozdanie)
