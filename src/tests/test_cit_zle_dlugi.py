@@ -328,6 +328,25 @@ def test_koszt_w_zlotych_z_faktury_w_walucie_liczy_baze_po_kursie_dekretu(spolka
     assert "4300.00 zł" in str(blad.value)
 
 
+def test_czesciowe_odliczenie_vat_zmienia_baze_kosztowa(spolka) -> None:
+    """Odliczenie VAT w 80 %: VAT odliczony to 230,00 × 0,8 = 184,00 zł, baza 1230,00 − 184,00 = 1046,00 zł.
+
+    Koszt 1046,00 zł przechodzi, 1046,01 zł odmawia. Saldo 615,00 zł z kosztem 500,00 zł daje
+    615 × 500 / 1230 = 250,00 zł, a nie 500,00 zł jak przy pełnym odliczeniu."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'czesciowe', proporcja_odliczenia = '0.8' "
+        "WHERE faktura_zakupu_id = (SELECT id FROM faktura_zakupu)"
+    )
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1046") == Decimal("1046.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00"), "500") == Decimal("250.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1046,01")
+    assert blad.value.kod == "cit.zly_dlug_koszt_zakres"
+    assert "1046.00 zł" in str(blad.value)
+
+
 def test_brak_faktury_zakupu_odmowa_zamiast_zgadywania(spolka) -> None:
     cfg, conn, _okres_id = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
