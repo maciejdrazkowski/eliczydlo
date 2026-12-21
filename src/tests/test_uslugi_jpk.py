@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -23,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -973,23 +975,47 @@ def test_plik_zgodny_z_danymi_przechodzi_kontrole_zgodnosci(tmp_path, conn):
     uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-08", sciezka.read_bytes())
 
 
+def _przygotuj_kpir(conn: sqlite3.Connection) -> None:
+    """Remanent początkowy roku 2026: bez niego KPiR nie przyjmuje przychodu."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+
+
+def _ksieguj_sprzedaz(conn: sqlite3.Connection, faktura_id: int, *, data: date, netto: str) -> None:
+    """Wpis KPiR dla faktury sprzedaży. Bramka kompletności księgi odmawia wysyłki, dopóki faktura
+    nie ma wpisu, więc test kontroli pliku musi go założyć, zanim dojdzie do kontroli zgodności."""
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=data.year,
+        miesiac=f"{data.year}-{data.month:02d}",
+        data_zdarzenia=data,
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa programistyczna",
+        kwota_netto=Decimal(netto),
+        nip_pracodawcow=[],
+        zrodlo_id=faktura_id,
+    )
+
+
 def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, kontekst):
     """Faktura dopisana po wygenerowaniu JPK nie może wyjść w starej deklaracji. Odmowa stoi
     przed wierszem próby i przed bramką, a komunikat każe wygenerować JPK od nowa."""
     cfg = _cfg(tmp_path)
-    rv.zasilanie_sprzedaz(
-        conn,
-        _dodaj_fakture_sprzedazy(
-            conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
-        ),
+    _przygotuj_kpir(conn)
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
+    _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
+    rv.zasilanie_sprzedaz(conn, f1)
     jpk_v7m.generuj(conn, cfg, "2026-08")
-    rv.zasilanie_sprzedaz(
-        conn,
-        _dodaj_fakture_sprzedazy(
-            conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)
-        ),
+    f2 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)
     )
+    _ksieguj_sprzedaz(conn, f2, data=date(2026, 8, 6), netto="2000.00")
+    rv.zasilanie_sprzedaz(conn, f2)
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(VatJpkError) as blad:
