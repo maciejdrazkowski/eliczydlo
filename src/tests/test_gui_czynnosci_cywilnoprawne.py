@@ -11,11 +11,13 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 from PySide6.QtCore import QDate
 
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import pcc
 from eliczydlo.gui.screens import czynnosci_cywilnoprawne as ekran_modul
 from eliczydlo.gui.screens.czynnosci_cywilnoprawne import EkranCzynnosciCywilnoprawne
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -126,3 +128,21 @@ def test_pole_pozyczkodawcy_jest_zablokowane_poza_pozyczka_zaciagnieta(qtbot, wa
 
     ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("pozyczka_zaciagnieta"))
     assert ekran._pozyczkodawca.isEnabled()
+
+
+def test_lista_okna_nazywa_pozyczke_od_wspolnika_w_mianowniku(qtbot, watek):
+    """Lista w oknie pokazuje pożyczkę od wspólnika jej własną nazwą, w mianowniku. Gdyby okno wróciło
+    do `RODZAJE`, ta pożyczka wyglądałaby jak pożyczka JDG, a testy usługi, CLI i strony by tego nie złapały."""
+    cfg, watek_, _sciezka = watek
+    ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    od_wspolnika = uslugi_czynnosci.Czynnosc(
+        id=1, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc=Decimal("1000"),
+        pozyczkodawca=pcc.POZYCZKODAWCA_WSPOLNIK, podatek_zl=5, termin=date(2027, 3, 24),
+    )
+
+    ekran._pokaz_stan((od_wspolnika,))
+
+    assert ekran._wynik.toPlainText() == (
+        "10.03.2027: pożyczka od wspólnika (zmiana umowy spółki), wartość 1000,00 zł, PCC 5 zł"
+    )
