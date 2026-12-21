@@ -13105,6 +13105,27 @@ def _polecenie_place_fep_ustaw(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_fep_zakoncz(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.zakoncz_znacznik_fep(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place fep zakoncz"),
+            umowa_id=args.umowa,
+            do_dnia_tekst=args.do_dnia,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Zakończono znacznik FEP umowy nr {args.umowa} do {args.do_dnia}.")
+    return 0
+
+
 def _polecenie_place_lista_nieobecnosc_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -18940,6 +18961,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
     place_fep_ustaw.add_argument("--od-dnia", required=True, metavar="RRRR-MM-DD", help="od którego dnia składka FEP się liczy")
     place_fep_ustaw.add_argument("--podstawa", required=True, metavar="TEKST", help="podstawa, na której praca jest szczególna")
+    place_fep_zakoncz = place_fep_sub.add_parser(
+        "zakoncz", help="ostatni dzień obowiązku FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych)"
+    )
+    place_fep_zakoncz.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_zakoncz.add_argument("--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień pracy w szczególnych warunkach")
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
@@ -20505,6 +20531,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "fep" and args.place_fep_polecenie == "ustaw":
             return _polecenie_place_fep_ustaw(args)
+        if args.place_polecenie == "fep" and args.place_fep_polecenie == "zakoncz":
+            return _polecenie_place_fep_zakoncz(args)
         if args.place_polecenie == "zasilek-zus":
             if args.place_zasilek_polecenie == "dodaj":
                 return _polecenie_place_zasilek_zus(args)

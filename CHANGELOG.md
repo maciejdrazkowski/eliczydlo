@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Znacznik FEP nie ma już domyślnie daty końca: program liczył składkę bezterminowo. Nowe `place fep zakoncz --umowa N --do-dnia RRRR-MM-DD` (okno Kartoteka płacowa, strona) wpisuje ostatni dzień obowiązku (art. 35 ust. 2 ustawy o emeryturach pomostowych). Miesiąc objęty znacznikiem tylko w części program odmawia, bo przepisy nie mówią, jak podzielić podstawę miesiąca na dni. Migracja 0281.
 - Usunięcie nkup, który ma odwrócenie (`cit roznica usun`), odmawia z numerem korekty odwracającej, którą trzeba usunąć pierwszą, zamiast surowego błędu bazy.
 - Pozycja podstawy ryczałtu (podział zysku, pokrycie straty, ukryte zyski, wydatki) można usunąć poleceniem `estonski podstawa usun`, w oknie i na stronie, jeśli nie wpłacono od niej ryczałtu i nie jest źródłem dywidendy; usunięcie zostaje w dzienniku. Ta sama uchwała wpisana drugi raz jest odmowa. Limit podziału zysku roku liczy się z sumy podziałów tego roku, nie z pojedynczej pozycji.
 - Raport dobowy z kasy (RO) wpisany drugi raz z tą samą datą, stawką i kwotą jest odmową, a nie drugim wierszem w JPK_V7M. Kwota inna niż w pierwszym raporcie tego dnia to druga kasa i przechodzi. Numer RO nadawany jest od najwyższego istniejącego w roku.

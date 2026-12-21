@@ -234,6 +234,7 @@ def kartoteka_placowa(request: Request) -> Response:
             "token_status_osoby": operacje.nowy_token(),
             "token_zwolnienie": operacje.nowy_token(),
             "token_fep": operacje.nowy_token(),
+            "token_fep_zakoncz": operacje.nowy_token(),
             "token_iwa": operacje.nowy_token(),
             "token_stopa_zakoncz": operacje.nowy_token(),
             "token_stopa_skoryguj": operacje.nowy_token(),
@@ -485,6 +486,37 @@ def znacznik_fep_strona(
         EKRAN,
         operacja="umowa_placowa_znacznik_fep",
         tytul="Znacznik FEP w kartotece osoby",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/fep-zakoncz")
+def zakoncz_fep_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    umowa_id: int = Form(...),
+    do_dnia: str = Form(""),
+) -> Response:
+    """Zakończenie znacznika FEP: ta sama funkcja co CLI `place fep zakoncz`. Pusta data to odmowa z komunikatem."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"do dnia FEP": do_dnia})
+        polecenia.zakoncz_znacznik_fep(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zakończenie FEP umowy nr {umowa_id}"),
+            umowa_id=umowa_id,
+            do_dnia_tekst=do_dnia.strip(),
+        )
+        return f"Zakończono znacznik FEP w umowie nr {umowa_id} do {do_dnia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="umowa_placowa_zakoncz_fep",
+        tytul="Zakończenie znacznika FEP w kartotece osoby",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -454,6 +454,49 @@ def test_ciaglosc_iwa_ze_strony_zapisuje_rok(klient, konto, csrf_sesji, ustawien
     assert wiersze(ustawienia, "SELECT rok FROM iwa_ciaglosc_zgloszenia") == [(2027,)]
 
 
+@pokrywa_mutacje("zakoncz_znacznik_fep")
+def test_zakoncz_fep_ze_strony_zapisuje_koniec_i_odmawia_bez_daty(klient, konto, csrf_sesji, ustawienia):
+    """Zakończenie znacznika FEP z formularza zapisuje ostatni dzień obowiązku; bez daty to odmowa bez zmiany wiersza.
+    Ta sama usługa co CLI `place fep zakoncz`."""
+    _umowa(klient, csrf_sesji)
+    umowa_id = _id_umowy(ustawienia)
+    odp = klient.post(
+        f"{URL}/fep",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-start",
+            "umowa_id": str(umowa_id),
+            "od_dnia": "2026-11-01",
+            "podstawa": "praca pod ziemią, wpis kadrowy",
+        },
+    )
+    assert "Zapisano znacznik FEP" in odp.text, odp.text
+
+    odp = klient.post(
+        f"{URL}/fep-zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-koniec-1",
+            "umowa_id": str(umowa_id),
+            "do_dnia": "",
+        },
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT do_dnia FROM ubezpieczony_fep") == [(None,)]
+
+    odp = klient.post(
+        f"{URL}/fep-zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "fep-koniec-2",
+            "umowa_id": str(umowa_id),
+            "do_dnia": "2026-11-30",
+        },
+    )
+    assert "Zakończono znacznik FEP w umowie nr" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT do_dnia FROM ubezpieczony_fep") == [("2026-11-30",)]
+
+
 @pokrywa_mutacje("ustaw_znacznik_fep")
 def test_znacznik_fep_ze_strony_zapisuje_wiersz_i_odmawia_bez_podstawy(klient, konto, csrf_sesji, ustawienia):
     """Znacznik FEP z formularza zapisuje dzień i podstawę w kartotece osoby; bez podstawy to odmowa bez wiersza.

@@ -33,8 +33,24 @@ def test_pracownik_bez_znacznika_nie_ma_fep():
     assert w.fep == Decimal("0")
 
 
-def test_znacznik_od_dnia_liczy_caly_miesiac_w_ktorym_dzien_przypada():
-    ostatni = date(2026, 11, 30)
-    assert fep.aktywny_w_miesiacu(None, ostatni) is False
-    assert fep.aktywny_w_miesiacu(fep.ZnacznikFep(1, date(2026, 11, 15), "praca pod ziemią"), ostatni) is True
-    assert fep.aktywny_w_miesiacu(fep.ZnacznikFep(1, date(2026, 12, 1), "praca pod ziemią"), ostatni) is False
+def test_znacznik_pokrywa_miesiac_w_calosci_albo_tylko_czesciowo():
+    pierwszy, ostatni = date(2026, 11, 1), date(2026, 11, 30)
+    caly = fep.ZnacznikFep(1, date(2026, 10, 1), "praca pod ziemią", date(2026, 11, 30))
+    assert fep.obejmuje_miesiac(caly, pierwszy, ostatni) is True
+    assert fep.obejmuje_caly_miesiac(caly, pierwszy, ostatni) is True
+
+    od_w_polowie = fep.ZnacznikFep(1, date(2026, 11, 15), "praca pod ziemią")
+    assert fep.obejmuje_miesiac(od_w_polowie, pierwszy, ostatni) is True
+    assert fep.obejmuje_caly_miesiac(od_w_polowie, pierwszy, ostatni) is False
+
+    do_w_polowie = fep.ZnacznikFep(1, date(2026, 10, 1), "praca pod ziemią", date(2026, 11, 15))
+    assert fep.obejmuje_miesiac(do_w_polowie, pierwszy, ostatni) is True
+    assert fep.obejmuje_caly_miesiac(do_w_polowie, pierwszy, ostatni) is False
+
+
+def test_znacznik_poza_miesiacem_nie_obejmuje_go():
+    pierwszy, ostatni = date(2026, 11, 1), date(2026, 11, 30)
+    od_grudnia = fep.ZnacznikFep(1, date(2026, 12, 1), "praca pod ziemią")
+    assert fep.obejmuje_miesiac(od_grudnia, pierwszy, ostatni) is False
+    do_pazdziernika = fep.ZnacznikFep(1, date(2026, 9, 1), "praca pod ziemią", date(2026, 10, 31))
+    assert fep.obejmuje_miesiac(do_pazdziernika, pierwszy, ostatni) is False

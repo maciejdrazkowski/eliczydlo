@@ -72,6 +72,7 @@ _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
+_POL_FEP_ZAKONCZ = "kartoteka_placowa_zakoncz_fep"
 _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
 
@@ -557,7 +558,7 @@ class _ZnacznikFepDialog(QDialog):
         self._podstawa.setObjectName("fep_podstawa")
         self._podstawa.setPlaceholderText("na jakiej podstawie praca jest szczególna")
         formularz = QFormLayout(self)
-        formularz.addRow("Od dnia (składka za cały miesiąc, w którym dzień przypada)", self._od_dnia)
+        formularz.addRow("Od dnia (składka w miesiącach objętych znacznikiem w całości)", self._od_dnia)
         formularz.addRow("Podstawa", self._podstawa)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -568,6 +569,28 @@ class _ZnacznikFepDialog(QDialog):
 
     def dane(self) -> dict[str, str]:
         return {"od_dnia_tekst": self._od_dnia.text().strip(), "podstawa": self._podstawa.text()}
+
+
+class _ZakonczenieFepDialog(QDialog):
+    """Ostatni dzień obowiązku FEP (art. 35 ust. 2 ustawy o emeryturach pomostowych). Pusta data to odmowa usługi."""
+
+    def __init__(self, u: UmowaPlacowa, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Zakończenie FEP: {u.imie} {u.nazwisko}")
+        self._do_dnia = QLineEdit()
+        self._do_dnia.setObjectName("fep_do_dnia")
+        self._do_dnia.setPlaceholderText("RRRR-MM-DD")
+        formularz = QFormLayout(self)
+        formularz.addRow("Ostatni dzień pracy w szczególnych warunkach", self._do_dnia)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        formularz.addRow(przyciski)
+
+    def dane(self) -> dict[str, str]:
+        return {"do_dnia_tekst": self._do_dnia.text().strip()}
 
 
 class _ZwolnienieArt21Dialog(QDialog):
@@ -669,6 +692,9 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_fep = QPushButton("Znacznik FEP…")
         self._przycisk_fep.setEnabled(False)
         self._przycisk_fep.clicked.connect(self._znacznik_fep)
+        self._przycisk_fep_zakoncz = QPushButton("Zakończ FEP…")
+        self._przycisk_fep_zakoncz.setEnabled(False)
+        self._przycisk_fep_zakoncz.clicked.connect(self._zakoncz_fep)
         self._przycisk_zwolnienie = QPushButton("Zwolnienie art. 21…")
         self._przycisk_zwolnienie.setEnabled(False)
         self._przycisk_zwolnienie.clicked.connect(self._zwolnienie)
@@ -694,6 +720,7 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_skoryguj_umowe)
         pasek_umow.addWidget(self._przycisk_zakoncz)
         pasek_umow.addWidget(self._przycisk_fep)
+        pasek_umow.addWidget(self._przycisk_fep_zakoncz)
         pasek_umow.addWidget(self._przycisk_zwolnienie)
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
@@ -902,6 +929,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_zwolnienie.setEnabled(u is not None)
         self._przycisk_podstawa_etatu.setEnabled(u is not None)
         self._przycisk_fep.setEnabled(u is not None)
+        self._przycisk_fep_zakoncz.setEnabled(u is not None)
         if u is None or mozna_zakonczyc:
             self._przycisk_zakoncz.setToolTip("")
         else:
@@ -918,6 +946,7 @@ class EkranKartotekaPlacowa(QWidget):
             self._przycisk_zwolnienie.setEnabled(False)
             self._przycisk_podstawa_etatu.setEnabled(False)
             self._przycisk_fep.setEnabled(False)
+            self._przycisk_fep_zakoncz.setEnabled(False)
             self._przycisk_zakoncz_stope.setEnabled(False)
             self._przycisk_skoryguj_stope.setEnabled(False)
             self._zaslona.pokaz("Wczytywanie danych…")
@@ -992,6 +1021,23 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_FEP,
             polecenia.ustaw_znacznik_fep,
             opis=f"Znacznik FEP w umowie nr {u.id}.",
+            umowa_id=u.id,
+            **dialog.dane(),
+        )
+
+    def _zakoncz_fep(self) -> None:
+        u = self._zaznaczona_umowa()
+        if u is None:
+            return
+        dialog = _ZakonczenieFepDialog(u, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_FEP_ZAKONCZ,
+            polecenia.zakoncz_znacznik_fep,
+            opis=f"Zakończenie FEP w umowie nr {u.id}.",
             umowa_id=u.id,
             **dialog.dane(),
         )

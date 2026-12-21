@@ -9830,6 +9830,25 @@ def ustaw_znacznik_fep(
     )
 
 
+def zakoncz_znacznik_fep(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    do_dnia_tekst: str,
+) -> None:
+    """Zakończenie znacznika FEP w kartotece osoby z umowy: ta sama funkcja co CLI `place fep zakoncz`. Okno i strona
+    przekazują napis z formularza. Bez znacznika, przed jego początkiem albo bez umowy o pracy odmowa bez zapisu."""
+    uslugi_place.zakoncz_znacznik_fep(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        do_dnia_tekst=do_dnia_tekst,
+    )
+
+
 def usun_nieobecnosc_zus_rsa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
