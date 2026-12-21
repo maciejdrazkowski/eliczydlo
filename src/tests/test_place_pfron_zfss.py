@@ -13,6 +13,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place import zfss as place_zfss
 from eliczydlo.uslugi import place as uslugi_place
@@ -417,3 +418,72 @@ def test_zfss_zero_etatow_z_wyborem_podaje_powod():
     )
     assert odpis.kwota == Decimal("0.00")
     assert "zero" in odpis.powod_braku
+
+
+# --- PFRON: przeciętny miesięczny stan, dzień po dniu ------------------------
+
+
+def _umowa_w_okresie(cfg, conn, kontekst, nr: int, *, od: str, do: str | None) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie=f"Pracownik{nr}",
+        nazwisko="Testowy",
+        pesel=_pesel_nr(nr),
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst=od,
+        obowiazuje_do_tekst=do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+    )
+
+
+def test_pfron_umowa_od_31_grudnia_liczy_sie_jeden_dzien(tmp_path, conn, kontekst):
+    """24 pełne etaty przez cały grudzień i jedna umowa od 31.12: przeciętnie 24 + 1/31 = 24,03 etatu,
+    poniżej progu 25, więc obowiązku nie ma. Dotąd miesiąc liczył się za cały, czyli 25 etatów i wpłata."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    for nr in range(1, 25):
+        _pracownik(cfg, conn, kontekst, nr)
+    _umowa_w_okresie(cfg, conn, kontekst, 25, od="2026-12-31", do=None)
+
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12")
+
+    assert wynik.etaty_zatrudnienia == Decimal(745) / Decimal(31)  # 24 x 31 dni + 1 dzień, przez 31 dni
+    assert wynik.obowiazek is False
+
+
+def test_pfron_dwie_kolejne_umowy_tej_samej_osoby_nie_dubluja_etatu(tmp_path, conn, kontekst):
+    """20 etatów przez grudzień; jedna osoba ma umowę 1.12–15.12 i kolejną 16.12–31.12 (ta sama osoba, bez nakładania).
+    Dni się nie nakładają, więc przeciętnie 20 + 15/31 + 16/31 = 21 etatów. Dotąd suma dawała 22."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    for nr in range(1, 20):
+        _pracownik(cfg, conn, kontekst, nr)
+    _umowa_w_okresie(cfg, conn, kontekst, 20, od="2026-12-01", do="2026-12-15")
+    _umowa_w_okresie(cfg, conn, kontekst, 20, od="2026-12-16", do=None)
+    assert place_kartoteka.etaty_w_okresie(conn, date(2026, 12, 1), date(2026, 12, 31)) == Decimal(21)
+
+
+def test_pfron_znacznik_od_16_grudnia_liczy_16_dni(tmp_path, conn, kontekst):
+    """Osoba z 1/1 przez cały grudzień i znacznik od 16.12 bez końca: w 16 dniach z 31 jest niepełnosprawna,
+    więc przeciętnie 16/31 etatu. Dotąd znacznik liczył cały miesiąc (1 etat)."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst="umiarkowany",
+        od_tekst="2026-12-16",
+        do_tekst=None,
+        podstawa="orzeczenie testowe nr 2",
+    )
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(
+        conn, date(2026, 12, 1), date(2026, 12, 31)
+    ) == Decimal(16) / Decimal(31)

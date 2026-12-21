@@ -827,31 +827,48 @@ def umowy_o_prace_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: d
 
 
 def etaty_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> Decimal:
-    """Suma etatów z umów o pracę nachodzących na `[pierwszy, ostatni]`. Umowa bez wymiaru to odmowa (`etat_umowy`)."""
-    return sum(
-        (etat_umowy(u) for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)), Decimal("0")
-    )
+    """Przeciętny stan etatów z umów o pracę w `[pierwszy, ostatni]`: suma etatów każdego dnia podzielona przez
+    liczbę dni (art. 21 ust. 1 ustawy o rehabilitacji, przeciętne miesięczne zatrudnienie). Umowa liczy się tylko
+    w dniach, w których obowiązuje, więc dwie kolejne umowy jednej osoby nie dublują etatu, a umowa od 31. dnia
+    daje 1/31. Dla jednego dnia to stan tego dnia. Umowa bez wymiaru to odmowa (`etat_umowy`)."""
+    return _przecietny_stan(conn, pierwszy, ostatni, tylko_niepelnosprawni=False)
 
 
 def etaty_niepelnosprawnych_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> Decimal:
-    """Etaty pracowników, którzy mają znacznik niepełnosprawności nachodzący na `[pierwszy, ostatni]`,
-    liczone z ich umów o pracę w tym samym okresie."""
-    osoby = {
-        int(w[0])
-        for w in conn.execute(
-            "SELECT ubezpieczony_id FROM znacznik_niepelnosprawnosci "
-            "WHERE od <= ? AND (do IS NULL OR do >= ?)",
-            (ostatni.isoformat(), pierwszy.isoformat()),
-        ).fetchall()
-    }
-    return sum(
-        (
-            etat_umowy(u)
-            for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)
-            if u.ubezpieczony_id in osoby
-        ),
-        Decimal("0"),
-    )
+    """Przeciętny stan etatów pracowników ze znacznikiem niepełnosprawności, liczony dzień po dniu: w dniu liczy
+    się tylko umowa osoby, której znacznik w tym dniu obowiązuje (znacznik z jednym dniem daje jeden dzień)."""
+    return _przecietny_stan(conn, pierwszy, ostatni, tylko_niepelnosprawni=True)
+
+
+def _przecietny_stan(
+    conn: sqlite3.Connection, pierwszy: date, ostatni: date, *, tylko_niepelnosprawni: bool
+) -> Decimal:
+    umowy = umowy_o_prace_w_okresie(conn, pierwszy, ostatni)
+    etaty = {u.id: etat_umowy(u) for u in umowy}
+    znaczniki: list[tuple[int, date, date | None]] = []
+    if tylko_niepelnosprawni:
+        znaczniki = [
+            (int(w[0]), date.fromisoformat(str(w[1])), None if w[2] is None else date.fromisoformat(str(w[2])))
+            for w in conn.execute(
+                "SELECT ubezpieczony_id, od, do FROM znacznik_niepelnosprawnosci "
+                "WHERE od <= ? AND (do IS NULL OR do >= ?)",
+                (ostatni.isoformat(), pierwszy.isoformat()),
+            ).fetchall()
+        ]
+    dni = (ostatni - pierwszy).days + 1
+    suma = Decimal("0")
+    for i in range(dni):
+        dzien = date.fromordinal(pierwszy.toordinal() + i)
+        for u in umowy:
+            if u.obowiazuje_od > dzien or (u.obowiazuje_do is not None and u.obowiazuje_do < dzien):
+                continue
+            if tylko_niepelnosprawni and not any(
+                osoba == u.ubezpieczony_id and od <= dzien and (do is None or do >= dzien)
+                for osoba, od, do in znaczniki
+            ):
+                continue
+            suma += etaty[u.id]
+    return suma / Decimal(dni)
 
 
 @dataclass(frozen=True)
