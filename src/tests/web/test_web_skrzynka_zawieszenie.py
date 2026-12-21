@@ -130,3 +130,67 @@ def test_zawieszenie_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawi
     assert wiersze(ustawienia, "SELECT od, do, rejestr FROM okres_zawieszenia") == [
         ("2027-02-01", "2027-03-31", "krs")
     ]
+
+
+_AKCJA_USUN = "/skrzynka/zawieszenie/usun"
+_FRAZA_USUN = "USUŃ ZAWIESZENIE"
+
+
+def _wpisz_okres_krs(klient, csrf_sesji) -> None:
+    odp = klient.post(
+        _AKCJA_ZAWIESZENIE,
+        data={"csrf": csrf_sesji, "token_operacji": _token_zawieszenia(klient), "od": "2027-02-01", "do": "2027-03-31", "podstawa": "wpis KRS 1/2027"},
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("usun_zawieszenie")
+def test_lista_pokazuje_wpisany_okres_i_usuniecie_go_kasuje_wiersz(klient, csrf_sesji, ustawienia: Any) -> None:
+    _wpisz_okres_krs(klient, csrf_sesji)
+    strona = klient.get("/skrzynka").text
+    assert "wpis KRS 1/2027" in strona
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+
+    odp = klient.post(
+        _AKCJA_USUN,
+        data={"csrf": csrf_sesji, "token_operacji": token_formularza(strona, _AKCJA_USUN), "zawieszenie_id": str(numer), "potwierdzenie": _FRAZA_USUN},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(0,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("usun_zawieszenie")
+def test_usuniecie_bez_potwierdzenia_to_400_bez_zmiany(klient, csrf_sesji, ustawienia: Any) -> None:
+    _wpisz_okres_krs(klient, csrf_sesji)
+    strona = klient.get("/skrzynka").text
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+
+    odp = klient.post(
+        _AKCJA_USUN,
+        data={"csrf": csrf_sesji, "token_operacji": token_formularza(strona, _AKCJA_USUN), "zawieszenie_id": str(numer), "potwierdzenie": "tak"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 400
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(1,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("usun_zawieszenie")
+def test_usuniecie_nieistniejacego_okresu_to_409(klient, csrf_sesji, ustawienia: Any) -> None:
+    _wpisz_okres_krs(klient, csrf_sesji)
+    strona = klient.get("/skrzynka").text
+
+    odp = klient.post(
+        _AKCJA_USUN,
+        data={"csrf": csrf_sesji, "token_operacji": token_formularza(strona, _AKCJA_USUN), "zawieszenie_id": "999", "potwierdzenie": _FRAZA_USUN},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(1,)]
