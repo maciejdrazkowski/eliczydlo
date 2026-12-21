@@ -439,9 +439,11 @@ def test_dokonczenie_przerwanej_korekty_ksieguje_ja_jak_korekte(cfg, conn, ksef,
         raise RuntimeError("awaria po wysyłce")
 
     monkeypatch.setattr(uslugi_faktury.rv_model, "zasilanie_sprzedaz", wybuchnij)
-    with pytest.raises(RuntimeError, match="awaria po wysyłce"):
-        _koryguj(cfg, conn, ksef)
+    przerwana = _koryguj(cfg, conn, ksef)
     monkeypatch.undo()
+    # Awaria po wysyłce wraca wynikiem z numerem KSeF, a zapis KPiR i rejestru VAT się wycofuje (reguła 8).
+    assert przerwana.nie_dokonczono is not None and "awaria po wysyłce" in przerwana.nie_dokonczono
+    assert przerwana.kpir_wpis_id is None and przerwana.rejestr_vat_id is None
 
     [brak] = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert brak.numer == "FK/2026/1" and brak.brak_kpir and brak.brak_rejestru_vat

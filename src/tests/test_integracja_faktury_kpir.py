@@ -360,18 +360,22 @@ def _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch) -> int:
     monkeypatch.setattr(uslugi_faktury.rv_model, "zasilanie_sprzedaz", wybuchnij)
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
-        with pytest.raises(RuntimeError, match="symulacja awarii"):
-            uslugi_faktury.wystaw_i_zaksieguj(
-                cfg,
-                conn,
-                _zbuduj_dane,
-                rok=2026,
-                nabywca_nip="1111111111",
-                tryb="online",
-                srodowisko="test",
-                http=client,
-                kontekst=kontekst_testowy("wystaw_i_zaksieguj"),
-            )
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst_testowy("wystaw_i_zaksieguj"),
+        )
+
+    # Faktura jest już w KSeF: awaria po wysyłce wraca wynikiem z numerem, a nie wyjątkiem (AGENTS, reguła 8).
+    assert wynik.nie_dokonczono is not None and "symulacja awarii" in wynik.nie_dokonczono
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert wynik.kpir_wpis_id is None and wynik.rejestr_vat_id is None
 
     monkeypatch.undo()
 
