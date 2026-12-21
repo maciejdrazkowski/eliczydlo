@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import inspect
 from datetime import date
 from decimal import Decimal
 
@@ -30,6 +31,7 @@ from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
@@ -289,3 +291,47 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
     ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
     ekran._ustaw_stan_przyciskow()
     assert not ekran._przycisk_odliczenie_importu.isEnabled()
+
+
+def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
+    """Reguła 5: każde pole przemieszczenia zaczyna się puste albo na „— wybierz —”."""
+    dialog = dialogi_ksef_modul.PrzemieszczenieDialog()
+    qtbot.addWidget(dialog)
+    assert dialog.parametry() == {
+        "rodzaj": "", "data": "", "kraj": "", "nr_vat_ue": "", "wartosc": "",
+        "stawka": "", "odliczenie": "", "punkt": "", "data_powrotu": "",
+    }
+
+
+def test_dialog_przemieszczenia_wnt_daje_argumenty_polecenia(qtbot):
+    """Klucze formularza to dokładnie argumenty `polecenia.zapisz_przemieszczenie` (bez cfg, conn, kontekst)."""
+    dialog = dialogi_ksef_modul.PrzemieszczenieDialog()
+    qtbot.addWidget(dialog)
+    dialog._rodzaj.setCurrentIndex(dialog._rodzaj.findData("wnt"))
+    dialog._data.setText("2026-12-10")
+    dialog._kraj.setText("DE")
+    dialog._nr_vat_ue.setText("DE123456789")
+    dialog._wartosc.setText("10000")
+    dialog._stawka.setCurrentIndex(dialog._stawka.findData("23"))
+    dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("tak"))
+    parametry = dialog.parametry()
+    assert parametry["rodzaj"] == "wnt"
+    assert (parametry["stawka"], parametry["odliczenie"], parametry["punkt"]) == ("23", "tak", "")
+    sygnatura = inspect.signature(polecenia.zapisz_przemieszczenie).parameters
+    assert set(parametry) == set(sygnatura) - {"cfg", "conn", "kontekst"}
+
+
+def test_dialog_magazynu_call_off_daje_argumenty_polecenia(qtbot):
+    dialog = dialogi_ksef_modul.CallOffDialog()
+    qtbot.addWidget(dialog)
+    assert set(dialog.parametry().values()) == {""}
+    dialog._nabywca.setText("Abonent")
+    dialog._nr_vat_nabywcy.setText("DE987654321")
+    dialog._nr_vat_wlasny.setText("PL1234567890")
+    dialog._data_wysylki.setText("2026-12-01")
+    dialog._data_wprowadzenia.setText("2026-12-05")
+    dialog._wartosc.setText("5000")
+    parametry = dialog.parametry()
+    sygnatura = inspect.signature(polecenia.zapisz_call_off).parameters
+    assert set(parametry) == set(sygnatura) - {"cfg", "conn", "kontekst"}
+    assert parametry["nr_vat_nabywcy"] == "DE987654321"
