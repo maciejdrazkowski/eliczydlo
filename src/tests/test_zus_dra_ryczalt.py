@@ -27,9 +27,8 @@ def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
     _cfg, conn = _zbuduj_baze(tmp_path)
     try:
         _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-        # Tryb składek społecznych nie dotyczy zdrowotnej ryczałtu, więc przekazujemy None.
         wynik, podstawa, przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", None, Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
         )
     finally:
         conn.close()
@@ -76,7 +75,7 @@ def test_skladka_ryczaltu_w_dra_przy_braku_przychodu_jest_minimalna_podstawa_zer
     _cfg, conn = _zbuduj_baze(tmp_path)
     try:
         wynik, podstawa, _przychod = uslugi_zus._zdrowotna_wlasciciela(
-            conn, "2026-03", None, Decimal("3499.50"), _cfg.data_rozpoczecia
+            conn, "2026-03", Decimal("3499.50"), _cfg.data_rozpoczecia
         )
     finally:
         conn.close()

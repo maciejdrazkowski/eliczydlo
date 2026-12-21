@@ -445,7 +445,6 @@ def skladka_za_miesiac_wg_profilu(
     conn: sqlite3.Connection,
     miesiac: str,
     *,
-    skladki_spoleczne: Decimal,
     od_dzialalnosci: date | None = None,
 ) -> SkladkaZaMiesiacWgProfilu:
     """Składka zdrowotna należna ZA `miesiac`, z formą rozstrzygniętą PER

@@ -263,11 +263,11 @@ def skladki_miesieczne(
     biezacy_miesiac = dzis.strftime("%Y-%m")
 
     wynik: list[SkladkaMiesieczna] = []
+    # Początek działalności to miesiąc startowy. Narastający dochód i składki z kartoteki liczą się od
+    # niego, nie od początku roku: miesiące przed startem nie mają tytułu do ubezpieczenia i nie są odmową.
+    od_dzialalnosci = date.fromisoformat(f"{miesiac_startowy}-01")
     for miesiac in objete:
-        odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, miesiac)
-        w = deklaracja.skladka_za_miesiac_wg_profilu(
-            conn, miesiac, skladki_spoleczne=odliczenie.odliczenie_pit
-        )
+        w = deklaracja.skladka_za_miesiac_wg_profilu(conn, miesiac, od_dzialalnosci=od_dzialalnosci)
         wynik.append(
             SkladkaMiesieczna(
                 miesiac=miesiac,
