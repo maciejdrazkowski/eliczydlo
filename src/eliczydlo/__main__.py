@@ -9380,7 +9380,7 @@ def _polecenie_kpir_srodek_wpisy_zbycia(args: argparse.Namespace) -> int:
         print("Brak wpisów faktur sprzedaży z przychodem do wskazania przy zbyciu.")
         return 0
     for w in wpisy:
-        print(f"[{w.id}] {w.miesiac}  {w.dowod or 'bez numeru'}  {w.opis}")
+        print(f"[{w.id}] {w.miesiac}  {w.dowod or 'bez numeru'}  {w.zrodlo}  {w.opis}")
         print(
             f"      przychód {formatuj_kwote(w.przychod)} zł, "
             f"dostępne {formatuj_kwote(w.dostepny)} zł"

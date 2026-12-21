@@ -395,7 +395,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         for wpis in wpisy_faktur:
             numer = wpis.dowod or "bez numeru"
             self._wpis_faktury.addItem(
-                f"{wpis.miesiac} · {numer} · {wpis.opis} · dostępne {formatuj_kwote(wpis.dostepny)} zł",
+                f"{wpis.miesiac} · {numer} · {wpis.zrodlo} · {wpis.opis} · dostępne {formatuj_kwote(wpis.dostepny)} zł",
                 wpis.id,
             )
 

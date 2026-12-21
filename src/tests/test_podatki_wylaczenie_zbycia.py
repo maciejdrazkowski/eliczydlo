@@ -1020,10 +1020,12 @@ def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connectio
     assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "2026-09-20"
 
 
-def test_lista_wpisow_faktur_do_zbycia_pomija_wylaczone_i_wpisy_bez_faktury(conn: sqlite3.Connection):
+def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: sqlite3.Connection):
+    # Ręczny przychód (bez faktury z programu) jest na liście, bo sprzedaż zaksięgowaną ręcznie
+    # też trzeba wskazać, żeby nie zapisać jej drugi raz. Pełnie wyłączona faktura znika.
     pelny = _sprzedaz_z_faktury(conn, date(2026, 9, 2), "20000", 8)
     czesc = _sprzedaz_z_faktury(conn, date(2026, 8, 3), "30000", 9)
-    _przychod(conn, "2026-09", date(2026, 9, 5), "1000", "Usługi bez faktury z programu")
+    reczny = _przychod(conn, "2026-09", date(2026, 9, 5), "1000", "Sprzedaż prasy na umowę")
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Prasa",
@@ -1043,4 +1045,10 @@ def test_lista_wpisow_faktur_do_zbycia_pomija_wylaczone_i_wpisy_bez_faktury(conn
 
     wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
 
-    assert [(w.id, w.dostepny) for w in wpisy] == [(czesc, Decimal("30000"))]
+    # Od najnowszego miesiąca: ręczny z września, potem faktura z sierpnia.
+    assert [(w.id, w.dostepny, w.reczny) for w in wpisy] == [
+        (reczny, Decimal("1000"), True),
+        (czesc, Decimal("30000"), False),
+    ]
+    assert wpisy[0].zrodlo == "wpis ręczny"
+    assert wpisy[1].zrodlo == "faktura z programu"

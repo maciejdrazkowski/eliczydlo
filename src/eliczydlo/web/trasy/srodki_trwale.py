@@ -126,7 +126,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "wpisy_faktur": [
             {
                 "id": str(w.id),
-                "etykieta": f"{w.miesiac} · {w.dowod or 'bez numeru'} · {w.opis} · dostępne {kwota(w.dostepny)} zł",
+                "etykieta": f"{w.miesiac} · {w.dowod or 'bez numeru'} · {w.zrodlo} · {w.opis} · dostępne {kwota(w.dostepny)} zł",
             }
             for w in polecenia.pobierz_wpisy_faktur_do_zbycia(kon.cfg, kon.conn, kontekst=kontekst)
         ],

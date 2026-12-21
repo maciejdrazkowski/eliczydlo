@@ -782,32 +782,39 @@ class WynikZbycia:
 
 @dataclass(frozen=True)
 class WpisFakturyDoZbycia:
-    """Wpis KPiR z faktury sprzedaży, który można wskazać przy zbyciu składnika."""
+    """Wpis KPiR przychodu, który można wskazać przy zbyciu składnika."""
 
     id: int
     miesiac: str
-    #: Numer faktury (kol. 4); pusty, gdy wpis go nie ma.
+    #: Numer dowodu (kol. 4); pusty, gdy wpis go nie ma.
     dowod: str
     opis: str
     #: Kol. 11 wpisu.
     przychod: Decimal
     #: Kol. 11 pomniejszona o to, co już wyłączono z podstawy składki.
     dostepny: Decimal
+    #: `True`: przychód wpisany ręcznie, bez faktury z programu (`zrodlo_id` NULL).
+    reczny: bool
+
+    @property
+    def zrodlo(self) -> str:
+        """Napis o pochodzeniu wpisu dla okna, strony i CLI."""
+        return "wpis ręczny" if self.reczny else "faktura z programu"
 
 
 def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbycia, ...]:
     """Wpisy faktur sprzedaży z programu, z których coś jeszcze można wyłączyć z podstawy
-    składki, od najnowszego miesiąca. Wpis bez `zrodlo_id` to przychód bez faktury z programu, więc
-    na liście go nie ma. Okno, strona i CLI czytają tę samą funkcją."""
+    składki, od najnowszego miesiąca. Na liście są też przychody wpisane ręcznie (`zrodlo_id`
+    NULL, `zrodlo_typ` ten sam co faktury). Okno, strona i CLI czytają tę samą funkcją."""
     wylaczone: dict[int, Decimal] = {}
     for wpis_id, przychod in conn.execute(
         "SELECT kpir_wpis_id, przychod FROM wylaczenie_ze_skladki WHERE kpir_wpis_id IS NOT NULL"
     ).fetchall():
         wylaczone[wpis_id] = wylaczone.get(wpis_id, Decimal("0")) + Decimal(przychod)
     wynik: list[WpisFakturyDoZbycia] = []
-    for wpis_id, miesiac, dowod, opis, kol11 in conn.execute(
-        "SELECT id, miesiac, kol4_nr_dowodu, kol8_opis, kol11_razem_przychod FROM kpir_wpis "
-        "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id IS NOT NULL ORDER BY miesiac DESC, id DESC"
+    for wpis_id, miesiac, zrodlo_id, dowod, opis, kol11 in conn.execute(
+        "SELECT id, miesiac, zrodlo_id, kol4_nr_dowodu, kol8_opis, kol11_razem_przychod FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY miesiac DESC, id DESC"
     ).fetchall():
         przychod = Decimal(kol11)
         dostepny = przychod - wylaczone.get(wpis_id, Decimal("0"))
@@ -820,6 +827,7 @@ def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbyci
                     opis=opis or "",
                     przychod=przychod,
                     dostepny=dostepny,
+                    reczny=zrodlo_id is None,
                 )
             )
     return tuple(wynik)
