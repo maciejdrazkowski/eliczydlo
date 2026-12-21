@@ -244,6 +244,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0239_vat_kasowy_zakup",
         "0244_vat_rr_koszt_przy_wystawieniu",
         "0245_oss",
+        "0282_czynnosc_pozyczka_wspolnika",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -654,3 +655,60 @@ def test_migracja_0214_przebudowa_zachowuje_wiersze_i_dopuszcza_brak_nieruchomos
         conn.execute(
             "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, miesiac_oddania) VALUES (9, 13)"
         )
+
+
+def test_migracja_0282_przebudowa_zachowuje_wiersze_i_licznik_i_przyjmuje_wspolnika(tmp_path):
+    """0282 przebudowuje `czynnosc_cywilnoprawna`, żeby `pozyczkodawca` przyjął `wspolnik`. Wiersze
+    z `id`, kwotami, czasem wpisu i `entity_id` przechodzą bez zmian. Licznik AUTOINCREMENT nie cofa
+    się po usuniętym ostatnim wierszu, więc numer 7 nie wraca do nowej czynności. Przed 0282
+    `wspolnik` jest odrzucany, a `i_grupa` odrzucany jest zawsze."""
+    katalog = tmp_path / "przed0282"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0282_czynnosc_pozyczka_wspolnika":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0282.db")
+    db.migruj(conn, katalog=katalog)
+    conn.executemany(
+        "INSERT INTO czynnosc_cywilnoprawna (id, rodzaj, data, wartosc_grosze, pozyczkodawca, wpisano_ts, entity_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (1, "zakup_od_osoby_prywatnej", "2027-03-10", 350000, None, "2026-12-01T10:00:00.000Z", "PODMIOT-A"),
+            (2, "pozyczka_zaciagnieta", "2027-03-11", 100000, "inny", "2026-12-02T10:00:00.000Z", "PODMIOT-A"),
+            (7, "pozyczka_zaciagnieta", "2027-03-12", 100000, "inny", "2026-12-03T10:00:00.000Z", "PODMIOT-A"),
+        ],
+    )
+    conn.execute("DELETE FROM czynnosc_cywilnoprawna WHERE id = 7")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO czynnosc_cywilnoprawna (rodzaj, data, wartosc_grosze, pozyczkodawca) "
+            "VALUES ('pozyczka_zaciagnieta', '2027-03-13', 100000, 'wspolnik')"
+        )
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT id, rodzaj, data, wartosc_grosze, pozyczkodawca, wpisano_ts, entity_id "
+        "FROM czynnosc_cywilnoprawna ORDER BY id"
+    ).fetchall() == [
+        (1, "zakup_od_osoby_prywatnej", "2027-03-10", 350000, None, "2026-12-01T10:00:00.000Z", "PODMIOT-A"),
+        (2, "pozyczka_zaciagnieta", "2027-03-11", 100000, "inny", "2026-12-02T10:00:00.000Z", "PODMIOT-A"),
+    ]
+    kursor = conn.execute(
+        "INSERT INTO czynnosc_cywilnoprawna (rodzaj, data, wartosc_grosze, pozyczkodawca) "
+        "VALUES ('pozyczka_zaciagnieta', '2027-03-13', 100000, 'wspolnik')"
+    )
+    assert kursor.lastrowid == 8
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO czynnosc_cywilnoprawna (rodzaj, data, wartosc_grosze, pozyczkodawca) "
+            "VALUES ('pozyczka_zaciagnieta', '2027-03-14', 100000, 'i_grupa')"
+        )
+    wyzwalacze = {
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'czynnosc_cywilnoprawna'"
+        )
+    }
+    assert wyzwalacze == {"trg_czynnosc_cywilnoprawna_entity_id"}
