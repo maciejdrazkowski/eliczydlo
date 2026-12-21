@@ -705,7 +705,9 @@ def zestawienie_pfron_strona(
     wylaczone_etaty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"miesiąc": okres, "etaty wyłączone": wylaczone_etaty})
+        # Pole wyłączeń nie jest wymagane: poniżej progu brak liczby nie zmienia wyniku, a od progu
+        # usługa sama odmawia z pytaniem, więc strona nie ma tu własnego warunku.
+        uzupelnij({"miesiąc": okres})
         wplata = polecenia.zestawienie_pfron(
             kon.cfg,
             kon.conn,
