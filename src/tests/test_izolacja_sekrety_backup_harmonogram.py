@@ -13,8 +13,7 @@ rzeczy nie leżą w katalogu podmiotu i dlatego nie chroni ich nic z powyższych
 
 Każdy z tych trzech dostaje tu parę: test IZOLACJI (dwa katalogi
 konfiguracyjne w `tmp_path`, asercja że ścieżki/nazwy się NIE pokrywają) i
-test REGRESJI układu jednopodmiotowego (istniejąca instalacja właściciela
-ma działać dalej bez ręcznej przeprowadzki).
+test, że płaski układ sprzed podziału na podmioty nie jest czytany.
 
 Czwarta sekcja domyka te trzy od strony odbiorcy: zamiast budować
 configi ręcznie, zakłada dwa podmioty PROCEDURĄ (`uslugi.inicjacja.
@@ -171,72 +170,33 @@ def test_wzgledny_katalog_sekretow_idzie_za_katalogiem_configu(tmp_path: Path) -
     assert a.sekrety_katalog_wspolny != b.sekrety_katalog_wspolny
 
 
-def test_stary_plaski_uklad_dziala_dalej_bez_przeprowadzki(
+def test_plaski_material_sprzed_podzialu_nie_jest_czytany(
     tmp_path: Path, wspolny_katalog_sekretow: Path
 ) -> None:
-    """REGRESJA układu jednopodmiotowego. Instalacja właściciela ma
-    `ksef-test.p12` i `secrets.toml` leżące wprost w katalogu sekretów,
-    bez segmentu NIP-u. Program przyjmuje je za materiał bieżącego
-    podmiotu i mówi o tym wprost — plik sekretów należy do właściciela i
-    zmiana układu w programie nie ma prawa unieruchomić mu konfiguracji."""
-    a = _podmiot(
-        tmp_path / "firma-a",
+    """Płaski układ katalogu sekretów (`ksef-test.p12` wprost w katalogu
+    wspólnym, bez segmentu NIP-u) NIE jest brany za materiał podmiotu,
+    nawet gdy drugi podmiot jeszcze nie ma podkatalogu. Plik nie ma
+    jednoznacznego właściciela, a program nie zgaduje: odczyt zwraca brak
+    certyfikatu, a plik zostaje tam, gdzie leżał, do ręcznego przeniesienia."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
         nip=NIP_A,
-        nazwa="A",
+        nazwa="JDG",
         sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-
-    cert = sekrety.wczytaj_certyfikat_ksef(a, "test")
-
-    assert cert is not None, "stary układ ma działać dalej, bez ręcznej przeprowadzki"
-    assert cert.ostrzezenie_bezpieczenstwa is not None
-    assert "ksef-test.p12" in cert.ostrzezenie_bezpieczenstwa
-    assert NIP_A in cert.ostrzezenie_bezpieczenstwa, (
-        "komunikat ma powiedzieć, KTÓRY podmiot przyjął stary materiał za swój"
-    )
-
-
-def test_plaski_material_gasnie_gdy_katalog_ma_juz_drugi_podmiot(
-    tmp_path: Path, wspolny_katalog_sekretow: Path
-) -> None:
-    """Cena migracji łagodnej, zamknięta w jednym warunku. Dopóki
-    instalacja jest jednopodmiotowa, płaski materiał nie ma innego
-    właściciela niż ten jeden podmiot. Gdy w katalogu wspólnym pojawia
-    się podkatalog DRUGIEGO podmiotu, płaski materiał przestaje mieć
-    jednoznacznego właściciela — i wtedy program go NIE przyjmuje, tylko
-    schodzi na zwykłą odmowę z instrukcją."""
-    a = _podmiot(
-        tmp_path / "firma-a",
-        nip=NIP_A,
-        nazwa="A",
+    spolka = _podmiot(
+        tmp_path / "firma-spolka",
+        nip=NIP_B,
+        nazwa="Spółka",
         sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is not None
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(_wygeneruj_p12(None))
 
-    (wspolny_katalog_sekretow / NIP_B).mkdir()
-
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is None
-    assert sekrety.sciezka_sekretu(a, "ksef-test.p12").parent == a.sekrety_katalog
-
-
-def test_katalog_nie_bedacy_nipem_nie_udaje_drugiego_podmiotu(
-    tmp_path: Path, wspolny_katalog_sekretow: Path
-) -> None:
-    """Właściciel trzyma w katalogu sekretów także rzeczy niezwiązane z
-    tym programem (patrz docstring `core.sekrety`). Podkatalog `kopie` nie
-    ma prawa wyglądać jak drugi podmiot i wyłączać migracji łagodnej."""
-    a = _podmiot(
-        tmp_path / "firma-a",
-        nip=NIP_A,
-        nazwa="A",
-        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
-    )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-    (wspolny_katalog_sekretow / "kopie").mkdir()
-
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is not None
+    assert sekrety.wczytaj_certyfikat_ksef(jdg, "test") is None
+    assert sekrety.wczytaj_certyfikat_ksef(spolka, "test") is None
+    assert sekrety.sciezka_sekretu(jdg, "ksef-test.p12") == jdg.sekrety_katalog / "ksef-test.p12"
+    assert plaski.is_file()
 
 
 # --------------------------------------------------------------------------
