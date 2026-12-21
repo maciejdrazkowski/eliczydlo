@@ -97,6 +97,36 @@ def test_samochod_200_000_bez_kategorii_nie_dostaje_odpisu(conn: sqlite3.Connect
     assert blad.value.kod == "kpir.samochod_bez_kategorii"
 
 
+@pytest.mark.parametrize(
+    ("data_przyjecia", "wartosc", "prog_w_odmowie"),
+    [
+        # Przed 1.01.2026 najniższy limit to lit. c 150 000 zł (art. 30 ustawy z 2.12.2021).
+        # 120 000 zł mieści się w limicie bez kategorii: odpis 120 000 × 20 % / 12 = 2 000,00 zł idzie w całości.
+        (date(2025, 6, 1), Decimal("120000"), None),
+        # 160 000 zł przekracza 150 000 zł, więc odpis wymaga kategorii.
+        (date(2025, 6, 1), Decimal("160000"), "150000"),
+        # Od 1.01.2026 najniższy limit to 100 000 zł: 120 000 zł już wymaga kategorii.
+        (date(2026, 1, 1), Decimal("120000"), "100000"),
+    ],
+)
+def test_samochod_bez_kategorii_prog_zalezy_od_daty_przyjecia(
+    conn: sqlite3.Connection, data_przyjecia: date, wartosc: Decimal, prog_w_odmowie: str | None
+):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód", "741", data_przyjecia, wartosc, Decimal("0.20")
+    )
+    if prog_w_odmowie is None:
+        wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+        conn.row_factory = sqlite3.Row
+        wpis = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+        assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("2000.00")
+        return
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.samochod_bez_kategorii"
+    assert f"ponad {prog_w_odmowie} zł" in str(blad.value)
+
+
 def test_samochod_kategoria_c_ksiegowany_z_limitem(conn: sqlite3.Connection):
     # Ręcznie: odpis miesięczny 200 000 × 20 % / 12 = 3 333,33 zł. Limit lit. c 100 000 zł:
     # udział 100 000 / 200 000 = 0,5; koszt w KPiR 3 333,33 × 0,5 = 1 666,665 → 1 666,67 zł.

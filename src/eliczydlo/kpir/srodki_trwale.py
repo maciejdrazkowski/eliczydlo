@@ -492,8 +492,11 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     wartosc = Decimal(srodek["wartosc_poczatkowa"])
     kategoria = srodek["kategoria_samochodu"]
     na_dzien = date.fromisoformat(f"{miesiac}-01")
+    data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
     if kategoria is None:
-        najnizszy = rejestr_regul.wartosc(rejestr_regul.SAMOCHOD_LIMIT_KAT_C, na_dzien)
+        # Najniższy limit zależy od daty wprowadzenia: przed 1.01.2026 lit. c ma 150 000 zł, więc
+        # najniższy to 150 000 zł, a nie 100 000 zł.
+        najnizszy = rejestr_regul.wartosc(klucz_limitu_kategorii("c", data_przyjecia), na_dzien)
         if wartosc > najnizszy:
             raise KpirError(
                 f"Samochód {srodek['nazwa']!r} kosztuje {wartosc} zł, ponad {najnizszy} zł. "
@@ -502,7 +505,6 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
                 kod="kpir.samochod_bez_kategorii",
             )
         return kwota
-    data_przyjecia = date.fromisoformat(srodek["data_przyjecia"])
     klucz = klucz_limitu_kategorii(kategoria, data_przyjecia)
     return koszt_samochodu(kwota, wartosc, klucz, na_dzien)
 

@@ -224,8 +224,9 @@ a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
 
 ## Samochód osobowy (KŚT 741)
 
-Samochód osobowy o wartości początkowej powyżej 100 000 zł wymaga kategorii z art. 23 ust. 1
-pkt 4 lit. a–c (`kategoria_samochodu`). Bez kategorii odpis miesięczny jest odmawiany
+Samochód osobowy o wartości początkowej powyżej najniższego limitu z art. 23 ust. 1 pkt 4 wymaga
+kategorii lit. a–c (`kategoria_samochodu`). Najniższy limit to 100 000 zł, a dla samochodu wprowadzonego
+do ewidencji przed 1.01.2026 — 150 000 zł (lit. c sprzed 2026). Bez kategorii odpis miesięczny jest odmawiany
 (`kpir.samochod_bez_kategorii`); odpis w ewidencji zostaje pełny, a do KPiR idzie koszt po
 limicie: kwota razy limit / wartość samochodu (`srodki_trwale.koszt_samochodu`). Limity
 (225 000, 150 000 i 100 000 zł) i udziały są w rejestrze reguł z podstawą w art. 23.
