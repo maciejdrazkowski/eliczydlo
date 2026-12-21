@@ -521,8 +521,8 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
         return (
             f"{prefiks}: zapłaty MPP to od {procent} % do {procent_tekst(gorna)} % podatku naliczonego "
             f"({naliczony} zł). Nie da się orzec o progu 95 %, bo {len(udzial.nierozstrzygniete)} faktur zakupu "
-            "ma zapłatę bez oznaczenia MPP albo bez kwoty VAT w opisie wyciągu; oznacz zapłaty w banku, zanim "
-            "uznasz wyłączenie z art. 56b za pewne."
+            "ma zapłatę bez oznaczenia MPP, bez kwoty VAT w opisie wyciągu albo bez VAT w złotych na fakturze w "
+            "walucie obcej; uzupełnij to, zanim uznasz wyłączenie z art. 56b za pewne."
         )
     if udzial.spelniony is True:
         wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"

@@ -611,6 +611,80 @@ def test_mianownik_to_p48_deklaracji_gdy_zgadza_sie_z_danymi(conn_czynny, cfg):
     assert udzial.p48_z_danych is None
 
 
+def _xml_faktury_walutowej(*, vat_pln: str | None) -> str:
+    """Minimalny XML FA(3) faktury w EUR z jedną stawką 23 %: VAT 230 EUR i, gdy podano, ten sam VAT w złotych
+    (`P_14_1W`). `vat_pln` None: pola w złotych nie ma, więc program nie ma z czego wziąć VAT w złotych."""
+    pln = "" if vat_pln is None else f"<P_14_1W>{vat_pln}</P_14_1W>"
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/"><Fa>'
+        f"<P_13_1>1000.00</P_13_1><P_14_1>230.00</P_14_1>{pln}<P_15>1230.00</P_15>"
+        "</Fa></Faktura>"
+    )
+
+
+def _zakup_w_euro(conn, tmp_path: Path, *, nr: int, xml: str) -> int:
+    """Faktura zakupu w EUR: netto 1000 EUR, VAT 230 EUR, pełne odliczenie. Rejestr zasilony złotymi z dekretu (kurs 4,00:
+    netto 4000 zł, VAT 920 zł), a plik XML faktury niesie `xml`."""
+    faktura = _dodaj_fakture_zakupu(
+        conn,
+        nr_ksef=f"1234563218-20270104-{nr:06d}-{nr:06d}-A1",
+        netto="1000.00",
+        vat="230.00",
+        data="2027-01-04",
+        przyjecie_ksef="2027-01-04",
+    )
+    plik = tmp_path / f"faktura-eur-{nr}.xml"
+    plik.write_text(xml, encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', sciezka_xml = ? WHERE id = ?", (str(plik), faktura))
+    conn.commit()
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="pelne", kwoty_pln=(Decimal("4000.00"), Decimal("920.00"))
+    )
+    return faktura
+
+
+def _wyciag_mpp(conn, faktura: int, *, hash_pozycji: str, opis: str, kwota: str, data: str = "2027-01-04") -> None:
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, zaplata_mpp) VALUES (?, ?, ?, ?, 'test.csv', 'csv', ?, ?, 1)",
+        (RACHUNEK_VAT, data, kwota, opis, hash_pozycji, faktura),
+    )
+    conn.commit()
+
+
+def test_zaplata_mpp_faktury_w_euro_porownuje_vat_w_zlotych(conn_czynny, cfg, tmp_path):
+    # Faktura w EUR: VAT 230 EUR, czyli 920 zł według XML (P_14_1W). Przelew MPP 4920 zł z /VAT/460,00 to połowa VAT
+    # faktury: 460 / 920 = 50 %. Druga faktura w PLN, zwykły przelew, VAT 80 zł. Naliczony 920 + 80 = 1000 zł, z MPP
+    # 460 zł: 46,00 %, próg niespełniony. Przed poprawką porównanie szło 460 zł z 230 (EUR): 100 % z 920 zł, czyli 92 %.
+    faktura = _zakup_w_euro(conn_czynny, tmp_path, nr=1, xml=_xml_faktury_walutowej(vat_pln="920.00"))
+    _wyciag_mpp(conn_czynny, faktura, hash_pozycji="hash-eur-1", opis="Zapłata /VAT/460,00", kwota="-4920.00")
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="80.00", data="2027-01-05", mpp=0)
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert udzial is not None
+    assert udzial.naliczony == Decimal("1000")
+    assert udzial.z_mpp == Decimal("460")
+    assert udzial.procent == Decimal("46.00")
+    assert udzial.spelniony is False
+    assert udzial.nierozstrzygniete == ()
+
+
+def test_zaplata_mpp_faktury_w_euro_bez_vat_w_zlotych_nie_zgaduje_kursu(conn_czynny, cfg, tmp_path):
+    # Faktura w EUR bez P_14_1W: program nie przelicza kursem (kurs dekretu nie jest kursem VAT z art. 31a). Zapłata MPP
+    # nie ma więc z czym się porównać: dolna granica 0 zł, górna 920 zł (cały VAT z rejestru). 920 / 1000 = 92 % < 95 %,
+    # więc „nie spełniony” jest pewny nawet przy górnej granicy, a faktura trafia do nierozstrzygniętych.
+    faktura = _zakup_w_euro(conn_czynny, tmp_path, nr=1, xml=_xml_faktury_walutowej(vat_pln=None))
+    _wyciag_mpp(conn_czynny, faktura, hash_pozycji="hash-eur-1", opis="Zapłata /VAT/460,00", kwota="-4920.00")
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="80.00", data="2027-01-05", mpp=0)
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+    assert udzial is not None
+    assert udzial.naliczony == Decimal("1000")
+    assert udzial.z_mpp == Decimal("0")
+    assert udzial.z_mpp_najwyzej == Decimal("920")
+    assert udzial.nierozstrzygniete == (faktura,)
+    assert udzial.spelniony is False
+
+
 def test_deklaracja_rozni_sie_od_danych_nie_daje_udzialu_w_zadnym_kierunku(conn_czynny, cfg):
     # Kierunek 1: deklaracja wykazuje P_48 = 1200 zł, a dane dają 1000 zł (950 zł MPP). 950 / 1200 = 79,17 % byłoby
     # z innego zbioru niż licznik, więc program nie orzeka i podaje, co zrobić.

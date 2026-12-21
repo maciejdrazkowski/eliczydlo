@@ -19,7 +19,9 @@ import json
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+from lxml import etree
 
 from eliczydlo.bank.przelew_mpp import kwota_vat_w_opisie
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -83,6 +85,7 @@ class ZaplataMpp:
 
     faktura_zakupu_id: int
     vat_mpp: Decimal
+    #: VAT faktury w złotych, z tej samej jednostki co `vat_mpp` (dla faktury w walucie obcej z pól `P_14_xW` XML).
     vat_faktury: Decimal
 
     def czesc_vat(self, vat_wiersza: Decimal) -> Decimal:
@@ -155,7 +158,8 @@ class DaneOkresuJPK:
     #: (art. 108c ust. 2 ustawy o VAT).
     zaplacone_mpp: tuple[ZaplataMpp, ...] = ()
     #: Faktury zakupu, których zapłata nie rozstrzyga progu: bez oznaczenia MPP (`zaplata_mpp IS NULL`) albo
-    #: oznaczona MPP bez podpola `/VAT/`, więc nie wiadomo, ile VAT poszło w MPP. Dolna granica ich nie liczy,
+    #: oznaczona MPP bez podpola `/VAT/` albo faktura w walucie obcej bez VAT w złotych, więc nie wiadomo, ile VAT
+    #: poszło w MPP. Dolna granica ich nie liczy,
     #: górna liczy cały VAT. Dopóki takie są w okresie, program nie orzeka o progu 95 %, chyba że wynik
     #: i tak jest jednoznaczny (żadnej odpowiedzi nie zgaduje).
     zakupy_bez_znacznika_mpp: tuple[int, ...] = ()
@@ -835,26 +839,90 @@ _KWARTALY = ((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12))
 _MIESIACE_DEKLARACJI = (3, 6, 9, 12)
 
 
+#: Pary pól FA(3) faktury: VAT w walucie faktury (`P_14_x`) i ten sam VAT w złotych (`P_14_xW`), przeliczony według
+#: art. 106e ust. 11 ustawy o VAT. Stawka podstawowa, obniżona pierwsza, obniżona druga i ryczałt taksówek.
+_PARY_VAT_FA3: tuple[tuple[str, str], ...] = (
+    ("P_14_1", "P_14_1W"),
+    ("P_14_2", "P_14_2W"),
+    ("P_14_3", "P_14_3W"),
+    ("P_14_4", "P_14_4W"),
+)
+
+
+def _tekst_fa3(korzen: etree._Element, nazwa: str) -> str | None:
+    wezly = korzen.xpath(f"//*[local-name()='{nazwa}']")
+    if not wezly or wezly[0].text is None:
+        return None
+    return wezly[0].text.strip()
+
+
+def _vat_faktury_pln(waluta: str, vat: object, sciezka_xml: str | None) -> Decimal | None:
+    """VAT faktury zakupu w złotych, czyli w tej samej jednostce co `/VAT/` komunikatu przelewu. Faktura w PLN niesie
+    go w `faktura_zakupu.vat`. Faktura w walucie obcej: suma pól `P_14_xW` z jej XML, bo tylko tam jest VAT w złotych
+    z kursem z art. 31a (nie kurs dekretu ani kurs PIT). Gdy złotych nie ma (brak pliku, brak `P_14_xW` przy niezerowym
+    `P_14_x`, niepoprawna kwota), zwraca `None`: program nie przelicza kursem, tylko zostawia zapłatę nierozstrzygniętą."""
+    kwota = _dec(vat)
+    if (waluta or "").strip().upper() == "PLN" or kwota == _ZERO:
+        return kwota
+    if not sciezka_xml:
+        return None
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        korzen = etree.parse(sciezka_xml, parser).getroot()
+    except (OSError, etree.XMLSyntaxError):
+        return None
+    suma = _ZERO
+    znaleziono = False
+    try:
+        for walutowe, pln in _PARY_VAT_FA3:
+            tekst_pln = _tekst_fa3(korzen, pln)
+            if tekst_pln is not None:
+                suma += Decimal(tekst_pln)
+                znaleziono = True
+                continue
+            tekst_walutowy = _tekst_fa3(korzen, walutowe)
+            if tekst_walutowy is not None and Decimal(tekst_walutowy) != _ZERO:
+                return None
+    except InvalidOperation:
+        return None
+    return suma if znaleziono else None
+
+
+def _vat_faktury_mpp(conn: sqlite3.Connection) -> dict[int, Decimal | None]:
+    """VAT w złotych każdej faktury zakupu z zapłatą oznaczoną MPP (`zaplata_mpp = 1`); `None`, gdy go nie da się ustalić."""
+    return {
+        fid: _vat_faktury_pln(waluta, vat, sciezka)
+        for fid, waluta, vat, sciezka in conn.execute(
+            "SELECT f.id, f.waluta, f.vat, f.sciezka_xml FROM wyciag_pozycja w "
+            "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE w.zaplata_mpp = 1"
+        ).fetchall()
+    }
+
+
 def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
     """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z VAT przelanym w MPP: suma podpól `/VAT/`
-    opisów tych linii. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto), więc się jej nie bierze.
-    Linia bez `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`."""
+    opisów tych linii, porównana z VAT faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto),
+    więc się jej nie bierze. Linia bez `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`.
+    Faktura w walucie obcej bez VAT w złotych też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
+    vat_faktury = _vat_faktury_mpp(conn)
     vat_mpp: dict[int, Decimal] = {}
-    vat_faktury: dict[int, Decimal] = {}
-    for fid, opis, vat in conn.execute(
-        "SELECT w.faktura_zakupu_id, w.opis, f.vat FROM wyciag_pozycja w "
-        "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE w.zaplata_mpp = 1"
+    for fid, opis in conn.execute(
+        "SELECT faktura_zakupu_id, opis FROM wyciag_pozycja WHERE zaplata_mpp = 1 AND faktura_zakupu_id IS NOT NULL"
     ).fetchall():
-        vat_faktury[fid] = _dec(vat)
         kwota_vat = kwota_vat_w_opisie(opis or "")
         if kwota_vat is not None:
             vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + kwota_vat
-    return tuple(ZaplataMpp(fid, vat_mpp[fid], vat_faktury[fid]) for fid in sorted(vat_mpp))
+    wynik: list[ZaplataMpp] = []
+    for fid in sorted(vat_mpp):
+        vat_fakt = vat_faktury.get(fid)
+        if vat_fakt is not None:
+            wynik.append(ZaplataMpp(fid, vat_mpp[fid], vat_fakt))
+    return tuple(wynik)
 
 
 def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
     """Faktury zakupu, których zapłata nie rozstrzyga progu: bez znacznika (`zaplata_mpp IS NULL`) albo oznaczona
-    MPP bez podpola `/VAT/` w opisie wyciągu."""
+    MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych."""
     bez: set[int] = {
         fid
         for (fid,) in conn.execute(
@@ -867,6 +935,7 @@ def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
     ).fetchall():
         if kwota_vat_w_opisie(opis or "") is None:
             bez.add(fid)
+    bez.update(fid for fid, vat in _vat_faktury_mpp(conn).items() if vat is None)
     return tuple(sorted(bez))
 
 
