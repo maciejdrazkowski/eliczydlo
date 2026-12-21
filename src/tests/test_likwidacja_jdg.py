@@ -574,8 +574,8 @@ def test_roczny_remanent_na_31_12_przy_zakonczeniu_w_roku_odmawia_i_nie_blokuje_
 
 
 def test_spolka_cywilna_zapisuje_spis_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
-    """Spółka cywilna rozwiązana 30.09.2027 sporządza spis z natury na ten dzień (VAT art. 14 ust. 5, zbiory
-    według § 20 ust. 1 rozporządzenia DU/2025/1299). Odmowa „sp_cywilna nie płaci podatku dochodowego”
+    """Spółka cywilna rozwiązana 30.09.2027 sporządza spis z natury na ten dzień (art. 14 ust. 1 pkt 1 i ust. 5
+    ustawy o VAT; obowiązek spisu przy likwidacji działalności z § 20 ust. 1 rozporządzenia DU/2025/1299). Odmowa „sp_cywilna nie płaci podatku dochodowego”
     blokowała tę drogę. Ręcznie: towar 1 000 zł przy 23 % (oba) daje VAT 230 zł; narzędzie 300 zł bez VAT
     (remanent) wchodzi do remanentu, nie do podatku. Remanent 1 000 + 300 = 1 300 zł."""
     cfg = _cfg(tmp_path, zakonczenie=KONIEC, forma="sp_cywilna")
