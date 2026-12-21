@@ -886,21 +886,28 @@ def zaksieguj_korekte_kosztu_vat(
     kwota_vat: Decimal,
     opis: str,
 ) -> WynikKorektyKosztuVat:
-    """Korekta kosztu o VAT odliczony po utracie zwolnienia (objaśnienie 15 do rozporządzenia
-    o KPiR). Zmniejsza koszty miesiąca o `kwota_vat`, ale nie poniżej zera: to, czego koszty
-    miesiąca nie pokrywają, idzie do przychodu w kol. 10, tak jak przy korekcie kosztu
-    (art. 22 ust. 7d ustawy o PIT). Ujemny koszt w KPiR jest tylko tą korektą, nie zakupem."""
-    if kwota_vat <= Decimal("0"):
-        raise ValueError(f"Korekta kosztu o VAT musi być dodatnia: {kwota_vat}")
+    """Korekta kosztu o VAT (objaśnienie 15 do rozporządzenia o KPiR). Dodatnia `kwota_vat`
+    zmniejsza koszty miesiąca, ale nie poniżej zera: to, czego koszty miesiąca nie pokrywają, idzie
+    do przychodu w kol. 10, tak jak przy korekcie kosztu (art. 22 ust. 7d ustawy o PIT). Ujemna
+    `kwota_vat` zwiększa koszt o jej wartość bezwzględną, np. gdy VAT przestał być odliczony
+    i wchodzi do kosztu (art. 23 ust. 1 pkt 43 lit. a ustawy o PIT). Ujemny koszt w KPiR jest
+    tylko tą korektą, nie zakupem."""
+    if kwota_vat == Decimal("0"):
+        raise ValueError("Korekta kosztu o VAT nie może mieć zerowej kwoty.")
     zero = Decimal("0")
     with transakcja(conn):
         _ustaw_row_factory(conn)
         wymagaj_remanent(conn, rok)
         wymagaj_miesiac_otwarty(conn, miesiac)
-        koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
-        redukcja = min(kwota_vat, koszty)
-        przychod = kwota_vat - redukcja
-        kol15 = zero - redukcja
+        if kwota_vat > zero:
+            koszty = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(kwota_vat, koszty)
+            przychod = kwota_vat - redukcja
+            kol15 = zero - redukcja
+        else:
+            redukcja = zero
+            przychod = zero
+            kol15 = -kwota_vat
         kolumny.waliduj_razem_wydatki(zero, kol15, kol15)
         kolumny.waliduj_razem_przychod(zero, przychod, przychod)
         lp = _nastepny_lp(conn, rok)

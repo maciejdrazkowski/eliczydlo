@@ -34,7 +34,7 @@ _IMPORT_9000_SRODEK = ("2026-09-08", "DA-SRODEK-1", _DOSTAWCA_A, "PLN", "9000.00
     [("brak", "12300.00"), ("pojazd-50", "11150.00")],
 )
 def test_nieodliczony_vat_importu_wchodzi_do_kosztu_kpir(cfg, conn, odliczenie, oczekiwany_koszt):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
 
     assert _koszty_kpir(conn, wynik.okres) == Decimal(oczekiwany_koszt)
@@ -45,7 +45,7 @@ def test_nieodliczony_vat_przy_proporcji_art90_wchodzi_do_kosztu(cfg, conn, monk
     monkeypatch.setattr(
         korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.60"))
     )
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="proporcja-art90")
 
     assert _koszty_kpir(conn, wynik.okres) == Decimal("10920.00")
@@ -55,7 +55,7 @@ def test_nieodliczony_vat_przy_proporcji_art90_wchodzi_do_kosztu(cfg, conn, monk
 
 
 def test_srodek_z_importem_brak_idzie_z_vat_do_wartosci_poczatkowej(cfg, conn):
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _IMPORT_9000_SRODEK, odliczenie="brak", srodek_trwaly=True)
 
     # Wartość początkowa 11 070 zł przekracza 10 000 zł: koszt w KPiR zero, odpisami z ewidencji.
