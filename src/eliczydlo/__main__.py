@@ -4441,7 +4441,7 @@ def _polecenie_czynnosci_cywilnoprawne_lista(args: argparse.Namespace) -> int:
         print("Nie ma wpisanych czynności cywilnoprawnych.")
     for czynnosc in czynnosci:
         print(
-            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}: "
+            f"{czynnosc.data:%d.%m.%Y} {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}: "
             f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, PCC {czynnosc.podatek_zl} zł"
         )
     conn.close()

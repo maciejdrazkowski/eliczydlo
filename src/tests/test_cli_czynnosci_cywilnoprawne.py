@@ -184,3 +184,22 @@ def test_lista_pokazuje_wpisane_czynnosci(repo, capsys):
     assert kod == 0
     assert "10.03.2027" in wyjscie
     assert "wartość 3500,00 zł, PCC 70 zł" in wyjscie
+
+
+def test_lista_nazywa_pozyczke_od_wspolnika(repo, capsys):
+    _ustaw_forme_spolki_cywilnej(repo)
+    _uruchom(
+        repo,
+        "czynnosci-cywilnoprawne", "zapisz",
+        "--rodzaj", "pozyczka_zaciagnieta",
+        "--data", "2027-03-10",
+        "--wartosc", "1000",
+        "--pozyczkodawca", "wspolnik",
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "czynnosci-cywilnoprawne", "lista")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "10.03.2027 pożyczka od wspólnika (zmiana umowy spółki): wartość 1000,00 zł, PCC 5 zł" in wyjscie

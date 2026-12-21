@@ -268,6 +268,20 @@ def test_pozyczka_wspolnika_spolki_cywilnej_liczy_pol_procent_bez_progu(spolka_c
     assert "pożyczki od wspólnika (zmiana umowy spółki) z 10.03.2027" in terminy[0][1]
 
 
+def test_nazwa_czynnosci_odroznia_pozyczke_od_wspolnika_od_obcej():
+    """Lista i komunikat nazywają pożyczkę od wspólnika jej własną nazwą; obca pożyczka zaciągnięta dostaje nazwę z RODZAJE."""
+    od_wspolnika = uslugi_czynnosci.Czynnosc(
+        id=1, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc=Decimal("1000"),
+        pozyczkodawca=pcc.POZYCZKODAWCA_WSPOLNIK, podatek_zl=5, termin=date(2027, 3, 10),
+    )
+    obca = uslugi_czynnosci.Czynnosc(
+        id=2, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10), wartosc=Decimal("1000"),
+        pozyczkodawca="inny", podatek_zl=0, termin=None,
+    )
+    assert uslugi_czynnosci.nazwa_czynnosci(od_wspolnika) == "pożyczka od wspólnika (zmiana umowy spółki)"
+    assert uslugi_czynnosci.nazwa_czynnosci(obca) == "pożyczka zaciągnięta przez JDG (płaci biorący pożyczkę)"
+
+
 def test_pozyczka_wspolnika_w_jdg_to_odmowa(jdg):
     # JDG nie ma wspólników, więc taka pożyczka nie istnieje w tym podmiocie.
     cfg, conn = jdg

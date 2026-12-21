@@ -37,7 +37,7 @@ def czynnosci_cywilnoprawne(request: Request) -> Response:
             "czynnosci": [
                 {
                     "data": f"{czynnosc.data:%d.%m.%Y}",
-                    "rodzaj": uslugi_czynnosci.RODZAJE[czynnosc.rodzaj],
+                    "rodzaj": uslugi_czynnosci.nazwa_czynnosci(czynnosc),
                     "wartosc": formaty.kwota(czynnosc.wartosc),
                     "podatek": f"{czynnosc.podatek_zl} zł" if czynnosc.termin else "brak do zapłaty",
                     "termin": f"{czynnosc.termin:%d.%m.%Y}" if czynnosc.termin else "",
@@ -76,10 +76,10 @@ def zapisz(
             kontekst=kon.kontekst(f"strona: czynność cywilnoprawna {rodzaj.strip()}"),
         )
         if czynnosc.termin is None:
-            return Wynik((f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC brak do zapłaty.",))
+            return Wynik((f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC brak do zapłaty.",))
         return Wynik(
             (
-                f"Zapisano: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, PCC {czynnosc.podatek_zl} zł, "
+                f"Zapisano: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, PCC {czynnosc.podatek_zl} zł, "
                 f"zapłata do {czynnosc.termin:%d.%m.%Y}.",
             )
         )

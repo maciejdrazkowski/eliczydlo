@@ -140,7 +140,7 @@ class EkranCzynnosciCywilnoprawne(QWidget):
         for czynnosc in czynnosci:
             podatek = f"PCC {czynnosc.podatek_zl} zł" if czynnosc.termin else "PCC brak do zapłaty"
             linie.append(
-                f"{czynnosc.data:%d.%m.%Y}: {uslugi_czynnosci.RODZAJE[czynnosc.rodzaj]}, "
+                f"{czynnosc.data:%d.%m.%Y}: {uslugi_czynnosci.nazwa_czynnosci(czynnosc)}, "
                 f"wartość {formatuj_kwote(czynnosc.wartosc)} zł, {podatek}"
             )
         self._wynik.setPlainText("\n".join(linie))

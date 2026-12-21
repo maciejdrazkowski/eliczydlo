@@ -98,6 +98,7 @@ def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, 
 
     assert odp.status_code == 200
     assert "PCC 5 zł, zapłata do 24.03.2027." in odp.text
+    assert "Zapisano: pożyczka od wspólnika (zmiana umowy spółki), PCC 5 zł, zapłata do 24.03.2027." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
 
 

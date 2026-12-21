@@ -204,6 +204,14 @@ def _nazwa_w_terminie(czynnosc: Czynnosc) -> str:
     return _NAZWA_W_TERMINIE[czynnosc.rodzaj]
 
 
+def nazwa_czynnosci(czynnosc: Czynnosc) -> str:
+    """Nazwa czynności w listach i komunikatach (okno, strona, CLI). Pożyczka od wspólnika ma własną
+    nazwę, bo inaczej dwa wiersze o tej samej nazwie, od wspólnika i od osoby obcej, nie dają się odróżnić."""
+    if czynnosc.pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK:
+        return _NAZWA_POZYCZKI_WSPOLNIKA
+    return RODZAJE[czynnosc.rodzaj]
+
+
 def _wymagaj_spolki_dla_wspolnika(cfg: Konfiguracja, pozyczkodawca: str | None) -> None:
     if pozyczkodawca == pcc.POZYCZKODAWCA_WSPOLNIK and not uslugi_spolka.jest_spolka_cywilna(cfg):
         raise NieprawidloweDaneError(
