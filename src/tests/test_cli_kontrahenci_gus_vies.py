@@ -152,7 +152,7 @@ def test_gus_testowe_nie_zmienia_wiersza_cache(repo, capsys, monkeypatch):
     wyjscie = capsys.readouterr().out
     assert "Gmina Testowa" in wyjscie
     assert "DANE TESTOWE GUS" in wyjscie
-    assert "zapisano do cache kontrahęw (kontrahenci_cache)" not in wyjscie
+    assert "zapisano do cache kontrahentów (kontrahenci_cache)" not in wyjscie
     assert przed == ("Firma A", "ul. Prosta 1, 00-001 Warszawa", "Czynny", "2026-01-10")
     assert _wiersz_cache(repo) == przed
 
@@ -170,7 +170,7 @@ def test_gus_prod_zapisuje_wiersz_cache(repo, capsys, monkeypatch):
 
     wyjscie = capsys.readouterr().out
     assert "ul. Urzędowa 5, 00-002 Testowo" in wyjscie
-    assert "zapisano do cache kontrahęw (kontrahenci_cache)" in wyjscie
+    assert "zapisano do cache kontrahentów (kontrahenci_cache)" in wyjscie
     nazwa, adres, status_vat, _ = _wiersz_cache(repo)
     assert (nazwa, adres) == ("Gmina Testowa", "ul. Urzędowa 5, 00-002 Testowo")
     assert status_vat == "Czynny", "GUS nie zna statusu VAT i nie ma go prawa zgubić"
