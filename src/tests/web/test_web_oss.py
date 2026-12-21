@@ -214,7 +214,25 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
     ]
 
 
-@pokrywa_mutacje("wydruk_ioss")
+@pokrywa_mutacje("zloz_ioss")
+def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "rok": "2027",
+            "miesiac": "3",
+            "zlozono": "2027-04-20",
+            "identyfikator": "",
+        },
+    )
+    assert "Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id=" in odp.text
+    wiersz = baza_ksiegowa.execute("SELECT rodzaj, okres, kanal FROM zlozenie WHERE rodzaj = 'VIOSS-DO'").fetchone()
+    assert tuple(wiersz) == ("VIOSS-DO", "2027-03", "inny")
+
+
 def test_deklaracja_ioss_na_stronie_kwoty_z_bazy_za_marzec(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     _ioss_w_bazie(baza_ksiegowa, 1, data="2027-03-10", netto="120.00")
@@ -225,7 +243,6 @@ def test_deklaracja_ioss_na_stronie_kwoty_z_bazy_za_marzec(klient, konto, zegar,
     assert "DE, stawka 19%: netto 120.00 EUR, VAT 22.80 EUR" in odp.text
 
 
-@pokrywa_mutacje("ewidencja_ioss")
 def test_ewidencja_ioss_na_stronie_z_numerem_faktury(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     _ioss_w_bazie(baza_ksiegowa, 1, data="2027-03-10", netto="120.00")
