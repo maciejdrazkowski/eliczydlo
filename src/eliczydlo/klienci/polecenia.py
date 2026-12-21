@@ -6069,6 +6069,14 @@ def zaplac_podstawe_estonski(
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
 
 
+def usun_podstawe_estonski(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: int
+) -> uslugi_estonski.Podstawa:
+    """Usunięcie błędnie wpisanej pozycji podstawy ryczałtu: CLI `estonski podstawa usun`, okno i strona."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.usun_podstawe(conn, kontekst=kontekst, podstawa_id=podstawa_id)
+
+
 def zestawienie_estonski(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> uslugi_estonski.Zestawienie:

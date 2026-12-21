@@ -60,6 +60,9 @@
     {{ pole("podstawa_id", "Nr pozycji", "", typ="number") }}
     {{ pole("kwota", "Wpłata w pełnych zł", "", typ="number") }}
   {% endcall %}
+  {% call formularz("/estonski/podstawa/usun", "wynik-estonski-podstawa-usun", tokeny.podstawa_usun, "Usuń pozycję") %}
+    {{ pole("podstawa_id", "Nr pozycji do usunięcia (bez wpłaty i bez dywidendy)", "", typ="number") }}
+  {% endcall %}
 </section>
 <section aria-labelledby="naglowek-cit8e">
   <div class="karta-naglowek"><h2 id="naglowek-cit8e">4. Deklaracja CIT-8E</h2></div>

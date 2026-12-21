@@ -10972,6 +10972,17 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
                 return 0
+            if args.estonski_podstawa_polecenie == "usun":
+                pozycja = uslugi_estonski.usun_podstawe(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: usunięcie pozycji podstawy"),
+                    podstawa_id=args.id,
+                )
+                print(
+                    f"Pozycja podstawy nr {pozycja.id} ({pozycja.rodzaj}, {pozycja.data.isoformat()}) usunięta; "
+                    "została w dzienniku zdarzeń."
+                )
+                return 0
             return 1
         if args.estonski_polecenie == "zestawienie":
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
@@ -19288,6 +19299,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_usun = est_podstawa_sub.add_parser(
+        "usun", help="usunięcie błędnie wpisanej pozycji (bez wpłaty i bez dywidendy)"
+    )
+    est_usun.add_argument("--id", required=True, type=int)
     est_zestawienie = estonski_sub.add_parser("zestawienie", help="zawiadomienia, oświadczenia i pozycje roku")
     est_zestawienie.add_argument("--rok", required=True, type=int)
     est_cit8e = estonski_sub.add_parser("cit8e", help="deklaracja CIT-8E za rok, walidowana schematem MF")

@@ -24,7 +24,7 @@ from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
 _TYTUL = "Estoński CIT"
-_TOKENY = ("oswiadczenia", "zawiadomienie", "podstawa", "zaplata", "cit8e")
+_TOKENY = ("oswiadczenia", "zawiadomienie", "podstawa", "podstawa_usun", "zaplata", "cit8e")
 
 
 def _data(napis: str, nazwa: str) -> date:
@@ -173,6 +173,25 @@ def podstawa(
 
     return uruchom(
         request, EKRAN, operacja="estonski_podstawa", tytul=_TYTUL, token=token_operacji,
+        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/estonski/podstawa/usun")
+def podstawa_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    podstawa_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        pozycja = polecenia.usun_podstawe_estonski(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, usunięcie pozycji podstawy"),
+            podstawa_id=_liczba(podstawa_id, "pozycja"),
+        )
+        return Wynik((f"Pozycja nr {pozycja.id} usunięta; została w dzienniku zdarzeń.",))
+
+    return uruchom(
+        request, EKRAN, operacja="estonski_podstawa_usun", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
     )
 

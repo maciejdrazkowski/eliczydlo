@@ -35,9 +35,10 @@ _POL_STAN = "estonski.stan"
 _POL_WARUNKI = "estonski.warunki"
 _POL_ZAW = "estonski.zawiadomienie"
 _POL_PODSTAWA = "estonski.podstawa"
+_POL_USUN = "estonski.podstawa_usun"
 _POL_ZAPLATA = "estonski.zaplata"
 _POL_CIT8E = "estonski.cit8e"
-_ZAPISY = (_POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_ZAPLATA, _POL_CIT8E)
+_ZAPISY = (_POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_CIT8E)
 
 
 def _data(tekst: str, nazwa: str) -> date:
@@ -111,6 +112,8 @@ class EkranEstonski(QWidget):
         self._kwota_wplaty = QLineEdit()
         self._kwota_wplaty.setPlaceholderText("pełne złote")
         self._przycisk_zaplata = QPushButton("Zapisz wpłatę")
+        self._przycisk_usun = QPushButton("Usuń pozycję")
+        self._przycisk_usun.setToolTip("Usuwa pozycję bez wpłaty i bez dywidendy; zostaje w dzienniku.")
 
         # 4. CIT-8E
         self._imie = QLineEdit()
@@ -153,6 +156,7 @@ class EkranEstonski(QWidget):
         uklad.addWidget(self._nr_pozycji)
         uklad.addWidget(self._kwota_wplaty)
         uklad.addWidget(self._przycisk_zaplata)
+        uklad.addWidget(self._przycisk_usun)
         uklad.addWidget(QLabel("4. Deklaracja CIT-8E (osoba do kontaktu)"))
         uklad.addWidget(self._imie)
         uklad.addWidget(self._nazwisko)
@@ -166,6 +170,7 @@ class EkranEstonski(QWidget):
         self._przycisk_zaw.clicked.connect(self._zloz_zawiadomienie)
         self._przycisk_podstawa.clicked.connect(self._dodaj_podstawe)
         self._przycisk_zaplata.clicked.connect(self._zaplac)
+        self._przycisk_usun.clicked.connect(self._usun_pozycje)
         self._przycisk_cit8e.clicked.connect(self._cit8e)
         self._rok.valueChanged.connect(lambda _wartosc: self.odswiez_stan())
 
@@ -276,6 +281,20 @@ class EkranEstonski(QWidget):
         elif id_polecenia == _POL_ZAPLATA:
             self._nr_pozycji.clear()
             self._kwota_wplaty.clear()
+        elif id_polecenia == _POL_USUN:
+            self._nr_pozycji.clear()
+
+    def _usun_pozycje(self) -> None:
+        try:
+            pozycja = _liczba(self._nr_pozycji.text(), "nr pozycji")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Usuwanie pozycji…")
+        self._kontekst.wyslij(
+            self._watek, _POL_USUN, polecenia.usun_podstawe_estonski,
+            podstawa_id=pozycja, opis=f"Usunięcie pozycji ryczałtu {pozycja}",
+        )
 
     def _pokaz_stan(self, zestawienie) -> None:
         linie: list[str] = []
