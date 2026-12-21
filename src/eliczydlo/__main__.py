@@ -567,9 +567,15 @@ def _polecenie_kpir_remanent(args: argparse.Namespace) -> int:
 def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
     from decimal import Decimal, InvalidOperation
 
+    from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
+    try:
+        proporcja = parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         # Podpowiedź reguły to czysty odczyt PRZED księgowaniem; wpis i
@@ -585,7 +591,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             miesiac=args.miesiac,
             kolumna_kosztu=args.kolumna,
             odliczenie=args.odliczenie,
-            proporcja=Decimal(args.proporcja) if args.proporcja else None,
+            proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 Decimal(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
@@ -715,9 +721,8 @@ def _polecenie_kpir_reguly_zakupu_podpowiedz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kpir_reguly_zakupu_zapisz(args: argparse.Namespace) -> int:
-    from decimal import Decimal
-
     from eliczydlo.bledy import KpirError
+    from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     cfg, conn = _otworz_baze(args)
@@ -729,14 +734,14 @@ def _polecenie_kpir_reguly_zakupu_zapisz(args: argparse.Namespace) -> int:
             sprzedawca_nip=args.nip,
             kolumna_kosztu=args.kolumna,
             prawo_do_odliczenia=args.odliczenie,
-            proporcja=Decimal(args.proporcja) if args.proporcja else None,
+            proporcja=parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Zapisano regułę księgowania zakupu id={regula_id} dla NIP {args.nip}.")
         conn.close()
         return 0
     except (KpirError, ValueError) as e:
-        # Nieczytelna --proporcja (`decimal.InvalidOperation`) i odmowy
+        # Nieczytelna --proporcja (`NieprawidloweDaneError`, podklasa ValueError) i odmowy
         # walidacji reguły (`kpir.regula_*`).
         print(f"BŁĄD: {e}")
         conn.close()
@@ -1298,7 +1303,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
 
     Bez `try/except` — patrz uzasadnienie w `_polecenie_ksiegi_dekret_
     sprzedaz` wyżej: cała grupa `ksiegi` propaguje wyjątki domenowe bez
-    zmiany typu, także niepoprawną `--proporcja` (`decimal.InvalidOperation`)
+    zmiany typu, także niepoprawną `--proporcja` (`NieprawidloweDaneError`)
     i odmowę `rejestr_vat.model.zasilanie_zakup` (`ValueError`) przy
     `--odliczenie czesciowe` bez sensownej `--proporcja`.
 
@@ -1309,12 +1314,11 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
     wejdzie. Ślad stosu w tym miejscu udawałby usterkę i zasłaniałby
     treść odmowy, która niesie DROGĘ WYJŚCIA (`ksef pomin`, praca na
     środowisku produkcyjnym)."""
-    from decimal import Decimal
-
+    from eliczydlo.core.kwoty import parsuj_proporcje_ulamek
     from eliczydlo.uslugi import ksiegi_dokumenty
 
     cfg, conn = _otworz_baze(args)
-    proporcja = Decimal(args.proporcja) if args.proporcja is not None else None
+    proporcja = parsuj_proporcje_ulamek(args.proporcja) if args.proporcja is not None else None
     try:
         wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
             cfg,

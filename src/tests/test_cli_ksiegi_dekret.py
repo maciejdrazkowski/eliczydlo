@@ -224,6 +224,45 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
 
 
+def test_zakup_proporcja_z_przecinkiem_to_polowa_odliczenia(spolka: Path) -> None:
+    """`--proporcja 0,5` to 50 %, tak samo jak `0.5` i jak okno. Dane fikcyjne: VAT 230,00, połowa to 115,00."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+        "--proporcja", "0,5", "--srodek-trwaly", "nie",
+    ]) == 0
+
+    conn = db.polacz(_baza(spolka))
+    try:
+        proporcja, k_43 = conn.execute(
+            "SELECT proporcja_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert Decimal(proporcja) == Decimal("0.5")
+    assert Decimal(k_43) == Decimal("115.00")
+
+
+def test_zakup_proporcja_50_bez_procent_to_odmowa_bez_sladu_stosu(spolka: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`50` bez znaku % to odmowa w komunikacie `BŁĄD`, a nie ślad stosu; zero dekretów i wierszy."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+        "--proporcja", "50", "--srodek-trwaly", "nie",
+    ]) == 1
+
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+
+
 # ---------------------------------------------------------------------
 # MUTACJA-DOWOD 3: srodek_trwaly rozstrzyga K_40/K_41 kontra K_42/K_43
 # ---------------------------------------------------------------------
