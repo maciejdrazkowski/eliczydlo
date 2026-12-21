@@ -74,6 +74,7 @@ def _faktura(
     kod: str = "DE",
     pozycje: tuple[tuple[str, str], ...] = (("0 WDT", "1000.00"),),
     offline_przypadek: str | None = None,
+    offline: bool = False,
 ) -> int:
     """Faktura sprzedaży z pozycjami zasilona rejestrem tak jak w produkcji.
 
@@ -82,8 +83,10 @@ def _faktura(
     `offline_przypadek` daje fakturę offline bez numeru KSeF (status `offline`), jak po
     wystawieniu w trybie awaryjnym."""
     numer = f"FV/2026/{nr}"
-    nr_ksef = None if offline_przypadek else f"1122003017-{data.replace('-', '')}-ABCDEF-123456-{nr:02X}"
-    status = "offline" if offline_przypadek else "przyjeta"
+    # Offline bez przypadku (offline24) to faktura bez numeru KSeF, tak jak awaria i komunikat.
+    czy_offline = offline or offline_przypadek is not None
+    nr_ksef = None if czy_offline else f"1122003017-{data.replace('-', '')}-ABCDEF-123456-{nr:02X}"
+    status = "offline" if czy_offline else "przyjeta"
     cur = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (
@@ -96,7 +99,7 @@ def _faktura(
         """,
         (
             numer, nr, data, data, nabywca_nip, status,
-            "offline" if offline_przypadek else "online", nr_ksef, kod, offline_przypadek,
+            "offline" if czy_offline else "online", nr_ksef, kod, offline_przypadek,
         ),
     )
     faktura_id = cur.lastrowid

@@ -178,7 +178,8 @@ def test_wdt_z_faktura_offline_przechodzi_zbierz_i_xml(cfg_i_baza, przypadek, oc
     powstawał. Dowód wywozu przed terminem daje wykazanie 1000 zł w okresie 2026-09."""
     cfg, conn = cfg_i_baza
     faktura = _faktura(
-        conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),), offline_przypadek=przypadek
+        conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),),
+        offline=True, offline_przypadek=przypadek
     )
     nabycie.zapisz_dowod(
         conn,
