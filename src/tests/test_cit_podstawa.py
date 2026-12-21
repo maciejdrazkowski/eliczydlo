@@ -1,5 +1,5 @@
-"""CIT: podstawa opodatkowania z obrotów okresu, bez podatku na koncie 870 i bez
-przychodów spoza okresu.
+"""CIT: podstawa opodatkowania z obrotów okresu, bez podatku na koncie 870 (i jego
+analityce) i bez przychodów spoza okresu.
 
 Oczekiwane kwoty są policzone ręcznie, nie z kodu:
 
@@ -147,14 +147,14 @@ def _koszt(conn, data: date, kwota: Decimal) -> None:
     )
 
 
-def _podatek_cit(conn, data: date, kwota: Decimal) -> None:
-    """Zaliczka CIT zaksięgowana jako koszt: 870 (Wn) i 223 (Ma)."""
+def _podatek_cit(conn, data: date, kwota: Decimal, konto: str = "870") -> None:
+    """Zaliczka CIT zaksięgowana jako koszt: `konto` (Wn, domyślnie 870) i 223 (Ma)."""
     _zaksieguj(
         conn,
         data,
         "Podatek dochodowy testowy",
         [
-            PozycjaDekretu(konto_numer="870", strona="Wn", kwota=kwota),
+            PozycjaDekretu(konto_numer=konto, strona="Wn", kwota=kwota),
             PozycjaDekretu(konto_numer="223", strona="Ma", kwota=kwota),
         ],
     )
@@ -196,6 +196,41 @@ def test_podatek_na_870_nie_obniza_dochodu_przed_zamknieciem_i_po_nim(spolka_202
     )
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert zaliczka.stawka == Decimal("0.09")
+    assert zaliczka.podatek_narastajaco == Decimal("9000")
+
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_id
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=okres, na_dzien=_KONIEC_2027) == Decimal(
+        "100000"
+    )
+    ewidencja = uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert ewidencja.podatek_nalezny == Decimal("9000")
+
+
+def test_podatek_na_analityce_870_nie_obniza_dochodu(spolka_2027) -> None:
+    """Analityka 870.1 to ten sam podatek. Zysk 100 000 zł, podatek 9 000 zł (100 000 × 9 %)
+    zaksięgowany na 870.1 nie obniża dochodu ani przed zamknięciem, ani po nim. Bez
+    wyłączenia analityki wynik wyszedłby 91 000 zł, a podatek 8 190 zł."""
+    cfg, conn, okres_id = spolka_2027
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("analityka podatku dochodowego"),
+        numer="870.1",
+        nazwa="Podatek dochodowy, rozliczenie",
+        rodzaj="wynikowe",
+        typ_salda="Wn",
+        obowiazuje_od=_START_2027,
+    )
+    _sprzedaz(conn, date(2027, 2, 10), Decimal("100000"))
+    _podatek_cit(conn, date(2027, 2, 28), Decimal("9000"), konto="870.1")
+
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=okres, na_dzien=_KONIEC_2027) == Decimal(
+        "100000"
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert zaliczka.podatek_narastajaco == Decimal("9000")
 
     uslugi_ksiegi.zamknij_okres(
