@@ -259,6 +259,8 @@ def test_srodek_trwaly_czesciowa_zaplata_podaje_udzial_zamiast_calosci(conn, cfg
     assert "50,00 %" in koszt[0].zdanie
     assert "100,00 %" not in koszt[0].zdanie
     assert "Z każdego następnego odpisu tej części nie zaliczaj do kosztów" in koszt[0].zdanie
+    assert "Udział dotyczy tylko tej części odpisu, która przypada na wartość z tej faktury" in koszt[0].zdanie
+    assert "przypadającej na wartość z tej faktury" in koszt[0].naprawa
 
 
 def test_zakup_nie_srodek_z_zerowym_kosztem_nie_mowi_o_odpisach(conn, cfg, tmp_path):

@@ -2599,13 +2599,17 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 opis_kwoty = (
                     "Faktura jest środkiem trwałym albo WNiP, więc jej koszt idzie przez odpisy amortyzacyjne "
                     "(art. 22p ust. 3 pkt 1 ustawy o PIT, art. 15d ust. 3 pkt 1 ustawy o CIT), a w KPiR z tej faktury "
-                    f"nie ma kosztu. {udzial_zdanie} Odpisy już zaliczone do kosztów zmniejsz o tę część w miesiącu "
+                    f"nie ma kosztu. {udzial_zdanie} Udział dotyczy tylko tej części odpisu, która przypada na wartość "
+                    "z tej faktury: gdy wartość początkowa środka obejmuje też inne koszty, ta część jest mniejsza, "
+                    "a program jej nie wylicza. "
+                    f"Odpisy już zaliczone do kosztów zmniejsz o tę część w miesiącu "
                     f"{miesiac}, a gdy nie można, zwiększ przychody (art. 22p ust. 2 pkt 2 PIT, art. 15d ust. 2 pkt 2 CIT). "
                     "Z każdego następnego odpisu tej części nie zaliczaj do kosztów. Program nie liczy odpisów, "
                     "więc nie podaje ich kwot."
                 )
                 naprawa_koszt = (
-                    f"Zmniejsz odpisy już zaliczone o {udzial} w miesiącu {miesiac} i z każdego następnego odpisu "
+                    f"Zmniejsz odpisy już zaliczone o {udzial} części odpisu przypadającej na wartość z tej faktury "
+                    f"w miesiącu {miesiac} i z każdego następnego odpisu "
                     "nie zaliczaj tej części do kosztów. Program tej korekty nie księguje sam."
                 )
             elif koszt_zaksiegowany is None and srodek:
