@@ -89,7 +89,9 @@ def test_raport_wchodzi_do_jpk_jako_ro_z_kontrahentem_brak(conn):
     v7m.wiersz_sprzedazy(ewidencja, ro[0])
     assert ewidencja.find(".//TypDokumentu").text == "RO"
     assert ewidencja.find(".//NrKontrahenta").text == "BRAK"
-    assert ewidencja.find(".//BFK").text == "1"
+    # Raport kasy to dowód inny niż faktura (DI), nie faktura spoza KSeF (BFK).
+    assert ewidencja.find(".//DI").text == "1"
+    assert ewidencja.find(".//BFK") is None
     assert ewidencja.find(".//K_20").text == "230.00"
 
 

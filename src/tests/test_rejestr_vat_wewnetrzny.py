@@ -102,7 +102,9 @@ def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(conn):
     ewidencja = etree.Element("Ewidencja")
     v7m.wiersz_sprzedazy(ewidencja, wiersz)
     assert ewidencja.find(".//TypDokumentu").text == "WEW"
-    assert ewidencja.find(".//BFK").text == "1"
+    # WEW to dowód inny niż faktura (DI), nie faktura spoza KSeF (BFK).
+    assert ewidencja.find(".//DI").text == "1"
+    assert ewidencja.find(".//BFK") is None
     assert ewidencja.find(".//K_20").text == "115.00"
     assert ewidencja.find(".//NrKSeF") is None
 

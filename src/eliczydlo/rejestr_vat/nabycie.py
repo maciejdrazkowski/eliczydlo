@@ -540,6 +540,7 @@ _KOLUMNY_KRAJOWE: dict[str, tuple[str, str]] = {
 #: Wiersze rejestru z dostaw WDT albo eksportu (k_21 albo k_22), z dowodem wywozu i stawką krajową.
 _SQL_WYWOZY = """
 SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id,
+       f.nr_ksef AS nr_ksef_faktury, f.offline_przypadek,
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania, s.stawka_vat AS stawka_krajowa
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id

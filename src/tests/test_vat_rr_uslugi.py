@@ -169,7 +169,9 @@ def test_przypadek_1_zaplata_w_miesiacu_wystawienia_z_tytulem_daje_odliczenie_70
     assert len(wiersze) == 1
     assert wiersze[0]["K_42"] == "10000.00"
     assert wiersze[0]["K_43"] == "700.00"
-    assert wiersze[0]["BFK"] == "1"
+    # VAT RR wystawiony poza KSeF to dowód inny niż faktura (MF, tabela dla zakupów): DI, nie BFK.
+    assert wiersze[0]["DI"] == "1"
+    assert wiersze[0].get("BFK") is None
     assert wiersze[0]["DowodZakupu"] == "RR/2027/0001"
 
 

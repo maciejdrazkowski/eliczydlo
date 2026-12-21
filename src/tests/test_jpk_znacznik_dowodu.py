@@ -16,7 +16,9 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.rejestr_vat import nabycie
 from tests.conftest import REPO_ROOT
+from tests.test_rejestr_vat_nabycie_towarow import _faktura, cfg_i_baza  # noqa: F401 (fikstura bazy)
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
 _NUMER_KSEF = "1234567890-20260901-ABCDEF123456-A1"
@@ -101,7 +103,7 @@ def _znaczniki(xml: bytes, wiersz: str) -> list[str]:
         (None, 1, "awaria", "OFF"),  # art. 106nf ust. 1
         (None, 1, None, "DI"),  # offline24 bez przypadku
         (None, 1, "niedostepnosc", "DI"),  # art. 106nh
-        (None, 1, "komunikat", "DI"),  # art. 106ng: decyzja z werdyktu, patrz raport
+        (None, 1, "komunikat", "BFK"),  # art. 106ng: awaria całkowita, faktura spoza KSeF
         (None, 0, None, "BFK"),  # faktura spoza KSeF bez trybu offline
     ],
 )
@@ -140,3 +142,77 @@ def test_wiersz_bez_numeru_i_bez_znacznika_odmawia_bez_pliku():
         _dokument([_sprzedaz(1, "FV/2026/9", None)])
     assert blad.value.kod == "jpk.brak_znacznika_dowodu"
     assert "FV/2026/9" in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    ("dokument", "bfk", "oczekiwany"),
+    [
+        ("VAT_RR", True, "DI"),  # VAT RR wystawiony poza KSeF: dowód inny niż faktura (tabela MF)
+        ("MK", True, "BFK"),
+        (None, True, "BFK"),
+        (None, False, None),  # bez flagi i bez numeru: odmowa w generatorze, nie zgadywanie
+    ],
+)
+def test_znacznik_zakupu_bez_numeru_ksef(dokument, bfk, oczekiwany):
+    assert jpk_dane.znacznik_zakupu(nr_ksef=None, bfk=bfk, dokument_zakupu=dokument) == oczekiwany
+
+
+@pytest.mark.parametrize(
+    ("przypadek", "oczekiwany"),
+    [("awaria", "OFF"), ("komunikat", "BFK"), ("niedostepnosc", "DI"), (None, "DI")],
+)
+def test_wdt_z_faktura_offline_przechodzi_zbierz_i_xml(cfg_i_baza, przypadek, oczekiwany):
+    """Dostawa WDT wchodzi do `zbierz` z trybem offline faktury. Wcześniej zapytanie WDT nie
+    niesieło `offline_przypadek` i `zbierz` padał (IndexError), więc JPK za taki okres nie
+    powstawał. Dowód wywozu przed terminem daje wykazanie 1000 zł w okresie 2026-09."""
+    cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),), offline_przypadek=przypadek
+    )
+    nabycie.zapisz_dowod(
+        conn,
+        faktura_sprzedazy_id=faktura,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 26),
+        dokument="CMR 17/2026",
+    )
+
+    dane = jpk_dane.zbierz(conn, "2026-09")
+    wdt = [w for w in dane.sprzedaz if "k_21" in w.kwoty]
+    assert len(wdt) == 1
+    assert wdt[0].kwoty == {"k_21": Decimal("1000.00")}
+    assert wdt[0].znacznik == oczekiwany
+
+    xml = jpk_v7m.generuj(conn, cfg, "2026-09", data_wytworzenia=datetime(2026, 10, 20, 8, 0, 0)).xml_bytes
+    assert WalidatorXSD(_XSD).waliduj(xml).ok is True
+    assert _znaczniki(xml, "SprzedazWiersz") == [oczekiwany]
+
+
+def test_dosylka_po_zaksiegowaniu_daje_nr_ksef_z_faktury_nie_z_rejestru(cfg_i_baza):
+    """Faktura offline zaksięgowana bez numeru, potem dosłana (`ksef dosylka`): numer zapisuje
+    się tylko w `faktura_sprzedazy`, kopia w rejestrze zostaje pusta. JPK bierze numer z faktury,
+    więc wiersz niesie NrKSeF, a nie oznaczenie DI."""
+    cfg, conn = cfg_i_baza
+    numer = "1122003017-20260915-ABCDEF-123456-01"
+    faktura = _faktura(
+        conn, 2, data="2026-09-15", pozycje=(("23", "1000.00"),), offline_przypadek="awaria"
+    )
+    assert conn.execute(
+        "SELECT nr_ksef FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0] is None
+    # Tak zapisuje dosyłkę `ksef/dosylka.py`: status i numer w fakturze, rejestr bez zmian.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', nr_ksef = ? WHERE id = ?", (numer, faktura)
+    )
+    conn.commit()
+
+    dane = jpk_dane.zbierz(conn, "2026-09")
+    wiersz = next(w for w in dane.sprzedaz if "k_19" in w.kwoty)
+    assert wiersz.nr_ksef == numer
+    assert wiersz.znacznik is None
+
+    xml = jpk_v7m.generuj(conn, cfg, "2026-09", data_wytworzenia=datetime(2026, 10, 20, 8, 0, 0)).xml_bytes
+    assert WalidatorXSD(_XSD).waliduj(xml).ok is True
+    numery = [e.text for e in etree.fromstring(xml).iter() if etree.QName(e).localname == "NrKSeF"]
+    assert numery == [numer]
+    assert _znaczniki(xml, "SprzedazWiersz") == ["NrKSeF"]

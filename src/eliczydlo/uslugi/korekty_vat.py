@@ -23,7 +23,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import odtworz as faktury_odtworz
-from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu, znacznik_sprzedazy
+from eliczydlo.jpk.dane import WierszSprzedazy, WierszZakupu, znacznik_sprzedazy, znacznik_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import korekty as rv_korekty
@@ -936,7 +936,7 @@ def _wiersz_sprzedazy(
 ) -> WierszSprzedazy:
     """Wiersz ewidencji korekty: identyfikatory faktury z rejestru, kwoty korekty."""
     r = conn.execute(
-        "SELECT w.*, f.offline_przypadek FROM rejestr_vat_sprzedaz w "
+        "SELECT w.*, f.offline_przypadek, f.nr_ksef AS nr_ksef_faktury FROM rejestr_vat_sprzedaz w "
         "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
         "WHERE w.faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),
@@ -948,13 +948,13 @@ def _wiersz_sprzedazy(
         dowod_sprzedazy=r["dowod_sprzedazy"],
         data_wystawienia=r["data_wystawienia"],
         data_sprzedazy=r["data_sprzedazy"],
-        nr_ksef=r["nr_ksef"],
+        nr_ksef=r["nr_ksef_faktury"],
         typ_dokumentu=None,
         gtu=(),
         tp=False,
         kwoty=kwoty,
         znacznik=znacznik_sprzedazy(
-            nr_ksef=r["nr_ksef"], off=r["off"], offline_przypadek=r["offline_przypadek"]
+            nr_ksef=r["nr_ksef_faktury"], off=r["off"], offline_przypadek=r["offline_przypadek"]
         ),
     )
 
@@ -1014,7 +1014,9 @@ def _wiersz_zakupu(r: sqlite3.Row, kwoty: dict[str, Decimal]) -> WierszZakupu:
         srodek_trwaly=bool(r["srodek_trwaly"]),
         kwoty=kwoty,
         kod_kraju_tin=r["kod_kraju_tin"],
-        znacznik="BFK" if r["bfk"] else None,
+        znacznik=znacznik_zakupu(
+            nr_ksef=r["nr_ksef"], bfk=bool(r["bfk"]), dokument_zakupu=r["dokument_zakupu"]
+        ),
     )
 
 

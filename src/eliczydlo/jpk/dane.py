@@ -456,13 +456,19 @@ def znacznik_sprzedazy(
     *, nr_ksef: str | None, off: int, offline_przypadek: str | None
 ) -> ZnacznikDowodu | None:
     """Znacznik wiersza sprzedaży albo `None`, gdy faktura ma numer KSeF (wtedy zapisuje się
-    `NrKSeF`). `OFF` tylko dla awarii z art. 106nf ust. 1. Pozostałe faktury offline (offline24
-    bez przypadku, niedostępność z art. 106nh, komunikat z art. 106ng) to dowód inny niż
-    faktura (`DI`). Faktura spoza KSeF bez trybu offline to `BFK`."""
+    `NrKSeF`). `nr_ksef` to numer z faktury sprzedaży, nie z kopii w rejestrze: dosyłka i
+    rozstrzygnięcie zapisują numer tylko tam. `OFF` tylko dla awarii z art. 106nf ust. 1.
+    Komunikat z art. 106ng (awaria całkowita) to faktura wystawiona poza KSeF, więc `BFK`.
+    Pozostałe faktury offline (offline24 bez przypadku, niedostępność z art. 106nh) to dowód
+    inny niż faktura (`DI`). Faktura spoza KSeF bez trybu offline to `BFK`."""
     if nr_ksef:
         return None
     if off:
-        return "OFF" if offline_przypadek == "awaria" else "DI"
+        if offline_przypadek == "awaria":
+            return "OFF"
+        if offline_przypadek == "komunikat":
+            return "BFK"
+        return "DI"
     return "BFK"
 
 
@@ -470,6 +476,16 @@ def znacznik_nabycia(rodzaj: str) -> ZnacznikDowodu:
     """WNT to faktura dostawcy z UE (`BFK`). Import towarów (art. 33a) rozlicza się na zgłoszeniu
     celnym, czyli dowodzie innym niż faktura (`DI`)."""
     return "DI" if rodzaj == "IMP" else "BFK"
+
+
+def znacznik_zakupu(*, nr_ksef: str | None, bfk: bool, dokument_zakupu: str | None) -> ZnacznikDowodu | None:
+    """Znacznik zakupu bez numeru KSeF. VAT RR wystawiony poza KSeF to dowód inny niż faktura
+    (`DI`): tabela MF dla zakupów wymienia dokumenty VAT-RR wystawione poza KSeF jako DI.
+    Pozostały zakup spoza KSeF z flagą `bfk` to `BFK`. Zakup bez numeru i bez tej flagi to
+    `None`, a wiersz odmawia, bo program nie zgaduje."""
+    if dokument_zakupu == "VAT_RR" and not nr_ksef:
+        return "DI"
+    return "BFK" if bfk else None
 
 
 def zbierz(
@@ -495,8 +511,8 @@ def zbierz(
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(
-            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.offline_przypadek "
-            "FROM rejestr_vat_sprzedaz w "
+            "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
+            "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
             "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
             "ORDER BY w.faktura_sprzedazy_id",
@@ -511,6 +527,7 @@ def zbierz(
     sprzedaz = []
     for lp, (w, kwoty) in enumerate(wiersze_sprzedaz, start=1):
         gtu = tuple(kod[-2:] for kod in _GTU_POLA if w[kod] == 1)
+        nr_ksef = w["nr_ksef_faktury"]
         sprzedaz.append(
             WierszSprzedazy(
                 lp=lp,
@@ -519,7 +536,7 @@ def zbierz(
                 dowod_sprzedazy=w["dowod_sprzedazy"],
                 data_wystawienia=w["data_wystawienia"],
                 data_sprzedazy=w["data_sprzedazy"],
-                nr_ksef=w["nr_ksef"],
+                nr_ksef=nr_ksef,
                 typ_dokumentu=w["typ_dokumentu"],
                 gtu=gtu,
                 tp=bool(w["tp"]),
@@ -528,7 +545,7 @@ def zbierz(
                     w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
                 ),
                 znacznik=znacznik_sprzedazy(
-                    nr_ksef=w["nr_ksef"], off=w["off"], offline_przypadek=w["offline_przypadek"]
+                    nr_ksef=nr_ksef, off=w["off"], offline_przypadek=w["offline_przypadek"]
                 ),
             )
         )
@@ -683,7 +700,9 @@ def zbierz(
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik="BFK" if w["bfk"] else None,
+                znacznik=znacznik_zakupu(
+                    nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu=w["dokument_zakupu"]
+                ),
             )
         )
 
@@ -704,7 +723,7 @@ def zbierz(
                 srodek_trwaly=bool(w["srodek_trwaly"]),
                 kwoty=kwoty_czesci,
                 kod_kraju_tin=w["kod_kraju_tin"],
-                znacznik="BFK" if w["bfk"] else None,
+                znacznik=znacznik_zakupu(nr_ksef=w["nr_ksef"], bfk=bool(w["bfk"]), dokument_zakupu="MK"),
             )
         )
 
