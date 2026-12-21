@@ -59,6 +59,8 @@ KWOTY_POZYCJI: tuple[str, ...] = (
     "zasilek_platnika",
     "zwolniony_art21",
     "zwolniony_152_154",
+    "zwolniony_zasilek_148",
+    "zwolniony_zasilek_152_154",
     "natura",
     "kup_autorski",
     "ppk_pracodawcy",
@@ -129,6 +131,10 @@ class PozycjaListy:
     zasilek_platnika: Decimal
     zwolniony_art21: Decimal
     zwolniony_152_154: Decimal
+    #: Część `zwolniony_art21` przypadająca na zasiłek macierzyński (PIT-11 P_113); reszta to wynagrodzenie.
+    zwolniony_zasilek_148: Decimal
+    #: Część `zwolniony_152_154` przypadająca na zasiłek macierzyński (PIT-11 P_117); reszta to wynagrodzenie.
+    zwolniony_zasilek_152_154: Decimal
     natura: Decimal
     kup_autorski: Decimal
     ppk_pracodawcy: Decimal

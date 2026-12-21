@@ -529,6 +529,7 @@ def _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, *, kod: str, kwota: str = "3
         nie_wykorzystano_urlopu_rodzicielskiego=None,
         wyrownanie_do_100=None,
         wyrownanie_macierzynskiego=None,
+        podstawa_wymiaru=None,
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -537,7 +538,7 @@ def _wyplata_60000_z_zasilkiem(cfg, conn, kontekst, *, kod: str, kwota: str = "3
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
 
-def _adres_pracownika(cfg, conn, kontekst) -> None:
+def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None:
     dzis = date.today()
     przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
     kod = next(
@@ -549,7 +550,7 @@ def _adres_pracownika(cfg, conn, kontekst) -> None:
         cfg,
         conn,
         kontekst=kontekst,
-        pesel=PESEL_PRACOWNIK,
+        pesel=pesel,
         miejscowosc="Warszawa",
         kod_pocztowy="00-950",
         kod_urzedu=kod,
@@ -588,6 +589,80 @@ def test_zasilek_macierzynski_311_idzie_do_wiersza_12_nie_15(tmp_path, conn, kon
     assert _wartosc(xml, "P_83") == "0"
     assert _wartosc(xml, "P_90") is None  # wiersz 15 nie wystąpił
     assert _wartosc(xml, "P_29") == "60000.00"
+
+
+def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
+    """Pracownica poniżej 26 lat (PESEL z 2005 r.), zasiłek 311 za 11.2026 na 3000,00 wpisany przed listą, lista z brutto
+    0,00. Zwolnienie z pkt 148 idzie w całości na zasiłek, bo wynagrodzenia nie ma (art. 21 ust. 1 pkt 148 lit. e)."""
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, pit2=True)
+    place_zasilek_zus.wstaw(
+        conn,
+        umowa_id=umowa,
+        miesiac_naleznosci="2026-11",
+        kod_swiadczenia="311",
+        okres_od=date(2026, 11, 1),
+        okres_do=date(2026, 11, 30),
+        liczba_dni=30,
+        kwota=Decimal("3000"),
+        pobiera_wynagrodzenie=False,
+        rodzaj_opieki=None,
+        wariant_wniosku="standard",
+        dziecko_do_2_lat=None,
+        wniosek_30a_data=None,
+        data_porodu=None,
+        pobiera_zasilek_dla_bezrobotnych=None,
+        kwota_zasilku_bezrobotnego=None,
+        przyczyna_100=None,
+        dni_czesci_drugiego_rodzica=None,
+        wymiar_pracy=None,
+        nie_wykorzystano_urlopu_rodzicielskiego=None,
+        wyrownanie_do_100=None,
+        wyrownanie_macierzynskiego=None,
+        podstawa_wymiaru=None,
+    )
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="0,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+
+
+def test_zasilek_311_mlodej_bez_wynagrodzenia_zwolniony_idzie_do_p_113_nie_do_wiersza_12(tmp_path, conn, kontekst):
+    # W-K3 C051#5: pracownica do 26 lat, brutto 0, zasiłek 311 3000: plik powstaje, P_109 = P_113 = 3000,00,
+    # wiersz 1 nie jest ujemny (P_29 = 0), a wiersz 12 nie wykazuje 3000,00 jako opodatkowanego (P_81 = 0).
+    cfg = _cfg(tmp_path)
+    _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11")
+    assert len(wyniki) == 1
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_109") == "3000.00"
+    assert _wartosc(xml, "P_113") == "3000.00"
+    assert _wartosc(xml, "P_110") is None
+    assert Decimal(_wartosc(xml, "P_29") or "0") == 0
+    assert Decimal(_wartosc(xml, "P_81") or "0") == 0
+
+
+def test_zwolnienie_zasilku_w_xml_p_113_i_p_117_poza_pracowymi():
+    zwolnione = podatki_pit11.ZwolnieniePit11(
+        razem=Decimal("3000"),
+        stosunek_pracy=Decimal("0"),
+        zlecenie=Decimal("0"),
+        razem_152_154=Decimal("1000"),
+        stosunek_pracy_152_154=Decimal("0"),
+        zlecenie_152_154=Decimal("0"),
+        zasilek_148=Decimal("3000"),
+        zasilek_152_154=Decimal("1000"),
+        podstawy_152_154=frozenset({"powrot_152"}),
+    )
+    xml = podatki_pit11.buduj_xml(_informacja(zwolnione=zwolnione), katalog_xsd=KATALOG_XSD)
+    assert _wartosc(xml, "P_109") == "3000.00"
+    assert _wartosc(xml, "P_113") == "3000.00"
+    assert _wartosc(xml, "P_110") is None
+    assert _wartosc(xml, "P_114") == "1000.00"
+    assert _wartosc(xml, "P_117") == "1000.00"
+    assert _wartosc(xml, "P_115") is None
 
 
 def test_jdg_platnik_idzie_jako_osoba_fizyczna_z_nip(tmp_path, conn, kontekst):
@@ -632,6 +707,7 @@ def test_zasilek_dopisany_po_zatwierdzeniu_rozjezdza_liste_i_to_odmowa(tmp_path,
         nie_wykorzystano_urlopu_rodzicielskiego=None,
         wyrownanie_do_100=None,
         wyrownanie_macierzynskiego=None,
+        podstawa_wymiaru=None,
     )
     _adres_pracownika(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError) as blad:

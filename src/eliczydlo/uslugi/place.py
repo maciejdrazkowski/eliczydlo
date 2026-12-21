@@ -1952,6 +1952,8 @@ def _licz_pozycje(
             stawki=stawki,
             zwolniony=zwolniony,
             zwolniony_152_154=zwolniony_152,
+            zwolniony_zasilek_148=zasilek_zw_148,
+            zwolniony_zasilek_152_154=zasilek_zw_152,
             ryczalt=ryczalt,
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
             ppk_przychod=przychod_ppk,
@@ -5055,6 +5057,8 @@ def _informacja(
     zwolnione_zlecenia = Decimal(0)
     zwolnione_pracy_152 = Decimal(0)
     zwolnione_zlecenia_152 = Decimal(0)
+    zasilki_zwolnione_148 = Decimal(0)
+    zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
     for p in pozycje:
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
@@ -5065,19 +5069,23 @@ def _informacja(
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
-        # Przychód zwolniony z art. 21 ust. 1 pkt 148 idzie do P_109 (P_110 pracy, P_111 zlecenia),
-        # z pkt 152–154 do P_114 (P_115 pracy, P_116 zlecenia); w wierszu zostaje tylko przychód
-        # opodatkowany. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT),
-        # więc wchodzi do wiersza.
-        s[0] += p.brutto - p.zwolniony - p.zwolniony_152_154 + p.ppk_przychod
+        # Zwolnienie zasiłku macierzyńskiego (pkt 148 i 152–154) stoi w `zwolniony*` razem z wynagrodzeniem (limit roczny),
+        # ale zasiłek nie wchodzi do brutto. Wiersz wynagrodzenia odejmuje więc tylko część wynagrodzeniową, a część
+        # zasiłkową odejmuje wiersz 12 (niżej). Wynagrodzenie zwolnione idzie do P_110/P_111 i P_115/P_116, zasiłek do
+        # P_113 i P_117. Wpłata PPK pracodawcy to przychód pracownika (art. 12 ust. 1 ustawy o PIT), więc wchodzi do wiersza.
+        wynagrodzenie_148 = p.zwolniony - p.zwolniony_zasilek_148
+        wynagrodzenie_152 = p.zwolniony_152_154 - p.zwolniony_zasilek_152_154
+        s[0] += p.brutto - wynagrodzenie_148 - wynagrodzenie_152 + p.ppk_przychod
+        zasilki_zwolnione_148 += p.zwolniony_zasilek_148
+        zasilki_zwolnione_152 += p.zwolniony_zasilek_152_154
         if p.rodzaj_152_154 is not None:
             podstawy_152_154.add(p.rodzaj_152_154)
         if p.rodzaj == "umowa_o_prace":
-            zwolnione_pracy += p.zwolniony
-            zwolnione_pracy_152 += p.zwolniony_152_154
+            zwolnione_pracy += wynagrodzenie_148
+            zwolnione_pracy_152 += wynagrodzenie_152
         else:
-            zwolnione_zlecenia += p.zwolniony
-            zwolnione_zlecenia_152 += p.zwolniony_152_154
+            zwolnione_zlecenia += wynagrodzenie_148
+            zwolnione_zlecenia_152 += wynagrodzenie_152
         s[1] += p.kup
         s[2] += Decimal(p.zaliczka)
         for kod, kwota in p.zasilki:
@@ -5090,6 +5098,17 @@ def _informacja(
                 podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
             )
             zasilek[0] += kwota
+    # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
+    zasilek_zwolniony = zasilki_zwolnione_148 + zasilki_zwolnione_152
+    if zasilek_zwolniony:
+        numer_macierzynskiego = podatki_pit11.WIERSZ_ZA_ZASILKIEM["311"]
+        if numer_macierzynskiego not in sumy or sumy[numer_macierzynskiego][0] < zasilek_zwolniony:
+            raise NieprawidloweDaneError(
+                f"{imie} {nazwisko}: zwolnienie zasiłku macierzyńskiego za {rok} r. jest większe niż zasiłek w wierszu 12. "
+                "PIT-11 nie powstaje z rozjechanych danych.",
+                kod="place.pit11",
+            )
+        sumy[numer_macierzynskiego][0] -= zasilek_zwolniony
     wiersze = {
         numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
         for numer, s in sumy.items()
@@ -5119,10 +5138,12 @@ def _informacja(
         skladki_spoleczne=sum((p.skladki_spoleczne for p in pozycje), Decimal(0)),
         zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal(0)),
         zwolnione=podatki_pit11.ZwolnieniePit11(
-            razem=zwolnione_pracy + zwolnione_zlecenia,
+            razem=zwolnione_pracy + zwolnione_zlecenia + zasilki_zwolnione_148,
             stosunek_pracy=zwolnione_pracy,
             zlecenie=zwolnione_zlecenia,
-            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152,
+            razem_152_154=zwolnione_pracy_152 + zwolnione_zlecenia_152 + zasilki_zwolnione_152,
+            zasilek_148=zasilki_zwolnione_148,
+            zasilek_152_154=zasilki_zwolnione_152,
             stosunek_pracy_152_154=zwolnione_pracy_152,
             zlecenie_152_154=zwolnione_zlecenia_152,
             podstawy_152_154=frozenset(podstawy_152_154),

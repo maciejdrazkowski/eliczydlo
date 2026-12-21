@@ -162,6 +162,10 @@ class ZwolnieniePit11:
     #: Punkty z oświadczeń, z których idzie P_114: `powrot_152` (P_118), `rodzina_153` (P_119),
     #: `emeryt_154` (P_120). Pusty zbiór, gdy P_114 nie ma.
     podstawy_152_154: frozenset[str] = frozenset()
+    #: Część `razem` z zasiłku macierzyńskiego (P_113, art. 21 ust. 1 pkt 148); reszta `razem` to wynagrodzenie.
+    zasilek_148: Decimal = Decimal("0")
+    #: Część `razem_152_154` z zasiłku macierzyńskiego (P_117, art. 21 ust. 1 pkt 152–154).
+    zasilek_152_154: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -179,7 +183,8 @@ class InformacjaPit11:
     skladki_spoleczne: Decimal
     #: P_122: składka zdrowotna pobrana przez płatnika (do 9% podstawy).
     zdrowotna: Decimal
-    #: P_109-P_111: przychód zwolniony z art. 21 ust. 1 pkt 148; P_114-P_116: z pkt 152–154.
+    #: P_109-P_111 i P_113: przychód zwolniony z art. 21 ust. 1 pkt 148 (P_113 to zasiłek macierzyński); P_114-P_117: z pkt 152–154
+    #: (P_117 to zasiłek macierzyński).
     #: `None` albo same zera, gdy go nie ma.
     zwolnione: ZwolnieniePit11 | None = None
 
@@ -325,12 +330,16 @@ def buduj_xml(info: InformacjaPit11, *, katalog_xsd: Path) -> bytes:
             _el(pozycje, "P_110", _grosze(zwolnione.stosunek_pracy, "P_110"))
         if zwolnione.zlecenie > 0:
             _el(pozycje, "P_111", _grosze(zwolnione.zlecenie, "P_111"))
+        if zwolnione.zasilek_148 > 0:
+            _el(pozycje, "P_113", _grosze(zwolnione.zasilek_148, "P_113"))
     if zwolnione is not None and zwolnione.razem_152_154 > 0:
         _el(pozycje, "P_114", _grosze(zwolnione.razem_152_154, "P_114"))
         if zwolnione.stosunek_pracy_152_154 > 0:
             _el(pozycje, "P_115", _grosze(zwolnione.stosunek_pracy_152_154, "P_115"))
         if zwolnione.zlecenie_152_154 > 0:
             _el(pozycje, "P_116", _grosze(zwolnione.zlecenie_152_154, "P_116"))
+        if zwolnione.zasilek_152_154 > 0:
+            _el(pozycje, "P_117", _grosze(zwolnione.zasilek_152_154, "P_117"))
         # Wskaźnik podstawy zwolnienia: „1” przy punkcie, z którego idzie przychód w P_114 (wzór P_118–P_120).
         for pole, punkt in (("P_118", "powrot_152"), ("P_119", "rodzina_153"), ("P_120", "emeryt_154")):
             if punkt in zwolnione.podstawy_152_154:

@@ -193,4 +193,11 @@ END;
 ALTER TABLE nieobecnosc_listy_plac ADD COLUMN podstawa_wymiaru TEXT
     CHECK (podstawa_wymiaru IS NULL OR podstawa_wymiaru GLOB '[0-9]*.[0-9][0-9]');
 
+-- Część zwolnienia z pkt 148 i 152–154, która przypada na zasiłek macierzyński (nie na wynagrodzenie). Wchodzi do
+-- `zwolniony_art21` i `zwolniony_152_154` (limit roczny), a PIT-11 wykazuje ją w P_113 i P_117, nie w P_110 i P_115.
+ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_148 TEXT NOT NULL DEFAULT '0'
+    CHECK (zwolniony_zasilek_148 GLOB '[0-9]*');
+ALTER TABLE pozycja_listy_plac ADD COLUMN zwolniony_zasilek_152_154 TEXT NOT NULL DEFAULT '0'
+    CHECK (zwolniony_zasilek_152_154 GLOB '[0-9]*');
+
 COMMIT;
