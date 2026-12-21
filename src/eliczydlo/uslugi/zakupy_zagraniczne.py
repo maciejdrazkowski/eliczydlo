@@ -39,6 +39,7 @@ from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.kpir import opis_kosztu_zakupu, wymagaj_ksiege_podatkowej, wymagaj_przed_zakonczeniem
@@ -91,10 +92,13 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
 
 def _termin_vat_9m(dzien_obowiazku: date) -> date:
     """Termin deklaracji VAT-9M podatnika nieczynnego: 25. dzień miesiąca po miesiącu powstania
-    obowiązku (art. 99 ust. 9 ustawy o VAT)."""
+    obowiązku (art. 99 ust. 9 ustawy o VAT). Gdy 25. przypada na sobotę, niedzielę albo święto, termin
+    przechodzi na następny dzień roboczy (art. 12 § 5 Ordynacji podatkowej), jak w pozostałych terminach VAT."""
     if dzien_obowiazku.month == 12:
-        return date(dzien_obowiazku.year + 1, 1, 25)
-    return date(dzien_obowiazku.year, dzien_obowiazku.month + 1, 25)
+        ustawowy = date(dzien_obowiazku.year + 1, 1, 25)
+    else:
+        ustawowy = date(dzien_obowiazku.year, dzien_obowiazku.month + 1, 25)
+    return przesun_na_dzien_roboczy(ustawowy)
 
 
 def _opis_vat(

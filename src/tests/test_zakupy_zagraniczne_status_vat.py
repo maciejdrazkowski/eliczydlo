@@ -28,14 +28,15 @@ _REKLAMA = ("2026-09-08", "DA-NCZ-1", _DOSTAWCA_A, "PLN", "1000.00", None, None,
 @pytest.mark.parametrize("status", ["zwolniony", "niezarejestrowany"])
 def test_nieczynny_ksieguje_koszt_z_vat_i_wykazuje_vat_w_vat9m(cfg, conn, status):
     """W-K7 C215#2: JDG zwolniona, reklama z Irlandii 1000 zł: VAT do zapłaty 230 zł w VAT-9M,
-    K_43 = 0 (brak wiersza JPK), koszt 1230 zł. Termin: 25.09 + miesiąc, czyli 25.10.2026."""
+    K_43 = 0 (brak wiersza JPK), koszt 1230 zł. Termin ustawowy: 25.10.2026, to niedziela, więc
+    przesunięty na 26.10.2026 (art. 12 § 5 Ordynacji podatkowej)."""
     oznacz_profil_vat(conn, status_vat=status)
 
     wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie=None)
 
     assert wynik.koszt_pln == Decimal("1230.00")
     assert wynik.vat_9m_pln == Decimal("230.00")
-    assert wynik.termin_vat_9m == date(2026, 10, 25)
+    assert wynik.termin_vat_9m == date(2026, 10, 26)
     assert "VAT-9M" in wynik.opis_vat
     assert wynik.pola_jpk is None
     assert wynik.rejestr_zakup_id is None
@@ -53,6 +54,12 @@ def test_nieczynny_nie_moze_wybrac_odliczenia_i_nic_nie_zapisuje(cfg, conn):
 
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0
+
+
+def test_termin_vat_9m_przechodzi_przez_swieta_na_dzien_roboczy():
+    """Import z listopada 2026: termin 25.12.2026 to Święto Boże Narodzenie, sobota 26.12 i niedziela 27.12
+    wolne, więc termin wypada 28.12.2026 (art. 12 § 5 Ordynacji podatkowej)."""
+    assert zakupy_zagraniczne._termin_vat_9m(date(2026, 11, 8)) == date(2026, 12, 28)
 
 
 def test_brak_statusu_vat_odmawia_przed_zapisem(cfg, conn):
