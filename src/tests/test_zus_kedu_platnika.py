@@ -564,6 +564,54 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).sha256 == wynik.sha256
 
 
+def test_jdg_z_pracownikiem_blok_iii_e_wlasciciela_a_pracownik_bez(tmp_path, conn, kontekst):
+    # Werdykt C087#2: RCA właściciela JDG z pracownikami niesie III.E (forma, dochód, podstawa, składka), a blok
+    # pracownika go nie ma. Składka zdrowotna to 9 % podstawy także przy liniowym (4806,00 × 9 % = 432,54, jak w III.C),
+    # bo 4,9 % dotyczy tylko rocznego rozliczenia.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    xml = etree.fromstring(uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS).xml)
+
+    wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(wlasciciel, "k:E/k:p5") == "true"
+    assert wlasciciel.xpath("k:E/k:p1", namespaces=NS) == []
+    assert _pole(wlasciciel, "k:E/k:p6") is not None  # dochód miesiąca poprzedzającego
+    assert _pole(wlasciciel, "k:E/k:p7") == _pole(wlasciciel, "k:C/k:p1") == "4806.00"
+    assert _pole(wlasciciel, "k:E/k:p8") == _pole(wlasciciel, "k:C/k:p4") == "432.54"
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert anna.xpath("k:E", namespaces=NS) == []
+
+
+def test_blok_iii_e_zapisuje_forme_dochod_podstawe_i_skladke_wlasciciela():
+    # Werdykt C087#2: liniowy, dochód listopada 10 000,00, podstawa 10 000,00. Składka 9 % × 10 000,00 = 900,00.
+    # Werdykt podał 490,00 (4,9 %), a ta stawka dotyczy tylko rocznego rozliczenia.
+    import dataclasses
+
+    dane = _dane_jdg_kwiecien(None)
+    wlasciciel = dataclasses.replace(
+        dane.osoby[0],
+        zdrowotna_e=kedu_platnika.ZdrowotnaWlascicielaRca(
+            forma="liniowy",
+            dochod=Decimal("10000.00"),
+            podstawa=Decimal("10000.00"),
+            skladka=Decimal("900.00"),
+        ),
+    )
+    xml = etree.fromstring(
+        kedu_platnika.buduj_xml(dataclasses.replace(dane, osoby=(wlasciciel,)), katalog_xsd=KATALOG_XSD)
+    )
+
+    blok = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(blok, "k:E/k:p5") == "true"
+    assert _pole(blok, "k:E/k:p6") == "10000.00"
+    assert _pole(blok, "k:E/k:p7") == "10000.00"
+    assert _pole(blok, "k:E/k:p8") == "900.00"
+    assert blok.xpath("k:E/k:p1", namespaces=NS) == []
+
+
 def test_jdg_stara_dra_wlasciciela_odmawia_przy_osobach(tmp_path, conn, kontekst):
     # Deklaracja właściciela bez osoby zgłoszonej. Z pracownikiem odmawia i wskazuje
     # `dra-rca-kedu`, a plik za ten miesiąc nie powstaje.

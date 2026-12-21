@@ -831,6 +831,8 @@ class _ZbiorOsoby:
     zdrowotna: Decimal = _ZERO
     #: Roczne rozliczenie składki zdrowotnej właściciela (III.F), tylko w kwietniu.
     roczna: kedu.RocznaSkladkaWlasciciela | None = None
+    #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracowników.
+    zdrowotna_e: kedu_platnika.ZdrowotnaWlascicielaRca | None = None
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -951,6 +953,12 @@ def _platnik_jdg(
             "Blok właściciela w RCA płatnika nie ma kolumny budżetu, więc program "
             "nie zbuduje tego zestawienia.", kod="zus.dra_kedu"
         )
+    if wynik.forma == "ryczalt":
+        raise NieprawidloweDaneError(
+            f"Za {okres} właściciel ma ryczałt, a blok III.E RCA (forma, dochód i składka dla celów wyliczenia "
+            "składki zdrowotnej) nie ma pola dla ryczałtu. Plik z pracownikami nie powstaje.",
+            kod="zus.rca_wlasciciel_ryczalt",
+        )
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
     )
@@ -971,6 +979,12 @@ def _platnik_jdg(
         wypadkowe_ub=tryb.wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
+        zdrowotna_e=kedu_platnika.ZdrowotnaWlascicielaRca(
+            forma=wynik.forma,
+            dochod=kedu.dochod_do_bloku_xi(wynik.dochod_podstawy),
+            podstawa=podstawa,
+            skladka=wynik.skladka,
+        ),
     )
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
@@ -1252,6 +1266,7 @@ def _dane_platnika(
             podstawa_zdrowotna=z.podstawa_zdrowotna,
             zdrowotna=z.zdrowotna,
             roczna=z.roczna,
+            zdrowotna_e=z.zdrowotna_e,
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )

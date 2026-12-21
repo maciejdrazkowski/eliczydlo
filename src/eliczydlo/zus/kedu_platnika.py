@@ -43,8 +43,10 @@ Pola pomijane i dlaczego:
 
 * blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
-* RCA III.D, III.E oraz pola budżetu i PFRON — program ich nie liczy,
+* RCA III.D oraz pola budżetu i PFRON — program ich nie liczy,
   a XSD ich nie wymaga (minOccurs=0);
+* RCA III.E (forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami, poradnik ZUS RCA)
+  jest wpisywane dla właściciela. Ryczałt go nie ma w tym bloku, więc tam odmowa w `uslugi.zus`;
 * RCA III.F (roczne rozliczenie składki zdrowotnej) tylko u właściciela JDG z pracownikami
   w kwietniu: poradnik ZUS DRA, „w ZUS RCA (blok III.F), jeżeli opłacasz składki za inne osoby”.
   Dopłata z tego rozliczenia wchodzi do VI.02 i IX.02 (ten sam blok poradnika: „Wysokość dopłaty
@@ -87,6 +89,19 @@ _ZERO = Decimal("0.00")
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 @dataclass(frozen=True)
+class ZdrowotnaWlascicielaRca:
+    """RCA III.E (t_ZDR) właściciela JDG z pracownikami: forma opodatkowania obowiązująca w miesiącu,
+    dochód miesiąca poprzedzającego, podstawa i składka na ubezpieczenie zdrowotne (poradnik ZUS RCA, III.E).
+    Ryczałt nie ma pól w tym bloku, więc odmowa dochodzi wcześniej, w `uslugi.zus`."""
+
+    #: 'skala' albo 'liniowy'.
+    forma: str
+    dochod: Decimal
+    podstawa: Decimal
+    skladka: Decimal
+
+
+@dataclass(frozen=True)
 class OsobaRca:
     """Blok ZUSRCA III: jedna osoba i jeden kod tytułu w miesiącu, z sumami
     wszystkich jej pozycji tego kodu. Kwoty są gotowe (po zaokrągleniach
@@ -127,6 +142,8 @@ class OsobaRca:
     wypadkowe_ub: Decimal = _ZERO
     #: III.F: roczne rozliczenie składki zdrowotnej. Tylko właściciel JDG w kwietniu; dla pozostałych None.
     roczna: RocznaSkladkaWlasciciela | None = None
+    #: III.E: forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
+    zdrowotna_e: ZdrowotnaWlascicielaRca | None = None
 
     def skladki_spoleczne(self) -> Decimal:
         """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
@@ -300,6 +317,29 @@ def kwota_do_zaplaty(dane: DaneDraRca) -> Decimal:
             kod="zus.dra_rca_zasilki_nadwyzka",
         )
     return wynik
+
+
+def _zapisz_blok_e(blok_e: etree._Element, zdr: ZdrowotnaWlascicielaRca) -> None:
+    """Pola III.E (t_ZDR) w kolejności XSD: skala p1 (flaga), p2 dochód, p3 podstawa, p4 składka; liniowy p5
+    (flaga), p6 dochód, p7 podstawa, p8 składka. Forma jest jedna, więc zapisuje się jedna z dwóch grup."""
+    if zdr.forma == "skala":
+        pierwsze = 1
+    elif zdr.forma == "liniowy":
+        pierwsze = 5
+    else:
+        raise NieprawidloweDaneError(
+            f"Forma {zdr.forma!r} w III.E RCA nie jest obsługiwana.", kod="zus.dra_kedu"
+        )
+    etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p{pierwsze}").text = "true"
+    for nr, (nazwa, kwota) in enumerate(
+        (
+            ("dochod", zdr.dochod),
+            ("podstawa", zdr.podstawa),
+            ("składka", zdr.skladka),
+        ),
+        start=pierwsze + 1,
+    ):
+        etree.SubElement(blok_e, f"{{{PRZESTRZEN_NAZW}}}p{nr}").text = _kwota(f"III.E {nazwa}", kwota)
 
 
 def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
@@ -500,6 +540,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             zdrowotna_osoby = el(blok, "C")
             el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
             el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+
+            if osoba.zdrowotna_e is not None:
+                _zapisz_blok_e(el(blok, "E"), osoba.zdrowotna_e)
 
             if osoba.roczna is not None:
                 zapisz_blok_rocznego(el(blok, "F"), osoba.roczna, oznaczenie="III.F")
