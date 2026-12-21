@@ -1,6 +1,7 @@
--- Migracja 0276: zwrot nadwyżki na rachunek rozliczeniowy w 40 dni (art. 87 ust. 2 ustawy o VAT,
--- pole P_560 w JPK_V7M(3) i JPK_V7K(3)). Termin podstawowy: zwrot bez warunków z ust. 6–6e,
--- więc program może go wybrać bez dodatkowego potwierdzenia.
+-- Migracja 0276, dwie zmiany w jednym skrypcie (obie w tej samej transakcji):
+--  1. zwrot nadwyżki na rachunek rozliczeniowy w 40 dni (art. 87 ust. 2 ustawy o VAT, pole P_560
+--     w JPK_V7M(3) i JPK_V7K(3)); termin podstawowy, bez warunków z ust. 6–6e;
+--  2. widok `v_zlozenie` pokazuje próbne wysyłki KSeF tylko ze środowiska produkcyjnego (ostatni blok).
 --
 -- Zmiana CHECK w SQLite wymaga przebudowy tabeli. Procedura jak w 0047: `foreign_keys` OFF,
 -- nowa tabela pod nazwą tymczasową, kopia wierszy, stara tabela znika, nowa przejmuje nazwę.
@@ -96,6 +97,95 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Widok `v_zlozenie` z 0081 wycina wysyłki JPK po `srodowisko = 'prod'`, a gałąź KSeF nie
+-- filtrowała po środowisku: próbna wysyłka na KSeF testowy pokazywała się jako przyjęte złożenie.
+-- Definicja z 0081 odtworzona bez zmian, poza warunkiem `srodowisko = 'prod'` w gałęzi KSeF.
+DROP VIEW IF EXISTS v_zlozenie;
+
+CREATE VIEW v_zlozenie AS
+SELECT
+    'zus_i_inne' AS zrodlo_wiersza,
+    kanal,
+    rodzaj,
+    okres,
+    identyfikator,
+    kwota,
+    zlozono,
+    status,
+    zrodlo,
+    sciezka_potwierdzenia,
+    sha256_pliku,
+    entity_id
+FROM zlozenie
+
+UNION ALL
+
+SELECT
+    'jpk' AS zrodlo_wiersza,
+    'jpk_v7m' AS kanal,
+    'JPK_V7M' AS rodzaj,
+    okres,
+    numer_referencyjny AS identyfikator,
+    NULL AS kwota,
+    wyslano_ts AS zlozono,
+    CASE status
+        WHEN 'przetworzone' THEN 'przyjete'
+        WHEN 'odrzucone' THEN 'odrzucone'
+        ELSE 'wyslane'
+    END AS status,
+    'program' AS zrodlo,
+    sciezka_upo AS sciezka_potwierdzenia,
+    NULL AS sha256_pliku,
+    '' AS entity_id
+FROM jpk_v7m_wysylka
+WHERE srodowisko = 'prod'
+
+UNION ALL
+
+SELECT
+    'jpk' AS zrodlo_wiersza,
+    'jpk_v7k' AS kanal,
+    'JPK_V7K' AS rodzaj,
+    okres,
+    numer_referencyjny AS identyfikator,
+    NULL AS kwota,
+    wyslano_ts AS zlozono,
+    CASE status
+        WHEN 'przetworzone' THEN 'przyjete'
+        WHEN 'odrzucone' THEN 'odrzucone'
+        ELSE 'wyslane'
+    END AS status,
+    'program' AS zrodlo,
+    sciezka_upo AS sciezka_potwierdzenia,
+    NULL AS sha256_pliku,
+    '' AS entity_id
+FROM jpk_v7k_wysylka
+WHERE srodowisko = 'prod'
+
+UNION ALL
+
+SELECT
+    'ksef' AS zrodlo_wiersza,
+    'ksef' AS kanal,
+    'Faktura KSeF' AS rodzaj,
+    NULL AS okres,
+    nr_ksef AS identyfikator,
+    NULL AS kwota,
+    zakonczono_ts AS zlozono,
+    CASE wynik
+        WHEN 'przyjeta' THEN 'przyjete'
+        WHEN 'odrzucona' THEN 'odrzucone'
+        ELSE 'wyslane'
+    END AS status,
+    'program' AS zrodlo,
+    NULL AS sciezka_potwierdzenia,
+    NULL AS sha256_pliku,
+    '' AS entity_id
+FROM proba_wysylki_ksef
+WHERE zakonczono_ts IS NOT NULL
+  AND wynik IN ('przyjeta', 'wyslana')
+  AND srodowisko = 'prod';
 
 COMMIT;
 
