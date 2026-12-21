@@ -4769,8 +4769,14 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         if args.plik:
             wynik = uslugi_jpk.podglad_v7m_z_pliku(Path(args.plik))
         elif args.okres:
-            # Metoda podatnika wybiera plik, tak jak okno i strona. Gdy profil nie rozstrzyga, program odmawia.
-            kwartalny = jpk_kwartalny(conn, args.okres, date.min)
+            # Metoda podatnika wybiera plik tą samą drogą co okno, strona i generator: od dnia rozpoczęcia działalności,
+            # a nie od `date.min`, bo za miesiąc z początkiem działalności profil nie obejmuje całego miesiąca. Gdy profil
+            # nie rozstrzyga, program odmawia. Zły miesiąc (np. 2026-13) odmawia zwykłym komunikatem, nie wyjątkiem.
+            try:
+                kwartalny = jpk_kwartalny(conn, args.okres, cfg.data_rozpoczecia)
+            except ValueError:
+                print(f"BŁĄD: --okres {args.okres!r} nie jest miesiącem w zapisie RRRR-MM.")
+                return 1
             if kwartalny is None:
                 print(
                     f"BŁĄD: z profilu nie da się ustalić, czy za {args.okres} składasz JPK_V7M czy JPK_V7K. "
