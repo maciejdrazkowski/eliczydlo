@@ -1,0 +1,149 @@
+"""Strona skrzynki: rachunek VAT (wnioski z art. 108b, zapłata z rachunku VAT z art. 108d).
+
+Każdy POST woła tę samą funkcję co CLI `podatki rachunek-vat` i okno
+(`klienci.polecenia.dodaj_wniosek_rachunek_vat`, `zapisz_postanowienie_rachunek_vat`,
+`dodaj_obnizenie_zobowiazania_vat`). Testy sprawdzają wiersze w bazie, a nie tylko kod odpowiedzi.
+
+Liczby policzono ręcznie: termin postanowienia dla 15.01.2027 to 60 dni, czyli 16.03.2027.
+Termin zapłaty za 01.2027 to 25.02.2027 (czwartek). Zapłata 15.02.2027 to 10 dni, a obniżenie
+10 000 x 0,0575 x 10 / 360 = 15,97 zł, zaokrąglone do pełnych złotych: 16 zł.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.pomocnicze_ekranow import token_formularza, wiersze
+
+_AKCJA_WNIOSEK = "/skrzynka/rachunek/wniosek/dodaj"
+_AKCJA_POSTANOWIENIE = "/skrzynka/rachunek/wniosek/postanowienie"
+_AKCJA_OBNIZENIE = "/skrzynka/rachunek/obnizenie/dodaj"
+
+_RACHUNEK_VAT = "PL61109010140000071219812874"
+_RACHUNEK_ROZLICZENIOWY = "PL27114020040000300201355387"
+
+
+def _token(klient, akcja: str) -> str:
+    strona = klient.get("/skrzynka")
+    assert strona.status_code == 200
+    return token_formularza(strona.text, akcja)
+
+
+def _dodaj_wniosek(klient, csrf: str, **zmiany: str) -> None:
+    dane = {
+        "csrf": csrf,
+        "token_operacji": _token(klient, _AKCJA_WNIOSEK),
+        "rachunek_vat": _RACHUNEK_VAT,
+        "na_rachunek": _RACHUNEK_ROZLICZENIOWY,
+        "kwota": "5000",
+        "data_zlozenia": "2027-01-15",
+    }
+    dane.update(zmiany)
+    odp = klient.post(_AKCJA_WNIOSEK, data=dane, follow_redirects=False)
+    assert odp.status_code == 303
+
+
+@pokrywa_mutacje("dodaj_wniosek_rachunek_vat")
+def test_wniosek_zapisuje_sie_z_terminem_60_dni_i_pozycja_po_terminie(klient, csrf_sesji, ustawienia: Any) -> None:
+    _dodaj_wniosek(klient, csrf_sesji)
+
+    assert wiersze(
+        ustawienia, "SELECT rachunek_vat, rachunek_docelowy, CAST(kwota AS REAL), data_zlozenia FROM wniosek_rachunek_vat"
+    ) == [(_RACHUNEK_VAT, _RACHUNEK_ROZLICZENIOWY, 5000.0, "2027-01-15")]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wniosek_rachunek_vat_dodany'"
+    ) == [(1,)]
+    # 15.01.2027 + 60 dni = 16.03.2027 (wtorek): wniosek bez postanowienia jest na stronie z tym terminem.
+    strona = klient.get("/skrzynka")
+    assert "2027-03-16" in strona.text
+    assert 'id="wnioski-rachunek-vat"' in strona.text
+
+
+@pokrywa_mutacje("zapisz_postanowienie_rachunek_vat")
+def test_postanowienie_zgody_zapisuje_kwote_i_zamyka_wniosek(klient, csrf_sesji, ustawienia: Any) -> None:
+    _dodaj_wniosek(klient, csrf_sesji)
+    odp = klient.post(
+        _AKCJA_POSTANOWIENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token(klient, _AKCJA_POSTANOWIENIE),
+            "wniosek_id": "1",
+            "data_postanowienia": "2027-03-01",
+            "wynik_postanowienia": "zgoda",
+            "kwota_przekazana": "4000",
+        },
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+
+    assert wiersze(
+        ustawienia, "SELECT wynik, data_postanowienia, CAST(kwota_przekazana AS REAL) FROM wniosek_rachunek_vat"
+    ) == [("zgoda", "2027-03-01", 4000.0)]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wniosek_rachunek_vat_postanowienie'"
+    ) == [(1,)]
+
+
+@pokrywa_mutacje("zapisz_postanowienie_rachunek_vat")
+def test_zgoda_wieksza_niz_wniosek_to_odmowa_bez_zapisu(klient, csrf_sesji, ustawienia: Any) -> None:
+    _dodaj_wniosek(klient, csrf_sesji)
+    zla = klient.post(
+        _AKCJA_POSTANOWIENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token(klient, _AKCJA_POSTANOWIENIE),
+            "wniosek_id": "1",
+            "data_postanowienia": "2027-03-01",
+            "wynik_postanowienia": "zgoda",
+            "kwota_przekazana": "5001",
+        },
+        follow_redirects=False,
+    )
+    assert zla.status_code == 409
+    assert "wniosek dotyczy" in zla.text
+    assert wiersze(ustawienia, "SELECT wynik FROM wniosek_rachunek_vat") == [(None,)]
+
+
+@pokrywa_mutacje("dodaj_obnizenie_zobowiazania_vat")
+def test_zaplata_z_rachunku_vat_liczy_obnizenie_z_terminu_z_okresu(klient, csrf_sesji, ustawienia: Any) -> None:
+    odp = klient.post(
+        _AKCJA_OBNIZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
+            "okres_vat": "2027-01",
+            "zobowiazanie": "10000",
+            "data_zaplaty": "2027-02-15",
+            "stopa_procent": "5,75",
+            "zrodlo_stopy": "komunikat NBP z dnia wpisu, test",
+        },
+        follow_redirects=False,
+    )
+    assert odp.status_code == 303
+
+    assert wiersze(
+        ustawienia, "SELECT okres, termin, dni, CAST(obnizenie AS REAL) FROM obnizenie_zobowiazania_vat"
+    ) == [("2027-01", "2027-02-25", 10, 16.0)]
+
+
+@pokrywa_mutacje("dodaj_obnizenie_zobowiazania_vat")
+def test_zaplata_po_terminie_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia: Any) -> None:
+    zla = klient.post(
+        _AKCJA_OBNIZENIE,
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": _token(klient, _AKCJA_OBNIZENIE),
+            "okres_vat": "2027-01",
+            "zobowiazanie": "10000",
+            "data_zaplaty": "2027-02-26",
+            "stopa_procent": "5,75",
+            "zrodlo_stopy": "test",
+        },
+        follow_redirects=False,
+    )
+    assert zla.status_code == 409
+    assert "przed terminem" in zla.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]

@@ -106,6 +106,8 @@ class WierszZakupu:
     kwoty: dict[str, Decimal]  # {"k_42": Decimal, "k_43": Decimal} albo {"k_40":..., "k_41":...}
     kod_kraju_tin: str | None = None
     bfk: bool = False
+    #: Faktura zakupu, z której pochodzi wiersz (`None` dla nabyć i części kasowych bez faktury).
+    faktura_zakupu_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,11 @@ class DaneOkresuJPK:
     #: (art. 14 ust. 5 ustawy o VAT), sumowany z pozycji spisu w okresie zakończenia.
     #: Pole P_33 („Wysokość podatku należnego od towarów objętych spisem”).
     p_33_spis_zaprzestania: Decimal = Decimal("0")
+    #: Faktury zakupu zapłacone w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`).
+    #: Z nich liczy się udział w podatku naliczonym (art. 108c ust. 2 ustawy o VAT).
+    zaplacone_mpp: tuple[int, ...] = ()
+    #: Zapłata podatku z rachunku VAT przed terminem za ten okres (art. 108d): pole P_67 deklaracji.
+    obnizenie_108d: bool = False
 
     # --- Ewidencja: sumy per K_xx (SprzedazCtrl/ZakupCtrl) ---
 
@@ -242,6 +249,19 @@ class DaneOkresuJPK:
     @property
     def k_43(self) -> Decimal:
         return sum((w.kwoty.get("k_43", _ZERO) for w in self.zakup), _ZERO)
+
+    @property
+    def vat_naliczony_zaplacony_mpp(self) -> Decimal:
+        """Podatek naliczony z zakupów zapłaconych w MPP: część K_41 i K_43 należąca do faktur z
+        `zaplacone_mpp`. Licznik udziału z art. 108c ust. 2 ustawy o VAT."""
+        return sum(
+            (
+                w.kwoty.get("k_41", _ZERO) + w.kwoty.get("k_43", _ZERO)
+                for w in self.zakup
+                if w.faktura_zakupu_id in self.zaplacone_mpp
+            ),
+            _ZERO,
+        )
 
     @property
     def k_44(self) -> Decimal:
@@ -654,6 +674,7 @@ def zbierz(
                 kwoty=kwoty,
                 kod_kraju_tin=w["kod_kraju_tin"],
                 bfk=bool(w["bfk"]),
+                faktura_zakupu_id=w["faktura_zakupu_id"],
             )
         )
 
@@ -747,6 +768,19 @@ def zbierz(
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
         p_33_spis_zaprzestania=_p33_spisu_zaprzestania(conn, okres),
+        zaplacone_mpp=tuple(
+            sorted(
+                fid
+                for (fid,) in conn.execute(
+                    "SELECT DISTINCT faktura_zakupu_id FROM wyciag_pozycja "
+                    "WHERE zaplata_mpp = 1 AND faktura_zakupu_id IS NOT NULL"
+                ).fetchall()
+            )
+        ),
+        obnizenie_108d=conn.execute(
+            "SELECT 1 FROM obnizenie_zobowiazania_vat WHERE okres = ?", (okres,)
+        ).fetchone()
+        is not None,
     )
 
 

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Rachunek VAT (art. 108b, 108c ust. 2, 108d i 108e ustawy o VAT): rejestr wniosków o przekazanie środków z rachunku VAT (`podatki rachunek-vat wniosek-dodaj|wniosek-postanowienie|wniosek-lista`) z terminem 60 dni na postanowienie (art. 12 Ordynacji przy przesunięciu na dzień roboczy); wniosek bez postanowienia po terminie jest pozycją w Skrzynce pracy. Zapłata podatku z rachunku VAT przed terminem (`podatki rachunek-vat obnizenie-dodaj|obnizenie-lista`) liczy obniżenie S = Z x r x n / 360 w pełnych złotych; stopę r wpisuje człowiek razem ze źródłem. Deklaracja z zapłatą z rachunku VAT ma P_67 w JPK_V7M. Zwrot nadwyżki na rachunek VAT z udziałem zapłat MPP poniżej 95 % jest pozycją w Skrzynce, a brak rachunku rozliczeniowego przy fakturze z pozycją z załącznika nr 15 jest pozycją w Skrzynce. Migracja 0246.
 - Ręczna karta kontrahenta (`kontrahenci dodaj`) w oknie Kontrahenci i na stronie: NIP, nazwa i adres wpisywane przez właściciela, ta sama usługa co CLI.
 - Rejestr umów i polis (`umowy dodaj`, `umowy zamknij`) na stronie Dokumenty: umowa ze skanem (PDF albo obraz, do 1 MiB) trafia do rejestru dokumentów, zamknięcie po numerze przestaje przypominać o umowie w Skrzynce. Ta sama usługa co CLI.
 - Kartoteka pozycji na stronie Faktury sprzedaży: dodanie definicji, zmiana ceny, aktywacja i dezaktywacja (`pozycje dodaj|cena|aktywuj|dezaktywuj`). Wycofana pozycja nie zmienia wystawionych faktur.

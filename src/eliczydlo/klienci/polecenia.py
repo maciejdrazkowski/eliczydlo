@@ -236,6 +236,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
@@ -9399,6 +9400,89 @@ def zaplac_rate_decyzji(
         rata_nr=rata_nr,
         data_wplaty=data_wplaty,
         kwota=kwota,
+    )
+
+
+def lista_wnioskow_rachunek_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_rachunek_vat.WniosekRachunekVat, ...]:
+    """Wnioski o przekazanie środków z rachunku VAT z terminem postanowienia (okno, strona i CLI
+    `podatki rachunek-vat wniosek-lista`). Czysty odczyt tabeli z migracji 0246."""
+    return uslugi_rachunek_vat.wnioski(conn)
+
+
+def dodaj_wniosek_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rachunek_vat: str,
+    rachunek_docelowy: str,
+    kwota: str,
+    data_zlozenia: str,
+    kontekst: Kontekst,
+) -> int:
+    """Zapisuje wniosek o przekazanie środków z rachunku VAT (art. 108b ust. 1 i 2 ustawy o VAT)."""
+    return uslugi_rachunek_vat.dodaj_wniosek(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rachunek_vat=rachunek_vat,
+        rachunek_docelowy=rachunek_docelowy,
+        kwota=kwota,
+        data_zlozenia=data_zlozenia,
+    )
+
+
+def zapisz_postanowienie_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wniosek_id: int,
+    *,
+    data_postanowienia: str,
+    wynik: str,
+    kwota_przekazana: str | None,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje postanowienie naczelnika (`zgoda`) albo decyzję odmowną (`odmowa`) z dokumentu."""
+    uslugi_rachunek_vat.zapisz_postanowienie(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wniosek_id=wniosek_id,
+        data_postanowienia=data_postanowienia,
+        wynik=wynik,
+        kwota_przekazana=kwota_przekazana,
+    )
+
+
+def lista_obnizen_zobowiazania_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_rachunek_vat.ObnizenieVat, ...]:
+    """Zapłaty podatku z rachunku VAT przed terminem z wyliczonym obniżeniem (art. 108d), okno, strona i CLI."""
+    return uslugi_rachunek_vat.obnizenia(conn)
+
+
+def dodaj_obnizenie_zobowiazania_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    okres: str,
+    zobowiazanie: str,
+    data_zaplaty: str,
+    stopa_procent: str,
+    zrodlo_stopy: str,
+    kontekst: Kontekst,
+) -> int:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+    return uslugi_rachunek_vat.dodaj_obnizenie(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        zobowiazanie=zobowiazanie,
+        data_zaplaty=data_zaplaty,
+        stopa_procent=stopa_procent,
+        zrodlo_stopy=zrodlo_stopy,
     )
 
 

@@ -481,6 +481,12 @@ BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT = "biala_lista_zaplata_spoza_wyk
 VAT_ZAPLATA_POZA_MPP_STAWKA = "vat_zaplata_poza_mpp_stawka"
 #: Koszt z faktury zapłaconej z pominięciem MPP (art. 22p ust. 1 pkt 3 PIT, art. 15d ust. 1 pkt 3 CIT).
 MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT = "mpp_zaplata_poza_mpp_wyklucza_koszt"
+#: Termin naczelnika na postanowienie o przekazaniu środków z rachunku VAT (art. 108b ust. 3), dni od złożenia wniosku.
+VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI = "vat_rachunek_termin_postanowienia_dni"
+#: Próg udziału zapłat MPP w podatku naliczonym, od którego nie stosuje się art. 56b OP (art. 108c ust. 2).
+VAT_RACHUNEK_PROG_UDZIALU_MPP = "vat_rachunek_prog_udzialu_mpp"
+#: Dzielnik we wzorze obniżenia zobowiązania przy zapłacie z rachunku VAT przed terminem (art. 108d ust. 1).
+VAT_RACHUNEK_DZIELNIK_OBNIZENIA = "vat_rachunek_dzielnik_obnizenia"
 #: Stawki ryczałtu od przychodów ewidencjonowanych — art. 12 ust. 1 ustawy
 #: o zryczałtowanym podatku dochodowym. Jeden klucz na punkt. Stawki liczy
 #: ewidencja przychodów (`podatki/ryczalt.py`), nie miesięczny stempel KPiR,
@@ -3390,6 +3396,54 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1992/86", "art. 15d ust. 1"),
         ),
     ),
+    # Rachunek VAT (art. 108b-108d ustawy o VAT). Od wejścia przepisów o rachunkach VAT; tak jak przy art. 108a,
+    # okno od daty pierwszej wersji ustawy, a brzmienie zgodne z tekstem jednolitym 2026.
+    Regula(
+        klucz=VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI,
+        wartosc=Decimal("60"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108b ust. 3 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): naczelnik wydaje postanowienie "
+            "w terminie 60 dni od dnia otrzymania wniosku; liczenie wg art. 12 § 1 i § 5 Ordynacji podatkowej. "
+            "Sprawdzone 17.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108b ust. 3"),
+            Podstawa("DU/1997/926", "art. 12 § 1"),
+            Podstawa("DU/1997/926", "art. 12 § 5"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_RACHUNEK_PROG_UDZIALU_MPP,
+        wartosc=Decimal("0.95"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108c ust. 2 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): co najmniej 95 % podatku "
+            "naliczonego w deklaracji z faktur zapłaconych w MPP wyłącza art. 56b Ordynacji podatkowej. "
+            "Sprawdzone 17.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108c ust. 2"),
+        ),
+    ),
+    Regula(
+        klucz=VAT_RACHUNEK_DZIELNIK_OBNIZENIA,
+        wartosc=Decimal("360"),
+        obowiazuje_od=date(2004, 5, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 108d ust. 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): wzór S = Z x r x n / 360. "
+            "Sprawdzone 17.12.2026 w tekstach z ELI."
+        ),
+        zakres=ZAKRES_VAT,
+        podstawy=(
+            Podstawa("DU/2004/535", "art. 108d ust. 1"),
+        ),
+    ),
     # Punkt 1 przed 1.01.2027: wolne zawody (brzmienie z Dz.U. 2025 poz. 843).
     # Koniec okna to granica zmiany z Dz.U. 2026 poz. 1585, nie koniec
     # obowiązywania stawki — stawka 17% przechodzi na nowe brzmienie.
@@ -5414,6 +5468,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 2 ustawy o PIT i art. 15d ust. 1 pkt 2 ustawy o CIT (płatność spoza wykazu wyłącza koszt, faktury sprzed 1.01.2027)",
     VAT_ZAPLATA_POZA_MPP_STAWKA: "art. 108a ust. 7 ustawy o VAT (30 % kwoty podatku z faktury za zapłatę poza MPP, płatności od 1.01.2027)",
     MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 3 ustawy o PIT i art. 15d ust. 1 pkt 3 ustawy o CIT (zapłata z pominięciem MPP wyłącza koszt, faktury sprzed 1.01.2027)",
+    VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI: "art. 108b ust. 3 ustawy o VAT (60 dni na postanowienie o przekazaniu środków z rachunku VAT)",
+    VAT_RACHUNEK_PROG_UDZIALU_MPP: "art. 108c ust. 2 ustawy o VAT (95 % podatku naliczonego z faktur zapłaconych w MPP)",
+    VAT_RACHUNEK_DZIELNIK_OBNIZENIA: "art. 108d ust. 1 ustawy o VAT (dzielnik 360 we wzorze obniżenia zobowiązania)",
     RYCZALT_STAWKA_PKT_1: "art. 12 ust. 1 pkt 1 ustawy o zryczałtowanym podatku dochodowym (stawka 17%)",
     RYCZALT_STAWKA_PKT_2: "art. 12 ust. 1 pkt 2 ustawy o zryczałtowanym podatku dochodowym (stawka 15%)",
     RYCZALT_STAWKA_PKT_2A: "art. 12 ust. 1 pkt 2a ustawy o zryczałtowanym podatku dochodowym (stawka 14%)",

@@ -25,6 +25,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -147,6 +148,45 @@ def _widoki_decyzji(decyzje: tuple[uslugi_decyzje.DecyzjaOrganu, ...]) -> list[d
     return wiersze
 
 
+_RODZAJE_WYNIKU_POSTANOWIENIA = {"zgoda": "zgoda", "odmowa": "odmowa"}
+
+
+def _widoki_wnioskow(wnioski: tuple[uslugi_rachunek_vat.WniosekRachunekVat, ...]) -> list[dict[str, Any]]:
+    """Rejestr wniosków z art. 108b: wniosek bez postanowienia ma termin i formularz postanowienia
+    z własnym tokenem jednorazowym."""
+    return [
+        {
+            "id": w.id,
+            "rachunek_vat": w.rachunek_vat,
+            "rachunek_docelowy": w.rachunek_docelowy,
+            "kwota": str(w.kwota),
+            "data_zlozenia": w.data_zlozenia.isoformat(),
+            "termin": w.termin.isoformat(),
+            "wynik": _RODZAJE_WYNIKU_POSTANOWIENIA.get(w.wynik or "", "bez postanowienia"),
+            "data_postanowienia": "" if w.data_postanowienia is None else w.data_postanowienia.isoformat(),
+            "przekazano": "" if w.kwota_przekazana is None else str(w.kwota_przekazana),
+            "token_postanowienie": operacje.nowy_token() if w.wynik is None else None,
+        }
+        for w in wnioski
+    ]
+
+
+def _widoki_obnizen(obnizenia: tuple[uslugi_rachunek_vat.ObnizenieVat, ...]) -> list[dict[str, Any]]:
+    return [
+        {
+            "okres": o.okres,
+            "zobowiazanie": str(o.zobowiazanie),
+            "data_zaplaty": o.data_zaplaty.isoformat(),
+            "termin": o.termin.isoformat(),
+            "dni": o.dni,
+            "stopa": str(o.stopa_procent),
+            "zrodlo": o.zrodlo_stopy,
+            "obnizenie": str(o.obnizenie),
+        }
+        for o in obnizenia
+    ]
+
+
 def _liczba_formularza(tekst: str, nazwa: str) -> int:
     if not tekst.strip().isdigit():
         raise HTTPException(status_code=400, detail=f"{nazwa}: liczba całkowita.")
@@ -168,6 +208,12 @@ def skrzynka(request: Request) -> Response:
             raise HTTPException(status_code=400, detail=str(blad)) from blad
         decyzje = polecenia.lista_decyzji_organu(
             kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: decyzje organu o ratach")
+        )
+        wnioski = polecenia.lista_wnioskow_rachunek_vat(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: wnioski o środki z rachunku VAT")
+        )
+        obnizenia = polecenia.lista_obnizen_zobowiazania_vat(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zapłaty z rachunku VAT")
         )
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
         spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
@@ -207,6 +253,10 @@ def skrzynka(request: Request) -> Response:
             "zdanie": zdanie_stanu(dane, kategoria, len(pozycje)),
             "pozycje": widoki,
             "decyzje": _widoki_decyzji(decyzje),
+            "wnioski_rachunek": _widoki_wnioskow(wnioski),
+            "obnizenia_vat": _widoki_obnizen(obnizenia),
+            "token_wniosek_dodaj": operacje.nowy_token(),
+            "token_obnizenie_dodaj": operacje.nowy_token(),
             "zobowiazania": list(uslugi_decyzje.NAZWY_ZOBOWIAZAN.items()),
             "rodzaje_ulgi": list(uslugi_decyzje.PODSTAWY.items()),
             "token_decyzja_dodaj": operacje.nowy_token(),
@@ -284,6 +334,105 @@ def pkd_potwierdz(request: Request, token_operacji: str = Form("")) -> Response:
             kon.ust, "skrzynka_potwierdz_pkd", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/wniosek/dodaj")
+def rachunek_wniosek_dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    rachunek_vat: str = Form(""),
+    na_rachunek: str = Form(""),
+    kwota: str = Form(""),
+    data_zlozenia: str = Form(""),
+) -> Response:
+    """Zapisuje wniosek o przekazanie środków z rachunku VAT (art. 108b): TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.dodaj_wniosek_rachunek_vat`). Odmowa usługi to 409 bez zapisu i zwolnienie tokenu."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            nowy = polecenia.dodaj_wniosek_rachunek_vat(
+                kon.cfg,
+                kon.conn,
+                rachunek_vat=rachunek_vat,
+                rachunek_docelowy=na_rachunek,
+                kwota=kwota,
+                data_zlozenia=data_zlozenia,
+                kontekst=kon.kontekst("strona: wniosek o przekazanie środków z rachunku VAT"),
+            )
+            return {"tekst": f"Zapisano wniosek nr {nowy}."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_wniosek_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(odpowiedz)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/wniosek/postanowienie")
+def rachunek_wniosek_postanowienie(
+    request: Request,
+    token_operacji: str = Form(""),
+    wniosek_id: str = Form(""),
+    data_postanowienia: str = Form(""),
+    wynik_postanowienia: str = Form(""),
+    kwota_przekazana: str = Form(""),
+) -> Response:
+    """Zapisuje postanowienie naczelnika (zgoda) albo decyzję odmowną z dokumentu: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_postanowienie_rachunek_vat`). Ponowne postanowienie to 409 bez zapisu."""
+    operacje.sprawdz_token(token_operacji)
+    numer = _liczba_formularza(wniosek_id, "Numer wniosku")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.zapisz_postanowienie_rachunek_vat(
+                kon.cfg,
+                kon.conn,
+                numer,
+                data_postanowienia=data_postanowienia,
+                wynik=wynik_postanowienia,
+                kwota_przekazana=kwota_przekazana.strip() or None,
+                kontekst=kon.kontekst("strona: postanowienie o przekazaniu środków z rachunku VAT"),
+            )
+            return {"tekst": f"Zapisano postanowienie do wniosku nr {numer}."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_postanowienie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(odpowiedz)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/dodaj")
+def rachunek_obnizenie_dodaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_vat: str = Form(""),
+    zobowiazanie: str = Form(""),
+    data_zaplaty: str = Form(""),
+    stopa_procent: str = Form(""),
+    zrodlo_stopy: str = Form(""),
+) -> Response:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie (art. 108d): TA SAMA usługa co
+    okno i CLI (`klienci.polecenia.dodaj_obnizenie_zobowiazania_vat`). Termin liczy program z okresu."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            nowy = polecenia.dodaj_obnizenie_zobowiazania_vat(
+                kon.cfg,
+                kon.conn,
+                okres=okres_vat,
+                zobowiazanie=zobowiazanie,
+                data_zaplaty=data_zaplaty,
+                stopa_procent=stopa_procent,
+                zrodlo_stopy=zrodlo_stopy,
+                kontekst=kon.kontekst("strona: zapłata z rachunku VAT przed terminem"),
+            )
+            return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(odpowiedz)
 
 
 @router.post(f"{EKRAN.sciezka}/zdarzenie")

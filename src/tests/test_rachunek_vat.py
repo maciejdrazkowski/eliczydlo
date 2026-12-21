@@ -1,0 +1,289 @@
+"""Rachunek VAT: art. 108b (wniosek i termin postanowienia), art. 108c ust. 2 (udział MPP), art. 108d
+(obniżenie za zapłatę z rachunku VAT przed terminem) i art. 108e (rachunek rozliczeniowy).
+
+Liczby oczekiwane policzono ręcznie z przepisu, w komentarzach przy każdym teście. Test sprawdza
+skutek: wiersz w bazie, pozycję skrzynki, komunikat odmowy, pole deklaracji."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.__main__ import main
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import rachunek_vat as pr
+from eliczydlo.uslugi import rachunek_vat as ur
+from eliczydlo.uslugi import skrzynka
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.test_jpk_v7m import _zapisz_config
+
+RACHUNEK_VAT = "PL61109010140000071219812874"
+RACHUNEK_ROZLICZENIOWY = "PL27114020040000300201355387"
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    oznacz_profil_vat(polaczenie, status_vat="niezarejestrowany")
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {
+                "imie": "Jan",
+                "nazwisko": "Testowy",
+                "data_urodzenia": date(1980, 1, 1),
+                "email": "jan@testowy.pl",
+            },
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatki": {"kod_urzedu_skarbowego": "2213", "nip_pracodawcow": ["9999999999"]},
+            "jpk": {"kwota_przychodu_2024": "1000"},
+            "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
+        },
+    )
+
+
+# --- art. 108d: wzór S = Z x r x n / 360 ------------------------------------------------------
+
+
+def test_obnizenie_10000_zl_10_dni_przy_stopie_5_75_zaokraglone_do_zlotych():
+    # 10 000 x 0,0575 x 10 / 360 = 15,972 zł; art. 108d ust. 2 i art. 63 § 1 OP: 16 zł.
+    assert pr.obnizenie(Decimal("10000"), Decimal("5.75"), 10, date(2027, 1, 15)) == Decimal("16")
+
+
+def test_obnizenie_zaokragla_w_dol_ponizej_piecdziesieciu_groszy():
+    # 1000 x 0,05 x 17 / 360 = 2,361 zł: końcówka poniżej 50 gr idzie w dół, 2 zł.
+    assert pr.obnizenie(Decimal("1000"), Decimal("5"), 17, date(2027, 1, 15)) == Decimal("2")
+
+
+def test_dni_do_terminu_bez_dnia_obciazenia_z_terminem_wlacznie():
+    # Obciążenie 5.01, termin 15.01: od 6.01 do 15.01 włącznie to 10 dni.
+    assert pr.dni_do_terminu(date(2027, 1, 5), date(2027, 1, 15)) == 10
+
+
+# --- art. 108b ust. 3: termin postanowienia 60 dni i art. 12 OP ----------------------------
+
+
+def test_termin_postanowienia_to_60_dni_od_zlozenia_bez_dnia_zlozenia():
+    # 15.01.2027 + 60 dni = 16.03.2027 (wtorek), bez przesunięcia.
+    assert pr.termin_postanowienia(date(2027, 1, 15)) == date(2027, 3, 16)
+
+
+def test_termin_postanowienia_przesuwa_sie_z_soboty_na_dzien_roboczy():
+    # 12.01.2027 + 60 dni = 13.03.2027 (sobota); art. 12 § 5 OP: najbliższy dzień roboczy to 15.03.2027.
+    assert pr.termin_postanowienia(date(2027, 1, 12)) == date(2027, 3, 15)
+
+
+# --- art. 108c ust. 2: próg 95 % ----------------------------------------------------------------
+
+
+def test_prog_95_procent_granica_i_brak_naliczonego():
+    # 95 % z 1000 zł to 950 zł: równo spełnia, 949 zł nie.
+    assert pr.spelnia_prog_udzialu_mpp(Decimal("1000"), Decimal("950"), date(2027, 1, 1)) is True
+    assert pr.spelnia_prog_udzialu_mpp(Decimal("1000"), Decimal("949"), date(2027, 1, 1)) is False
+    assert pr.spelnia_prog_udzialu_mpp(Decimal("0"), Decimal("0"), date(2027, 1, 1)) is None
+    assert pr.udzial_mpp_procent(Decimal("1000"), Decimal("949")) == Decimal("94.90")
+
+
+# --- rejestr wniosków (art. 108b) przez usługę ---------------------------------------------------
+
+
+def _wniosek(conn, cfg, kontekst, *, kwota: str = "5000", data: str = "2027-01-15") -> int:
+    return ur.dodaj_wniosek(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rachunek_vat=RACHUNEK_VAT,
+        rachunek_docelowy=RACHUNEK_ROZLICZENIOWY,
+        kwota=kwota,
+        data_zlozenia=data,
+    )
+
+
+def test_wniosek_bez_postanowienia_jest_pozycja_skrzynki_od_dnia_terminu(conn, cfg, kontekst):
+    wid = _wniosek(conn, cfg, kontekst)
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.termin == date(2027, 3, 16)
+
+    assert ur.otwarte_wnioski(conn, date(2027, 3, 15)) == ()
+    assert [w.id for w in ur.otwarte_wnioski(conn, date(2027, 3, 16))] == [wid]
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 3, 16))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-postanowienie:{wid}")
+    assert pozycja.kategoria == "Do decyzji"
+    assert pozycja.termin == date(2027, 3, 16)
+    assert "art. 108b ust. 3" in pozycja.zdanie
+
+
+def test_postanowienie_zgoda_nie_moze_przekroczyc_wniosku(conn, cfg, kontekst):
+    wid = _wniosek(conn, cfg, kontekst, kwota="5000")
+    with pytest.raises(NieprawidloweDaneError, match="wniosek dotyczy"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01",
+            wynik="zgoda", kwota_przekazana="5001",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01",
+        wynik="zgoda", kwota_przekazana="4000",
+    )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "zgoda"
+    assert wniosek.kwota_przekazana == Decimal("4000")
+    assert ur.otwarte_wnioski(conn, date(2027, 3, 16)) == ()
+
+
+def test_odmowa_nie_ma_kwoty_i_drugie_postanowienie_jest_odmawiane(conn, cfg, kontekst):
+    wid = _wniosek(conn, cfg, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="Odmowa nie ma kwoty"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01",
+            wynik="odmowa", kwota_przekazana="100",
+        )
+    ur.zapisz_postanowienie(
+        cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-01", wynik="odmowa",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="już postanowienie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02", wynik="odmowa",
+        )
+
+
+# --- zapłata z rachunku VAT (art. 108d) przez usługę ------------------------------------------
+
+
+def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
+    # Termin zapłaty za styczeń 2027 to 25.02.2027 (czwartek, art. 103 ust. 1 ustawy o VAT).
+    parametry = dict(
+        okres="2027-01",
+        zobowiazanie="10000",
+        data_zaplaty="2027-02-15",
+        stopa_procent="5,75",
+        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z dnia wpisu",
+    )
+    parametry.update(zmiany)
+    return ur.dodaj_obnizenie(cfg, conn, kontekst=kontekst, **parametry)
+
+
+def test_zaplata_z_rachunku_vat_10_dni_przed_terminem_liczy_obnizenie(conn, cfg, kontekst):
+    _obnizenie(conn, cfg, kontekst)
+    [wpis] = ur.obnizenia(conn)
+    assert wpis.termin == date(2027, 2, 25)
+    assert wpis.dni == 10
+    assert wpis.obnizenie == Decimal("16")
+    assert wpis.stopa_procent == Decimal("5.75")
+
+
+def test_zaplata_w_dniu_terminu_lub_po_nim_jest_odmawiana(conn, cfg, kontekst):
+    with pytest.raises(NieprawidloweDaneError, match="przed terminem"):
+        _obnizenie(conn, cfg, kontekst, data_zaplaty="2027-02-25")
+
+
+def test_obnizenie_bez_zrodla_stopy_nie_zostaje_zapisane(conn, cfg, kontekst):
+    with pytest.raises(NieprawidloweDaneError, match="źródło stopy"):
+        _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
+    assert ur.obnizenia(conn) == ()
+
+
+def test_obnizenie_zaokraglone_do_zera_jest_odmawiane(conn, cfg, kontekst):
+    # 100 x 0,01 x 1 / 360 = 0,0028 zł: po zaokrągleniu 0 zł, nie ma czego wpisywać.
+    with pytest.raises(NieprawidloweDaneError, match="0 zł"):
+        _obnizenie(conn, cfg, kontekst, zobowiazanie="100", stopa_procent="1", data_zaplaty="2027-02-14")
+
+
+def test_obnizenie_zapisuje_sie_w_jpk_jako_p_67(conn, cfg, kontekst):
+    _obnizenie(conn, cfg, kontekst)
+    dane = jpk_dane.zbierz(conn, "2027-01")
+    assert dane.obnizenie_108d is True
+    assert jpk_dane.zbierz(conn, "2027-02").obnizenie_108d is False
+
+
+# --- art. 108e: rachunek rozliczeniowy przy towarach z załącznika nr 15 -----------------------
+
+
+def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(conn, cfg, kontekst):
+    cur = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, status) "
+        "VALUES ('FV/2027/1', 2027, 1, '2027-01-04', 'robocza')"
+    )
+    faktura_id = cur.lastrowid
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
+        "VALUES (?, 1, 'Części', '1', 'szt', '1000.00', '1000.00', '23', '230.00', '1230.00', 1)",
+        (faktura_id,),
+    )
+    conn.commit()
+    assert ur.brak_wlasnego_rachunku(conn) is True
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    pozycje = [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
+    assert len(pozycje) == 1
+    assert pozycje[0].kategoria == "Do decyzji"
+    assert "art. 108e" in pozycje[0].zdanie
+
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, 'PLN', 'recznie', 1, 0)",
+        (RACHUNEK_ROZLICZENIOWY,),
+    )
+    conn.commit()
+    assert ur.brak_wlasnego_rachunku(conn) is False
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert not [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
+
+
+# --- klient CLI: `podatki rachunek-vat` idzie przez te same usługi ----------------------------
+
+
+@pytest.fixture
+def sciezka(tmp_path):
+    plik = _zapisz_config(tmp_path)
+    polaczenie = db.polacz(core_config.wczytaj(sciezka_config=plik).sciezka("baza_danych"))
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    polaczenie.close()
+    return plik
+
+
+def _cli(sciezka, *argumenty: str) -> int:
+    return main(["--config", str(sciezka), "podatki", "rachunek-vat", *argumenty])
+
+
+def test_cli_wniosek_postanowienie_i_lista(sciezka, capsys):
+    assert _cli(
+        sciezka, "wniosek-dodaj", "--rachunek-vat", RACHUNEK_VAT, "--na-rachunek", RACHUNEK_ROZLICZENIOWY,
+        "--kwota", "5000", "--data-zlozenia", "2027-01-15",
+    ) == 0
+    assert _cli(sciezka, "wniosek-postanowienie", "--id", "1", "--data", "2027-03-01", "--wynik", "zgoda",
+                "--kwota", "4000") == 0
+    assert _cli(sciezka, "wniosek-lista") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Wniosek nr 1: 5000 zł" in wyjscie
+    assert "przekazano 4000 zł" in wyjscie
+
+
+def test_cli_obnizenie_odmawia_zaplaty_po_terminie(sciezka, capsys):
+    assert _cli(
+        sciezka, "obnizenie-dodaj", "--okres", "2027-01", "--zobowiazanie", "10000",
+        "--data-zaplaty", "2027-02-26", "--stopa-procent", "5,75",
+        "--zrodlo-stopy", "test",
+    ) == 1
+    assert "przed terminem" in capsys.readouterr().out

@@ -285,6 +285,9 @@ def pozycje_szczegolowe(deklaracja: etree._Element, kwoty: DaneOkresuJPK) -> Non
         element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
+    # P_63 do P_66 program nie wypełnia. P_67 (obniżenie z art. 108d) stoi w schemie po P_62 i przed P_68.
+    if kwoty.obnizenie_108d:
+        element(pozycje, "P_67", "1")
 
 
 def pouczenia(deklaracja: etree._Element) -> None:
