@@ -662,8 +662,8 @@ def _zeznanie_obejmujace_wplate(
 
 
 def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -> None:
-    """Odmawia usunięcia albo cofnięcia wpłaty z dołączonym potwierdzeniem przelewu albo
-    wchodzącej do złożonego zeznania rocznego.
+    """Odmawia usunięcia albo cofnięcia wpłaty z dołączonym potwierdzeniem przelewu, wchodzącej
+    do złożonego zeznania rocznego albo zaksięgowanej (dekret albo wpis KPiR).
 
     Zamknięcie miesiąca KPiR tego nie zmienia: wpłata jest zdarzeniem kasowym, a nie zapisem
     księgi. Potwierdzenie to dowód zapłaty. Wpłata z nim nie znika z rejestru, bo sprawdza się
@@ -691,6 +691,17 @@ def _sprawdz_usuniecie_wplaty(conn: sqlite3.Connection, wplata: wplaty.Wplata) -
             "CO ZROBIĆ: wpłata zostaje w rejestrze; zmiana podstawy zeznania wymaga korekty zeznania "
             "poza programem.",
             kod="podatki.wplata_zlozone_zeznanie",
+        )
+    if wplata.dekret_id is not None or wplata.kpir_wpis_id is not None:
+        # Wpis KPiR albo dekret zostałby bez wpłaty, a ponowny zapis księgowałby koszt drugi raz.
+        gdzie = "dekret zapłaty" if wplata.dekret_id is not None else "wpis KPiR kol. 15"
+        raise NieprawidloweDaneError(
+            f"Wpłata {wplata.id} ({wplata.rodzaj}) jest zaksięgowana: ma {gdzie}. Program nie usuwa "
+            "ani nie cofa wpłaty zaksięgowanej, bo księga zostałaby bez wpłaty, a ponowny zapis "
+            "księgowałby koszt drugi raz.\n"
+            "CO ZROBIĆ: wpłata zostaje w rejestrze jako ślad zapłaty. Błędny zapis w księdze "
+            "poprawia się stornem dekretu albo w KPiR poza tą wpłatą.",
+            kod="podatki.wplata_zaksiegowana",
         )
 
 

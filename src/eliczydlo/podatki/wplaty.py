@@ -161,6 +161,10 @@ class Wplata:
     #: Wiersz `dokument` z kopią potwierdzenia przelewu (migracja 0045);
     #: `None` — wpłata wpisana bez pliku.
     dokument_id: int | None = None
+    #: Wiązanie z księgami (migracja 0112): dekret zapłaty składek spółki albo wpis KPiR
+    #: kol. 15 JDG. Wpłata z któymkolwiek z nich jest zaksięgowana i nie wolno jej usunąć.
+    dekret_id: int | None = None
+    kpir_wpis_id: int | None = None
 
     @property
     def rodzaj_nazwa(self) -> str:
@@ -293,6 +297,8 @@ def _z_wiersza(r) -> Wplata:
         kwota=Decimal(r[4]),
         uwagi=r[5],
         dokument_id=None if r[6] is None else int(r[6]),
+        dekret_id=None if r[7] is None else int(r[7]),
+        kpir_wpis_id=None if r[8] is None else int(r[8]),
     )
 
 
@@ -317,7 +323,10 @@ def lista(
         warunki.append("data_wplaty >= ? AND data_wplaty <= ?")
         parametry.extend([f"{rok:04d}-01-01", f"{rok:04d}-12-31"])
 
-    sql = "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id FROM wplata"
+    sql = (
+        "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi, dokument_id, dekret_id, kpir_wpis_id "
+        "FROM wplata"
+    )
     if warunki:
         sql += " WHERE " + " AND ".join(warunki)
     sql += " ORDER BY data_wplaty, id"

@@ -56,6 +56,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -69,7 +70,10 @@ from tests.conftest import (
 )
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
+    _lista,
+    _stopa,
     _trzy_osoby_zatwierdzone,
+    _umowa,
     _wlasciciel_jdg,
 )
 from tests.test_zus_kedu_platnika import _cfg as _cfg_dra
@@ -843,6 +847,93 @@ def test_jdg_kolejna_wplata_po_ujeciu_nie_dubluje_kol15(jdg_z_pracownica):
     assert dodatkowa.kpir_wpis_id is None
     assert "już jest w KPiR" in dodatkowa.komunikat
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_po_pierwszej
+
+
+@pytest.fixture
+def jdg_z_pracownica_5000(tmp_path: Path):
+    """JDG z pracownicą za 5000 zł brutto, stopa wypadkowa 1,67 % (C189#1). Narzuty płatnika
+    ręcznie: E 9,76 % = 488,00, R 6,5 % = 325,00, W 1,67 % = 83,50, FP+FS 2,45 % = 122,50,
+    FGŚ 0,1 % = 5,00; razem 1024,00 zł."""
+    cfg = _cfg_dra(tmp_path, forma="jdg")
+    conn = db.polacz(tmp_path / "jdg5000.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    oznacz_profil_vat(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=_START, wartosc=Decimal("0"))
+    _wlasciciel_jdg(conn)
+    kontekst = kontekst_testowy("lista płac")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        brutto_tekst="5000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_id, "5000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    yield cfg, conn
+    conn.close()
+
+
+def test_jdg_zaksiegowana_wplata_nie_idzie_do_kosza_i_zapis_nie_dubluje_kol15(
+    jdg_z_pracownica_5000,
+):
+    """C189#1: usunięcie wpłaty z kol. 15 odmawia i zostawia wiersz, a ponowny zapis nie
+    księguje kosztu drugi raz. Kol. 15 = 488,00 + 325,00 + 83,50 + 122,50 + 5,00 = 1024,00 zł."""
+    cfg, conn = jdg_z_pracownica_5000
+    kwota = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20)).do_zaplaty
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(kwota))
+    assert wynik.kpir_wpis_id is not None
+    kol15 = conn.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)
+    ).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1024.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_zaksiegowana"
+    assert _liczba(conn, f"SELECT COUNT(*) FROM wplata WHERE id = {wynik.wplata_id}") == 1
+    assert _liczba(conn, f"SELECT COUNT(*) FROM kpir_wpis WHERE id = {wynik.kpir_wpis_id}") == 1
+
+    ponowny = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(kwota))
+    assert ponowny.kpir_wpis_id is None
+    kol15_razem = [
+        Decimal(r[0])
+        for r in conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE kol15_pozostale_wydatki IS NOT NULL"
+        ).fetchall()
+    ]
+    assert kol15_razem == [Decimal("1024.00")]
+
+
+def test_spolka_usuniecie_zaksiegowanej_wplaty_odmawia_i_konto_225_bez_drugiego_wn(spolka):
+    """C070#1, spółka: po odmowie usunięcia dekret zapłaty zostaje, a konto 225 ma po stronie
+    Wn jedną kwotę (3815,67), nie dwie."""
+    cfg, conn = spolka
+    wynik = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    dekret_id = conn.execute(
+        "SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)
+    ).fetchone()[0]
+    assert dekret_id is not None
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.usun_wplate(
+            cfg, conn, wynik.wplata_id, kontekst=kontekst_testowy("usunięcie wpłaty")
+        )
+    assert blad.value.kod == "podatki.wplata_zaksiegowana"
+    wn_225 = [
+        p.kwota
+        for p in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id)
+        if p.strona == "Wn" and p.konto_numer == "225"
+    ]
+    assert wn_225 == [Decimal("3815.67")]
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
 
 
 # --- Wynagrodzenie płatnika od zasiłków (DRA V.02) w księgach --------------------------
