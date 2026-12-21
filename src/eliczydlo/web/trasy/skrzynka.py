@@ -32,7 +32,15 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
-from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, sciezka_ekranu, strona_ekranu
+from eliczydlo.web.ekrany import (
+    Ekran,
+    Kolumna,
+    KontekstEkranu,
+    otworz,
+    sciezka_ekranu,
+    sprawdz_potwierdzenie,
+    strona_ekranu,
+)
 from eliczydlo.web.okres_miesiaca import nawigacja_okresu
 
 router = APIRouter()
@@ -44,6 +52,16 @@ RODZAJE_WAGI = {"Wysoki": "blad", "Średni": "uwaga", "Niski": "neutralny"}
 WSZYSTKIE = "Wszystkie"
 BRAK = "—"
 _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+#: Pisemne potwierdzenia zapisu wpisu przekształcenia i usunięcia zawieszenia. Frazy podaje trasa.
+FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
+FRAZA_USUNIECIA_ZAWIESZENIA = "USUŃ ZAWIESZENIE"
+KOLUMNY_ZAWIESZEN = (
+    Kolumna("nr", "Nr"),
+    Kolumna("od", "Od"),
+    Kolumna("do", "Do"),
+    Kolumna("podstawa", "Podstawa"),
+)
 
 #: `PozycjaSkrzynki.cel_nawigacji` (etykieta z warstwy usług) → klucz
 #: ekranu z `ekrany_gui`. Lustro `okno_glowne._CELE_SKRZYNKI` (zgodność
@@ -154,6 +172,18 @@ def _liczba_formularza(tekst: str, nazwa: str) -> int:
     return int(tekst)
 
 
+def _widok_przeksztalcenia(kon: KontekstEkranu) -> dict[str, Any]:
+    """Wpis przekształcenia w bazie spółki: data z bazy i skutki. Czysty odczyt; zapis idzie trasa POST."""
+    stan = polecenia.pobierz_stan_przeksztalcenia(
+        kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: stan przekształcenia")
+    )
+    return {
+        "data": stan.data_wpisu.isoformat() if stan.data_wpisu is not None else "",
+        "konsekwencje": list(stan.konsekwencje),
+        "token": operacje.nowy_token(),
+    }
+
+
 @router.get(EKRAN.sciezka)
 def skrzynka(request: Request) -> Response:
     okres = request.query_params.get("okres", "").strip()
@@ -172,6 +202,16 @@ def skrzynka(request: Request) -> Response:
         )
         handlowe = prowadzi_ksiegi_handlowe(kon.cfg)
         spolka_cywilna = uslugi_spolka.jest_spolka_cywilna(kon.cfg)
+        przeksztalcenie = _widok_przeksztalcenia(kon) if handlowe else None
+        zawieszenia = [
+            {
+                "nr": str(z.id),
+                "od": z.od.isoformat(),
+                "do": z.do.isoformat() if z.do else "odwołania",
+                "podstawa": z.podstawa,
+            }
+            for z in polecenia.lista_zawieszen(kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zawieszenia"))
+        ]
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
@@ -217,6 +257,15 @@ def skrzynka(request: Request) -> Response:
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),
+            "przeksztalcenie": przeksztalcenie,
+            "fraza_przeksztalcenia": FRAZA_PRZEKSZTALCENIA,
+            "zawieszenia": zawieszenia,
+            "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
+            "opcje_zawieszen": [
+                (z["nr"], f"{z['nr']}: od {z['od']} do {z['do']}") for z in zawieszenia
+            ],
+            "token_usun_zawieszenia": operacje.nowy_token(),
+            "fraza_usun_zawieszenia": FRAZA_USUNIECIA_ZAWIESZENIA,
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
             "zawieszenie_min_dni": rejestr_regul.liczba_tekst(
@@ -437,6 +486,72 @@ def zawieszenie_dodaj(
 
         wynik, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/przeksztalcenie/data")
+def przeksztalcenie_data(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Wpisuje datę wpisu spółki do KRS: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.zapisz_przeksztalcenia`). Brak potwierdzenia albo zła data to 400 przed
+    zapisem; druga data to 409 bez wpisu i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
+    sprawdz_potwierdzenie(potwierdzenie, FRAZA_PRZEKSZTALCENIA)
+    try:
+        wpis = date.fromisoformat(data.strip())
+    except ValueError as blad:
+        raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.zapisz_przeksztalcenia(
+                kon.cfg,
+                kon.conn,
+                wpis,
+                kontekst=kon.kontekst(f"strona: wpis przekształcenia {wpis.isoformat()}"),
+            )
+            return {
+                "tekst": f"Zapisano wpis przekształcenia {wynik.data_wpisu.isoformat()}. "
+                + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_przeksztalcenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
+@router.post(f"{EKRAN.sciezka}/zawieszenie/usun")
+def zawieszenie_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    zawieszenie_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Usuwa błędnie wpisany okres zawieszenia: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.usun_zawieszenie`). Brak potwierdzenia albo zły numer to 400 przed zapisem;
+    okres, którego już nie ma, to 409 bez zmiany i zwalnia token."""
+    operacje.sprawdz_token(token_operacji)
+    sprawdz_potwierdzenie(potwierdzenie, FRAZA_USUNIECIA_ZAWIESZENIA)
+    numer = _liczba_formularza(zawieszenie_id, "Numer okresu zawieszenia")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_zawieszenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: usunięcie zawieszenia nr {numer}"),
+                zawieszenie_id=numer,
+            )
+            return {"tekst": f"Usunięto zawieszenie nr {numer}."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_usun_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(wynik)
 
