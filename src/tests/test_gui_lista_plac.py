@@ -459,14 +459,14 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
             _DodajEkwiwalentDialog,
             umowa_id,
             _dni="5",
-            _suma="72000,00",
+            _suma="6000,00",
         )
 
         ekran._dodaj_ekwiwalent()
 
         zapytanie = "SELECT dni, suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy"
         qtbot.waitUntil(lambda: bool(_wiersze_bazy(sciezka_bazy, zapytanie)), timeout=5000)
-        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "72000.00", "17075.10")]
+        assert _wiersze_bazy(sciezka_bazy, zapytanie) == [(5, "6000.00", "1422.92")]
     finally:
         watek.zatrzymaj()
         watek.wait()

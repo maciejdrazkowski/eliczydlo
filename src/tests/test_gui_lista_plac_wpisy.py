@@ -67,29 +67,20 @@ def test_dialog_ekwiwalentu_zbiera_pola_uslugi(qtbot):
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
     dialog._dni.setText("5")
-    dialog._suma.setText("72000,00")
+    dialog._suma.setText("6000,00")
     assert dialog.dane() == {
         "umowa_id": None,
         "dni_tekst": "5",
-        "suma_wynagrodzen_tekst": "72000,00",
+        "suma_wynagrodzen_tekst": "6000,00",
     }
 
 
-def test_dialog_ekwiwalentu_czyta_okres_sumy_z_rejestru(qtbot, monkeypatch):
-    """Liczba miesięcy w etykiecie i podpowiedzi idzie z rejestru, nie z tekstu okna."""
-    from dataclasses import replace
-    from decimal import Decimal
-
-    from eliczydlo.podatki import rejestr_regul
-
-    zmienione = tuple(
-        replace(r, wartosc=Decimal("6")) if r.klucz == rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY else r
-        for r in rejestr_regul.REGULY
-    )
-    monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
+def test_dialog_ekwiwalentu_podpowiada_sume_miesieczna_bez_liczby_miesiecy(qtbot):
+    """Pole sumy chce sumy miesięcznej z § 15-17 (§ 18 ust. 1 pkt 1), a nie sumy z 12 miesięcy."""
     dialog = ekran_lista._DodajEkwiwalentDialog(())
     qtbot.addWidget(dialog)
-    assert "suma 6 miesięcy" in dialog._suma.placeholderText()
+    assert dialog._suma.placeholderText() == "np. 6000,00, suma miesięcznych wynagrodzeń (§ 15-17)"
+    assert "12" not in dialog._suma.placeholderText()
 
 
 def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):

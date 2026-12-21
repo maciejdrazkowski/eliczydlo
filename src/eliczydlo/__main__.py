@@ -19062,9 +19062,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument(
         "--suma-wynagrodzen", required=True, metavar="KWOTA",
         help=(
-            "suma miesięcznych wynagrodzeń z "
-            f"{rejestr_regul.liczba_tekst(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, date.today())} miesięcy "
-            "(§ 15-17 rozporządzenia urlopowego), np. 72000,00"
+            "suma miesięcznych wynagrodzeń z § 15-17 rozporządzenia urlopowego (§ 18 ust. 1 pkt 1), "
+            "np. 6000,00"
         ),
     )
     place_lista_nieobecnosc_usun = place_lista_sub.add_parser(

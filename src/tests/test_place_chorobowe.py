@@ -89,9 +89,10 @@ def test_wspolczynnik_ekwiwalentu_odmawia_poza_zakresem_etatu():
         place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1.5"))
 
 
-def test_ekwiwalent_72000_za_5_dni_przy_wspolczynniku_253_na_12():
+def test_ekwiwalent_6000_za_5_dni_przy_wspolczynniku_253_na_12():
+    # Suma miesięczna 6000 zł (§ 18 ust. 1 pkt 1): 6000 * 5 / (253 / 12) = 360000 / 253 = 1422,92 zł.
     wsp = place_ekwiwalent.wspolczynnik_ekwiwalentu(2026, D("1")).quantize(D("0.0000000001"))
-    assert place_ekwiwalent.ekwiwalent_za_dni(D("72000"), wsp, 5) == D("17075.10")
+    assert place_ekwiwalent.ekwiwalent_za_dni(D("6000"), wsp, 5) == D("1422.92")
 
 
 def test_termin_wyplaty_grudzien_2026_przesuniety_z_niedzieli_na_pietek():
@@ -255,19 +256,19 @@ def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
 
     wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="5", suma_wynagrodzen_tekst="6000,00",
     )
 
-    assert wynik.kwota == D("17075.10")
+    assert wynik.kwota == D("1422.92")
     assert wynik.wspolczynnik == D("21.0833333333")
     assert conn.execute(
         "SELECT dni, kwota, wspolczynnik FROM ekwiwalent_urlopu_listy"
-    ).fetchone() == (5, "17075.10", "21.0833333333")
+    ).fetchone() == (5, "1422.92", "21.0833333333")
 
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="6000,00",
     )
-    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "23075.10"
+    assert conn.execute("SELECT brutto FROM pozycja_listy_plac").fetchone()[0] == "7422.92"
 
 
 def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
@@ -277,11 +278,11 @@ def test_ekwiwalent_ponowny_zapis_poprawia_wpis(tmp_path, conn, kontekst):
     lista_id = _lista_listopad(cfg, conn, kontekst)
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="5", suma_wynagrodzen_tekst="6000,00",
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="2", suma_wynagrodzen_tekst="72000,00",
+        dni_tekst="2", suma_wynagrodzen_tekst="6000,00",
     )
     assert conn.execute("SELECT COUNT(*) FROM ekwiwalent_urlopu_listy").fetchone()[0] == 1
     assert conn.execute("SELECT dni FROM ekwiwalent_urlopu_listy").fetchone()[0] == 2
@@ -312,13 +313,13 @@ def test_wyniki_zapisow_przechodza_przez_kodek_zdalny():
     nieobecnosc = WynikNieobecnosci(
         id=7, dni_platnika=10, dni_zasilku=0, okres_do_platnika=date(2026, 11, 10), kwota=D("1600.00"),
     )
-    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("21.0833333333"), kwota=D("17075.10"))
+    ekwiwalent = WynikEkwiwalentu(id=3, dni=5, wspolczynnik=D("21.0833333333"), kwota=D("1422.92"))
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(nieobecnosc)) == nieobecnosc
     assert zdalne_kodek.odkoduj(zdalne_kodek.zakoduj(ekwiwalent)) == ekwiwalent
 
 
 def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, conn, kontekst):
-    # „72000” i „160” bez groszy: zapis ma dwa miejsca po przecinku, bo CHECK w migracjach 0152 i 0153 tego wymaga.
+    # „6000” i „160” bez groszy: zapis ma dwa miejsca po przecinku, bo CHECK w migracjach 0152 i 0153 tego wymaga.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
@@ -329,11 +330,11 @@ def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, con
     )
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        dni_tekst="5", suma_wynagrodzen_tekst="72000",
+        dni_tekst="5", suma_wynagrodzen_tekst="6000",
     )
     assert conn.execute(
         "SELECT godziny_przepracowane, godziny_wymiaru FROM ewidencja_czasu_pracy_listy"
     ).fetchone() == ("160.00", "160.00")
     assert conn.execute("SELECT suma_wynagrodzen, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
-        "72000.00", "17075.10",
+        "6000.00", "1422.92",
     )

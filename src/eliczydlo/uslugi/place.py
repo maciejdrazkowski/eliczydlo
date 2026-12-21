@@ -3190,7 +3190,7 @@ def _nieujemna_kwota(tekst: str, pole: str) -> Decimal:
             f"{pole} musi być kwotą nieujemną z dwoma miejscami po przecinku, a jest „{tekst}”.",
             kod="place.kwota",
         )
-    # Zapis ma zawsze dwa miejsca po przecinku (CHECK w migracji 0153), także dla „72000” bez części ułamkowej.
+    # Zapis ma zawsze dwa miejsca po przecinku (CHECK w migracji 0153), także dla „6000” bez części ułamkowej.
     return kwota.quantize(Decimal("0.01"))
 
 
@@ -3415,8 +3415,8 @@ def zapisz_ekwiwalent_urlopu_listy(
     """Wpisuje ekwiwalent za niewykorzystany urlop na roboczej liście, przed pozycją tej umowy (art. 171 § 1 i 4).
 
     Program liczy kwotę z rozporządzenia urlopowego (`place.ekwiwalent`): współczynnik z § 19 dla roku listy
-    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę 12 miesięcznych wynagrodzeń z § 15-17 podaje
-    płatnik. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
+    i wymiaru etatu z umowy, ekwiwalent za dzień z § 18 ust. 1. Sumę miesięcznych wynagrodzeń z § 15-17 (§ 18 ust. 1 pkt 1)
+    podaje płatnik: nie sumę z 12 miesięcy, bo 12 miesięcy z § 17 służy tylko do uśrednienia składników. Kwota wchodzi do brutto pozycji tej umowy, więc idzie w terminie wypłaty wynagrodzenia.
     Ponowny zapis poprawia wpis, dopóki lista jest robocza i nie ma pozycji tej umowy.
     """
     lista = _lista_robocza(conn, lista_id)
@@ -3434,8 +3434,7 @@ def zapisz_ekwiwalent_urlopu_listy(
             kod="place.ekwiwalent",
         )
     dni = _dni_tekst(dni_tekst, "Liczba dni urlopu")
-    okres = rejestr_regul.liczba_tekst(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, date.today())
-    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, f"Suma wynagrodzeń z {okres} miesięcy")
+    suma = _nieujemna_kwota(suma_wynagrodzen_tekst, "Suma miesięcznych wynagrodzeń z § 15-17")
     licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
     wymiar = Decimal(licznik) / Decimal(mianownik)
     rok = int(lista.miesiac_naleznosci[:4])

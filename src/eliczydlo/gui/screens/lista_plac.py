@@ -371,7 +371,7 @@ class _DodajEwidencjeDialog(QDialog):
 
 
 class _DodajEkwiwalentDialog(QDialog):
-    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i suma 12 miesięcy wynagrodzeń (art. 171 KP)."""
+    """„+ Ekwiwalent za urlop…”: dni niewykorzystanego urlopu i suma miesięcznych wynagrodzeń (art. 171 KP)."""
 
     def __init__(self, umowy: tuple[UmowaPlacowa, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -380,8 +380,7 @@ class _DodajEkwiwalentDialog(QDialog):
         self._dni = QLineEdit()
         self._dni.setPlaceholderText("liczba niewykorzystanych dni urlopu")
         self._suma = QLineEdit()
-        okres = rejestr_regul.liczba_tekst(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, date.today())
-        self._suma.setPlaceholderText(f"np. 72000,00, suma {okres} miesięcy wynagrodzeń (§ 15-17)")
+        self._suma.setPlaceholderText("np. 6000,00, suma miesięcznych wynagrodzeń (§ 15-17)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)

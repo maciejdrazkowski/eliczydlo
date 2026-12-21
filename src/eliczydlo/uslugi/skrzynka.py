@@ -3019,7 +3019,6 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.FEP_STAWKA,
         # Dzielnik ekwiwalentu za urlop i cykl PPK dotyczą każdego pracodawcy, JDG i spółki.
         rejestr_regul.EKWIWALENT_DZIELNIK_WSPOLCZYNNIKA,
-        rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY,
         rejestr_regul.PPK_CYKL_REZYGNACJI_LAT,
         rejestr_regul.PPK_ROK_POCZATKU_CYKLU,
         # Granica wieku studenta (art. 6 ust. 4 ustawy systemowej) i próg wypadkowy płatnika (art. 28 ustawy wypadkowej)

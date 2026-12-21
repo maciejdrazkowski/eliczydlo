@@ -541,13 +541,11 @@ def test_liczby_z_przepisow_czytane_z_rejestru_maja_wartosci_z_tekstu_aktu():
     """Wartości z tekstu aktów, które dawniej stały w kodzie:
     50 % składki zdrowotnej w odliczeniu ryczałtu (art. 11 ust. 1a, DU/1998/930, t.j. poz. 843),
     14 dni na korektę po zawiadomieniu (art. 81b § 1a Ordynacji, DU/1997/926, t.j. poz. 622),
-    wiek 2 lata w wyjątku z art. 34 zdanie drugie ustawy zasiłkowej (DU/1999/636, t.j. poz. 854),
-    12 miesięcy w § 17 ust. 1 rozporządzenia o urlopach (DU/1997/14)."""
+    wiek 2 lata w wyjątku z art. 34 zdanie drugie ustawy zasiłkowej (DU/1999/636, t.j. poz. 854)."""
     na_dzien = date(2026, 12, 17)
     assert rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZDROWOTNA_ODLICZENIE_UDZIAL, na_dzien) == Decimal("0.5")
     assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_119G_TERMIN_DNI, na_dzien) == Decimal("14")
     assert rejestr_regul.wartosc(rejestr_regul.ZASILEK_OPIEKA_CHORE_DZIECKO_WIEK_LAT, na_dzien) == Decimal("2")
-    assert rejestr_regul.wartosc(rejestr_regul.EKWIWALENT_OKRES_SUMY_MIESIECY, na_dzien) == Decimal("12")
 
 
 def test_termin_pcc_czyta_dni_z_rejestru(monkeypatch: pytest.MonkeyPatch):
