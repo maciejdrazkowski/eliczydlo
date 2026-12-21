@@ -46,10 +46,12 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -363,6 +365,38 @@ def test_faktura_zakupu_dostaje_konto_kosztu_od_wolajacego(
         ("222", "Wn"),
         (f"210.{_NIP_ODBIORCY}", "Ma"),
     ]
+
+
+def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wiersz rejestru VAT tej faktury już istnieje z prawem 'pelne' (np. zapisany przed dekretem).
+    Dekret z 'brak' nie może wejść do ksiąg: odmowa, zero dekretów, wiersz bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="brak",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
 
 
 # ---------------------------------------------------------------------

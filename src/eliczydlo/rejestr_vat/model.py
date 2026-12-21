@@ -402,6 +402,38 @@ def _miesiace_miedzy(poczatek: date, koniec: date) -> int:
     return (koniec.year - poczatek.year) * 12 + koniec.month - poczatek.month
 
 
+def _odmow_przy_sprzecznym_wierszu(
+    wiersz: sqlite3.Row,
+    faktura_zakupu_id: int,
+    prawo_do_odliczenia: PrawoDoOdliczenia,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool,
+) -> None:
+    """Wiersz rejestru VAT zakupu już istnieje, a JPK i KPiR liczą z jego prawa, proporcji i znacznika
+    środka trwałego. Sprzeczny argument to odmowa: samo zwrócenie id cicho zostawiałoby 222 i K_43
+    w rozjeździe, a program pisałby, że rejestr zasilono."""
+    proporcja_w_wierszu = (
+        None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
+    )
+    srodek_w_wierszu = bool(wiersz["srodek_trwaly"])
+    if (
+        wiersz["prawo_do_odliczenia"] == prawo_do_odliczenia
+        and proporcja_w_wierszu == proporcja
+        and srodek_w_wierszu == srodek_trwaly
+    ):
+        return
+    raise VatJpkError(
+        f"Faktura zakupu id={faktura_zakupu_id} ma już wiersz rejestru VAT zakupu: prawo "
+        f"{wiersz['prawo_do_odliczenia']!r}, proporcja "
+        f"{'brak' if proporcja_w_wierszu is None else proporcja_w_wierszu}, środek trwały "
+        f"{'tak' if srodek_w_wierszu else 'nie'}. Podano: prawo {prawo_do_odliczenia!r}, proporcja "
+        f"{'brak' if proporcja is None else proporcja}, środek trwały "
+        f"{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
+        "nie zapisuje ani dekretu, ani wiersza.",
+        kod="rejestr_vat.sprzeczny_wiersz",
+    )
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -436,8 +468,9 @@ def zasilanie_zakup(
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
     api-test.ksef.mf.gov.pl — analogicznie do `kpir.model.zaksieguj_fakture_zakupu`).
 
-    Idempotentne: ponowne wywołanie dla tej samej faktury zwraca id już
-    istniejącego wiersza.
+    Idempotentne: ponowne wywołanie dla tej samej faktury z tym samym prawem, proporcją
+    i znacznikiem środka trwałego zwraca id już istniejącego wiersza. Sprzeczne argumenty to
+    `VatJpkError` przed jakimkolwiek zapisem (wiersz rejestru nie zmienia się bez śladu).
 
     Walidacja argumentów (`prawo_do_odliczenia`/`proporcja`) zostaje PRZED
     transakcją — jej wynik nie zależy od stanu bazy, więc nie ma po co
@@ -449,10 +482,14 @@ def zasilanie_zakup(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         istniejacy = conn.execute(
-            "SELECT id FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            "SELECT id, prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly "
+            "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if istniejacy is not None:
+            _odmow_przy_sprzecznym_wierszu(
+                istniejacy, faktura_zakupu_id, prawo_do_odliczenia, proporcja, srodek_trwaly
+            )
             return istniejacy["id"]
 
         faktura = conn.execute(
