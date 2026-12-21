@@ -366,7 +366,7 @@ def zapisz_srodowisko_jednorazowe(
     uzyte: str,
     *,
     kontekst: Kontekst,
-    operacja: str = "ksef_srodowisko_jednorazowe",
+    nazwa_operacji: str = "ksef_srodowisko_jednorazowe",
 ) -> int:
     """Ślad JEDNORAZOWEGO nadpisania środowiska KSeF na czas jednego
     biegu polecenia (`ksef pull`, `ksef dosylka`, `faktury wystaw`, `jpk
@@ -387,13 +387,13 @@ def zapisz_srodowisko_jednorazowe(
     środowiska produkcyjnego nic nie poszło. Zwraca `id` wpisu
     dziennika, tak jak `dziennik.zapisz`.
 
-    `operacja` to `jpk_srodowisko_jednorazowe` dla wysyłki JPK: bramka e-Dokumenty
+    `nazwa_operacji` to `jpk_srodowisko_jednorazowe` dla wysyłki JPK: bramka e-Dokumenty
     MF ma własny ślad, a `domyslne` jest wtedy `[jpk].srodowisko_domyslne`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             return dziennik.zapisz(
                 conn,
-                operacja,
+                nazwa_operacji,
                 "ustawienia",
                 dane_przed={"srodowisko": domyslne},
                 dane_po={"srodowisko": uzyte},

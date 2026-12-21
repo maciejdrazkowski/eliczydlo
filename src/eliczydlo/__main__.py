@@ -365,7 +365,7 @@ def _zapisz_slad_srodowiska_cli(
             cfg.jpk_srodowisko_domyslne,
             args.srodowisko,
             kontekst=_kontekst(cfg, opis),
-            operacja="jpk_srodowisko_jednorazowe",
+            nazwa_operacji="jpk_srodowisko_jednorazowe",
         )
         return
     zapisz_srodowisko_jednorazowe(

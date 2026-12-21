@@ -26,6 +26,7 @@ import httpx
 
 from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -618,7 +619,7 @@ def wyslij_v7m_i_zapisz(
                 "VALUES (?, ?, ?)",
                 (okres, srodowisko, tryb_autoryzacji),
             )
-            proba_id = kursor_proby.lastrowid
+            proba_id = wymagany_lastrowid(kursor_proby)
 
 
         try:
@@ -816,7 +817,7 @@ def wyslij_v7k_i_zapisz(
                 "VALUES (?, ?, ?)",
                 (okres, srodowisko, tryb_autoryzacji),
             )
-            proba_id = kursor_proby.lastrowid
+            proba_id = wymagany_lastrowid(kursor_proby)
 
         try:
             wynik = jpk_bramka.wyslij(
