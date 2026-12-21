@@ -634,7 +634,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
         obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="kwartalna",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
