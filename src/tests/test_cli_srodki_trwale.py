@@ -515,5 +515,5 @@ def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
     assert _uruchom(repo, *grupa, "wpisy-zbycia") == 0
 
     wyjscie = capsys.readouterr().out
-    assert f"[{wpis}] 2026-08  bez numeru  Faktura FV/2026/4" in wyjscie
+    assert f"[{wpis}] 2026-08  bez numeru  faktura z programu  Faktura FV/2026/4" in wyjscie
     assert "dostępne 3000,00 zł" in wyjscie

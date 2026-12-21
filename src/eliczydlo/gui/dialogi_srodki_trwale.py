@@ -391,7 +391,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
         self._wpis_faktury = QComboBox()
-        self._wpis_faktury.addItem("Bez faktury z programu (przychód wpisz niżej)", None)
+        self._wpis_faktury.addItem("Sprzedaży nie ma jeszcze w KPiR (przychód wpisz niżej)", None)
         for wpis in wpisy_faktur:
             numer = wpis.dowod or "bez numeru"
             self._wpis_faktury.addItem(

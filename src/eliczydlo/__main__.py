@@ -9897,7 +9897,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         default=None,
         metavar="ID",
         help=(
-            "id wpisu KPiR faktury, która już zaksięgowała ten przychód — "
+            "id wpisu KPiR, który już zaksięgował ten przychód — "
             "musi być z tego samego miesiąca co zbycie. Lista id: `srodki-trwale wpisy-zbycia`. "
             "Bez `--przychod` wyłączana jest cała kwota tego wpisu"
         ),

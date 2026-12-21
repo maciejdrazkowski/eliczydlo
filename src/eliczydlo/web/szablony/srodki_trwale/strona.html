@@ -84,7 +84,7 @@
     <input type="text" id="dokument" name="dokument" placeholder="np. Faktura sprzedaży nr 12/2026" required autocomplete="off">
     <label for="wpis-kpir">Faktura z KPiR</label>
     <select id="wpis-kpir" name="wpis_kpir">
-      <option value="">Bez faktury z programu (przychód wpisz niżej)</option>
+      <option value="">Sprzedaży nie ma jeszcze w KPiR (przychód wpisz niżej)</option>
       {% for w in wpisy_faktur %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
     </select>
     <label for="przychod">Przychód ze zbycia (przy fakturze z listy: część wpisu przypadająca na składnik, 0,00 = cały wpis)</label>
