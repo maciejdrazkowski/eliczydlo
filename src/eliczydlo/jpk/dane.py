@@ -463,8 +463,8 @@ def zbierz(
     conn.row_factory = sqlite3.Row
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
-    # WDT i eksport wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: WDT w miesiącu
-    # powstania obowiązku, eksport w okresie deklaracji; dowód wywozu decyduje o stawce 0 %.
+    # WDT i eksport wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: oba w miesiącu
+    # powstania obowiązku (także przy kwartalnym rozliczeniu); dowód wywozu decyduje o stawce 0 %.
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(

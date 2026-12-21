@@ -436,6 +436,9 @@ def test_stawka_krajowa_spoza_23_8_5_odmawia(cfg_i_baza):
         ("WDT", "2026-01", True, date(2026, 4, 10), (("2026-01", True, False),)),
         ("WDT", "2026-01", True, None, (("2026-06", False, False),)),
         ("WDT", "2026-01", True, date(2026, 7, 10), (("2026-01", True, True),)),
+        # Kwartalny eksport też wykazuje się w miesiącu powstania obowiązku (objaśnienia cz. II pkt 13).
+        ("EKS", "2026-07", True, date(2026, 8, 10), (("2026-07", True, False),)),
+        ("EKS", "2026-07", True, date(2026, 9, 10), (("2026-07", True, False),)),
     ],
 )
 def test_wykazania_wedlug_art_42_ust_12_i_12a_oraz_41_ust_7(rodzaj, okres, kwartalny, dowod, oczekiwane):
@@ -741,6 +744,41 @@ def test_wdt_kwartalny_dowod_w_terminie_idzie_do_miesiaca_powstania(cfg_i_baza):
     assert kwartal.kwartal_dane.k_21 == Decimal("1000.00")
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
     assert vat_dane.zbierz(conn, "2026-03").pozycje == {}
+
+
+def test_eksport_kwartalny_z_dowodem_w_terminie_idzie_do_miesiaca_powstania(cfg_i_baza):
+    # Eksport 10 000 zł z 10.07.2026, podatnik kwartalny, dowód 10.08.2026: przed terminem pliku za lipiec (25.08)
+    # i przed terminem deklaracji za III kwartał (26.10). Ewidencja ujmuje eksport za lipiec (objaśnienia do JPK,
+    # cz. II pkt 13), a suma kwartału w deklaracji zostaje ta sama.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 8, 10), dokument="CMR 1/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-07").k_22 == Decimal("10000.00")
+    assert jpk_dane.zbierz(conn, "2026-09").k_22 == Decimal("0")
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-09")
+    assert kwartal.miesiac.k_22 == Decimal("0")
+    assert kwartal.kwartal_dane.k_22 == Decimal("10000.00")
+    assert nabycie.brakujace_wywozu(conn, date(2026, 8, 15)) == ()
+
+
+def test_eksport_kwartalny_dowod_po_terminie_pliku_miesiaca_wymaga_korekty(cfg_i_baza):
+    # Eksport 10 000 zł z 10.07.2026, dowód 10.09.2026: po terminie pliku za lipiec (25.08), przed terminem
+    # deklaracji za III kwartał (26.10). Eksport jest w ewidencji za lipiec ze stawką 0 %, więc plik za lipiec
+    # złożony bez niego wymaga korekty, a skrzynka to wskazuje.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _faktura(conn, 1, data="2026-07-10", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="EKS", data_otrzymania=date(2026, 9, 10), dokument="CMR 1/2026"
+    )
+    assert jpk_dane.zbierz(conn, "2026-07").k_22 == Decimal("10000.00")
+    korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 9, 15)) if p.rodzaj_pozycji == "korekta"]
+    assert len(korekty) == 1
+    assert "za 2026-07" in korekty[0].komunikat
+    assert korekty[0].naprawa == "złóż korektę JPK za 2026-07, jeśli plik już poszedł"
 
 
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):

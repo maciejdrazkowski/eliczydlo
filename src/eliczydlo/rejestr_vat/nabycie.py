@@ -512,14 +512,14 @@ def wykazania(
     następnego (art. 41 ust. 7), dowód po terminie zostaje tam ze stawką krajową.
     Stawki krajowej program nie zna: podaje ją człowiek, a bez niej pozycja nie wchodzi do JPK.
 
-    Termin dowodu liczy się od deklaracji za okres (przy kwartale od końca kwartału), ale WDT wykazuje się
-    w miesiącu powstania obowiązku, także przy kwartalnym rozliczeniu: ewidencja JPK ujmuje zdarzenia wg daty
-    powstania obowiązku (objaśnienia do JPK, cz. II pkt 13). Eksport zostaje w okresie deklaracji, jak dotąd.
+    Termin dowodu liczy się od deklaracji za okres (przy kwartale od końca kwartału), ale WDT i eksport
+    wykazują się w miesiącu powstania obowiązku, także przy kwartalnym rozliczeniu: ewidencja JPK ujmuje
+    faktury i dokumenty wg daty powstania obowiązku (objaśnienia do JPK, cz. II pkt 13). Suma kwartału
+    w deklaracji się nie zmienia.
     """
     okres0 = _okres_pierwszy(okres_obowiazku, kwartalny=kwartalny)
-    okres_wykazania = okres_obowiazku if rodzaj == "WDT" else okres0
     if dowod is not None and dowod <= termin_deklaracji(okres0):
-        return (Wykazanie(okres=okres_wykazania, zerowa=True),)
+        return (Wykazanie(okres=okres_obowiazku, zerowa=True),)
     if rodzaj == "WDT" and dowod is not None:
         return (Wykazanie(okres=okres_obowiazku, zerowa=True, korekta=True),)
     okres_nastepny = _okres_nastepny(rodzaj, okres0, kwartalny=kwartalny)
@@ -662,6 +662,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
         fid = w["faktura_sprzedazy_id"]
         numer = w["dowod_sprzedazy"]
         kwartalny = okres_kwartalny(conn, okres)
+        okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
         dowod = _dowod_z_wiersza(w, rodzaj)
         wykazania_pozycji = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
         if dowod is None:
@@ -680,47 +681,46 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         "--dokument NUMER",
                     )
                 )
-        elif rodzaj == "WDT" and dowod > termin_deklaracji(okres):
+        elif dowod > termin_deklaracji(okres) and dowod <= termin_deklaracji(okres_terminu):
             # Ewidencja za miesiąc powstania obowiązku idzie przed końcem kwartału (art. 109 ust. 3c), więc
             # dowód po jej terminie wymaga korekty tego pliku, także gdy deklaracja kwartalna jeszcze trwa.
-            okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
-            if dowod <= termin_deklaracji(okres_terminu):
+            # Dotyczy WDT i eksportu: oba wykazuje się w ewidencji za miesiąc powstania obowiązku.
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie pliku za {okres} "
+                    f"({termin_deklaracji(okres):%d.%m.%Y}), a przed terminem deklaracji za {okres_terminu}. "
+                    f"Wywóz jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
+                    "bez niego, trzeba go skorygować.",
+                    f"złóż korektę JPK za {okres}, jeśli plik już poszedł",
+                )
+            )
+        elif rodzaj == "WDT" and dowod > termin_deklaracji(okres_terminu):
+            pozycje.append(
+                BrakWywozu(
+                    fid,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
+                    f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
+                    f"złóż korektę JPK za {okres}",
+                )
+            )
+            okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)
+            if dowod > termin_deklaracji(okres_nastepny):
                 pozycje.append(
                     BrakWywozu(
                         fid,
                         "korekta",
                         None,
-                        f"Dowód wywozu dla faktury {numer} przyszedł po terminie pliku za {okres} "
-                        f"({termin_deklaracji(okres):%d.%m.%Y}), a przed terminem deklaracji za {okres_terminu}. "
-                        f"Dostawa jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
-                        "bez niej, trzeba go skorygować.",
-                        f"złóż korektę JPK za {okres}, jeśli plik już poszedł",
+                        f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_nastepny}, więc tam dostawa "
+                        f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
+                        f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
+                        f"złóż korektę JPK za {okres_nastepny}",
                     )
                 )
-            else:
-                pozycje.append(
-                    BrakWywozu(
-                        fid,
-                        "korekta",
-                        None,
-                        f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
-                        f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
-                        f"złóż korektę JPK za {okres}",
-                    )
-                )
-                okres_nastepny = _okres_nastepny(rodzaj, okres_terminu, kwartalny=kwartalny)
-                if dowod > termin_deklaracji(okres_nastepny):
-                    pozycje.append(
-                        BrakWywozu(
-                            fid,
-                            "korekta",
-                            None,
-                            f"Dowód wywozu dla faktury {numer} przyszedł po terminie za {okres_nastepny}, więc tam dostawa "
-                            f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
-                            f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
-                            f"złóż korektę JPK za {okres_nastepny}",
-                        )
-                    )
         elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
             korekta = okres_korekty(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)
             pozycje.append(
