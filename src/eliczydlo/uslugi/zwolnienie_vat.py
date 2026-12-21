@@ -832,6 +832,8 @@ class NaliczonyPrzedUtrata:
     #: `brak`, część nieodliczona przy `czesciowe`, zero przy `pelne`. Korekta kosztu bierze tę kwotę.
     vat_w_koszcie: Decimal
     dzien_utraty: date
+    #: Prawo z rejestru przy księgowaniu: `brak` zakupu z miesiąca utraty trzeba dopisać do P_48 po decyzji.
+    prawo_do_odliczenia: str
     #: Dzień decyzji właściciela z `ustaw_zwiazek_zakupu` (art. 91 ust. 7d), `None`
     #: gdy decyzji nie ma i zakup czeka w pozycji „Do decyzji”.
     data_decyzji: date | None = None
@@ -947,6 +949,7 @@ def naliczony_przed_utrata(
                 vat=vat.quantize(_GROSZ),
                 vat_w_koszcie=w_koszcie.quantize(_GROSZ),
                 dzien_utraty=dzien_utraty,
+                prawo_do_odliczenia=prawo,
                 data_decyzji=date.fromisoformat(decyzja) if decyzja is not None else None,
             )
         )
@@ -1013,7 +1016,8 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     VAT do zapłaty. Zakup sprzed utraty wyłącza się z własnego okresu, chyba że
     właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
     okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
-    za okres, w którym wystąpiła zmiana."""
+    za okres, w którym wystąpiła zmiana. Ustalony zakup `brak` z miesiąca utraty też się dopisuje:
+    jego VAT był w koszcie KPiR, a rejestr nie niesie dla `brak` kwot, więc P_48 i korekta biorą go z tej listy."""
     sprzedaz, zakup = uslugi_korekty_vat.wiersze_okresu(conn, okres)
     wiersze = naliczony_przed_utrata(cfg, conn, int(okres[:4]))
     if not wiersze:
@@ -1027,7 +1031,9 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     dopisane = frozenset(
         w.faktura_zakupu_id
         for w in wiersze
-        if okres == miesiac_utraty and w.data_decyzji is not None and w.okres != miesiac_utraty
+        if okres == miesiac_utraty
+        and w.data_decyzji is not None
+        and (w.okres != miesiac_utraty or w.prawo_do_odliczenia == "brak")
     )
     return KorektyZakupu(
         wykluczone=wykluczone, dopisane=dopisane, sprzedaz=sprzedaz, zakup=zakup
