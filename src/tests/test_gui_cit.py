@@ -827,15 +827,17 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         monkeypatch.setattr(polecenia, "ujmij_zly_dlug", _spy_adapter)
         ekran._pole_zle_dlugi.setText("3")
         ekran._potwierdzenie_zle_dlugi.setChecked(True)
+        ekran._pole_koszt_zle_dlugi.setText("1000,00")
         with pomost_zadan.czekaj_na(
             qtbot, cit_modul._POL_ZLE_DLUGI, cit_modul._POL_ZLE_DLUGI_LISTA, timeout=10000
         ):
             ekran._przycisk_zle_dlugi.click()
 
-        assert wolania == [{"rozrachunek_id": 3, "potwierdzam_warunki": True}]
+        assert wolania == [{"rozrachunek_id": 3, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
         assert "nr 58" in ekran._etykieta_zle_dlugi_stan.text()
         assert ekran._pole_zle_dlugi.text() == ""
         assert not ekran._potwierdzenie_zle_dlugi.isChecked()
+        assert ekran._pole_koszt_zle_dlugi.text() == ""
     finally:
         watek.zatrzymaj()
         watek.wait()

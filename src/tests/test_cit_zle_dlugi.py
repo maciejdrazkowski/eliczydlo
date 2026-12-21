@@ -208,6 +208,7 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
         rozrachunek_id=rozrachunek_id,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
     )
 
     # Zobowiązanie brutto 1230,00 zł, koszt netto 1000,00 zł: nkup, data ujęcia to 90. dzień,
@@ -230,6 +231,7 @@ def test_zwiekszenie_dziala_na_zaliczke_dopiero_od_90_dnia(spolka) -> None:
         rozrachunek_id=rozrachunek_id,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
     )
 
     przed = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=date(2027, 6, 28))
@@ -248,6 +250,7 @@ def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
         rozrachunek_id=rozrachunek_id,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
     )
 
     _zaplac(cfg, conn, faktura_id)
@@ -270,18 +273,37 @@ def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
     assert roczny.suma_korekt == Decimal("0")
 
 
-def test_czesc_salda_po_zaplacie_liczy_netto_proporcjonalnie(spolka) -> None:
-    # Saldo 615,00 zł brutto (po częściowej zapłacie) z faktury 1000,00 netto i 1230,00 brutto: 500,00 zł kosztu.
+def test_czesc_salda_po_zaplacie_liczy_proporcjonalnie_do_kosztu(spolka) -> None:
+    """Saldo 615,00 zł brutto z faktury 1230,00 zł brutto (VAT 230,00 zł odliczony, baza 1000,00 zł).
+
+    Cała baza jest kosztem: 615 × 1000 / 1230 = 500,00 zł. Koszt 600,00 zł: 615 × 600 / 1230 = 300,00 zł.
+    """
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
-    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00")) == Decimal("500.00")
-    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00")) == Decimal("1000.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00"), "1000,00") == Decimal("500.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1000") == Decimal("1000.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("615.00"), "600") == Decimal("300.00")
+
+
+def test_vat_nieodliczony_wchodzi_do_bazy_kosztowej(spolka) -> None:
+    """Bez odliczenia VAT baza to brutto 1230,00 zł: całe saldo daje 1230,00 zł, a koszt 1000,00 zł daje 1000,00 zł."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'brak', proporcja_odliczenia = NULL "
+        "WHERE faktura_zakupu_id = (SELECT id FROM faktura_zakupu)"
+    )
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1230,00") == Decimal("1230.00")
+    assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1000") == Decimal("1000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1230,01")
+    assert blad.value.kod == "cit.zly_dlug_koszt_zakres"
 
 
 def test_brak_faktury_zakupu_odmowa_zamiast_zgadywania(spolka) -> None:
     cfg, conn, _okres_id = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, 999, Decimal("615.00"))
+        uslugi_cit._kwota_kosztowa_zle_dlugu(conn, 999, Decimal("615.00"), "1000")
     assert blad.value.kod == "cit.zly_dlug_koszt_brak"
 
 
@@ -399,4 +421,86 @@ def test_wierzyciel_bez_faktury_sprzedazy_odmowa(spolka) -> None:
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit._kwota_przychodowa_zle_dlugu(conn, 999, Decimal("615.00"))
     assert blad.value.kod == "cit.zly_dlug_przychod_brak"
+
+
+# --- Kwota kosztowa zobowiązania wpisywana przez człowieka: brak, zakres, pole nie dotyczy ---
+
+
+def test_zobowiazanie_bez_kosztu_odmowa_bez_zapisu(spolka) -> None:
+    """Program nie zgaduje udziału kosztowego: brak albo pusty napis to odmowa, nie cała kwota."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    for brak in (None, "   "):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.ujmij_zly_dlug(
+                conn,
+                kontekst=kontekst_testowy("bez kosztu"),
+                rozrachunek_id=rozrachunek_id,
+                na_dzien=date(2027, 7, 1),
+                potwierdzam_warunki=True,
+                koszt_tekst=brak,
+            )
+        assert blad.value.kod == "cit.zly_dlug_koszt_nie_podano"
+    assert "1000" in str(blad.value)
+    assert _roznice(conn) == []
+
+
+def test_koszt_zerowy_albo_ponad_baze_odmowa_bez_zapisu(spolka) -> None:
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    for zly in ("0", "0,00", "1230,01", "1000,001"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.ujmij_zly_dlug(
+                conn,
+                kontekst=kontekst_testowy("koszt poza zakresem"),
+                rozrachunek_id=rozrachunek_id,
+                na_dzien=date(2027, 7, 1),
+                potwierdzam_warunki=True,
+                koszt_tekst=zly,
+            )
+        assert blad.value.kod == "cit.zly_dlug_koszt_zakres"
+    assert _roznice(conn) == []
+
+
+def test_wierzyciel_z_kosztem_odmowa_bez_zapisu(spolka) -> None:
+    """Pole kosztu dotyczy zobowiązania; przy należności podana wartość to odmowa, nie ciche pominięcie."""
+    cfg, conn, _okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("wierzyciel z kosztem"),
+            rozrachunek_id=rozrachunek_id,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000",
+        )
+    assert blad.value.kod == "cit.zly_dlug_koszt_nie_dotyczy"
+    assert _roznice(conn) == []
+
+
+def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000",
+    )
+    _zaplac(cfg, conn, faktura_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga po zapłacie"),
+            rozrachunek_id=rozrachunek_id,
+            na_dzien=_ZAPLATA,
+            potwierdzam_warunki=True,
+            koszt_tekst="1000",
+        )
+    assert blad.value.kod == "cit.zly_dlug_koszt_nie_dotyczy"
+    assert [k[0] for k in _roznice(conn)] == ["nkup"]
 

@@ -51,8 +51,14 @@ Program pokazuje kandydatów, a korektę wpisuje człowiek:
   sam: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji (ust. 10
   pkt 1), transakcja jest handlowa w działalności obu stron opodatkowanych w
   Polsce (ust. 9 i 10 pkt 3), a strony nie są podmiotami powiązanymi (ust. 18).
+  Dla dłużnika wpis `--koszt KWOTA` to kwota z całej faktury zakupu zaliczona do kosztów
+  (ust. 1 pkt 2): od 0,01 do bazy kosztowej, czyli brutto minus VAT odliczony. Kwota
+  korekty to saldo × koszt / brutto faktury. Dla należności pole zostaje puste: przychodem
+  jest netto faktury sprzedaży, a saldo × netto / brutto.
 
-Odmowy, bez zapisu: warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
+Odmowy, bez zapisu: brak kwoty kosztowej dla dłużnika (`cit.zly_dlug_koszt_nie_podano`);
+kwota kosztowa poza zakresem albo zerowa (`cit.zly_dlug_koszt_zakres`); kwota kosztowa
+podana dla należności albo etapu rozliczenia (`cit.zly_dlug_koszt_nie_dotyczy`); warunki niepotwierdzone (`cit.zly_dlug_warunki`); 90. dzień
 jeszcze nie minął (`cit.zly_dlug_przed_90`); od wystawienia minęły 2 lata
 licząc od końca roku (`cit.zly_dlug_2_lata`, ust. 10 pkt 2); rozrachunek już
 zapłacony przed 90. dniem (`cit.zly_dlug_zaplacony`); okres zamknięty

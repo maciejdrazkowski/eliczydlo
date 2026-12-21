@@ -52,6 +52,7 @@ import httpx
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -391,13 +392,12 @@ def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int
 _GROSZ = Decimal("0.01")
 
 
-def _kwota_kosztowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal) -> Decimal:
-    """Część niezapłaconego salda brutto, która jest kosztem zobowiązania (art. 18f ust. 1 CIT).
+def _baza_kosztowa_zobowiazania(conn: sqlite3.Connection, rozrachunek_id: int) -> tuple[Decimal, Decimal]:
+    """Brutto faktury zakupu rozrachunku i jego baza kosztowa: brutto minus VAT naliczony odliczony.
 
     Zobowiązanie wchodzi do kosztów bez VAT naliczonego, który podatnik odliczył (art. 12 ust. 4 pkt 9
-    wyłącza go z przychodów i kosztów). Gdy VAT był kosztem, wchodzi brutto. Proporcja bierze się z faktury
-    zakupu i rejestru VAT i stosuje się do salda. Faktura spoza zakupów albo brak wpisu w rejestrze to
-    odmowa: program nie zgaduje, jaka część była kosztem."""
+    wyłącza go z przychodów i kosztów). Gdy VAT był kosztem, baza to brutto. Faktura spoza zakupów
+    albo brak wpisu w rejestrze VAT to odmowa."""
     wiersz = conn.execute(
         """
         SELECT f.netto, f.vat, f.brutto, rv.prawo_do_odliczenia, rv.proporcja_odliczenia
@@ -436,8 +436,39 @@ def _kwota_kosztowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, poz
         vat_odliczony = vat * Decimal(str(wiersz[4]))
     else:
         vat_odliczony = Decimal(0)
-    koszt = brutto - vat_odliczony
-    return (pozostalo * koszt / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return brutto, (brutto - vat_odliczony).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _kwota_kosztowa_zle_dlugu(
+    conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal, koszt_tekst: str | None
+) -> Decimal:
+    """Część niezapłaconego salda brutto, która jest kosztem zobowiązania (art. 18f ust. 1 pkt 2 CIT).
+
+    Część kosztową wpisuje człowiek: kwota z całej faktury zakupu zaliczona do kosztów, od 0,01 do bazy
+    kosztowej. Program nie zgaduje udziału kosztowego: reprezentacja, 25 % wydatków na auto i nadwyżka nad
+    limit nie są kosztem, a nieodliczony VAT bywa. Proporcja to salda do brutto faktury, więc saldo złożone
+    z kosztem 600,00 zł z faktury 1230,00 zł (baza 1000,00 zł) daje 615 × 600 / 1230 = 300,00 zł."""
+    brutto, baza = _baza_kosztowa_zobowiazania(conn, rozrachunek_id)
+    if koszt_tekst is None:
+        raise NieprawidloweDaneError(
+            f"Podaj, jaka kwota faktury zakupu rozrachunku {rozrachunek_id} jest kosztem uzyskania przychodów, "
+            f"od 0,01 do {baza} zł. Gdy cała kwota bez VAT odliczonego jest kosztem, wpisz {baza}.",
+            kod="cit.zly_dlug_koszt_nie_podano",
+        )
+    koszt = parsuj_kwote(koszt_tekst)
+    if koszt <= 0 or koszt > baza or koszt != koszt.quantize(_GROSZ):
+        raise NieprawidloweDaneError(
+            f"Kwota kosztowa {koszt} zł jest poza zakresem od 0,01 do {baza} zł z dokładnością do grosza. "
+            "Zerowy koszt to brak wpisu: ta część zobowiązania nie wchodzi do ulgi.",
+            kod="cit.zly_dlug_koszt_zakres",
+        )
+    kwota = (pozostalo * koszt / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Ulga z kosztu {koszt} zł przy saldzie {pozostalo} zł wynosi 0,00 zł; nie ma czego ujmować.",
+            kod="cit.zly_dlug_koszt_zero",
+        )
+    return kwota
 
 
 def _kwota_przychodowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal) -> Decimal:
@@ -537,6 +568,7 @@ def ujmij_zly_dlug(
     rozrachunek_id: int,
     na_dzien: date,
     potwierdzam_warunki: bool,
+    koszt_tekst: str | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
 
@@ -547,6 +579,9 @@ def ujmij_zly_dlug(
     Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
     zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
     """
+    # Pusty napis z okna albo strony to brak kwoty, nie kwota.
+    if koszt_tekst is not None and not koszt_tekst.strip():
+        koszt_tekst = None
     if not potwierdzam_warunki:
         raise NieprawidloweDaneError(
             "Ulgi z art. 18f CIT nie wpisuje się bez potwierdzenia warunków, których program nie sprawdzi "
@@ -581,9 +616,15 @@ def ujmij_zly_dlug(
             etap = "dzien_90"
             data_ujecia = _dzien_90(r)
             if r.rodzaj == "naleznosc":
+                if koszt_tekst is not None:
+                    raise NieprawidloweDaneError(
+                        "Kwota kosztowa dotyczy tylko zobowiązania (dłużnika). Dla należności program liczy "
+                        "przychód z faktury sprzedaży, więc pole kosztu zostaw puste.",
+                        kod="cit.zly_dlug_koszt_nie_dotyczy",
+                    )
                 kwota = _kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
             else:
-                kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
+                kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo, koszt_tekst)
         elif "rozliczenie" not in ujete:
             if not r.rozliczony:
                 raise NieprawidloweDaneError(
@@ -595,6 +636,11 @@ def ujmij_zly_dlug(
             if zaplata is None:  # pragma: no cover — rozliczony rozrachunek ma zapłatę
                 raise NieprawidloweDaneError(
                     f"Nie znaleziono dnia zapłaty rozrachunku {r.id}.", kod="cit.zly_dlug_zaplata"
+                )
+            if koszt_tekst is not None:
+                raise NieprawidloweDaneError(
+                    "Etap rozliczenia kopiuje kwotę z pierwszego etapu, więc pole kosztu zostaw puste.",
+                    kod="cit.zly_dlug_koszt_nie_dotyczy",
                 )
             etap = "rozliczenie"
             data_ujecia = zaplata

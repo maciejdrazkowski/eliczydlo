@@ -1493,6 +1493,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             rozrachunek_id=args.rozrachunek,
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
             potwierdzam_warunki=args.potwierdzam,
+            koszt_tekst=args.koszt,
         )
     except BladProgramuError as blad:
         print(blad)
@@ -15171,6 +15172,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit_zle_dlugi_ujmij.add_argument(
         "--potwierdzam", action="store_true", required=True,
         help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
+    )
+    cit_zle_dlugi_ujmij.add_argument(
+        "--koszt", default=None, metavar="KWOTA",
+        help=(
+            "zobowiązanie: kwota z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej, czyli "
+            "brutto minus VAT odliczony); wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
+        ),
     )
 
     cit_samochod_parser = cit_sub.add_parser(

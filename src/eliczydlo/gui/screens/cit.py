@@ -526,6 +526,10 @@ class EkranCit(QWidget):
             "Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT"
         )
         self._potwierdzenie_zle_dlugi.toggled.connect(self._ustaw_stan_zle_dlugi)
+        self._pole_koszt_zle_dlugi = QLineEdit()
+        self._pole_koszt_zle_dlugi.setPlaceholderText(
+            "koszt z faktury zakupu, np. 1000,00 (dla dłużnika; puste dla należności)"
+        )
         self._przycisk_zle_dlugi = QPushButton("Ujmij korektę z art. 18f")
         self._przycisk_zle_dlugi.setEnabled(False)
         self._przycisk_zle_dlugi.clicked.connect(self._ujmij_zly_dlug)
@@ -544,6 +548,7 @@ class EkranCit(QWidget):
         karta.dodaj(self._etykieta_zle_dlugi)
         karta.dodaj(self._pole_zle_dlugi)
         karta.dodaj(self._potwierdzenie_zle_dlugi)
+        karta.dodaj(self._pole_koszt_zle_dlugi)
         karta.uklad.addLayout(wiersz_przycisk)
         karta.dodaj(self._etykieta_zle_dlugi_stan)
         return karta
@@ -583,6 +588,7 @@ class EkranCit(QWidget):
             polecenia.ujmij_zly_dlug,
             rozrachunek_id=int(self._pole_zle_dlugi.text().strip()),
             potwierdzam_warunki=self._potwierdzenie_zle_dlugi.isChecked(),
+            koszt_tekst=self._pole_koszt_zle_dlugi.text(),
         )
         self._kontekst.wyslij(
             self._watek, _POL_ZLE_DLUGI, polecenie, opis="Ulga na złe długi (art. 18f)"
@@ -1280,6 +1286,7 @@ class EkranCit(QWidget):
             self._etykieta_zle_dlugi_stan.setText(f"Ujęto korektę z art. 18f (różnica nr {wynik}).")
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
+            self._pole_koszt_zle_dlugi.clear()
             self.odswiez_zle_dlugi()
 
     def _odmowa_pod_przyciskiem(self, id_polecenia: object, wyjatek: BaseException) -> None:

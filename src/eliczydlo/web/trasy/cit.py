@@ -357,9 +357,10 @@ def ujmij_zly_dlug(
     token_operacji: str = Form(""),
     rozrachunek: str = Form(""),
     potwierdzam: str = Form(""),
+    koszt: str = Form(""),
 ) -> Response:
     """Wpis korekty z art. 18f CIT dla rozrachunku. Ta sama funkcja co `cit zle-dlugi ujmij`;
-    odmowa usługi wraca komunikatem i nic nie zapisuje."""
+    odmowa usługi wraca komunikatem i nic nie zapisuje. Kwota kosztowa idzie napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
     operacje.sprawdz_token(token_operacji)
@@ -372,6 +373,7 @@ def ujmij_zly_dlug(
                 kontekst=kon.kontekst(f"strona: ulga na złe długi rozrachunku {rozrachunek}"),
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
+                koszt_tekst=koszt,
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
