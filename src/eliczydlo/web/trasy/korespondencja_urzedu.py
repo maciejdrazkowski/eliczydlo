@@ -73,10 +73,18 @@ ROZLICZENIA = (
     ("miesieczne", "Miesięczne (koniec miesiąca i następny)"),
 )
 RODZAJE_TERMINU = (("dni", "Dni"), ("miesiace", "Miesiące"))
+ZAMKNIECIA = tuple(podatki_ordynacja.ZAMKNIECIA_OPIS.items())
 
 
 def _opcje(pary: list[tuple[int, str]]) -> list[tuple[str, str]]:
     return [(str(id_), etykieta) for id_, etykieta in pary]
+
+
+def _liczba(tekst: str, nazwa: str, kod: str) -> int:
+    try:
+        return int(tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(f"„{tekst}” nie jest liczbą ({nazwa}), wpisz np. 0.", kod=kod) from None
 
 
 def _aktywne(p: podatki_ordynacja.Pelnomocnictwo, dzisiaj: date) -> bool:
@@ -183,12 +191,15 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "podstawy_korzystajacego": PODSTAWY_KORZYSTAJACEGO,
                 "role_mdr": ROLE_MDR,
                 "rozliczenia": ROZLICZENIA,
+                "zamkniecia": ZAMKNIECIA,
                 "dzisiaj": dzisiaj.isoformat(),
                 "token_pelnomocnictwo": operacje.nowy_token(),
                 "token_odwolanie": operacje.nowy_token(),
                 "token_interpretacja": operacje.nowy_token(),
                 "token_doreczenie_interpretacji": operacje.nowy_token(),
                 "token_zmiana_interpretacji": operacje.nowy_token(),
+                "token_dni_wylaczone": operacje.nowy_token(),
+                "token_zamkniecie": operacje.nowy_token(),
                 "token_pismo": operacje.nowy_token(),
                 "token_odpowiedz": operacje.nowy_token(),
                 "token_odbior": operacje.nowy_token(),
@@ -307,6 +318,44 @@ def zmiana_interpretacji(
         return f"Zapisano zmianę interpretacji nr {wpis_id}."
 
     return _uruchom_zapis(request, token_operacji, "interpretacja_zmiana", "Zmiana interpretacji", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/dni")
+def dni_wylaczone_interpretacji(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    dni_wylaczone: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"dni wyłączone": dni_wylaczone})
+        dni = _liczba(dni_wylaczone, "dni wyłączone z art. 139 § 4", "ordynacja.zla_liczba_dni")
+        polecenia.zmien_dni_wylaczone(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: dni wyłączone {wpis_id}"),
+            wpis_id=wpis_id, dni_wylaczone=dni,
+        )
+        return f"Zapisano dni wyłączone wniosku nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_dni", "Dni wyłączone", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/interpretacja/zamknij")
+def zamknij_wniosek(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    zamkniecie: str = Form(""),
+    data_zamkniecia: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"zamknięcie": zamkniecie, "data zamknięcia": data_zamkniecia})
+        polecenia.zamknij_wniosek(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: zamknięcie wniosku {wpis_id}"),
+            wpis_id=wpis_id, zamkniecie=zamkniecie, data_zamkniecia=data_zamkniecia,
+        )
+        return f"Zamknięto wniosek o interpretację nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "interpretacja_zamknij", "Zamknięcie wniosku", wykonaj)
 
 
 @router.post(f"{EKRAN.sciezka}/pismo")

@@ -44,6 +44,15 @@
     {{ pole("data_zmiany", "Data doręczenia zmienionej interpretacji, stwierdzenia wygaśnięcia albo doręczenia organowi odpisu orzeczenia (RRRR-MM-DD)", dzisiaj, typ="date") }}
     {{ wybor("rozliczenie", "Rozliczenie podatku", rozliczenia, pusta="wybierz", radio_do=0) }}
   {% endcall %}
+  {% call formularz("/korespondencja-urzedu/interpretacja/dni", "wynik-dni-wylaczone", token_dni_wylaczone, "Zapisz dni wyłączone") %}
+    {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
+    {{ pole("dni_wylaczone", "Dni wyłączone z art. 139 § 4 łącznie (0, gdy brak)", "") }}
+  {% endcall %}
+  {% call formularz("/korespondencja-urzedu/interpretacja/zamknij", "wynik-zamknij-interpretacje", token_zamkniecie, "Zamknij wniosek") %}
+    {{ wybor("wpis_id", "Wniosek", opcje_interpretacji, pusta="wybierz", radio_do=0) }}
+    {{ wybor("zamkniecie", "Zamknięcie", zamkniecia, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", dzisiaj, typ="date") }}
+  {% endcall %}
   {% endif %}
 </section>
 

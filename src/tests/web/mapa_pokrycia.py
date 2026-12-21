@@ -286,6 +286,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_interpretacje": Wpis("korespondencja_urzedu", "5"),
     "zapisz_doreczenie_interpretacji": Wpis("korespondencja_urzedu", "5"),
     "zapisz_zmiane_interpretacji": Wpis("korespondencja_urzedu", "5"),
+    "zmien_dni_wylaczone": Wpis("korespondencja_urzedu", "5"),
+    "zamknij_wniosek": Wpis("korespondencja_urzedu", "5"),
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_schemat": Wpis("korespondencja_urzedu", "5"),

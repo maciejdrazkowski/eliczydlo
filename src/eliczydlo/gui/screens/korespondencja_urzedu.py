@@ -49,12 +49,14 @@ _POL_ODBIOR = "korespondencja_odbior"
 _POL_MDR_SCHEMAT = "korespondencja_mdr_schemat"
 _POL_MDR_STOSOWANIE = "korespondencja_mdr_stosowanie"
 _POL_MDR_PRZEKAZ = "korespondencja_mdr_przekaz"
+_POL_DNI_WYLACZONE = "korespondencja_dni_wylaczone"
+_POL_ZAMKNIECIE_WNIOSKU = "korespondencja_zamkniecie_wniosku"
 
 _ODCZYTY = (_POL_PELNOMOCNICTWA, _POL_INTERPRETACJE, _POL_PISMA, _POL_MDR)
 _ZAPISY = (
     _POL_PELNOMOCNICTWO, _POL_ODWOLAJ_PELNOMOCNICTWO, _POL_INTERPRETACJA, _POL_DORECZENIE_INTERPRETACJI,
     _POL_ZMIANA_INTERPRETACJI, _POL_PISMO, _POL_ODPOWIEDZ, _POL_ODBIOR, _POL_MDR_SCHEMAT,
-    _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ,
+    _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ, _POL_DNI_WYLACZONE, _POL_ZAMKNIECIE_WNIOSKU,
 )
 
 _RODZAJE = tuple(podatki_ordynacja.RODZAJE_PELNOMOCNICTWA.items())
@@ -65,6 +67,7 @@ _PODSTAWY = ("", "nie dotyczy"), *tuple(podatki_ordynacja.PODSTAWY_KORZYSTAJACEG
 _ROLE = (("promotor", "Promotor"), ("korzystajacy", "Korzystający"))
 _ROZLICZENIA = (("roczne", "Roczne"), ("kwartalne", "Kwartalne"), ("miesieczne", "Miesięczne"))
 _TERMINY = (("", "bez terminu"), ("dni", "Dni"), ("miesiace", "Miesiące"))
+_ZAMKNIECIA = ("", "wybierz"), *tuple(podatki_ordynacja.ZAMKNIECIA_OPIS.items())
 
 
 class _FormularzDialog(QDialog):
@@ -165,6 +168,8 @@ class EkranKorespondencjiUrzedu(QWidget):
                 ("+ Wniosek", self._dodaj_interpretacje),
                 ("Wpisz doręczenie…", self._doreczenie_interpretacji),
                 ("Wpisz zmianę…", self._zmiana_interpretacji),
+                ("Dni wyłączone…", self._dni_wylaczone_interpretacji),
+                ("Zamknij wniosek…", self._zamknij_wniosek),
             ],
         ))
         glowny.addWidget(self._sekcja(
@@ -377,6 +382,42 @@ class EkranKorespondencjiUrzedu(QWidget):
         self._wyslij(
             _POL_ZMIANA_INTERPRETACJI, polecenia.zapisz_zmiane_interpretacji, "Zmiana interpretacji.",
             wpis_id=int(w["wpis_id"]), data_zmiany=w["data_zmiany"], rozliczenie=w["rozliczenie"],
+        )
+
+    def _dni_wylaczone_interpretacji(self) -> None:
+        opcje = _opcje([(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje])
+        if not opcje:
+            self._brak("Nie ma wniosków o interpretację.")
+            return
+        w = self._potwierdz(_FormularzDialog("Dni wyłączone z art. 139 § 4", [
+            ("wpis_id", "Wniosek", opcje, ""),
+            ("dni_wylaczone", "Dni wyłączone łącznie (0, gdy brak)", None, ""),
+        ], self))
+        if w is None:
+            return
+        if not w["dni_wylaczone"].isdigit():
+            QMessageBox.warning(self, "Dni wyłączone", "Wpisz liczbę dni, np. 0.")
+            return
+        self._wyslij(
+            _POL_DNI_WYLACZONE, polecenia.zmien_dni_wylaczone, "Dni wyłączone z art. 139 § 4.",
+            wpis_id=int(w["wpis_id"]), dni_wylaczone=int(w["dni_wylaczone"]),
+        )
+
+    def _zamknij_wniosek(self) -> None:
+        opcje = _opcje([(i.id, f"{i.id}: {i.znak}") for i in self._interpretacje])
+        if not opcje:
+            self._brak("Nie ma wniosków o interpretację.")
+            return
+        w = self._potwierdz(_FormularzDialog("Zamknięcie wniosku", [
+            ("wpis_id", "Wniosek", opcje, ""),
+            ("zamkniecie", "Zamknięcie", _ZAMKNIECIA, ""),
+            ("data_zamkniecia", "Data zamknięcia (RRRR-MM-DD)", None, date.today().isoformat()),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_ZAMKNIECIE_WNIOSKU, polecenia.zamknij_wniosek, "Zamknięcie wniosku.",
+            wpis_id=int(w["wpis_id"]), zamkniecie=w["zamkniecie"], data_zamkniecia=w["data_zamkniecia"],
         )
 
     def _dodaj_pismo(self) -> None:

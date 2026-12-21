@@ -252,3 +252,82 @@ def test_zmiana_interpretacji_pyta_o_doreczenie_zgodnie_z_art_14m(klient, konto,
         "odpisu orzeczenia (RRRR-MM-DD)"
     ) in odp.text
     assert "Data zmiany, wygaśnięcia" not in odp.text
+
+
+def _wniosek_15_01_2027(klient, csrf_sesji) -> None:
+    klient.post(
+        f"{EKRAN}/interpretacja",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "znak": "DKIS-1",
+            "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "0",
+        },
+    )
+
+
+@pokrywa_mutacje("zmien_dni_wylaczone")
+def test_dni_wylaczone_dopisane_po_wezwaniu_przesuwaja_termin(klient, konto, csrf_sesji, ustawienia):
+    # Wniosek 15.01.2027 bez dni: termin wydania 15.04.2027 (czw). Po wezwaniu do uzupełnienia dopisano
+    # 21 dni z art. 139 § 4: 15.04.2027 + 21 dni = 06.05.2027 (czw). Starego terminu nie ma już na stronie.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/dni",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "dni_wylaczone": "21",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano dni wyłączone wniosku nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT dni_wylaczone FROM interpretacja_indywidualna") == [(21,)]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'interpretacja_dni_wylaczone'"
+    ) == [(1,)]
+    strona = klient.get(EKRAN).text
+    assert "2027-05-06" in strona and "2027-04-15" not in strona
+
+
+@pokrywa_mutacje("zamknij_wniosek")
+def test_milczaca_przyjeta_przed_terminem_odmawia_a_od_nastepnego_dnia_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    # Termin wydania 15.04.2027 (czw). Interpretacja milcząca obowiązuje od 16.04.2027 (art. 14o § 1),
+    # więc przyjęcie 15.04 jest odmową, a 16.04 zapisuje się.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "przyjeta_milczaca", "data_zamkniecia": "2027-04-15",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT zamkniecie, data_zamkniecia FROM interpretacja_indywidualna") == [(None, None)]
+
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "przyjeta_milczaca", "data_zamkniecia": "2027-04-16",
+        },
+    )
+    assert odp.status_code == 200 and "Zamknięto wniosek o interpretację nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT zamkniecie, data_zamkniecia FROM interpretacja_indywidualna") == [
+        ("przyjeta_milczaca", "2027-04-16")
+    ]
+
+
+@pokrywa_mutacje("zamknij_wniosek")
+def test_zamkniecie_bez_rozpatrzenia_zapisuje_powod_i_date(klient, konto, csrf_sesji, ustawienia):
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "bez_rozpatrzenia", "data_zamkniecia": "2027-02-01",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(ustawienia, "SELECT zamkniecie, data_zamkniecia FROM interpretacja_indywidualna") == [
+        ("bez_rozpatrzenia", "2027-02-01")
+    ]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'interpretacja_zamknieta'"
+    ) == [(1,)]

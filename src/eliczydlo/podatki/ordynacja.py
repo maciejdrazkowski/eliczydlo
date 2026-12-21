@@ -47,7 +47,14 @@ PODSTAWY_KORZYSTAJACEGO: dict[str, str] = {
 ROZLICZENIA: tuple[str, ...] = ("roczne", "kwartalne", "miesieczne")
 
 #: Zamknięcia wniosku o interpretację bez doręczenia (art. 14g § 1 i odpowiednio art. 14b, 14o).
-ZAMKNIECIA_INTERPRETACJI: tuple[str, ...] = ("bez_rozpatrzenia", "odmowa_wszczecia", "wycofany", "przyjeta_milczaca")
+# Zamknięcie wniosku bez doręczenia interpretacji. Etykiety widzi okno i strona, klucze zapisuje usługa.
+ZAMKNIECIA_OPIS: dict[str, str] = {
+    "bez_rozpatrzenia": "bez rozpatrzenia (art. 14g § 1)",
+    "odmowa_wszczecia": "odmowa wszczęcia",
+    "wycofany": "wycofany przez wnioskodawcę",
+    "przyjeta_milczaca": "przyjęta interpretacja milcząca (art. 14o)",
+}
+ZAMKNIECIA_INTERPRETACJI: tuple[str, ...] = tuple(ZAMKNIECIA_OPIS)
 
 
 @dataclass(frozen=True)
