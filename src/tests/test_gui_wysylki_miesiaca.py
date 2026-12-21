@@ -28,7 +28,7 @@ from datetime import date
 
 import httpx
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -38,7 +38,10 @@ from eliczydlo.gui.dialogi_jpk import PotwierdzenieWysylkiJPKDialog
 from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 ROK = 2026
 OKRES = f"{ROK}-08"
@@ -612,6 +615,59 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         finally:
             conn.close()
         assert wiersz == ("ZUS DRA", OKRES, "432.54", "przyjete", "recznie")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _przygotuj_deklaracje_ze_zwrotem(tmp_path):
+    """Należny 230, naliczony 500: P_53 = 270. Zwrot idzie w P_54, więc P_62 zostaje zerem (C119#1)."""
+    cfg = _cfg(tmp_path)
+
+    def przygotuj(conn: sqlite3.Connection) -> None:
+        rv.zasilanie_sprzedaz(
+            conn,
+            _dodaj_fakture_sprzedazy(
+                conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+            ),
+        )
+        rv.zasilanie_zakup(
+            conn,
+            _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
+            prawo_do_odliczenia="pelne",
+        )
+        uslugi_jpk.generuj_v7m(
+            cfg, conn, OKRES, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
+        )
+
+    return przygotuj
+
+
+def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Plik niesie zwrot w P_54, a P_62 zostaje zerem. Potwierdzenie na ekranie ma pokazywać to samo:
+    przeniesienie 270,00 w P_62 byłoby zdaniem o treści pliku, którego w nim nie ma."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_deklaracje_ze_zwrotem(tmp_path)
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        teksty: list[str] = []
+
+        def _odrzuc(self) -> QDialog.DialogCode:
+            teksty.append(" ".join(etykieta.text() for etykieta in self.findChildren(QLabel)))
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", _odrzuc)
+
+        ekran._wyslij()
+        assert len(teksty) == 1
+        assert "Zwrot nadwyżki (P_54): 270,00 zł" in teksty[0]
+        assert "P_62" not in teksty[0]
     finally:
         watek.zatrzymaj()
         watek.wait()

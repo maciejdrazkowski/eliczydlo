@@ -207,6 +207,18 @@ class Sumy:
     mpp_obowiazkowy_opis: str
 
 
+@dataclass(frozen=True)
+class PodgladZaliczki:
+    """Kwoty ZAL albo ROZ z usługi, które okno pokazuje przed wysyłką do KSeF. Sumy liczy
+    `podsumuj_zaliczke` albo `podsumuj_rozliczenie`, a okno ich nie liczy. Typ niesie tylko
+    kwoty i napis P_18A, bo `Sumy` ma słownik per stawka, którego kodek zdalny nie przenosi."""
+
+    netto: Decimal
+    vat: Decimal
+    brutto: Decimal
+    mpp_obowiazkowy_opis: str
+
+
 def podsumuj_pozycje(pozycje: tuple["PozycjaFaktury", ...], na_dzien: date) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka

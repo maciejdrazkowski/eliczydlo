@@ -86,6 +86,7 @@ def backup(request: Request) -> Response:
             "fraza_odtworzenie": FRAZA_ODTWORZENIE,
             "fraza_wysylka": FRAZA_WYSYLKA,
             "fraza_pliki": FRAZA_PLIKI,
+            "powod_kopie": polecenia.powod_wysylki_do_celow(kon.cfg),
             "powod_pliki": polecenia.powod_wysylki_plikow(kon.cfg),
             "tokeny": {nazwa: operacje.nowy_token() for nazwa in ("kopia", "integralnosc", "odtworzenie", "wysylka", "pliki")},
         }
@@ -157,6 +158,9 @@ def wyslij_kopie(
     with otworz(request, EKRAN) as kon:
         try:
             potwierdz(potwierdzenie, FRAZA_WYSYLKA)
+            powod = polecenia.powod_wysylki_do_celow(kon.cfg)
+            if powod:
+                raise ValueError(powod)
             stan = polecenia.pobierz_stan_kopii_lokalny(kon.cfg, kon.conn, kontekst=kon.kontekst("backup: wysyłka"))
             sciezka = polecenia.sciezka_zrzutu_kopii(kon.cfg, stan.zrzuty, zrzut)
         except (ValueError, BackupError) as blad:

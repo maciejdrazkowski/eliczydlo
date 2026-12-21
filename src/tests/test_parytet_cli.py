@@ -77,6 +77,21 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
         "bo ta funkcja woła ten sam predykat."
     ),
+    ("eliczydlo.uslugi.backup", "powod_wysylki_do_celow"): (
+        "odmowa wysyłki kopii bez aktywnego celu dla strony i okna (zamiast formularza); tylko odczyt. "
+        "CLI `backup zrzut --wyslij` dostaje ten sam powód jako odmowę `wyslij` przed rclone, "
+        "bo `wyslij` woła ten sam predykat `_odmowa_wysylki_do_celow`."
+    ),
+    ("eliczydlo.uslugi.jpk", "zwrot_zapisany_v7m"): (
+        "odczyt zwrotu nadwyżki zapisanego w deklaracji za okres (SELECT); potwierdzenie wysyłki w oknie "
+        "i na stronie pokazuje z niego P_54 tak jak plik. Zwrot zapisuje `jpk v7m` przy generowaniu, a wysyłka "
+        "czyta ten sam zapis w `wyslij_v7m_i_zapisz`"
+    ),
+    ("eliczydlo.uslugi.jpk", "zwrot_zapisany_v7k"): (
+        "odczyt zwrotu nadwyżki zapisanego w deklaracji kwartalnej (SELECT); potwierdzenie wysyłki w oknie "
+        "pokazuje z niego P_54 tak jak plik. Zwrot zapisuje `jpk v7k` przy generowaniu, a wysyłka czyta ten "
+        "sam zapis w `wyslij_v7k_i_zapisz`"
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."
@@ -152,6 +167,14 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.faktury.model", "podsumuj_pozycje"): (
         "sumy na ekranie potwierdzenia faktury przed wysyłką; CLI wystawia "
         "fakturę od razu, a te same sumy liczy `faktury.model` przy budowie XML"
+    ),
+    ("eliczydlo.faktury.model", "podsumuj_zaliczke"): (
+        "sumy ZAL na podglądzie potwierdzenia w oknie i na stronie (`podsumuj_zaliczkowa_z_formularza`); "
+        "CLI wystawia ZAL od razu, a `faktury.model` liczy te same kwoty przy budowie faktury"
+    ),
+    ("eliczydlo.faktury.model", "podsumuj_rozliczenie"): (
+        "sumy ROZ na podglądzie potwierdzenia w oknie i na stronie (`podsumuj_zaliczkowa_z_formularza`); "
+        "CLI wystawia ROZ od razu, a `faktury.model` liczy te same kwoty przy budowie faktury"
     ),
     ("eliczydlo.faktury.widok", "szkic_do_wznowienia"): (
         "wznowienie szkicu faktury w formularzu okna; CLI wystawia fakturę "

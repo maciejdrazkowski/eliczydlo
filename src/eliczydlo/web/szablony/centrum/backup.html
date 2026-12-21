@@ -66,11 +66,15 @@
     {% if zrzuty %}
     <div>
       <h3>Wyślij kopię do celów</h3>
-      {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię") %}
-        {{ wybor("zrzut", "Kopia do wysłania", opcje_zrzutow, prefiks="wysylka-") }}
-        <p class="pole"><label for="potwierdzenie-wysylki">Aby potwierdzić, wpisz: <code>{{ fraza_wysylka }}</code></label>
-        <input type="text" id="potwierdzenie-wysylki" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
-      {% endcall %}
+      {% if powod_kopie %}
+        {{ komunikat("uwaga", powod_kopie) }}
+      {% else %}
+        {% call formularz("/centrum/backup/wyslij", "wynik-wysylki", tokeny.wysylka, "Wyślij kopię") %}
+          {{ wybor("zrzut", "Kopia do wysłania", opcje_zrzutow, prefiks="wysylka-") }}
+          <p class="pole"><label for="potwierdzenie-wysylki">Aby potwierdzić, wpisz: <code>{{ fraza_wysylka }}</code></label>
+          <input type="text" id="potwierdzenie-wysylki" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+        {% endcall %}
+      {% endif %}
     </div>
     {% endif %}
     <div>

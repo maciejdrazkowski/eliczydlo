@@ -99,7 +99,14 @@ from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiErr
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
-from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury, podsumuj_pozycje
+from eliczydlo.faktury.model import (
+    DaneFaktury,
+    PodgladZaliczki,
+    PozycjaFaktury,
+    podsumuj_pozycje,
+    podsumuj_rozliczenie,
+    podsumuj_zaliczke,
+)
 from eliczydlo.faktury.widok import (
 
     SzkicDoWznowienia,
@@ -951,6 +958,57 @@ def wystaw_zaliczke_lub_rozliczenie(
     )
 
 
+def _pola_krajowe_zaliczki(pola: dict[str, Any]) -> dict[str, Any]:
+    """Pola toru krajowego dla ZAL i ROZ. Pole z innej waluty albo kraju to odmowa przed numerem,
+    a nie zamiana (reguła 5)."""
+    for _pole, _krajowe in (
+        ("waluta", "PLN"),
+        ("nabywca_kod_kraju", "PL"),
+        ("nabywca_rodzaj_id", "nip"),
+    ):
+        _podane = pola.get(_pole)
+        if _podane is not None and str(_podane) != _krajowe:
+            raise BladFormularzaFakturyError(
+                _pole,
+                f"zaliczka i rozliczenie są tylko krajowe: {_pole}={_podane!r} "
+                f"jest sprzeczne z {_krajowe!r}.",
+            )
+    return {
+        **pola,
+        "waluta": "PLN",
+        "nabywca_kod_kraju": "PL",
+        "nabywca_rodzaj_id": "nip",
+    }
+
+
+def _zaliczka_lub_zaliczki_z_formularza(
+    conn: sqlite3.Connection,
+    rodzaj: str,
+    kwota_zaplaty: str | None,
+    stawka: str | None,
+    data_otrzymania: str | None,
+    zaliczki: str,
+) -> tuple[DaneZaliczkiFaktury | None, tuple[int, ...]]:
+    """ZAL niesie kwotę zapłaty z napisów, ROZ listę numerów zaliczek zamienionych na id.
+    Brak danej to odmowa przed numeracją, bez wartości domyślnej."""
+    if rodzaj == "ZAL":
+        if not kwota_zaplaty or not stawka or not data_otrzymania:
+            raise BladFormularzaFakturyError(
+                "zaliczka", "faktura ZAL wymaga kwoty zapłaty, stawki i daty otrzymania."
+            )
+        return uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania), ()
+    numery = [n.strip() for n in zaliczki.split(",") if n.strip()]
+    if not numery:
+        raise BladFormularzaFakturyError("zaliczki", "faktura ROZ wymaga co najmniej jednej zaliczki.")
+    ids: list[int] = []
+    for numer in numery:
+        id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
+        if id_zaliczki is None:
+            raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
+        ids.append(id_zaliczki)
+    return None, tuple(ids)
+
+
 def wystaw_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -982,46 +1040,13 @@ def wystaw_zaliczke_z_formularza(
     # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
     # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
     # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
-    for _pole, _krajowe in (
-        ("waluta", "PLN"),
-        ("nabywca_kod_kraju", "PL"),
-        ("nabywca_rodzaj_id", "nip"),
-    ):
-        _podane = pola.get(_pole)
-        if _podane is not None and str(_podane) != _krajowe:
-            raise BladFormularzaFakturyError(
-                _pole,
-                f"zaliczka i rozliczenie są tylko krajowe: {_pole}={_podane!r} "
-                f"jest sprzeczne z {_krajowe!r}.",
-            )
-    pola = {
-        **pola,
-        "waluta": "PLN",
-        "nabywca_kod_kraju": "PL",
-        "nabywca_rodzaj_id": "nip",
-    }
+    pola = _pola_krajowe_zaliczki(pola)
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
     )
-    zaliczka: DaneZaliczkiFaktury | None = None
-    zaliczki_ids: tuple[int, ...] = ()
-    if rodzaj == "ZAL":
-        if not kwota_zaplaty or not stawka or not data_otrzymania:
-            raise BladFormularzaFakturyError(
-                "zaliczka", "faktura ZAL wymaga kwoty zapłaty, stawki i daty otrzymania."
-            )
-        zaliczka = uslugi_faktury.zaliczka_z_napisow(kwota_zaplaty, stawka, data_otrzymania)
-    else:
-        numery = [n.strip() for n in zaliczki.split(",") if n.strip()]
-        if not numery:
-            raise BladFormularzaFakturyError("zaliczki", "faktura ROZ wymaga co najmniej jednej zaliczki.")
-        ids: list[int] = []
-        for numer in numery:
-            id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
-            if id_zaliczki is None:
-                raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
-            ids.append(id_zaliczki)
-        zaliczki_ids = tuple(ids)
+    zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
     return wystaw_zaliczke_lub_rozliczenie(
         cfg,
         conn,
@@ -1036,6 +1061,49 @@ def wystaw_zaliczke_z_formularza(
         termin=_data_terminu(termin),
         tryb=tryb,
         http=http,
+    )
+
+
+def podsumuj_zaliczkowa_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    nabywca_nip: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+) -> PodgladZaliczki:
+    """Kwoty ZAL albo ROZ, które okno pokazuje w potwierdzeniu PRZED zleceniem wystawienia. Sumy
+    liczy usługa z tych samych napisów co `wystaw_zaliczke_z_formularza`, więc okno nie liczy i nie
+    parsuje kwot. Nic nie zapisuje: numer i zaliczki zostają bez zmian. `kontekst` przychodzi od
+    wątku bazy, a podgląd go nie używa."""
+    if rodzaj not in ("ZAL", "ROZ"):
+        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    pola = _pola_krajowe_zaliczki(pola)
+    _zbuduj, pozycje_faktury = _przygotuj_dane_z_formularza(
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+    )
+    zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
+    if zaliczka is not None:
+        sumy = podsumuj_zaliczke(zaliczka)
+    else:
+        sumy = podsumuj_rozliczenie(
+            pozycje_faktury,
+            uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids),
+            date.fromisoformat(str(pola["data_sprzedazy"])),
+        )
+    return PodgladZaliczki(
+        netto=sumy.netto,
+        vat=sumy.vat,
+        brutto=sumy.brutto,
+        mpp_obowiazkowy_opis=sumy.mpp_obowiazkowy_opis,
     )
 
 
@@ -3731,11 +3799,13 @@ def pobierz_dane_okresu_jpk(
     """Rejestry VAT sprzedaży/zakupu + sumy P_37-P_62 za `okres` — czyta
     `jpk.dane.zbierz`, ten sam wywoływany
     wewnątrz `jpk.v7m.generuj`, więc to, co ekran pokazuje jako
-    "rejestr", jest DOKŁADNIE tym, co pójdzie do wygenerowanego JPK_V7M."""
+    "rejestr", jest DOKŁADNIE tym, co pójdzie do wygenerowanego JPK_V7M.
+    Zwrot idzie z zapisanej deklaracji, nie z ekranu: potwierdzenie pokazuje P_54 tam, gdzie plik go niesie (C119#1)."""
     return jpk_zbierz(
         conn,
         okres,
         korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        zwrot_termin=uslugi_jpk.zwrot_zapisany_v7m(conn, okres),
     )
 
 
@@ -3749,7 +3819,10 @@ def pobierz_dane_kwartalu_v7k(
     kłamałyby o treści pliku za miesiąc 3 kwartału). Odczyt, niczego nie
     zapisuje."""
     return jpk_zbierz_kwartal(
-        conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        conn,
+        okres,
+        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 
 
@@ -4559,6 +4632,12 @@ def powod_wysylki_plikow(cfg: Konfiguracja) -> str:
     """Powód odmowy wysyłki plików widoczny z configu (strona go pokazuje zamiast
     formularza); pusty napis, gdy wysyłka może ruszyć."""
     return uslugi_backup.powod_wysylki_plikow(cfg)
+
+
+def powod_wysylki_do_celow(cfg: Konfiguracja) -> str:
+    """Powód odmowy wysyłki zrzutu bazy widoczny z configu (strona go pokazuje zamiast
+    formularza); pusty napis, gdy wysyłka może ruszyć."""
+    return uslugi_backup.powod_wysylki_do_celow(cfg)
 
 
 def sprawdz_aktualizacje_programu(

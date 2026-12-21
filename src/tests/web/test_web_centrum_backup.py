@@ -98,6 +98,8 @@ def test_widok_bez_kopii_pokazuje_pusty_stan_i_nie_uruchamia_rclone(klient, kont
     assert "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać plików." in tekst
 
 
+# Ostatnia asercja czyta formularz wysyłki z wartością nazwy zrzutu. Bez aktywnego celu formularza nie ma (C118#1).
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
 @pokrywa_mutacje("zrob_kopie_zapasowa")
 def test_kopia_tworzy_plik_wpis_dziennika_i_jeden_skutek_na_token(klient, konto, csrf_sesji, ustawienia):
     assert _nazwy_zrzutow(ustawienia) == []
@@ -143,6 +145,7 @@ def test_wysylka_bez_potwierdzenia_nie_zleca_zadania(klient, konto, csrf_sesji, 
     assert wiersze(ustawienia, KOLEJKA) == []
 
 
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
 @pokrywa_mutacje("wyslij_kopie_do_celow")
 def test_wysylka_sklada_sciezke_z_listy_kopii_a_nie_z_formularza(klient, konto, csrf_sesji, ustawienia):
     _kopia(klient, csrf_sesji)
@@ -158,6 +161,19 @@ def test_wysylka_sklada_sciezke_z_listy_kopii_a_nie_z_formularza(klient, konto, 
     assert len(wiersze(ustawienia, KOLEJKA)) == 1
 
 
+@pokrywa_mutacje("wyslij_kopie_do_celow")
+def test_wysylka_kopii_bez_aktywnego_celu_pokazuje_powod_i_nie_zleca(klient, konto, csrf_sesji, ustawienia):
+    _kopia(klient, csrf_sesji)
+    nazwa = _nazwy_zrzutow(ustawienia)[0]
+    powod = "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii."
+    odp = _post(klient, csrf_sesji, "wyslij", token=TOKEN + "w", zrzut=nazwa, potwierdzenie="WYSLIJ KOPIE")
+    assert powod in odp.text
+    assert wiersze(ustawienia, KOLEJKA) == []
+    strona = tekst_widoczny(klient.get(URL).text)
+    assert powod in strona and "WYSLIJ KOPIE" not in strona
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
 @pytest.mark.parametrize("zrzut", ["../eliczydlo.db", "/etc/passwd", "nie-ma-takiej.db", ""])
 def test_wysylka_zrzutu_spoza_listy_jest_odmowiona(klient, konto, csrf_sesji, ustawienia, zrzut):
     _kopia(klient, csrf_sesji)
