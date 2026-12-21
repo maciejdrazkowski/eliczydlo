@@ -208,10 +208,11 @@ def _dane_ioss(
     kurs: str | None = "4.25",
     data: date = date(2027, 3, 10),
     kod_nabywcy: str = "DE",
+    stawka_vat: str = "np I",
 ):
     oss = OssPozycja(rodzaj, None if stawka is None else Decimal(stawka), zrodlo)
     return _dane(
-        pozycje=(_pozycja("np I", oss=oss),),
+        pozycje=(_pozycja(stawka_vat, oss=oss),),
         nabywca_kod=kod_nabywcy,
         data=data,
         waluta=waluta,
@@ -235,9 +236,15 @@ def test_ioss_dla_nabywcy_z_polski_odmowa_z_wlasnym_komunikatem(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _kurs_pazdziernika(conn)
+    # Pozycja ze stawką krajową: `np I` dla nabywcy z Polski model faktury odrzuca wcześniej (osobny test).
     with pytest.raises(OssError) as blad:
-        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="100", kod_nabywcy="PL"))
+        sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="100", kod_nabywcy="PL", stawka_vat="23"))
     assert blad.value.kod == "ioss.konsument_pl"
+
+
+def test_faktura_np_i_dla_nabywcy_z_polski_odrzucona_przez_model(cfg_i_baza):
+    with pytest.raises(ValueError, match="nabywcy spoza Polski"):
+        _dane_ioss(cena="100", kod_nabywcy="PL")
 
 
 def test_przesylka_150_euro_przechodzi_prog_nawet_gdy_kurs_nbp_daje_powyzej_630_zl(cfg_i_baza):
