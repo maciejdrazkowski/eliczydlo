@@ -787,6 +787,28 @@ def test_313_przyczyna_brak_80_procent(tmp_path, conn, kontekst):
     assert conn.execute("SELECT kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == ("1150.53", "brak")
 
 
+def test_313_za_pelny_miesiac_31_dni_zapisuje_sie_do_bazy(tmp_path, conn, kontekst):
+    # Grudzień 2026 ma 31 dni. Podstawa z art. 36: 12 miesięcy przed grudniem, czyli listopad 2026 włącznie,
+    # więc listopadowa lista wchodzi przed zasiłkiem. Płatnik 21 osób, ciąża, 100 %.
+    # 4314,50 × 31 × 1,00 / 30 = 4458,3166… → 4458,32. Wiersz w bazie ma 31 dni, nie odmowę CHECK.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa, "5000.00") for umowa in umowy])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0], przyczyna_100="ciaza", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+        ),
+    )
+    assert conn.execute("SELECT liczba_dni, kwota, przyczyna_100 FROM nieobecnosc_zus_rsa").fetchone() == (
+        31,
+        "4458.32",
+        "ciaza",
+    )
+
+
 def test_brak_odpowiedzi_o_czasie_pracy_odmawia_zasilku_platnika(tmp_path, conn, kontekst):
     # Płatnik ponad 20 bez odpowiedzi „tak”/„nie” za 12 miesięcy: odmowa, nie domyślne „tak”.
     cfg = _cfg(tmp_path)
