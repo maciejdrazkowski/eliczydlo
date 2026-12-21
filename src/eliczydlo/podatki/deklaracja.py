@@ -469,23 +469,6 @@ def skladka_za_miesiac_wg_profilu(
             "nie ma jeszcze wyliczenia składki zdrowotnej. Zaimplementowane: "
             "'liniowy', 'skala'.", kod="podatki.forma_opodatkowania_nieobslugiwana"
         )
-    # Odliczenie składki społecznej bierze JEDEN rozsądek: `podatki
-    # .skladki_spoleczne.tryb_skladek_w_miesiacu` (kod tytułu okresu +
-    # rejestr reguł). Wołający musi podać dokładnie kwotę, którą tam
-    # wyliczono — inna znaczy, że ktoś liczy zaliczkę z wymyślonych
-    # składek, więc odmowa z obiema kwotami.
-    skladki_z_kartoteki = podatki_skladki_spoleczne.odliczenie_miesiaca(
-        conn, miesiac
-    )
-    if skladki_spoleczne != skladki_z_kartoteki.odliczenie_pit:
-        raise PodatkiError(
-            f"Składki społeczne z działalności podane do wyliczenia "
-            f"({skladki_spoleczne} zł) nie zgadzają się z kwotą wyliczoną z "
-            f"kartoteki ubezpieczeń za {miesiac} "
-            f"({skladki_z_kartoteki.odliczenie_pit} zł, kod tytułu "
-            f"{podatki_ubezpieczenie.sformatuj_do_czytania(skladki_z_kartoteki.kod_tytulu)}). "
-            f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
-        )
     stopa_klucz = (
         rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA
         if forma == "skala"

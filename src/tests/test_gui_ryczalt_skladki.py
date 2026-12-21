@@ -37,6 +37,7 @@ def test_tekst_skladki_podaje_kwote_za_miesiac():
     wynik = SkladkaZdrowotnaRyczaltu(
         miesiac="2026-03",
         przychod_narastajaco=Decimal("1000.00"),
+        przychod_do_progu=Decimal("1000.00"),
         podstawa=Decimal("5537.18"),
         stopa=Decimal("0.09"),
         skladka=Decimal("498.35"),
@@ -49,6 +50,7 @@ def test_tekst_rocznej_pokazuje_doplate():
         rok=2026,
         miesiace=12,
         przychod_roku=Decimal("10000.00"),
+        przychod_do_progu=Decimal("10000.00"),
         skladka_roczna=Decimal("5980.16"),
         zaplacona=Decimal("0.00"),
     )
@@ -100,6 +102,7 @@ def test_wydruk_pit28_pokazuje_kwote_z_ewidencji():
         przychod_wg_stawki={Decimal("12"): Decimal("10000")},
         przychod_pkt_4=Decimal("0"),
         zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
+        wplacone_zaliczki_miesieczne=(Decimal("0"),) * 12,
     )
     tekst = tekst_pit28(wynik)
     assert "Przychód roku: 10000,00 zł" in tekst

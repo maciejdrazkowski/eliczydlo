@@ -78,7 +78,7 @@ def test_brak_profilu_odmawia_kodem(conn: sqlite3.Connection):
     assert blad.value.kod == "podatki.brak_profilu"
 
     with pytest.raises(PodatkiError) as blad:
-        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))
+        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
     assert blad.value.kod == "podatki.brak_profilu"
 
 
@@ -274,9 +274,7 @@ def test_skladka_za_miesiac_wg_profilu_liniowy_zgadza_sie_ze_skladka_za_miesiac(
     _profil(conn, forma_opodatkowania="liniowy")
 
     bezposrednio = deklaracja.skladka_za_miesiac(conn, "2026-08")
-    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
+    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
 
     assert wg_profilu.forma == "liniowy"
     assert (
@@ -299,9 +297,7 @@ def test_skladka_za_miesiac_wg_profilu_skala_zgadza_sie_ze_skladka_za_miesiac_sk
 
     bezposrednio_skala = deklaracja.skladka_za_miesiac_skala(conn, "2026-08")
     bezposrednio_liniowy = deklaracja.skladka_za_miesiac(conn, "2026-08")
-    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
+    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
 
     assert wg_profilu.forma == "skala"
     assert (
@@ -322,7 +318,7 @@ def test_skladka_za_miesiac_wg_profilu_ryczalt_odmawia(conn: sqlite3.Connection)
     _profil(conn, forma_opodatkowania="ryczalt")
 
     with pytest.raises(PodatkiError):
-        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))
+        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
 
 
 def test_strata_miesiaca_wnosi_zero_a_podstawa_jest_narastajaca(
