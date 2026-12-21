@@ -147,6 +147,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Remanent początkowy datowany poza rokiem, za który jest zapisywany (np. 31.12.2025 dla 2026), jest odrzucany przed zapisem: wcześniej wpadał do miesiąca roku poprzedniego i psuł miesiące roku w KPiR. Odmowa dotyczy też miesiąca zamkniętego. Pole daty spisu w oknie przyjmuje tylko dni roku remanentu, a potwierdzenie pokazuje datę spisu.
 - Faktura do paragonu wystawiona w oknie kreatora niesie oznaczenie FP (pole wyboru z formularza): nie wchodzi do sum JPK_V7M, więc sprzedaż z raportu kasy RO nie jest liczona dwa razy (dotąd K_19 i K_20 wychodziły podwójnie). Strona i wiersz poleceń robiły to już wcześniej.
 - Zapis PIT-4R i PIT-8AR na dysk (okno, strona, `place pit4r zapisz`, `place pit8ar zapisz`) zostawia wpis `pit4r_zapisany` albo `pit8ar_zapisany` w dzienniku zdarzeń: rok, ścieżka pliku względna do katalogu głównego i SHA-256. Wpis idzie po zapisie pliku, a gdy go nie da się zapisać, plik z tego zapisu zostaje usunięty. Odmowa przed zapisem nie zostawia wpisu.
 - Ulgi zeznania PIT-36 (dzieci, IKZE, darowizny, internet) trafiają do dziennika zdarzeń przy dodaniu i usunięciu, z rodzajem, rokiem i kwotami (bez imion, nazwisk i PESEL).

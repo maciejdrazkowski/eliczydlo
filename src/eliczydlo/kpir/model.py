@@ -402,6 +402,13 @@ def zapisz_remanent_poczatkowy(
             raise ValueError(f"Remanent początkowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Remanent zapisuje się w miesiącu daty spisu, a rok KPiR i ciągłość remanentów
+        # czytają rok z tej daty. Spis datowany w innym roku wpadłby do cudzego roku.
+        if data_spisu.year != rok:
+            raise ValueError(
+                f"Spis początkowy datowany {data_spisu.isoformat()} nie leży w roku {rok}, "
+                f"za który jest zapisywany. Podaj datę w roku {rok}, np. 1 stycznia {rok}."
+            )
 
         lp = _nastepny_lp(conn, rok)
         if lp != 1:
@@ -413,6 +420,7 @@ def zapisz_remanent_poczatkowy(
             )
 
         miesiac = data_spisu.strftime("%Y-%m")
+        wymagaj_miesiac_otwarty(conn, miesiac)
         zero = _fmt(Decimal("0"))
         cur = conn.execute(
             """
