@@ -8368,6 +8368,28 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        dowod = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
+            rejestr_id=args.rejestr_id,
+            powod=args.powod,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Anulowano {dowod}. Poprawny dokument wystaw od nowa poleceniem dokument-wewnetrzny.")
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
     from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -17604,6 +17626,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko prezent: tak, gdy prowadzisz ewidencję pozwalającą ustalić, komu go dano",
     )
 
+    anuluj_wewnetrzny_parser = rejestr_vat_sub.add_parser(
+        "dokument-wewnetrzny-anuluj",
+        help="anuluje dokument WEW: zostaje z numerem, ale nie wchodzi do JPK ani do sumy prezentów",
+    )
+    anuluj_wewnetrzny_parser.add_argument(
+        "--id", dest="rejestr_id", required=True, type=int, metavar="ID",
+        help="numer wpisu z komunikatu dokument-wewnetrzny (id w rejestrze)",
+    )
+    anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
+
     nabycie_wnt_parser = rejestr_vat_sub.add_parser(
         "nabycie-wnt",
         help="WNT: faktura dostawcy z UE (K_23/K_24, K_42/K_43, VAT-UE grupa 2)",
@@ -20347,6 +20379,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_eksportuj_zakup(args)
         if args.rejestr_vat_polecenie == "dokument-wewnetrzny":
             return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
+        if args.rejestr_vat_polecenie == "dokument-wewnetrzny-anuluj":
+            return _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":

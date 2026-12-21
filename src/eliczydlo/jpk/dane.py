@@ -534,6 +534,7 @@ def zbierz(
     # wchodzi do ewidencji.
     wiersze_wewnetrzne = conn.execute(
         "SELECT * FROM rejestr_vat_wewnetrzny WHERE okres = ? AND powod_braku_vat IS NULL "
+        "AND anulowany_powod IS NULL "
         "ORDER BY id",
         (okres,),
     ).fetchall()

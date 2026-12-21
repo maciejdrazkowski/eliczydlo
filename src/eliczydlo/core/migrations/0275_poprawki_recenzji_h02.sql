@@ -191,4 +191,11 @@ UPDATE zeznanie_pit36_dane
    SET malzonek_rodzaj_identyfikatora = 'nip'
  WHERE malzonek_identyfikator IS NOT NULL;
 
+-- 5. Dokument WEW nie da się poprawić: błędny wpis zostawał w rejestrze i w JPK na stałe. `anulowany_powod`
+--    wypełnia się przy anulowaniu. Wiersz zostaje z numerem (numer się nie zwalnia), a JPK i suma prezentów
+--    w ewidencji go pomijają. Poprawny dokument wystawia się od nowa. Wiersze sprzed migracji mają NULL.
+
+ALTER TABLE rejestr_vat_wewnetrzny ADD COLUMN anulowany_powod TEXT
+    CHECK (anulowany_powod IS NULL OR length(trim(anulowany_powod)) > 0);
+
 COMMIT;

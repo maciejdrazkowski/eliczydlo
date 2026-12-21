@@ -101,7 +101,8 @@ def _suma_ewidencji_roku(
     w Pythonie, bo kwoty są w TEXT, a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = conn.execute(
         "SELECT wartosc FROM rejestr_vat_wewnetrzny "
-        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ?",
+        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ? "
+        "AND anulowany_powod IS NULL",
         (odbiorca, f"{rok:04d}-%"),
     ).fetchall()
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
@@ -266,3 +267,25 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int,
             ),
         )
         return wymagany_lastrowid(cur), dowod
+
+
+def anuluj(conn: sqlite3.Connection, rejestr_id: int, powod: str) -> str:
+    """Anuluje dokument WEW: wiersz zostaje z numerem (numer się nie zwalnia), ale JPK
+    i suma prezentów go pomijają. Poprawny dokument wystawia się od nowa. Zwraca numer
+    `WEW/RRRR/NNNN` anulowanego dokumentu."""
+    powod_tekst = powod.strip()
+    if not powod_tekst:
+        raise _odmowa("Anulowanie dokumentu wewnętrznego wymaga powodu.")
+    wiersz = conn.execute(
+        "SELECT dowod_sprzedazy, anulowany_powod FROM rejestr_vat_wewnetrzny WHERE id = ?",
+        (rejestr_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak dokumentu wewnętrznego o numerze wpisu {rejestr_id}.")
+    if wiersz[1] is not None:
+        raise _odmowa(f"Dokument {wiersz[0]} jest już anulowany.")
+    conn.execute(
+        "UPDATE rejestr_vat_wewnetrzny SET anulowany_powod = ? WHERE id = ?",
+        (powod_tekst, rejestr_id),
+    )
+    return str(wiersz[0])

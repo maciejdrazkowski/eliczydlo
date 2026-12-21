@@ -196,6 +196,23 @@ def zapisz_raport_kasy(
     )
 
 
+def anuluj_dokument_wewnetrzny(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rejestr_id: int,
+    powod: str,
+) -> str:
+    """Anuluje dokument wewnętrzny (`wewnetrzny.anuluj`) w jednej transakcji z wpisem w dzienniku.
+    Zwraca numer `WEW/RRRR/NNNN`. Korekta to nowy dokument, nie edycja starego: numer zostaje
+    zajety, a JPK i suma prezentów pomijają anulowany wiersz.
+
+    Odmowy: `rejestr_vat.dokument_wewnetrzny` (brak wpisu, brak powodu, już anulowany)."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            return wewnetrzny.anuluj(conn, rejestr_id, powod)
+
+
 def zapisz_dokument_wewnetrzny(
     conn: sqlite3.Connection,
     *,

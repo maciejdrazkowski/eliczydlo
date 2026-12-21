@@ -141,6 +141,55 @@ def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(co
     assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
 
 
+def _anuluj(conn, rejestr_id: int, powod: str = "pomyłka przy wpisie") -> str:
+    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+        conn, kontekst=_kontekst(), rejestr_id=rejestr_id, powod=powod
+    )
+
+
+def test_anulowany_dokument_wypada_z_jpk_a_numer_sie_nie_zwalnia(conn):
+    """Towar 5000 zamiast 500: po anulowaniu JPK nie ma tego wiersza, a poprawny dokument
+    dostaje kolejny numer (WEW/2026/0002), bo numer anulowanego zostaje zajety. K_19 = 500,00."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    assert [w.dowod_sprzedazy for w in dane.zbierz(conn, _OKRES).sprzedaz if w.typ_dokumentu == "WEW"] == [
+        "WEW/2026/0001"
+    ]
+
+    assert _anuluj(conn, pomylka.rejestr_id) == "WEW/2026/0001"
+
+    okres = dane.zbierz(conn, _OKRES)
+    assert [w.dowod_sprzedazy for w in okres.sprzedaz if w.typ_dokumentu == "WEW"] == []
+    assert okres.k_19 == Decimal("0")
+    poprawny = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+    assert poprawny.dowod == "WEW/2026/0002"
+    assert dane.zbierz(conn, _OKRES).k_19 == Decimal("500.00")
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_anulowany_prezent_nie_zuzywa_limitu_rocznego(conn):
+    """Prezent 90 zł w ewidencji, anulowany: limit 100 zł jest znowu pusty. Wtedy 60 zł i 40 zł
+    mieszczą się w granicy z art. 7 ust. 4 pkt 1 (oba wyłączone). Bez filtra anulowany 90 zł
+    liczyłoby się w limit i 60 zł wychodziłoby ponad limit."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pomylka = _zapisz(conn, wartosc="90,00", **kw)
+    _anuluj(conn, pomylka.rejestr_id)
+
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", **kw)
+
+    assert pierwszy.powod_braku_vat is not None
+    assert drugi.powod_braku_vat is not None
+
+
+def test_anulowanie_odmawia_bez_powodu_i_drugi_raz(conn):
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+    with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
+        _anuluj(conn, wynik.rejestr_id, powod="   ")
+    _anuluj(conn, wynik.rejestr_id)
+    with pytest.raises(NieprawidloweDaneError, match="już anulowany"):
+        _anuluj(conn, wynik.rejestr_id, powod="drugi raz")
+
+
 def test_limit_roczny_liczy_tylko_te_osobe(conn):
     kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Anna Nowak", **kw)
@@ -315,3 +364,25 @@ def test_cli_prezent_bez_ewidencji_jest_odmowa_z_komunikatem(repo, capsys):
 
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, capsys):
+    argv = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argv + [
+        "dokument-wewnetrzny", "--rodzaj", "przekazanie", "--data", _DATA, "--odbiorca", "Anna Nowak",
+        "--wartosc", "5000,00", "--stawka", "23", "--odliczenie", "tak",
+    ]) == 0
+
+    assert main(argv + ["dokument-wewnetrzny-anuluj", "--id", "1", "--powod", "pomy\u0142ka: 5000 zamiast 500"]) == 0
+    assert "Anulowano WEW/2026/0001" in capsys.readouterr().out
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_wewnetrzny WHERE id = 1").fetchone()[0] == (
+            "pomy\u0142ka: 5000 zamiast 500"
+        )
+    finally:
+        conn.close()
+
+    assert main(argv + ["dokument-wewnetrzny-anuluj", "--id", "1", "--powod", "drugi raz"]) == 1
+    assert "ju\u017c anulowany" in capsys.readouterr().out
