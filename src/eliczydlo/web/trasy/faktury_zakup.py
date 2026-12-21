@@ -753,7 +753,8 @@ def zaksieguj(
 
 
 def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
-    """Faktury VAT RR roku do tabeli; każdy wiersz ma swój token, bo PDF to osobna operacja."""
+    """Faktury VAT RR roku do tabeli. Każdy wiersz ma swój token, bo PDF i zapłata to osobne operacje: wspólny
+    token da na drugiej zapłacie odpowiedź z pierwszej. Tytuł przelewu i odliczenie idzą z usługi, jak w CLI `rr lista`."""
     faktury = polecenia.lista_faktur_rr(
         kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury VAT RR"), rok=rok
     )
@@ -767,7 +768,11 @@ def _rr_faktury(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "kwota_zwrotu": faktura.kwota_zwrotu,
             "wartosc_brutto": faktura.wartosc_brutto,
             "data_zaplaty": faktura.data_zaplaty,
+            "ma_prawo_odliczenia": faktura.ma_prawo_odliczenia,
+            "powod_odliczenia": faktura.powod_odliczenia,
+            "tytul_przelewu_podpowiedz": faktura.tytul_przelewu_podpowiedz,
             "token_pdf": operacje.nowy_token(),
+            "token_zaplac": operacje.nowy_token(),
         }
         for faktura in faktury
     ]

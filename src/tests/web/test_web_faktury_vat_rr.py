@@ -5,6 +5,7 @@ więc tu sprawdzam tylko granicę HTTP: odmowę bez tokena, zły numer, zapis ro
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -275,6 +276,42 @@ def test_rolnik_rr_z_zlym_peselem_zwalnia_token_i_poprawka_sie_uda(klient, csrf_
     dobre = klient.post("/faktury-zakup/rr/rolnik", data={**dane, "pesel": "44051401458"})
     assert dobre.status_code == 200
     assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 1
+
+
+def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(klient, csrf_sesji, ustawienia):
+    """Nieopłacona faktura ma formularz zapłaty przy swoim wierszu, a tytuł przelewu jest podpowiedziany z numeru faktury."""
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+
+    assert 'action="/faktury-zakup/rr/zaplac"' in tekst
+    assert 'name="data_zaplaty"' in tekst
+    assert 'name="forma"' in tekst
+    assert 'name="rachunek"' in tekst
+    podpowiedz = re.search(r'name="tytul_przelewu" value="([^"]*)"', tekst)
+    assert podpowiedz is not None and "RR/2027/0001" in podpowiedz.group(1)
+    assert 'id="wynik-rr-zaplac" aria-live="polite" data-pokaz-odmowe' in tekst
+
+
+def test_strona_po_zaplacie_nie_ma_formularza_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
+    _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "z"),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2027-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2027/0001 z 15.04.2027",
+        },
+    )
+    assert odpowiedz.status_code == 200
+
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+
+    assert 'action="/faktury-zakup/rr/zaplac"' not in tekst
+    assert "<td>tak</td>" in tekst
 
 
 def test_strona_zakupu_ma_cele_z_odmowa_dla_formularzy_rr(klient, csrf_sesji, ustawienia):

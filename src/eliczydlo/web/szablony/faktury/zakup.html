@@ -246,13 +246,14 @@
   <p>Faktury wystawione poza KSeF (art. 116 ustawy o VAT) za rok {{ rok }}. Wydruk PDF zapisuje się w katalogu roku, tak samo jak polecenie rr pdf.</p>
   {% if rr_faktury %}
   <table>
-    <thead><tr><th>Numer</th><th>Wystawiona</th><th>Rolnik</th><th>Netto</th><th>Zwrot</th><th>Brutto</th><th>Zapłata</th><th></th></tr></thead>
+    <thead><tr><th>Numer</th><th>Wystawiona</th><th>Rolnik</th><th>Netto</th><th>Zwrot</th><th>Brutto</th><th>Zapłata</th><th>Odliczenie</th><th></th></tr></thead>
     <tbody>
     {% for f in rr_faktury %}
       <tr>
         <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
         <td>{{ f.data_zaplaty or "nieopłacona" }}</td>
+        <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
             <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -262,9 +263,38 @@
           </form>
         </td>
       </tr>
+      {% if not f.data_zaplaty %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Zapłać fakturu {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/zaplac" hx-post="/faktury-zakup/rr/zaplac" hx-target="#wynik-rr-zaplac">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_zaplac }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <label for="zap-{{ f.id }}-dzien">Dzień zapłaty</label>
+              <input type="date" id="zap-{{ f.id }}-dzien" name="data_zaplaty" required>
+              <label for="zap-{{ f.id }}-forma">Forma zapłaty</label>
+              <select id="zap-{{ f.id }}-forma" name="forma" required>
+                <option value="" selected>wybierz</option>
+                <option value="przelew">przelew na rachunek rolnika</option>
+                <option value="gotowka">gotówka</option>
+              </select>
+              <label for="zap-{{ f.id }}-rachunek">Rachunek, na który zapłacono (przy przelewie)</label>
+              <input type="text" id="zap-{{ f.id }}-rachunek" name="rachunek">
+              <label for="zap-{{ f.id }}-tytul">Tytuł przelewu (numer i data faktury)</label>
+              <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu" value="{{ f.tytul_przelewu_podpowiedz or '' }}">
+              <p class="przytlumiony">Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR.</p>
+              <button type="submit">Zapłać fakturę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
     {% endfor %}
     </tbody>
   </table>
+  <div id="wynik-rr-zaplac" aria-live="polite" data-pokaz-odmowe></div>
   {% else %}
   <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>
   {% endif %}
