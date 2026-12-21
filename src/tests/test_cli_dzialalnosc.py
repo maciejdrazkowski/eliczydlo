@@ -137,3 +137,79 @@ def test_stan_bez_daty_mowi_ze_dzialalnosc_trwa_a_z_data_podaje_skutki(repo, cap
     wyjscie = capsys.readouterr().out
     assert "kończy się 2026-12-31" in wyjscie
     assert "Spis z natury na dzień 2026-12-31" in wyjscie
+
+
+def _zaloz_spolke(tmp_path: Path, zakonczenie: str | None) -> Path:
+    """Spółka cywilna z minimalnym configiem. Datę zakończenia wpisuje właściciel ręcznie, więc test
+    dopisuje ją do configu tak samo jak właściciel. Początek roku spisu wpisuje test przez `kpir.model`."""
+    (tmp_path / "dane").mkdir()
+    linia_zakonczenia = f"data_zakonczenia = {zakonczenie}\n" if zakonczenie else ""
+    (tmp_path / "config.toml").write_text(
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\n'
+        'nazwa = "Testowa spółka"\nforma_prawna = "sp_cywilna"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2027-01-01\n" + linia_zakonczenia +
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n',
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"), pozycje=[]
+    )
+    conn.close()
+    return tmp_path
+
+
+def test_spolka_cywilna_spis_zapisuje_remanent_przez_cli(tmp_path, capsys):
+    repo = _zaloz_spolke(tmp_path, "2027-09-30")
+
+    kod = _uruchom(
+        repo,
+        "dzialalnosc",
+        "spis",
+        "--pozycja",
+        "Towar:1:szt:1000:23:oba",
+        "--pozycja",
+        "Narzedzie:1:szt:300:-:remanent",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    # Ręcznie: towar 1 000 zł przy 23 % daje VAT 230 zł; narzędzie 300 zł bez VAT wchodzi tylko do
+    # remanentu. Remanent 1 000 + 300 = 1 300 zł.
+    assert "Spis z natury na 2027-09-30 zapisany: wartość 1300,00 zł, podatek należny VAT 230,00 zł." in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = conn.execute("SELECT data, wartosc FROM remanent WHERE typ = 'koncowy'").fetchone()
+        stawki = [
+            r[0]
+            for r in conn.execute(
+                "SELECT p.stawka_vat FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+                "WHERE r.typ = 'koncowy' ORDER BY p.id"
+            )
+        ]
+    finally:
+        conn.close()
+    assert wiersz[0] == "2027-09-30"
+    assert Decimal(wiersz[1]) == Decimal("1300")
+    assert stawki == ["23", None]
+
+
+@pytest.mark.parametrize("argv", [("zakonczenie", "--data", "2027-09-30"), ("stan",), ("wykaz",)])
+def test_spolka_cywilna_dalej_odmawia_zakonczenia_stanu_i_wykazu(tmp_path, capsys, argv):
+    """Tylko spis otwiera się dla spółki cywilnej. Zakończenie, stan i wykaz (art. 24 ust. 3a PIT) są PIT-owe."""
+    repo = _zaloz_spolke(tmp_path, "2027-09-30")
+
+    assert _uruchom(repo, "dzialalnosc", *argv) == 1
+    assert "sp_cywilna" in capsys.readouterr().out
+
+
+def test_spolka_cywilna_bez_daty_w_configu_wskazuje_wpis_reczny(tmp_path, capsys):
+    repo = _zaloz_spolke(tmp_path, None)
+
+    assert _uruchom(repo, "dzialalnosc", "spis", "--spis-pusty") == 1
+    wyjscie = capsys.readouterr().out
+    assert "wpisuje datę zakończenia do configu ręcznie" in wyjscie
+    assert "dzialalnosc zakonczenie" not in wyjscie

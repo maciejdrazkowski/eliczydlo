@@ -64,9 +64,15 @@ class WynikSpisu:
 def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
     koniec = cfg.data_zakonczenia
     if koniec is None:
+        # Zapis daty zakończenia jest tylko dla JDG (`zapisz_zakonczenie`), więc spółce cywilnej podpowiedź
+        # z tą komendą byłaby odmową. Jej datę wpisuje się do configu ręcznie.
+        wskazowka = (
+            "Najpierw wpisz zakończenie: `python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD`."
+            if uslugi_kpir.placi_pit_osoby_fizycznej(cfg)
+            else "Spółka cywilna wpisuje datę zakończenia do configu ręcznie, program jej nie zapisuje."
+        )
         raise KonfiguracjaError(
-            "Brak [dzialalnosc] data_zakonczenia w config.toml: działalność trwa. Najpierw wpisz "
-            "zakończenie: `python -m eliczydlo dzialalnosc zakonczenie --data RRRR-MM-DD`.",
+            f"Brak [dzialalnosc] data_zakonczenia w config.toml: działalność trwa. {wskazowka}",
             kod="konfiguracja.brak_data_zakonczenia",
         )
     return koniec

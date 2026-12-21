@@ -19311,7 +19311,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_cit8e.add_argument("--nadpisz", action="store_true", help="zastąp istniejący plik za rok")
     # --- edeklaracje (parser) ---
     dzialalnosc_parser = subparsers.add_parser(
-        "dzialalnosc", help="zakończenie działalności JDG: data i wykaz składników majątku"
+        "dzialalnosc", help="zakończenie działalności: data i wykaz składników majątku (JDG), spis z natury też dla spółki cywilnej"
     )
     dzialalnosc_sub = dzialalnosc_parser.add_subparsers(dest="dzialalnosc_polecenie")
     dzialalnosc_zakonczenie_parser = dzialalnosc_sub.add_parser(
@@ -20591,7 +20591,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         return _polecenie_estonski(args)
 
     if args.polecenie == "dzialalnosc" and args.dzialalnosc_polecenie is not None:
-        odmowa = _brama_kpir(args)
+        # Spis z natury na dzień zakończenia sporządza też spółka cywilna (art. 14 ust. 5 ustawy o VAT),
+        # więc idzie bramą księgi. Zakończenie, stan i wykaz (art. 24 ust. 3a ustawy o PIT) zostają przy PIT.
+        brama = _brama_ksiege_kpir if args.dzialalnosc_polecenie == "spis" else _brama_kpir
+        odmowa = brama(args)
         if odmowa is not None:
             return odmowa
         if args.dzialalnosc_polecenie == "zakonczenie":
