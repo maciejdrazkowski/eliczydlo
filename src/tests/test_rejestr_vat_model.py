@@ -7,11 +7,14 @@ from __future__ import annotations
 
 from eliczydlo.bledy import VatJpkError
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.rejestr_vat import model as rv
 
 @pytest.fixture
@@ -113,6 +116,35 @@ def test_zasilanie_sprzedaz_wielostawkowa_rozbija_kwoty(conn):
     assert wiersz["k_17"] == "500.00"
     assert wiersz["k_18"] == "40.00"
     assert wiersz["k_10"] == "100.00"
+
+def test_zasilanie_sprzedaz_sme_idzie_do_k_11_a_nie_k_10(conn, tmp_path):
+    # Ręcznie: sprzedaż SME 5 000,00 zł netto, zwolnienie w DE (P_19C z numerem EX), VAT 0,00.
+    # W K_10 by stała w krajowym limicie art. 113; w K_11 (poza terytorium kraju) nie.
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("zw", "5000.00", "0.00"),))
+    dane = DaneFaktury(
+        numer="FV/2026/1",
+        data_wystawienia=date(2026, 9, 5),
+        data_sprzedazy=date(2026, 9, 5),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="zwolniony_113",
+        zwolnienie_sme_kraj="DE",
+        zwolnienie_sme_ex="PL123456EX",
+        pozycje=(PozycjaFaktury(nazwa="Usluga", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("5000.00"), stawka_vat="zw"),),
+    )
+    xml = tmp_path / "fv.xml"
+    xml.write_bytes(buduj_fa3(dane))
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.commit()
+
+    rv_id = rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_11"] == "5000.00"
+    assert wiersz["k_10"] is None
+
 
 def test_zasilanie_sprzedaz_idempotentne(conn):
     faktura_id = _dodaj_fakture_sprzedazy(conn)

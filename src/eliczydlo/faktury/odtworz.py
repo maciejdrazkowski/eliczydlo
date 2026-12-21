@@ -465,6 +465,23 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     )
 
 
+def zwolnienie_sme_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, str] | None:
+    """Państwo i numer EX zwolnienia SME z P_19C XML-u faktury, albo `None`, gdy faktura takiego
+    zwolnienia nie niesie. Czyta ten sam dokument, który poszedł do KSeF, więc baza nie potrzebuje
+    osobnej kolumny. Faktura bez zapisanego XML-u nie ma P_19C do odczytu, więc wynik to `None`."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0]:
+        return None
+    sciezka = Path(wiersz[0])
+    if not sciezka.is_file():
+        return None
+    root = etree.fromstring(sciezka.read_bytes())
+    zwolnienie = root.find("f:Fa/f:Adnotacje/f:Zwolnienie", _NS)
+    if zwolnienie is None:
+        return None
+    return _zwolnienie_sme_z_fa(zwolnienie)
+
+
 def termin_platnosci_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
     """Termin płatności prosto z DOKUMENTU faktury (element FA(3)
     `Platnosc/TerminPlatnosci/Termin`), bez odtwarzania całych
