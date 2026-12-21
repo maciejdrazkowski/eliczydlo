@@ -493,22 +493,51 @@ def test_powyzej_112000_bez_wpisu_samotnosci_pyta_tylko_o_orzeczenie():
 
 
 def test_jedno_dziecko_rozdzielone_miesiacami_liczy_prog_raz():
-    # 60 000 zł bez małżonka, jedno dziecko w dwóch wpisach po 6 miesięcy. Próg 56 000 zł dotyczy dziecka,
-    # a nie wpisu, więc bez wpisu samotności program odmawia. Dwa wpisy nie mogą obejść progu.
+    # Jedno dziecko w dwóch wpisach po 6 miesięcy, u podatnika i małżonka. Łącznie 112 000,01 zł ponad progiem
+    # 112 000 zł. Próg dotyczy dziecka, a nie wpisu, więc dwa wpisy nie dzielą progu; bez orzeczenia odmowa.
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ulga_na_dzieci(
+            (_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK)),
+            rok=ROK,
+            malzonek_wpisany=True,
+            dochod_podatnika=Decimal("100000.01"),
+            dochod_malzonka=Decimal("12000"),
+        )
+    assert blad.value.kod == "podatki.ulga_dziecko_brak_orzeczenia"
+
+
+def test_podzial_miesiecy_miedzy_podatnika_i_malzonka_daje_ulge_kazdemu():
+    # 6 miesięcy u podatnika i 6 u małżonka, łącznie 90 000 zł (poniżej 112 000 zł): 92,67 × 6 = 556,02 zł
+    # każdemu z rodziców, bez odmowy i bez progu do rozstrzygania.
+    ulga = pit36_ulgi.ulga_na_dzieci(
+        (_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK)),
+        rok=ROK,
+        malzonek_wpisany=True,
+        dochod_podatnika=Decimal("90000"),
+        dochod_malzonka=Decimal("0"),
+    )
+
+    assert ulga.przysluguje_podatnik == Decimal("556.02")
+    assert ulga.przysluguje_malzonek == Decimal("556.02")
+
+
+def test_dwa_wpisy_tego_samego_rodzica_po_6_miesiecy_odmawiaja():
+    # 6 + 6 miesięcy u podatnika to 12 miesięcy za jednego rodzica. Ulga za każdy miesiąc liczy się raz, więc
+    # program nie sumuje dwóch wpisów tego samego rodzica, choć miesiące mieszczą się w małoletności.
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.ulga_na_dzieci(
             (_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6)),
             rok=ROK,
             malzonek_wpisany=False,
-            dochod_podatnika=Decimal("60000"),
+            dochod_podatnika=Decimal("50000"),
             dochod_malzonka=Decimal("0"),
         )
-    assert blad.value.kod == "podatki.ulga_dziecko_brak_samotnosci"
+    assert blad.value.kod == "podatki.ulga_dziecko_dubel"
 
 
 def test_ten_sam_wpis_dwa_razy_na_pelny_rok_odmawia_zamiast_podwajac_ulge():
-    # To samo dziecko dwa razy po 12 miesięcy: 24 miesiące przy 12 miesiącach małoletności. Ulga 2 224,08 zł
-    # byłaby podwójna, więc program odmawia i nie wybiera wpisu.
+    # To samo dziecko dwa razy u podatnika po 12 miesięcy: ulga 2 224,08 zł byłaby podwójna, więc program
+    # odmawia i nie wybiera wpisu.
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.ulga_na_dzieci(
             (_dziecko(id=1, ma_orzeczenie=False), _dziecko(id=2, ma_orzeczenie=False)),
@@ -517,15 +546,18 @@ def test_ten_sam_wpis_dwa_razy_na_pelny_rok_odmawia_zamiast_podwajac_ulge():
             dochod_podatnika=Decimal("150000"),
             dochod_malzonka=Decimal("0"),
         )
-    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+    assert blad.value.kod == "podatki.ulga_dziecko_dubel"
 
 
 def test_sprzeczne_wpisy_tego_samego_dziecka_o_orzeczenie_odmawiaja():
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.ulga_na_dzieci(
-            (_dziecko(id=1, miesiace=6, ma_orzeczenie=True), _dziecko(id=2, miesiace=6, ma_orzeczenie=False)),
+            (
+                _dziecko(id=1, miesiace=6, ma_orzeczenie=True),
+                _dziecko(id=2, miesiace=6, ma_orzeczenie=False, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
+            ),
             rok=ROK,
-            malzonek_wpisany=False,
+            malzonek_wpisany=True,
             dochod_podatnika=Decimal("50000"),
             dochod_malzonka=Decimal("0"),
         )
@@ -548,19 +580,24 @@ def test_drugi_wpis_tego_samego_dziecka_na_pelny_rok_odmawia_bez_zapisu(conn: sq
     with pytest.raises(PodatkiError) as blad:
         pit36_ulgi.dodaj_dziecko(conn, ROK, **dane)
 
-    assert blad.value.kod == "podatki.ulga_dziecko_miesiace"
+    assert blad.value.kod == "podatki.ulga_dziecko_dubel"
     assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dziecko WHERE rok = ?", (ROK,)).fetchone()[0] == 1
 
 
 def test_dziecko_rozdzielone_miesiacami_to_jedno_dziecko_w_p48(conn: sqlite3.Connection):
-    # Jedno dziecko w dwóch wpisach po 6 miesięcy u podatnika: P_48 to liczba dzieci (1), a P_50 to 1 112,04 zł
-    # (92,67 × 12). Dochód 50 000 zł: próg nie wchodzi w grę.
-    _rok_z_przychodem(conn, "50000.00")
+    # Jedno dziecko w dwóch wpisach po 6 miesięcy: podatnik i małżonek. P_48 to liczba dzieci (1), a każdy
+    # rodzic odlicza 92,67 × 6 = 556,02 zł. Łącznie 90 000 zł, więc próg 112 000 zł nie wchodzi w grę.
+    _rok_z_przychodem(conn, "90000.00")
 
-    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=(_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6))))
+    xml = _xml_z_ulgami(
+        conn,
+        _malzonek(),
+        _ulgi(dzieci=(_dziecko(id=1, miesiace=6), _dziecko(id=2, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK))),
+    )
 
     assert _pit_o_pozycja(xml, "P_48") == "1"
-    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+    assert _pit_o_pozycja(xml, "P_50") == "556.02"
+    assert _pit_o_pozycja(xml, "P_51") == "556.02"
     assert len(etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")) == 1
 
 
@@ -569,21 +606,25 @@ _PESEL_DRUGIEGO = "02070803628"
 
 
 def test_dziecko_z_peselem_rozdzielone_daje_jeden_wiersz_p_e(conn: sqlite3.Connection):
-    # Dwa wpisy z tym samym PESEL-em to jedno dziecko. XSD wymaga unikalnego P_E1, więc jest jeden wiersz P_E,
-    # z sumą miesięcy 6 + 6 = 12 i kwotą 1 112,04 zł.
-    _rok_z_przychodem(conn, "50000.00")
+    # Dwa wpisy z tym samym PESEL-em, u podatnika i u małżonka, to jedno dziecko. XSD wymaga unikalnego P_E1,
+    # więc jest jeden wiersz P_E z dwiema parami kolumn: 6 miesięcy i 556,02 zł na każdego rodzica.
+    _rok_z_przychodem(conn, "90000.00")
     dzieci = (
         dataclasses.replace(_dziecko(id=1, miesiace=6), pesel=_PESEL_PIERWSZEGO),
-        dataclasses.replace(_dziecko(id=2, miesiace=6), pesel=_PESEL_PIERWSZEGO),
+        dataclasses.replace(
+            _dziecko(id=2, miesiace=6, odlicza=pit36_ulgi.ODLICZA_MALZONEK), pesel=_PESEL_PIERWSZEGO
+        ),
     )
 
-    xml = _xml_z_ulgami(conn, None, _ulgi(dzieci=dzieci))
+    xml = _xml_z_ulgami(conn, _malzonek(), _ulgi(dzieci=dzieci))
 
     pe = etree.fromstring(xml).findall(f".//{NS_PIT_O}P_E")
     assert len(pe) == 1
     assert pe[0].findtext(f"{NS_PIT_O}P_E1") == _PESEL_PIERWSZEGO
-    assert pe[0].findtext(f"{NS_PIT_O}P_E5") == "12"
-    assert pe[0].findtext(f"{NS_PIT_O}P_E7") == "1112.04"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E5") == "6"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E7") == "556.02"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E6") == "6"
+    assert pe[0].findtext(f"{NS_PIT_O}P_E8") == "556.02"
 
 
 def test_podatnik_i_malzonek_dziela_dziecko_w_jednym_wierszu_p_e(conn: sqlite3.Connection):

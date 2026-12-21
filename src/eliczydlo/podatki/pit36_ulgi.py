@@ -15,9 +15,10 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   dotyczy tylko jednego dziecka (ust. 2 pkt 1); przy dwojgu i więcej progu nie ma (pkt 2 i 3).
   Samotne wychowywanie i orzeczenie przy dziecku są potrzebne tylko wtedy, gdy od nich zależy
   próg; ich brak przy takim dochodzie to odmowa, a nie wartość domyślna.
-* jedno dziecko może mieć kilka wpisów (np. miesiące podzielone między rodziców). Liczy się je
-  jako jedno dziecko: próg, kolejność i liczbę dzieci ustala dziecko, a suma miesięcy jego wpisów
-  nie może przekroczyć miesięcy małoletniości.
+* jedno dziecko może mieć najwyżej dwa wpisy, po jednym na rodzica (np. miesiące podzielone między
+  podatnika i małżonka). Liczy się je jako jedno dziecko: próg, kolejność i liczbę dzieci ustala
+  dziecko, a suma miesięcy jego wpisów nie może przekroczyć miesięcy małoletniości. Drugi wpis tego
+  samego dziecka u tego samego rodzica odmawia: ulga za każdy miesiąc liczy się raz (art. 27f ust. 2).
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
 wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
@@ -408,7 +409,8 @@ def _ten_sam_czlowiek(a: Dziecko, b: Dziecko) -> bool:
 def _grupy_dzieci(dzieci: Sequence[Dziecko], rok: int) -> list[list[Dziecko]]:
     """Wpisy pogrupowane po dziecku, od najstarszego. Wpisy jednego dziecka mogą się dzielić
     miesiącami między rodziców, ale liczą się jako jedno dziecko (próg, kolejność, liczba dzieci).
-    Sprzeczne wpisy to odmowa, a nie wybór: program nie zgaduje, który jest prawdziwy."""
+    Dwa wpisy u tego samego rodzica odrzuca `_sprawdz_grupe`. Sprzeczne wpisy to odmowa, a nie wybór:
+    program nie zgaduje, który jest prawdziwy."""
     grupy: list[list[Dziecko]] = []
     for dziecko in sorted(dzieci, key=lambda d: (d.data_urodzenia, d.id)):
         pasujace = [grupa for grupa in grupy if any(_ten_sam_czlowiek(c, dziecko) for c in grupa)]
@@ -445,6 +447,17 @@ def _sprawdz_grupe(grupa: list[Dziecko], rok: int) -> None:
             f"{rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie.",
             kod="podatki.ulga_dziecko_wpisy_sprzeczne",
         )
+    for odlicza in (ODLICZA_PODATNIK, ODLICZA_MALZONEK):
+        u_rodzica = [d for d in grupa if d.odlicza == odlicza]
+        if len(u_rodzica) > 1:
+            raise PodatkiError(
+                f"Dwa wpisy tego samego dziecka (id {ids}) są u tego samego rodzica (odlicza: {odlicza}). "
+                "Ulga liczy się za każdy miesiąc raz (art. 27f ust. 2 ustawy o PIT), więc program nie sumuje "
+                "takich wpisów. Usuń zdublowany wpis (`podatki pit36-ulgi usun --rok "
+                f"{rok} --rodzaj dziecko --id N`, N z listy) i dodaj go ponownie, jeśli miesiące się różnią. "
+                "Podział miesięcy jest możliwy tylko między podatnika i małżonka.",
+                kod="podatki.ulga_dziecko_dubel",
+            )
     miesiace_razem = sum(d.miesiace for d in grupa)
     maks = _miesiace_maloletnosci(grupa[0].data_urodzenia, rok)
     # Pojedynczy wpis sprawdza ulga_na_dzieci z osobnym komunikatem o pełnoletności, więc tu tylko sumy wpisów.
@@ -533,8 +546,9 @@ def ulga_na_dzieci(
     i drugie 92,67 zł, trzecie 166,67 zł, czwarte i kolejne 225 zł. Próg dochodu dotyczy tylko
     jednego dziecka (ust. 2 pkt 1): przekroczenie progu wyłącza ulgę w całości. Przy dwóch i więcej
     dzieciach ulga jest bez progu (ust. 2 pkt 2 i 3). Ulgę odlicza ten rodzic, który jest wpisany jako
-    `odlicza` (program nie dzieli kwoty między rodziców). Wpisy tego samego dziecka liczy się jako
-    jedno dziecko: próg, kolejność i liczbę dzieci ustala dziecko.
+    `odlicza`. Miesiące jednego dziecka można podzielić tylko między podatnika i małżonka (wpis na każdego
+    z nich, bez dwóch wpisów u tego samego rodzica). Wpisy tego samego dziecka liczy się jako jedno dziecko:
+    próg, kolejność i liczbę dzieci ustala dziecko.
     """
     uprawnione = sorted((d for d in dzieci if d.miesiace > 0), key=lambda d: (d.data_urodzenia, d.id))
     for lp, dziecko in enumerate(uprawnione, start=1):
