@@ -59,7 +59,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, WynikRR, WynikZaplatyRR
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
@@ -761,6 +761,7 @@ class EkranFakturyZakupu(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_RR_WYSTAW:
             self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikRR)
             QMessageBox.information(
                 self,
                 "Faktura VAT RR wystawiona",
@@ -769,6 +770,7 @@ class EkranFakturyZakupu(QWidget):
             self.odswiez()
         elif id_polecenia == _POL_RR_ZAPLAC:
             self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikZaplatyRR)
             QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
             self.odswiez()
         elif id_polecenia == _POL_RR_PDF:

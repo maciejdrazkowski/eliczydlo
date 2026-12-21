@@ -28,7 +28,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.korekty_vat import zdanie_terminu_vat26
+from eliczydlo.uslugi.korekty_vat import TerminVat26, zdanie_terminu_vat26
 
 _MIEJSCE = "korekty_vat"
 _POL_POJAZD = "pojazd"
@@ -313,7 +313,8 @@ class PanelKorektVat(QGroupBox):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
         elif pole == _POL_TERMINY:
-            terminy = tuple(wynik)  # type: ignore[arg-type]
+            assert isinstance(wynik, tuple)
+            terminy: tuple[TerminVat26, ...] = wynik
             self._wynik.setText(
                 "\n".join(zdanie_terminu_vat26(termin) for termin in terminy)
                 or "Brak wpisanych pojazdów: nie ma terminów VAT-26."
