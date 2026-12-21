@@ -235,8 +235,11 @@ def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwi
 
 
 def wydruk_ewidencji_ioss(wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...], rok: int) -> str:
-    """Ewidencja IOSS za rok, tekstem: jedna linia na transakcję (art. 138h ust. 1 ustawy o VAT)."""
-    linie = [f"Ewidencja IOSS za {rok} (kwoty w walucie faktury, netto)."]
+    """Zestawienie IOSS za rok, tekstem: jedna linia na transakcję. To nie jest ewidencja z art. 138h
+    ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia 282/2011, których program nie prowadzi."""
+    linie = [
+        f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie faktury, netto)."
+    ]
     if not wpisy:
         linie.append("Brak transakcji IOSS w tym roku.")
     for wpis in wpisy:
@@ -244,4 +247,9 @@ def wydruk_ewidencji_ioss(wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...], rok: in
             f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
             f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
         )
+    linie.append(
+        "Do ewidencji z art. 138h brakuje w tym zestawieniu: opisu, ilości towaru i kwoty VAT w walucie, "
+        "dat i kwot płatności oraz numeru zamówienia (art. 63c ust. 2 rozporządzenia 282/2011). "
+        "Ewidencję prowadzi się poza programem."
+    )
     return "\n".join(linie)

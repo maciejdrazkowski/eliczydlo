@@ -418,6 +418,16 @@ def test_zloz_ioss_odnotowuje_viou_do_w_rejestrze_zlozen(cfg_i_baza):
     assert blad.value.kod == "ioss.miesiac"
 
 
+def test_zestawienie_ioss_nie_udaje_ewidencji_z_art_138h(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _piec_faktur_marca(conn)
+    tekst = uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.ewidencja_ioss(conn, 2027), 2027)
+    assert tekst.startswith("Zestawienie IOSS za 2027 (pomocnicze, nie ewidencja z art. 138h")
+    assert "2027-03-02 FV/2027/3 FR, stawka 20%: netto 50.00 EUR" in tekst
+    # Brakujące pola z art. 63c ust. 2 rozporządzenia 282/2011 mają być wymienione wprost.
+    assert "numeru zamówienia (art. 63c ust. 2 rozporządzenia 282/2011)" in tekst
+
+
 def test_ewidencja_ioss_roku_z_numerem_faktury_bez_roboczej(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _piec_faktur_marca(conn)

@@ -18001,7 +18001,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
     oss_ioss_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
     oss_ioss_ewidencja_parser = oss_sub.add_parser(
-        "ioss-ewidencja", help="transakcje IOSS w roku, każda z numerem faktury (art. 138h)"
+        "ioss-ewidencja", help="zestawienie transakcji IOSS w roku z numerem faktury (nie ewidencja z art. 138h: brakuje pól)"
     )
     oss_ioss_ewidencja_parser.add_argument("--rok", type=int, required=True)
 

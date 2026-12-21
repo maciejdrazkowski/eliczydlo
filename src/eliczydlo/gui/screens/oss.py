@@ -190,7 +190,7 @@ class EkranOss(QWidget):
         self._miesiac_ioss = _miesiace()
         self._przycisk_ioss_deklaracja = QPushButton("Pokaż deklarację")
         self._przycisk_ioss_deklaracja.clicked.connect(self.pokaz_ioss_deklaracje)
-        self._przycisk_ioss_ewidencja = QPushButton("Pokaż ewidencję roku")
+        self._przycisk_ioss_ewidencja = QPushButton("Pokaż zestawienie IOSS za rok")
         self._przycisk_ioss_ewidencja.clicked.connect(self.pokaz_ioss_ewidencje)
         pasek_ioss_okres = QHBoxLayout()
         pasek_ioss_okres.addWidget(QLabel("Rok"))
@@ -367,7 +367,7 @@ class EkranOss(QWidget):
     def pokaz_ioss_ewidencje(self) -> None:
         rok = self._rok_ioss.text().strip()
         if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok ewidencji IOSS (liczbę, np. 2027).")
+            self._wynik.setPlainText("Podaj rok zestawienia IOSS (liczbę, np. 2027).")
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -375,7 +375,7 @@ class EkranOss(QWidget):
             _POL_IOSS_EWIDENCJA,
             polecenia.ewidencja_ioss,
             rok=int(rok),
-            opis="Ewidencja IOSS",
+            opis="Zestawienie IOSS",
         )
 
     def odnotuj_ioss_zlozenie(self) -> None:
