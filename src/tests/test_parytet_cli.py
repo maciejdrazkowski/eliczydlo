@@ -399,6 +399,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
         "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
     ),
+    ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
+        "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
+        "CLI cofa wprost po id faktury przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura`"
+    ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
         "tylko odczyt, zapis nowej wersji idzie przez `ksiegi polityka ustal`"

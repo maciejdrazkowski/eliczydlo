@@ -14,7 +14,6 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
-from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -30,9 +29,6 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
-    kpir_model.zapisz_remanent_poczatkowy(
-        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
-    )
     for iban, waluta in ((_RACHUNEK_PLN, "PLN"), (_RACHUNEK_EUR, "EUR"), (_RACHUNEK_USD, "USD")):
         polaczenie.execute(
             "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "

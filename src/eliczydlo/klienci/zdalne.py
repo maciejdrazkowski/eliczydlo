@@ -181,6 +181,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_ewidencje_ryczalt",
         "pobierz_ewidencje_wplat",
         "pobierz_faktury_do_sprawdzenia_rachunku",
+        # Lista zapłat bez rachunku do cofnięcia (okno i strona) czyta kopię bazy; cofnięcie to zapis w `ZAPISY`.
+        "pobierz_faktury_z_zaplata_bez_rachunku",
         "pobierz_faktury_sprzedazy",
         "pobierz_faktury_zakupu",
         "pobierz_gotowosc_roku",
