@@ -604,3 +604,38 @@ def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypat
     finally:
         conn.close()
     assert tuple(zapis) == (5, "1434.03")
+
+
+def test_ewidencja_pokazuje_potwierdzenie_i_zapisuje_wiersz(qtbot, monkeypatch, watek_bez_pozycji):
+    """Ewidencja zapisana z okna ma dać komunikat (wcześniej okno przeładowywało się bez słowa) i wiersz w bazie.
+    Godziny to dane wpisane przez płatnika, więc asercja to ewidencja z 168 godzin przepracowanych i wymiaru 168."""
+    cfg, watek, sciezka_bazy, lista_id = watek_bez_pozycji
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    umowa_id = ekran._umowy[0].id
+
+    class _DialogEwidencji:
+        def __init__(self, umowy, parent=None, *, opis_listy: str = "") -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {"umowa_id": umowa_id, "godziny_przepracowane_tekst": "168", "godziny_wymiaru_tekst": "168"}
+
+    komunikaty: list = []
+    monkeypatch.setattr(modul_ekranu, "_DodajEwidencjeDialog", _DialogEwidencji)
+    monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
+    ekran._dodaj_ewidencje()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
+
+    assert komunikaty[0][1] == "Ewidencja czasu pracy"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zapis = conn.execute("SELECT COUNT(*) FROM ewidencja_czasu_pracy_listy").fetchone()[0]
+    finally:
+        conn.close()
+    assert zapis == 1
