@@ -2006,7 +2006,8 @@ def zasilek_w_zlozonej_dra(
 
 def zasilek_dopisany_po_zlozeniu(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str) -> bool:
     """Czy zasiłek dopisano po odnotowaniu każdego złożenia DRA za `okres`: wtedy złożony plik nie mógł go nieść. Kolejność
-    idzie z dziennika zdarzeń, a nie z dat. Bez wpisu dziennika o dopisaniu albo o złożeniu odpowiedź brzmi „nie”."""
+    idzie z dziennika zdarzeń, a nie z dat. Bez wpisu dziennika o dopisaniu albo o złożeniu odpowiedź brzmi „nie”, tak samo przy
+    złożeniu bez numeru z bazy, bo jego wpisu nie da się wskazać."""
 
     def wpis_dziennika(operacja_wpisu: str, encja: str, encja_id: int) -> int | None:
         wiersz = conn.execute(
@@ -2017,7 +2018,7 @@ def zasilek_dopisany_po_zlozeniu(conn: sqlite3.Connection, zasilek: place_zasile
 
     dopisanie = wpis_dziennika("nieobecnosc_zus_rsa_dodana", "nieobecnosc_zus_rsa", zasilek.id)
     zlozenia = [
-        wpis_dziennika("zlozenie_odnotowane", "zlozenie", z.id)
+        None if z.id is None else wpis_dziennika("zlozenie_odnotowane", "zlozenie", z.id)
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_ZLOZENIA, okres=okres)
         if z.status != "odrzucone"
     ]
