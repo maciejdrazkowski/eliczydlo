@@ -1287,3 +1287,25 @@ def test_zaliczka_cit_nieznana_nie_dostaje_terminu_ani_tytulu(spolka, monkeypatc
     assert cit.kwota is None
     assert cit.termin == ""
     assert cit.tytul_przelewu == ""
+
+
+def test_zaliczka_cit_kwartalna_ma_tytul_z_numerem_kwartalu(spolka_kwartalna) -> None:
+    """C187#7: społka na zaliczkach kwartalnych płaci za wrzesień zaliczkę za III kwartał (art. 25 ust. 1b ustawy o CIT).
+    Okres przelewu to `26K03`. Przed poprawką tytuł był miesięczny, `CIT 26M09 / NIP …`, czyli opisywał zaliczkę jako miesięczną."""
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    cit = platnosci.pozycje[0]
+    assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
+    assert cit.tytul_przelewu == f"CIT 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"
+
+
+def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna) -> None:
+    """C187#7: kod QR zaliczki CIT bierze tytuł z tego samego miejsca co krok 6, więc za wrzesień kwartalnika to
+    `CIT 26K03`. Przed poprawką kod QR składał tytuł miesięczny `CIT 26M09`."""
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    tytul = uslugi_przelew_qr._tytul_kodu(
+        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-09", wplaty.RODZAJ_ZALICZKA_CIT, "CIT"
+    )
+    assert tytul == f"CIT 26K03 / NIP {spolka_kwartalna.cfg.firma_nip}"

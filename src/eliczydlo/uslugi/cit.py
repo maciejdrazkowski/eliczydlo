@@ -1107,6 +1107,13 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
+def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
+    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+
+
 def ewidencja_roczna(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
 ) -> EwidencjaRoczna:

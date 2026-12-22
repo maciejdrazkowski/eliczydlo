@@ -182,6 +182,9 @@ def _tytul_kodu(
     kwartał (art. 103 ust. 2 ustawy o VAT), więc kod za ostatni miesiąc kwartału niesie
     symbol JPK-V7K i okres RRKk; bez tego urząd księgowałby wpłatę pod JPK-V7M na inne
     zobowiązanie. Składanie tytułu jest w `podatki.mikrorachunek.tytul_przelewu`, nie tutaj."""
+    if rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
+        # Ten sam tytuł co krok 6 spółki (`uslugi.rozliczenie.tytul_zaliczki_cit`): kwartalna kartoteka niesie RRKk.
+        return uslugi_rozliczenie.tytul_zaliczki_cit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     if rodzaj == wplaty.RODZAJ_VAT and (
         podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is True

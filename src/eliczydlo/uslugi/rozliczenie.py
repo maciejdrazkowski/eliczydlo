@@ -2866,12 +2866,28 @@ def _nalezna_cit_miesiaca(zaliczka_cit: podatki_cit.Zaliczka, wplacono: Decimal)
     return zaliczka_cit.nalezna_za_miesiac(zaliczka_cit.zaplacono - wplacono)
 
 
+def tytul_zaliczki_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Tytuł przelewu zaliczki CIT za `okres`: jedno miejsce dla kroku 6 spółki i kodu QR. Kartoteka kwartalna
+    składa okres `RRKk` (kwartał kalendarzowy, w którym leży miesiąc, art. 25 ust. 1b ustawy o CIT, tak jak
+    `uslugi.cit.miesiace_zaliczek`), miesięczna `RRMMM`. Symbol `CIT` to wykaz mikrorachunku, nie `CIT-8`."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
+    if (
+        okres_obrotowy is not None
+        and uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_obrotowy.id) == "kwartalna"
+    ):
+        return podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, kwartal=(miesiac - 1) // 3 + 1, nip=cfg.firma_nip
+        )
+    return podatki_mikrorachunek.tytul_przelewu(
+        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+    )
+
+
 def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
-    nip: str,
-    miesiac: int,
-    rok: int,
+    tytul: str,
     termin: str,
     odbiorca: str,
     rachunek: str,
@@ -2885,11 +2901,8 @@ def _zobowiazanie_cit(
     stałej i całej pary `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`),
     która od migracji 0037 stała bez ani jednego wołającego.
 
-    `tytul_przelewu` składa `podatki.mikrorachunek.tytul_przelewu` z
-    symbolem `CIT`: tak wykaz mikrorachunku podatkowego opisuje zaliczkę
-    miesięczną, a `CIT-8` to zeznanie roczne. To NIE jest wartość domyślna
-    podstawiona za brak danych: symbol formularza wynika z rodzaju
-    zobowiązania, a nie z niczego, czego program by nie wiedział.
+    `tytul` składa `tytul_zaliczki_cit` (symbol `CIT`, okres miesięczny albo
+    kwartalny z kartoteki). Zaliczka nieznana nie ma tytułu, więc tu zostaje pusty.
 
     Zaliczka nieznana (brak okresu obrotowego albo brak kartoteki
     podatkowej) daje `_KWOTA_NIEZNANA`, nie zero - z tego samego powodu
@@ -2904,9 +2917,6 @@ def _zobowiazanie_cit(
     5). `powod` mówi w NAZWIE pozycji, czego brakuje — to jedyne pole
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
     stronie okna."""
-    tytul = podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=nip
-    )
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2916,7 +2926,7 @@ def _zobowiazanie_cit(
             termin=termin,
             odbiorca=odbiorca,
             rachunek=rachunek,
-            tytul_przelewu="" if not termin else tytul,
+            tytul_przelewu="",
             zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
             status="nieoplacone",
             zaplacono=wplacono,
@@ -3146,9 +3156,7 @@ def _platnosci_miesiaca_ksiegi(
     if powod_kalendarza:
         cit = _zobowiazanie_cit(
             None,
-            nip=nip,
-            miesiac=miesiac,
-            rok=rok,
+            tytul="",
             termin="",
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
@@ -3158,9 +3166,7 @@ def _platnosci_miesiaca_ksiegi(
     elif okres in miesiace_zaliczek:
         cit = _zobowiazanie_cit(
             zaliczka_cit,
-            nip=nip,
-            miesiac=miesiac,
-            rok=rok,
+            tytul=tytul_zaliczki_cit(cfg, conn, okres) if zaliczka_cit is not None else "",
             # Zaliczka nieznana nie ma terminu: data przy nieznanej kwocie to data zapłaty czegoś,
             # czego program nie umie policzyć (patrz `_zobowiazanie_cit`).
             termin=(
