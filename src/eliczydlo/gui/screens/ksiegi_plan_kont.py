@@ -138,7 +138,7 @@ _SZEROKOSCI_KOLUMN: dict[int, int] = {
     2: 66,  # Zespół
     3: 105,  # Rodzaj (typowe: "bilansowe"/"wynikowe")
     4: 110,  # Saldo (typowe: "Wn"/"Ma", "dwustronne")
-
+    5: 67,  # JPK_KR
     6: 114,  # Obowiązuje od
     7: 105,  # Zamknięte od
 }
