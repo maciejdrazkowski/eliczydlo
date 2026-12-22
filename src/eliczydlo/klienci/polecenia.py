@@ -3866,6 +3866,16 @@ def pobierz_skladke_zdrowotnej_wspolnika(
     return uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, chorobowa_tekst: str
+) -> int:
+    """Okno i strona: odpowiedź o dobrowolną chorobową wspólnika (`uslugi.podatki.ustaw_chorobowa_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`."""
+    return uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg, conn, kontekst=kontekst, chorobowa_tekst=chorobowa_tekst
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -2688,6 +2688,36 @@ def ustaw_tytul_skladek_wspolnika(
         return id_okresu
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    chorobowa_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
+    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    odpowiedz = chorobowa_tekst.strip().lower()
+    if odpowiedz not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Odpowiedź o chorobową {chorobowa_tekst.strip()!r} nie istnieje. Wpisz 'tak' (zgłoszona) "
+            "albo 'nie'.",
+            kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
+        )
+    chorobowa = odpowiedz == "tak"
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_chorobowa",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"chorobowa": chorobowa},
+        )
+        return id_okresu
+
+
 def zamknij_okres_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

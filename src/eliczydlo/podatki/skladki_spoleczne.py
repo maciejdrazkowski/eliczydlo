@@ -467,13 +467,19 @@ def _ulga_nadajaca(
 
 
 #: Składki preferencyjne (art. 18a ust. 1 u.s.u.s.) przysługują przez 24 miesiące kalendarzowe od
-#: rozpoczęcia działalności. Licznik idzie od miesiąca początku ulgi „preferencyjne_skladki” z kartoteki.
+#: rozpoczęcia działalności. Licznik idzie od ulgi „preferencyjne_skladki” z kartoteki.
 PREFERENCJA_MIESIECY = 24
 
 
 def _miesiac_preferencji(poczatek: date, miesiac: date) -> int:
-    """Numer miesiąca składek preferencyjnych: 1 w miesiącu początku ulgi, 25 w dwudziestym piątym."""
-    return (miesiac.year - poczatek.year) * 12 + miesiac.month - poczatek.month + 1
+    """Numer miesiąca składek preferencyjnych: 1 w pierwszym pełnym miesiącu kalendarzowym ulgi, 25 w
+    dwudziestym piątym. Ulga zaczęta w trakcie miesiąca nie liczy tego miesiąca do 24 (art. 18a ust. 1
+    u.s.u.s.: „24 miesiące kalendarzowe”), więc licznik rusza od następnego miesiąca. Miesiąc startu
+    daje numer 0 albo mniej; jego składki są proporcjonalne i nie wyczerpują limitu."""
+    pierwszy_pelny = poczatek if poczatek.day == 1 else date(
+        poczatek.year + (poczatek.month == 12), poczatek.month % 12 + 1, 1
+    )
+    return (miesiac.year - pierwszy_pelny.year) * 12 + miesiac.month - pierwszy_pelny.month + 1
 
 
 class PodstawyMZP(NamedTuple):
@@ -1115,7 +1121,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     # rozstrzyga zbieg (art. 9 ust. 3 u.s.u.s.), więc przed kartoteką JDG.
     wspolnik_w_miesiacu = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
     if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
-        return _skladki_wspolnika(conn, poczatek)
+        return _skladki_wspolnika(conn, poczatek, wspolnik_w_miesiacu)
     if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek is None:
         raise PodatkiError(
             f"W miesiącu {miesiac} nakłada się okres JDG i okres wspólnika jednoosobowej spółki z o.o., "
@@ -1150,6 +1156,8 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     tryb = tryby.pop()
     okres = okresy[0]
     wakacje = _wakacje_w_miesiacu(conn, okresy, poczatek, koniec)
+    if wakacje:
+        _wymagaj_jednych_wakacji_w_roku(conn, wlasciciel, miesiac)
     dni_podlegania = _dni_podlegania_w_miesiacu(conn, okresy, poczatek, koniec)
     dni_miesiaca = (koniec - poczatek).days + 1
     if wakacje and tryb not in (*KOD_STANDARADOWE, *KOD_MALY_ZUS_PLUS, *KOD_PREFERENCYJNE):
@@ -1399,23 +1407,55 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
     )
 
 
-def _skladki_wspolnika(conn: sqlite3.Connection, poczatek: date) -> SkladkiSpoleczne:
+def _skladki_wspolnika(
+    conn: sqlite3.Connection, poczatek: date, okres: podatki_wspolnik.OkresWspolnika
+) -> SkladkiSpoleczne:
     """Składki wspólnika za miesiąc, gdy wybrano jego tytuł (kod 05 43 00).
 
     Podstawa to najniższa podstawa pełnego ZUS (art. 18 ust. 8 u.s.u.s.), bez preferencji 05 70 i
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
-    Chorobowa jest dobrowolna i u wspólnika nie jest zgłoszona, więc zostaje zerem. Okres, który
-    nie obejmuje całego miesiąca, daje odmowę z `okres_obejmujacy_miesiac`."""
+    Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
+    Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
+    daje odmowę z `okres_obejmujacy_miesiac`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    if okres.chorobowa is None:
+        raise PodatkiError(
+            f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
+            "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
+            "`podatki wspolnik-okres --chorobowa tak|nie`.",
+            kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
+        )
     podstawa = dolna_granica_pelnego_zus(poczatek)
     wynik = _kwoty_od_zadeklarowanej(
         conn,
         podatki_wspolnik.KOD_TYTULU,
         podstawa,
         poczatek,
-        chorobowe_oplacana=False,
+        chorobowe_oplacana=okres.chorobowa,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
+def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:
+    """Zwolnienie z art. 17a przysługuje za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.).
+    Zapis odmawia drugiego miesiąca, ale wpisy sprzed tej kontroli mogą go mieć. Program nie wybiera, który
+    wpis jest błędny, więc odmawia za każdy miesiąc wakacji tego roku, zanim kwota trafi do budżetu."""
+    rok = miesiac[:4]
+    miesiace = sorted(
+        {
+            ulga.obowiazuje_od.strftime("%Y-%m")
+            for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel)
+            for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id)
+            if ulga.rodzaj == "wakacje_skladkowe" and ulga.obowiazuje_od.strftime("%Y") == rok
+        }
+    )
+    if len(miesiace) > 1:
+        raise PodatkiError(
+            f"Wakacje składkowe są zapisane za {', '.join(miesiace)} w roku {rok}. Zwolnienie przysługuje "
+            "za jeden miesiąc kalendarzowy w roku (art. 17b ust. 1 u.s.u.s.), a program nie wybiera, "
+            "który wpis jest błędny. Składki tego roku nie są liczone, dopóki kartoteka ma dwa miesiące wakacji.",
+            kod="podatki.ulga_wakacje_drugi_miesiac",
+        )
+
+
 def _wakacje_w_miesiacu(
     conn: sqlite3.Connection,
     okresy: tuple[podatki_ubezpieczenie.OkresUbezpieczenia, ...],
