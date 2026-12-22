@@ -101,6 +101,7 @@ PACKAGE_ROOT = SRC_ROOT / "eliczydlo"
 GUI_ROOT = PACKAGE_ROOT / "gui"
 KLIENCI_ROOT = PACKAGE_ROOT / "klienci"
 USLUGI_ROOT = PACKAGE_ROOT / "uslugi"
+KONTA_ROOT = PACKAGE_ROOT / "konta"
 KSEF_ROOT = PACKAGE_ROOT / "ksef"
 BANK_ROOT = PACKAGE_ROOT / "bank"
 CORE_ROOT = PACKAGE_ROOT / "core"
@@ -459,6 +460,11 @@ def _funkcje_mutujace_szeroko(z_uslugami: bool) -> set[tuple[str, str]]:
     for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT):
         if GUI_ROOT in sciezka.parents or KLIENCI_ROOT in sciezka.parents:
             continue
+        # `konta/` pisze do `web.db` (konta, sesje, tokeny, dziennik logowań), osobnego pliku,
+        # a nie do bazy księgowej. Funkcje strony, które go wołają, nie mutują księgi, więc
+        # zapis do `web.db` nie może ich zaliczać do mutatorów domeny (reguły 1 i 14).
+        if KONTA_ROOT in sciezka.parents:
+            continue
         if USLUGI_ROOT in sciezka.parents and not z_uslugami:
             continue
         if sciezka.name == "transakcja.py":
@@ -671,6 +677,19 @@ def test_zapis_pliku_szeroki_rozpoznaje_zapis_i_pomija_odczyt(zrodlo, zapis):
     """Cztery zapisy (`Path.open("w")`, `open(.., "xb")`, `os.replace`, `UPDATE .. SET` w `execute`)
     rozpoznane; cztery odczyty i zapis do `dziennik_zdarzen` (pomijany celowo) nie."""
     assert _zapisuje_plik_szeroko(ast.parse(zrodlo).body[0]) is zapis
+
+
+def test_regula_1_zbior_pomija_web_db_i_zawiera_domene():
+    """Regresja: `konta/` pisze do `web.db` strony (konta, sesje, tokeny, dziennik logowań), osobnego
+    pliku, a nie do bazy księgowej. Funkcje strony, które go wołają (`web.operacje.jednorazowo`,
+    `web.akcje.uruchom`, `web.auth.konto.zaloz`), nie mogą trafić do zbioru reguł 1 i 14. Prawdziwa
+    mutacja domenowa (`bank.rachunki.ustaw_domyslny_rachunek`) musi w nim zostać, bo inaczej zbiór
+    byłby pusty przez błąd i reguły milczałyby."""
+    for zbior in (_funkcje_mutujace_szeroko(False), _funkcje_mutujace_szeroko(True)):
+        assert ("eliczydlo.web.operacje", "jednorazowo") not in zbior
+        assert ("eliczydlo.web.akcje", "uruchom") not in zbior
+        assert ("eliczydlo.web.auth.konto", "zaloz") not in zbior
+        assert ("eliczydlo.bank.rachunki", "ustaw_domyslny_rachunek") in zbior
 
 
 def test_regula_1_zbior_widzi_trzy_zapisy_z_recenzji():

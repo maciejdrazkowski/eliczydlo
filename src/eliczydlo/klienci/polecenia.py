@@ -99,7 +99,6 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
-from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
@@ -151,7 +150,6 @@ from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.kontrahenci.cache import wszyscy as kontrahenci_wszyscy
 from eliczydlo.kpir import widok as kpir_widok
-from eliczydlo.kpir.eksport import eksportuj_kpir
 from eliczydlo.kpir.stan import StanKsiegi, stan_ksiegi
 from eliczydlo.kpir.srodki_trwale import (
 
@@ -224,6 +222,7 @@ from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import eksport as uslugi_eksport
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import kursy as uslugi_kursy
@@ -381,8 +380,7 @@ def pobierz_zrodla_wyliczen(
 def eksportuj_ksiege(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> Path:
-    sciezka = cfg.sciezka("eksport") / f"kpir-{rok}.csv"
-    return eksportuj_kpir(conn, rok, sciezka)
+    return uslugi_kpir.eksportuj_ksiege(cfg, conn, rok)
 
 
 def zaksieguj_przychod(
@@ -2204,7 +2202,7 @@ def wniosek_certyfikat_ksef(
     `kontekst` wstrzykuje worker albo powłoka okna, ale wniosek sam nie
     pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach i
     stan zadania kolejki, nie wpis."""
-    return ksef_certyfikaty.zloz_i_zapisz(
+    return uslugi_ksef.zloz_wniosek_certyfikatu(
         cfg,
         srodowisko,
         typ,
@@ -6519,7 +6517,7 @@ def zaplac_skladki_platnika_z_bajtow(
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
     katalog.mkdir(parents=True, exist_ok=True)
     # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
-    zapisz_atomowo(sciezka, zawartosc)
+    uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     return zaplac_skladki_platnika(
         cfg,
         conn,
@@ -6902,7 +6900,7 @@ def odnotuj_pit4r_z_bajtow(
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
     katalog.mkdir(parents=True, exist_ok=True)
     # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
-    zapisz_atomowo(sciezka, zawartosc)
+    uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
 
 
@@ -8745,7 +8743,7 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
     # a ucięty zapisany wcześniej jest nadpisywany atomowo, zamiast uznawany za kompletny.
     utworzono = not sciezka.exists()
     if utworzono or sciezka.read_bytes() != zawartosc:
-        zapisz_atomowo(sciezka, zawartosc)
+        uslugi_eksport.zapisz_wejscie_atomowo(sciezka, zawartosc)
     try:
         # Rok przypisuje dokument do panelu „Załączniki roczne" (`zalaczniki_roku` po `data_dokumentu`).
         # Koniec roku to data zastępcza: zestawienie dotyczy całego roku, a nie jednego dnia.
