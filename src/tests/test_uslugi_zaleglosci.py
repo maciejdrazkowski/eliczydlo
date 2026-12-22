@@ -1715,6 +1715,17 @@ def test_zawieszenie_nie_zdejmuje_dra_za_miesiac_z_okresem_wspolnika(tmp_path, c
     assert [z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"] == ["2026-12"]
 
 
+def test_zeznanie_roczne_nie_powstaje_za_rok_po_roku_konca_dzialalnosci(tmp_path, conn):
+    # Działalność od 01.01.2026 do 31.05.2026, bez profilu (brak formy, więc zeznanie nie ma wzoru). Dzisiaj 01.06.2028.
+    # Zeznanie za 2026 (termin 30.04.2027) jest zaległe i zgłoszone jako `nie_sprawdzono`. Za 2027 zeznania nie ma: rok leży
+    # po roku końca. Wcześniej pętla zeznania idzieła do roku dzisiejszego, więc 2027 też się pojawiał.
+    cfg = _cfg_od_do(tmp_path, date(2026, 1, 1), date(2026, 5, 31))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1))
+
+    assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"] == ["2026"]
+
+
 def _zaliczki_pit(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
     return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
 

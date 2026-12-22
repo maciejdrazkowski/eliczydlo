@@ -1480,7 +1480,9 @@ def zaleglosci(
         # czyta się z rejestru po rodzaju i roku, w dowolnym kanale: zeznanie składa się też
         # poza programem. Wysyłka na bramkę testową nie zostawia wiersza w rejestrze, więc
         # zaległości nie zdejmuje.
-        for rok in range(max(_PIERWSZY_ROK_ZEZNANIA_PIT36L, start.year), wczoraj.year + 1):
+        # Zeznanie za rok po zakończeniu działalności nie powstaje, więc pętla kończy się na roku końca włącznie.
+        ostatni_rok = wczoraj.year if koniec is None else min(wczoraj.year, koniec.year)
+        for rok in range(max(_PIERWSZY_ROK_ZEZNANIA_PIT36L, start.year), ostatni_rok + 1):
             ustawowy = date(rok + 1, 4, 30)
             termin_zeznania = terminarz_model.Termin(
                 data=terminarz_model.przesun_na_dzien_roboczy(ustawowy),
