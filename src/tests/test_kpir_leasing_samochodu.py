@@ -200,6 +200,29 @@ def test_kurs_jednorazowego_z_pierwszego_dnia_roboczego_pazdziernika(monkeypatch
     assert pytane == [date(2025, 10, 1)]
 
 
+@pytest.mark.parametrize(
+    ("rok", "oczekiwany_dzien"),
+    [
+        # 1.10.2023 to niedziela: pierwszy dzień roboczy to poniedziałek 2.10.2023.
+        (2024, date(2023, 10, 2)),
+        # 1.10.2028 to niedziela: pierwszy dzień roboczy to poniedziałek 2.10.2028.
+        (2029, date(2028, 10, 2)),
+    ],
+)
+def test_kurs_jednorazowego_gdy_1_pazdziernika_wypada_w_weekend(monkeypatch, rok, oczekiwany_dzien):
+    # Art. 22k ust. 12: kurs z pierwszego dnia roboczego października. Gdy 1 października jest w weekend,
+    # kurs bierze się z najbliższego dnia roboczego po nim, a nie z 1 października.
+    pytane: list[date] = []
+
+    def falszywy_kurs(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        pytane.append(dzien)
+        return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, kurs=Decimal("4.3770"), tabela="x", data_publikacji=dzien)
+
+    monkeypatch.setattr(nbp, "kurs_dnia", falszywy_kurs)
+    assert uslugi_kpir._kurs_euro_jednorazowego(rok) == Decimal("4.3770")
+    assert pytane == [oczekiwany_dzien]
+
+
 def test_kurs_jednorazowego_bez_kursu_odmowa(monkeypatch):
     def brak_kursu(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
         return nbp.WynikKursu(waluta=waluta, na_dzien=dzien, blad="brak sieci")
