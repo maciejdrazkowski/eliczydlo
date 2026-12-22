@@ -533,6 +533,105 @@ def test_wpis_zakresu_niesie_koperte_polecenia_w_dzienniku(spolka_jpk):
     assert tuple(wiersz) == (kontekst.command_id, "test", "potwierdzenie z testu koperty")
 
 
+def _rpd_z_xml(xml: bytes) -> dict[str, str]:
+    """Pola RPD z pliku, czytane z XML (K_1..K_8 jako tekst, tak jak w pliku)."""
+    korzen = etree.fromstring(xml)
+    rpd = next(el for el in korzen if etree.QName(el).localname == "RPD")
+    return {etree.QName(pole).localname: pole.text for pole in rpd}
+
+
+def test_rpd_z_ewidencji_trafia_do_pol_xml_z_reczna_suma(spolka_jpk):
+    # Kwoty policzone RĘCZNIE z korekt wpisanych do ewidencji (zł):
+    #   nkup 6000,00 + 4000,00 = 10000,00 -> K_4 (dwa wpisy, więc także sumowanie)
+    #   przychód niepodatkowy 2500,50 -> K_2
+    #   przychód podatkowy spoza ksiąg 750,25 -> K_7
+    #   koszt podatkowy spoza ksiąg 400,00 -> K_8
+    #   K_1, K_3, K_5, K_6 bez źródła w ewidencji: zero, potwierdzone w dzienniku.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    for rodzaj, kwota in (
+        ("nkup", "6000.00"),
+        ("nkup", "4000.00"),
+        ("przychod_niepodatkowy", "2500.50"),
+        ("przychod_podatkowy_spoza_ksiag", "750.25"),
+        ("koszt_podatkowy_spoza_ksiag", "400.00"),
+    ):
+        podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj=rodzaj,
+            kwota=Decimal(kwota), opis=f"Wpis testowy: {rodzaj}",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+        )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, ["K_1", "K_3", "K_5", "K_6"], kontekst=kontekst)
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    assert _rpd_z_xml(wynik.xml_bytes) == {
+        "K_1": "0.00", "K_2": "2500.50", "K_3": "0.00", "K_4": "10000.00",
+        "K_5": "0.00", "K_6": "0.00", "K_7": "750.25", "K_8": "400.00",
+    }
+
+
+def test_potwierdzenie_zera_odmawia_dla_pola_z_kwota(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="nkup",
+        kwota=Decimal("10000.00"), opis="Wpis testowy: nkup",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    przed = _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zera")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, ["K_4"], kontekst=kontekst)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_potwierdzenie_niezerowe"
+    assert _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zera") == przed
+
+
+def test_amortyzacja_w_obu_kierunkach_i_ewidencja_w_k5_k8(spolka_jpk, monkeypatch):
+    # Amortyzacja liczy się z kartoteki środków trwałych, a ta jest poza tym testem, więc
+    # `korekty_amortyzacji` podmieniono na dwie korekty: zwiększającą 1234,00 zł (K_5) i
+    # zmniejszającą 300,00 zł (K_8). Koszt spoza ksiąg 400,00 zł też idzie do K_8: 300 + 400 = 700,00.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="koszt_podatkowy_spoza_ksiag",
+        kwota=Decimal("400.00"), opis="Wpis testowy: koszt spoza ksiąg",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+    def amortyzacja(_conn, *, okres, na_dzien):
+        return (
+            podatki_cit.KorektaDochodu(
+                rodzaj=podatki_cit.RODZAJ_AMORTYZACJA, kierunek="zwieksza", kwota_grosze=123400,
+                opis="amortyzacja bilansowa wyższa", podstawa_prawna="dane testowe", roznica_id=None,
+            ),
+            podatki_cit.KorektaDochodu(
+                rodzaj=podatki_cit.RODZAJ_AMORTYZACJA, kierunek="zmniejsza", kwota_grosze=30000,
+                opis="amortyzacja podatkowa wyższa", podstawa_prawna="dane testowe", roznica_id=None,
+            ),
+        )
+
+    monkeypatch.setattr(podatki_cit, "korekty_amortyzacji", amortyzacja)
+    uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, okres_id, ["K_1", "K_2", "K_3", "K_4", "K_6", "K_7"], kontekst=kontekst
+    )
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert _rpd_z_xml(wynik.xml_bytes) == {
+        "K_1": "0.00", "K_2": "0.00", "K_3": "0.00", "K_4": "0.00",
+        "K_5": "1234.00", "K_6": "0.00", "K_7": "0.00", "K_8": "700.00",
+    }
+
+
 def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     # Konto 400 (zakup idzie na Wn 400) traci znacznik: generator ma odmówić,
     # a nie zgadywać mapowanie. Odmowa dotyczy kont z obrotami, bo tylko one
