@@ -1520,11 +1520,11 @@ def _pozycja_korzenia(
         pary = _pary_korekty(_pozycje_faktury(conn, fid))
         if pary is None:
             return None
-        pasujace = [przed for przed, po in pary if _klucz_pozycji(po) == klucz]
-        if len({_klucz_pozycji(p) for p in pasujace}) > 1:
+        zgodne = [przed for przed, po in pary if _klucz_pozycji(po) == klucz]
+        if len({_klucz_pozycji(p) for p in zgodne}) > 1:
             return None
-        if pasujace:
-            klucz = _klucz_pozycji(pasujace[0])
+        if zgodne:
+            klucz = _klucz_pozycji(zgodne[0])
         fid = lancuch.rodzice[fid]
 
 
