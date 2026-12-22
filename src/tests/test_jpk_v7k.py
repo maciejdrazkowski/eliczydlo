@@ -726,7 +726,8 @@ def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
 
 def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
     tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
-    assert "żaden profil" in tekst
+    assert "żadna kartoteka VAT nie obejmuje dnia 2026-10-01" in tekst
+    assert "Uzupełnij profil" in tekst
 
 
 def test_korekta_v7k_w_czasie_kontroli_odmawia_bez_pliku(conn, cfg):

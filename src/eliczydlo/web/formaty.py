@@ -53,6 +53,16 @@ def kwota(wartosc: Any, waluta: str = WALUTA) -> str:
     return f"{_z_separatorem(formatuj_kwote(wartosc))} {waluta}"
 
 
+def kwota_encji(wartosc: Any, kod_waluty: Any) -> str:
+    """Kwota encji z listy do powiązania: `zł` dla PLN, kod ISO dla obcej waluty (`1 230,00 EUR`). Bez znanej waluty
+    sama liczba, bo `zł` byłby zgadywaniem. `None` w kwocie to pusty napis."""
+    if wartosc is None:
+        return ""
+    if kod_waluty is None:
+        return _z_separatorem(formatuj_kwote(wartosc))
+    return kwota(wartosc, oznaczenie_waluty(kod_waluty))
+
+
 def euro(wartosc: Any) -> str:
     """`Decimal("100000")` → `100 000,00 euro` (kwota w euro z limitu i obrotu SME); `None` → pusty napis."""
     if wartosc is None:

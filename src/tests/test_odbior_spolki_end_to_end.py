@@ -963,10 +963,10 @@ def terminy_z_wydruku_skrzynki(wydruk: str, dzis: date) -> set[date]:
 def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     """Terminy Skrzynki, które ma nieść Pulpit podmiotu.
 
-    Dwie pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
-    wystawionej faktury (termin z dokumentu, dziś+1) oraz stawki podatkowe na następny rok (1 stycznia, data,
-    od której program przestaje znać stawki). Dosyłka musi być dokładnie jedna, żeby wykluczenie niczego
-    nie omijało po cichu.
+    Trzy pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
+    wystawionej faktury (termin z dokumentu, dziś+1), stawki podatkowe na następny rok (1 stycznia, data,
+    od której program przestaje znać stawki) oraz wyjaśnienie braku XML zakupu z terminem (kategoria
+    „Do decyzji”). Dosyłka i wyjaśnienie muszą wystąpić dokładnie raz, żeby wykluczenie niczego nie omijało po cichu.
     """
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
@@ -974,10 +974,25 @@ def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     # Pozycja stawek na nowy rok niesie źródło „Stawki" (linia `źródło:  Stawki` w wydruku). Tytuł zależy
     # od tego, czy rejestr ma moduł, a dla spółki brzmi „Niekompletne stawki na … dla spółki", więc filtr
     # idzie po źródle, nie po tytule.
+    # Pozycja „Do decyzji” z terminem: brak XML zakupu, który program przenosi do wyjaśnień okresu (rodzaj
+    # `brak_xml` w `korekty_vat`, kategoria „Do decyzji”). Jej termin to wysyłka JPK za okres, ale to decyzja
+    # o dokumencie, nie zobowiązanie podmiotu, a Pulpit niesie wyłącznie `terminy_podmiotu`. Musi być dokładnie
+    # jedna i z terminem, żeby wykluczenie niczego nie omijało po cichu.
+    wyjasnienia = [
+        b
+        for b in bloki
+        if re.match(r"^  \[[^\]]+\] Do decyzji: Do wyjaśnienia w korektach za ", b)
+    ]
+    termin_wyjasnienia = [
+        re.search(r"^    termin:  \d{2}\.\d{2}\.\d{4}$", b, flags=re.MULTILINE) for b in wyjasnienia
+    ]
+    assert len(wyjasnienia) == 1 and termin_wyjasnienia[0] is not None, wyjasnienia
     bloki = [
         b
         for b in bloki
-        if b not in dosylki and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
+        if b not in dosylki
+        and b not in wyjasnienia
+        and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
     ]
     return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
 
@@ -1298,6 +1313,7 @@ _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "ksiegi okres otworz",
     "ksiegi osoba ustal",
     "ksiegi konto zasiej",
+    "vat-spolki ustal",
     "cit profil ustal",
     "bank rachunek dodaj",
     "faktury wystaw",

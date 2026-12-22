@@ -7,7 +7,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from eliczydlo.bledy import KpirError
-from eliczydlo.web.formaty import kwota, kwota_do_przelewu, opis_odmowy
+from eliczydlo.web.formaty import kwota, kwota_do_przelewu, kwota_encji, opis_odmowy
 from eliczydlo.web.trasy.podatki import _widok_zaliczki
 
 SEPARATOR = "\u202f"
@@ -19,6 +19,15 @@ def test_kwota_do_przelewu_nie_ma_separatora_ani_waluty():
     assert kwota_do_przelewu(Decimal("12950.50")) == "12950,50"
     assert SEPARATOR in kwota(Decimal("12950.50"))  # tabele zostają z separatorem
     assert kwota_do_przelewu(None) == "" and kwota_do_przelewu(None, "—") == "—"
+
+
+def test_kwota_encji_niesie_walute_z_encji_a_nieznana_nie_jest_zlotymi():
+    """Lista do powiązania: faktura w EUR pokazuje kod ISO, PLN `zł`, a pozycja bez znanej waluty (wyciąg) tylko
+    liczbę, bo `zł` byłby zgadywaniem. Ręcznie: 1230,00 zł brutto faktury w PLN; 1230,00 EUR w EUR."""
+    assert kwota_encji(Decimal("1230.00"), "PLN") == "1230,00 zł"
+    assert kwota_encji(Decimal("1230.00"), "EUR") == "1230,00 EUR"
+    assert kwota_encji(Decimal("1230.00"), None) == "1230,00"
+    assert kwota_encji(None, "EUR") == ""
 
 
 def test_zdanie_dla_dra_ma_kwoty_bez_separatora_tysiecy():

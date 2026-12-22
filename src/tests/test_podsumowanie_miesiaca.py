@@ -673,6 +673,7 @@ def test_status_vat_bierze_sie_z_konca_okresu(tmp_path: Path):
             obowiazuje_od=date(2026, 10, 1),
             forma_opodatkowania="liniowy",
             status_vat="zwolniony",
+            wylaczenia_art113=(),
             czestotliwosc_jpk="miesieczna",
             kod_urzedu_skarbowego="0202",
             nazwa_urzedu="Urząd Skarbowy W Bolesławcu",

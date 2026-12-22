@@ -95,6 +95,7 @@ def test_dane_zaliczki_zgadzaja_sie_co_do_grosza_z_wylicz_narastajaco(tmp_path, 
         miesiac_startowy=cfg.data_rozpoczecia.strftime("%Y-%m"),
         miesiac_docelowy="2026-08",
         od_dzialalnosci=cfg.data_rozpoczecia,
+        koniec_dzialalnosci=None,
         nip_firmy=cfg.firma_nip,
     )
     wiersz = next(linia for linia in tresc.splitlines() if "Zaliczka narastająco" in linia)
