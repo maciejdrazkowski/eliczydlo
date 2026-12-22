@@ -65,6 +65,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
 _POL_DZIENNIK = "ksiegi_dziennik"
 _POL_OSOBA = "ksiegi_dziennik_osoba"
@@ -416,9 +417,11 @@ class EkranDziennik(QWidget):
         dialog = FormularzZapisu(f"Storno dekretu nr {dekret.numer}", _POLA_STORNO, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        # Storno jest na `zdalne.WYMAGAJA_POTWIERDZENIA`: zaakceptowany formularz storna to potwierdzenie,
+        # bez jego owinięcia okno zdalne odmawia przed połączeniem.
         self._wyslij_akcje(
             _POL_STORNO,
-            polecenia.stornuj_dekret,
+            potwierdzone_w_dialogu(self._watek, polecenia.stornuj_dekret),
             f"Storno dekretu nr {dekret.numer}.",
             dekret_id_tekst=str(dekret.id),
             **dialog.wartosci(),

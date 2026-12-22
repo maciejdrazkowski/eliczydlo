@@ -140,7 +140,7 @@
   {% endcall %}
 
   <h3>Rezydencja odbiorcy i IFT</h3>
-  <p class="przypis">Rezydencję wpisuje się dla każdego odbiorcy wypłat (wspólnik, kontrahent). Bez niej program nie wie, czy trzeba złożyć IFT-1R (osoba fizyczna) albo IFT-2R (osoba prawna), i pyta o taką wypłatę w skrzynce. Kraju program nie zgaduje: wpisz kod ISO, np. PL albo DE. Certyfikat rezydencji to data wystawienia i ważność do, tylko dla kraju innego niż PL.</p>
+  <p class="przypis">Rezydencję wpisuje się dla wspólnika albo osoby z umowy zlecenia lub dzieła; płatności dla kontrahentów zestawienie IFT nie obejmuje. Bez niej program nie wie, czy trzeba złożyć IFT-1R (osoba fizyczna) albo IFT-2R (osoba prawna), i pyta o taką wypłatę w skrzynce. Kraju program nie zgaduje: wpisz kod ISO, np. PL albo DE. Certyfikat rezydencji to data wystawienia i ważność do, tylko dla kraju innego niż PL.</p>
   {% call formularz("/deklaracje-place/rezydencja/zapisz", "wynik-rezydencja", token_rezydencja, "Zapisz rezydencję") %}
     {{ pole("odbiorca", "Odbiorca", podpowiedz="nazwa jak przy wypłacie", prefiks="rez-") }}
     {{ pole("osoba", "Osoba", podpowiedz="fizyczna albo prawna", prefiks="rez-") }}

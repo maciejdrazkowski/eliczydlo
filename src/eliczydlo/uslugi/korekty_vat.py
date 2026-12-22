@@ -125,9 +125,7 @@ def _waliduj_prawo(prawo: str, proporcja: Decimal | None) -> None:
 def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT r.*, f.netto AS netto_faktury, f.vat AS vat_faktury "
-        "FROM rejestr_vat_zakup r JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.faktura_zakupu_id = ?",
+        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -174,7 +172,8 @@ def wejscie_pojazdu(
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga
     przewozu co najmniej 10 osób albo wyłącznego użycia do działalności potwierdzonego
     ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1); bez tego program odmawia, zamiast
-    przyjąć deklarację.
+    przyjąć deklarację. Pozostałe podstawy 100 % z ustawy (konstrukcja, ust. 4 pkt 2 i ust. 9;
+    odprzedaż, najem, leasing bez ewidencji, ust. 5) program jeszcze nie obsługuje.
 
     Pojazd wpisuje się PRZED zaksięgowaniem faktury: wpis rejestru tworzy się tu, a
     księgowanie w KPiR albo w księgach musi zgadzać się z nim (wpis VAT nieodliczonego w
@@ -189,9 +188,11 @@ def wejscie_pojazdu(
     # przewóz co najmniej 10 osób. Bez żadnej z tych podstaw program nie przyjmuje 100 %.
     if udzial == _JEDEN and not (przewoz_10_osob or ewidencja_przebiegu):
         raise NieprawidloweDaneError(
-            "Pełne odliczenie z pojazdu wymaga przewozu co najmniej 10 osób łącznie z kierowcą "
-            "albo wyłącznego użycia do działalności z ewidencją przebiegu (art. 86a ust. 3 i "
-            "4 pkt 1). Bez tego odliczenie wynosi 50 %.",
+            "Pełne odliczenie z pojazdu program przyjmuje tylko z przewozem co najmniej 10 osób "
+            "łącznie z kierowcą albo z wyłącznym użyciem do działalności i ewidencją przebiegu "
+            "(art. 86a ust. 3 i 4 pkt 1). Inne podstawy 100 % z ustawy (konstrukcja pojazdu, "
+            "art. 86a ust. 4 pkt 2 i ust. 9; odprzedaż, najem albo leasing bez ewidencji, ust. 5) "
+            "program jeszcze nie obsługuje, więc przy takim pojeździe program przyjmuje tylko 50 %.",
             kod="korekty.pojazd_bez_podstawy",
         )
 
@@ -333,6 +334,13 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
         (_suma_kolumn(w, ("k_13", "k_15", "k_17", "k_19", "k_21", "k_22")) for w in wiersze),
         _ZERO,
     )
+    # Raporty dobowe z kasy (RO) to sprzedaż opodatkowana bez faktury, więc wchodzą do obrotu z prawem
+    # i do mianownika tak jak rejestr sprzedaży (K_15 do K_20 w JPK_V7M).
+    raporty_kasy = conn.execute(
+        "SELECT netto FROM rejestr_vat_raport_kasy WHERE okres >= ? AND okres <= ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    z_prawem += sum((_dec(w[0]) for w in raporty_kasy), _ZERO)
     np_ii = sum((_suma_kolumn(w, ("k_12",)) for w in wiersze), _ZERO)
     np_wszystkie = sum((_suma_kolumn(w, ("k_11",)) for w in wiersze), _ZERO)
     zwolnione = sum((_suma_kolumn(w, ("k_10",)) for w in wiersze), _ZERO)
@@ -1058,7 +1066,7 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
     maly = _wartosc_poczatkowa(conn, zakup) <= prog
-    vat = _zaokr(_dec(zakup["vat_faktury"]))
+    vat = _zaokr(_vat_zakupu_pln(conn, zakup))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
         "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
@@ -1223,13 +1231,15 @@ def zastosuj_ulge_zle_dlugi(
     Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura ma zapłatę w
     dopasowaniach bankowych; nie ma terminu w dokumencie (program nie zgaduje kredytu);
     minęły 3 lata od końca roku wystawienia (ust. 2 pkt 5); nabywca nie jest VAT czynny
-    według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna).
+    według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna);
+    faktura na metodzie kasowej (podatek należny nie był wykazany); faktura, która ma korektę
+    albo sama jest korektą (ulga liczy się od salda grupy, a program go nie liczy).
     Status nabywcy jest z chwili wystawienia faktury, nie z dnia złożenia deklaracji."""
     with operacja(conn, kontekst), transakcja(conn):
         conn.row_factory = sqlite3.Row
         faktura = conn.execute(
-            "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy "
-            "FROM faktura_sprzedazy WHERE id = ?",
+            "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy, "
+            "koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
             (faktura_sprzedazy_id,),
         ).fetchone()
         if faktura is None:
@@ -1245,6 +1255,23 @@ def zastosuj_ulge_zle_dlugi(
                 f"Faktura #{faktura_sprzedazy_id} nie ma wpisu w rejestrze VAT sprzedaży, więc "
                 "nie ma podatku należnego do skorygowania.",
                 kod="korekty.brak_rejestru_sprzedazy",
+            )
+        if rejestr["kasowa"]:
+            raise NieprawidloweDaneError(
+                f"Faktura #{faktura_sprzedazy_id} jest na metodzie kasowej: podatek należny z niej powstaje z "
+                "zapłaty, a bez zapłaty nie został wykazany, więc nie ma czego korygować (art. 89a ust. 1 "
+                "ustawy o VAT).",
+                kod="korekty.ulga_kasowa",
+            )
+        korekty_faktury = conn.execute(
+            "SELECT id FROM faktura_sprzedazy WHERE koryguje_fakture_id = ?", (faktura_sprzedazy_id,)
+        ).fetchall()
+        if korekty_faktury or faktura["koryguje_fakture_id"] is not None:
+            numery = [str(w[0]) for w in korekty_faktury] or [str(faktura["koryguje_fakture_id"])]
+            raise NieprawidloweDaneError(
+                f"Faktura #{faktura_sprzedazy_id} jest w grupie z korektą (faktury #{', #'.join(numery)}). Ulga "
+                "liczy się od salda faktury z korektami, a program tego nie liczy: rozlicz ją ręcznie.",
+                kod="korekty.ulga_grupa_z_korekta",
             )
         try:
             termin = faktury_odtworz.termin_platnosci_z_xml(conn, faktura_sprzedazy_id)

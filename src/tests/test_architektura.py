@@ -3474,6 +3474,7 @@ _R8_JPK_KR_PD_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], 
     ),
     "stan_zer": lambda cfg, conn: uslugi_jpk_kr_pd.stan_zer(cfg, conn, 1),
     "podglad_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.podglad_zapisanego(cfg, conn, 1),
+    "sciezka_zapisanego": lambda cfg, conn: uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, 1),
 }
 
 #: Funkcje publiczne `uslugi.jpk_kr_pd` BEZ bramy, z powodem.

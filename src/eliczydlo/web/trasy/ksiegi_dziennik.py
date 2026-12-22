@@ -102,6 +102,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -157,6 +158,7 @@ def zaksieguj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -195,6 +197,7 @@ def storno(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -229,6 +232,7 @@ def bilans_otwarcia(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -258,6 +262,7 @@ def stawka(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 

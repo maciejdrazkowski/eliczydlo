@@ -23,6 +23,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -249,3 +250,15 @@ def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     _przychod(conn, "2027-01", "10000.00")
     wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
     assert [z.zaliczka for z in wynik] == [Decimal("2850.00"), Decimal("2850.00")]
+
+
+def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
+    """Spółka cywilna nie płaci PIT ani składki (art. 8 ust. 1 ustawy o PIT): krok 4 ma mieć kartę VAT
+    i dwa zdania „nie dotyczy”. Przed poprawką tor JDG rzucał `KonfiguracjaError` z `wymagaj_kpir`,
+    więc ekrany Wyliczenia i Zamknięcie oraz `rozliczenie status` nie działały."""
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2027-01")
+
+    assert [p.nazwa for p in wynik.pozycje] == ["VAT"]
+    assert len(wynik.nie_dotyczy) == 2
+    assert wynik.nie_dotyczy[0].startswith("PIT-36L")
+    assert wynik.nie_dotyczy[1].startswith("Składka zdrowotna")

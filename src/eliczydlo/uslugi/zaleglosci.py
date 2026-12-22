@@ -615,7 +615,7 @@ def zaleglosci(
             for okres, termin in terminarz_model.wystapienia(
                 start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT
             )
-            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres)
+            if zaliczki_sposob.zaliczka_platna_za_okres(conn, okres, od_dzialalnosci=start)
         }
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
@@ -827,14 +827,14 @@ def zaleglosci(
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
         try:
-            if uslugi_zus.dra_za_okres(conn, okres):
+            if uslugi_zus.dra_za_okres(cfg, conn, okres):
                 nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
             elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
                 cfg
             ) and uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres):
                 nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzisiaj)
             else:
-                # Bez listy z wypłatą w tym miesiącu DRA nie ma składek do zapłaty: zero, nie „nie sprawdzono”.
+                # Bez DRA za ten miesiąc (spółka bez listy z wypłatą, JDG bez osób) nie ma składek do zapłaty: zero, nie „nie sprawdzono”.
                 continue
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
             nie_sprawdzono.append(Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}"))

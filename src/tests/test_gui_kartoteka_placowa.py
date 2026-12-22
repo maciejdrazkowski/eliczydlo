@@ -436,6 +436,41 @@ def _zwolnienie_w_oknie(monkeypatch, *, rodzaj: str, data: str, rok_od: str = ""
     monkeypatch.setattr(modul_ekranu._ZwolnienieArt21Dialog, "exec", wypelnij_i_zatwierdz)
 
 
+def test_okno_zwolnienia_pokazuje_zapisany_stan_i_bez_wyboru_nie_kasuje(qtbot, monkeypatch):
+    """Umowa ma zapisane zwolnienie pkt 154 z 1.12.2026. Okno pokazuje ten rodzaj i datę (wynik: "emeryt_154",
+    "2026-12-01"). Bez wyboru pozycji „Ok” jest odmową, a kasowanie (rodzaj None) wymaga wyboru pozycji
+    „brak (kasuje zwolnienie)”, czyli indeksu 1."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: ostrzezenia.append(args[2]))
+    umowa = SimpleNamespace(
+        imie="Anna",
+        nazwisko="Testowa",
+        zwolnienie_art21="emeryt_154",
+        zwolnienie_data=date(2026, 12, 1),
+        zwolnienie_rok_od=None,
+        zwolnienie_dzieci=None,
+    )
+    dialog = modul_ekranu._ZwolnienieArt21Dialog(umowa)
+    qtbot.addWidget(dialog)
+    assert dialog.dane()["rodzaj"] == "emeryt_154"
+    assert dialog.dane()["data_tekst"] == "2026-12-01"
+
+    dialog._rodzaj.setCurrentIndex(0)
+    dialog.accept()
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._rodzaj.setCurrentIndex(1)
+    assert dialog.dane()["rodzaj"] is None
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+
 def test_znacznik_fep_z_okna_zapisuje_dzien_i_podstawe(qtbot, watek_z_umowa, monkeypatch):
     """Znacznik FEP z okna: dzień i podstawa idą do usługi (ta sama co CLI `place fep ustaw`) i zostają w kartotece osoby."""
     cfg, watek, sciezka_bazy = watek_z_umowa

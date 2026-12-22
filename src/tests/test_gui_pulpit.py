@@ -367,6 +367,37 @@ def test_pusta_ksiega_nie_daje_kafelka_z_zerem(qtbot):
     assert ekran._kafelki["koszty"]._wartosc.text() == "NIE WIADOMO"
 
 
+def test_spolka_nie_dostaje_karty_stanu_ani_kafelkow_kpir(qtbot):
+    """Spółka prowadzi księgi handlowe: dekrety, a nie wpisy KPiR. Karta „Stan księgi” (remanent, miesiące
+    z przychodem i kosztem) oraz kafelki przychodu i kosztu są dla niej fałszem, więc się chowają. Kompletność
+    miesięcy idzie z usługi. Ręcznie: 12 miesięcy okresu, 10 z dekretem, 12 − 10 = 2 bez dekretu."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2026,
+            stan=StanKsiegi(rok=2026, remanent_istnieje=True, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=("2026-11", "2026-12"),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="ksiegi_handlowe",
+            miesiace_w_zakresie=12,
+            miesiace_z_dekretami=10,
+        )
+    )
+
+    assert ekran._karta_stanu.isHidden()
+    assert ekran._kafelki["przychody"].isHidden()
+    assert ekran._kafelki["koszty"].isHidden()
+    assert ekran._kafelki["miesiace"]._wartosc.text() == "10 z 12"
+    assert "2 mies. bez dekretu" in ekran._kafelki["miesiace"]._podpis.text()
+
+
 def test_baza_pusta_pokazuje_pusty_stan_mimo_terminow_kalendarzowych(qtbot):
     """`dane.terminy` NIE wchodzi do warunku stanu 3 —
     `uslugi.pulpit` liczy je z `terminarz.model.najblizsze` (reguły

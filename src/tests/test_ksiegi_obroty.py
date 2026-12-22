@@ -474,6 +474,54 @@ def test_zwiniecie_analityki_nie_zmienia_zadnej_z_sum(
     assert wiersz.konto_nazwa == "Rozrachunki z odbiorcami"
 
 
+def test_zwiniecie_nie_kompensuje_salda_wn_z_salda_ma(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Konto 200.1122003017 ma saldo Wn 1000, a 200.1132568365 saldo Ma 300 (nadpłata).
+    Zwinięte konto 200 niesie oba salda obok siebie: Wn 1000 i Ma 300. Netto 700 Wn
+    by zgubiło zobowiązanie i nie zgadzałoby się z sumami analityki."""
+    kontekst = kontekst_testowy("analityka-przeciwna")
+    for nip in ("1122003017", "1132568365"):
+        uslugi_ksiegi.dodaj_konto(
+            conn,
+            kontekst=kontekst,
+            numer=f"200.{nip}",
+            nazwa=f"Odbiorca {nip}",
+            rodzaj="bilansowe",
+            typ_salda="dwustronne",
+            obowiazuje_od=_START,
+        )
+    _ksieguj(
+        conn,
+        date(2027, 2, 1),
+        "FV 1/2027",
+        [
+            PozycjaDekretu("200.1122003017", "Wn", Decimal("1000.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 2, 2),
+        "Nadplata 2/2027",
+        [
+            PozycjaDekretu("221", "Wn", Decimal("300.00")),
+            PozycjaDekretu("200.1132568365", "Ma", Decimal("300.00")),
+        ],
+    )
+    rozwinnite = obroty_salda.zestawienie(conn, okres=okres)
+    zwiniete = obroty_salda.zestawienie(conn, okres=okres, syntetycznie=True)
+
+    rozwinnite.sprawdz()
+    zwiniete.sprawdz()
+    assert zwiniete.suma_sald_wn == rozwinnite.suma_sald_wn == Decimal("1300.00")
+    assert zwiniete.suma_sald_ma == rozwinnite.suma_sald_ma == Decimal("1300.00")
+
+    wiersz = next(w for w in zwiniete.wiersze if w.konto_numer == "200")
+    assert (wiersz.saldo_wn, wiersz.saldo_ma) == (Decimal("1000.00"), Decimal("300.00"))
+    assert (wiersz.obroty_wn, wiersz.obroty_ma) == (Decimal("1000.00"), Decimal("300.00"))
+
+
 def test_ksiega_konta_z_analityka_sumuje_caly_pion(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):
