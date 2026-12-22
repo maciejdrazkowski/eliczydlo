@@ -488,6 +488,10 @@ def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
 
 
