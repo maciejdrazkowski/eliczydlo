@@ -504,12 +504,19 @@ def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int, dzis: da
         (ubezpieczony_id, dzis_iso),
     ).fetchone()
     if umowa is not None:
-        raise NieprawidloweDaneError(
-            f"Umowa płacowa nr {umowa['id']} tej osoby trwa (od {umowa['obowiazuje_od']}). Listy płac i DRA "
-            "liczą tę osobę dalej, więc dezaktywacja odmawia. Najpierw zakończ umowę: "
-            "`place umowa zakoncz --id ID --do RRRR-MM-DD`.",
-            kod="podatki.ubezpieczony_umowa_trwa",
-        )
+        if umowa["obowiazuje_do"] is None:
+            tresc = (
+                f"Umowa płacowa nr {umowa['id']} tej osoby trwa (od {umowa['obowiazuje_od']}). Listy płac i DRA "
+                "liczą tę osobę dalej, więc dezaktywacja odmawia. Najpierw zakończ umowę: "
+                "`place umowa zakoncz --id ID --do RRRR-MM-DD`."
+            )
+        else:
+            # `place umowa zakoncz` odmawia umowy, która ma już datę końca, więc komunikat mówi tylko, do kiedy trwa.
+            tresc = (
+                f"Umowa płacowa nr {umowa['id']} tej osoby kończy się {umowa['obowiazuje_do']}, a trwa do "
+                "końca tego dnia. Osobę można dezaktywować dopiero po nim."
+            )
+        raise NieprawidloweDaneError(tresc, kod="podatki.ubezpieczony_umowa_trwa")
     for (okres_id,) in conn.execute(
         "SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od", (ubezpieczony_id,)
     ).fetchall():

@@ -664,6 +664,23 @@ def test_dezaktywacja_pracownika_z_trwajaca_umowa_placowa_odmawia(conn, tmp_path
     assert _aktywny(conn, uid) == 1
 
 
+def test_dezaktywacja_pracownika_z_umowa_z_data_konca_mowi_do_kiedy_trwa(conn, tmp_path):
+    """Uwaga 4: umowa z datą końca nie zamyka się już poleceniem `place umowa zakoncz`, bo ono odmawia umowy z końcem.
+    Komunikat podaje więc dzień, do którego umowa trwa, i nie każe jej zamykać. Umowa do 2027-06-30 trwa dziś."""
+    from tests.conftest import kontekst_testowy, oznacz_podmiot
+    from tests.test_zus_kedu_platnika import PESEL_PRACOWNIK, _cfg, _umowa
+
+    oznacz_podmiot(conn)
+    _umowa(_cfg(tmp_path), conn, kontekst_testowy("dezaktywacja pracownika z końcem"), obowiazuje_do_tekst="2027-06-30")
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE pesel = ?", (PESEL_PRACOWNIK,)).fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="kończy się 2027-06-30") as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid, dzis=DZIS)
+    assert blad.value.kod == "podatki.ubezpieczony_umowa_trwa"
+    assert "zakoncz" not in str(blad.value)
+    assert _aktywny(conn, uid) == 1
+
+
 def test_dezaktywacja_pracownika_bez_umowy_zmienia_tylko_wskazanie(conn):
     """Pracownik bez trwającej umowy przechodzi, a wynik niesie osobę sprzed zmiany (jej rola decyduje o komunikacie)."""
     uid = _osoba(conn, rola="pracownik")
