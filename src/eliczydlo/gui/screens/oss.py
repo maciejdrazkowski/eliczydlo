@@ -285,8 +285,9 @@ class EkranOss(QWidget):
 
         self._karta_ioss = Karta("Procedura importu IOSS (art. 138a-138h)")
         self._karta_ioss.dodaj(QLabel(
-            "Przesyłki do 150 euro, sprzedaż konsumentom z UE. Zgłoszenie z numerem IM. Próg 150 euro: dla faktury "
-            "w złotych liczy się go z kursu EBC z pierwszego dnia roboczego października. Faktur IOSS program nie wystawia: sprzedaż wpisuje się "
+            "Przesyłki do 150 euro, sprzedaż konsumentom z UE. Zgłoszenie z numerem IM. Próg 150 euro w złotych "
+            "program liczy z kursu EBC z pierwszego dnia roboczego października roku poprzedniego i pokazuje w stanie IOSS. "
+            "Wartości przesyłki z progiem nie porównuje: sprawdź ją przed wpisem. Faktur IOSS program nie wystawia: sprzedaż wpisuje się "
             "w zestawieniu miesięcznym. Program niczego nie wysyła."
         ))
         self._karta_ioss.dodaj(_kontener(pasek_ioss_zgloszenie))
