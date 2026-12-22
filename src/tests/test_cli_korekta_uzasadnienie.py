@@ -27,7 +27,7 @@ from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import kontekst_testowy, oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_pit36l_xml import _config, _zbuduj_rok_2026
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
@@ -40,6 +40,8 @@ def _konfiguracja(tmp_path: Path) -> tuple[Path, core_config.Konfiguracja]:
 def _baza(cfg: core_config.Konfiguracja) -> sqlite3.Connection:
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
+    # Program zapisuje właściciela przy pierwszym otwarciu; usługi odmawiają bazy bez niego.
+    oznacz_podmiot(conn, nip=cfg.firma_nip)
     return conn
 
 
