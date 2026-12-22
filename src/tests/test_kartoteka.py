@@ -2263,7 +2263,7 @@ def test_szablon_i_plan_z_szablonu_niosa_rodzaj_zal15(conn):
     """Szablon zapisuje rodzaj towar przy pozycji z załącznikiem nr 15, a plan z szablonu przepisuje go
     do wiersza. Bez poprawki szablon odmawia kluczem `towar_zal15` jako nieznanym polem."""
     pozycja = {**_wiersz(nazwa="Stal", cena="1000.00", stawka="23"), "zalacznik_15": True, "towar_zal15": "towar"}
-    sz_id = _szablon(conn, pozycje=(pozycja,))
+    sz_id = _szablon(conn, tryb_vat="vat", pozycje=(pozycja,))
 
     szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
     assert szablon is not None
