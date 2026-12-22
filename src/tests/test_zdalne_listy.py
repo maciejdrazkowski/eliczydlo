@@ -286,6 +286,8 @@ def test_odczyty_serwera_to_znany_zbior():
         # Termin korekty art. 89b idzie z XML faktury zakupu na serwerze; kopia laptopa nie policzyłaby korekty.
         "pobierz_dane_okresu_jpk",
         "pobierz_dane_kwartalu_v7k",
+        # Wezwanie czyta dane faktury z jej XML na serwerze; na kopii podgląd odmawiałby przy każdej fakturze.
+        "przygotuj_wezwanie_do_zaplaty",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
         "zdarzenia_podmiotu_z_id",
@@ -309,6 +311,11 @@ def test_dane_jpk_z_korekta_art_89b_czytaja_serwer():
     znikałaby po cichu, a na ODCZYTY_SERWERA dane JPK są te same co w pliku, który idzie do urzędu."""
     for nazwa in ("pobierz_dane_okresu_jpk", "pobierz_dane_kwartalu_v7k"):
         assert rodzaj_wywolania(nazwa) == "odczyt_serwera"
+
+
+def test_wezwanie_czyta_xml_na_serwerze():
+    """Podgląd wezwania odtwarza fakturę z jej XML pod ścieżką serwera. Na ODCZYTY_LOKALNE odmawiałby na kopii."""
+    assert rodzaj_wywolania("przygotuj_wezwanie_do_zaplaty") == "odczyt_serwera"
 
 
 def test_plik_pit11_czyta_serwer():

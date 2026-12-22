@@ -255,7 +255,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "podglad_jpk_z_bajtow",
         "podglad_upo_z_bajtow",
         "porownaj_duplikat_dokumentow",
-        "przygotuj_wezwanie_do_zaplaty",
         "rok_kwoty_autoryzujacej_edeklaracji",
         "uzgodnij_kpir_jpk",
         "wydruk_kontrolny_dra_kedu",
@@ -298,6 +297,8 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",
+        # Wezwanie czyta dane faktury z jej XML, a ten plik leży na serwerze; kopia laptopa go nie ma.
+        "przygotuj_wezwanie_do_zaplaty",
         # Korekta nabywcy (art. 89b) bierze termin z XML faktury zakupu, a ten plik leży pod ścieżką serwera.
         # Na kopii laptopa korekta by znikała po cichu, więc dane JPK czyta serwer, tak jak sam plik JPK.
         "pobierz_dane_okresu_jpk",
