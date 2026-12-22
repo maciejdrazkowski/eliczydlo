@@ -571,13 +571,16 @@ def _wynagrodzenia_natura_do_pieczeci(conn: sqlite3.Connection, rok: int) -> lis
 
 
 def _poprawy_kosztu_do_pieczeci(conn: sqlite3.Connection, rok: int) -> list[list[Any]]:
-    """Zmiany kosztu z korekt błędu rachunkowego, których miesiąc kosztu pierwotnego leży w `rok` (migracja 0473).
-    Zmieniają koszty roku, więc wchodzą do pieczęci. Sekcja pojawia się tylko wtedy, gdy są wpisy (patrz
-    `tresc_ksiegi_do_hashowania`): pieczęcie lat bez takich korekt zostają bez zmian."""
+    """Zmiany kosztu z korekt błędu rachunkowego do miesięcy `rok` (migracja 0473), których wpis korekty też
+    leży w `rok`. Pieczęć opisuje księgę w chwili zamknięcia, więc korekta wpisana później (w roku korekty)
+    nie zmienia skrótu zamkniętego roku. Jej wpływ na koszt roku pierwotnego pokazuje `suma_kosztow_rok`.
+    Sekcja pojawia się tylko wtedy, gdy są wpisy (patrz `tresc_ksiegi_do_hashowania`), więc pieczęcie lat bez takich
+    korekt zostają bez zmian."""
     rows = conn.execute(
-        "SELECT miesiac_pierwotny, kwota FROM poprawa_kosztu_zakupu "
-        "WHERE miesiac_pierwotny LIKE ? ORDER BY id",
-        (f"{rok:04d}-%",),
+        "SELECT p.miesiac_pierwotny, p.kwota FROM poprawa_kosztu_zakupu AS p "
+        "JOIN kpir_wpis AS k ON k.id = p.kpir_wpis_id "
+        "WHERE p.miesiac_pierwotny LIKE ? AND k.rok = ? ORDER BY p.id",
+        (f"{rok:04d}-%", rok),
     ).fetchall()
     return [[r[0], _norm_kwota(r[1])] for r in rows]
 
