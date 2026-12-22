@@ -185,6 +185,50 @@ def test_wyplaty_ujemne_nie_liczą_się_jako_wplaty_bez_faktury(conn):
     assert raport.wplaty_bez_faktury == ()
 
 
+def test_raport_na_dzien_nie_widzi_faktur_ani_wplat_z_pozniejszych_dat(conn):
+    """Dzień kontrolny 30.09.2026 uruchomiony w grudniu. Faktura z 1.09 zapłacona 5.11 jest na
+    30.09 nieopłacona: 1000,00 + 230,00 = 1230,00 zł. Faktura z 1.12 nie wchodzi, a wpłata z 3.12
+    nie wchodzi na listę wpłat bez faktury."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-12-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1", data_waluty="2026-11-05")
+    _dodaj_pozycje(conn, kwota=Decimal("500.00"), opis="wplata bez tytulu", data_waluty="2026-12-03")
+    dop.dopasuj_wszystkie(conn)
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [
+        ("FV/2026/1", Decimal("1230.00"))
+    ]
+    assert raport.wplaty_bez_faktury == ()
+
+
+def test_wplata_bez_faktury_niesie_walute_rachunku(conn):
+    """Wpływ 1000 EUR na rachunek w EUR wychodzi jako EUR, a nie „zł”. Rachunek spoza kartoteki
+    to „waluta nieznana”, nie złotówki."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'EU0', NULL, 'EUR', 'recznie', 1, 0)"
+    )
+    conn.commit()
+    _dodaj_pozycje(conn, rachunek_wlasny="EU0", kwota=Decimal("1000.00"), opis="wplyw EUR")
+    _dodaj_pozycje(
+        conn, rachunek_wlasny="XX0", kwota=Decimal("200.00"), opis="rachunek spoza kartoteki",
+        data_waluty="2026-09-06",
+    )
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert [(w.kwota, w.waluta) for w in raport.wplaty_bez_faktury] == [
+        (Decimal("1000.00"), "EUR"),
+        (Decimal("200.00"), None),
+    ]
+    tekst = rozrachunki.sformatuj_tekstowo(raport)
+    assert "1000.00 EUR" in tekst
+    assert "waluta nieznana" in tekst
+
+
 def test_wplata_dopasowana_znika_z_listy_wplat_bez_faktury(conn):
     _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
     _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
