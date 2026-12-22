@@ -22,6 +22,7 @@ skrzynkę przez `uslugi.skrzynka._pozycje_call_off`, CLI przez `main(argv)`."""
 from __future__ import annotations
 
 from datetime import date, datetime
+import csv
 from decimal import Decimal
 
 import pytest
@@ -1126,6 +1127,68 @@ def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
 
     assert vat_dane.zbierz(conn, "2027-01").pozycje == {}
     assert rv_przemieszczenia.otwarte(conn) == ()
+
+
+def _wiersze_csv(sciezka) -> list[dict[str, str]]:
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_eksport_rejestru_ma_wnt_z_przemieszczenia_z_kwotami_jpk(cfg_i_baza, tmp_path):
+    """WNT 100 000 zl z 20.04.2027 (23 %, prawo pelne) ma obowiazek 15.05, wiec okres 2027-05. Kwoty liczone recznie:
+    100 000,00 x 23 % = 23 000,00. Eksport sprzedazy i zakupu ma te same kwoty co JPK, a rok z samym przemieszczeniem daje plik."""
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="100000,00",
+        stawka="23",
+        odliczenie="tak",
+    )
+    jpk = dane.zbierz(conn, "2027-05")
+    [sprzedaz_csv] = uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn)
+    [zakup_csv] = uslugi_rejestr_vat.eksportuj_zakup(cfg, conn)
+
+    assert [(w["k_23"], w["k_24"]) for w in _wiersze_csv(sprzedaz_csv)] == [("100000.00", "23000.00")]
+    assert [(w["k_42"], w["k_43"]) for w in _wiersze_csv(zakup_csv)] == [("100000.00", "23000.00")]
+    assert (jpk.k_23, jpk.k_24, jpk.k_42, jpk.k_43) == (
+        Decimal("100000.00"),
+        Decimal("23000.00"),
+        Decimal("100000.00"),
+        Decimal("23000.00"),
+    )
+
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    miesieczny = rv_eksport.eksportuj_zakup_okres(conn, "2027-05", tmp_path / "zakup-maj.csv")
+    assert [w["k_43"] for w in _wiersze_csv(miesieczny)] == ["23000.00"]
+
+
+def test_eksport_bez_nieanulowanego_wnt_nie_ma_pliku_roku(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        rodzaj="wnt",
+        data="2027-04-20",
+        kraj="DE",
+        nr_vat_ue="DE123456789",
+        wartosc="100000,00",
+        stawka="23",
+        odliczenie="tak",
+    )
+    uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+    )
+
+    assert uslugi_rejestr_vat.eksportuj_sprzedaz(cfg, conn) == []
+    assert uslugi_rejestr_vat.eksportuj_zakup(cfg, conn) == []
 
 
 def _zloz_recznie(conn, rodzaj: str, okres: str) -> None:

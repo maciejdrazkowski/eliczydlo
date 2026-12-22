@@ -203,15 +203,6 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
         "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
     ),
     (
-        "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE okres = ? "
-        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
-    ),
-    (
-        "WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt')",
-    ),
-    (
         "raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno",
         "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE okres = ?",
     ),

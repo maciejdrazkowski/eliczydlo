@@ -364,9 +364,9 @@ częściowe prawo do odliczenia (wyliczenie tej części nie jest w programie); 
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
-rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży
-(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
-dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży i zakupu
+(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne i WDT/WNT z przemieszczeń
+z kwotami jak w JPK; kwota dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 

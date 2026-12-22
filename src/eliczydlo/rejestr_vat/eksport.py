@@ -18,7 +18,7 @@ _POLA_SPRZEDAZ: tuple[str, ...] = (
     "gtu_01", "gtu_02", "gtu_03", "gtu_04", "gtu_05", "gtu_06", "gtu_07",
     "gtu_08", "gtu_09", "gtu_10", "gtu_11", "gtu_12", "gtu_13", "tp",
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
-    "k_21", "k_22",
+    "k_21", "k_22", "k_23", "k_24",
 )
 
 _POLA_ZAKUP: tuple[str, ...] = (
@@ -89,10 +89,43 @@ def _sprzedaz_bez_faktury(conn: sqlite3.Connection, warunek_okresu: str, paramet
     return wiersze
 
 
+def _sprzedaz_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """WDT i WNT z przemieszczeń, które JPK wykazuje w sprzedaży (`jpk.dane`): te same kwoty K_21 albo K_23 i K_24.
+    Anulowane wyłączone, tak jak w JPK."""
+    conn.row_factory = sqlite3.Row
+    wiersze: list[dict[str, object]] = []
+    for p in conn.execute(
+        f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} "
+        "AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
+        (parametr,),
+    ).fetchall():
+        wdt = p["rodzaj"] == "wdt"
+        wiersze.append(
+            {pole: None for pole in _POLA_SPRZEDAZ}
+            | {
+                "okres": p["okres"],
+                "nr_kontrahenta": "BRAK",
+                "nazwa_kontrahenta": (
+                    f"Przemieszczenie własnego towaru do {p['kraj']}"
+                    if wdt
+                    else f"Przemieszczenie własnego towaru z {p['kraj']}"
+                ),
+                "dowod_sprzedazy": p["dowod_sprzedazy"],
+                "data_wystawienia": p["data_przemieszczenia"],
+                "typ_dokumentu": "WEW",
+                "tp": 0,
+                "k_21": p["k_21"] if wdt else None,
+                "k_23": None if wdt else p["k_23"],
+                "k_24": None if wdt else p["k_24"],
+            }
+        )
+    return wiersze
+
+
 def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
     conn.row_factory = sqlite3.Row
     return [
-        dict(w)
+        {pole: None for pole in _POLA_SPRZEDAZ} | dict(w)
         for w in conn.execute(
             f"SELECT * FROM rejestr_vat_sprzedaz WHERE okres {warunek_okresu} ORDER BY okres, faktura_sprzedazy_id",
             (parametr,),
@@ -103,8 +136,10 @@ def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: 
 def _sprzedaz_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
     """Faktury, potem RO i WEW tego samego okresu. Sortowanie po okresie jest stabilne, więc
     dopisane wiersze stoją za fakturami miesiąca, a bez nich wynik jest jak dotąd."""
-    wiersze = _sprzedaz_z_faktur(conn, warunek_okresu, parametr) + _sprzedaz_bez_faktury(
-        conn, warunek_okresu, parametr
+    wiersze = (
+        _sprzedaz_z_faktur(conn, warunek_okresu, parametr)
+        + _sprzedaz_bez_faktury(conn, warunek_okresu, parametr)
+        + _sprzedaz_przemieszczen(conn, warunek_okresu, parametr)
     )
     return sorted(wiersze, key=lambda w: str(w["okres"]))
 
@@ -119,25 +154,54 @@ def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path
     return _eksportuj(_sprzedaz_razem(conn, "= ?", okres), _POLA_SPRZEDAZ, sciezka)
 
 
-def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+def _zakup_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """WNT z przemieszczeń z prawem do odliczenia, które JPK wykazuje w zakupie (`jpk.dane`): K_42 i K_43."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres LIKE ? "
-        "ORDER BY okres, faktura_zakupu_id",
-        (f"{rok}-%",),
-    ).fetchall()
-    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
+    wiersze: list[dict[str, object]] = []
+    for p in conn.execute(
+        f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} AND rodzaj = 'wnt' "
+        "AND prawo_do_odliczenia IN ('pelne', 'czesciowe') AND anulowany_powod IS NULL ORDER BY id",
+        (parametr,),
+    ).fetchall():
+        wiersze.append(
+            {pole: None for pole in _POLA_ZAKUP}
+            | {
+                "okres": p["okres"],
+                "nr_dostawcy": "BRAK",
+                "nazwa_dostawcy": f"Przemieszczenie własnego towaru z {p['kraj']}",
+                "dowod_zakupu": p["dowod_sprzedazy"],
+                "data_zakupu": p["data_przemieszczenia"],
+                "dokument_zakupu": "WEW",
+                "prawo_do_odliczenia": p["prawo_do_odliczenia"],
+                "proporcja_odliczenia": p["proporcja_odliczenia"],
+                "k_42": p["k_42"],
+                "k_43": p["k_43"],
+            }
+        )
+    return wiersze
+
+
+def _zakup_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """Faktury zakupu, potem WNT z przemieszczeń tego samego okresu, sortowane po okresie jak sprzedaż."""
+    conn.row_factory = sqlite3.Row
+    faktury = [
+        {pole: None for pole in _POLA_ZAKUP} | dict(w)
+        for w in conn.execute(
+            f"SELECT * FROM rejestr_vat_zakup WHERE okres {warunek_okresu} ORDER BY okres, faktura_zakupu_id",
+            (parametr,),
+        ).fetchall()
+    ]
+    wiersze = faktury + _zakup_przemieszczen(conn, warunek_okresu, parametr)
+    return sorted(wiersze, key=lambda w: str(w["okres"]))
+
+
+def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+    return _eksportuj(_zakup_razem(conn, "LIKE ?", f"{rok}-%"), _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
     """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej."""
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres = ? "
-        "ORDER BY okres, faktura_zakupu_id",
-        (okres,),
-    ).fetchall()
-    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
+    return _eksportuj(_zakup_razem(conn, "= ?", okres), _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_wszystko(conn: sqlite3.Connection, katalog_eksport: Path, rok: int) -> list[Path]:
