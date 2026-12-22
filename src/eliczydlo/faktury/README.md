@@ -10,9 +10,15 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
   `FV/{rok}/{nn}` — nie trzeba nią obejmować żadnej wcześniejszej, ręcznie wystawionej faktury.
 - Parametry `data_rozpoczecia` i `pierwsza_sprzedaz_wystawiona` są w `config.toml`
   (`[dzialalnosc]`), nie jako stałe w kodzie.
-- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie (każda seria, przed rezerwacją numeru) odmawia
-  z kodem `faktury.numeracja_przed_programem`: program nie zna ostatniego numeru faktury z poprzedniego
-  programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie odmawia przed rezerwacją numeru z kodem
+  `faktury.numeracja_przed_programem`, dopóki baza programu nie ma żadnej faktury tej serii i roku. Wtedy
+  program nie zna ostatniego numeru faktur sprzed programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+  Gdy faktura tej serii i roku już jest, program zna ostatni numer i numeruje dalej, więc klucz nie blokuje.
+  Każdy rok liczy się osobno. Po przejściu na nowy rok klucz `true` odrzuci pierwszą fakturę tego roku; jeśli
+  w nowym roku nie wystawiano faktur poza programem, ustaw `false`, a program numeruje od 1.
+- Wznowienie szkicu zastępczej bierze wskazanie zapisane w szkicu. Gdy nowa treść ma innego nabywcę niż faktura
+  odrzucona, program odmawia przed numerem: zastępczą wystawia się z `--zastepuje` (jawne zastąpienie) albo
+  odpina wskazanie poleceniem `faktury odepnij-zastepowana --rok RRRR` (ślad w dzienniku zdarzeń).
 
 ## Adnotacje i wybory przy wystawieniu
 

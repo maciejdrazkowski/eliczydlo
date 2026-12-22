@@ -45,7 +45,11 @@ def strona(request: Request) -> Response:
         kpir = dostepny(TOR_KPIR, kon.cfg)
         widok: dict[str, Any] = {
             "tor_kpir": kpir,
-            "zaliczki_bez_przychodu": polecenia.lista_zaliczek_bez_przychodu(kon.conn) if kpir else [],
+            "zaliczki_bez_przychodu": polecenia.lista_zaliczek_bez_przychodu(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: faktury zaliczkowe, zaliczki do przychodu")
+            )
+            if kpir
+            else [],
             "token_wykonania": operacje.nowy_token(),
             "rok": kon.rok_biezacy,
             "token_wystawu": operacje.nowy_token(),

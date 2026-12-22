@@ -48,6 +48,7 @@ from eliczydlo.bledy import KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.place import lista as place_lista
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -961,7 +962,31 @@ def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     _stopa(cfg, conn)
-    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "0")], data_wyplaty="2026-12-10")
+    # Lista sprzed reguły z 50460d01f: zerowa pozycja zapisana wprost, bo usługa dziś odmawia zera w pozycji.
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista"),
+        miesiac_tekst=_MIESIAC,
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    place_lista.wstaw_pozycje(
+        conn,
+        lista_plac_id=lista_id,
+        umowa_id=pracownik,
+        kwoty={nazwa: Decimal("0") for nazwa in (*place_lista.KWOTY_POZYCJI, *place_lista.KWOTY_MIESIECZNE)},
+        data_rachunku=None,
+        godziny=None,
+        dni_przepracowane=None,
+        podstawa_zaliczki=place_lista.PODSTAWA_REZYDENT,
+        stan_zatwierdzonych="",
+        rodzaj_152_154=None,
+        ryczalt_zlecenia=False,
+    )
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_id, dzisiaj=_DZIS
+    )
 
     stany = {lista.id: stan for lista, stan in uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)}
     assert stany == {lista_id: "nie ma czego księgować"}

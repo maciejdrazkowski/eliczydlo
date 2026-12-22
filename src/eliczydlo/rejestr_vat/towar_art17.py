@@ -84,6 +84,8 @@ class ZakupTowaruArt17:
     #: VAT, którego program nie odlicza; idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT).
     vat_nieodliczony_pln: Decimal
     opis: str | None
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy użytkownik go nie podał.
+    adres_dostawcy: str | None
 
     @property
     def nr_ksef_techniczny(self) -> str:
@@ -166,6 +168,7 @@ def przygotuj(
     opis: str | None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja_odliczenia: Decimal | None,
+    adres_dostawcy: str | None = None,
 ) -> ZakupTowaruArt17:
     """Waliduje dane zakupu towaru z art. 17 ust. 1 pkt 5 i przelicza je na złote.
 
@@ -318,6 +321,7 @@ def przygotuj(
         vat_do_odliczenia_pln=vat_do_odliczenia,
         vat_nieodliczony_pln=nieodliczony,
         opis=(opis or "").strip() or None,
+        adres_dostawcy=(adres_dostawcy or "").strip() or None,
     )
 
 
@@ -347,12 +351,12 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
                 prawo_do_odliczenia_importu, proporcja_odliczenia_importu,
-                art17_dostawa, art17_stawka
+                art17_dostawa, art17_stawka, sprzedawca_adres
             ) VALUES (
                 ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?,
                 '0', ?, ?, '', 'poza_ksef', ?, ?, ?, ?, ?, ?,
                 '0', NULL, ?, ?, ?, ?, ?, ?,
-                NULL, ?, ?, 1, ?
+                NULL, ?, ?, 1, ?, ?
             )
             """,
             (
@@ -382,6 +386,7 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
                 zakup.stawka,
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)

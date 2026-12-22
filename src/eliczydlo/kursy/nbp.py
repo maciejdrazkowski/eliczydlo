@@ -131,13 +131,17 @@ def pobierz(
     client: httpx.Client | None = None,
     *,
     tylko_ten_dzien: bool = False,
+    nie_pozniej_niz_dzien: bool = False,
 ) -> WynikKursu:
     """Kurs średni NBP tabeli A z ostatniego dnia roboczego poprzedzającego
     `na_dzien`, z numerem tabeli i datą publikacji. Tylko na polecenie;
     wynik jest propozycją do zatwierdzenia.
 
     `tylko_ten_dzien=True` bierze tabelę ogłoszoną DOKŁADNIE na `na_dzien`
-    (patrz `kurs_dnia`) i nigdy nie schodzi wstecz."""
+    (patrz `kurs_dnia`) i nigdy nie schodzi wstecz.
+    `nie_pozniej_niz_dzien=True` bierze tabelę ogłoszoną na `na_dzien` albo,
+    gdy tego dnia NBP nie ogłosił tabeli, najbliższą wcześniejszą (patrz
+    `kurs_obowiazujacy`)."""
     kod = waluta.strip().upper()
     if not _KOD_WALUTY.fullmatch(kod):
         raise NieprawidloweDaneError(
@@ -152,7 +156,7 @@ def pobierz(
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
-        dzien = na_dzien if tylko_ten_dzien else na_dzien - timedelta(days=1)
+        dzien = na_dzien if (tylko_ten_dzien or nie_pozniej_niz_dzien) else na_dzien - timedelta(days=1)
         for _ in range(MAX_DNI_WSTECZ):
             try:
                 odp = http.get(f"{_BASE_URL}/{dzien.isoformat()}/", params={"format": "json"})
@@ -237,7 +241,7 @@ def pobierz(
             waluta=kod,
             na_dzien=na_dzien,
             blad=(
-                f"W {MAX_DNI_WSTECZ} dniach wstecz od {(na_dzien - timedelta(days=1)).isoformat()} "
+                f"W {MAX_DNI_WSTECZ} dniach wstecz od {(na_dzien - timedelta(days=0 if nie_pozniej_niz_dzien else 1)).isoformat()} "
                 "NBP nie ma tabeli A w API (dane od 2002-01-02; od tego czasu tabela "
                 "jest w każdy dzień roboczy). Tego program nie przeskoczy: kurs z "
                 "odległego dnia nie byłby kursem z ostatniego dnia roboczego "
@@ -265,6 +269,21 @@ def kurs_dnia(
     bo NBP jeszcze nie ogłosił tabeli. Tak samo jak `pobierz`: sieć rusza
     tylko na polecenie, a awaria wraca w `blad`."""
     return pobierz(waluta, dzien, client, tylko_ten_dzien=True)
+
+
+def kurs_obowiazujacy(
+    waluta: str,
+    dzien: date,
+    client: httpx.Client | None = None,
+) -> WynikKursu:
+    """Średni kurs NBP obowiązujący na `dzien`: ostatnia tabela A ogłoszona nie później niż
+    ten dzień. Tak liczy wycenę bilansową zobowiązań w walucie (UoR art. 30 ust. 1), która
+    bierze kurs z dnia bilansowego, a w weekend lub święto z ostatniego dnia publikacji przed nim.
+
+    Różni się od `pobierz` tym, że zaczyna od `dzien` (a nie od dnia wcześniejszego), i od
+    `kurs_dnia` tym, że schodzi wstecz w granicy `MAX_DNI_WSTECZ`. Brak kursu to `blad`, a nie
+    kurs z innego dnia."""
+    return pobierz(waluta, dzien, client, nie_pozniej_niz_dzien=True)
 
 
 def przelicz_na_zlote(kwota: Decimal, kurs: Decimal) -> Decimal:
