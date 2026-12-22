@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 
 from lxml import etree
 
@@ -577,19 +577,25 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
-def _odmow_zakupu_bez_mk(conn: sqlite3.Connection, w: sqlite3.Row | dict[str, object], okres: str) -> None:
+def _odmow_zakupu_bez_mk(
+    conn: sqlite3.Connection,
+    w: Mapping[str, Any],
+    okres: str,
+) -> None:
     """Zakup od dostawcy na metodzie kasowej (`P_16` = 1 w XML) idzie do JPK z DokumentZakupu MK. Wiersz zapisany przed
     tą regułą ma `kasowa = 0` albo bez MK, więc JPK za `okres` nie może go wykazać po cichu. Odmowa wskazuje fakturę
     i poprawkę. XML czyta się tylko dla wierszy budowanego okresu. Nieczytelny XML nie daje odpowiedzi, więc wiersz
     idzie jak dotąd: program nie zgaduje MK."""
     if w["dokument_zakupu"] == "MK":
         return
-    if faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, int(w["faktura_zakupu_id"])) is not True:
+    faktura_id = w["faktura_zakupu_id"]
+    if faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_id) is not True:
         return
     raise NieprawidloweDaneError(
-        f"Zakup {w['dowod_zakupu']} (faktura zakupu id={w['faktura_zakupu_id']}) jest od dostawcy na metodzie kasowej "
+        f"Zakup {w['dowod_zakupu']} (faktura zakupu id={faktura_id}) jest od dostawcy na metodzie kasowej "
         f"(P_16 = 1 w XML), ale wiersz rejestru nie ma DokumentZakupu MK, więc JPK za {okres} nie powstaje. "
-        "Popraw: wystornuj dekret tej faktury (`ksiegi dekret storno`) i zadekretuj ją ponownie, wiersz dostanie MK. "
+        f"Popraw: storno dekretu tej faktury (`ksiegi dekret storno --dekret NR`, NR dekretu z listy dekretów), "
+        f"potem `ksiegi dekret zakup --faktura-id {faktura_id}`, wiersz dostanie MK. "
         "Gdy wiersz ma wpis KPiR, środek trwały, złożony JPK albo zamknięty okres, program tego nie poprawi "
         "i potrzebna jest korekta poza programem.",
         kod="jpk.zakup_bez_mk",

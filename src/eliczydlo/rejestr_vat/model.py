@@ -1168,9 +1168,9 @@ def _popraw_wiersz_po_stornie(
     kwoty_pln: tuple[Decimal, Decimal] | None,
     podstawa_czesciowego: str | None,
     kasowa: bool,
-    dostawca_kasowy: bool,
+    dokument: DokumentZakupu | None,
 ) -> None:
-    """Nowe prawo, proporcja, źródło proporcji, znacznik środka trwałego, metoda kasowa i MK w wierszu zakupu, którego dekret stornowano.
+    """Nowe prawo, proporcja, źródło proporcji, znacznik środka trwałego, metoda kasowa i DokumentZakupu w wierszu zakupu, którego dekret stornowano.
 
     Storno zostawia wiersz, bo JPK może już pójść, więc jedyną drogą jest ponowne zadekretowanie:
     ta sama faktura, z poprawnym prawem. Okres i data wpływu zostają, a metoda kasowa i DokumentZakupu MK idą z tej
@@ -1185,8 +1185,6 @@ def _popraw_wiersz_po_stornie(
         for kolumna, kwota in _kolumny_k_zakupu(netto, vat, prawo_do_odliczenia, proporcja, srodek_trwaly).items()
     }
     proporcja_tekst = None if proporcja is None else str(proporcja)
-    # DokumentZakupu MK tylko od dostawcy na metodzie kasowej; inny dowód z wołania zostaje, jak w zasileniu.
-    dokument = "MK" if dostawca_kasowy else (None if wiersz["dokument_zakupu"] == "MK" else wiersz["dokument_zakupu"])
     przed = {
         "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
         "proporcja_odliczenia": wiersz["proporcja_odliczenia"],
@@ -1410,7 +1408,7 @@ def zasilanie_zakup(
         if istniejacy is None and faktura["sprzedawca_nazwa"] == NAZWA_SPRZEDAWCY_TESTOWEGO:
             return None
         dostawca_kasowy = _dostawca_na_metodzie_kasowej(conn, faktura_zakupu_id, dokument_zakupu)
-        dokument = "MK" if dostawca_kasowy else dokument_zakupu
+        dokument: DokumentZakupu | None = "MK" if dostawca_kasowy else dokument_zakupu
         # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
         # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment
         # przyjęcia faktury do systemu. Okres odliczenia to późniejszy z miesiąca
@@ -1458,7 +1456,7 @@ def zasilanie_zakup(
                 kwoty_pln=kwoty_pln,
                 podstawa_czesciowego=podstawa_czesciowego,
                 kasowa=kasowa,
-                dostawca_kasowy=dostawca_kasowy,
+                dokument=dokument,
             )
             return istniejacy["id"]
 
