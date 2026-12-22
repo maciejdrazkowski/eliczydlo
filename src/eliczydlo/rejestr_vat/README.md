@@ -179,9 +179,9 @@ wołający:
 Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
 106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
 z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
-bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
-`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
-przyjęcia.
+bez obu wykonanie w dniu wystawienia). Wykonanie kilka okresów po wpływie nie odmawia wpisu: prawo
+powstaje w okresie wykonania (art. 86 ust. 10), a art. 86 ust. 11 dotyczy tylko odliczenia
+spóźnionego. Zakup spoza KSeF zostaje przy dniu przyjęcia.
 
 ## WNT, import towarów (art. 33a) i dowody wywozu
 
