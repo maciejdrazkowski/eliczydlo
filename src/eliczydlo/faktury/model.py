@@ -922,6 +922,11 @@ class DaneFaktury:
                 "dla tych usług (art. 19a ust. 8 pkt 2), a ZAL nie ma terminu płatności, od którego program liczy "
                 "obowiązek przy wystawieniu faktury. Znacznik ustawia się na fakturze podstawowej albo ROZ."
             )
+        if self.zaliczka is not None and self.usluga_art19a_ust3_4:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje znacznika art. 19a ust. 3 i 4: niesie datę otrzymania zapłaty "
+                "(P_6), a nie okres rozliczeniowy usługi. Znacznik ustawia się na fakturze za usługę albo ROZ."
+            )
         if self.zaliczka is not None and self.usluga_okresowa:
             raise ValueError(
                 "Faktura zaliczkowa nie obsługuje usługi rozliczanej w okresach (art. 14 ust. 1e PIT): zaliczka nie "

@@ -911,10 +911,17 @@ def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
     return wartosc
 
 
-def sprawdz_zaliczke_wobec_art19a(rodzaj: str, usluga_art19a_5pkt4: bool) -> None:
-    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4: dla takiej usługi zaliczka nie
-    rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), więc wystawia się fakturę za usługę.
+def sprawdz_zaliczke_wobec_art19a(rodzaj: str, *, usluga_art19a_5pkt4: bool, usluga_art19a_ust3_4: bool) -> None:
+    """Faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 5 pkt 4 ani ust. 3 i 4. Przy ust. 5 pkt 4 zaliczka
+    nie rodzi obowiązku VAT (art. 19a ust. 8 pkt 2 ustawy o VAT), a przy ust. 3 i 4 znacznik niesie okres
+    rozliczeniowy, którego zaliczka z datą otrzymania zapłaty nie ma.
     Odmowa przed `przygotuj_dane_faktury`, tak samo w CLI, oknie i na stronie."""
+    if rodzaj == "ZAL" and usluga_art19a_ust3_4:
+        raise BladFormularzaFakturyError(
+            "usluga_art19a_ust3_4",
+            "faktura zaliczkowa nie przyjmuje usługi z art. 19a ust. 3 i 4: niesie datę otrzymania zapłaty, a nie "
+            "okres rozliczeniowy usługi. Znacznik z okresem ustawia się na fakturze za usługę albo na rozliczeniu (ROZ).",
+        )
     if rodzaj == "ZAL" and usluga_art19a_5pkt4:
         raise BladFormularzaFakturyError(
             "usluga_art19a_5pkt4",
@@ -1273,7 +1280,11 @@ def _przygotuj_zaliczke_z_formularza(
     i ta funkcja niczego nie zapisuje ani nie idzie w sieć. Wystawienie i sprawdzenie przed kolejką wołają ją obie."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
+    sprawdz_zaliczke_wobec_art19a(
+        rodzaj,
+        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+    )
     rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
     # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
     # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
@@ -1444,7 +1455,11 @@ def podsumuj_zaliczkowa_z_formularza(
     wątku bazy, a podgląd go nie używa."""
     if rodzaj not in ("ZAL", "ROZ"):
         raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
+    sprawdz_zaliczke_wobec_art19a(
+        rodzaj,
+        usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+        usluga_art19a_ust3_4=_wartosc_logiczna("usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)),
+    )
     pola = _pola_krajowe_zaliczki(pola)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki

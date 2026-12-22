@@ -5244,11 +5244,11 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--okres-od", default=None, metavar="YYYY-MM-DD",
-        help="początek okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (ROZ)",
+        help="początek okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (ROZ)",
     )
     parser.add_argument(
         "--okres-do", default=None, metavar="YYYY-MM-DD",
-        help="koniec okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (ROZ); równy --data-sprzedazy",
+        help="koniec okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (ROZ); równy --data-sprzedazy",
     )
     parser.add_argument(
         "--usluga-art19a-5pkt4",
@@ -5285,7 +5285,9 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     zaliczki_ids: tuple[int, ...] = ()
     try:
         klienci_polecenia.sprawdz_zaliczke_wobec_art19a(
-            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ", args.usluga_art19a_5pkt4
+            "ZAL" if args.faktury_polecenie == "zaliczka" else "ROZ",
+            usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+            usluga_art19a_ust3_4=getattr(args, "usluga_art19a_ust3_4", False),
         )
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
@@ -5333,6 +5335,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+                usluga_art19a_ust3_4=bool(getattr(args, "usluga_art19a_ust3_4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 okres_od=args.okres_od,
                 okres_do=args.okres_do,
@@ -22488,6 +22491,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
+    rozliczenie_parser.add_argument(
+        "--usluga-art19a-ust3-4",
+        action="store_true",
+        help=(
+            "usługa albo dostawa z art. 19a ust. 3 i 4 ustawy o VAT rozliczana okresami: wymaga --okres-od i --okres-do; "
+            "art. 106i ust. 8 zwalnia ją z limitu 60 dni przed dostawą"
+        ),
+    )
     rozliczenie_parser.add_argument(
         "--zaliczka",
         action="append",
