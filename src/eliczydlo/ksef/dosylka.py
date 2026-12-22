@@ -51,7 +51,7 @@ import httpx
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
@@ -102,6 +102,9 @@ class WynikDosylkiFaktury:
     #: zapisane albo nie zgadza się z wybranym. Taka faktura nie idzie do KSeF w tym przebiegu
     #: i zostaje offline, a reszta partii idzie dalej. Dalej jest `None`.
     powod_pominiecia: str | None = None
+    #: Błąd zapisu pliku UPO dosyłki (`PlikWynikuError`, tekst). Dosyłka się dokonała; plik czeka w
+    #: `plik_oczekujacy` na `eliczydlo plik ponow`.
+    ostrzezenie_pliku_upo: str | None = None
     #: Ostrzeżenia o stanie sekretu KSeF użytego przy CAŁEJ partii dosyłki
     #: — np. hasło do `.p12` jawnym tekstem. `uwierzytelnij`
     #: w `dosylka` niżej biegnie RAZ, przed pętlą po fakturach, więc
@@ -351,7 +354,7 @@ def dosylka(
             sciezka_upo = sciezka_xml.with_name(sciezka_xml.stem + "-UPO.xml")
 
         status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"
-        with transakcja(conn):
+        with ZapisPoWysylce() as zapis, transakcja(conn):
             conn.execute(
                 """
                 UPDATE faktura_sprzedazy SET
@@ -412,6 +415,7 @@ def dosylka(
                 numer=wiersz["numer"],
                 nr_ksef=wynik_wysylki.nr_ksef,
                 status=status_koncowy,
+                ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
                 # Tylko pierwszy element niesie ostrzeżenie partii —
                 # patrz komentarz przy `ostrzezenia_bezpieczenstwa`.
                 ostrzezenia_bezpieczenstwa=(

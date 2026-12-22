@@ -16,7 +16,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36_roczny, pit37, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 
@@ -580,3 +580,22 @@ def test_podstawa_opodatkowania_polowa_zlotego_z_parzystej_podstawy_rozroznia_tr
     assert dane.dochod_roczny == Decimal("50000.50")
     assert dane.podstawa_opodatkowania == Decimal("50001")
 
+
+
+def test_wynagrodzenie_w_naturze_nie_wywraca_pit36l_liniowego(conn: sqlite3.Connection):
+    """PIT-36L (liniowy) z wpisem w naturze (C063#2). Koszty roku i suma kosztów miesiąca odejmują naturę tak
+    samo, więc `pit36l_roczny.wylicz` nie kończy się asercją „Rozjazd kosztów”. Przychód 50 000 zł, natura
+    4 826 zł (kol. 14 i 16): koszty do dochodu 0 zł, dochód 50 000 zł, podatek liniowy 19 % × 50 000 = 9 500 zł.
+    Przed poprawką koszty miesiąca liczyły naturę dwa razy, a roczne sumy nie, więc asercja padała."""
+    rok = 2026
+    _profil_skala(conn, forma_opodatkowania="liniowy")
+    _remanent_poczatkowy(conn, rok)
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _wynagrodzenie_w_naturze_wpis(conn, rok, f"{rok}-01", "4826.00")
+    _zamknij_rok(conn, rok)
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+
+    assert dane.koszty_roczne == Decimal("0")
+    assert dane.dochod_roczny == Decimal("50000.00")
+    assert dane.podatek_nalezny_roczny == Decimal("9500")

@@ -14,7 +14,6 @@ from typing import cast
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -48,7 +47,6 @@ from eliczydlo.uslugi.vat_ue import WpisInformacji, WynikInformacji
 _POL_STAN = "vat_ue_stan"
 _POL_GENERUJ = "vat_ue_generuj"
 _POL_ODNOTUJ = "vat_ue_odnotuj"
-_POL_POSREDNIK = "vat_ue_posrednik"
 _POL_WNT = "vat_ue_wnt"
 _POL_IMPORT = "vat_ue_import"
 _POL_DOWOD = "vat_ue_dowod"
@@ -209,20 +207,6 @@ class EkranVatUe(QWidget):
         self._karta_odnotuj = Karta("Odnotowanie złożenia")
         self._karta_odnotuj.dodaj(_kontener(pasek_odnotuj))
 
-        # --- pośrednik ---
-        self._faktura_id = QLineEdit()
-        self._faktura_id.setPlaceholderText("id faktury sprzedaży")
-        self._posrednik = QCheckBox("pośrednik w trójstronnej procedurze (P_Dd=2)")
-        self._przycisk_posrednik = QPushButton("Zapisz flagę")
-        self._przycisk_posrednik.clicked.connect(self.ustaw_posrednika)
-        pasek_posrednik = QHBoxLayout()
-        pasek_posrednik.addWidget(QLabel("Faktura"))
-        pasek_posrednik.addWidget(self._faktura_id)
-        pasek_posrednik.addWidget(self._posrednik)
-        pasek_posrednik.addWidget(self._przycisk_posrednik)
-        self._karta_posrednik = Karta("Pośrednik na WDT")
-        self._karta_posrednik.dodaj(_kontener(pasek_posrednik))
-
         # --- nabycia i dowody (rejestr VAT, VAT-UE grupa 2) ---
         self._wnt = _formularz(
             (
@@ -319,7 +303,7 @@ class EkranVatUe(QWidget):
         self._przycisk_usun_nabycie = QPushButton("Usuń nabycie")
         self._przycisk_usun_nabycie.clicked.connect(self.usun_nabycie)
         self._usun_nabycie.uklad.addRow(self._przycisk_usun_nabycie)
-        self._karta_usun_nabycie = Karta("Usuń nabycie z UE (okres bez złożonego JPK)")
+        self._karta_usun_nabycie = Karta("Usuń nabycie z UE (okres bez złożonego VAT-UE i JPK)")
         self._karta_usun_nabycie.dodaj(self._usun_nabycie.widget)
 
         self._usun_dowod = _formularz((("Id faktury sprzedaży", "faktura"),))
@@ -352,7 +336,6 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_stan, 1)
         uklad.addWidget(self._karta_generuj)
         uklad.addWidget(self._karta_odnotuj)
-        uklad.addWidget(self._karta_posrednik)
         uklad.addWidget(self._karta_wnt)
         uklad.addWidget(self._karta_import)
         uklad.addWidget(self._karta_dowod)
@@ -371,7 +354,6 @@ class EkranVatUe(QWidget):
             _POL_STAN,
             _POL_GENERUJ,
             _POL_ODNOTUJ,
-            _POL_POSREDNIK,
             _POL_WNT,
             _POL_IMPORT,
             _POL_DOWOD,
@@ -409,21 +391,6 @@ class EkranVatUe(QWidget):
             self._zlozono.text().strip(),
             identyfikator=self._identyfikator.text().strip() or None,
             opis="Odnotowanie złożenia",
-        )
-
-    def ustaw_posrednika(self) -> None:
-        tekst = self._faktura_id.text().strip()
-        if not tekst.isdigit():
-            self._wynik.setPlainText("Podaj numer id faktury sprzedaży (liczbę) przed zmianą flagi pośrednika.")
-            return
-        self._ustaw_zajety(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_POSREDNIK,
-            polecenia.ustaw_posrednika_vat_ue,
-            int(tekst),
-            self._posrednik.isChecked(),
-            opis="Flaga pośrednika",
         )
 
     def zapisz_wnt(self) -> None:
@@ -528,8 +495,6 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_ODNOTUJ:
             self._wynik.setPlainText(f"Odnotowano złożenie (wpis {wynik}).")
             self._odswiez_stan()
-        elif id_polecenia == _POL_POSREDNIK:
-            self._wynik.setPlainText("Flaga pośrednika zapisana.")
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)
             self._wynik.setPlainText(
@@ -650,7 +615,6 @@ class EkranVatUe(QWidget):
         self._przycisk_stan.setEnabled(not zajety)
         self._przycisk_generuj.setEnabled(not zajety)
         self._przycisk_odnotuj.setEnabled(not zajety)
-        self._przycisk_posrednik.setEnabled(not zajety)
         self._przycisk_wnt.setEnabled(not zajety)
         self._przycisk_import.setEnabled(not zajety)
         self._przycisk_dowod.setEnabled(not zajety)

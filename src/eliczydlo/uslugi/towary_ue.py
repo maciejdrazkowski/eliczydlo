@@ -18,6 +18,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -181,10 +182,21 @@ def zapisz_korekte(
         )
 
 
-def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> None:
-    """Usuwa nabycie z UE, gdy jego okres nie ma złożonego JPK. Ta sama funkcja dla CLI, okna i strony."""
+def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
+    """Usuwa nabycie z UE zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa,
+    gdy za jego okres złożono informację VAT-UE (wtedy zmiana idzie korektą) albo JPK (patrz
+    `rejestr_vat.nabycie.usun_nabycie`). Zwraca okres, za który nabycie było. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        rv_nabycie.usun_nabycie(conn, nabycie_id=nabycie_id)
+        wiersz = conn.execute(
+            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+        ).fetchone()
+        if wiersz is not None and uslugi_vat_ue.zlozona(conn, wiersz[0]):
+            raise NieprawidloweDaneError(
+                f"Informacja VAT-UE za {wiersz[0]} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
+                "bez korekty. Zmiana idzie korektą VAT-UEK.",
+                kod="rejestr_vat.nabycie_po_zlozeniu",
+            )
+        return rv_nabycie.usun_nabycie(conn, nabycie_id=nabycie_id)
 
 
 def usun_dowod(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_sprzedazy_id: int) -> None:

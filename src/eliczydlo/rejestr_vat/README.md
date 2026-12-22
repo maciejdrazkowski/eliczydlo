@@ -238,7 +238,8 @@ odliczenia co nabycie pierwotne, z numerem noty. Wpisuje się go tylko w okresie
 nie ma złożonego JPK, i tylko do wysokości netto nabycia. Korekta w innym okresie idzie poza programem
 (korekta JPK i VAT-UEK za okres pierwotny), więc program odmawia (`rejestr_vat.nabycie_korekta_okres`).
 Usunięcie nabycia (`rejestr-vat nabycie-usun --id N`) i dowodu wywozu (`rejestr-vat dowod-usun --faktura N`)
-działa tylko wtedy, gdy okres nie ma złożonego JPK ani wysyłki bez wyniku. Pełny wiersz idzie do dziennika
+działa tylko wtedy, gdy okres nie ma złożonego JPK ani wysyłki bez wyniku, a usunięcie nabycia także tylko
+przed złożeniem informacji VAT-UE za ten okres (`rejestr_vat.nabycie_po_zlozeniu`). Pełny wiersz idzie do dziennika
 (`nabycie_usuniete`, `dowod_wdt_usuniety`). Nabycie z korektami najpierw traci korekty. Zastąpienie to
 usunięcie i ponowny zapis.
 
@@ -375,6 +376,12 @@ DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to o
 przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabywców
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
+
+Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
+Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
+a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
 
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
 
