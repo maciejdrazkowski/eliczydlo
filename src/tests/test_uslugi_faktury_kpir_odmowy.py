@@ -1201,6 +1201,41 @@ def test_odmowa_pdf_wynikiem_po_dokonczeniu_zostawia_slad_i_domyka_sie_po_popraw
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == 1
 
 
+def test_lista_pokazuje_pdf_do_dokonczenia_i_znika_po_domknieciu(conn, cfg, monkeypatch, kontekst):
+    """Zapis po wysyłce pełny, PDF padł wyjątkiem. Okno i strona włączają przycisk „Dokończ księgowanie” tylko przy
+    niepustym `braki_ksiegowania`, więc lista musi pokazać brak PDF-u, a po domknięciu go nie pokazywać."""
+
+    def wybuch(*a, **k):
+        raise OSError("symulacja: PDF nie powstal")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    monkeypatch.undo()
+
+    def brak_na_liscie() -> str:
+        return next(
+            w.braki_ksiegowania
+            for w in uslugi_faktury.wiersze_roku_z_brakami(cfg, conn, 2026)
+            if w.id == faktura_id
+        )
+
+    assert brak_na_liscie() == uslugi_faktury.BRAK_PDF_LUB_EKSPORT
+    uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+    assert brak_na_liscie() == ""
+
+
 def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch, kontekst):
     """Plan zostaje `wystawiana`, gdy zapis po zatwierdzeniu nie jest pełny (błąd PDF-u). `faktury plan wznow`
     domyka wtedy PDF bez ponownej wysyłki i bez drugiego wpisu KPiR, a plan przechodzi do `wystawiona`."""

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktura z zatwierdzonym zapisem, której PDF albo eksport nie powstał, ma na liście braki („PDF albo eksport do dokończenia”), więc przycisk „Dokończ księgowanie” w oknie i na stronie jest aktywny.
 - Dosyłka i rozstrzygnięcie próby: faktura podatnika na ryczałcie bez wpisu KPiR nie dostaje ostrzeżenia o niedokończonym księgowaniu, bo ta faktura wpisu nie ma.
 - `faktury rozliczenie` dla podatnika na ryczałcie wypisuje ostrzeżenie o ewidencji ryczałtu, a zdanie o zaliczce drukuje tylko `faktury zaliczka`.
 - Korekta faktury po zmianie formy: forma i miesiąc wpisu idą z dnia, w którym korekta trafia do ksiąg (TypKorekty=2 dzień wystawienia korekty, TypKorekty=1 miesiąc korygowanej), więc lista niezaksięgowanych i zapis się zgadzają; korekta w innym miesiącu niż korygowana jest odmawiana przed numerem.

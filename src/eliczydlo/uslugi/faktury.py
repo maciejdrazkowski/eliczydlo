@@ -494,6 +494,18 @@ def _faktury_z_wierszy(
     return wynik
 
 
+#: Brak na liście faktury, której zapis po zatwierdzeniu został bez PDF-u albo eksportu.
+BRAK_PDF_LUB_EKSPORT = "PDF albo eksport do dokończenia"
+
+
+def braki_po_zatwierdzeniu(conn: sqlite3.Connection, faktury_ids: list[int]) -> dict[int, str]:
+    """Faktury z zatwierdzonym zapisem, które czekają na PDF albo eksport (`_zostalo_po_zatwierdzeniu`).
+
+    Są poza `niezaksiegowane`, bo ich księgi są pełne, ale przycisk „Dokończ księgowanie” na liście włącza się
+    po niepustym braku. Bez tego zdania faktura została bez przycisku, a jedynym wyjściem było CLI."""
+    return {fid: BRAK_PDF_LUB_EKSPORT for fid in faktury_ids if _zostalo_po_zatwierdzeniu(conn, fid)}
+
+
 def wiersze_roku_z_brakami(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> tuple[WierszFaktury, ...]:
@@ -511,9 +523,16 @@ def wiersze_roku_z_brakami(
     mówiłaby o księdze, której on nie prowadzi."""
     _wymagaj_kpir(cfg)
     braki = {f.faktura_id: f.czego_brakuje for f in niezaksiegowane(cfg, conn)}
+    wiersze = faktury_roku(conn, rok)
+    po_zatwierdzeniu = braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
     return tuple(
-        replace(w, braki_ksiegowania=braki.get(w.id, ""))
-        for w in faktury_roku(conn, rok)
+        replace(
+            w,
+            braki_ksiegowania=", ".join(
+                z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
+            ),
+        )
+        for w in wiersze
     )
 
 
