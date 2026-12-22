@@ -48,8 +48,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg") -> Konfiguracja:
-    dzialalnosc: dict = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
+def _cfg(
+    tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg", rozpoczecie: date = date(2026, 7, 14)
+) -> Konfiguracja:
+    dzialalnosc: dict = {"data_rozpoczecia": rozpoczecie, "status_vat": "czynny"}
     if zakonczenie is not None:
         dzialalnosc["data_zakonczenia"] = zakonczenie
     return Konfiguracja(
@@ -249,8 +251,11 @@ def test_terminy_po_zakonczeniu(tmp_path, conn: sqlite3.Connection):
     assert any(t.opis.startswith("Wycena spisu") and t.data == date(2027, 10, 14) for t in na_pazdziernik)
     # Zaliczka za 09.2027 zostaje (20.10.2027, środa); za 10.2027 nie ma żadnej zaliczki.
     assert any(t.opis.startswith("Zaliczka PIT-36L") and t.data == date(2027, 10, 20) for t in na_pazdziernik)
-    assert not any(t.opis.startswith("Zaliczka PIT-36L") and t.data.month == 11 for t in na_pazdziernik)
     assert not any(t.opis.startswith("Spis z natury") for t in na_pazdziernik)
+    # Terminy są od dnia 21.10.2027: zaliczka za 09.2027 (20.10) już minęła, a za 10.2027 (termin 20.11) nie ma,
+    # bo KONIEC to 30.09.2027. Bez odcięcia po zakończeniu program pokazałby tę zaliczkę jako najbliższą.
+    po_terminie = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 10, 21))
+    assert not any(t.opis.startswith("Zaliczka PIT-36L") for t in po_terminie)
 
 
 def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sqlite3.Connection):
@@ -273,8 +278,9 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
 def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
     conn.execute(
-        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
-        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20')"
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,"
+        " wydatki_nabycia)"
+        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20', '50000')"
     )
     conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
@@ -302,7 +308,8 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")
     assert wiersze[0].suma_odpisow == Decimal("833.33")  # odpis z października nie wchodzi
-    assert wiersze[0].zaliczone_do_kosztow <= wiersze[0].suma_odpisow
+    # Jedyny odpis objęty wykazem (wrzesień) wskazuje wpis KPiR z kol15 = 833,33, a październik odpada z wykazu.
+    assert wiersze[0].zaliczone_do_kosztow == Decimal("833.33")
 
 
 def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3.Connection, kontekst):
@@ -322,6 +329,7 @@ def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3
             opis="Usługa po zakończeniu",
             kwota_netto=Decimal("100"),
             nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
         )
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-10'").fetchone()[0] == 0
@@ -343,6 +351,7 @@ def test_wpis_kpir_z_dniem_zakonczenia_przechodzi(tmp_path, conn: sqlite3.Connec
         opis="Ostatnia usługa",
         kwota_netto=Decimal("100"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
     assert wynik.wpis_id > 0
 
@@ -694,7 +703,8 @@ def test_pit11_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, c
     # Wypłata zatwierdzona za 2026, zaprzestanie 30.06.2026: PIT-11 za 2026 idzie do urzędu i do podatnika
     # do dnia zaprzestania (art. 42g ust. 2 ustawy o PIT). Zwykłe terminy 31.01.2027 i 28.02.2027 znikają.
     monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
-    cfg = _cfg(tmp_path, zakonczenie=date(2026, 6, 30))
+    # Wypłata za 2026 wymaga działalności w tym roku, więc start to 1.01.2026, a nie domyślne 14.07.2026.
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 6, 30), rozpoczecie=date(2026, 1, 1))
 
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 1))
 

@@ -123,16 +123,18 @@ def _korekta_do_zera(
 ) -> None:
     """Korekta FK (typ 1) faktury zw: wiersz przed na `netto` i po na zero, jak zapisuje `faktury`."""
     kor_id = _dodaj_fakture_sprzedazy(
-        conn, numer=numer, data=data, pozycje=(("zw", netto, "0.00"), ("zw", "0.00", "0.00"))
+        conn,
+        numer=numer,
+        seria="FK",
+        koryguje_fakture_id=korygowana_id,
+        typ_korekty=1,
+        data=data,
+        pozycje=(("zw", netto, "0.00"), ("zw", "0.00", "0.00")),
     )
     conn.execute(
         "UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (kor_id,)
     )
-    conn.execute(
-        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1, "
-        "tryb_vat = 'zwolniony_113' WHERE id = ?",
-        (korygowana_id, kor_id),
-    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (kor_id,))
     conn.commit()
     rv.zasilanie_sprzedaz(conn, kor_id)
 
@@ -170,8 +172,10 @@ def test_zw_po_utracie_liczy_oryginal_z_korektami_i_pomija_grupe_zerowa(conn, tm
 
 
 def test_ostrzezenie_status_nieustalony_bez_profilu_przy_czynnym_w_konfiguracji(conn, tmp_path: Path):
-    # Konfiguracja „czynny”, bez profilu: nie wiadomo, czym firma była 5.09.2026, więc faktura zw dostaje ostrzeżenie.
-    # Ta sama data z VAT nie dostaje ostrzeżeń z tej funkcji.
+    # Sprzedaż zw 241 000,00 zł z 1.09.2026 przekracza limit 240 000,00 zł, a żaden profil nie obejmuje tej daty.
+    # Konfiguracja „czynny” nie mówi, czym firma była 5.09.2026, więc status jest nieustalony i faktura zw z 5.09
+    # dostaje ostrzeżenie. Ta sama data z VAT nie dostaje ostrzeżeń z tej funkcji.
+    _zw_113(conn, numer="FV/2026/1", data="2026-09-01", netto="241000.00")
     cfg = _cfg(tmp_path, status_vat="czynny")
     zw = _faktura_do_ostrzezenia(date(2026, 9, 5), "100.00")
     ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(cfg, conn, zw)

@@ -31,6 +31,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "podatek_lokalny.zapisz_decyzje"
 ENCJA = "podatek_lokalny"
@@ -145,7 +146,7 @@ def zapisz_decyzje(
             "program nie prowadzi obok pierwszej.",
             kod="podatek_lokalny.decyzja_istnieje",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         if przed is not None:
             conn.execute("DELETE FROM podatek_lokalny_rata WHERE decyzja_id = ?", (przed.id,))
             conn.execute("DELETE FROM podatek_lokalny_decyzja WHERE id = ?", (przed.id,))

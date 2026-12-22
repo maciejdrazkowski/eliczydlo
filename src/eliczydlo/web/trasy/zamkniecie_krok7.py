@@ -18,6 +18,7 @@ POST z tym samym tokenem dostaje wynik pierwszego.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,7 @@ def _strona(
         "fraza": fraza_zamkniecia(okres, ksiegi_handlowe),
         "token": operacje.nowy_token(),
         "token_pobrania": operacje.nowy_token(),
+        "token_mimo": operacje.nowy_token(),
         "kolumny_listy": KOLUMNY_LISTY,
         "kolumny_kwot": KOLUMNY_KWOT,
         "kolumny_artefaktow": KOLUMNY_ARTEFAKTOW,
@@ -132,6 +134,8 @@ def _strona(
             "poza_zakresem": pods.poza_zakresem_ksiegi,
             "pusty": pods.pusty,
             "ostrzezenie_regul": pods.ostrzezenie_regul,
+            "furtka": pods.furtka,
+            "problemy_obchodzalne": [p.opis for p in pods.problemy_obchodzalne],
         }
     return strona_ekranu(request, kon, "zamkniecie_krok7/zamkniecie.html", kontekst, status=status)
 
@@ -140,6 +144,22 @@ def _strona(
 def zamkniecie(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         return _strona(request, kon, okres_ekranu(request, kon.teraz))
+
+
+def _odpowiedz_po_domknieciu(
+    request: Request,
+    kon: KontekstEkranu,
+    okres: str,
+    token_operacji: str,
+    wykonaj: Callable[[], dict[str, str]],
+) -> Response:
+    wynik, stan = operacje.jednorazowo(kon.ust, f"zamkniecie:{okres}", token_operacji, wykonaj)
+    widok = {
+        "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
+        "blad": "blad" in wynik,
+        "powtorka": stan == "powtorka",
+    }
+    return _strona(request, kon, okres, widok, status=409 if stan == "w_toku" else 200)
 
 
 @router.post("/zamkniecie/zamknij")
@@ -156,6 +176,7 @@ def zamknij(
     with otworz(request, EKRAN) as kon:
         ksiegi_handlowe = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, fraza_zamkniecia(okres, ksiegi_handlowe))
+
         def wykonaj() -> dict[str, str]:
             wynik = polecenia.domknij_miesiac(
                 kon.cfg,
@@ -165,13 +186,41 @@ def zamknij(
             )
             return {"tekst": wynik.komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zamkniecie:{okres}", token_operacji, wykonaj)
-        widok = {
-            "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
-            "blad": "blad" in wynik,
-            "powtorka": stan == "powtorka",
-        }
-        return _strona(request, kon, okres, widok, status=409 if stan == "w_toku" else 200)
+        return _odpowiedz_po_domknieciu(request, kon, okres, token_operacji, wykonaj)
+
+
+@router.post("/zamkniecie/zamknij-mimo-ostrzezen")
+def zamknij_mimo_ostrzezen(
+    request: Request,
+    okres: str = Form(""),
+    potwierdzenie: str = Form(""),
+    uzasadnienie: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Furtka na blokady WYŁĄCZNIE obchodzalne. Brak uzasadnienia albo potwierdzenia odmawia przed tokenem;
+    usługa zapisuje uzasadnienie i listę obejść w dzienniku."""
+    okres = okres_z_napisu(okres or None, "")
+    if not okres:
+        raise HTTPException(status_code=400, detail="Brak okresu.")
+    if not uzasadnienie.strip():
+        raise HTTPException(status_code=400, detail="Zamknięcie mimo ostrzeżeń wymaga uzasadnienia.")
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        ksiegi_handlowe = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
+        sprawdz_potwierdzenie(potwierdzenie, fraza_zamkniecia(okres, ksiegi_handlowe))
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.domknij_miesiac(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zamknięcie miesiąca {okres} mimo ostrzeżeń"),
+                okres=okres,
+                mimo_ostrzezen=True,
+                uzasadnienie=uzasadnienie.strip(),
+            )
+            return {"tekst": wynik.komunikat}
+
+        return _odpowiedz_po_domknieciu(request, kon, okres, token_operacji, wykonaj)
 
 
 @router.post("/zamkniecie/pobierz")

@@ -329,6 +329,9 @@ def zloz_wniosek(
             conn=conn,
         )
         if r.status_code >= 400:
+            if r.status_code < 500:
+                # Odrzucenie przed utworzeniem wniosku: nic nie czeka na wystawienie, klucz nie ma sensu.
+                _sciezka_klucza_oczekujacego(cfg, srodowisko, typ).unlink(missing_ok=True)
             raise _blad(r, f"/certificates/enrollments odrzucone ({r.status_code}): {r.text}")
         dane = r.json()
         return WniosekZlozony(
@@ -548,6 +551,16 @@ def zloz_i_zapisz(
                 f"{plik_p12} już istnieje. Program nie nadpisuje sekretów — "
                 "przenieś albo usuń stary plik i uruchom ponownie.",
                 kod="ksef.certyfikat_plik_istnieje",
+            )
+        if sciezka_klucza.exists():
+            # Poprzedni wniosek czeka na wystawienie (przerwany bieg). Nowy wniosek nadpisałby jego klucz
+            # i zużył kolejny limit, więc odmowa przed siecią.
+            raise KsefError(
+                f"Wniosek {typ} na {srodowisko} czeka na wystawienie: klucz w {sciezka_klucza}. "
+                "Nowy wniosek nadpisałby ten klucz i zużył kolejny limit. Dokończ poprzedni wniosek "
+                "kontynuacją z numerem referencyjnym z aplikacji KSeF (`--referencja`). Jeśli wniosek "
+                "przepadł, usuń ten plik i złóż nowy.",
+                kod="ksef.certyfikat_klucz_oczekujacy_istnieje",
             )
     else:
         # Kontynuacja: wszystkie sprawdzenia lokalne PRZED uwierzytelnieniem,

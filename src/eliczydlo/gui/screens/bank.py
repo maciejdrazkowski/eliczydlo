@@ -81,7 +81,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
@@ -101,6 +101,7 @@ from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
     WynikDopasowania,
     WynikImportu,
+    WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
@@ -133,7 +134,7 @@ _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
 _KOLUMNY_REGUL = ("Wzorzec", "Rodzaj", "Etykieta")
 _KOLUMNY_SALD = ("Wyciąg", "Rachunek", "Różnica")
-_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna")
+_RODZAJE_WPLAT_DLG = ("", *RODZAJE_WPLAT_ZATWIERDZANE)
 _RODZAJE_REGUL_DLG = ("prowizja", "podatek", "zus")
 
 
@@ -197,8 +198,7 @@ class _DialogZatwierdzeniaPropozycji(QDialog):
         # Przelew ZUS: składka zdrowotna z tego przelewu, bez wartości domyślnej.
         zus = propozycja.rodzaj == "zus"
         etykieta_kwota = QLabel(
-            "Składka zdrowotna z tego przelewu (wymagana; przelew może obejmować też składki "
-            "społeczne):"
+            "Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi):"
         )
         etykieta_kwota.setWordWrap(True)
         self._kwota_zdrowotnej = QLineEdit("")
@@ -299,7 +299,8 @@ def _opis_kandydata(wiersz: WierszDoPrzejrzenia) -> str:
     kandydat = wiersz.kandydat
     if kandydat is None:
         return wiersz.powod_braku or "brak propozycji"
-    return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
+    # Id faktury idzie do opisu: pole „id” w oknie przyjmuje id, a nie numer.
+    return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
 
 
 class _DialogRozstrzygniecia(QDialog):
@@ -358,13 +359,8 @@ class _DialogRozstrzygniecia(QDialog):
         grupa.addButton(self._rb_zakup)
         grupa.addButton(self._rb_brak)
 
-        kandydat = wiersz.kandydat
-        if kandydat is not None and kandydat.typ == "sprzedaz":
-            self._rb_sprzedaz.setChecked(True)
-            self._pole_sprzedaz.setText(str(kandydat.faktura_id))
-        elif kandydat is not None and kandydat.typ == "zakup":
-            self._rb_zakup.setChecked(True)
-            self._pole_zakup.setText(str(kandydat.faktura_id))
+        # Kandydat z automatu jest tylko podpowiedzią (pozycja niepewna): nie zaznaczam go ani nie wpisuję jego id,
+        # żeby jeden Enter nie zapisał dopasowania bez potwierdzenia. Podpowiedź jest w etykiecie nad polami.
 
         wiersz_sprzedaz = QHBoxLayout()
         wiersz_sprzedaz.addWidget(self._rb_sprzedaz)
@@ -922,6 +918,8 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_ROZSTRZYGNIJ:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
+            if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
+                QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
@@ -1165,7 +1163,7 @@ class EkranBank(QWidget):
         for w, r in enumerate(rozjazdy):
             self._tabela_sald.setItem(w, 0, QTableWidgetItem(f"#{r.wyciag_id}"))
             self._tabela_sald.setItem(w, 1, QTableWidgetItem(r.rachunek_wlasny))
-            self._tabela_sald.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(r.roznica)} zł"))
+            self._tabela_sald.setItem(w, 2, QTableWidgetItem(r.roznica_tekst))
         if rozjazdy:
             self._etykieta_sald.setText("\n\n".join(r.opis for r in rozjazdy))
         else:

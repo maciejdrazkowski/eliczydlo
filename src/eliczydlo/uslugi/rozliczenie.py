@@ -80,6 +80,7 @@ Import `uslugi.kpir` jest tu świadomie NIEOBECNY, mimo że kusi
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
@@ -107,10 +108,12 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
@@ -132,6 +135,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 # Uwaga nazewnicza: `DanePulpitu.blokady`
@@ -148,10 +152,6 @@ from eliczydlo.uslugi.wejscie import operacja
 _POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
     ("podatnik_data_urodzenia", "Data urodzenia podatnika (wymagana w JPK_V7M)"),
     ("podatnik_email", "E-mail podatnika (wymagany w JPK_V7M)"),
-    (
-        "kwota_przychodu_2024",
-        "Kwota przychodu z zeznania PIT za 2024 r. (dane autoryzujące do bramki JPK)",
-    ),
 )
 
 
@@ -183,6 +183,12 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
                 "żadnego kontrahenta jako pracodawcy. Gdy podatnik nigdy nie miał pracodawcy, "
                 "wpisz [podatki] brak_pracodawcow = true"
             )
+        # Kwota przychodu w danych autoryzujących to przychód z zeznania za rok wysyłki minus 2
+        # (`jpk.metadane`), więc w styczniu 2027 r. potrzebny jest klucz `kwota_przychodu_2025`.
+        try:
+            cfg.kwota_przychodu_za_rok(_dzis().year - 2)
+        except KonfiguracjaError as blad:
+            blokady.append(str(blad))
     else:
         try:
             cfg.spolka_email
@@ -370,11 +376,11 @@ def _komunikat_wysylka_zablokowana(okres: str, problemy: tuple[Problem, ...]) ->
     )
 
 
-def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
-    """Treść odmowy zamknięcia roku (kod `rozliczenie.rok_niegotowy`)."""
+def _komunikat_rok_niegotowy(etykieta: str, wg_miesiaca: dict[str, tuple[Problem, ...]]) -> str:
+    """Treść odmowy zamknięcia roku albo okresu obrotowego (kod `rozliczenie.rok_niegotowy`)."""
     ile = sum(len(p) for p in wg_miesiaca.values())
     czesci = [
-        f"Nie można zamknąć roku {rok} — "
+        f"Nie można zamknąć {etykieta} — "
         f"{liczebnik(ile, 'warunek', 'warunki', 'warunków')} "
         f"niespełnion{'y' if ile == 1 else 'e'} w zamkniętych już "
         "miesiącach:"
@@ -383,7 +389,7 @@ def _komunikat_rok_niegotowy(rok: int, wg_miesiaca: dict[str, tuple[Problem, ...
         czesci.append(f"  {okres}:")
         czesci.append(_wypunktowanie(problemy))
     czesci.append(
-        "Zamknięcia roku NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
+        "Zamknięcia NIE DA SIĘ COFNĄĆ. Zamknięty miesiąc nie znaczy "
         "„sprawdzony na zawsze” — próba wysyłki mogła się otworzyć po "
         "zapieczętowaniu miesiąca i wtedy nikt jej już nie pyta."
     )
@@ -1045,8 +1051,14 @@ def _problemy_ksiag(
             )
         )
 
-    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(conn, na_dzien=na_dzien)
-    if not zgodnosc.zgodne:
+    # Dwa konta rozrachunkowe: 200 (należności) i 210 (zobowiązania). Każde liczy się osobno,
+    # bo rozjazd na 210 nie zmienia salda 200 i bez tej pętli nikt by go nie zobaczył.
+    for konto in (ksiegi_rozrachunki.KONTO_ODBIORCY, ksiegi_rozrachunki.KONTO_DOSTAWCY):
+        zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
+            conn, na_dzien=na_dzien, konto_syntetyczne=konto
+        )
+        if zgodnosc.zgodne:
+            continue
         problemy.append(
             Problem(
                 kod="rozrachunki_niezgodne_z_ksiega",
@@ -1073,7 +1085,7 @@ def _problemy_ksiag(
                     "nierozdysponowaną albo dekretem, przy którym zapomniano "
                     "otworzyć rozrachunku. Obejrzyj zapisy tego konta:\n"
                     f"        python -m eliczydlo ksiegi ksiega --okres "
-                    f"{okres_obrotowy.id} --konto {zgodnosc.konto_numer} "
+                    f"{okres_obrotowy.id} --konto {zgodnosc.konto_numer} --z-analityka "
                     f"--na-dzien {na_dzien.isoformat()}"
                 ),
             )
@@ -1129,7 +1141,10 @@ def _problemy_kontrola(
         # OKRESU. Samo `!=` odsialoby ja ze wszystkich miesiecy naraz, czyli
         # zniknelaby po cichu dokladnie ta faktura, ktora wyszla do KSeF i o
         # ktorej nie wiadomo, gdzie ja zaksiegowac.
-        if faktura.miesiac is not None and faktura.miesiac != okres:
+        if ksiegi_handlowe:
+            if not _faktura_blokuje_miesiac_ksiag(faktura, okres):
+                continue
+        elif faktura.miesiac is not None and faktura.miesiac != okres:
             continue
         problemy.append(
             Problem(
@@ -1199,6 +1214,19 @@ def _problemy_kontrola(
         )
 
     return problemy
+
+
+def _faktura_blokuje_miesiac_ksiag(faktura: uslugi_faktury.FakturaNiezaksiegowana, okres: str) -> bool:
+    """Czy faktura sprzedaży bez dekretu blokuje miesiąc `okres` na torze ksiąg.
+
+    Blokuje każdy miesiąc, w którym leży jej data sprzedaży (obowiązek VAT, art. 19a ust. 1 ustawy o VAT,
+    i data operacji dekretu) albo data wystawienia. Miesiąc wystawienia sam nie wystarcza: faktura wystawiona
+    4.01 za sprzedaż z 31.12 leży w grudniu, a grudzień nie może się domknąć bez niej. Bez obu dat
+    faktura należy do każdego miesiąca, jak brak daty w `_nalezy_do_okresu`."""
+    daty = [d for d in (faktura.data_sprzedazy, faktura.data_wystawienia) if d is not None]
+    if not daty:
+        return True
+    return any(d.strftime("%Y-%m") == okres for d in daty)
 
 
 def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
@@ -1372,12 +1400,46 @@ def _dzis() -> date:
     return zegar.teraz().date()
 
 
+def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 toru KPiR z tego, co pokazują karty: PIT-36L i składka z `_dane_pit_lub_powod`, VAT z
+    `_kwoty_vat_wg_metody`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem, a nie "Zakończone"
+    nad kartą z myślnikiem (PIT-36L, składka i "Razem" to "—", gdy brak okresu ubezpieczenia albo na ryczałcie)."""
+    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    if dane is None:
+        return "Zablokowane", powod_pit
+    kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
+    if kwota_vat is None:
+        return "Zablokowane", zastrzezenie
+    return "Zakończone", ""
+
+
+def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` złożono JPK VAT albo VAT nie dotyczy. Brak nierozstrzygniętej próby nie dowodzi złożenia:
+    czysty miesiąc bez wysyłki dawał "Zakończone" przy kroku Wysyłki. Złożenie to nieodrzucony wpis w rejestrze złożeń
+    (`v_zlozenie`, czyli wysyłka programu i odnotowane ręcznie). Metoda nieznana (`None`) to brak złożenia, nie cicha miesięczna."""
+    if (
+        podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
+        and not _vat_utracony_w_miesiacu(cfg, conn, okres)
+    ):
+        return True
+    kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if kwartalna is None:
+        return False
+    warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
+    return zlozenia_model.zlozono_warunkiem(conn, warunek, okres)
+
+
 def _miesiac_trwa(okres: str) -> bool:
     """`True`, gdy miesiąc `okres` ('RRRR-MM') się jeszcze nie skończył: bieżący albo przyszły.
 
     Zamknięcie miesiąca pieczętuje księgę za cały miesiąc, więc miesiąca w toku nie wolno zamknąć ani
     przez `stan_miesiaca` (przycisk), ani przez `waliduj_gotowosc_miesiaca` (CLI, okno, furtka)."""
     return okres >= f"{_dzis():%Y-%m}"
+
+
+def _poza_zakresem(cfg: Konfiguracja, okres: str) -> bool:
+    """`True`, gdy miesiąc `okres` ('RRRR-MM') leży przed początkiem prowadzonej księgi."""
+    return okres < cfg.data_rozpoczecia.strftime("%Y-%m")
 
 
 def stan_miesiaca(
@@ -1428,7 +1490,7 @@ def stan_miesiaca(
         okres_obrotowy_miesiaca(conn, okres) if ksiegi_handlowe else None
     )
     zamkniety = czy_miesiac_zamkniety(cfg, conn, okres)
-    poza_zakresem = okres < cfg.data_rozpoczecia.strftime("%Y-%m")
+    poza_zakresem = _poza_zakresem(cfg, okres)
 
     problemy_1 = _problemy_dokumenty(cfg, conn, okres, rok)
     problemy_2 = _problemy_bank(conn, okres)
@@ -1467,8 +1529,7 @@ def stan_miesiaca(
         status_4 = "Oczekuje"
         powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
     else:
-        status_4 = "Zakończone"
-        powod_4 = ""
+        status_4, powod_4 = _stan_kroku_wyliczen_kpir(cfg, conn, okres)
 
     # Krok 5 — ekran Wysyłki pokazuje go jako „Zablokowane", gdy problemy
     # wcześniejszych kroków czynią księgę niekompletną.
@@ -1483,6 +1544,9 @@ def stan_miesiaca(
     else:
         status_5 = _status_z_problemow(problemy_5)
         powod_5 = ""
+        if status_5 == "Zakończone" and not _jpk_zlozony(cfg, conn, okres):
+            status_5 = "Oczekuje"
+            powod_5 = f"Plik JPK za {okres} nie został jeszcze złożony."
 
     # Krok 6 — płatności. NIGDY nie blokuje niczego: to nie jest blokada
     # wynikająca z przepisu. Wpłata podatku jest faktem gospodarczym, wolno
@@ -1492,7 +1556,9 @@ def stan_miesiaca(
     # Zakończony jest, gdy zapłacono należne kwoty tego okresu (`_status_kroku_6`).
     # Sam zbiór rodzajów z toru nie wystarcza: kwartalnik nie płaci VAT w miesiącach 1
     # i 2, a spółka cywilna nie płaci PIT. Pozycje liczy ten sam kod co ekran Płatności.
-    status_6: Status = _status_kroku_6(cfg, conn, okres)
+    # Miesiąc sprzed `cfg.data_rozpoczecia` nie ma zobowiązań do policzenia: ich wyliczenie sięga od początku
+    # roku i na takim zakresie kończy się wyjątkiem zamiast odmową. Krok 6 zostaje „Oczekuje” jak krok 7.
+    status_6: Status = "Oczekuje" if poza_zakresem else _status_kroku_6(cfg, conn, okres)
 
     problemy = tuple(problemy_1 + problemy_2 + problemy_3 + problemy_5)
     blokujace_zamkniecie = tuple(p for p in problemy if p.blokuje_zamkniecie)
@@ -1627,6 +1693,13 @@ def waliduj_gotowosc_miesiaca(
             "możliwe jest dopiero po jego końcu. Tej odmowy nie obchodzi nawet `--mimo-ostrzezen`.",
             kod="rozliczenie.miesiac_trwa",
         )
+    if _poza_zakresem(cfg, okres):
+        # Jak wyżej: poza podziałem na blokady, bo księgi za ten miesiąc nie ma i nie ma czego pieczętować.
+        raise RozliczenieError(
+            f"Miesiąc {okres} jest przed początkiem prowadzonej księgi ({cfg.data_rozpoczecia.isoformat()}). "
+            "Nie ma w nim czego zamknąć, a pieczęci nie da się cofnąć. Tej odmowy nie obchodzi `--mimo-ostrzezen`.",
+            kod="rozliczenie.miesiac_poza_zakresem",
+        )
     blokujace = tuple(
         p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_zamkniecie
     )
@@ -1683,11 +1756,28 @@ def waliduj_gotowosc_wysylki(
     księgi, braki konfiguracji). Dwie różne sygnatury na jedną parę
     bliźniaczych bram byłyby pułapką przy czytaniu; wołający
     (`wyslij_v7m_i_zapisz`) i tak `cfg` ma."""
-    blokujace = tuple(p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_wysylke)
+    blokujace = tuple(
+        p
+        for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
+        for p in stan_miesiaca(cfg, conn, miesiac).problemy
+        if p.blokuje_wysylke
+    )
     if blokujace:
         raise RozliczenieError(
             _komunikat_wysylka_zablokowana(okres, blokujace), kod="rozliczenie.wysylka_zablokowana"
         )
+
+
+def _miesiace_bramki_wysylki(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Miesiące, których blokady zatrzymują plik za `okres`.
+
+    Kwartalny JPK_V7K za miesiąc 3 kwartału nieśie sprzedaż wszystkich trzech miesięcy (`jpk.dane
+    .zbierz_kwartal`), więc nieudokumentowana sprzedaż z miesiąca 1 albo 2 zaniża deklarację tak samo jak
+    z miesiąca 3. Pliki za miesiące 1 i 2 mają tylko swój miesiąc, więc sprawdza się tylko on."""
+    if int(okres[5:7]) % 3 != 0 or podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
+        return (okres,)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return tuple(f"{rok}-{numer:02d}" for numer in range(miesiac - 2, miesiac + 1))
 
 
 def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> None:
@@ -1749,6 +1839,31 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
     else:
         miesiace = [f"{rok}-{numer:02d}" for numer in range(1, 13)]
 
+    _odmow_gdy_miesiace_niegotowe(cfg, conn, miesiace, f"roku {rok}")
+
+
+def waliduj_gotowosc_okresu_obrotowego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_obrotowy: ksiegi_model.OkresObrotowy
+) -> None:
+    """Bramka pieczęci okresu obrotowego (`ksiegi zamknij`, okno, strona).
+
+    Te same blokady co `waliduj_gotowosc_roku`, ale po miesiącach TEGO okresu: spółka z okresem
+    innym niż rok kalendarzowy nie może zapieczętować okresu, w którym została otwarta próba wysyłki
+    do KSeF albo JPK i faktura bez dekretu. Pieczęć jest nieodwracalna,
+    a po niej wyzwalacze migracji 0036 nie wpuszczają już żadnego dekretu do okresu.
+
+    Wołana w `klienci.polecenia.zamknij_okres` w tej samej transakcji co pieczęć."""
+    _odmow_gdy_miesiace_niegotowe(
+        cfg,
+        conn,
+        _miesiace_okresu_obrotowego(okres_obrotowy),
+        f"okresu obrotowego „{okres_obrotowy.nazwa}”",
+    )
+
+
+def _odmow_gdy_miesiace_niegotowe(
+    cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: list[str], etykieta: str
+) -> None:
     wg_miesiaca: dict[str, tuple[Problem, ...]] = {}
     for okres in miesiace:
         stan = stan_miesiaca(cfg, conn, okres)
@@ -1762,7 +1877,7 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
 
     if wg_miesiaca:
         raise RozliczenieError(
-            _komunikat_rok_niegotowy(rok, wg_miesiaca), kod="rozliczenie.rok_niegotowy"
+            _komunikat_rok_niegotowy(etykieta, wg_miesiaca), kod="rozliczenie.rok_niegotowy"
         )
 
 
@@ -1851,6 +1966,13 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
     "PIT-36L — nie dotyczy spółki z o.o.: podatek dochodowy osoby prawnej "
     "liczy się jako CIT (karta „Zaliczka CIT” wyżej), a PIT-36L jest "
     "zeznaniem osoby fizycznej opodatkowanej liniowo.",
+)
+
+#: Zdanie na miesiącu, który nie jest miesiącem zaliczki kwartalnej: karty CIT nie ma w kroku 4 ani w sumie.
+ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA = (
+    "Zaliczka CIT — w tym miesiącu zaliczki nie ma. Społka na zaliczkach kwartalnych płaci je "
+    "za marzec, czerwiec, wrzesień i grudzień, w terminie do 20. dnia miesiąca po kwartale "
+    "(art. 25 ust. 1b i 1c ustawy o CIT)."
 )
 
 #: Zdania „nie dotyczy” dla spółki cywilnej. Dochód dzielą wspólnicy według udziałów (art. 8
@@ -1991,14 +2113,16 @@ def _kwoty_vat_wg_metody(
       o wpłacie kwartalnej;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+    utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False and not utrata:
         return (
             Decimal("0"),
             Decimal("0"),
             Decimal("0"),
             podatki_profil.TEKST_VAT_NIE_DOTYCZY,
         )
-    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    # Po utracie zwolnienia deklaracją miesiąca jest JPK_V7M, więc metoda kwartalna z profilu nie obowiązuje.
+    metoda = False if utrata else podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if metoda is None:
         dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
         return (
@@ -2088,11 +2212,24 @@ def _wyliczenia_miesiaca_ksiegi(
     zaliczka_cit, _ = _zaliczka_cit_lub_powod(cfg, conn, okres)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
-    cit = _pozycja_cit(cfg, conn, okres)
     vat = _vat_wyliczenie(kwoty_vat)
-
-    razem_cit: Decimal | None = None
     kwota_vat = kwoty_vat[0]
+    # W miesiącu bez zaliczki kwartalnej karta CIT z kwotą byłaby zobowiązaniem, którego nie ma;
+    # ten sam kalendarz, który krok 6 stosuje do wiersza CIT, rozstrzyga o tym.
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    if not powod_kalendarza and okres not in miesiace_zaliczek:
+        return WyliczeniaMiesiaca(
+            okres=okres,
+            pozycje=(vat,),
+            nie_dotyczy=NIE_DOTYCZY_SPOLKI + (ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA,),
+            razem_tekst=_KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł",
+            razem=kwota_vat,
+            wersja_regul=rejestr_regul.wersja_regul_cit(date.fromisoformat(f"{okres}-01")),
+            policzono_ts="",
+        )
+
+    cit = _pozycja_cit(cfg, conn, okres)
+    razem_cit: Decimal | None = None
     if zaliczka_cit is None or kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
     else:
@@ -2220,11 +2357,11 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
             zastrzezenie=dane.zastrzezenie_zaliczki,
-            kwota=wynik.zaliczka_biezaca,
+            kwota=wynik.zaliczka_do_zaplaty,
             podstawa=wynik.dochod_narastajaco,
             odliczenia=dane.odliczenie_skladki_zdrowotnej,
         )
@@ -2243,7 +2380,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     razem: Decimal | None = None
     kwota_vat = kwoty_vat[0]
     if dane is not None and kwota_vat is not None:
-        razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + kwota_vat
+        razem = dane.wynik.zaliczka_do_zaplaty + dane.wynik.skladka_zdrowotna + kwota_vat
     razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
@@ -2289,6 +2426,18 @@ class WysylkiMiesiaca:
     cele_nawigacji: tuple[str, ...]
 
 
+def _otwarta_proba(conn: sqlite3.Connection, okres: str, tabela_proby: uslugi_jpk.TabelaProby) -> sqlite3.Row | None:
+    """Nierozstrzygnięta próba wysyłki za `okres`: najpierw `prod`, potem `test`. To jedyne środowiska bramki
+    e-Dokumenty (`jpk.bramka.SRODOWISKA`), a wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą poszłaby
+    (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko). Nie zmienia to „złożono w urzędzie” ani blokady
+    zamknięcia miesiąca, bo te liczą wyłącznie `prod`."""
+    for srodowisko in ("prod", "test"):
+        proba = uslugi_jpk.nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela_proby)
+        if proba is not None:
+            return proba
+    return None
+
+
 def _pozycja_jpk_vat(
     conn: sqlite3.Connection, okres: str, *, kwartalna: bool
 ) -> PozycjaWysylki:
@@ -2315,7 +2464,7 @@ def _pozycja_jpk_vat(
         "proba_wysylki_jpk_v7k" if kwartalna else "proba_wysylki_jpk"
     )
     deklaracja = conn.execute(
-        f"SELECT sciezka_xml FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
+        f"SELECT sciezka_xml, wygenerowano_ts FROM {tabela_deklaracji} WHERE okres = ?", (okres,)
     ).fetchone()
     wygenerowany = deklaracja is not None and deklaracja["sciezka_xml"]
 
@@ -2332,72 +2481,74 @@ def _pozycja_jpk_vat(
         "" if wygenerowany else f"{rodzaj} nie został jeszcze wygenerowany dla tego okresu.",
     )
 
-    if wiersz is not None:
-        status = wiersz["status"]
-        if status == "odrzucone":
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-                EtapWysylki(
-                    "Wysłanie", "blad", wiersz["komunikat_bledu"] or "Bramka odrzuciła deklarację."
-                ),
-                EtapWysylki("UPO / poświadczenie", "blad", "Brak UPO — deklaracja odrzucona."),
-            )
-            mozna_wyslac = False
-            powod_odmowy = "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
-        else:
-            ma_upo = bool(wiersz["sciezka_upo"])
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-                EtapWysylki("Wysłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
-                EtapWysylki(
-                    "UPO / poświadczenie",
-                    "zakonczony" if ma_upo else "w_toku",
-                    wiersz["sciezka_upo"] or "Oczekiwanie na UPO z bramki.",
-                ),
-            )
-            mozna_wyslac = False
-            powod_odmowy = f"Deklaracja za {okres} została już wysłana."
+    proba = _otwarta_proba(conn, okres, tabela_proby)
+    if wiersz is not None and wiersz["status"] != "odrzucone":
+        ma_upo = bool(wiersz["sciezka_upo"])
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
+            EtapWysylki("Wysyłanie", "zakonczony", f"Wysłano {wiersz['wyslano_ts']}."),
+            EtapWysylki(
+                "UPO / poświadczenie",
+                "zakonczony" if ma_upo else "w_toku",
+                wiersz["sciezka_upo"] or "Oczekiwanie na UPO z bramki.",
+            ),
+        )
+        mozna_wyslac = False
+        powod_odmowy = f"Deklaracja za {okres} została już wysłana."
+    elif proba is not None:
+        # Otwarta próba jest sprawdzana PRZED odrzuceniem: wisząca wysyłka po odrzuceniu nie może
+        # wyglądać jak zwykłe „popraw i wygeneruj”, bo wynik na bramce nie jest znany.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", f"Wysyłka rozpoczęta {proba['rozpoczeto_ts']}."),
+            EtapWysylki("Wysyłanie", "w_toku", "Wynik nierozstrzygnięty — bramka nie potwierdziła odpowiedzi."),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = False
+        powod_odmowy = (
+            f"Nierozstrzygnięta poprzednia próba wysyłki na bramkę '{proba['srodowisko']}' "
+            f"({tabela_proby} id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
+            f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy plik za {okres} "
+            "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
+            "wyśle deklaracji drugi raz."
+        )
+    elif wiersz is not None and wygenerowany and deklaracja["wygenerowano_ts"] > wiersz["wyslano_ts"]:
+        # Odrzucenie zostaje w rejestrze, ale XML wygenerowany PO nim można wysłać ponownie: serwis blokuje
+        # tylko otwartą próbę (`uslugi.jpk.wyslij_v7m_i_zapisz`), a nie odrzuconą wysyłkę.
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki(
+                "Wysłanie",
+                "oczekuje",
+                f"Poprzednia wysyłka odrzucona: {wiersz['komunikat_bledu'] or 'bramka odrzuciła deklarację'}. "
+                "Plik wygenerowano ponownie.",
+            ),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = True
+        powod_odmowy = ""
+    elif wiersz is not None:
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
+            EtapWysylki(
+                "Wysłanie", "blad", wiersz["komunikat_bledu"] or "Bramka odrzuciła deklarację."
+            ),
+            EtapWysylki("UPO / poświadczenie", "blad", "Brak UPO — deklaracja odrzucona."),
+        )
+        mozna_wyslac = False
+        powod_odmowy = "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
     else:
-        # Wisząca próba blokuje wysyłkę na TĘ SAMĄ bramkę, na którą by poszła
-        # (`uslugi.jpk.wyslij_v7m_i_zapisz` sprawdza ją per środowisko):
-        # `prod` i `test` to jedyne środowiska bramki e-Dokumenty
-        # (`jpk.bramka.SRODOWISKA`). Panel pokazuje ją tutaj, żeby przycisk
-        # nie był aktywny dla wysyłki, którą usługa i tak odrzuci. Nie zmienia
-        # to „złożono w urzędzie" ani blokady zamknięcia miesiąca — te liczą
-        # wyłącznie `prod`.
-        proba: sqlite3.Row | None = None
-        for srodowisko_proby in ("prod", "test"):
-            proba = uslugi_jpk.nierozstrzygnieta_proba(
-                conn, okres, srodowisko_proby, tabela=tabela_proby
-            )
-            if proba is not None:
-                break
-        if proba is not None:
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "zakonczony", f"Wysyłka rozpoczęta {proba['rozpoczeto_ts']}."),
-                EtapWysylki("Wysłanie", "w_toku", "Wynik nierozstrzygnięty — bramka nie potwierdziła odpowiedzi."),
-                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
-            )
-            mozna_wyslac = False
-            powod_odmowy = (
-                f"Nierozstrzygnięta poprzednia próba wysyłki na bramkę '{proba['srodowisko']}' "
-                f"({tabela_proby} id={proba['id']}, {proba['rozpoczeto_ts']}) — nie wolno "
-                f"wysłać ponownie. Sprawdź w e-Urzędzie Skarbowym, czy plik za {okres} "
-                "jest zarejestrowana; dopóki ten wiersz nie ma `zakonczono_ts`, program nie "
-                "wyśle deklaracji drugi raz."
-            )
-        else:
-            etapy = (
-                etap_walidacji,
-                EtapWysylki("Zatwierdzenie", "oczekuje", ""),
-                EtapWysylki("Wysłanie", "oczekuje", ""),
-                EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
-            )
-            mozna_wyslac = bool(wygenerowany)
-            powod_odmowy = "" if wygenerowany else f"Najpierw wygeneruj {rodzaj} (ekran VAT i JPK)."
+        etapy = (
+            etap_walidacji,
+            EtapWysylki("Zatwierdzenie", "oczekuje", ""),
+            EtapWysylki("Wysłanie", "oczekuje", ""),
+            EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
+        )
+        mozna_wyslac = bool(wygenerowany)
+        powod_odmowy = "" if wygenerowany else f"Najpierw wygeneruj {rodzaj} (ekran VAT i JPK)."
 
     if kwartalna:
         # „Deklaracja kwartalna” TYLKO za miesiąc 3 kwartału; pliki za
@@ -2429,9 +2580,10 @@ def _pozycja_jpk(
     dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
     if dotyczy is False:
+        utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
         return PozycjaWysylki(
             nazwa="JPK",
-            podpis="VAT nie dotyczy",
+            podpis="VAT należny: utrata zwolnienia" if utrata else "VAT nie dotyczy",
             etapy=(
                 EtapWysylki("Walidacja", "oczekuje", ""),
                 EtapWysylki("Zatwierdzenie", "oczekuje", ""),
@@ -2439,7 +2591,7 @@ def _pozycja_jpk(
                 EtapWysylki("UPO / poświadczenie", "oczekuje", ""),
             ),
             mozna_wyslac=False,
-            powod_odmowy=podatki_profil.TEKST_VAT_NIE_DOTYCZY,
+            powod_odmowy=TEKST_VAT_UTRATA if utrata else podatki_profil.TEKST_VAT_NIE_DOTYCZY,
         )
     if metoda is None:
         return PozycjaWysylki(
@@ -2486,14 +2638,51 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
         mozna_wyslac = False
         powod_odmowy = "Rozstrzygnij otwarte próby wysyłki do KSeF (`ksef rozstrzygnij`) najpierw."
     else:
-        etapy = (
-            EtapWysylki("Walidacja", "zakonczony", ""),
-            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-            EtapWysylki("Wysłanie", "zakonczony", ""),
-            EtapWysylki("UPO / poświadczenie", "zakonczony", ""),
-        )
-        mozna_wyslac = True
-        powod_odmowy = ""
+        # Etapy liczą się ze stanu faktur sprzedaży okresu, nie z samego braku prób: brak prób przy
+        # fakturach niewysłanych albo odrzuconych nie znaczy, że KSeF je przyjął.
+        statusy = [
+            r[0]
+            for r in conn.execute(
+                "SELECT status FROM faktura_sprzedazy "
+                "WHERE data_wystawienia IS NULL OR substr(data_wystawienia, 1, 7) = ?",
+                (okres,),
+            ).fetchall()
+        ]
+        niewyslane = sum(1 for s in statusy if s in ("robocza", "offline"))
+        odrzucone = sum(1 for s in statusy if s == "odrzucona")
+        bez_upo = sum(1 for s in statusy if s == "wyslana")
+        if not statusy:
+            etapy = tuple(
+                EtapWysylki(nazwa, "oczekuje", "Nie dotyczy: w tym okresie nie ma faktur sprzedaży.")
+                for nazwa in ("Walidacja", "Zatwierdzenie", "Wysłanie", "UPO / poświadczenie")
+            )
+            mozna_wyslac = False
+            powod_odmowy = "W tym okresie nie ma faktur sprzedaży, więc nie ma czego wysyłać do KSeF."
+        else:
+            uwagi = []
+            if niewyslane:
+                uwagi.append(f"{niewyslane} niewysłanych")
+            if odrzucone:
+                uwagi.append(f"{odrzucone} odrzuconych przez KSeF")
+            if bez_upo:
+                uwagi.append(f"{bez_upo} bez UPO")
+            opis = ", ".join(uwagi) + "." if uwagi else f"Wszystkie {len(statusy)} faktur przyjęte przez KSeF."
+            etapy = (
+                EtapWysylki("Walidacja", "oczekuje" if niewyslane else "zakonczony", opis if niewyslane else ""),
+                EtapWysylki("Zatwierdzenie", "oczekuje" if niewyslane else "zakonczony", ""),
+                EtapWysylki(
+                    "Wysłanie",
+                    "blad" if odrzucone else "oczekuje" if niewyslane else "w_toku" if bez_upo else "zakonczony",
+                    opis,
+                ),
+                EtapWysylki(
+                    "UPO / poświadczenie",
+                    "blad" if odrzucone else "oczekuje" if niewyslane or bez_upo else "zakonczony",
+                    opis,
+                ),
+            )
+            mozna_wyslac = True
+            powod_odmowy = ""
 
     return PozycjaWysylki(
         nazwa="KSeF",
@@ -2544,8 +2733,8 @@ class ZobowiazanieDoZaplaty:
     #: ekran WWW formatuje je sam, a `*_tekst` zostają dla okna i CLI.
     kwota: Decimal | None = None
     zaplacono: Decimal | None = None
-    #: Kwota należna za sam miesiąc, bez odjęcia wpłat, tam gdzie `kwota` jest resztą po wpłatach (zaliczka CIT,
-    #: którą `do_zaplaty` po zapłaceniu zeruje). `None` znaczy, że `kwota` już jest należna za miesiąc.
+    #: Kwota należna za sam miesiąc, bez odjęcia wpłat, tam gdzie `kwota` może nieść też zaległość z wcześniejszych
+    #: miesięcy (zaliczka CIT, liczona narastająco). `None` znaczy, że `kwota` już jest należna za sam miesiąc.
     kwota_za_miesiac: Decimal | None = None
     #: Dlaczego kwoty nie ma (`""`, gdy kwota jest znana). Ten sam powód, który stoi w
     #: `nazwa` pozycji, bez prefiksu nazwy, żeby komunikat kodu QR mógł go zacytować
@@ -2553,6 +2742,21 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
+    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
+    #: drugi raz do `pozostalo`.
+    reszta_po_wplatach: bool = False
+
+    @property
+    def pozostalo(self) -> Decimal | None:
+        """Reszta do zapłaty po wpłatach: to, co kolumna „Kwota do zapłaty” i kod QR mają przelać.
+        `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
+        if self.kwota is None:
+            return None
+        if self.reszta_po_wplatach:
+            return self.kwota
+        if self.zaplacono is None:
+            return None
+        return max(self.kwota - self.zaplacono, Decimal("0"))
 
 
 @dataclass(frozen=True)
@@ -2613,6 +2817,25 @@ def _termin_wplaty_vat_kwartalnej(rok: int, koniec_kwartalu: int) -> date:
     return _termin_kolejnego_miesiaca(rok, koniec_kwartalu, 25)
 
 
+#: Zdanie o VAT w miesiącu, w którym zwolnienie straciło moc (art. 113 ust. 5 ustawy o VAT): profil
+#: nadal może mówić „zwolniony”, ale VAT jest już należny i deklaracją jest JPK_V7M.
+TEKST_VAT_UTRATA = (
+    "VAT należny: w tym miesiącu zwolnienie z VAT straciło moc (art. 113 ust. 5 ustawy o VAT, "
+    "Dz.U. 2026 poz. 1263). Trzeba złożyć VAT-R i uzupełnić profil podatkowy (czynny, metoda "
+    "miesięczna), żeby program wygenerował JPK_V7M za ten miesiąc."
+)
+
+
+def _vat_utracony_w_miesiacu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """`True`, gdy zwolnienie z VAT straciło moc do ostatniego dnia `okres` (status z rejestru sprzedaży,
+    nie z profilu). Ten sam odczyt co w `_zobowiazanie_vat`, żeby wiersze Wysyłki, Wyliczenia i Płatności
+    nie rozchodziły się z kwotą do zapłaty."""
+    rok = int(okres[:4])
+    miesiac = int(okres[5:7])
+    ostatni = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
+    return uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, ostatni) == "utrata"
+
+
 def _informacja_vat(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> tuple[str, ...]:
@@ -2628,6 +2851,8 @@ def _informacja_vat(
     z powodem. Ostrzeżenie o 12 miesiącach od rejestracji (art. 99 ust. 3a
     pkt 1 ustawy o VAT) dochodzi dla kwartalnika w każdym jego miesiącu."""
     if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+        if _vat_utracony_w_miesiacu(cfg, conn, okres):
+            return (TEKST_VAT_UTRATA,)
         return (podatki_profil.TEKST_VAT_NIE_DOTYCZY,)
     if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
         return ()
@@ -2664,6 +2889,10 @@ def _termin_kolejnego_miesiaca(rok: int, miesiac: int, dzien: int) -> date:
 def _status_zobowiazania(
     nalezna: Decimal, zaplacona: Decimal
 ) -> Literal["nieoplacone", "czesciowo", "oplacone"]:
+    # Zobowiązanie równe zero (nadwyżka VAT naliczonego, zerowa zaliczka) nie ma czego wpłacić: jest wyrównane,
+    # a nie „nieopłacone” z plakietką, której nie da się zdjąć.
+    if nalezna <= 0:
+        return "oplacone"
     if zaplacona <= 0:
         return "nieoplacone"
     if zaplacona >= nalezna:
@@ -2671,12 +2900,38 @@ def _status_zobowiazania(
     return "czesciowo"
 
 
+def _nalezna_cit_miesiaca(zaliczka_cit: podatki_cit.Zaliczka, wplacono: Decimal) -> Decimal:
+    """Zaliczka CIT za miesiąc PRZED wpłatami tego miesiąca.
+
+    `zaliczka_cit.zaplacono` to wpłaty za miesiące do bieżącego włącznie, a `wplacono` to wpłaty za
+    sam bieżący miesiąc, liczone tym samym filtrem okresu obrotowego (`suma_zaplacona_za_okresy_do`).
+    Różnica to więc wpłaty za miesiące wcześniejsze. Odejmowanie tej kwoty dwa razy (raz tu, raz
+    przy sumie kroku 6) zaniżało zaliczkę, której wpłata częściowa jeszcze nie zamknęła."""
+    return zaliczka_cit.nalezna_za_miesiac(zaliczka_cit.zaplacono - wplacono)
+
+
+def tytul_zaliczki_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """Tytuł przelewu zaliczki CIT za `okres`: jedno miejsce dla kroku 6 spółki i kodu QR. Kartoteka kwartalna
+    składa okres `RRKk` (kwartał kalendarzowy, w którym leży miesiąc, art. 25 ust. 1b ustawy o CIT, tak jak
+    `uslugi.cit.miesiace_zaliczek`), miesięczna `RRMMM`. Symbol `CIT` to wykaz mikrorachunku, nie `CIT-8`."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
+    if (
+        okres_obrotowy is not None
+        and uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_obrotowy.id) == "kwartalna"
+    ):
+        return podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, kwartal=(miesiac - 1) // 3 + 1, nip=cfg.firma_nip
+        )
+    return podatki_mikrorachunek.tytul_przelewu(
+        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+    )
+
+
 def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
-    nip: str,
-    miesiac: int,
-    rok: int,
+    tytul: str,
     termin: str,
     odbiorca: str,
     rachunek: str,
@@ -2690,11 +2945,8 @@ def _zobowiazanie_cit(
     stałej i całej pary `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`),
     która od migracji 0037 stała bez ani jednego wołającego.
 
-    `tytul_przelewu` składa `podatki.mikrorachunek.tytul_przelewu` z
-    symbolem `CIT`: tak wykaz mikrorachunku podatkowego opisuje zaliczkę
-    miesięczną, a `CIT-8` to zeznanie roczne. To NIE jest wartość domyślna
-    podstawiona za brak danych: symbol formularza wynika z rodzaju
-    zobowiązania, a nie z niczego, czego program by nie wiedział.
+    `tytul` składa `tytul_zaliczki_cit` (symbol `CIT`, okres miesięczny albo
+    kwartalny z kartoteki). Zaliczka nieznana nie ma tytułu, więc tu zostaje pusty.
 
     Zaliczka nieznana (brak okresu obrotowego albo brak kartoteki
     podatkowej) daje `_KWOTA_NIEZNANA`, nie zero - z tego samego powodu
@@ -2709,9 +2961,6 @@ def _zobowiazanie_cit(
     5). `powod` mówi w NAZWIE pozycji, czego brakuje — to jedyne pole
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
     stronie okna."""
-    tytul = podatki_mikrorachunek.tytul_przelewu(
-        podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, miesiac=miesiac, nip=nip
-    )
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2721,24 +2970,26 @@ def _zobowiazanie_cit(
             termin=termin,
             odbiorca=odbiorca,
             rachunek=rachunek,
-            tytul_przelewu="" if not termin else tytul,
+            tytul_przelewu="",
             zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
             status="nieoplacone",
             zaplacono=wplacono,
         )
+    nalezna = _nalezna_cit_miesiaca(zaliczka_cit, wplacono)
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
         nazwa="Zaliczka CIT",
-        kwota_tekst=f"{formatuj_kwote(zaliczka_cit.do_zaplaty)} zł",
+        kwota_tekst=f"{formatuj_kwote(nalezna)} zł",
         termin=termin,
         odbiorca=odbiorca,
         rachunek=rachunek,
         tytul_przelewu=tytul,
         zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
-        status=_status_zobowiazania(zaliczka_cit.do_zaplaty, wplacono),
-        kwota=zaliczka_cit.do_zaplaty,
+        status=_status_zobowiazania(nalezna, wplacono),
+        kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
+        reszta_po_wplatach=True,
     )
 
 
@@ -2950,9 +3201,7 @@ def _platnosci_miesiaca_ksiegi(
     if powod_kalendarza:
         cit = _zobowiazanie_cit(
             None,
-            nip=nip,
-            miesiac=miesiac,
-            rok=rok,
+            tytul="",
             termin="",
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
@@ -2962,10 +3211,12 @@ def _platnosci_miesiaca_ksiegi(
     elif okres in miesiace_zaliczek:
         cit = _zobowiazanie_cit(
             zaliczka_cit,
-            nip=nip,
-            miesiac=miesiac,
-            rok=rok,
-            termin=_termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat(),
+            tytul=tytul_zaliczki_cit(cfg, conn, okres) if zaliczka_cit is not None else "",
+            # Zaliczka nieznana nie ma terminu: data przy nieznanej kwocie to data zapłaty czegoś,
+            # czego program nie umie policzyć (patrz `_zobowiazanie_cit`).
+            termin=(
+                _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat() if zaliczka_cit is not None else ""
+            ),
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             wplacono=wplacono_cit,
@@ -3000,7 +3251,9 @@ def _platnosci_miesiaca_ksiegi(
     # * zaliczka NIEPOLICZALNA — suma z nieznanym składnikiem nie jest
     #   sumą, więc myślnik, nie „VAT + 0";
     # * zaliczka policzona — suma obu.
-    kwota_cit = None if cit is None or zaliczka_cit is None else zaliczka_cit.do_zaplaty
+    kwota_cit = (
+        None if cit is None or zaliczka_cit is None else _nalezna_cit_miesiaca(zaliczka_cit, wplacono_cit)
+    )
     wplacono_cit_w_sumie = wplacono_cit if cit is not None else Decimal("0")
     razem_ksiegi: Decimal | None = None
     pozostalo_ksiegi: Decimal | None = None
@@ -3337,6 +3590,10 @@ def _zobowiazanie_skladek_wspolnika(
 
     if not okres_wspolnika_w_miesiacu(conn, okres):
         return None
+    # Płatnik z osobami zgłoszonymi: składki właściciela są w DRA płatnika (`_zobowiazania_platnika`). Druga pozycja
+    # tej samej wpłaty podwajała „zarejestrowano” i zrywała „Do zapłaty razem”, bo nie miała kwoty.
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
+        return None
     dzien = dzisiaj if dzisiaj is not None else date.today()
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
@@ -3369,6 +3626,10 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
         conn, date(int(okres[:4]), int(okres[5:7]), 1)
     ) is not None
 
+
+#: Okres ekranu płatności: `RRRR-MM` z miesiącem 01-12. `2026-3` nie wchodzi, bo
+#: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
+_OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 #: Nazwa pozycji składek społecznych właściciela JDG poza DRA: płatnik na rachunek składkowy ZUS, bez listy płac.
 NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA = "Składki społeczne właściciela"
@@ -3494,6 +3755,12 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    # Odmowa przed wszystkim: okno, strona i CLI wołają tę funkcję, więc mówią to samo zdanie.
+    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
+            kod="rozliczenie.okres",
+        )
     zobowiazania = _zobowiazania_miesiaca(cfg, conn, okres, dzisiaj)
     krok5 = stan_miesiaca(cfg, conn, okres).kroki[4]
     return replace(
@@ -3579,11 +3846,9 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
     z formą spoza wykazu symbolu nie ma: tytuł zostaje pusty, a nie zgadywany, i kod QR
     tej pozycji odmawia tym samym powodem."""
     try:
-        symbol = uslugi_podatki.symbol_zaliczki_pit(cfg, conn, okres)
+        return uslugi_podatki.tytul_zaliczki_pit(cfg, conn, okres, nip)
     except PodatkiError:
         return ""
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
 
 
 def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
@@ -3650,8 +3915,9 @@ def _skladka_zdrowotna_jdg(
 
     Gdy w miesiącu jest DRA płatnika, kwota idzie z DRA: ta sama składka jest odejmowana od
     IX.02 (`uslugi.zus.kwota_dra_do_zaplaty`), więc pozycja i DRA sumują się do IX.02 także przy
-    ryczałcie i przy odmowie PIT-36L. Bez DRA kwota to wyliczenie PIT, jak dotąd; bez wyliczenia
-    kwoty nie ma, a powód to odmowa PIT."""
+    ryczałcie i przy odmowie PIT-36L. Bez DRA na ryczałcie kwota to składka z ewidencji ryczałtu
+    (`uslugi.ryczalt.skladka_zdrowotna_miesiaca`, art. 81 ust. 2f), bo ryczałt nie ma PIT-36L. Bez DRA
+    na skali i liniowym kwota to wyliczenie PIT, jak dotąd; bez wyliczenia kwoty nie ma, a powód to odmowa PIT."""
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -3659,6 +3925,11 @@ def _skladka_zdrowotna_jdg(
         try:
             return uslugi_zus.skladka_zdrowotna_wlasciciela_w_dra(cfg, conn, okres, dzien), ""
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            return None, str(blad)
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        try:
+            return uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres).skladka, ""
+        except (NieprawidloweDaneError, KpirError, PodatkiError) as blad:
             return None, str(blad)
     if skladka_pit is None:
         return None, powod_pit
@@ -3724,14 +3995,14 @@ def _platnosci_miesiaca_jdg(
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             tytul_przelewu=_tytul_zaliczki_pit(cfg, conn, okres, nip),
             zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
-            status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
-            kwota=wynik.zaliczka_biezaca,
+            status=_status_zobowiazania(wynik.zaliczka_do_zaplaty, wplacono_pit),
+            kwota=wynik.zaliczka_do_zaplaty,
             zaplacono=wplacono_pit,
         )
 
@@ -3812,9 +4083,9 @@ def _platnosci_miesiaca_jdg(
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_biezaca + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
+        razem = wynik.zaliczka_do_zaplaty + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
-            max(wynik.zaliczka_biezaca - wplacono_pit, Decimal("0"))
+            max(wynik.zaliczka_do_zaplaty - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
@@ -3938,6 +4209,10 @@ class PodsumowanieZamkniecia:
     #: wartości nie ma, zostawia napis usługi — nieznane nie staje się zerem.
     kwoty_dec: tuple[Decimal | None, ...] = ()
     razem: Decimal | None = None
+    #: Furtka „Domknij mimo ostrzeżeń”: blokady są, a WSZYSTKIE są obchodzalne. Obliczona tutaj, bo
+    #: ekran nie sprawdza obchodzalności sam. `problemy_obchodzalne` to te blokady; pusta, gdy furtki nie ma.
+    furtka: bool = False
+    problemy_obchodzalne: tuple[Problem, ...] = ()
 
 
 def _katalog_konfiguracji(cfg: Konfiguracja, klucz: str) -> Path | None:
@@ -4332,6 +4607,16 @@ def podsumowanie_zamkniecia(
         pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
+    blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
+    furtka = (
+        bool(blokujace)
+        and not stan.mozna_zamknac
+        and not stan.zamkniety
+        and not stan.poza_zakresem_ksiegi
+        and not _miesiac_trwa(okres)
+        and all(p.obchodzalna for p in blokujace)
+    )
+
     return PodsumowanieZamkniecia(
         okres=okres,
         okres_obrotowy_id=None if okres_obrotowy is None else okres_obrotowy.id,
@@ -4351,6 +4636,8 @@ def podsumowanie_zamkniecia(
         ostrzezenie_regul=ostrzezenie_regul,
         kwoty_dec=kwoty_dec,
         razem=razem,
+        furtka=furtka,
+        problemy_obchodzalne=blokujace if furtka else (),
     )
 
 
