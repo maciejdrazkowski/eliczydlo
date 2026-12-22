@@ -7726,6 +7726,12 @@ def pobierz_wykaz_przeksztalcenia(
     return uslugi_przeksztalcenie.wykaz(cfg, conn)
 
 
+def tekst_niezgodnosci_ciaglosci(ciaglosc: kpir_model.CiaglaoscRemanentow) -> str:
+    """Zdanie o remanencie początkowym niezgodnym z końcowym roku poprzedniego: okno pokazuje ten sam tekst co
+    wiersz poleceń (`kpir.model.tekst_niezgodnosci_ciaglosci`), z obiema kwotami i różnicą."""
+    return kpir_model.tekst_niezgodnosci_ciaglosci(ciaglosc)
+
+
 def zapisz_remanent_koncowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

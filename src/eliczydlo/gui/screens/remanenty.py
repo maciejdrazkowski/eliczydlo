@@ -534,13 +534,28 @@ class EkranRemanenty(QWidget):
                 "Remanent zapisany",
                 "Remanent początkowy zapisany jako pozycja nr 1 księgi.",
             )
+            self._ostrzez_o_niezgodnosci(wynik.ciaglosc)  # type: ignore[attr-defined]
             self._pokaz()
         elif id_polecenia == _POL_ZAPISZ_KONCOWY:
             self._ustaw_zajety(False)
             QMessageBox.information(
                 self, "Remanent zapisany", "Remanent końcowy zapisany."
             )
+            self._ostrzez_o_niezgodnosci(wynik.ciaglosc)  # type: ignore[attr-defined]
             self._pokaz()
+
+    def _ostrzez_o_niezgodnosci(self, ciaglosc) -> None:
+        """Remanent jest już w księdze, więc ostrzeżenie idzie po zapisie. Gdy początkowy roku nie zgadza się
+        z końcowym roku poprzedniego, okno podaje obie kwoty i różnicę tym samym tekstem co wiersz poleceń;
+        sama informacja o zapisie tej różnicy nie pokazuje."""
+        if ciaglosc.stan != "niezgodne":
+            return
+        QMessageBox.warning(
+            self,
+            "Remanenty nie zgadzają się",
+            f"UWAGA: {polecenia.tekst_niezgodnosci_ciaglosci(ciaglosc)}\n\n"
+            "Remanent jest już zapisany i program go nie zmienia. Sprawdź spisy przed zamknięciem roku.",
+        )
 
     def _pokaz_dane(self, dane: polecenia.RemanentyRoku) -> None:
         self._dane = dane
