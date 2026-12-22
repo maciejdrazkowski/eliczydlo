@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.bledy import OssError
@@ -69,15 +69,100 @@ class Stan:
     prog_pln: Decimal
     suma_poprzedni_rok: Decimal
     suma_biezacy_rok: Decimal
+    #: Pierwszy dzień bez rejestracji (`None`, gdy identyfikacja trwa).
+    zakonczenie: date | None = None
 
     @property
     def przekroczony(self) -> bool:
         return self.suma_poprzedni_rok > self.prog_pln or self.suma_biezacy_rok > self.prog_pln
 
 
+def okresy(conn: sqlite3.Connection) -> tuple[tuple[date, date | None], ...]:
+    """Okresy rejestracji w OSS od najstarszego: (rejestracja, zakończenie). Zakończenie `None` znaczy, że trwa.
+    Zakończenie to pierwszy dzień bez rejestracji: sprzedaż tego dnia i później nie idzie w procedurze."""
+    return tuple(
+        (date.fromisoformat(poczatek), None if koniec is None else date.fromisoformat(koniec))
+        for poczatek, koniec in conn.execute(
+            "SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja ORDER BY data_rejestracji"
+        ).fetchall()
+    )
+
+
 def rejestracja(conn: sqlite3.Connection) -> date | None:
-    wiersz = conn.execute("SELECT data_rejestracji FROM oss_rejestracja WHERE id = 1").fetchone()
-    return None if wiersz is None else date.fromisoformat(wiersz[0])
+    """Początek ostatniego okresu rejestracji (trwającego albo zakończonego); `None`, gdy nigdy nie było."""
+    wszystkie = okresy(conn)
+    return wszystkie[-1][0] if wszystkie else None
+
+
+def zakonczenie(conn: sqlite3.Connection) -> date | None:
+    """Zakończenie ostatniego okresu; `None`, gdy identyfikacja trwa albo nigdy nie było rejestracji."""
+    wszystkie = okresy(conn)
+    return wszystkie[-1][1] if wszystkie else None
+
+
+def rejestracja_na(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek okresu rejestracji, w którym podatnik jest zarejestrowany w OSS w `dzien` (od rejestracji, przed
+    zakończeniem). `None` znaczy: poza procedurą na ten dzień, więc próg decyduje sam."""
+    for poczatek, koniec in okresy(conn):
+        if poczatek <= dzien and (koniec is None or dzien < koniec):
+            return poczatek
+    return None
+
+
+def _dostawy_w_procedurze(conn: sqlite3.Connection) -> list[date]:
+    """Dni dostaw, które procedura przeniosła do kraju konsumenta, od najstarszego. Liczy się tylko dostawa z dnia
+    w rejestracji OSS."""
+    wiersze = conn.execute(
+        "SELECT f.data_sprzedazy FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) AND p.oss_stawka_panstwa IS NOT NULL "
+        f"AND f.status IN ({','.join('?' * len(STATUSY_WYSTAWIONE))}) AND f.data_sprzedazy IS NOT NULL "
+        "ORDER BY f.data_sprzedazy",
+        [*RODZAJE_PROGOWE, *STATUSY_WYSTAWIONE],
+    ).fetchall()
+    dni = [date.fromisoformat(data) for (data,) in wiersze]
+    return [dzien for dzien in dni if rejestracja_na(conn, dzien) is not None]
+
+
+def _wiazace_wybory(conn: sqlite3.Connection) -> list[tuple[date, date]]:
+    """Wiążące wybory miejsca w kraju konsumenta jako (pierwsza dostawa, pierwszy dzień bez wiązania), od najstarszego.
+    Wybór zaczyna się od pierwszej dostawy w procedurze i wiąże dwa lata (art. 22a ust. 5 i art. 28k ust. 5 ustawy o VAT).
+    Dostawa w czasie trwającego wiązania go nie zaczyna. Po jego upływie pierwsza dostawa w rejestracji zaczyna
+    następny wybór, więc liczy się od niej, a nie od pierwszej dostawy w historii."""
+    wybory: list[tuple[date, date]] = []
+    for dzien in _dostawy_w_procedurze(conn):
+        if wybory and dzien < wybory[-1][1]:
+            continue
+        wybory.append((dzien, _koniec_wiazania(dzien)))
+    return wybory
+
+
+def _koniec_wiazania(poczatek: date) -> date:
+    """Pierwszy dzień bez wiązania: następny po upływie dwóch lat od pierwszej dostawy (art. 22a ust. 5 ustawy o VAT).
+    Termin w latach kończy się z upływem dnia, który odpowiada dniowi początkowemu, a gdy takiego dnia nie ma,
+    z upływem dnia poprzedniego (art. 12 § 4 Ordynacji podatkowej): 29 lutego przechodzi na 28 lutego."""
+    try:
+        ostatni = poczatek.replace(year=poczatek.year + 2)
+    except ValueError:
+        ostatni = date(poczatek.year + 2, 2, 28)
+    return ostatni + timedelta(days=1)
+
+
+def _wybor_wiazacy(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek wyboru miejsca w kraju konsumenta, który w `dzien` jeszcze wiąże, gdy sprzedaż nie jest już
+    w rejestracji. Zakończenie rejestracji nie kasuje wyboru: przez dwa lata od pierwszej dostawy miejsca nie
+    zmienia się (art. 22a ust. 5, art. 28k ust. 5), więc sprzedaż w tym czasie idzie w kraju konsumenta, także
+    poniżej progu."""
+    for poczatek, koniec in _wiazace_wybory(conn):
+        if poczatek <= dzien < koniec:
+            return poczatek
+    return None
+
+
+def _poczatek_procedury(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek rejestracji albo wiążącego wyboru, który w `dzien` każe liczyć miejsce w kraju konsumenta.
+    `None` znaczy: decyduje próg."""
+    return rejestracja_na(conn, dzien) or _wybor_wiazacy(conn, dzien)
 
 
 def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
@@ -90,9 +175,9 @@ def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
 def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, Decimal]:
     """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS). Gdy ostatni dzień nie jest
     dniem publikacji EBC (weekend, dzień wolny TARGET), kurs bierze się z pierwszego dnia publikacji po nim;
-    gdy jest, kurs z innego dnia go nie zastępuje (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
-    nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu z poniedziałku. Brak kursu to
-    odmowa: program nie zgaduje."""
+    gdy jest, kurs z innego dnia go nie zastępuje (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca
+    dzień kursu i kurs. Dzień bez publikacji nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu
+    z poniedziałku. Brak kursu to odmowa: program nie zgaduje."""
     nastepny = pierwszy_dzien_publikacji_ebc_po(koniec)
     publikowany = dzien_publikacji_ebc(koniec)
     dzien = koniec if publikowany else nastepny
@@ -103,7 +188,7 @@ def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, De
         # Gdy EBC publikuje kurs w ostatnim dniu okresu, kurs z innego dnia go nie zastępuje.
         opis = (
             f"EBC publikuje kurs {koniec.isoformat()}, ostatniego dnia okresu, więc brak go w tabeli to "
-            f"brak kursu z tego dnia (art. 138g ust. 7 ustawy o VAT)."
+            f"brak kursu z tego dnia (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT)."
         )
     else:
         opis = (
@@ -152,6 +237,7 @@ def stan(conn: sqlite3.Connection, na_dzien: date) -> Stan:
         prog_pln=prog_pln_na_dzien(na_dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, na_dzien.year - 1),
         suma_biezacy_rok=_suma_progowa_pln(conn, na_dzien.year, do=na_dzien),
+        zakonczenie=zakonczenie(conn),
     )
 
 
@@ -232,11 +318,12 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     except ValueError as blad:
         raise OssError(str(blad), kod="oss.waluta") from blad
     dzien = dane.data_sprzedazy
+    # `rejestracja` niesie też początek wiążesego wyboru po zakończeniu rejestracji (art. 22a ust. 5 ustawy o VAT).
     zagraniczna = cel_zagraniczny(
         prog_pln=prog_pln_na_dzien(dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
         suma_biezacy_do_dostawy=_suma_progowa_pln(conn, dzien.year, do=dzien) + zaokr(wartosc),
-        rejestracja=rejestracja(conn),
+        rejestracja=_poczatek_procedury(conn, dzien),
         data_sprzedazy=dzien,
     )
     if not zagraniczna:
@@ -281,16 +368,23 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
     koniec = koniec_kwartalu(rok, kwartal)
     poczatek = date(rok, koniec.month - 2, 1)
     znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    wiersze_bazy = conn.execute(
-        "SELECT f.waluta, f.kurs_nbp, f.nabywca_kod_kraju, p.oss_stawka_panstwa, p.wartosc_netto "
-        "FROM pozycja_faktury_sprzedazy AS p "
-        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) "
-        "AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
-        f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
-        [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
-         poczatek.isoformat(), koniec.isoformat()],
-    ).fetchall()
+    # Deklaracja to sprzedaż z dnia w rejestracji OSS (art. 130c ust. 1), ta sama reguła co w rejestrze VAT.
+    # Sprzedaż przed rejestracją, po jej zakończeniu i bez niej nie jest w VIU-DO, choć ma stawkę państwa.
+    wiersze_bazy = [
+        (waluta, kurs_nbp, kraj, stawka_txt, netto_txt)
+        for data, waluta, kurs_nbp, kraj, stawka_txt, netto_txt in conn.execute(
+            "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, f.nabywca_kod_kraju, p.oss_stawka_panstwa, "
+            "p.wartosc_netto "
+            "FROM pozycja_faktury_sprzedazy AS p "
+            "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+            f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) "
+            "AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
+            f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
+            [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
+             poczatek.isoformat(), koniec.isoformat()],
+        ).fetchall()
+        if rejestracja_na(conn, date.fromisoformat(data)) is not None
+    ]
     kurs_ebc_dzien: date | None = None
     kurs_ebc: Decimal | None = None
     if any(waluta == "PLN" for waluta, *_ in wiersze_bazy):

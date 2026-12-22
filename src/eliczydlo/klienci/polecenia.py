@@ -1080,6 +1080,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     tp: bool = False,
     forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_zmiane_daty: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1119,6 +1120,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             konta=konta,
             schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
@@ -1139,6 +1141,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
         zastepuje_fakture_id=zastepuje_fakture_id,
+        potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         offline_przypadek=offline_przypadek,
         http=http,
     )
@@ -2393,6 +2396,22 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def odrzuc_numer_zajety(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str,
+) -> ksef_rozstrzygnij.WynikRozstrzygniecia:
+    """Próba z 440, pod numerem faktury jest INNY dokument: ta sama funkcja co `ksef odrzuc-numer-zajety`.
+    `potwierdzono=True` na sztywno z tego samego powodu co `rozstrzygnij_probe_ksef_recznie`: okno i strona
+    zbierają potwierdzenie w swoim dialogu, a `zdalne.WYMAGAJA_POTWIERDZENIA` pilnuje go w trybie zdalnym."""
+    return uslugi_ksef.odrzuc_numer_zajety(
+        conn, kontekst=kontekst, proba_id=proba_id, uzasadnienie=uzasadnienie, potwierdzono=True
+    )
+
+
 def zadeklaruj_przypadek_offline(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2439,11 +2458,18 @@ def ustaw_srodowisko_offline(
     kontekst: Kontekst,
     faktura_id: int,
     srodowisko: str,
+    potwierdzono_zmiane: bool = False,
 ) -> str:
-    """Środowisko KSeF faktury offline, której brakuje (wiersz sprzed migracji 0277): ta sama funkcja co
-    `ksef srodowisko-offline` w wierszu poleceń. Program nie zgaduje środowiska, więc podaje je człowiek."""
+    """Środowisko KSeF faktury offline (wiersz sprzed migracji 0277 albo zapisany wcześniej): ta sama funkcja co
+    `ksef srodowisko-offline` w wierszu poleceń. Program nie zgaduje środowiska, więc podaje je człowiek.
+    Zmiana zapisanego środowiska wymaga `potwierdzono_zmiane=True`, czyli potwierdzenia pokazanego starego i nowego
+    środowiska."""
     return uslugi_ksef.ustaw_srodowisko_offline(
-        conn, kontekst=kontekst, faktura_id=faktura_id, srodowisko=srodowisko
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        srodowisko=srodowisko,
+        potwierdzono_zmiane=potwierdzono_zmiane,
     )
 
 
@@ -5051,14 +5077,18 @@ def uzupelnij_zrodlo_proporcji_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    faktura_zakupu_id: int,
+    faktura_zakupu_id: int | str,
     podstawa: str,
     kontekst: Kontekst,
 ) -> str:
     """Źródło proporcji (art. 90 ust. 4 albo 8) zakupowi z częściowym odliczeniem sprzed migracji 0407: ta sama
-    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
+    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Napis z formularza to numer z faktury albo numer
+    w programie, tak jak w `zapisz_dane_srodka_vat`; liczba (CLI, strona) to numer w programie. Zwraca zdanie o zapisie."""
     return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
-        conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        podstawa=podstawa,
+        kontekst=kontekst,
     )
 
 
@@ -7166,6 +7196,18 @@ def usun_pozycje_listy_plac(
     uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
 
 
+def ustaw_rodzaj_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    rodzaj: str,
+) -> None:
+    """Wpisuje rodzaj umowy pozycji sprzed migracji 0343: ta sama funkcja co CLI `place lista pozycja-rodzaj`, okno i strona."""
+    uslugi_place.ustaw_rodzaj_pozycji_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, rodzaj=rodzaj)
+
+
 def usun_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -7712,9 +7754,11 @@ def wystaw_pit11(
     korekta: bool = False,
 ) -> uslugi_place.WynikWystawieniaPit11:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
-    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
-    gdy któraś osoba nie ma adresu, urzędu albo wzorem nie przechodzi XSD. Wystawienie zbiorcze pomija
-    osoby z już wydaną informacją i wymienia je w wyniku. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
+    po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Wystawienie zbiorcze pomija osoby z już wydaną informacją
+    (`pominiete`). Osoba, której pozycji nie da się wykazać, trafia z powodem do `zablokowane`. Żadna nie
+    zatrzymuje pozostałych; gdy nikomu nie powstaje plik, jest odmowa z nazwiskami. Partia jest odrzucana w całości,
+    gdy któraś osoba nie ma adresu, urzędu albo wzorem nie przechodzi XSD. `korekta` wystawia korektę jednej
+    osobie (`pesel`) po zmianie danych. Katalog wybiera
     serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(
         cfg,
@@ -12856,12 +12900,77 @@ def _data_oss(napis: str, pole: str) -> date:
 
 
 def zarejestruj_oss(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, data_rejestracji: str, kontekst: Kontekst
-) -> None:
-    """Rejestracja w procedurze OSS od dnia `data_rejestracji`. Ta sama funkcja co `oss zarejestruj`."""
-    uslugi_oss.zarejestruj(
-        conn, kontekst=kontekst, data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji")
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_rejestracji: str,
+    kontekst: Kontekst,
+    potwierdz_zamkniete: bool = False,
+) -> str:
+    """Rejestracja w procedurze OSS od dnia `data_rejestracji`. Ta sama funkcja co `oss zarejestruj`. Zwraca, co
+    zmiana zrobiła z wierszami rejestru VAT (`_tekst_zmiany_dat`)."""
+    wynik = uslugi_oss.zarejestruj(
+        conn,
+        kontekst=kontekst,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji"),
+        potwierdz_zamkniete=potwierdz_zamkniete,
     )
+    return _tekst_zmiany_dat(wynik)
+
+
+def _tekst_zmiany_dat(wynik: uslugi_oss.WynikZmianyDat) -> str:
+    """Wiersze rejestru VAT, które zmiana dat przeliczyła, i te, które zostawiła w zamkniętym okresie (po potwierdzeniu)."""
+    linie: list[str] = []
+    if wynik.przeliczone:
+        linie.append(f"Przeliczono wierszy rejestru VAT: {len(wynik.przeliczone)}.")
+        linie.extend(f"  {zmiana.numer}: OSS {'tak' if zmiana.oss_procedura_po else 'nie'}" for zmiana in wynik.przeliczone)
+    if wynik.zostawione:
+        linie.append("Zostawiono bez zmian, bo okres jest złożony (zmiana potwierdzona, wpis w dzienniku):")
+        linie.extend(f"  {zmiana.numer} (okres {zmiana.okres}): {zmiana.zamkniety}" for zmiana in wynik.zostawione)
+    return "\n".join(linie)
+
+
+def korekta_rejestracji_oss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_rejestracji: str | None = None,
+    data_zakonczenia: str | None = None,
+    usun_zakonczenie: bool = False,
+    potwierdz_zamkniete: bool = False,
+    kontekst: Kontekst,
+) -> str:
+    """Korekta daty rejestracji i daty zakończenia identyfikacji w OSS. Pusta data zostaje bez zmiany;
+    `usun_zakonczenie` kasuje datę zakończenia. Ta sama funkcja co `oss korekta`. `potwierdz_zamkniete` zgadza się
+    na zmianę dat, gdy wiersze leżą w złożonym okresie: wtedy zostają bez zmian i są wypisane w zwróconym tekście."""
+    wynik = uslugi_oss.korekta_rejestracji(
+        conn,
+        kontekst=kontekst,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
+        data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+        usun_zakonczenie=usun_zakonczenie,
+        potwierdz_zamkniete=potwierdz_zamkniete,
+    )
+    return _tekst_zmiany_dat(wynik)
+
+
+def przelicz_wiersze_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> str:
+    """Przelicza wiersze rejestru VAT sprzedaży, których flaga OSS nie zgadza się z datami rejestracji. Ta sama
+    funkcja co `oss przelicz-wiersze` i przycisk na oknie i stronie. Zwraca tekst: co przeliczono i co zostało
+    w złożonym okresie (korekta idzie poza programem)."""
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=kontekst)
+    if not przeliczone and not pominiete:
+        return "Wiersze rejestru VAT zgadzają się z datami rejestracji OSS: nic do przeliczenia."
+    linie = [f"Przeliczono wierszy rejestru VAT: {len(przeliczone)}."]
+    for zmiana in przeliczone:
+        linie.append(
+            f"  {zmiana.numer}: OSS {'tak' if zmiana.oss_procedura_przed else 'nie'} -> "
+            f"{'tak' if zmiana.oss_procedura_po else 'nie'}"
+        )
+    if pominiete:
+        linie.append("Pominięte, bo okres jest złożony albo wiersza nie da się zasilić (korekta idzie poza programem):")
+        linie.extend(f"  {zmiana.numer} (okres {zmiana.okres}): {zmiana.zamkniety}" for zmiana in pominiete)
+    return "\n".join(linie)
 
 
 def ustaw_kurs_ebc_oss(
@@ -12892,14 +13001,18 @@ def zloz_viu_do(
     zlozono: str,
     identyfikator: str | None,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Odnotowanie złożenia VIU-DO za kwartał. Ta sama funkcja co `oss zloz`. Nic nie wysyła."""
+    """Odnotowanie złożenia VIU-DO za kwartał. Ta sama funkcja co `oss zloz`. Nic nie wysyła.
+
+    `dzisiaj` to zegar wywołującego (strona podaje swój), a bez niego dzień z zegara komputera."""
     return uslugi_oss.zloz_deklaracje(
         conn,
         kontekst=kontekst,
         rok=rok,
         kwartal=kwartal,
         zlozono=_data_oss(zlozono, "zlozono"),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
         identyfikator=identyfikator,
     )
 
@@ -12925,6 +13038,8 @@ def stan_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: str, kont
         f"Suma WSTO i TBE w roku bieżącym do {na_dzien}: {stan.suma_biezacy_rok} zł",
         "Próg przekroczony: " + ("tak" if stan.przekroczony else "nie"),
     ]
+    if stan.zakonczenie is not None:
+        linie.insert(1, f"Zakończenie identyfikacji: od {stan.zakonczenie.isoformat()} poza OSS")
     return "\n".join(linie)
 
 

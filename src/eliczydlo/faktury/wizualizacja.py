@@ -225,6 +225,13 @@ def _data(dzien: date) -> str:
     return dzien.strftime("%d.%m.%Y")
 
 
+def _zaplacona_paragonem(d: DaneFaktury) -> bool:
+    """Faktura do paragonu jest zapłacona przy kasie tylko wtedy, gdy nie niesie terminu płatności. Termin
+    trafia do XML (`Platnosc/TerminPlatnosci`), więc PDF pokazuje go i kwotę do zapłaty jak XML. Termin oznacza,
+    że zapłata przyjdzie później, a paragon tego nie potwierdza."""
+    return d.faktura_do_paragonu and d.korekta is None and d.termin_platnosci is None
+
+
 def _rachunek(numer: str) -> str:
     """Grupy po cztery znaki: IBAN „PL61 1090 …”, NRB „61 1090 …”."""
     zwarty = numer.replace(" ", "")
@@ -660,7 +667,7 @@ class _Uklad:
         # Zaliczka potwierdza zapłatę, która już wpłynęła, a faktura do paragonu wystawiana jest za sprzedaż zapłaconą
         # przy kasie: bez formy, terminu i rachunku do przelewu.
         otrzymana = d.zaliczka is not None and d.korekta is None
-        zaplacona_paragonem = d.faktura_do_paragonu and d.korekta is None
+        zaplacona_paragonem = _zaplacona_paragonem(d)
         zaplacona = otrzymana or zaplacona_paragonem
         if otrzymana:
             wiersze.append(("Zapłata", "otrzymana"))
@@ -822,7 +829,7 @@ class _Uklad:
         # nabywcy, ujemna to zwrot. Na kafelku stoi wartość bezwzględna z
         # nazwą kierunku, żeby „-369,00 do zapłaty” nie wymagało tłumaczenia.
         etykieta_kwoty = "OTRZYMANA ZAPŁATA" if d.zaliczka is not None else "DO ZAPŁATY"
-        if d.faktura_do_paragonu:
+        if _zaplacona_paragonem(d):
             etykieta_kwoty = "ZAPŁACONO"
         kwota = d.brutto
         if d.korekta is not None:

@@ -71,6 +71,7 @@ class WierszFaktury:
     #: uzupełnienie tylko wtedy; ta sama reguła co usługa `uslugi.kursy.uzupelnij_kurs_sprzedazy`.
     potrzebuje_kursu: bool = False
     #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
+    #: Okno i strona pokazują je przed zmianą, żeby człowiek widział stare i nowe środowisko.
     srodowisko_offline: str | None = None
 
 

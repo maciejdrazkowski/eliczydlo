@@ -64,7 +64,7 @@ ADAPTERY_ZDALNE = (
     "sprawdz_rachunek_dostawcy", "oznacz_kontrole_zakonczona", "generuj_jpk_v7m",
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
-    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
+    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie", "odrzuc_numer_zajety",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
     "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",

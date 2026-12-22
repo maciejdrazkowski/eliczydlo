@@ -54,9 +54,9 @@
 <section>
   <h3>Środowisko KSeF</h3>
   {% if f.srodowisko_offline %}
-  <p class="przytlumiony">Zapisane środowisko tej faktury: {{ f.srodowisko_offline }}. Dosyłka wysyła ją tylko tam. Zapis można poprawić poniżej, dopóki faktura nie została wysłana.</p>
+  <p class="przytlumiony">Zapisane środowisko tej faktury: {{ f.srodowisko_offline }}. Dosyłka wysyła ją tylko tam. Zapis można poprawić poniżej tylko przed pierwszą próbą wysyłki; potem program odmawia.</p>
   {% else %}
-  <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje. Zapis można poprawić, dopóki faktura nie została wysłana.</p>
+  <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje. Zapis można poprawić tylko przed pierwszą próbą wysyłki.</p>
   {% endif %}
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -67,6 +67,9 @@
       <option value="test">test</option>
       <option value="prod">prod</option>
     </select>
+    <p class="przytlumiony">Gdy faktura ma już zapisane środowisko, a wybierasz inne, program najpierw poda stare i nowe środowisko oraz napis potwierdzenia. Wpisz go w polu poniżej i zapisz ponownie.</p>
+    <label for="potwierdzenie-srodowiska">Potwierdzenie zmiany (tylko przy zmianie zapisanego środowiska)</label>
+    <input type="text" id="potwierdzenie-srodowiska" name="potwierdzenie" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit">Zapisz środowisko</button>
   </form>
 </section>

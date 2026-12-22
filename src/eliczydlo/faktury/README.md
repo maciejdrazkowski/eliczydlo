@@ -57,6 +57,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   deklaracji. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie
   w deklaracji. Raport kasy zw nie niesie, a FP nie idzie do KPiR, więc przychód z takiej sprzedaży nie wchodzi
   do KPiR automatycznie.
+  FP z terminem płatności nie jest zapłacona przy kasie: PDF pokazuje termin i rachunek tak jak XML, a kafel mówi
+  „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko

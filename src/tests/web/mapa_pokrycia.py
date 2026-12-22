@@ -77,6 +77,7 @@ MAPA: dict[str, Wpis] = {
     "zadekretuj_fakture_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef": Wpis("faktury_sprzedaz", "2"),
     "rozstrzygnij_probe_ksef_recznie": Wpis("faktury_sprzedaz", "2"),
+    "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
@@ -310,6 +311,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
     # Procedura OSS (VIU-DO): okno, strona i CLI `oss` wołają te same funkcje; ekran „OSS” w etapie 4.
     "zarejestruj_oss": Wpis("oss", "4"),
+    "korekta_rejestracji_oss": Wpis("oss", "4"),
+    "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),
@@ -410,6 +413,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Usunięcie pozycji i roboczej listy: okno, strona i CLI (`place lista pozycja-usun`, `place lista usun`) wołają te same usługi.
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
+    "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),

@@ -155,7 +155,19 @@ def test_srodowisko_offline_z_cli_zapisuje_i_poprawia_dopoki_offline(spolka, cap
         spolka, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura
     ) == [("prod",)]
 
+    # Zmiana zapisanego środowiska (prod -> test) bez `--potwierdzam` jest odmową: nic nie zmienia, a komunikat
+    # podaje stare i nowe środowisko.
     kod = _uruchom(spolka, "ksef", "srodowisko-offline", "--faktura-id", str(faktura), "--srodowisko", "test")
+    assert kod == 1
+    odmowa = capsys.readouterr().out
+    assert "stare środowisko 'prod' -> nowe 'test'" in odmowa and "--potwierdzam" in odmowa
+    assert _zapytaj(
+        spolka, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura
+    ) == [("prod",)]
+
+    kod = _uruchom(
+        spolka, "ksef", "srodowisko-offline", "--faktura-id", str(faktura), "--srodowisko", "test", "--potwierdzam"
+    )
     assert kod == 0
     assert "Zapisano środowisko test" in capsys.readouterr().out
     assert _zapytaj(

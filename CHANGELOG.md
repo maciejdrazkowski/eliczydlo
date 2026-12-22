@@ -9,6 +9,24 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- KSeF: odpowiedź 440 (duplikat) zostawia próbę otwartą, a nowe polecenie `ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."` (okno: „Numer zajęty przez inny dokument”, strona: przerwane wysyłki) zamyka ją, gdy pod numerem jest inny dokument. Faktura dostaje status odrzucona i można wystawić zastępczą. Dotyczy tylko próby z 440, a jedna taka faktura w dosyłce nie zatrzymuje partii.
+- KSeF: automatyczne rozstrzygnięcie uznaje fakturę za doszłą tylko wtedy, gdy skrót `invoiceHash` z metadanych zgadza się ze skrótem naszego XML. Brak pola, brak pliku albo różny skrót dają wynik nierozstrzygnięty z numerem KSeF do ręcznego sprawdzenia; sam numer nie wystarcza.
+- KSeF: naprawa skrótu w pobraniu nie przerywa pobierania nowych faktur. Błąd jednego wiersza trafia do listy z powodem, a naprawa przelicza datę wykonania z nowego XML.
+- KSeF: zmiana już zapisanego środowiska offline wymaga potwierdzenia pokazującego stare i nowe środowisko (CLI `--potwierdzam`, okno pyta, strona wymaga napisu) i jest odmawiana po każdej próbie wysyłki.
+- Rachunek VAT: wnioski o przekazanie środków i obniżenia wpłat z rachunku VAT działają dla spółki z o.o. (`podatki rachunek-vat`). Wcześniej brama PIT odmawiała spółce, choć VAT płaci każda forma prawna.
+- Postępowania podatkowe: `podatki postepowanie anuluj-zakonczenie` cofa zakończenie wpisu i zapisuje powód w dzienniku. Wcześniej polecenie drukowało pomoc i kończyło się kodem 0, a wpis zostawał zakończony.
+- Polecenia `ksef dosylka`, `faktury wykonanie-zaliczki`, `jpk zamknij-probe`, `kpir remanent-miesieczny`, `ordynacja` i `place znacznik ustaw`, `place zfss` zwracają błąd z kodem różnym od 0 albo odmowę zamiast śladu stosu albo cichego sukcesu. Nierozpoznane polecenie kończy się błędem; samo `eliczydlo` drukuje pomoc z kodem 0.
+- Spółka cywilna: `spolka zaliczki lista --miesiac` odmawia kodem 1 przy miesiącu spoza formatu RRRR-MM (np. `2027-1`). Wcześniej wypisywało „brak zapisanych zaliczek” z kodem 0. Komunikat `spolka wspolnik dodaj` ma poprawne słowo „udział”.
+- Zastępcza zaliczki i rozliczenia przyjmuje `--potwierdzam-zmiane-daty-sprzedazy`, a odmowa dla zaliczki wskazuje `--data-otrzymania`. Ostrzeżenie o pliku UPO wraca w wystawieniu faktury w księgach spółki i w korekcie.
+- Okno zdalne: dane środka do korekty VAT z proporcji (rok i miesiąc oddania, nieruchomość) zapisują się z laptopa, tak jak w CLI i na stronie. Wcześniej zapis kończył się odmową, bo polecenie nie było na liście wywołań zdalnych.
+- Korekty VAT, źródło proporcji: numer faktury zakupu podany w oknie jest szukany po numerze z dokumentu albo po numerze w programie, tak jak w pojeździe i w danych środka. Numer pasujący do dwóch faktur odmawia bez zapisu, zamiast wpisać źródło do faktury o takim numerze w programie.
+- Okno CIT-8: przycisk „Otwórz plik” znika po zmianie roku i po zmianie podmiotu, a pytanie o nadpisanie pliku dotyczy roku, za który zlecono eksport, nawet gdy selektor roku zmienił się w trakcie pytania.
+- Okno DRA i RCA: podstawa przejęta od płatnika nie przechodzi na następnego pracownika. Pole czyści się po dopisaniu zasiłku, po wyborze innego pracownika i po przełączeniu podmiotu.
+- Faktury: `faktury wystaw-z-planu` drukuje wszystkie ostrzeżenia z wystawienia (VAT UE, termin wystawienia, limit zwolnienia z VAT, plik UPO), tak jak `faktury wystaw`, i każde tylko raz.
+- Place: `place umowa skoryguj --pit2 tak` na umowie bez PIT-2 odmawia bez `--pit2-platnikow`, tak jak `place umowa dodaj`. Wcześniej po cichu zapisywał 1/12 zamiast podanej liczby płatników.
+- Place: pomoc `--umowa` w `place fep ustaw`, `place fep zakoncz` i `place zasilek-zus wniosek-wyrownania` wskazuje `place umowa lista`, a nie nieistniejące `place umowy`. Pomoc `place pit11-adres`, `place pit11-wniosek`, `place osoba status` i `place osoba dane` mówi, że PESEL czyta się z wejścia standardowego.
+- Podatki, rachunek VAT: `podatki rachunek-vat obnizenie-lista` podaje numer wpisu, którego używa `obnizenie-usun --id`.
+- Podatki, wpłaty: `podatki wplata dodaj --rodzaj skladki_zus_platnika` z `--okres-obrotowy` odmawia, zamiast zapisać wpłatę i po cichu pominąć okres. Składki płatnika nie mają okresu obrotowego CIT.
 - Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
 - Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Sprawozdanie: własne konto syntetyczne można przypisać jak każde konto wzorcowe, także 130, 010, 200 czy 730, które mają wiersz „w tym”. Kwota trafia i do pozycji, i do wiersza „w tym”, także w roku poprzednim, więc konto z zamkniętego roku nie blokuje sprawozdania za następny.
@@ -338,6 +356,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
 - Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
 - JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
+- KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
+- Faktura do paragonu z terminem płatności: PDF pokazuje termin i rachunek tak jak XML i mówi „DO ZAPŁATY”. Wcześniej mówił „ZAPŁACONO” i ukrywał termin, a XML go niesie.
+- Sprzedaż OSS dla konsumenta z UE: PDF da się odtworzyć i uzupełnić o numer KSeF. Wcześniej nabywca z `BrakID` i kodem kraju innym niż PL kończył się odmową. Faktury OSS w walucie obcej program nadal nie odtwarza i mówi to wprost, bo nie czyta z XML waluty ani kursu.
 
 ## 0.2.0 (2026-12-XX)
 

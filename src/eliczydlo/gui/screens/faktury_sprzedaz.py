@@ -598,15 +598,16 @@ class EkranFakturySprzedazy(QWidget):
     def _srodowisko_offline(self) -> None:
         """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
         Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
-        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
+        też nic nie zapisuje. Zmiana już zapisanego środowiska wymaga potwierdzenia starego i nowego; zapis
+        można poprawić tylko przed pierwszą próbą wysyłki (potem usługa odmawia)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.status != "offline":
             return
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
-            "dopóki faktura nie została wysłana.",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić tylko "
+            "przed pierwszą próbą wysyłki.",
             ["(wybierz środowisko)", "test", "prod"],
             0,
             False,
@@ -618,6 +619,19 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Środowisko offline", "Nic nie zapisano. Wybierz test albo prod."
             )
             return
+        zapisane = wiersz.srodowisko_offline
+        zmiana = zapisane is not None and zapisane != srodowisko
+        if zmiana:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Zmiana środowiska offline",
+                f"Faktura {wiersz.numer} ma już zapisane środowisko.\n\n"
+                f"Stare: {zapisane}\nNowe: {srodowisko}\n\n"
+                "Dosyłka wyśle fakturę tylko do nowego środowiska. Jeśli faktura miała już próbę wysyłki, "
+                "program zmiany nie zapisze.",
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                return
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -627,6 +641,7 @@ class EkranFakturySprzedazy(QWidget):
             faktura_id=wiersz.id,
             opis=f"Środowisko offline faktury {wiersz.numer}",
             srodowisko=srodowisko,
+            potwierdzono_zmiane=zmiana,
         )
 
     def _rodzaj_zal15(self) -> None:
