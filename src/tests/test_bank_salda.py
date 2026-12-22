@@ -566,3 +566,34 @@ def test_niesprawdzonego_wyciagu_bez_poprzednika_nie_da_sie_rozstrzygnac_para(co
         )
     assert wyjatek.value.kod == "bank.rozjazd_bez_poprzednika"
     assert conn.execute("SELECT COUNT(*) FROM bank_rozjazd_decyzja").fetchone()[0] == 0
+
+
+def test_naprawa_w_skrzynce_rozni_trzy_przypadki_rozjazdu():
+    """Skrzynka podaje inną drogę naprawy w zależności od rodzaju rozjazdu. Wyciąg bez poprzednika (plik bez waluty
+    na rachunku z kilkoma walutami) nie ma czego importować ani rozstrzygać poleceniem, więc wskazówka mówi o walucie.
+    Uścięty poprzednik (`roznica` None) potrzebuje pełnego pliku, a rozjazd kwoty brakującego wyciągu albo rozstrzygnięcia.
+    Każda wskazówka z poleceniem rozstrzygnięcia podaje je dla właściwego wyciągu."""
+    from eliczydlo.uslugi import skrzynka
+
+    bez_poprzednika = bank_salda.RozjazdSalda(
+        wyciag_id=7, poprzedni_wyciag_id=None, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("600.00"), saldo_zamkniecia=None, roznica=None, opis="", waluta=None,
+        roznica_tekst="nie sprawdzono",
+    )
+    uciety = bank_salda.RozjazdSalda(
+        wyciag_id=8, poprzedni_wyciag_id=3, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("600.00"), saldo_zamkniecia=None, roznica=None, opis="", waluta="PLN",
+        roznica_tekst="nie sprawdzono",
+    )
+    kwota = bank_salda.RozjazdSalda(
+        wyciag_id=9, poprzedni_wyciag_id=3, rachunek_wlasny="PL0", numer=None, data_zamkniecia=None,
+        saldo_otwarcia=Decimal("750.00"), saldo_zamkniecia=Decimal("700.00"), roznica=Decimal("50.00"), opis="",
+        waluta="PLN", roznica_tekst="50,00 zł",
+    )
+
+    assert "salda rozstrzygnij" not in skrzynka._naprawa_salda(bez_poprzednika)
+    assert "walut" in skrzynka._naprawa_salda(bez_poprzednika)
+    assert "pełny plik poprzedniego wyciągu" in skrzynka._naprawa_salda(uciety)
+    assert "--wyciag 8 " in skrzynka._naprawa_salda(uciety)
+    assert "Brakujący wyciąg" in skrzynka._naprawa_salda(kwota)
+    assert "--wyciag 9 " in skrzynka._naprawa_salda(kwota)
