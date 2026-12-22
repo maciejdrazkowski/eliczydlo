@@ -105,10 +105,14 @@ BANK_ROOT = PACKAGE_ROOT / "bank"
 CORE_ROOT = PACKAGE_ROOT / "core"
 
 _WZORZEC_ZAPISU_KPIR = re.compile(r"^(zaksieguj_|zapisz_)")
+#: Zapis do `kpir_wpis` w literale SQL: `INSERT [OR ...] INTO`, `REPLACE INTO`, `UPDATE [OR ...]`,
+#: `DELETE FROM`. Wyrażenie znosi dowolne białe znaki (także nowe wiersze w literale) i klauzulę
+#: `OR IGNORE`/`OR REPLACE`, które zwykły napis `INSERT INTO kpir_wpis` gubił.
 _LITERALY_ZAPISU_SQL = (
-    "INSERT INTO kpir_wpis",
-    "UPDATE kpir_wpis",
-    "DELETE FROM kpir_wpis",
+    re.compile(r"INSERT\s+(OR\s+\w+\s+)?INTO\s+kpir_wpis", re.IGNORECASE),
+    re.compile(r"REPLACE\s+INTO\s+kpir_wpis", re.IGNORECASE),
+    re.compile(r"UPDATE\s+(OR\s+\w+\s+)?kpir_wpis", re.IGNORECASE),
+    re.compile(r"DELETE\s+FROM\s+kpir_wpis", re.IGNORECASE),
 )
 
 
@@ -163,21 +167,63 @@ def _aliasy_z_kpir(drzewo: ast.Module) -> set[str]:
     return aliasy
 
 
-def _wywolania_zapisu_do_kpir(drzewo: ast.Module, aliasy_kpir: set[str]) -> list[str]:
+def _nazwy_z_kpir(drzewo: ast.Module) -> dict[str, str]:
+    """Nazwa lokalna → nazwa w `eliczydlo.kpir` dla `from eliczydlo.kpir... import X [as Y]`."""
+    nazwy: dict[str, str] = {}
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.ImportFrom):
+            modul = node.module or ""
+            if modul == "eliczydlo.kpir" or modul.startswith("eliczydlo.kpir."):
+                for alias in node.names:
+                    nazwy[alias.asname or alias.name] = alias.name
+    return nazwy
+
+
+def _mutatory_kpir() -> set[str]:
+    """Nazwy funkcji z `eliczydlo.kpir`, które MUTUJĄ bazę albo piszą plik: ten sam znacznik
+    co reguła 1 (`_funkcje_mutujace`), a nie przedrostek nazwy."""
+    return {
+        nazwa
+        for modul, nazwa in _funkcje_mutujace()
+        if modul == "eliczydlo.kpir" or modul.startswith("eliczydlo.kpir.")
+    }
+
+
+def _jest_zapisem_kpir(nazwa: str, mutatory: set[str]) -> bool:
+    return bool(_WZORZEC_ZAPISU_KPIR.match(nazwa)) or nazwa in mutatory
+
+
+def _wywolania_zapisu_do_kpir(
+    drzewo: ast.Module, aliasy_kpir: set[str], mutatory: set[str]
+) -> list[str]:
+    """Wywołania funkcji zapisujących z `eliczydlo.kpir`: przez alias modułu (`alias.f(...)`)
+    albo przez nazwę zaimportowaną wprost (`f(...)`, także `import f as g`)."""
     naruszenia: list[str] = []
     if not aliasy_kpir:
         return naruszenia
+    nazwy_kpir = _nazwy_z_kpir(drzewo)
     for node in ast.walk(drzewo):
+        if not isinstance(node, ast.Call):
+            continue
+        cel = node.func
         if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in aliasy_kpir
-            and _WZORZEC_ZAPISU_KPIR.match(node.func.attr)
+            isinstance(cel, ast.Attribute)
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id in aliasy_kpir
+            and _jest_zapisem_kpir(cel.attr, mutatory)
         ):
             naruszenia.append(
-                f"linia {node.lineno}: wywołanie {node.func.value.id}.{node.func.attr}(...) "
+                f"linia {node.lineno}: wywołanie {cel.value.id}.{cel.attr}(...) "
                 "— funkcja zapisująca z eliczydlo.kpir"
+            )
+        elif (
+            isinstance(cel, ast.Name)
+            and cel.id in nazwy_kpir
+            and _jest_zapisem_kpir(nazwy_kpir[cel.id], mutatory)
+        ):
+            naruszenia.append(
+                f"linia {node.lineno}: wywołanie {cel.id}(...) "
+                f"(z eliczydlo.kpir jako {nazwy_kpir[cel.id]}) — funkcja zapisująca z eliczydlo.kpir"
             )
     return naruszenia
 
@@ -196,8 +242,8 @@ def _literaly_zapisu_sql(drzewo: ast.Module) -> list[str]:
     naruszenia = []
     for tekst in _stale_tekstowe(drzewo):
         for wzorzec in _LITERALY_ZAPISU_SQL:
-            if wzorzec in tekst:
-                naruszenia.append(f"literał SQL zawiera {wzorzec!r}")
+            if wzorzec.search(tekst):
+                naruszenia.append(f"literał SQL zawiera {wzorzec.pattern!r}")
     return naruszenia
 
 
@@ -649,19 +695,73 @@ def test_regula_4_jpk_i_rejestr_vat_nie_pisza_do_kpir():
     `DELETE FROM kpir_wpis`. Test NIE zabrania importu `eliczydlo.kpir`
     jako takiego — tylko tych dwóch mechanicznych sygnałów zapisu."""
     naruszenia = []
+    mutatory = _mutatory_kpir()
     for katalog_nazwa in ("jpk", "rejestr_vat"):
         for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT / katalog_nazwa):
             drzewo = _parsuj(sciezka)
             wzgledna = sciezka.relative_to(SRC_ROOT)
 
             aliasy_kpir = _aliasy_z_kpir(drzewo)
-            for opis in _wywolania_zapisu_do_kpir(drzewo, aliasy_kpir):
+            for opis in _wywolania_zapisu_do_kpir(drzewo, aliasy_kpir, mutatory):
                 naruszenia.append(f"{wzgledna}: {opis}")
 
             for opis in _literaly_zapisu_sql(drzewo):
                 naruszenia.append(f"{wzgledna}: {opis}")
 
     assert not naruszenia, f"jpk/rejestr_vat piszą do kpir: {naruszenia}"
+
+
+def _naruszenia_reguly_4(zrodlo: str, mutatory: set[str]) -> list[str]:
+    drzewo = ast.parse(zrodlo)
+    aliasy = _aliasy_z_kpir(drzewo)
+    return _wywolania_zapisu_do_kpir(drzewo, aliasy, mutatory) + _literaly_zapisu_sql(drzewo)
+
+
+@pytest.mark.parametrize(
+    "zrodlo, mutatory",
+    [
+        # import funkcji po nazwie i wywołanie bez aliasu modułu (wcześniej przechodziło)
+        ("from eliczydlo.kpir.model import zamknij_miesiac\nzamknij_miesiac(conn)\n", {"zamknij_miesiac"}),
+        # import z `as`: wołana jest nazwa lokalna, funkcja nazywa się inaczej
+        ("from eliczydlo.kpir.model import zamknij_miesiac as zm\nzm(conn)\n", {"zamknij_miesiac"}),
+        # mutator bez przedrostka zaksieguj_/zapisz_, wołany przez alias modułu
+        ("from eliczydlo import kpir\nkpir.usun_regule(conn)\n", {"usun_regule"}),
+        # zapis w literale z klauzulą OR i białymi znakami
+        ("conn.execute('INSERT OR IGNORE INTO kpir_wpis (id) VALUES (1)')\n", set()),
+        ("conn.execute('UPDATE   kpir_wpis SET lp = 1')\n", set()),
+        ("conn.execute('INSERT\\n  OR REPLACE\\n INTO kpir_wpis VALUES (1)')\n", set()),
+        ("conn.execute('REPLACE INTO kpir_wpis VALUES (1)')\n", set()),
+    ],
+)
+def test_regula_4_wykrywa_zapis_bez_przedrostka_i_w_literale_sql(zrodlo, mutatory):
+    """Detektor reguły 4 łapie to, co przechodziło po poprzedniej wersji: funkcję z
+    `eliczydlo.kpir` wołaną po nazwie (także przez `as`), mutator bez przedrostka i
+    SQL z `OR ...` lub nietypowymi odstępami."""
+    assert _naruszenia_reguly_4(zrodlo, mutatory), zrodlo
+
+
+def test_regula_4_nie_zgłasza_czytania_kpir():
+    zrodlo = (
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "kpir_model.czy_remanent_istnieje(conn, 2026, 'poczatkowy')\n"
+        "conn.execute('SELECT * FROM kpir_wpis WHERE rok = ?', (2026,))\n"
+    )
+    assert _naruszenia_reguly_4(zrodlo, {"zamknij_miesiac"}) == []
+
+
+@pytest.mark.parametrize(
+    "tekst",
+    [
+        "INSERT INTO faktura_zakupu (id) VALUES (1)",
+        "INSERT OR IGNORE INTO faktura_sprzedazy (id) VALUES (1)",
+        "UPDATE\n   OR ROLLBACK faktura_zakupu SET netto = 1",
+        "DELETE   FROM faktura_sprzedazy",
+    ],
+)
+def test_regula_6_detektor_widzi_zapis_faktury_w_wariancie_sql(tekst):
+    """Detektor reguły 6 (`bank/**`) łapie zapis do faktur także z klauzulą `OR ...`
+    i nietypowymi odstępami; zwykły napis `INSERT INTO faktura_` tego nie robił."""
+    assert any(wzorzec.search(tekst) for wzorzec in _LITERALY_ZAPISU_FAKTUR)
 
 
 #: Moduły, których import z `ksef/**` łamie kierunek zależności
@@ -725,14 +825,13 @@ def test_regula_5_ksef_nie_zalezy_od_kpir_ani_jpk():
 
 
 #: Literały SQL piszące do tabel faktur — mechanizm bliźniaczy do
-#: `_LITERALY_ZAPISU_SQL` reguły 4, dla innego modułu i innych tabel.
+#: `_LITERALY_ZAPISU_SQL` reguły 4, dla innego modułu i innych tabel. Ten sam kształt
+#: wyrażenia: dowolne białe znaki i klauzula `OR ...` (`INSERT OR IGNORE INTO`).
 _LITERALY_ZAPISU_FAKTUR = (
-    "INSERT INTO faktura_sprzedazy",
-    "UPDATE faktura_sprzedazy",
-    "DELETE FROM faktura_sprzedazy",
-    "INSERT INTO faktura_zakupu",
-    "UPDATE faktura_zakupu",
-    "DELETE FROM faktura_zakupu",
+    re.compile(r"INSERT\s+(OR\s+\w+\s+)?INTO\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"REPLACE\s+INTO\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"UPDATE\s+(OR\s+\w+\s+)?faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"DELETE\s+FROM\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
 )
 
 
@@ -756,8 +855,8 @@ def test_regula_6_bank_nie_pisze_do_faktur():
         wzgledna = sciezka.relative_to(SRC_ROOT)
         for tekst in _stale_tekstowe(drzewo):
             for wzorzec in _LITERALY_ZAPISU_FAKTUR:
-                if wzorzec in tekst:
-                    naruszenia.append(f"{wzgledna}: literał SQL zawiera {wzorzec!r}")
+                if wzorzec.search(tekst):
+                    naruszenia.append(f"{wzgledna}: literał SQL zawiera {wzorzec.pattern!r}")
 
     assert not naruszenia, f"bank/** pisze do faktura_sprzedazy/faktura_zakupu: {naruszenia}"
 
