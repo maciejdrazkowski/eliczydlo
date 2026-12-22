@@ -16,6 +16,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -436,3 +437,49 @@ def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwar
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
     assert "(850000.00 zł)" in str(blad.value)
+
+
+def _cfg_od_startu(tmp_path, start: date) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": start},
+            "sciezki": {"eksport": "eksport", "baza_danych": "dane/test.db", "biezace": "biezace"},
+            "ksef": {"srodowisko_domyslne": "test"},
+            "podatki": {},
+            "jpk": {"kod_urzedu_skarbowego": "0202"},
+        },
+    )
+
+
+def test_zaliczka_kwartalna_pomija_miesiace_przed_startem(tmp_path):
+    # Działalność od 10.08.2026, profil z wpłatami kwartalnymi zaczyna się tego dnia. Za lipiec nie ma profilu ani formy
+    # (art. 7), więc III kwartał nie może odmawiać z „brak profilu”. Zaliczka: sierpień i wrzesień po 1 000 zł po 17 %,
+    # 170 + 170 = 340 zł.
+    cfg = _cfg_od_startu(tmp_path, date(2026, 8, 10))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 8, 10),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    _wpis(conn, date(2026, 8, 15), "1000", "FV/2026/08")
+    _wpis(conn, date(2026, 9, 15), "1000", "FV/2026/09")
+
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=3, kurs_euro=None)
+
+    assert wynik.zaliczka == Decimal("340")
+    assert wynik.termin == date(2026, 10, 20)
+    conn.close()

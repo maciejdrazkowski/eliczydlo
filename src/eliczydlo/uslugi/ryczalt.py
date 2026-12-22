@@ -1326,6 +1326,9 @@ def zaliczka_kwartalna(
         raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
     ostatni_miesiac = 3 * kwartal
     for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
+        if _przed_startem(conn, rok, nr):
+            # Miesiąc przed rozpoczęciem działalności nie ma profilu ani formy (art. 7): nie ma wpłaty do sprawdzenia.
+            continue
         if sposob_wplat(conn, miesiac=f"{rok:04d}-{nr:02d}") != "kwartalna":
             raise PodatkiError(
                 f"Profil na {rok}-{nr:02d} ma wpłaty ryczałtu miesięczne. Zaliczkę za kwartał wpłaca się "
