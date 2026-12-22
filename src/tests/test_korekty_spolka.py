@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -269,6 +270,10 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
     assert korekta.dekret_id != roz.dekret_id
     assert korekta.rozrachunek_id is not None
+    # Stary rozrachunek ROZ ma zostać domknięty przez storno dokumentu. Same salda kont tego nie pokazują: bez tej asercji
+    # storno zrobione zwykłym czerwonym zapisem też przechodziłoby, a rozrachunek 615 zł zostałby otwarty.
+    assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY).sprawdz()  # rzuca przy niezgodności
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("0")
     assert _saldo(conn, "221") == Decimal("-207.00")
