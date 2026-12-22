@@ -909,16 +909,26 @@ def test_plan_na_ksiegach_handlowych_wystawia_dekretuje_i_zasila_rejestr_vat(spo
     assert status == "wystawiona" and numer == wynik.wystawienie.numer
 
 
-def test_wznow_planu_spolki_dokoncza_dekretacje(spolka):
+def test_wznow_planu_spolki_dokoncza_dekretacje(spolka, monkeypatch):
     """Wznowienie planu spółki domyka księgowanie TOREM KSIĄG: dekret,
     rozrachunek i rejestr VAT zamiast wpisu KPiR (szóste rozgałęzienie
     adapterów po torze). Stan przerwanego wystawienia: plan `wystawiana`
     z fakturą `offline`, która nie dostała dekretu ani rejestru, bo
     transakcja z dekretacją się nie dokonała. Termin rozrachunku liczy
-    `termin_z_planu` od daty faktury: 10.03 + 14 dni = 24.03.2027."""
+    `termin_z_planu` od daty faktury: 10.03 + 14 dni = 24.03.2027.
+
+    Scena nie ma XML na dysku ani certyfikatu KOD II, więc odświeżenie PDF-u i eksport po zapisie dekretu odmówiłyby
+    i wynik zostałby `wystawiana`. Te dwa kroki są wyłączone: test dotyczy dekretu, rozrachunku i rejestru VAT."""
     from eliczydlo.klienci import polecenia
     from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
     from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    monkeypatch.setattr(
+        uslugi_faktury, "odswiez_pdf_po_zatwierdzeniu", lambda *_a, **_k: uslugi_faktury.OdswiezenieWizualizacji()
+    )
+    monkeypatch.setattr(uslugi_ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *_a: [])
 
     cfg, conn = spolka
     data = date(2027, 3, 10)
