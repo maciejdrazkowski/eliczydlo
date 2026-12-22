@@ -4474,10 +4474,13 @@ def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
 
 def _powod_zlozonej_dra_z_zus(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Powód, gdy zasiłek z ZUS stoi w RSA złożonej DRA: za miesiąc choroby albo, w dawnym układzie RSA, za
-    późniejszy. Decyduje treść złożonego pliku. Bez pliku program nie wie, czy zasiłek w nim jest, więc też odmawia."""
+    późniejszy. Decyduje treść złożonego pliku. Bez pliku program nie wie, czy zasiłek w nim jest, więc też odmawia,
+    chyba że zasiłek dopisano już po złożeniu."""
     for okres in uslugi_zus.okresy_rsa_zasilku(conn, zasilek.miesiac_naleznosci):
         niesie = uslugi_zus.zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres)
         if niesie is None:
+            if uslugi_zus.zasilek_dopisany_po_zlozeniu(conn, zasilek, okres):
+                continue
             return (
                 f"DRA za {okres} jest już złożona (rejestr złożeń), a jej pliku nie ma na dysku, więc program nie "
                 "sprawdzi, czy niesie ten zasiłek. Złożona deklaracja zostaje bez zmian."
@@ -4585,13 +4588,15 @@ class WpisNieobecnosci:
     powod: str
     #: Co skorygować w złożonej DRA z powodu tego zasiłku (`uslugi.zus.korekta_rsa_zasilku`); jest też w `opis`.
     korekta: str = ""
+    #: Co sprawdzić w ePłatniku po usunięciu tego wpisu (`uslugi.zus.sprawdzenie_po_usunieciu_zasilku`).
+    po_usunieciu: str = ""
 
 
 def nieobecnosci_miesiaca_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[WpisNieobecnosci, ...]:
-    """Nieobecności, które DRA płatnika za `okres` niesie: wpisy list z wypłatą w `okres`, zasiłki płatnika za miesiąc
-    należności z `uslugi.zus.miesiac_naleznosci_dla_dra` i zasiłki z ZUS za `okres`. Zasiłek z ZUS za wcześniejszy miesiąc
+    """Nieobecności, które DRA płatnika za `okres` niesie: wpisy list z wypłatą w `okres`, zasiłki płatnika
+    z `uslugi.zus.zasilki_platnika_w_dra` i zasiłki z ZUS za `okres`. Zasiłek z ZUS za wcześniejszy miesiąc
     jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować.
     Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
     wpisy: list[WpisNieobecnosci] = []
@@ -4616,9 +4621,8 @@ def nieobecnosci_miesiaca_dra(
             )
     miesiac = uslugi_zus.miesiac_naleznosci_dla_dra(okres)
     wpisy_zasilkow = [
-        (zasilek, f"zasiłek płatnika za należności {miesiac}", "")
-        for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac)
-        if zasilek.kwota is not None
+        (zasilek, f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}", "")
+        for zasilek in uslugi_zus.zasilki_platnika_w_dra(conn, okres)
     ]
     for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
@@ -4641,6 +4645,7 @@ def nieobecnosci_miesiaca_dra(
                 usuwalny=powod == "",
                 powod=powod,
                 korekta=korekta,
+                po_usunieciu="" if powod else uslugi_zus.sprawdzenie_po_usunieciu_zasilku(cfg, conn, zasilek),
             )
         )
     for wniosek in place_zasilek_zus.wnioski_bez_wpisu_miesiaca(conn, miesiac):

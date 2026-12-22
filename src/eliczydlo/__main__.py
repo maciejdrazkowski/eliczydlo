@@ -18206,10 +18206,14 @@ def _polecenie_place_lista_nieobecnosc_usun(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.place import zasilek_zus as place_zasilek_zus
     from eliczydlo.uslugi import place as uslugi_place
+    from eliczydlo.uslugi import zus as uslugi_zus
 
     cfg, conn = _otworz_baze(args)
     try:
+        zasilek = place_zasilek_zus.odczytaj(conn, args.id)
+        sprawdzenie = "" if zasilek is None else uslugi_zus.sprawdzenie_po_usunieciu_zasilku(cfg, conn, zasilek)
         uslugi_place.usun_nieobecnosc_zus_rsa(
             cfg,
             conn,
@@ -18222,6 +18226,8 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto zasiłek nr {args.id} z ZUSRSA.")
+    if sprawdzenie:
+        print(f"UWAGA: {sprawdzenie}")
     return 0
 
 

@@ -576,13 +576,20 @@ def usun_nieobecnosc_zus(
     id_wpisu = _id_wpisu(nieobecnosc_id)
 
     def wykonaj(kon: KontekstEkranu) -> str:
+        sprawdzenia = [
+            wpis.po_usunieciu
+            for wpis in polecenia.nieobecnosci_miesiaca_dra(
+                kon.cfg, kon.conn, okres_napis, kontekst=kon.kontekst("DRA i RCA płatnika: nieobecności")
+            )
+            if wpis.zrodlo == "zus" and wpis.id == id_wpisu and wpis.po_usunieciu
+        ]
         polecenia.usun_nieobecnosc_zus_rsa(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: usunięcie zasiłku ZUS nr {id_wpisu}"),
             nieobecnosc_id=id_wpisu,
         )
-        return f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA."
+        return " ".join([f"Usunięto zasiłek ZUS nr {id_wpisu} z ZUSRSA.", *sprawdzenia])
 
     return uruchom(
         request,

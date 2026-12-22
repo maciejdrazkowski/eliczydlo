@@ -2162,6 +2162,92 @@ def test_zasilek_platnika_z_listy_wyplaconej_w_listopadzie_nie_wchodzi_do_dra_za
     assert _okresy_rsa(etree.fromstring(wynik.xml)) == []
 
 
+@pytest.mark.parametrize("zasilek_w_liscie_listopadowej", [True, False])
+def test_dwie_listy_za_jeden_miesiac_zasilek_platnika_jest_w_jednej_dra(
+    tmp_path, conn, kontekst, zasilek_w_liscie_listopadowej
+):
+    # Listopad ma dwie listy: A na 20 osób wypłacona 28.11 i B na jedną osobę wypłacona 10.12, każda po 5000,00 brutto.
+    # Ręcznie na osobę: IV.37 1582,00 (E 488,00 x 2 + R 75,00 + 325,00 + chorobowe 122,50 + wypadkowe 83,50), zdrowotna
+    # 388,31 (9 % z 4314,50), FP+FS 122,50 i FGŚP 5,00; razem 2097,81. DRA za listopad: 20 x 2097,81 = 41956,20.
+    # DRA za grudzień: 2097,81. Zasiłek 345,16 z wynagrodzeniem płatnika 0,35 zmniejsza o 345,51 tylko tę DRA, w której
+    # jest lista z pozycją chorego: 41956,20 - 345,51 = 41610,69 albo 2097,81 - 345,51 = 1752,30.
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowy = [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(1, 22)]
+    chory = umowy[0]
+    # Podstawa zasiłku z 12 miesięcy; płaca idzie w miesiącu pracy, więc DRA za listopad nie ma listy za październik.
+    for miesiac in ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac=miesiac, wyplata=f"{miesiac}-28", numer=miesiac, pozycje=((chory, "5000.00"),)
+        )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(chory))
+    assert conn.execute("SELECT kwota FROM nieobecnosc_zus_rsa").fetchone() == ("345.16",)
+    lista_a, lista_b = (umowy[:20], umowy[20:]) if zasilek_w_liscie_listopadowej else (umowy[1:], umowy[:1])
+    for wyplata, numer, osoby in (("2026-11-28", "11a/2026", lista_a), ("2026-12-10", "11b/2026", lista_b)):
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac="2026-11", wyplata=wyplata, numer=numer,
+            pozycje=[(umowa, "5000.00") for umowa in osoby],
+        )
+
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    grudzien = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    wiersz = [(_pesel_nr(1), "313", "2026-11-02", "2026-11-04")]
+    z_zasilkiem, bez_zasilku = (listopad, grudzien) if zasilek_w_liscie_listopadowej else (grudzien, listopad)
+    assert z_zasilkiem.zasilki_do_potracenia == Decimal("345.51")
+    assert _okresy_rsa(etree.fromstring(z_zasilkiem.xml)) == wiersz
+    assert bez_zasilku.zasilki_do_potracenia == Decimal("0")
+    assert _okresy_rsa(etree.fromstring(bez_zasilku.xml)) == []
+    assert (listopad.do_zaplaty, grudzien.do_zaplaty) == (
+        (Decimal("41610.69"), Decimal("2097.81"))
+        if zasilek_w_liscie_listopadowej
+        else (Decimal("41956.20"), Decimal("1752.30"))
+    )
+
+
+def test_zasilek_platnika_za_miesiac_dra_wyplacany_pozniej_zostawia_zerowy_blok(tmp_path, conn, kontekst):
+    # Chory ma zasiłek płatnika za cały grudzień, a wypłata będzie w styczniu, więc jego RSA jest w DRA za styczeń. DRA za
+    # grudzień nie ma ani jego wypłaty, ani przerwy: bez zerowego bloku osoba znikłaby z niej po cichu.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-11", wyplata="2026-11-30", numer="11/2026",
+        pozycje=[(umowa, "5000.00") for umowa in umowy],
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek(umowy[0], miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"),
+    )
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    xml = etree.fromstring(wynik.xml)
+    assert _okresy_rsa(xml) == []
+    assert (wynik.liczba_osob, wynik.osob_bez_wyplaty) == (21, 21)
+    assert _pole(_blok_rca(xml, _pesel_nr(1)), "k:B/k:p29") == "0.00"
+
+
+def test_zasilek_dopisany_po_zlozeniu_dra_bez_pliku_da_sie_usunac(tmp_path, conn, kontekst):
+    # DRA za listopad złożona, potem jej plik zniknął, a zasiłek dopisano po złożeniu. Złożona DRA nie mogła go nieść, więc
+    # pomyłkę wolno usunąć. Program każe sprawdzić deklarację w ePłatniku, bo treści pliku nie zna.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-11-01")
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-11", kontekst=kontekst)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    _zloz_dra(cfg, conn, kontekst, "2026-11", "2027-01-15", listopad.sha256)
+    listopad.sciezka.unlink()
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek(jan))
+
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-11")
+    assert wpis.usuwalny
+    assert "Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in wpis.po_usunieciu
+
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+    assert _liczba_zasilkow(conn) == 0
+
+
 def _dra_za_grudzien_zlozona_poza_programem(cfg, conn, kontekst) -> tuple[Path, bytes]:
     """Złożenie DRA za grudzień odnotowane bez pliku z programu; na dysku leży plik pod nazwą tej DRA."""
     sciezka = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")

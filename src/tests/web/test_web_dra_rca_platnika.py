@@ -457,6 +457,44 @@ def test_strona_zasilek_zus_po_zlozeniu_dra_pokazuje_korekte(klient, csrf_sesji,
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
+def _zasilek_po_zlozeniu_dra_bez_pliku(ustawienia, conn) -> int:
+    """Zasiłek Anny dopisany po złożeniu DRA za listopad, której pliku już nie ma. Zwraca id zasiłku."""
+    anna = _dra_za_listopad_zlozona_bez_zasilku(ustawienia, conn)
+    uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, "2026-11").unlink()
+    zasilek_id = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        ustawienia.cfg, conn, kontekst=kontekst_testowy("zasiłek po złożeniu DRA"), **_zasilek(anna)
+    )
+    conn.commit()
+    return zasilek_id
+
+
+def test_cli_usuniecie_zasilku_przy_zlozonej_dra_bez_pliku_kaze_sprawdzic(
+    ustawienia, podmiot_web, baza_ksiegowa, capsys
+):
+    zasilek_id = _zasilek_po_zlozeniu_dra_bez_pliku(ustawienia, baza_ksiegowa)
+
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "place", "zasilek-zus", "usun", "--id", str(zasilek_id))
+
+    assert kod == 0, wyjscie
+    assert "UWAGA: Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in wyjscie
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_nieobecnosc_zus_rsa")
+def test_strona_usuniecie_zasilku_przy_zlozonej_dra_bez_pliku_kaze_sprawdzic(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    zasilek_id = _zasilek_po_zlozeniu_dra_bez_pliku(ustawienia, baza_ksiegowa)
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/nieobecnosc-zus/usun", okres="2026-11", nieobecnosc_id=str(zasilek_id)
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Złożona DRA za 2026-11 nie ma pliku na dysku: sprawdź w ePłatniku" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
 def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, csrf_sesji, baza_ksiegowa):
     odp = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres=OKRES, umowa_id="", miesiac_naleznosci="2026-11")
     assert odp.status_code == 400

@@ -1311,15 +1311,21 @@ def _dodaj_osoby_bez_wyplaty(
     (art. 4 pkt 6 i art. 41 ust. 1 u.s.u.s.), a osoba z umową od 1 grudnia podlega w grudniu (poradnik ZUS RCA,
     przykład 3: zatrudnienie 27 lipca, płaca z pensją za sierpień, zerowy raport za lipiec). Nieobecność z listy ma
     zawsze pozycję tej umowy, więc taka osoba jest już w `zbiory`.
-    Zasiłek przez cały czas umowy w `okres` zdejmuje blok, bo tę przerwę niesie RSA tej samej DRA. Zasiłek za wcześniejszy
-    miesiąc go nie zdejmuje: przerwa z listopada nie mówi nic o grudniu. Jeden blok na osobę i tytuł, czyli cztery
+    Zasiłek przez cały czas umowy w `okres` zdejmuje blok, gdy tę przerwę niesie RSA tej samej DRA. Zasiłek płatnika za
+    `okres` wypłacony w innym miesiącu idzie do DRA tamtego miesiąca (`okres_dra_zasilku_platnika`), więc bloku nie
+    zdejmuje. Zasiłek za wcześniejszy miesiąc też go nie zdejmuje: przerwa z listopada nie mówi nic o grudniu. Jeden blok na osobę i tytuł, czyli cztery
     pierwsze znaki kodu: dwie umowy z tym samym tytułem to jeden blok, a wypłata z kodem sprzed zmiany prawa do emerytury
     albo stopnia niepełnosprawności (piąty i szósty znak) to dalej ten sam tytuł. Zera idą z definicji, nic się nie liczy."""
     absencje = {n.umowa_id for lista in zatwierdzone for n in place_lista.nieobecnosci_listy(conn, lista.id)}
     for umowa in _umowy_z_obowiazkiem(conn, okres):
         if umowa.kod_tytulu is None or umowa.id in absencje:
             continue
-        if _caly_aktywny_czas_na_zasilku(conn, umowa, okres):
+        w_rsa_tej_dra = tuple(
+            z
+            for z in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa.id, okres)
+            if z.kwota is None or okres_dra_zasilku_platnika(conn, z) == okres
+        )
+        if _zasilki_przez_caly_czas_umowy(w_rsa_tej_dra, umowa, okres):
             continue
         pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
         kod = place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, umowa.kod_tytulu, okres)
@@ -1641,11 +1647,19 @@ def _caly_aktywny_czas_na_zasilku(
     """Każdy dzień umowy w `miesiac` jest zasiłkiem ZUS wpisanym w ZUSRSA. Taka osoba nie
     ma wynagrodzenia na liście, więc nie ma pozycji RCA: wchodzi tylko do RSA. Dzień poza
     zasiłkiem to nadal luka, a DRA by ją pominęła po cichu."""
+    return _zasilki_przez_caly_czas_umowy(
+        place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa.id, miesiac), umowa, miesiac
+    )
+
+
+def _zasilki_przez_caly_czas_umowy(
+    zasilki: tuple[place_zasilek_zus.ZasilekZus, ...], umowa: place_kartoteka.UmowaPlacowa, miesiac: str
+) -> bool:
+    """Czy `zasilki` pokrywają każdy dzień umowy w `miesiac`."""
     pierwszy, ostatni = place_kartoteka.granice_miesiaca(miesiac)
-    od = max(umowa.obowiazuje_od, pierwszy)
-    do = min(umowa.obowiazuje_do or ostatni, ostatni)
-    zasilki = place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa.id, miesiac)
-    return _pokrywa_zasilek(zasilki, od, do)
+    return _pokrywa_zasilek(
+        zasilki, max(umowa.obowiazuje_od, pierwszy), min(umowa.obowiazuje_do or ostatni, ostatni)
+    )
 
 
 def _sprawdz_umowy_bez_pozycji(
@@ -1770,8 +1784,7 @@ def _nieobecnosci_zus_rsa(
             )
     wynik: list[kedu_platnika.NieobecnoscRsa] = []
     z_zus = place_zasilek_zus.z_zus_do_miesiaca(conn, od=okres, do=okres)
-    platnika = tuple(z for m in miesiace for z in place_zasilek_zus.dla_miesiaca(conn, m) if z.kwota is not None)
-    for zasilek in z_zus + platnika:
+    for zasilek in z_zus + zasilki_platnika_w_dra(conn, okres):
         umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
         if umowa is None or umowa.kod_tytulu is None:
             raise NieprawidloweDaneError(
@@ -1813,6 +1826,37 @@ def okresy_dra_za_naleznosci(conn: sqlite3.Connection, miesiac: str) -> set[str]
     return okresy
 
 
+def okres_dra_zasilku_platnika(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+    """Jedyna DRA, która niesie zasiłek wypłacony przez płatnika: miesiąc wypłaty listy, na której pozycja tej umowy ma ten
+    zasiłek. Zatwierdzona lista jest przed roboczą, bo kolejna pozycja tej umowy zasiłku już nie wypłaca. Gdy takiej
+    pozycji nie ma (zasiłek przez cały miesiąc), to miesiąc pierwszej wypłaty listy za ten miesiąc, a bez listy następny."""
+    listy = [lista for lista in place_lista.lista_list(conn) if lista.miesiac_naleznosci == zasilek.miesiac_naleznosci]
+    z_zasilkiem = [
+        lista
+        for lista in listy
+        if any(p.umowa_id == zasilek.umowa_id and p.zasilek_platnika > 0 for p in place_lista.pozycje_listy(conn, lista.id))
+    ]
+    zatwierdzone = [lista for lista in z_zasilkiem if lista.status == place_lista.STATUS_ZATWIERDZONA]
+    wyplaty = [lista.data_wyplaty for lista in zatwierdzone or z_zasilkiem or listy]
+    return min(wyplaty).strftime("%Y-%m") if wyplaty else _miesiac_po(zasilek.miesiac_naleznosci)
+
+
+def zasilki_platnika_w_dra(conn: sqlite3.Connection, okres: str) -> tuple[place_zasilek_zus.ZasilekZus, ...]:
+    """Zasiłki wypłacone przez płatnika, które niesie DRA za `okres`: wiersze RSA i blok V. Każdy jest w jednej DRA, także
+    wtedy, gdy listy za ten sam miesiąc mają wypłaty w różnych miesiącach (`okres_dra_zasilku_platnika`)."""
+    miesiace = {
+        lista.miesiac_naleznosci
+        for lista in place_lista.lista_list(conn)
+        if lista.data_wyplaty.strftime("%Y-%m") == okres
+    } | {miesiac_naleznosci_dla_dra(okres)}
+    return tuple(
+        zasilek
+        for miesiac in sorted(miesiace)
+        for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac)
+        if zasilek.kwota is not None and okres_dra_zasilku_platnika(conn, zasilek) == okres
+    )
+
+
 def okresy_rsa_zasilku(conn: sqlite3.Connection, miesiac: str) -> tuple[str, ...]:
     """DRA, w których RSA może stać zasiłek z ZUS za `miesiac`: najpierw właściwa, za miesiąc choroby, potem te, do których
     wkładał go dawny układ RSA, czyli DRA miesięcy wypłaty list za `miesiac` i DRA miesiąca następnego."""
@@ -1841,6 +1885,48 @@ def zasilek_w_zlozonej_dra(
         if _plik_jest_zlozony(conn, okres, sciezka):
             return _wiersz_zasilku_w_pliku(conn, zasilek, sciezka)
     return None
+
+
+def zasilek_dopisany_po_zlozeniu(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str) -> bool:
+    """Czy zasiłek dopisano po odnotowaniu każdego złożenia DRA za `okres`: wtedy złożony plik nie mógł go nieść. Kolejność
+    idzie z dziennika zdarzeń, a nie z dat. Bez wpisu dziennika o dopisaniu albo o złożeniu odpowiedź brzmi „nie”."""
+
+    def wpis_dziennika(operacja_wpisu: str, encja: str, encja_id: int) -> int | None:
+        wiersz = conn.execute(
+            "SELECT MAX(id) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?",
+            (operacja_wpisu, encja, encja_id),
+        ).fetchone()
+        return None if wiersz[0] is None else int(wiersz[0])
+
+    dopisanie = wpis_dziennika("nieobecnosc_zus_rsa_dodana", "nieobecnosc_zus_rsa", zasilek.id)
+    zlozenia = [
+        wpis_dziennika("zlozenie_odnotowane", "zlozenie", z.id)
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_ZLOZENIA, okres=okres)
+        if z.status != "odrzucone"
+    ]
+    if dopisanie is None or not zlozenia:
+        return False
+    return all(zlozenie is not None and zlozenie < dopisanie for zlozenie in zlozenia)
+
+
+def sprawdzenie_po_usunieciu_zasilku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus
+) -> str:
+    """Zdanie dla kogoś, kto usuwa zasiłek z ZUS dopisany po złożeniu DRA, której pliku brakuje; w pozostałych
+    przypadkach pusty napis. Liczy się przed usunięciem wpisu."""
+    if zasilek.kwota is not None:
+        return ""
+    okresy = [
+        okres
+        for okres in okresy_rsa_zasilku(conn, zasilek.miesiac_naleznosci)
+        if zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres) is None
+    ]
+    if not okresy:
+        return ""
+    return (
+        f"Złożona DRA za {', '.join(okresy)} nie ma pliku na dysku: sprawdź w ePłatniku, czy jej RSA nie niesie zasiłku "
+        f"od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}, a jeśli niesie, skoryguj DRA i RSA."
+    )
 
 
 def _dra_zlozona(conn: sqlite3.Connection, okres: str) -> bool:
@@ -2057,8 +2143,8 @@ def _dane_platnika(
                 _odmowa_bez_listy(cfg, conn, okres, miesiac, potwierdzony=potwierdzony),
                 kod="zus.dra_rca_brak_listy",
             )
-        # Lista za miesiąc należności wypłacona wcześniej (płaca w miesiącu pracy) ma swoją DRA, a w niej wszystkie zasiłki
-        # płatnika za ten miesiąc. Bez pustej krotki weszłyby do DRA drugi raz.
+        # Lista za miesiąc należności wypłacona wcześniej (płaca w miesiącu pracy) ma swoją DRA, a w niej wyrównania za ten
+        # miesiąc. Bez pustej krotki weszłyby do DRA drugi raz.
         miesiace = () if _umowy_wyplacone_przed(conn, miesiac, okres) else (miesiac,)
     bez_podstawy = place_lista.ekwiwalenty_bez_podstawy(conn, [lista.id for lista in zatwierdzone])
     if bez_podstawy:
@@ -2126,9 +2212,9 @@ def _dane_platnika(
         )
         for z in sorted(zbiory.values(), key=lambda z: (z.nazwisko, z.imie, z.pesel, z.kod))
     )
-    # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
-    # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
-    zasilki = tuple(z for m in miesiace for z in place_zasilek_zus.dla_miesiaca(conn, m))
+    # Zasiłki wypłacone przez płatnika, które DRA rozlicza (V.01), i wynagrodzenie płatnika od nich (V.02): te same, które
+    # niesie RSA. Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
+    zasilki = zasilki_platnika_w_dra(conn, okres)
     # V.01: świadczenia z ubezpieczenia chorobowego (311, 312, 313, 319, 327): art. 2 ustawy zasiłkowej.
     zasilki_z_ubezpieczenia_chorobowego = sum(
         (
