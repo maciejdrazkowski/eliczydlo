@@ -485,6 +485,22 @@ def test_skrzynka_kwartalna_bez_odpowiedzi_daje_odmowe_zamiast_terminu(conn, mon
     assert odmowa.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
 
 
+def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, monkeypatch):
+    # Mały podatnik z kwartalnym sposobem, kurs potwierdzony tylko na 2026. Najbliższa wpłata kwartalna, za marzec
+    # z terminem 20.04.2026, jest poprawna. Od stycznia 2027 bramka odmawia bez kursu, ale ta odmowa nie należy
+    # do najbliższego terminu, więc skrzynka jej nie pokazuje.
+    _kurs_2026(conn)
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000"))
+    _profil(conn, zaliczki_sposob="kwartalne")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2025, 1, 1), data_zakonczenia=None)
+
+    terminy, brak, odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2026, 3, 1))
+
+    assert odmowa is None
+    assert brak is None
+    assert [termin.data for termin in terminy] == [date(2026, 4, 20)]
+
+
 # --- korekta odpowiedzi o wcześniejszej działalności (profil.popraw) ---------------------
 
 

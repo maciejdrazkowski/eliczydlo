@@ -2118,7 +2118,10 @@ def _wplaty_pit_i_ryczaltu(
             brak = brak or blad.dzien
             continue
         except _OdmowaSposobu as blad:
-            odmowa = odmowa or blad.blad
+            # Odmowa dotyczy wpłaty kwartalnej i liczy się tylko, dopóki jej najbliższy termin nie jest znany.
+            # Odmowa za późniejszy okres (np. rok następny bez kursu) nie zasłania już ustalonego terminu.
+            if "kwartalna" not in wynik:
+                odmowa = odmowa or blad.blad
             continue
         if wplata is None or wplata[0] in wynik:
             continue
