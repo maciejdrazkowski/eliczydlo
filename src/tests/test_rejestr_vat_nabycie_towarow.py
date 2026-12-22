@@ -10,6 +10,8 @@ sprawdza), NIP testowy z conftest.
 
 from __future__ import annotations
 
+import json
+
 import shutil
 from datetime import date, datetime
 from decimal import Decimal
@@ -1109,3 +1111,106 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
         "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
     )
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
+def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:
+    """Wpisy dziennika jednej operacji, od najstarszego: (dane_przed, dane_po) jako słowniki."""
+    return [
+        (None if przed is None else json.loads(przed), None if po is None else json.loads(po))
+        for przed, po in conn.execute(
+            "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id", (operacja,)
+        ).fetchall()
+    ]
+
+
+def test_wnt_zostawia_wpis_dziennika_z_kwota_i_vat(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+
+    # 1000 EUR x 4,30 = 4300,00 zł netto; 23 % = 989,00 zł VAT (liczone ręcznie).
+    uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-FV/2026/77",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="EUR",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="pelne",
+        kurs="4.30",
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_zapisane")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert przed is None
+    assert po["rodzaj"] == "WNT"
+    assert Decimal(po["netto_pln"]) == Decimal("4300.00")
+    assert Decimal(po["podatek_pln"]) == Decimal("989.00")
+
+
+def test_zmiana_odliczenia_zapisuje_wartosc_przed_i_po(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    wynik = uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-FV/2026/78",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="EUR",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="brak",
+        kurs="4.30",
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    uslugi_towary_ue.ustaw_odliczenie(conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, odliczenie="pelne")
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_odliczenie")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert przed["prawo_do_odliczenia"] == "brak"
+    assert przed["vat_do_odliczenia_pln"] is None
+    assert po["prawo_do_odliczenia"] == "pelne"
+    assert Decimal(po["vat_do_odliczenia_pln"]) == Decimal("989.00")
+
+
+def test_stawka_krajowa_nadpisana_zostawia_poprzednia_wartosc(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="5")
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_stawka_krajowa")
+    assert len(wpisy) == 2
+    assert wpisy[0][0] is None
+    assert wpisy[0][1]["stawka_vat"] == "23"
+    assert wpisy[1][0]["stawka_vat"] == "23"
+    assert wpisy[1][1]["stawka_vat"] == "5"
+
+
+def test_dowod_wywozu_zapisuje_wpis_dziennika(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
+    )
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_dowod_zapisany")
+    assert len(wpisy) == 1
+    assert wpisy[0][1] == {
+        "faktura_sprzedazy_id": faktura,
+        "rodzaj": "WDT",
+        "data_otrzymania": "2026-10-26",
+        "dokument": "CMR 17/2026",
+    }
