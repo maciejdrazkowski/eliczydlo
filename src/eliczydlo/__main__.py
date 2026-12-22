@@ -7543,7 +7543,11 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
         return 1
     try:
         wynik = klienci_polecenia.ponow_wysylke_zapisanej(
-            cfg, conn, args.id, kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}")
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, f"faktury ponow-wysylke {args.id}"),
+            forma_zaplaty=args.forma_zaplaty,
         )
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -7564,9 +7568,11 @@ def _polecenie_faktury_ponow_wysylke(args: argparse.Namespace) -> int:
         termin = faktury_odtworz.termin_platnosci_z_xml(conn, wynik.faktura_id)
         termin_txt = f" --termin {termin.isoformat()}" if termin is not None else " --termin RRRR-MM-DD"
     conn.close()
+    # Forma idzie do dokończenia tylko tam, gdzie usługa ją wymaga (ZAL w spółce): inaczej dokończenie odmówi.
+    forma_txt = f" --forma-zaplaty {args.forma_zaplaty}" if podsumowanie.forma_zaplaty_wymagana else ""
     print(
         f"  księgowanie domknij: `python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {wynik.faktura_id}"
-        f"{termin_txt}`."
+        f"{termin_txt}{forma_txt}`."
     )
     if wynik.plan_do_wznowienia is not None:
         print(
@@ -8202,6 +8208,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
             termin=termin,
             gtu=gtu,
             tp=args.tp,
+            forma_zaplaty=args.forma_zaplaty,
         )
     except (FakturyError, KsiegiError, VatJpkError) as e:
         print(str(e))
@@ -22958,10 +22965,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ponow_parser = faktury_sub.add_parser(
         "ponow-wysylke",
         help=(
-            "wyślij szkic po próbie bez wyniku dokładnie tą treścią, którą wysłano wtedy (bez formularza)"
+            "wyślij szkic po próbie bez wyniku dokładnie tą treścią, którą wysłano wtedy; "
+            "zaliczka ZAL w spółce wymaga --forma-zaplaty"
         ),
     )
     ponow_parser.add_argument("--id", required=True, type=int, help="id szkicu faktury sprzedaży")
+    ponow_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help=(
+            "faktura ZAL w spółce wymaga formy: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+            "mpp: VAT na 131, reszta na 130); bez znaczenia dla KPiR i innych faktur"
+        ),
+    )
     ponow_parser.add_argument(
         "--potwierdzam-srodowisko",
         dest="potwierdzam_srodowisko",
@@ -23805,6 +23820,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "termin płatności dla rozrachunku — WYMAGANY, gdy podmiot prowadzi "
             "księgi rachunkowe (dekret go potrzebuje, a program go nie zgaduje); "
             "bez znaczenia dla podmiotu na KPiR"
+        ),
+    )
+    dokoncz_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help=(
+            "faktura ZAL w spółce wymaga formy: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+            "mpp: VAT na 131, reszta na 130); bez znaczenia dla KPiR i innych faktur"
         ),
     )
 
