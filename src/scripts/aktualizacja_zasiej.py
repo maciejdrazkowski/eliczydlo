@@ -38,7 +38,6 @@ import _aktualizacja_przeniesienia as przeniesienia
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core import kontekst as core_kontekst
-from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -221,7 +220,7 @@ def _zaloz_spolke(zr: ModuleType, katalog: Path, wariant: str) -> tuple[Path, Pa
 
 
 #: Numer KSeF w kształcie z `_zrzuty_dane` (NIP, data, 12 + 2 znaki szesnastkowe). Wyliczony z numeru faktury.
-PESEL_WLASCICIELA = "90010100016"
+PESEL_OSOBY = "90010100016"
 #: Fikcyjny PESEL małżonka z poprawną sumą kontrolną (urodzony 1944-05-14).
 PESEL_MALZONKA = "44051401458"
 #: Fikcyjny NIP małżonka (pula testowa, poprawna suma kontrolna).
@@ -416,31 +415,27 @@ def _seed_pit36(conn: sqlite3.Connection) -> None:
         )
 
 
-def _ubezpieczony(cfg: core_config.Konfiguracja, conn: sqlite3.Connection, kontekst: core_kontekst.Kontekst) -> int:
-    """Osoba z kartoteki: JDG ma właściciela z `zasiej`, spółka dostaje właściciela tutaj."""
+def _ubezpieczony(conn: sqlite3.Connection) -> int:
+    """Osoba z kartoteki: JDG ma właściciela z `zasiej`, spółka dostaje pracownika tutaj. SQL, bo w starych
+    wersjach profil osoby zapisuje się tylko przy podatkowej księdze, a spółka dostaje odmowę."""
     wiersz = conn.execute("SELECT id FROM ubezpieczony ORDER BY id LIMIT 1").fetchone()
     if wiersz is not None:
         return int(wiersz[0])
-    return polecenia.zapisz_profil_ubezpieczonego(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        imie="Jan",
-        nazwisko="Testowy",
-        pesel=PESEL_WLASCICIELA,
-        rola="wlasciciel",
+    conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Jan', 'Testowy', ?, 'pracownik')",
+        (PESEL_OSOBY,),
     )
+    return int(conn.execute("SELECT MAX(id) FROM ubezpieczony").fetchone()[0])
 
 
 def _przypadki_przeniesien(baza: Path, konfiguracja: Path) -> None:
     """Wariant graniczny: dane, które migracje z listy przenoszą (przeniesienia.PRZENIESIENIA).
     Każdy seed działa tylko, gdy tabela jest w tej wersji, więc ta sama funkcja obsługuje v0.1.0 i 0434a7cd."""
     cfg = core_config.wczytaj(sciezka_config=konfiguracja)
-    kontekst = _kontekst("aktualizacja: przypadki graniczne przeniesień", cfg.firma_nip)
     conn = db.polacz(baza)
     try:
         _seed_bank(conn)
-        ubezpieczony = _ubezpieczony(cfg, conn, kontekst)
+        ubezpieczony = _ubezpieczony(conn)
         _seed_lista(conn, ubezpieczony)
         _seed_estonski(conn)
         _seed_okres(conn, ubezpieczony)

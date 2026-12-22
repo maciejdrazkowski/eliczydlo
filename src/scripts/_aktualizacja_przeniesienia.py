@@ -209,7 +209,7 @@ def _stawka(przed: Przed, po: sqlite3.Connection) -> list[str]:
     jest = {
         int(p): (s, int(d))
         for p, s, d in po.execute(
-            "SELECT pozycja_faktury_sprzedazy_id, stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji"
+            "SELECT pozycja_faktury_id, stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji"
         )
     }
     for p, wartosc in sorted(oczekiwane.items()):
