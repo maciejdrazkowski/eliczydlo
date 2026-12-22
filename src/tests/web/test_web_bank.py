@@ -2251,8 +2251,19 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     }
     odp = klient.post("/bank/roznica-uzupelnij", data=dane)
 
-    # Skutek: jeden wiersz różnicy w bazie.
+    # Rachunek w walucie faktury wymaga kursu NBP, więc strona tylko zleca zadanie `bank_roznica_uzupelnij`.
+    # Wiersz różnicy powstaje dopiero, gdy worker je wykona (tu tym samym procesem, z podmienionym kursem).
     assert odp.status_code == 200
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT rodzaj, stan FROM kolejka_zadan").fetchall()] == [
+        ("bank_roznica_uzupelnij", "oczekuje")
+    ]
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    zadanie = worker_petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    # Skutek: jeden wiersz różnicy w bazie.
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 1
