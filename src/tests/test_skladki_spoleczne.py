@@ -1730,10 +1730,10 @@ def test_zmiana_podstawy_mzp_za_rok_z_rozliczonym_miesiacem_odmawia(tmp_path: Pa
     assert poprzednia == Decimal("3000.00")
 
 
-def test_zamkniecie_okresu_przed_rozliczonym_miesiacem_odmawia(tmp_path: Path):
-    """F04-1 (strażnik przy zamknięciu): okres od 1.01.2025 z wpłatą za grudzień 2026. Zamknięcie na 31.12.2025
-    zostawiłoby grudzień 2026 poza okresem, a nowy okres przeliczyłby go po cichu. Odmowa, okres zostaje otwarty;
-    zamknięcie na 31.12.2026 przechodzi."""
+def test_zamkniecie_przed_rozliczonym_miesiacem_wymaga_potwierdzenia_korekty(tmp_path: Path):
+    """F04-1: okres od 1.01.2025 z wpłatą za grudzień 2026. Zamknięcie na 31.12.2025 zostawia grudzień 2026
+    poza okresem, więc zmiana przechodzi tylko z potwierdzeniem korekty DRA za ten miesiąc. Bez potwierdzenia okres
+    zostaje otwarty, z potwierdzeniem zamyka się, a wpłata za grudzień nie znika."""
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
     wplaty.zapisz(
@@ -1744,15 +1744,16 @@ def test_zamkniecie_okresu_przed_rozliczonym_miesiacem_odmawia(tmp_path: Path):
         kwota=Decimal("1000.00"),
     )
 
-    with pytest.raises(NieprawidloweDaneError, match="nie wcześniej niż 2026-12-01") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="2026-12") as blad:
         podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2025, 12, 31))
-    assert blad.value.kod == "podatki.okres_rozliczony"
-    otwarty = conn.execute("SELECT obowiazuje_do FROM okres_ubezpieczenia WHERE id = ?", (okres,)).fetchone()[0]
-    assert otwarty is None
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert podatki_ubezpieczenie.okres_o_id(conn, okres).obowiazuje_do is None
 
-    _, po = podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 12, 31))
+    _, po = podatki_ubezpieczenie.zamknij_okres(
+        conn, okres_id=okres, obowiazuje_do=date(2025, 12, 31), potwierdzam_korekte_dra=True
+    )
     conn.close()
-    assert po.obowiazuje_do == date(2026, 12, 31)
+    assert po.obowiazuje_do == date(2025, 12, 31)
 
 
 def test_poprawa_podstawy_po_zamknieciu_zmienia_tylko_miesiace_od_nowego_okresu(tmp_path: Path):
@@ -1871,9 +1872,9 @@ def test_zamkniecie_w_srodku_rozliczonego_miesiaca_wymaga_potwierdzenia_korekty(
     conn.close()
 
 
-def test_zamkniecie_przed_pierwszym_dniem_rozliczonego_miesiaca_odmawia_nawet_z_potwierdzeniem(tmp_path: Path):
+def test_zamkniecie_przed_pierwszym_dniem_rozliczonego_miesiaca_wymaga_potwierdzenia_korekty(tmp_path: Path):
     """F04-1: wpłata za grudzień 2026 przy okresie od 1.01.2025. Zamknięcie na 30.11.2026 zostawia grudzień w całości
-    poza okresem: odmowa bez względu na potwierdzenie. Komunikat podaje, że data końca nie może być wcześniejsza niż 1.12.2026."""
+    poza okresem: zmiana przechodzi tylko z potwierdzeniem korekty DRA za grudzień, bez niego okres zostaje otwarty."""
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), podstawa="5652.00")
     wplaty.zapisz(
@@ -1884,15 +1885,57 @@ def test_zamkniecie_przed_pierwszym_dniem_rozliczonego_miesiaca_odmawia_nawet_z_
         kwota=Decimal("1000.00"),
     )
 
-    for potwierdzenie in (False, True):
-        with pytest.raises(NieprawidloweDaneError, match="nie wcześniej niż 2026-12-01") as blad:
-            podatki_ubezpieczenie.zamknij_okres(
-                conn, okres_id=okres, obowiazuje_do=date(2026, 11, 30), potwierdzam_korekte_dra=potwierdzenie
-            )
-        assert blad.value.kod == "podatki.okres_rozliczony"
-    otwarty = conn.execute("SELECT obowiazuje_do FROM okres_ubezpieczenia WHERE id = ?", (okres,)).fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="2026-12") as blad:
+        podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 11, 30))
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert podatki_ubezpieczenie.okres_o_id(conn, okres).obowiazuje_do is None
+
+    _, po = podatki_ubezpieczenie.zamknij_okres(
+        conn, okres_id=okres, obowiazuje_do=date(2026, 11, 30), potwierdzam_korekte_dra=True
+    )
     conn.close()
-    assert otwarty is None
+    assert po.obowiazuje_do == date(2026, 11, 30)
+
+
+def test_poprawa_blednej_daty_konca_bez_wplat_zmienia_koniec(tmp_path: Path):
+    """E068: okres zamknięty na 31.03.2026 zamiast 30.06.2026. Bez rozliczonych miesięcy poprawa działa: koniec
+    zmienia się na 30.06.2026. Ponowne ustawienie tej samej daty odmawia, bo nie ma czego zmieniać."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 3, 31))
+
+    przed, po = podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 6, 30))
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego zmieniać"):
+        podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 6, 30))
+    conn.close()
+    assert (przed.obowiazuje_do, po.obowiazuje_do) == (date(2026, 3, 31), date(2026, 6, 30))
+
+
+def test_poprawa_konca_zamknietego_okresu_wymaga_potwierdzenia_dla_rozliczonego_miesiaca(tmp_path: Path):
+    """E068: okres zamknięty na 31.03.2026, a wpłata za kwiecień 2026 już jest. Poprawa końca na 30.06.2026
+    przelicza kwiecień, bo leży w poprawianym zakresie: bez potwierdzenia korekty DRA odmawia i okres zostaje
+    na 31.03.2026, z potwierdzeniem koniec wynosi 30.06.2026."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 3, 31))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 5, 10),
+        okres="2026-04",
+        kwota=Decimal("1103.27"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="2026-04") as blad:
+        podatki_ubezpieczenie.zamknij_okres(conn, okres_id=okres, obowiazuje_do=date(2026, 6, 30))
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert podatki_ubezpieczenie.okres_o_id(conn, okres).obowiazuje_do == date(2026, 3, 31)
+
+    _, po = podatki_ubezpieczenie.zamknij_okres(
+        conn, okres_id=okres, obowiazuje_do=date(2026, 6, 30), potwierdzam_korekte_dra=True
+    )
+    conn.close()
+    assert po.obowiazuje_do == date(2026, 6, 30)
 
 
 def test_okres_osoby_innej_roli_nie_ma_rozliczonych_miesiecy_wlasciciela(tmp_path: Path):
