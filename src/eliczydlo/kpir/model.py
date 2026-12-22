@@ -1031,6 +1031,19 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def _nip_kontrahenta_pl(nip: str) -> str:
+    """NIP polskiego kontrahenta jako dziesięć cyfr, tak jak wymaga kol. 5 (`PL` + NIP) i klucz
+    kartoteki kontrahentów w JPK_PKPiR. Spacje i myślniki się zdejmuje; inny zapis to odmowa, bo
+    NIP z kreskami nie znajdzie nazwy i adresu kontrahenta przy generowaniu pliku za cały rok."""
+    cyfry = nip.replace(" ", "").replace("-", "")
+    if not re.fullmatch(r"[0-9]{10}", cyfry):
+        raise KpirError(
+            f"NIP kontrahenta ma mieć dziesięć cyfr (spacje i myślniki wolno), a podano: {nip!r}.",
+            kod="kpir.nip_kontrahenta_zly",
+        )
+    return cyfry
+
+
 def zaksieguj_przychod(
     conn: sqlite3.Connection,
     *,
@@ -1063,6 +1076,8 @@ def zaksieguj_przychod(
             f"Przychód z roku {rok} nie może wejść w miesiąc {miesiac}: rok i miesiąc muszą się zgadzać.",
             kod="kpir.miesiac_inny_rok",
         )
+    if kraj_kontrahenta == "PL" and nip_kontrahenta.strip():
+        nip_kontrahenta = _nip_kontrahenta_pl(nip_kontrahenta)
     # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
     # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
     if kraj_kontrahenta == "PL":
