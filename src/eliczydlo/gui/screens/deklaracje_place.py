@@ -213,6 +213,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
         self._przycisk_zapisz_pit8ar.clicked.connect(self._zapisz_pit8ar)
         self._terminowosc_pit8ar = QLineEdit()
+        self._pole_rok.textChanged.connect(self._rok_zmieniony)
         self._terminowosc_pit8ar.setPlaceholderText("np. 03:tak,04:nie; tylko za miesiące bez zapisanej wpłaty PIT-8AR")
         self._werdykt_pit8ar = QLabel()
         self._werdykt_pit8ar.setWordWrap(True)
@@ -336,6 +337,11 @@ class EkranDeklaracjePlace(QWidget):
 
     # --- rok i odczyt stanu ---
 
+    def _rok_zmieniony(self, _tekst: str) -> None:
+        # Odpowiedzi „MM:tak/nie” dotyczą roku, dla którego je wpisano. Po zmianie roku nie mogą trafić do zapisu
+        # innego roku, więc pole się czyści i program znów pyta o każdy miesiąc.
+        self._terminowosc_pit8ar.clear()
+
     def _rok_albo_komunikat(self) -> int | None:
         rok = _rok_z_pola(self._pole_rok.text())
         if rok is None:
@@ -374,6 +380,7 @@ class EkranDeklaracjePlace(QWidget):
         self._tabela_pit11.setRowCount(0)
         self._werdykt_wyniku.setText("")
         self._wydruk.setPlainText("")
+        self._terminowosc_pit8ar.clear()
         for kafelek in (self._kafelek_osoby, self._kafelek_bez_adresu, self._kafelek_wydane):
             kafelek.ustaw_nieznana()
 
