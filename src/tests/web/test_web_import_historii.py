@@ -259,6 +259,13 @@ def test_zatwierdzenie_innej_partii_niz_w_podgladzie_odmawia(klient, csrf_sesji,
     assert "nie są tymi, które pokazał podgląd" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
 
+    # Odmowa pada przed zapisem, więc token został zwolniony: zatwierdzenie tych samych plików z podglądu
+    # tym samym tokenem ma zaimportować fakturę raz.
+    poprawione = _zatwierdz(klient, csrf_sesji, [("a.xml", podgladany)], token=TOKEN + "b")
+
+    assert poprawione.status_code == 200, poprawione.text
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 1
+
 
 def test_zatwierdzenie_bez_podgladu_odmawia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     odp = _zatwierdz(klient, csrf_sesji, [("a.xml", faktura_xml("FV/2025/1"))], skroty=[])

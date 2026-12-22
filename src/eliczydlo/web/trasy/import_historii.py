@@ -221,6 +221,7 @@ async def zatwierdz(
             token_operacji,
             wykonaj,
             skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         wynik_widok = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
