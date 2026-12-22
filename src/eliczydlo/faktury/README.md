@@ -44,7 +44,7 @@ Klienci to przede wszystkim firmy i instytucje publiczne (model B2B/B2G; program
 modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
-  w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
+  w rejestrze VAT numer kontrahenta BRAK. Nabywca bez identyfikatora (`brak_id`) może być z Polski albo z innego państwa UE (np. konsument w OSS). Nabywca spoza UE bez identyfikatora to odmowa.
   Konsument bez NIP nie jest podatnikiem, więc P_18A to zawsze „2” (MPP nieobowiązkowy), także
   przy pozycji z załącznika 15 powyżej progu (art. 106e ust. 1 pkt 18a ustawy o VAT).
 - **Faktura do paragonu (FP)** jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE, a także dla
