@@ -715,11 +715,11 @@ def test_lista_roku_wybiera_po_dacie_uzyskania_nie_wpisu(baza):
     Wpis z 31.12.2026 zapisany 15.01.2027 jest w roku 2026, a wpis z 4.01.2027 nie."""
     cfg, conn = baza
     _dodaj(
-        conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
+        cfg, conn, kwota="100", dowod="FV/1", data_uzyskania=date(2026, 12, 31), data_wpisu=date(2027, 1, 15),
         dzisiaj=date(2027, 1, 15),
     )
     _dodaj(
-        conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
+        cfg, conn, kwota="200", dowod="FV/2", data_uzyskania=date(2027, 1, 4), data_wpisu=date(2027, 1, 15),
         dzisiaj=date(2027, 1, 15),
     )
     lista_2026 = uslugi_ryczalt.ewidencja(conn, 2026)
@@ -918,7 +918,7 @@ def _zdrowotna(conn, *, data_wplaty: date, okres: str, kwota: str) -> None:
     )
 
 
-def _przychod_2026(conn, *, grudzien: str | None) -> None:
+def _przychod_2026(cfg, conn, *, grudzien: str | None) -> None:
     """Przychód 10 000 zł w każdym miesiącu 2026 r. (pkt 2b, 12 %), a grudzień tylko gdy podany."""
     for m in range(1, 12):
         _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 1))
@@ -953,7 +953,7 @@ def test_poz_105_liczy_sie_z_roku_a_nie_z_miesiecy(baza):
     # czyli 11 525 zł. Miesięczne zaliczki (14 100 zł) są bez składek społecznych, bo wchodzą tylko do zeznania.
     cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
-    _przychod_2026(conn, grudzien="10000")
+    _przychod_2026(cfg, conn, grudzien="10000")
     _skladki_2026(conn)
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
@@ -968,7 +968,7 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     # do 12 924 zł, więc nadpłata to 2 599 zł.
     cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026)
-    _przychod_2026(conn, grudzien=None)
+    _przychod_2026(cfg, conn, grudzien=None)
     _skladki_2026(conn)
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.odliczenie_zdrowotnej_roku == Decimal("2500.00")
@@ -1000,7 +1000,7 @@ def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
             adres_urzedu="ul. Testowa 1",
         )
         zasiej_zus_wlasciciela(conn, rok=2026)
-        _przychod_2026(conn, grudzien="10000")
+        _przychod_2026(cfg, conn, grudzien="10000")
         _skladki_2026(conn)
         pozycja = uslugi_podatki._pozycja_pit36l(
             conn, 2026, stawki_dostepne=True, od_dzialalnosci=cfg.data_rozpoczecia
@@ -1055,7 +1055,7 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
             adres_urzedu="ul. Testowa 1",
         )
         zasiej_zus_wlasciciela(conn, rok=2026)
-        _przychod_2026(conn, grudzien="10000")
+        _przychod_2026(cfg, conn, grudzien="10000")
         _skladki_2026(conn)
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
         assert wynik.odliczenie_zdrowotnej_roku == Decimal("2200.00")
@@ -1324,7 +1324,7 @@ def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
     cfg, conn = baza
     _dodaj(cfg, conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     _dodaj(
-        conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
+        cfg, conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
     )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
@@ -1357,7 +1357,7 @@ def test_najem_prywatny_nie_wchodzi_do_progu_skladki_zdrowotnej(baza):
     cfg, conn = baza
     _dodaj(cfg, conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
     _dodaj(
-        conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
+        cfg, conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
     )
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
     assert wynik.przychod_do_progu == Decimal("50000")
@@ -1370,7 +1370,7 @@ def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
     # (10 000 − 249,18) × 8,5 % = 828,82 zł. Przed poprawką odliczenia nie było, a zaliczka wynosiła 850,00 zł.
     cfg, conn = baza
     _dodaj(
-        conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
+        cfg, conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
     )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")

@@ -266,7 +266,7 @@ def test_zeznanie_pit28_xml_z_okna_zapisuje_plik(qtbot, tmp_path, pomost_zadan, 
     przechodzi schemat wzoru. Przychód 10 000 zł w pkt 2b, stawka 12 % (ta sama baza co w testach usługi)."""
     cfg, conn = _zbuduj_baze(tmp_path)
     try:
-        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         zasiej_zus_wlasciciela(conn, rok=2026)
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, 2026, adres=_ADRES, malzonek=None)
     finally:
@@ -333,7 +333,7 @@ def _komunikaty(monkeypatch: pytest.MonkeyPatch) -> tuple[list[tuple[str, str]],
 def _dopisz_wpis(tmp_path: Path, **pola) -> int:
     conn = db.polacz(tmp_path / "test.db")
     try:
-        return _dodaj(conn, **pola).id
+        return _dodaj(_cfg(tmp_path), conn, **pola).id
     finally:
         conn.close()
 
