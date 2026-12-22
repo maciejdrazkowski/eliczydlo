@@ -8,9 +8,9 @@ Wartości policzone ręcznie z przepisów:
 - Art. 70 § 1 OP: podatek przedawnia się z końcem 5. roku po roku terminu płatności.
   PIT-36L za 2026 ma termin 30.04.2027 (piątek), więc przedawnienie to 31.12.2032.
 - Art. 24 ust. 4 SUS: składka przedawnia się po 5 latach od dnia wymagalności.
-- Art. 77 § 1 pkt 6 lit. a OP: korekta po terminie na deklarację, 2 miesiące od złożenia korekty,
-  nie wcześniej niż 3 miesiące od złożenia deklaracji. Termin 25.04.2027 to niedziela, więc
-  zwrot przypada na 26.04.2027 (art. 12 § 5 OP).
+- Art. 77 § 1 pkt 6 lit. a OP: korekta po terminie na deklarację VAT, 2 miesiące od złożenia korekty.
+  Dolnej granicy 3 miesięcy od deklaracji nie ma, bo art. 73 § 2 OP nie wymienia deklaracji VAT.
+  Korekta 10.02.2027 daje 10.04.2027 (sobota), więc zwrot przypada na 12.04.2027 (art. 12 § 5 OP).
 - Art. 77 § 2 pkt 3 OP: korekta przed upływem terminu na deklarację: 3 miesiące od korekty.
 """
 
@@ -381,11 +381,12 @@ def _nadplata_vat(
 
 def test_nadplata_z_korekty_po_terminie_ma_zwrot_z_art_77(conn):
     # Wpłacono 2000 zł, deklaracja po korekcie 800 zł: nadpłata 1200 zł. Korekta 10.02.2027 jest
-    # po terminie 25.01.2027. Dolna granica 3 mies. od deklaracji 25.01.2027 = 25.04.2027 (niedziela).
+    # po terminie 25.01.2027. VAT nie ma dolnej granicy 3 mies. od deklaracji (art. 73 § 2 OP), więc
+    # 2 mies. od korekty = 10.04.2027 (sobota), zwrot w poniedziałek 12.04.2027.
     _nadplata_vat(conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="2000", nalezne="800")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.kwota == Decimal("1200")
-    assert pozycja.termin == date(2027, 4, 26)
+    assert pozycja.termin == date(2027, 4, 12)
 
 
 def test_nadplata_z_korekty_przed_terminem_ma_3_miesiace_od_korekty(conn):
@@ -420,8 +421,8 @@ def test_korekta_przed_1_pazdziernika_2026_po_terminie_ma_3_miesiace_od_korekty(
     [
         # 30.09.2026 przed 1.10: 3 miesiące od korekty.
         ("2026-09-30", date(2026, 12, 30)),
-        # 1.10.2026 od 1.10: 2 miesiące od korekty (1.12), nie wcześniej niż 3 miesiące od pierwotnej (10.12).
-        ("2026-10-01", date(2026, 12, 10)),
+        # 1.10.2026 od 1.10: 2 miesiące od korekty (1.12). Pierwotna 10.09 nie podnosi terminu dla VAT.
+        ("2026-10-01", date(2026, 12, 1)),
     ],
 )
 def test_korekta_po_terminie_na_granicy_1_pazdziernika_2026(conn, korekta, termin):
