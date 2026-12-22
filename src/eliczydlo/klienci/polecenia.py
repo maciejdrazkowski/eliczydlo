@@ -1133,6 +1133,10 @@ def _zaliczka_lub_zaliczki_z_formularza(
         if id_zaliczki is None:
             raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
         ids.append(id_zaliczki)
+    # Ta sama zaliczka dwa razy odjęłaby się dwa razy: podgląd pokazałby zaniżoną kwotę do zapłaty,
+    # a zapis odmówiłby dopiero w usłudze. Odmowa tu, przed numeracją, obowiązuje podgląd i zapis tak samo.
+    if len(set(ids)) != len(ids):
+        raise BladFormularzaFakturyError("zaliczki", "ta sama zaliczka jest podana dwa razy; każdy numer podaj raz.")
     # Puste pole sprzedaży w fakturze rozliczeniowej to data wystawienia, jak w FV.
     if not pola.get("data_sprzedazy"):
         pola = {**pola, "data_sprzedazy": pola.get("data_wystawienia", "")}
