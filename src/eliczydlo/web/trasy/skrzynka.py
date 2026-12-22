@@ -77,6 +77,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
@@ -87,6 +88,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 #: Nadpisania dla ksiąg handlowych (lustro `_CELE_SKRZYNKI_KSIEGI_HANDLOWE`);
