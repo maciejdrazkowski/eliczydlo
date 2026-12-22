@@ -57,6 +57,14 @@ _TRYBY_AUTORYZACJI: tuple[tuple[str, str], ...] = (
 #: Zdanie pod listą trybów, gdy podmiot NIE jest osobą fizyczną. Mówi to
 #: samo, co odmowa `sprawdz_tryb_autoryzacji`, tylko ZANIM właściciel
 #: potwierdzi wysyłkę — i mówi, czym się autoryzować zamiast tego.
+_BEZ_DANYCH_AUTORYZUJACYCH = (
+    "Dane autoryzujące (NIP + dane z PIT) nie istnieją dla podmiotu innego "
+    "niż osoba fizyczna — spółka PIT-u nie składa. Autoryzacja spółki to "
+    "podpis kwalifikowany albo pieczęć elektroniczna nad plikiem metadanych "
+    "poza programem; wysyłka z okna zostanie odmówiona."
+)
+
+
 def _uwaga_bramki_testowej(rodzaj: str) -> str:
     """Zdanie przed wysyłką na bramkę testową. Czas przyszły: wysyłka dopiero pójdzie, a napis po wysyłce
     mówi o wyniku (`uslugi.jpk.UWAGA_SRODOWISKO_TEST`). Nazwa pliku idzie z metody okresu, nie z domyślnika."""
@@ -66,12 +74,6 @@ def _uwaga_bramki_testowej(rodzaj: str) -> str:
     )
 
 
-_BEZ_DANYCH_AUTORYZUJACYCH = (
-    "Dane autoryzujące (NIP + dane z PIT) nie istnieją dla podmiotu innego "
-    "niż osoba fizyczna — spółka PIT-u nie składa. Autoryzacja spółki to "
-    "podpis kwalifikowany albo pieczęć elektroniczna nad plikiem metadanych "
-    "poza programem; wysyłka z okna zostanie odmówiona."
-)
 
 
 class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
