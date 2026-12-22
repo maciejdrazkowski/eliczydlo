@@ -13,6 +13,7 @@ from typing import cast
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -171,6 +172,9 @@ class DialogObnizenie(QDialog):
         self._zrodlo = QLineEdit()
         self._zrodlo.setObjectName("rachunek_vat_obnizenie_zrodlo")
         self._zrodlo.setPlaceholderText("komunikat NBP z datą")
+        # Obniżenie przysługuje tylko przy całej zapłacie z rachunku VAT, więc program pyta, a nie zakłada.
+        self._w_calosci = QCheckBox("Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)")
+        self._w_calosci.setObjectName("rachunek_vat_obnizenie_w_calosci")
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(_wiersz("Okres:", self._okres))
@@ -178,6 +182,7 @@ class DialogObnizenie(QDialog):
         uklad.addLayout(_wiersz("Data zapłaty:", self._data_zaplaty))
         uklad.addLayout(_wiersz("Stopa referencyjna NBP, %:", self._stopa))
         uklad.addLayout(_wiersz("Źródło stopy:", self._zrodlo))
+        uklad.addWidget(self._w_calosci)
         uklad.addWidget(_przyciski(self))
 
     def wartosci(self) -> dict[str, object]:
@@ -188,6 +193,7 @@ class DialogObnizenie(QDialog):
             "data_zaplaty": self._data_zaplaty.text().strip(),
             "stopa_procent": self._stopa.text().strip(),
             "zrodlo_stopy": self._zrodlo.text().strip(),
+            "w_calosci_z_rachunku_vat": self._w_calosci.isChecked(),
         }
 
 

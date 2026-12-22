@@ -10589,6 +10589,7 @@ def dodaj_obnizenie_zobowiazania_vat(
     data_zaplaty: str,
     stopa_procent: str,
     zrodlo_stopy: str,
+    w_calosci_z_rachunku_vat: bool,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
@@ -10601,6 +10602,7 @@ def dodaj_obnizenie_zobowiazania_vat(
         data_zaplaty=data_zaplaty,
         stopa_procent=stopa_procent,
         zrodlo_stopy=zrodlo_stopy,
+        w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat,
     )
 
 

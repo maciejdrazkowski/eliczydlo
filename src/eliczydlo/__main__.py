@@ -3028,6 +3028,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 data_zaplaty=args.data_zaplaty,
                 stopa_procent=args.stopa_procent,
                 zrodlo_stopy=args.zrodlo_stopy,
+                w_calosci_z_rachunku_vat=args.w_calosci_z_rachunku_vat,
             )
             print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
             return 0
@@ -18083,6 +18084,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     rachunek_obnizenie_dodaj.add_argument(
         "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
+    )
+    rachunek_obnizenie_dodaj.add_argument(
+        "--w-calosci-z-rachunku-vat",
+        action="store_true",
+        help="potwierdzam, że CAŁE zobowiązanie zapłacono z rachunku VAT (art. 108d); bez tego wpis odmawia",
     )
     rachunek_obnizenie_usun = rachunek_sub.add_parser(
         "obnizenie-usun", help="usuń wpis obniżenia (pomyłka w okresie, stopie albo kwocie); zapis idzie do dziennika"

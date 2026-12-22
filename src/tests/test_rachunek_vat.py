@@ -186,6 +186,7 @@ def test_odmowa_nie_ma_kwoty_i_drugie_postanowienie_jest_odmawiane(conn, cfg, ko
 def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
     # Termin zapłaty za styczeń 2027 to 25.02.2027 (czwartek, art. 103 ust. 1 ustawy o VAT).
     parametry = dict(
+        w_calosci_z_rachunku_vat=True,
         okres="2027-01",
         zobowiazanie="10000",
         data_zaplaty="2027-02-15",
@@ -938,6 +939,15 @@ def test_cli_obnizenie_odmawia_zaplaty_po_terminie(sciezka, capsys):
     assert _cli(
         sciezka, "obnizenie-dodaj", "--okres", "2027-01", "--zobowiazanie", "10000",
         "--data-zaplaty", "2027-02-26", "--stopa-procent", "5,75",
-        "--zrodlo-stopy", "test",
+        "--zrodlo-stopy", "test", "--w-calosci-z-rachunku-vat",
     ) == 1
     assert "przed terminem" in capsys.readouterr().out
+
+
+def test_obnizenie_bez_potwierdzenia_calej_zaplaty_z_rachunku_odmawia(conn, cfg, kontekst):
+    # Podatnik płaci 10 000 zł VAT: 4 000 zł z rachunku VAT, 6 000 zł zwykłym przelewem. Gdyby wpisać Z = 10 000 bez
+    # potwierdzenia, wyszłoby S = 10000 x 5,75 % x 10 / 360 = 15,97 zł, czyli 16 zł. Obniżenie przysługuje tylko przy
+    # całej zapłacie z rachunku VAT, więc program odmawia i nic nie zapisuje.
+    with pytest.raises(NieprawidloweDaneError, match="gdy całe zobowiązanie zapłacono"):
+        _obnizenie(conn, cfg, kontekst, w_calosci_z_rachunku_vat=False)
+    assert ur.obnizenia(conn) == ()

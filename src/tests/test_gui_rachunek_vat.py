@@ -199,6 +199,7 @@ def test_usuniecie_wpisu_obnizenia_z_okna_usuwa_go_z_bazy(
         self._data_zaplaty.setText("2027-02-15")
         self._stopa.setText("5,75")
         self._zrodlo.setText("komunikat NBP z dnia wpisu")
+        self._w_calosci.setChecked(True)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(DialogObnizenie, "exec", exec_dodaj)

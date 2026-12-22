@@ -249,11 +249,19 @@ def dodaj_obnizenie(
     data_zaplaty: str,
     stopa_procent: str,
     zrodlo_stopy: str,
+    w_calosci_z_rachunku_vat: bool,
 ) -> int:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem (art. 108d ust. 1) i liczy S. Termin zapłaty to
     termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
     z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
-    Zero złotych odmawia: nie ma czego wpisywać."""
+    Zero złotych odmawia: nie ma czego wpisywać. Obniżenie przysługuje tylko, gdy całe zobowiązanie zapłacono
+    z rachunku VAT, więc bez tego potwierdzenia wpis nie zostaje zapisany."""
+    if not w_calosci_z_rachunku_vat:
+        raise NieprawidloweDaneError(
+            "Obniżenie z art. 108d przysługuje tylko, gdy całe zobowiązanie zapłacono z rachunku VAT. "
+            "Potwierdź to, albo zapłata z innego źródła nie daje obniżenia.",
+            kod="rachunek_vat.calosc",
+        )
     rok, miesiac = _okres_rozliczeniowy(okres)
     zobowiazanie_dec = _kwota_dodatnia(zobowiazanie, "zobowiązanie (Z)")
     data_dec = _data(data_zaplaty, "data zapłaty")

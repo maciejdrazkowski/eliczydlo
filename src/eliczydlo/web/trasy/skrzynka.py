@@ -477,6 +477,7 @@ def rachunek_obnizenie_dodaj(
     data_zaplaty: str = Form(""),
     stopa_procent: str = Form(""),
     zrodlo_stopy: str = Form(""),
+    w_calosci_z_rachunku_vat: str = Form(""),
 ) -> Response:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie (art. 108d): TA SAMA usługa co
     okno i CLI (`klienci.polecenia.dodaj_obnizenie_zobowiazania_vat`). Termin liczy program z okresu."""
@@ -492,6 +493,7 @@ def rachunek_obnizenie_dodaj(
                 data_zaplaty=data_zaplaty,
                 stopa_procent=stopa_procent,
                 zrodlo_stopy=zrodlo_stopy,
+                w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat == "tak",
                 kontekst=kon.kontekst("strona: zapłata z rachunku VAT przed terminem"),
             )
             return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
