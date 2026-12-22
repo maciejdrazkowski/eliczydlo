@@ -456,7 +456,12 @@ def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_w_oknie_wchodzi_
     _wczytaj_rok(qtbot, ekran, wierszy=1)
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
         ekran._przycisk_dodaj.click()
-    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 2, timeout=5000)
+    # Przycisk wraca dopiero po odpowiedzi listy i daniny (`_gotowe`), a lista bywa gotowa wcześniej.
+    # Klik w wyłączony przycisk nic nie robi, więc drugie kliknięcie czeka na oba warunki naraz.
+    qtbot.waitUntil(
+        lambda: ekran._tabela.rowCount() == 2 and ekran._przycisk_dodaj.isEnabled(),
+        timeout=5000,
+    )
 
     potwierdzenie["zaznaczone"] = True
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
