@@ -7872,6 +7872,11 @@ def pobierz_remanenty_roku(
             )
         if "koncowy" in obecne:
             blokada_koncowy = f"Remanent końcowy dla roku {rok} już istnieje."
+        else:
+            # Ta sama odmowa co w domenie, żeby przycisk gasł z powodem przed kliknięciem.
+            blokada_koncowy = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+                rok, uslugi_kpir.dni_spisow_zakonczenia(cfg, conn)
+            ) or ""
 
     try:
         cfg.sciezka("eksport")
