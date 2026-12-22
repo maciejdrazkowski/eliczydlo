@@ -81,6 +81,7 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.profil_cit_nieustalony",
         "podatki.cit_dzien_poza_okresem",
         "podatki.cit_brak_potwierdzenia_stawki",
+        "podatki.cit_status_niepotwierdzony_na_rok",
         "podatki.cit_kurs_nie_z_dnia_przepisu",
         "podatki.cit_forma_ryczalt",
         "podatki.cit_brak_odpowiedzi_art38ae",
