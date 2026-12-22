@@ -1360,6 +1360,7 @@ def test_strata_z_lat_ubieglych_obniza_dochod_do_progu_skali(tmp_path, conn):
         kwota=Decimal("80000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=ROK, kwota=Decimal("40000"), jednorazowe=False)
@@ -1391,6 +1392,7 @@ def test_danina_2027_odlicza_strate_a_2026_nie(tmp_path, conn):
         kwota=Decimal("80000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=2027, kwota=Decimal("40000"), jednorazowe=False)
