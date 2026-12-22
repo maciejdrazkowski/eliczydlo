@@ -164,6 +164,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
     ),
+    ("eliczydlo.uslugi.faktury", "sprawdz_zaliczki_przed_numerem"): (
+        "odmowy ZAL i ROZ z formularza przed kolejką; tylko odczyt, bez numeru. Okno i strona wołają to przed "
+        "zleceniem, żeby odmowa wróciła do formularza. CLI `faktury zaliczka` i `faktury rozliczenie` dostają te same "
+        "odmowy w `wystaw`, przed rezerwacją numeru (`sprawdz_zaliczki_do_rozliczenia`, `sprawdz_tozsamosc_zaliczek`)"
+    ),
     ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
