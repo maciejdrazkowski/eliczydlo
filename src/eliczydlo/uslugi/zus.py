@@ -1160,6 +1160,10 @@ def _platnik_jdg(
             tryb.podstawa_chorobowej if tryb.chorobowe - tryb.budzet_chorobowe else _ZERO
         )
         wlasciciel.podstawa_wypadkowa = tryb.podstawa if tryb.wypadkowe - tryb.budzet_wypadkowe else _ZERO
+    if not kod_wakacyjny:
+        # Bez wakacji właściciel niesie III.B p2 za siebie, gdy roczny limit obciął jego E i R (pole 02 ZUS RCA).
+        # Raport wakacyjny niesie p2 w swoim bloku (`budzet_przekroczenie_limitu`), a raport za siebie obok niego nie.
+        wlasciciel.przekroczenie_limitu = tryb.przekroczenie_limitu
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)

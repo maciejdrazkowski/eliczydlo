@@ -1031,7 +1031,7 @@ def test_nieobecnosc_chorobowa_w_zusrsa_i_sumy_dra(tmp_path, conn, kontekst):
     )
     assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:II/k:p6") == NAZWA
     assert _pole(xml, "/k:KEDU/k:ZUSRSA/k:XI/k:p1") == _pole(
-        xml, "/k:KEDU/k:ZUSRCA[1]/k:IV/k:p1"
+        xml, "/k:KEDU/k:ZUSRCA/k:IV/k:p1"
     )
     bloki = xml.xpath("/k:KEDU/k:ZUSRSA/k:III", namespaces=NS)
     assert len(bloki) == 1
@@ -2179,9 +2179,7 @@ def test_jdg_mzp_w_styczniu_niesie_zusrca2_z_danymi_wlasciciela(tmp_path, conn, 
     xml = etree.fromstring(wynik.xml)
     assert xml.xpath("/k:KEDU/k:ZUSDRA2", namespaces=NS) == []
     rca2 = xml.xpath("/k:KEDU/k:ZUSRCA2", namespaces=NS)
-    # Pracownica (Testowa) sortuje się przed właścicielem (Testowy): ZUSRCA 2 to jej raport, ZUSRCA 3 właściciela,
-    # a ZUSRCA2 idzie zaraz za raportem właściciela, czyli z numerem 4.
-    assert len(rca2) == 1 and rca2[0].get("id_dokumentu") == "4"
+    assert len(rca2) == 1 and rca2[0].get("id_dokumentu") == "3"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p1") == "01"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:I/k:p2") == "2026"
     assert _pole(xml, "/k:KEDU/k:ZUSRCA2/k:II/k:p3") == PESEL_WLASCICIEL
@@ -2698,3 +2696,77 @@ def test_wakacje_limit_30_krotnosci_w_poprzednim_miesiacu_zero_er_i_p2(tmp_path,
     assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p21") == "193.41"
     assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "0.00"
     assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+
+
+def test_zwykly_miesiac_z_pracownikiem_niesie_jeden_zusrca_z_dwoma_blokami_iii():
+    # Miesiąc bez wakacji: układ jak przed rundą 8, czyli jeden ZUSRCA z blokami III właściciela (id 1) i
+    # pracownika (id 2). EWD 2.27 (tabele 9 i 10) i XSD t_RCA dopuszczają kilka bloków III w jednym raporcie. Osobny
+    # ZUSRCA na każdą parę wraca tylko w miesiącu wakacji. Ręcznie: właściciel E 1103,27 + R 452,16 + chorobowe 138,47
+    # + wypadkowe 94,39 = 1788,29 zł; pracownik 1360,52 zł (jak w `_pracownik_rca`); IV.37 = 1788,29 + 1360,52 = 3148,81 zł.
+    dane = dataclasses.replace(
+        _dane_jdg_kwiecien(None),
+        osoby=(_wlasciciel_kwiecien(None), _pracownik_rca(_pesel_pracownika(2))),
+    )
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/@id_bloku", namespaces=NS) == ["1", "2"]
+    assert _pole(_blok_rca(xml, PESEL_WLASCICIEL), "k:B/k:p29") == "1788.29"
+    assert _pole(_blok_rca(xml, _pesel_pracownika(2)), "k:B/k:p29") == "1360.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "3148.81"
+
+
+def test_zwykly_miesiac_limit_30_krotnosci_niesie_p2_p4_i_p29_wlasciciela(tmp_path, conn, monkeypatch):
+    # Grudzień 2026 bez wakacji: właściciel JDG wyczerpuje roczny limit 30-krotności w tym miesiącu, zostaje 2 720,00 zł
+    # E i R (kwota z przykładu 6 instrukcji). Ręcznie: E 2 720 × 19,52 % = 530,94 zł, R 2 720 × 8 % = 217,60 zł,
+    # chorobowe 4 694,40 × 2,45 % = 115,01 zł, wypadkowe 4 694,40 × 1,67 % = 78,40 zł; p29 = 941,95 zł.
+    # III.B p2 = 2 (pole 02: płatnik przekazuje informację o przekroczeniu), p4 = podstawa E i R po limicie.
+    # Bez poprawki p2 w raporcie za siebie nie powstaje, bo `_platnik_jdg` nie ustawia flagi poza wakacjami.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("530.94"), rentowe=Decimal("217.60"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), er_po_limicie=Decimal("2720.00"),
+    ))
+
+    # Bez pracowników `dra_rca_kedu_platnika` odmawia wymogiem; ta sama dana (`_dane_platnika`) idzie do `buduj_xml`.
+    dane = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    blok = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(blok, "k:B/k:p1/k:p1") == "0510"
+    assert _pole(blok, "k:B/k:p2") == "2"
+    assert _pole(blok, "k:B/k:p4") == "2720.00"
+    assert _pole(blok, "k:B/k:p5") == "4694.40"
+    assert _pole(blok, "k:B/k:p6") == "4694.40"
+    assert _pole(blok, "k:B/k:p7") == "530.94"
+    assert _pole(blok, "k:B/k:p8") == "217.60"
+    assert _pole(blok, "k:B/k:p9") == "115.01"
+    assert _pole(blok, "k:B/k:p10") == "78.40"
+    assert _pole(blok, "k:B/k:p29") == "941.95"
+
+
+def test_zwykly_miesiac_bez_przekroczenia_nie_niesie_p2_a_p4_to_pelna_podstawa(tmp_path, conn, monkeypatch):
+    # Ten sam właściciel w miesiącu bez przekroczenia limitu: p2 nie ma, p4 = pełna podstawa 4 694,40 zł.
+    # Ręcznie: E 916,35 zł (19,52 %), R 375,55 zł (8 %), chorobowe 115,01 zł, wypadkowe 78,40 zł; p29 = 1 485,31 zł
+    # (jak w przykładzie 1 instrukcji: 1.485,31 zł). Test pilnuje, że zwykły miesiąc nie dostaje p2 z poprawki.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("916.35"), rentowe=Decimal("375.55"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"),
+    ))
+
+    dane = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    blok = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert blok.xpath("k:B/k:p2", namespaces=NS) == []
+    assert _pole(blok, "k:B/k:p4") == "4694.40"
+    assert _pole(blok, "k:B/k:p29") == "1485.31"

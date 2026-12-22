@@ -60,7 +60,9 @@ Pola pomijane i dlaczego:
   ZUS (art. 28 ust. 2 ustawy o PPK), więc w DRA p28 zostaje puste także przy `uczestniczy`;
 * RCA III.B p2 (informacja o przekroczeniu rocznej podstawy wymiaru składek, wartość 2 przy płatniku składek):
   tylko gdy roczny limit 30-krotności ograniczył podstawę E i R tej osoby w miesiącu (`OsobaRca.przekroczenie_limitu`):
-  z listy płac pracownika albo w raporcie właściciela z budżetem za wakacje (przykłady 5 i 6 instrukcji).
+  z listy płac pracownika, w raporcie właściciela za siebie bez wakacji (pole 02 ZUS RCA: wypełnij, gdy ubezpieczony
+  przekroczy roczną podstawę) i w raporcie właściciela z budżetem za wakacje (przykłady 5 i 6 instrukcji). Raport
+  właściciela za siebie obok raportu wakacyjnego tego pola nie niesie ("tego pola nie wypełnia", przykłady 1, 5 i 6).
 * pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako
   opcjonalne (minOccurs=0).
 """
@@ -153,7 +155,7 @@ class OsobaRca:
     #: III.E: forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami; None dla pracownika.
     zdrowotna_e: ZdrowotnaWlascicielaRca | None = None
     #: III.B p2 = 2: podstawa E i R osoby w tym miesiącu ograniczona rocznym limitem (30-krotność), więc
-    #: płatnik informuje o przekroczeniu. Ustawia `uslugi.zus`, gdy zatwierdzona lista obcięła podstawę E i R.
+    #: płatnik informuje o przekroczeniu. Ustawia `uslugi.zus`: z listy płac albo dla właściciela, gdy limit obciął jego E i R.
     przekroczenie_limitu: bool = False
     #: III.B p15–p18: składki finansowane przez budżet państwa za wakacje składkowe (art. 16 ust. 4a u.s.u.s.).
     #: Niesie je raport z kodem wakacyjnym; poza wakacjami zero.
@@ -595,10 +597,15 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # ZUSRCA tylko gdy są osoby z pozycją na liście: XSD wymaga w RCA co najmniej jednego
     # bloku III, więc pusty RCA nie przejdzie. Numer dokumentu idzie po kolei, bez dziury.
     nastepny_id = 2
-    # Jeden ZUSRCA na parę (osoba, kod tytułu), jak w przykładach 4 i 7 instrukcji wakacyjnej: raport za pracownika,
-    # raport za siebie i raport z budżetem (art. 47 ust. 2fa u.s.u.s.) to osobne dokumenty. Raport wakacyjny właściciela
-    # idzie przed jego raportem zwykłym.
-    for osoby_raportu in tuple((osoba,) for osoba in (*dane.osoby_budzetowe, *dane.osoby)):
+    # Miesiąc bez wakacji: jeden ZUSRCA z blokami III wszystkich osób, numerowanymi od 1 w sposób ciągły
+    # (EWD 2.27, tabele 9 i 10: bloki wielokrotne; XSD t_RCA: III maxOccurs unbounded).
+    # Miesiąc wakacji: osobny ZUSRCA na parę (osoba, kod tytułu), jak w przykładach 4 i 7 instrukcji wakacyjnej:
+    # raport z budżetem (art. 47 ust. 2fa u.s.u.s.) i raport za siebie to osobne dokumenty; raport wakacyjny idzie pierwszy.
+    if dane.osoby_budzetowe:
+        raporty = tuple((osoba,) for osoba in (*dane.osoby_budzetowe, *dane.osoby))
+    else:
+        raporty = (dane.osoby,) if dane.osoby else ()
+    for osoby_raportu in raporty:
         rca = el(root, "ZUSRCA", id_dokumentu=str(nastepny_id))
         nastepny_id += 1
         blok_rca_i = el(rca, "I")
@@ -667,8 +674,12 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         blok_rca_iv = el(rca, "IV")
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
-        # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA.
-        if dane.cz2 is not None and osoby_raportu[0] in dane.osoby and osoby_raportu[0].pesel == dane.platnik_osoba.pesel:
+        # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA. W miesiącu wakacji
+        # idzie za raportem zwykłym właściciela, a nie za raportem z budżetem.
+        if dane.cz2 is not None and (
+            not dane.osoby_budzetowe
+            or (osoby_raportu[0] in dane.osoby and osoby_raportu[0].pesel == dane.platnik_osoba.pesel)
+        ):
             rca2 = etree.SubElement(root, f"{{{ns}}}ZUSRCA2", id_dokumentu=str(nastepny_id))
             nastepny_id += 1
             zapisz_blok_cz2(
