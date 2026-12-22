@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal, NamedTuple
+from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import transakcja
@@ -641,7 +641,8 @@ def wywoz_do_okresu(
     return tuple(wiersze), tuple(odmowy)
 
 
-class _PozycjaWywozu(NamedTuple):
+@dataclass(frozen=True)
+class _PozycjaWywozu:
     id: int
     nazwa: str
     #: Wartość netto w walucie faktury, tak jak na pozycji.

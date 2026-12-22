@@ -90,6 +90,7 @@ def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            klasa_jakosc="klasa I",
             kontekst=kontekst_testowy("okno RR: faktura"),
         )
         return wystawiona.id

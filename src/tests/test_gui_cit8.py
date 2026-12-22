@@ -199,9 +199,9 @@ def test_usuniecie_odliczenia_potwierdzone_zdejmuje_wiersz_i_zostawia_strate(
 
     # Potwierdzenie w dialogu zastępujemy zgodą; sam przycisk idzie tą samą drogą co u użytkownika.
     monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: True)
-    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
-        panel._przycisk_usun_odliczenie.click()
-    assert panel._komunikat.text() == "Odliczenie straty usunięte."
+    panel._przycisk_usun_odliczenie.click()
+    # Po każdym zapisie okno czyta listę strat, więc pierwszy sygnał może być odczytem sprzed kliknięcia.
+    qtbot.waitUntil(lambda: panel._komunikat.text() == "Odliczenie straty usunięte.", timeout=10000)
 
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:

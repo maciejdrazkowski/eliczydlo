@@ -94,7 +94,8 @@ def test_skrzynka_wybor_miesiaca_to_zakladki_bez_pola_i_przycisku_pokaz(
     odp = klient.get("/skrzynka?okres=2026-09&kategoria=Wszystkie")
     assert odp.status_code == 200
     html = odp.text
-    assert "Pokaż" not in html and 'name="okres"' not in html and 'placeholder="RRRR-MM"' not in html
+    # Pole `okres_vat` w formularzu zapłaty z rachunku VAT to okres deklaracji, a nie wybór miesiąca Skrzynki.
+    assert "Pokaż" not in html and 'name="okres"' not in html
     # Zakładki to zwykłe odsyłacze (działają bez JS), zaznaczony jest wrzesień, a kategoria zostaje w zapytaniu.
     assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in html
     assert 'href="?okres=2026-03&amp;kategoria=Wszystkie"' in html
