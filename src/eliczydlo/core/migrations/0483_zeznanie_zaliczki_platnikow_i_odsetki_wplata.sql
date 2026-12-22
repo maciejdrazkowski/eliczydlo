@@ -51,10 +51,11 @@ CREATE TABLE wplata_nowa (
     -- kol. 15 (JDG). Najwyżej jedno z dwóch.
     dekret_id INTEGER REFERENCES dekret (id),
     kpir_wpis_id INTEGER REFERENCES kpir_wpis (id),
-    CHECK (dekret_id IS NULL OR kpir_wpis_id IS NULL),
     -- migracja 0287 — okres obrotowy zaliczki CIT.
     okres_obrotowy_id INTEGER REFERENCES okres_obrotowy (id)
-        CHECK (okres_obrotowy_id IS NULL OR rodzaj = 'zaliczka_cit')
+        CHECK (okres_obrotowy_id IS NULL OR rodzaj = 'zaliczka_cit'),
+    -- Warunek całej tabeli stoi po wszystkich kolumnach: SQLite nie przyjmuje kolumny po nim.
+    CHECK (dekret_id IS NULL OR kpir_wpis_id IS NULL)
 );
 
 INSERT INTO wplata_nowa (
