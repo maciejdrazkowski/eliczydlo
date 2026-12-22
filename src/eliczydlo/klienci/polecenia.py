@@ -6767,7 +6767,7 @@ def odwiaz_dokument_z_encja(
 ) -> None:
     """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
     zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
-    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument_id, kontekst=kontekst)
 
 
 # --- Bank ---

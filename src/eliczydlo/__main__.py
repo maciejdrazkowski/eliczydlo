@@ -8416,12 +8416,13 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
 
 def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
     """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy zapis w księgach stoi na tym
-    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu). Dziennik zapisuje wartości przed i po."""
+    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu), a w JDG tylko to, gdzie zapis stoi.
+    Dziennik zapisuje wartości przed i po."""
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_dokumenty.odwiaz(conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
+        uslugi_dokumenty.odwiaz(cfg, conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
     except (ValueError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1

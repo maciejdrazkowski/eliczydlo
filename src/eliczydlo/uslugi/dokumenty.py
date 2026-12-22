@@ -61,6 +61,7 @@ from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -743,13 +744,16 @@ def _powod_zapisu_na_dokumencie(conn: sqlite3.Connection, dokument: Dokument) ->
     return None
 
 
-def _kroki_storna(conn: sqlite3.Connection, dokument: Dokument) -> str:
+def _kroki_storna(cfg: Konfiguracja, conn: sqlite3.Connection, dokument: Dokument) -> str:
     """Dosłowne polecenia zdjęcia zapisu przed odwiązaniem, wyprowadzone z tego, co faktycznie stoi w bazie.
 
     Storno jest krokiem tylko wtedy, gdy został czynny dekret. Wycofanie wiersza VAT zakupu jest krokiem, gdy wiersz
     został po stornie (JPK mógł już pójść), bo sam storno go nie zdejmuje. Zapis w KPiR albo na środku
     trwałym nie jest dekretem ani wierszem rejestru, więc program nie podaje dla niego polecenia, tylko mówi,
-    gdzie go zdjąć."""
+    gdzie go zdjąć. W JDG (tor KPiR) dekretów nie ma, więc polecenie dekretowe nie da się wykonać: program mówi
+    tylko, gdzie zapis stoi i że go nie zdejmuje."""
+    if not prowadzi_ksiegi_handlowe(cfg):
+        return "Zapis stoi w KPiR i w rejestrze VAT, a program go nie zdejmuje."
     if dokument.encja_typ != "faktura_zakupu" or dokument.encja_id is None:
         return (
             "najpierw storno dekretu: `python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> "
@@ -785,12 +789,13 @@ def _kroki_storna(conn: sqlite3.Connection, dokument: Dokument) -> str:
     )
 
 
-def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
+def odwiaz(cfg: Konfiguracja, conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) -> None:
     """Zdejmuje błędne powiązanie dokumentu z encją (ten sam wpis, którego `powiaz_z_encja` nie może przepiąć).
 
     Gdy encja ma zapis w księgach, odmowa tylko wtedy, gdy zapis stoi na TYM dokumencie (`_powod_zapisu_na_dokumencie`):
     czynny dekret z niego, dokument źródłowy faktury albo jedyny dokument encji. Skan dopięty do zaksięgowanej
-    faktury odpina się i wraca do leżących. Odmowa mówi, jakie dosłowne polecenia zdejmą zapis.
+    faktury odpina się i wraca do leżących. Odmowa mówi, jakie dosłowne polecenia zdejmą zapis w spółce, a w JDG,
+    gdzie program nie ma dekretów, tylko gdzie zapis stoi i że go nie zdejmuje.
     Odmowa też, gdy dokument jest przypięty do wpłaty lub umowy, bo wtedy wpis zna dokument i zdjęcie zostawiłoby
     wpis bez dowodu. Dziennik zapisuje wartości przed i po, żeby dało się odtworzyć, co było powiązane."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -811,7 +816,7 @@ def odwiaz(conn: sqlite3.Connection, dokument_id: int, *, kontekst: Kontekst) ->
         if zapisany_w_ksiegach(conn, dokument) and (powod := _powod_zapisu_na_dokumencie(conn, dokument)):
             raise DokumentyError(
                 f"{dokument.encja_typ} nr {dokument.encja_id} ma zapis w księgach oparty na dokumencie "
-                f"#{dokument_id} ({powod}). {_kroki_storna(conn, dokument)}",
+                f"#{dokument_id} ({powod}). {_kroki_storna(cfg, conn, dokument)}",
                 kod="dokumenty.zapis_w_ksiegach",
             )
         model.odwiaz(conn, dokument_id)
