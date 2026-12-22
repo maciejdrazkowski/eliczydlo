@@ -117,6 +117,20 @@ def test_stan_pokazuje_prog_z_rejestru(qtbot, watek_oss, pomost_zadan):
     assert "Rejestracja OSS: brak" in ekran._wynik.toPlainText()
 
 
+def test_cofnij_potwierdzenie_zablokowane_na_czas_polecenia(qtbot, watek_oss):
+    # Przy trwającym poleceniu „Cofnij potwierdzenie” nie może być aktywne, tak jak pozostałe przyciski IOSS.
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_ioss_brak_cofnij.isEnabled()
+    assert not ekran._przycisk_ioss_brak.isEnabled()
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_ioss_brak_cofnij.isEnabled()
+
+
 def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_zadan):
     cfg, watek, sciezka_bazy = watek_oss
     ekran = EkranOss(cfg, watek)

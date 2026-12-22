@@ -614,6 +614,7 @@ class EkranOss(QWidget):
         self._przycisk_ioss_lista.setEnabled(not zajety)
         self._przycisk_ioss_usun.setEnabled(not zajety)
         self._przycisk_ioss_brak.setEnabled(not zajety)
+        self._przycisk_ioss_brak_cofnij.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:
