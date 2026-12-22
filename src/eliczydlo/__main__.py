@@ -832,6 +832,28 @@ def _polecenie_kpir_reguly_zakupu_odrzuc(args: argparse.Namespace) -> int:
         return 1
 
 
+def _polecenie_kpir_adres_dostawcy(args: argparse.Namespace) -> int:
+    """`kpir zaksieguj adres-dostawcy --faktura ID --adres ADRES`: adres K_5B faktury spoza KSeF. Ta sama usługa co strona."""
+    from eliczydlo.bledy import KonfiguracjaError, KpirError
+    from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+            conn,
+            kontekst=_kontekst(cfg, f"kpir zaksięguj adres-dostawcy --faktura {args.faktura}"),
+            faktura_id=args.faktura,
+            adres=args.adres,
+        )
+    except (ValueError, KonfiguracjaError, KpirError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Adres dostawcy zapisany na fakturze spoza KSeF id={args.faktura}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int:
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -866,6 +888,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            adres_dostawcy=args.adres,
         )
     except (
         ValueError,
@@ -4472,6 +4495,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.ostrzezenie_zapisu is not None:
         print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+    if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
     if wynik.rejestr_vat_id is not None:
         print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
 
@@ -13244,6 +13269,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             )
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
+            print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
@@ -15976,6 +16003,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="czy obcy VAT wliczyć do kosztów PIT (wymagane, gdy --vat > 0)",
     )
     zagraniczny_parser.add_argument("--opis", default=None)
+    zagraniczny_parser.add_argument(
+        "--adres", default=None, help="adres dostawcy z faktury (K_5B w JPK_PKPiR): ulica, kod i miejscowość"
+    )
+    adres_dostawcy_parser = zaksieguj_sub.add_parser(
+        "adres-dostawcy",
+        help="wpisz adres dostawcy (K_5B) fakturze spoza KSeF, której JPK_PKPiR go wymaga",
+    )
+    adres_dostawcy_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu spoza KSeF")
+    adres_dostawcy_parser.add_argument("--adres", required=True, help="adres dostawcy: ulica, kod i miejscowość")
     zagraniczny_parser.add_argument(
         "--odliczenie",
         default=None,
@@ -22402,6 +22438,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_kpir_zaksieguj_zakup(args)
             if args.zaksieguj_typ == "zakup-zagraniczny":
                 return _polecenie_kpir_zaksieguj_zakup_zagraniczny(args)
+            if args.zaksieguj_typ == "adres-dostawcy":
+                return _polecenie_kpir_adres_dostawcy(args)
             if args.zaksieguj_typ == "przychod":
                 return _polecenie_kpir_zaksieguj_przychod(args)
         if args.kpir_polecenie == "korekta-vat":

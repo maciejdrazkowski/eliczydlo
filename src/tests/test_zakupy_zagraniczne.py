@@ -9,7 +9,7 @@ programu."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 import dataclasses
 import sqlite3
 from datetime import date, datetime
@@ -25,6 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
@@ -917,3 +918,83 @@ def test_cli_import_uslug_odliczenie_uzupelnia_fakture_sprzed_migracji(cfg, tmp_
     assert tuple(baza.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone()) == ("pelne", "2300.00")
     assert jpk_dane.zbierz(baza, "2026-09").k_43 == Decimal("2300.00")
     baza.close()
+
+
+# Import usług od dostawcy spoza UE z numerem bez prefiksu (same cyfry) i adresem z faktury (K_5B). Dane syntetyczne.
+_FAKTURA_USA = ("2026-10-05", "US-2026/10", ("Atlas Consulting Inc.", "US", "123456789"), "PLN", "500.00", None, None, None, None)
+_ADRES_USA = "1 Market Street, San Francisco, CA 94105, USA"
+
+
+def _wiersz_jpk_zakupu(conn: sqlite3.Connection, kpir_wpis_id: int) -> etree._Element:
+    conn.row_factory = sqlite3.Row
+    wiersz = jpk_pkpir._wiersz_pkpir(
+        conn, None, conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (kpir_wpis_id,)).fetchone()
+    )
+    korzen = etree.Element("PKPIR")
+    jpk_pkpir._wiersz(korzen, wiersz)
+    element = korzen.find("PKPIRWiersz")
+    assert element is not None
+    return element
+
+
+def test_zakup_poza_ksef_numer_bez_prefiksu_idzie_do_jpk_z_krajem_i_adresem(cfg, conn):
+    # Netto 500,00 zł, bez VAT obcego; import 23 % przy pełnym prawie: VAT nieodliczony 0, koszt 500,00 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA, adres_dostawcy=_ADRES_USA)
+
+    koszt = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()[0]
+    assert Decimal(koszt) == Decimal("500.00")
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    # Kod kraju i numer bez prefiksu: „123456789” nie jest dzielone na „12” i „3456789”.
+    assert element.findtext("K_4A") == "US"
+    assert element.findtext("K_4B") == "123456789"
+    assert element.findtext("K_5A") == "Atlas Consulting Inc."
+    assert element.findtext("K_5B") == _ADRES_USA
+
+
+def test_zakup_poza_ksef_z_ue_ma_prefiks_kraju_i_nazwe_z_faktury(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURY[0], adres_dostawcy="Unit 4, Dublin 2, Irlandia")
+
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    # Numer VAT UE „IE1234567FA”: K_4A „IE”, K_4B bez prefiksu „1234567FA”.
+    assert element.findtext("K_4A") == "IE"
+    assert element.findtext("K_4B") == "1234567FA"
+    assert element.findtext("K_5A") == "Dostawca Alfa Ireland, Limited"
+    assert element.findtext("K_5B") == "Unit 4, Dublin 2, Irlandia"
+
+
+def test_zakup_poza_ksef_bez_adresu_odmawia_jpk_z_poleceniem(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
+    assert f"kpir zaksięguj adres-dostawcy --faktura {wynik.faktura_zakupu_id} --adres ADRES" in str(blad.value)
+
+
+def test_uzupelniony_adres_dostawcy_odblokowuje_wiersz_jpk(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+
+    zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+        conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres=_ADRES_USA
+    )
+
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    assert element.findtext("K_5B") == _ADRES_USA
+    assert element.findtext("K_4B") == "123456789"
+
+
+def test_uzupelnienie_adresu_pustym_tekstem_to_odmowa_bez_zapisu(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+
+    with pytest.raises(NieprawidloweDaneError, match="adres"):
+        zakupy_zagraniczne.uzupelnij_adres_dostawcy(
+            conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres="   "
+        )
+    assert conn.execute(
+        "SELECT sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0] is None

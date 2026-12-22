@@ -200,6 +200,8 @@ class ZakupPozaKSeF:
     proporcja_odliczenia: Decimal | None
     #: VAT wchodzący do K_43 po prawie do odliczenia; `None` przy zwolnieniu i przy 'brak'.
     vat_do_odliczenia_pln: Decimal | None
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy użytkownik go nie podał.
+    adres_dostawcy: str | None = None
 
     @property
     def brutto(self) -> Decimal:
@@ -256,6 +258,7 @@ def przygotuj(
     opis: str | None = None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None = None,
     proporcja_odliczenia: Decimal | None = None,
+    adres_dostawcy: str | None = None,
 ) -> ZakupPozaKSeF:
     """Waliduje dane faktury spoza KSeF i przelicza je na złote. Nic nie
     zgaduje: brak daty wykonania, kursu, numeru tabeli, wyboru co do polskiego
@@ -263,6 +266,7 @@ def przygotuj(
     to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
+    adres = (adres_dostawcy or "").strip() or None
     if not numer:
         raise NieprawidloweDaneError("Podaj numer faktury usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
     if not nazwa:
@@ -371,6 +375,7 @@ def przygotuj(
     )
     return ZakupPozaKSeF(
         numer_faktury=numer,
+        adres_dostawcy=adres,
         nazwa_dostawcy=nazwa,
         dostawca=dostawca,
         data_wystawienia=d_wyst,
@@ -471,9 +476,9 @@ def zapisz_fakture(
                 data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
-                prawo_do_odliczenia_importu, proporcja_odliczenia_importu
+                prawo_do_odliczenia_importu, proporcja_odliczenia_importu, sprzedawca_adres
             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '',
-                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 zakup.nr_ksef_techniczny,
@@ -505,6 +510,7 @@ def zapisz_fakture(
                 None if zakup.usluga_zwolniona is None else int(zakup.usluga_zwolniona),
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)
