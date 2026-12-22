@@ -94,12 +94,13 @@ from typing import Literal
 
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.kpir.stan import stan_ksiegi
 from eliczydlo.ksef.dosylka import (
     termin_dosylki_awarii,
@@ -1993,14 +1994,22 @@ def _profil_okresu(
 
 
 def _wplata_za_okres(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, profil: podatki_profil.ProfilPodatkowy
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    profil: podatki_profil.ProfilPodatkowy,
+    *,
+    koniec_przebiegu: bool = False,
 ) -> tuple[str, str] | None:
     """`("miesieczna" albo "kwartalna", opis)` wpłaty zaliczki PIT albo ryczałtu płatnej w terminie za
     miesiąc `okres` (RRRR-MM); `None`, gdy za ten miesiąc wpłaty nie ma (kwartalne miesiące 1 i 2).
 
     `profil` to profil obowiązujący pierwszego dnia okresu. Wpłatę rozstrzyga też profil pierwszego
     dnia kwartału przy wpłatach kwartalnych ryczałtu (art. 21 ust. 1a ustawy o ryczałcie); jego brak
-    rzuca `_BrakProfiluWplaty`, bo program nie wie, czy wpłata była miesięczna czy kwartalna."""
+    rzuca `_BrakProfiluWplaty`, bo program nie wie, czy wpłata była miesięczna czy kwartalna.
+
+    `koniec_przebiegu` to miesiąc, w którym kończy się działalność: zaliczka PIT za niepełny kwartał jest
+    wtedy płatna (art. 44 ust. 3g pkt 3 ustawy o PIT), tak jak widok miesiąca w `podatki.deklaracja`."""
     forma = profil.forma_opodatkowania
     zaliczka = terminarz_model.opis_formy(forma).zaliczka
     if forma == "ryczalt":
@@ -2018,7 +2027,7 @@ def _wplata_za_okres(
     # Sposob z tego samego profilu co forma (`profil` z `_profil_okresu`), nie z 1. dnia miesiąca.
     sposob = profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
-        if not zaliczki_sposob.koniec_kwartalu(okres):
+        if not zaliczki_sposob.koniec_kwartalu(okres) and not koniec_przebiegu:
             return None
         return "kwartalna", f"{zaliczka} za kwartał"
     return "miesieczna", f"{zaliczka} za poprzedni miesiąc"
@@ -2032,6 +2041,28 @@ class _BrakProfiluWplaty(Exception):
         self.dzien = dzien
 
 
+def _termin_zaliczki_konca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, termin: terminarz_model.Termin
+) -> terminarz_model.Termin:
+    """Termin zaliczki za miesiąc końca działalności `okres`. Zwykle to termin miesięczny (20. dnia miesiąca
+    następnego). Gdy firma płaci kwartalnie, a koniec przypada w środku kwartału, zaliczka za niepełny kwartał płaci
+    się po kwartale kalendarzowym: 20. dnia miesiąca po jego końcu, tak jak zaliczka za pełny kwartał. Ryczałt
+    i brak profilu zostają przy terminie miesięcznym."""
+    profil = _profil_okresu(cfg, conn, okres)
+    if profil is None or profil.forma_opodatkowania == "ryczalt" or zaliczki_sposob.koniec_kwartalu(okres):
+        return termin
+    if (profil.zaliczki_sposob or zaliczki_sposob.SPOSOB_MIESIECZNE) != zaliczki_sposob.SPOSOB_KWARTALNE:
+        return termin
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    koniec_kwartalu = (miesiac - 1) // 3 * 3 + 3
+    rok_t, miesiac_t = (rok + 1, 1) if koniec_kwartalu == 12 else (rok, koniec_kwartalu + 1)
+    dzien = terminarz_model.dzien_terminu(terminarz_model.REGULA_ZALICZKA_PIT, date(rok, koniec_kwartalu, 1))
+    ustawowa = date(rok_t, miesiac_t, dzien)
+    return terminarz_model.Termin(
+        data=terminarz_model.przesun_na_dzien_roboczy(ustawowa), opis=termin.opis, data_ustawowa=ustawowa
+    )
+
+
 def _wplaty_pit_i_ryczaltu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[list[terminarz_model.Termin], date | None]:
@@ -2042,17 +2073,24 @@ def _wplaty_pit_i_ryczaltu(
 
     Zwraca terminy i dzień pierwszego okresu bez profilu, zanim obie wpłaty są znane (`None`, gdy
     wszystkie okresy mają profil). Taki okres to brak, nie wpłata z domyślną nazwą."""
-    koniec = cfg.data_zakonczenia
+    try:
+        koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError:
+        # Rozjazd daty końca pokazuje `_brak_konca_dzialalnosci`; bez końca nie wiadomo, które miesiące są płatne.
+        return [], None
+    koniec_m = None if koniec is None else _okres_z_daty(koniec)
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
+        if koniec_m is not None and okres > koniec_m:
+            break
+        if okres == koniec_m:
+            termin = _termin_zaliczki_konca(cfg, conn, okres, termin)
         if termin.data < dzisiaj:
             continue
-        if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
-            break
         # Miesiąc sprzed rozpoczęcia działalności nie ma wpłaty ani braku profilu. Bez tej odmowy profil
         # z dnia startu (przycięty `dni_okresu`) dokładałby zaliczkę za miesiąc, w którym firmy nie było.
         if okres < _okres_z_daty(cfg.data_rozpoczecia):
@@ -2062,7 +2100,7 @@ def _wplaty_pit_i_ryczaltu(
             brak = brak or date(int(okres[:4]), int(okres[5:7]), 1)
             continue
         try:
-            wplata = _wplata_za_okres(cfg, conn, okres, profil)
+            wplata = _wplata_za_okres(cfg, conn, okres, profil, koniec_przebiegu=okres == koniec_m)
         except _BrakProfiluWplaty as blad:
             brak = brak or blad.dzien
             continue
@@ -2809,11 +2847,28 @@ def _pozycje_likwidacji_bez_terminu(
     return () if otwarta is None else _obowiazki_likwidacji_bez_terminu(otwarta)
 
 
+def _brak_konca_dzialalnosci(cfg: Konfiguracja, conn: sqlite3.Connection) -> _BrakTerminu | None:
+    """Rozjazd daty końca JDG: config i wpis przekształcenia podają różne dni. Bez tej daty program nie
+    wie, które zaliczki są płatne, więc pozycja podaje obie daty i to, co poprawić, zamiast wywracać Skrzynkę."""
+    try:
+        kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        return _BrakTerminu(
+            identyfikator="termin:koniec-dzialalnosci",
+            tytul="Koniec działalności: config i wpis przekształcenia nie zgadzają się",
+            zdanie=str(blad),
+            cel_nawigacji="Podatki i deklaracje",
+            naprawa="python -m eliczydlo przeksztalcenie zapisz --data RRRR-MM-DD",
+        )
+    return None
+
+
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
     """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak profilu na
-    zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
+    zeznanie roczne, brak profilu na wpłatę zaliczki albo ryczałtu i rozjazd daty końca działalności."""
     brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
     braki = [
+        _brak_konca_dzialalnosci(cfg, conn),
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
         _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         None if brak_wplaty is None else _brak_wplaty(brak_wplaty),

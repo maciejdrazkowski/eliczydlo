@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo import __version__
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -1106,7 +1106,11 @@ def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_
     albo każdy jego miesiąc jest na ryczałcie lub karcie, czyli poza art. 27, 30c i 30ca. Rozliczenie idzie wtedy
     w ogóle nie powstaje, więc to brak obowiązku, a nie odmowa. Miesiąc bez profilu zostaje przy rozliczeniu."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
-    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    try:
+        koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    except KpirError as blad:
+        # Rozjazd daty końca to odmowa tej pozycji, z kodem jak pozostałe odmowy DRA w tym pliku (plik nie powstaje).
+        raise NieprawidloweDaneError(str(blad), kod="zus.dra_rca_roczne_koniec") from blad
     koniec = koniec_dzialalnosci.strftime("%Y-%m") if koniec_dzialalnosci is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
     if not miesiace:
