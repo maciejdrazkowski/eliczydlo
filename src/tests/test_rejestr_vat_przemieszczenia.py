@@ -1580,8 +1580,10 @@ def test_dowod_po_terminie_kwietnia_wraca_korekta_do_kwietnia_12a(cfg_i_baza):
     _dowod(conn, data=date(2027, 6, 10))  # po 25.05.2027, przed 26.07.2027
     jpk = dane.zbierz(conn, "2027-04")
     assert jpk.k_21 == Decimal("20000.00")
-    assert any("art. 42 ust. 12a" in o and "WEW/2027/0001" in o for o in jpk.odmowy_pozycji)
+    assert any("art. 42 ust. 12a" in o and "WEW/2027/0001" in o for o in jpk.uwagi_pozycji)
+    assert jpk.odmowy_pozycji == ()
     assert dane.zbierz(conn, "2027-06").odmowy_pozycji == ()
+    assert dane.zbierz(conn, "2027-06").uwagi_pozycji == ()
     assert dane.zbierz(conn, "2027-06").k_19 == Decimal("0")
 
 
@@ -1593,7 +1595,8 @@ def test_dowod_po_terminie_czerwca_wypada_ze_stawka_krajowa_i_wymaga_korekty(cfg
     _dowod(conn, data=date(2027, 8, 2))  # po 26.07.2027, czyli po terminie deklaracji za czerwiec
     jpk_czerwiec = dane.zbierz(conn, "2027-06")
     assert (jpk_czerwiec.k_19, jpk_czerwiec.k_20) == (Decimal("0"), Decimal("0"))
-    assert any("wypada z 2027-06" in o for o in jpk_czerwiec.odmowy_pozycji)
+    assert any("wypada z 2027-06" in o for o in jpk_czerwiec.uwagi_pozycji)
+    assert jpk_czerwiec.odmowy_pozycji == ()
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
 
@@ -1775,3 +1778,46 @@ def test_wpis_wylaczenia_z_powrotem_w_przyszlosci_jest_odmowa(monkeypatch):
             rodzaj="wylaczenie", data=date(2027, 5, 2), kraj="DE", wartosc=Decimal("3000"), punkt="6",
             data_powrotu=date(2028, 12, 1), opis="Maszyna", ilosc="1 szt.",
         )
+
+
+def test_vat_ue_bez_dowodu_pomija_wdt_z_uwaga_i_nie_odmawia(cfg_i_baza):
+    """WDT bez dowodu w miesiącu obowiązku nie blokuje VAT-UE ani JPK. Liczby policzone ręcznie: WDT 20 000,00 zł
+    z 15.03.2027 bez dowodu wypada z kwietnia (obowiązek 15.04.2027). WDT 5 000,00 zł z 20.03.2027 ma dowód z 10.05.2027,
+    przed terminem 25.05.2027, więc 0 % w kwietniu. VAT-UE za kwiecień to 5 000 zł z uwagą; JPK K_21 też 5 000,00 zł."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)  # WEW/2027/0001, 20 000,00 zł, bez dowodu
+    _wdt(cfg, conn, data="2027-03-20", wartosc="5000,00", nr="DE987654321")  # WEW/2027/0002
+    _dowod(conn, numer="WEW/2027/0002", data=date(2027, 5, 10))
+
+    stan = vat_dane.zbierz(conn, "2027-04")
+    assert stan.pozycje == {("WDT", "DE", "987654321", 1): 5000}
+    assert stan.wykluczone == ()
+    assert any("WEW/2027/0001" in o for o in stan.ostrzezenia)
+    assert uslugi_vat_ue.informacja_wymagana(conn, "2027-04") is True
+
+    jpk = dane.zbierz(conn, "2027-04")
+    assert jpk.k_21 == Decimal("5000.00")
+    assert any("WEW/2027/0001" in o and "brak dowodu wywozu" in o for o in jpk.odmowy_pozycji)
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"<P_Dc>5000</P_Dc>" in xml
+
+
+def test_vat_ue_dowod_po_terminie_idzie_korekta_z_uwaga_bez_odmowy(cfg_i_baza):
+    """Dowód 10.06.2027 po terminie 25.05.2027 za kwiecień: WDT 20 000,00 zł wchodzi do VAT-UE za kwiecień (korekta,
+    art. 42 ust. 12a), a uwaga o tym nie odmawia informacji ani pliku."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    _dowod(conn, data=date(2027, 6, 10))
+
+    stan = vat_dane.zbierz(conn, "2027-04")
+    assert stan.pozycje == {("WDT", "DE", "123456789", 1): 20000}
+    assert stan.wykluczone == ()
+    assert any("art. 42 ust. 12a" in o and "WEW/2027/0001" in o for o in stan.ostrzezenia)
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-04", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"<P_Dc>20000</P_Dc>" in xml

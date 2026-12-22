@@ -174,9 +174,12 @@ class DaneOkresuJPK:
     #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
     #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
     zwrot_termin: str | None = None
-    #: Dostawy WDT albo eksportu, których nie wykazano w tym okresie, z powodem dla człowieka.
-    #: Odmowa dotyczy tylko tych pozycji; reszta JPK powstaje.
+    #: Pozycje poza JPK: dostawy WDT z przemieszczenia, których nie ma w tym pliku (brak dowodu wywozu w miesiącu
+    #: obowiązku), z powodem dla człowieka. Nie blokują pliku.
     odmowy_pozycji: tuple[str, ...] = ()
+    #: Uwagi informacyjne o dostawach WDT z przemieszczenia: dowód po terminie (korekta z art. 42 ust. 12a) albo dostawa,
+    #: która z tego okresu wypada. Nie blokują pliku i nie są pozycjami poza JPK.
+    uwagi_pozycji: tuple[str, ...] = ()
     #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
     #: z VAT przelanym w MPP (podpole `/VAT/` opisu wyciągu). Z nich liczy się udział w podatku naliczonym
     #: (art. 108c ust. 2 ustawy o VAT).
@@ -858,12 +861,10 @@ def zbierz(
         ).fetchall()
     ]
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
+    # Dla JPK wywóz nie zostawia pozycji poza plikiem: brak stawki i stawka do potwierdzenia odmawiają okresu.
+    wywoz, _ = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
     wiersze_sprzedaz.extend(wywoz)
-    wdt_przem, ostrzezenia_wdt_przem, _pominiete_vat_ue = rv_przemieszczenia.wdt_do_okresu(
-        conn, okres, kwartalny=kwartalny
-    )
-    odmowy_pozycji = (*odmowy_pozycji, *ostrzezenia_wdt_przem)
+    wdt_przem, odmowy_przem, uwagi_przem = rv_przemieszczenia.wdt_do_okresu(conn, okres, kwartalny=kwartalny)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
     sprzedaz = []
@@ -1286,7 +1287,8 @@ def zbierz(
         p_39_powod=p_39_powod,
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
-        odmowy_pozycji=odmowy_pozycji,
+        odmowy_pozycji=odmowy_przem,
+        uwagi_pozycji=uwagi_przem,
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
@@ -1484,6 +1486,11 @@ class DaneKwartaluV7K:
         więc odmowa z innego miesiąca kwartału do niego nie należy."""
         return self.kwartal_dane.odmowy_pozycji if self.z_deklaracja else self.miesiac.odmowy_pozycji
 
+    @property
+    def uwagi_pliku(self) -> tuple[str, ...]:
+        """Uwagi informacyjne z tego samego zakresu miesięcy co `odmowy_pliku`."""
+        return self.kwartal_dane.uwagi_pozycji if self.z_deklaracja else self.miesiac.uwagi_pozycji
+
 
 def zbierz_kwartal(
     conn: sqlite3.Connection,
@@ -1553,6 +1560,7 @@ def zbierz_kwartal(
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
+        uwagi_pozycji=tuple(u for d in dane_miesiecy for u in d.uwagi_pozycji),
         # Zakup dopisany po decyzji (art. 91 ust. 7d) trafia do kwartału jako wiersz zbiorczy bez faktury, więc jego
         # udział MPP idzie z tej listy, tak jak w miesięcznym pliku.
         korekty_vat_zakupu=tuple(p for d in dane_miesiecy for p in d.korekty_vat_zakupu),

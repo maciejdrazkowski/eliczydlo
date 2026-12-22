@@ -30,6 +30,8 @@ odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tr
 WDT, która za okres wchodzi ze stawką krajową (brak dowodu do terminu deklaracji), a stawki krajowej nie ma, nie
 odmawia: pomija się ją z uwagą z numerem dokumentu w `ostrzezenia`, bo VAT-UE nie niesie stawki krajowej (odmawia
 tylko JPK).
+WDT z przemieszczenia bez dowodu w miesiącu obowiązku wypada z pominiętych z uwagą, a uwagi o dowodzie po terminie
+i o wypadnięciu z okresu idą do `ostrzezenia`. Nie odmawiają ani informacji, ani korekty.
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -177,13 +179,13 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym
     # kraju, WNT (art. 11 ust. 1) grupa 2. Numer z prefiksem kraju; w kluczu bez prefiksu.
     # WDT z przemieszczenia idzie do informacji tylko z dowodem wywozu (0 %). Dostawa bez dowodu w miesiącu obowiązku
-    # wypada do `wykluczone` (odmowa), a dostawa, która za dany okres wchodzi ze stawką krajową, wypada z uwagą
-    # (art. 42 ust. 12 i 12a ustawy o VAT).
-    wdt_przem, ostrzezenia_przem, pominiete_przem = rv_przemieszczenia.wdt_do_okresu(
+    # wypada z pominiętych z uwagą, a dostawa, która za dany okres wchodzi ze stawką krajową, też wypada z uwagą
+    # (art. 42 ust. 12 i 12a ustawy o VAT). Żaden z tych przypadków nie odmawia: art. 100 ust. 1 pkt 1 obejmuje tylko WDT
+    # z art. 42 ust. 1.
+    wdt_przem, poza_przem, uwagi_przem = rv_przemieszczenia.wdt_do_okresu(
         conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres), dla_jpk=False
     )
-    wykluczone.extend(ostrzezenia_przem)
-    pominiete.extend(pominiete_przem)
+    pominiete.extend(poza_przem)
     for w in wdt_przem:
         if w.zerowa:
             _dodaj(sumy, (GRUPA_WDT, prefiks_vat_ue(w.kraj), w.nr_vat_ue[2:], FLAGA_ZWYKLA), w.wartosc)
@@ -213,7 +215,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
 
-    ostrzezenia: list[str] = [*wykluczone, *pominiete]
+    ostrzezenia: list[str] = [*wykluczone, *pominiete, *uwagi_przem]
     pozycje: dict[Klucz, int] = {}
     for klucz in sorted(sumy, key=klucz_sortowania):
         suma = sumy[klucz]

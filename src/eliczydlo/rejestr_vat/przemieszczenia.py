@@ -994,8 +994,10 @@ class WdtWOkresie:
 def wdt_do_okresu(
     conn: sqlite3.Connection, okres: str, *, kwartalny: bool, dla_jpk: bool = True
 ) -> tuple[tuple[WdtWOkresie, ...], tuple[str, ...], tuple[str, ...]]:
-    """WDT z przemieszczenia wykazane w `okres`, ostrzeżenia o tych, które w nim nie wchodzą, oraz ostrzeżenia o WDT
-    pominiętych z braku stawki krajowej (tylko dla VAT-UE, `dla_jpk=False`).
+    """WDT z przemieszczenia wykazane w `okres` (JPK albo VAT-UE), pozycje poza plikiem i uwagi informacyjne.
+    Zwraca trzy wartości: wiersze, pozycje poza plikiem i uwagi. Pozycja poza plikiem to WDT bez dowodu w miesiącu
+    obowiązku oraz (tylko dla VAT-UE, `dla_jpk=False`) WDT ze stawką krajową, której nie ma. Uwaga to dowód po terminie
+    (korekta z art. 42 ust. 12a) albo WDT, która z tego okresu wypada. Żadna z nich nie odmawia.
 
     Reguła ta sama co dla WDT z faktury (`rejestr_vat.nabycie.wykazania`, art. 42 ust. 12 i 12a ustawy o VAT):
     dowód przed terminem deklaracji za miesiąc obowiązku daje 0 % w tym miesiącu; dowód po tym terminie wraca
@@ -1003,11 +1005,11 @@ def wdt_do_okresu(
     a przy miesięcznym kolejny po następnym miesiącu). Stawki krajowej program nie zna: podaje ją użytkownik.
     Okres, w którym dostawa ma wejść ze stawką krajową, bez stawki: dla JPK (`dla_jpk=True`) to odmowa okresu.
     Dla VAT-UE dostawy nie ma w informacji (art. 100 ust. 1 pkt 1 ustawy o VAT obejmuje WDT z art. 42 ust. 1, a VAT-UE
-    nie niesie stawki krajowej), więc wypada z ostrzeżeniem, bez odmowy.
+    nie niesie stawki krajowej), więc wypada z pozycji poza plikiem, bez odmowy.
     """
     wiersze: list[WdtWOkresie] = []
-    ostrzezenia: list[str] = []
-    pominiete: list[str] = []
+    poza_pliku: list[str] = []
+    uwagi: list[str] = []
     for numer, okres_obowiazku, data, kraj, nr_vat, wartosc_tekst, stawka, dowod_data in conn.execute(_SQL_WDT).fetchall():
         wartosc = Decimal(wartosc_tekst)
         dowod = date.fromisoformat(dowod_data) if dowod_data is not None else None
@@ -1027,7 +1029,7 @@ def wdt_do_okresu(
                         f"`rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5`.",
                         kod="rejestr_vat.przemieszczenie_stawka_krajowa",
                     )
-                pominiete.append(
+                poza_pliku.append(
                     f"WDT {numer} ({wartosc} zł) z {okres_obowiazku} wchodzi za {okres} ze stawką krajową, a stawki "
                     f"krajowej nie ma, więc nie wchodzi do informacji VAT-UE za {okres}. Podaj stawkę: "
                     f"`rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5`."
@@ -1038,11 +1040,13 @@ def wdt_do_okresu(
             wiersze.append(
                 WdtWOkresie(numer, data, kraj, nr_vat, wartosc, False, {kolumna_podstawy: wartosc, kolumna_podatku: podatek})
             )
-        ostrzezenia.extend(_ostrzezenia_wdt(numer, okres, okres_obowiazku, okres_bez_dowodu, wartosc, dowod, wykazanie))
-    return tuple(wiersze), tuple(ostrzezenia), tuple(pominiete)
+        poza, uwagi_dostawy = _uwagi_wdt(numer, okres, okres_obowiazku, okres_bez_dowodu, wartosc, dowod, wykazanie)
+        poza_pliku.extend(poza)
+        uwagi.extend(uwagi_dostawy)
+    return tuple(wiersze), tuple(poza_pliku), tuple(uwagi)
 
 
-def _ostrzezenia_wdt(
+def _uwagi_wdt(
     numer: str,
     okres: str,
     okres_obowiazku: str,
@@ -1050,12 +1054,15 @@ def _ostrzezenia_wdt(
     wartosc: Decimal,
     dowod: date | None,
     wykazanie: tuple[rv_nabycie.Wykazanie, ...],
-) -> list[str]:
-    """Tekst dla JPK i VAT-UE, gdy WDT z przemieszczenia za `okres` nie wchodzi tak, jak wynika z wpisu."""
+) -> tuple[list[str], list[str]]:
+    """Pozycje poza plikiem i uwagi dla WDT z przemieszczenia za `okres`, gdy dostawa nie wchodzi tak, jak wynika z wpisu.
+    Brak dowodu w miesiącu obowiązku wypada z pozycji poza plikiem (art. 42 ust. 1 pkt 2 ustawy o VAT). Dowód po terminie
+    i wypadnięcie z okresu stawki krajowej to uwagi informacyjne: dostawa jest w pliku albo wykazuje się ją gdzie indziej."""
     w_okresie = [w for w in wykazanie if w.okres == okres]
-    ostrzezenia: list[str] = []
+    poza_pliku: list[str] = []
+    uwagi: list[str] = []
     if okres_obowiazku == okres and not w_okresie:
-        ostrzezenia.append(
+        poza_pliku.append(
             f"WDT {numer} ({wartosc} zł) z {okres} nie wchodzi do JPK ani VAT-UE za {okres}: brak dowodu wywozu "
             "(art. 42 ust. 1 pkt 2 ustawy o VAT). Wykaże się ją ze stawką krajową za "
             f"{okres_bez_dowodu}, jeżeli dowodu nie będzie przed terminem deklaracji za {okres_bez_dowodu}. "
@@ -1063,19 +1070,19 @@ def _ostrzezenia_wdt(
             "--dokument TEKST`."
         )
     if okres_obowiazku == okres and any(w.korekta for w in w_okresie):
-        ostrzezenia.append(
+        uwagi.append(
             f"WDT {numer} ({wartosc} zł) z {okres}: dowód wywozu przyszedł po terminie deklaracji za {okres}, więc 0 % "
             "wykazuje się korektą tej deklaracji i informacji podsumowującej (art. 42 ust. 12a ustawy o VAT)."
         )
     # Dowód przed terminem okresu stawki krajowej nic nie cofa: tam dostawy nie było, więc ostrzegamy dopiero po terminie.
     po_terminie_okresu = dowod is not None and dowod > rv_nabycie.termin_deklaracji(okres)
     if okres_bez_dowodu == okres and po_terminie_okresu and not w_okresie:
-        ostrzezenia.append(
+        uwagi.append(
             f"WDT {numer} ({wartosc} zł) z {okres_obowiazku} wypada z {okres}: dowód przyszedł po terminie deklaracji "
             f"za {okres}, a dostawę wykazuje się za miesiąc obowiązku (art. 42 ust. 12a ustawy o VAT). Jeżeli za "
             f"{okres} złożono deklarację ze stawką krajową, trzeba ją skorygować."
         )
-    return ostrzezenia
+    return poza_pliku, uwagi
 
 
 def zapisz_stawke_krajowa(conn: sqlite3.Connection, *, dowod: str, stawka: str) -> str:
