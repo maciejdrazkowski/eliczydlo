@@ -439,8 +439,8 @@ _GRUPY: tuple[Grupa, ...] = (
 #: ._pozycje_roczne`), liczy rozliczenie PIT osoby fizycznej, a na
 #: spółce degraduje się jawnie do pasa z powodem nad tabelą Skrzynki.
 #: `Podatki i deklaracje` (terminy skarbowe z terminarza — te SĄ wspólne
-#: dla obu form) przesuwa się na `VAT i JPK`: to jedyny ekran deklaracji,
-#: który spółka dziś ma, a przycisk „Przejdź do ekranu", który po
+#: dla obu form) przesuwa się na `VAT i JPK`, bo to ekran VAT, który spółka ma;
+#: pozycje CIT idą na `Podatek CIT`, a przycisk „Przejdź do ekranu”, który po
 #: naciśnięciu nic nie robi, jest dokładnie tym defektem, przed którym
 #: broni asercja niżej.
 _CELE_SKRZYNKI: dict[str, str] = {
@@ -474,6 +474,7 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
+    "Podatek CIT": "cit",
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`

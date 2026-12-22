@@ -95,6 +95,7 @@ CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Dziennik": "ksiegi_dziennik",
     "Księgi": "ksiegi_obroty_salda",
+    "Podatek CIT": "cit",
 }
 
 

@@ -969,7 +969,7 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
         "CIT). Program nie wpisuje tu 20. dnia każdego miesiąca: dla spółki "
         "na zaliczkach kwartalnych byłaby to data wymyślona."
     ),
-    cel_nawigacji="Podatki i deklaracje",
+    cel_nawigacji="Podatek CIT",
     # Nazwy przełączników przepisane z parsera (`__main__.py`, `cit
     # profil ustal`), nie z pamięci: podpowiedź naprawy, której program
     # nie zna, jest gorsza od jej braku.
@@ -1014,8 +1014,8 @@ def _brak_dalszych_zaliczek(nazwa_okresu: str) -> _BrakTerminu:
             f"Okres obrotowy {nazwa_okresu} nie ma już zaliczki CIT, której "
             "termin by nie minął — rozliczenie okresu zamyka CIT-8."
         ),
-        cel_nawigacji="Podatki i deklaracje",
-        naprawa="Sprawdź zapłacone zaliczki na ekranie Podatki i deklaracje.",
+        cel_nawigacji="Podatek CIT",
+        naprawa="Sprawdź zapłacone zaliczki na ekranie Podatek CIT.",
     )
 
 

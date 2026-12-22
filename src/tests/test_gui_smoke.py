@@ -308,9 +308,10 @@ def test_etykiety_celow_z_uslug_maja_klucz():
     assert handlowe["Księgi"] == "obroty_salda"
     assert handlowe["Księgi rachunkowe"] == "zamkniecia"
     assert handlowe["Rozliczenie miesiąca"] == "zamkniecie_krok7"
+    assert handlowe["Podatek CIT"] == "cit"
 
     formy = (handlowe, cele_skrzynki(KPIR, "jdg"), cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ))
     emitowane = _etykiety_celow_z_uslug()
-    assert {"Dziennik", "Księgi", "Księgi rachunkowe", "Rozliczenie miesiąca"} <= emitowane
+    assert {"Dziennik", "Księgi", "Księgi rachunkowe", "Rozliczenie miesiąca", "Podatek CIT"} <= emitowane
     nieznane = sorted(e for e in emitowane if not any(e in cele for cele in formy))
     assert nieznane == []
