@@ -919,9 +919,11 @@ def zbadz_skladnik(
 
     1. Amortyzacja kończy się z miesiącem zbycia WŁĄCZNIE — art. 22h
        ust. 1 pkt 1 ustawy o PIT („do końca tego miesiąca, w którym
-       [...] zbyto"). Dlatego funkcja odmawia, dopóki wszystkie raty do
-       tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
-       niezamortyzowana byłaby zawyżona o brakujące odpisy.
+       [...] zbyto"). Dlatego funkcja odmawia, dopóki raty za OTWARTE
+       miesiące do tego miesiąca nie są zaksięgowane: policzona wcześniej wartość
+       niezamortyzowana byłaby zawyżona o brakujące odpisy. Raty za miesiące ZAMKNIĘTE
+       nie blokują, bo ich już nie da się zaksięgować; koszt liczy odpisy dokonane, a
+       dziennik zbycia wymienia takie raty.
     2. Przy ODPŁATNYM zbyciu wartość niezamortyzowana jest kosztem —
        art. 23 ust. 1 pkt 1 in fine. Jest kosztem także przy likwidacji,
        chyba że wymusiła ją zmiana rodzaju działalności (art. 23 ust. 1
@@ -991,17 +993,23 @@ def zbadz_skladnik(
         kpir_model.wymagaj_remanent(conn, data_zbycia.year)
         kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
 
-        brakujace = [
+        niezaksiegowane = [
             p.miesiac
             for p in plan_odpisow(conn, srodek_trwaly_id)
             if p.miesiac <= miesiac and not p.zaksiegowany
         ]
+        # Rata za miesiąc otwarty jeszcze da się zaksięgować, więc zbycie na nią czeka. Rata za miesiąc
+        # zamknięty już nie wróci do księgi, a zamknięcie miesiąca jeszcze nie sprawdza, czy rata jest
+        # zaksięgowana, więc luka w zamkniętym miesiącu jest możliwa. Wtedy zbycie idzie dalej, bo koszt liczy
+        # odpisy DOKONANE (art. 23 ust. 1 pkt 1 in fine), a lukę zapisuje dziennik zbycia.
+        brakujace = [m for m in niezaksiegowane if not kpir_model.czy_miesiac_zamkniety(conn, m)]
+        luki_w_zamknietych = [m for m in niezaksiegowane if m not in brakujace]
         if brakujace:
             raise KpirError(
-                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za: "
-                f"{', '.join(brakujace)}. Amortyzacja biegnie do końca miesiąca "
-                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat "
-                "wartość niezamortyzowana wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
+                f"Do miesiąca zbycia ({miesiac}) brakuje odpisów za otwarte miesiące: "
+                f"{', '.join(brakujace)}. Zaksięguj je przed zbyciem: amortyzacja biegnie do końca miesiąca "
+                "zbycia włącznie (art. 22h ust. 1 pkt 1), więc bez tych rat wartość niezamortyzowana "
+                "wyszłaby zawyżona.", kod="kpir.zbycie_niemozliwe")
 
         # Straż symetryczna do `brakujace`: odpis za miesiąc PO zbyciu jest
         # kosztem składnika, którego w firmie już nie ma. Nic go wcześniej nie
@@ -1238,6 +1246,7 @@ def zbadz_skladnik(
                 "koszt_zaksiegowany": str(koszt),
                 "kpir_wpis_id": kpir_wpis_id,
                 "wylaczenie_id": wylaczenie_id,
+                "raty_niezaksiegowane_w_zamknietych": luki_w_zamknietych,
             },
         )
 
