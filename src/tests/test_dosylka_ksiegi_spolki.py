@@ -527,7 +527,11 @@ def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, mo
 def test_roz_oplacona_reszta_odmawia_storna_przed_zapisem(spolka, monkeypatch):
     """A-3 spółka, druga połowa: ROZ, której resztę (615,00) zapłacono wpłatą, KSeF odrzuca. Rozrachunek jest
     rozliczony wpłatą spoza ROZ, więc storno odmawia przed zapisem: rozliczenia zaliczki i wpłaty zostają (2),
-    wiersz rejestru na miejscu. Ręcznie: 130 Wn 615,00 + 615,00 = 1230,00, 201 Ma 500,00, 221 Ma 115,00."""
+    wiersz rejestru na miejscu, a salda są takie jak przed stornem. Ręcznie, po ZAL, ROZ i wpłacie reszty:
+    130 Wn 615,00 + 615,00 = 1230,00; 201 Ma 615,00 (wpłata zaliczki) - 115,00 (VAT zaliczki) - 500,00
+    (rozliczenie zaliczki netto) = 0, więc konta nie ma w saldach; 221 Ma 115,00 (VAT zaliczki) - 115,00 (ten VAT
+    przeniesiony na ROZ) + 230,00 (VAT ROZ) = Ma 230,00; 700 Ma 1000,00; 200 Wn 1230,00 (ROZ) - 615,00 (wpłata
+    reszty) - 615,00 (zaliczka rozliczona w ROZ) = 0. Razem Wn 3190,00 równa się Ma 3190,00."""
     cfg, conn = spolka
     zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
     roz = _wystaw_roz(cfg, conn, (zal_id,))
@@ -544,7 +548,7 @@ def test_roz_oplacona_reszta_odmawia_storna_przed_zapisem(spolka, monkeypatch):
     assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
     assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 2
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 1
-    assert _salda_syntetyczne(conn) == {"130": 123000, "201": -50000, "221": -11500}
+    assert _salda_syntetyczne(conn) == {"130": 123000, "221": -23000, "700": -100000}
 
 
 def test_zastepcza_fv_po_stornie_dosylki_nie_odmawia(spolka, monkeypatch):
