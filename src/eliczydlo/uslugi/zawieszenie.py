@@ -57,7 +57,9 @@ REJESTR_KRS = "krs"
 #: Urlopy z art. 22 ust. 2 ustawy Prawo przedsiębiorców, po których przedsiębiorca zatrudniający
 #: wyłącznie pracowników na takim urlopie może zawiesić działalność. Klucz wpisuje się w CLI i w oknie.
 URLOPY_ART_22 = {
-    "macierzynski": "urlop macierzyński, na warunkach urlopu macierzyńskiego albo uzupełniający urlop macierzyński",
+    "macierzynski": "urlop macierzyński",
+    "na_warunkach_macierzynskiego": "urlop na warunkach urlopu macierzyńskiego",
+    "uzupelniajacy_macierzynski": "uzupełniający urlop macierzyński",
     "wychowawczy": "urlop wychowawczy",
     "opiekunczy": "urlop opiekuńczy",
     "rodzicielski": "urlop rodzicielski, gdy pracownik nie łączy go z pracą u tego pracodawcy",

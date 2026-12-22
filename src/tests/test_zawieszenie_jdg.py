@@ -1083,3 +1083,25 @@ def test_cli_zawieszenie_dodaj_przyjmuje_potwierdzenie_urlopu(tmp_path, capsys, 
         == 0
     )
     assert "Zapisano zawieszenie nr 1 od 2027-02-01 do 2027-03-31." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "rodzaj",
+    [
+        "macierzynski",
+        "na_warunkach_macierzynskiego",
+        "uzupelniajacy_macierzynski",
+        "wychowawczy",
+        "opiekunczy",
+        "rodzicielski",
+    ],
+)
+def test_kazdy_urlop_z_art_22_ust_2_jest_przyjmowany(rodzaj):
+    """Art. 22 ust. 2 Prawa przedsiębiorców wymienia sześć rodzajów urlopu. Każdy ma własny klucz, żaden nie wypada."""
+    assert uslugi_zawieszenie.parsuj_urlopy(f"7={rodzaj}") == {7: rodzaj}
+
+
+@pytest.mark.parametrize("rodzaj", ["ojcowski", "bezplatny"])
+def test_urlop_spoza_art_22_ust_2_jest_odrzucany(rodzaj):
+    with pytest.raises(NieprawidloweDaneError, match="nie jest potwierdzeniem urlopu"):
+        uslugi_zawieszenie.parsuj_urlopy(f"7={rodzaj}")
