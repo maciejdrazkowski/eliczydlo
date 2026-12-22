@@ -33,10 +33,8 @@ zamiast widoku (ta sama zasada, co przy `ksiegi_obroty_salda.py`).
 ## Poza zakresem — napisane na ekranie, nie przemilczane
 
 Ten ekran pokazuje i drukuje bilans oraz rachunek zysków i strat.
-e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów (plik XML dla
-KRS/MF) program NIE WYTWARZA i tego nie zmienia — zdanie o tym
-stoi pod tytułem ekranu, żeby właściciel nie oczekiwał pliku, którego
-program mu nie da."""
+e-Sprawozdanie XML (plik wzoru MF dla KRS, załączniki nr 4 i 5) zapisuje
+przycisk „Plik e-Sprawozdania XML”; zdanie o tym stoi pod tytułem ekranu."""
 
 from __future__ import annotations
 
@@ -101,9 +99,8 @@ _POL_POLA_TEKSTOW = "ksiegi_sprawozdanie_pola_tekstow"
 _NAGLOWKI = ("Pozycja", "Tytuł", "Kwota", "Rok poprzedni")
 
 _ZAKRES = (
-    "Bilans i rachunek zysków i strat na podstawie ksiąg. To NIE jest "
-    "e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów — takiego "
-    "pliku program nie wytwarza."
+    "Bilans i rachunek zysków i strat na podstawie ksiąg. Plik e-Sprawozdania "
+    "XML (załączniki nr 4 i 5, wzór MF) zapisuje przycisk „Plik e-Sprawozdania XML”."
 )
 
 _BRAK_OKRESU = (
