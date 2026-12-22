@@ -951,6 +951,16 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
+    # Przychód należy do miesiąca zdarzenia (art. 14 ust. 1c ustawy o PIT). CLI, okno i strona
+    # wołają tę funkcję, więc odmowa tutaj obejmuje każdego klienta. Miesiąc podany ręcznie
+    # nie może rozjechać się z datą, a odmowa idzie przed każdą zmianą w bazie.
+    if data_zdarzenia.year != rok or f"{data_zdarzenia:%Y-%m}" != miesiac:
+        raise KpirError(
+            f"Zdarzenie z {data_zdarzenia.isoformat()} wchodzi do miesiąca {data_zdarzenia:%Y-%m}, "
+            f"a podano rok {rok} i miesiąc {miesiac!r}. Przychód należy do miesiąca zdarzenia "
+            "(art. 14 ust. 1c ustawy o PIT), a wpisu nie da się przenieść: popraw datę albo miesiąc.",
+            kod="kpir.data_poza_miesiacem",
+        )
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
     with operacja(conn, kontekst), transakcja(conn):
         if zrodlo_id is not None:
