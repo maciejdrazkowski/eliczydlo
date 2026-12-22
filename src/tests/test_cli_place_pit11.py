@@ -94,18 +94,44 @@ def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys,
     kod = main(
         [
             "--config", str(tmp_path / "config.toml"), "place", "pit11-wniosek",
-            "--rok", "2026", "--data", "2027-03-03",
+            "--rok", "2026", "--data", "2026-11-20",
         ]
     )
 
-    assert kod == 0, capsys.readouterr().out
-    assert "Informacja do 17.03.2027" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Informacja do 04.12.2026" in wyjscie
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
         wiersze = conn.execute("SELECT rok, data_wniosku FROM wniosek_pit11").fetchall()
     finally:
         conn.close()
-    assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
+    assert [tuple(w) for w in wiersze] == [(2026, "2026-11-20")]
+
+
+def test_cli_pit11_wniosek_po_koncu_roku_to_odmowa_bez_wiersza(tmp_path: Path, capsys, monkeypatch) -> None:
+    # Wniosek z 3.03.2027 za 2026: 14 dni z art. 39 ust. 2 nie wyznacza terminu za rok, który się skończył.
+    _config_jdg(tmp_path)
+    _zasiej_jdg(tmp_path, z_adresem=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_PRACOWNIK + "\n"))
+
+    kod = main(
+        [
+            "--config", str(tmp_path / "config.toml"), "place", "pit11-wniosek",
+            "--rok", "2026", "--data", "2027-03-03",
+        ]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA" in wyjscie
+    assert "17.03.2027" not in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM wniosek_pit11").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 @pytest.mark.parametrize("rodzaj", ["8C"])

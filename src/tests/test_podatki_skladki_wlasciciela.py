@@ -115,6 +115,23 @@ def test_nadplata_za_okres_nie_zwieksza_odliczenia(tmp_path: Path):
     assert odliczenie == Decimal("21459.48")
 
 
+def test_wplata_za_okres_odliczona_w_poprzednim_roku_nie_wchodzi_drugi_raz(tmp_path: Path):
+    """C064#11: składka za styczeń 2026 (1 788,29 zł) wpłacona 20.12.2025 poszła do odliczenia 2025. Pomyłkowa druga
+    wpłata za ten sam okres 15.01.2026 nie zwiększa odliczenia 2026. Odliczenie 2026: 11 × 1 788,29 = 19 671,19 zł
+    (luty–grudzień). Zaliczka do stycznia 2026: 1 788,29 − 1 788,29 = 0,00 zł. Przed poprawką: 12 × 1 788,29 = 21 459,48 zł
+    i zaliczka 1 788,29 zł."""
+    conn = _baza(tmp_path)
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2025, 12, 20))
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 15))
+    for miesiac in range(2, 13):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    zaliczka = skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(conn, rok=2026, do_miesiaca="2026-01")
+    conn.close()
+    assert odliczenie == Decimal("19671.19")
+    assert zaliczka == Decimal("0.00")
+
+
 def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path):
     """Wpłata z datą w roku złożonego PIT-36L wchodzi do tego zeznania, więc usługa ją odmawia."""
     conn = _baza(tmp_path)
