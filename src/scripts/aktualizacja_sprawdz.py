@@ -294,10 +294,10 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         if db.migruj(conn):
             bledy.append("drugie migruj zastosowało kolejne migracje")
 
-        ic = conn.execute("PRAGMA integrity_check").fetchall()
+        ic = [tuple(w) for w in conn.execute("PRAGMA integrity_check")]
         if ic != [("ok",)]:
             bledy.append(f"integrity_check: {ic[:5]}")
-        fk = conn.execute("PRAGMA foreign_key_check").fetchall()
+        fk = [tuple(w) for w in conn.execute("PRAGMA foreign_key_check")]
         if fk:
             bledy.append(f"foreign_key_check: {len(fk)} wierszy, pierwszy {fk[0]}")
 

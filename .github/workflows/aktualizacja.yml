@@ -5,7 +5,7 @@
 # Start ręczny, albo push na gałąź `aktual-*`. Nowy workflow nie da się uruchomić ręcznie,
 # dopóki nie ma go na `main`, dlatego push. Nowy push na tę samą gałąź anuluje poprzedni bieg.
 name: Aktualizacja bazy
-run-name: "Aktualizacja: ${{ matrix.stara }} do nowej, ${{ matrix.podmiot }}, ${{ matrix.wariant }}"
+run-name: "Aktualizacja bazy: ${{ github.ref_name }}"
 
 on:
   workflow_dispatch:
