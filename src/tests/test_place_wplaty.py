@@ -1450,6 +1450,7 @@ def test_nkup_ujety_przed_wplata_w_terminie_zdejmowany_przy_wplacie(spolka_z_lis
     cfg, conn = spolka_z_lista
     _ujmij_nkup_2026_12(cfg, conn)
     assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 176970
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
     assert _roznice_nkup(conn) == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
