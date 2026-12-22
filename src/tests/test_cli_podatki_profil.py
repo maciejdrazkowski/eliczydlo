@@ -671,6 +671,28 @@ def test_popraw_z_cli_wpisuje_wczesniejsza_dzialalnosc(repo, capsys):
     assert _wczesniejsza_profilu_1(repo) == 0
 
 
+def test_popraw_z_cli_samą_odpowiedzią_nie_wymaga_reszty_pol(repo, capsys):
+    """Bez `--forma-opodatkowania`, `--status-vat`, `--czestotliwosc-jpk` i danych urzędu `popraw` przyjmuje samą odpowiedź:
+    brak wyboru to „bez zmian”. Tak wskazuje naprawa z odmowy braku odpowiedzi (`skrzynka`). Liczby: przed korektą profil
+    kwartalny, czynny, urząd 1435; po korekcie te same wartości i wczesniejsza 0."""
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "popraw", "--id", "1", "--wczesniejsza-dzialalnosc", "nie")
+
+    assert kod == 0
+    assert _wczesniejsza_profilu_1(repo) == 0
+    _cfg, conn = _polacz(repo)
+    try:
+        wiersz = conn.execute(
+            "SELECT forma_opodatkowania, status_vat, czestotliwosc_jpk, kod_urzedu_skarbowego "
+            "FROM profil_podatkowy WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(wiersz) == ("liniowy", "czynny", "kwartalna", "1435")
+
+
 def test_ustaw_metode_kasowa_zapisuje_wiersz_profilu_i_dziennik(repo, capsys):
     # Kwartalny profil bez odpowiedzi odmawia zapisu, więc zakładamy go z "nie" (wartość 0 w bazie).
     assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0

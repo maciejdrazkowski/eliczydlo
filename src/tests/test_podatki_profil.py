@@ -900,6 +900,119 @@ def test_zaplanuj_zmiane_w_srodku_roku_odmawia_gdy_ogon_zlozony_bez_zapisu(conn)
     assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
 
 
+# --- sposób zaliczek PIT (uwaga 2): nie wchodzi do JPK_V7, więc blokuje go tylko złożone zeznanie roczne ---
+
+
+def _sposob_zaliczek(conn, pid: int) -> str | None:
+    return conn.execute("SELECT zaliczki_sposob FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0]
+
+
+def test_popraw_samego_sposobu_zaliczek_przechodzi_przy_zlozonym_jpk(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne", **_KOREKTA)
+
+    assert po.zaliczki_sposob == "kwartalne"
+    assert _sposob_zaliczek(conn, pid) == "kwartalne"
+
+
+def test_popraw_samego_sposobu_zaliczek_odmawia_przy_zlozonym_zeznaniu_bez_zapisu(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-36L", zlozono="2027-04-30", status="przyjete", okres="2026")
+
+    with pytest.raises(PodatkiError, match="PIT-36L za 2026"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne", **_KOREKTA)
+
+    assert _sposob_zaliczek(conn, pid) == "miesieczne"
+
+
+def test_popraw_sposobu_zaliczek_razem_z_urzedem_nadal_blokuje_zlozony_jpk(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
+        profil.popraw(
+            conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne",
+            **{**_KOREKTA, "kod_urzedu_skarbowego": "2213"},
+        )
+
+    assert _sposob_zaliczek(conn, pid) == "miesieczne"
+
+
+def test_zaplanuj_samego_sposobu_zaliczek_przechodzi_przy_zlozonym_jpk(conn):
+    # Dane nowego profilu są te same co w zastępowanym, zmienia się tylko sposób zaliczek od 1.03.2027.
+    otwarty = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), zaliczki_sposob="miesieczne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2027-04-25", status="przyjete", okres="2027-03")
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 3, 1), forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne", **_ZMIANA
+    )
+
+    assert _wiersze(conn) == [
+        (otwarty, "2026-01-01", "2027-02-28", "liniowy", "1435"),
+        (nowy, "2027-03-01", None, "liniowy", "1435"),
+    ]
+    assert _sposob_zaliczek(conn, nowy) == "kwartalne"
+
+
+def test_zaplanuj_samego_sposobu_zaliczek_odmawia_przy_zlozonym_zeznaniu_bez_zapisu(conn):
+    otwarty = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), zaliczki_sposob="miesieczne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-30", status="przyjete", okres="2027")
+
+    with pytest.raises(PodatkiError, match="PIT-36L za 2027"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2027, 3, 1), forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne", **_ZMIANA
+        )
+
+    assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
+
+
+# --- brak formy, statusu, JPK i urzędu to „bez zmian” (uwaga 1): wartość bierze się z profilu, nie z formularza ---
+
+
+def test_popraw_bez_formy_statusu_jpk_i_urzedu_zostawia_zapisane(conn):
+    # Skala, czynny, miesięczna, urząd 1435. Sama odpowiedź o wcześniejszej działalności nie rusza żadnego z tych pól.
+    pid = _zapisz(conn, forma_opodatkowania="skala", status_vat="czynny")
+
+    przed, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania=None, status_vat=None, czestotliwosc_jpk=None,
+        kod_urzedu_skarbowego=None, nazwa_urzedu=None, adres_urzedu=None, wczesniejsza_dzialalnosc=True,
+    )
+
+    assert (po.forma_opodatkowania, po.status_vat, po.czestotliwosc_jpk) == ("skala", "czynny", "miesieczna")
+    assert (po.kod_urzedu_skarbowego, po.nazwa_urzedu, po.adres_urzedu) == (
+        "1435", "Urząd Skarbowy Warszawa-Śródmieście", "ul. Marszałkowska 100/102",
+    )
+    assert bool(po.wczesniejsza_dzialalnosc) is True
+    assert (przed.forma_opodatkowania, przed.kod_urzedu_skarbowego) == (po.forma_opodatkowania, po.kod_urzedu_skarbowego)
+
+
+def test_zaplanuj_bez_pol_przejmuje_forme_status_jpk_i_urzad_z_zastepowanego(conn):
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", status_vat="czynny")
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania=None, status_vat=None,
+        czestotliwosc_jpk=None, kod_urzedu_skarbowego=None, nazwa_urzedu=None, adres_urzedu=None,
+        zaliczki_sposob="kwartalne",
+    )
+
+    assert _wiersze(conn) == [
+        (pid, "2026-01-01", "2026-12-31", "skala", "1435"),
+        (nowy, "2027-01-01", None, "skala", "1435"),
+    ]
+    assert tuple(conn.execute(
+        "SELECT czestotliwosc_jpk, status_vat, zaliczki_sposob FROM profil_podatkowy WHERE id = ?", (nowy,)
+    ).fetchone()) == ("miesieczna", "czynny", "kwartalne")
+
+
+def test_zaplanuj_bez_formy_bez_zastepowanego_profilu_odmawia(conn):
+    with pytest.raises(NieprawidloweDaneError, match="Nie podano: formę opodatkowania"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), **{**_ZMIANA, "forma_opodatkowania": None})
+
+    assert _wiersze(conn) == []
+
+
 def test_zmiana_od_dnia_poczatku_otwartego_odmawia_i_radzi_popraw(conn):
     # Profil kwartalny od 1.10.2026 (np. nowy urząd). Zmiana na miesięczną od tego samego dnia nie może założyć nowego
     # profilu, bo ten dzień jest początkiem bieżącego. Odmowa wskazuje `popraw`, które zmienia dane od początku profilu.
