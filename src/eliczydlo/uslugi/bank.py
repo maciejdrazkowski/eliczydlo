@@ -763,6 +763,9 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
             f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    bank_dopasowanie.sprawdz_nie_rozdzielona(conn, pozycja_id)
     if bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",

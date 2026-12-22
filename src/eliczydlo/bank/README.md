@@ -142,7 +142,7 @@ Rozstrzygnięcie to co najmniej dwie różne czynności:
 
 Obie funkcje odmawiają (kod `bank.pozycja_juz_rozstrzygnieta`) na pozycji, która
 ma już FK ustawione albo już ma zapisane rozstrzygnięcie „brak
-dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Obie zapisują do
+dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Odmawia też pozycja rozdzielona na faktury (`rozdziel_wplate`, przydziały w `wyciag_pozycja_przypisanie`), również przy propozycji wpisu i ponownym rozdziale: najpierw `bank cofnij-przypisanie --pozycja N`. Obie zapisują do
 `dziennik_zdarzen` (`dopasowanie_platnosci_reczne` /
 `dopasowanie_platnosci_brak`) — to mutacja księgowa dokonana ręcznie, ma
 zostać ślad kto i kiedy.

@@ -5,7 +5,9 @@ bank i docstring `bank.dopasowanie`."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +15,9 @@ from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import bank as uslugi_bank
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
 
@@ -964,3 +969,81 @@ def test_nadplata_za_fakture_w_zlotych_odmowa_bez_zapisu(conn):
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (nadplata,)).fetchone()
     assert wiersz["faktura_zakupu_id"] is None
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def _wplata_rozdzielona_na_dwie_faktury(conn) -> tuple[int, int]:
+    """Wpłata 1330,00 zł rozdzielona na FV/2026/1 (1230,00 zł) i FV/2026/2 (100,00 zł). Trzecia faktura FV/2026/3 ma
+    brutto 1330,00 zł: bez odmowy wpłata przypisałaby się do niej drugi raz, a pieniądze pokryłyby trzy faktury."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("23", "81.30", "18.70"),))
+    fv3 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/3", pozycje=(("23", "1081.30", "248.70"),))
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1330.00"), opis="przelew za trzy faktury")
+    dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1230.00")), (fv2, Decimal("100.00"))])
+    return wplata, fv3
+
+
+def _liczba_przydzialow(conn, pozycja_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+
+
+def test_zatwierdzenie_odmawia_wplaty_juz_rozdzielonej(conn):
+    wplata, fv3 = _wplata_rozdzielona_na_dwie_faktury(conn)
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(conn, wplata, faktura_id=fv3, typ="sprzedaz")
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert "cofnij-przypisanie" in str(blad.value)
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wplata,)).fetchone()[0] is None
+    assert _liczba_przydzialow(conn, wplata) == 2
+
+
+def test_brak_dopasowania_odmawia_wplaty_juz_rozdzielonej(conn):
+    wplata, _ = _wplata_rozdzielona_na_dwie_faktury(conn)
+
+    with pytest.raises(BankError) as blad:
+        dop.oznacz_bez_dopasowania(conn, wplata)
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania").fetchone()[0] == 0
+    assert _liczba_przydzialow(conn, wplata) == 2
+
+
+def test_ponowny_rozdzial_odmawia_bez_zmiany_przydzialow(conn):
+    wplata, fv3 = _wplata_rozdzielona_na_dwie_faktury(conn)
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv3, Decimal("1330.00"))])
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert _liczba_przydzialow(conn, wplata) == 2
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ?", (fv3,)
+    ).fetchone()[0] == 0
+
+
+def test_odrzucenie_propozycji_odmawia_wplaty_juz_rozdzielonej(conn, cfg):
+    oznacz_podmiot(conn)
+    wplata, _ = _wplata_rozdzielona_na_dwie_faktury(conn)
+
+    with pytest.raises(BankError) as blad:
+        uslugi_bank.odrzuc_propozycje(cfg, conn, wplata, kontekst=kontekst_testowy("odrzucenie propozycji"))
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0

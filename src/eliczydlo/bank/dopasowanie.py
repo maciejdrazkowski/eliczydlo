@@ -884,6 +884,21 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
     return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
 
 
+def sprawdz_nie_rozdzielona(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Pozycja rozdzielona na kilka faktur (`rozdziel_wplate`) jest już rozstrzygnięta: jej kwota leży w przydziałach,
+    a FK na pozycji zostaje NULL, więc sama kolumna faktury tego nie pokazuje. Każda droga rozstrzygnięcia
+    (zatwierdzenie, brak dopasowania, propozycja wpisu, ponowny rozdział) odmawia tu, zanim cokolwiek zapisze.
+    Inaczej ta sama wpłata pokrywałaby kilka faktur naraz."""
+    if conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
+    ).fetchone() is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest rozdzielona na faktury. Najpierw cofnij rozdział poleceniem "
+            f"`bank cofnij-przypisanie --pozycja {pozycja_id}`, a potem rozstrzygnij pozycję od nowa.",
+            kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+
+
 def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Row:
     """Wspólna walidacja `zatwierdz_dopasowanie`/`oznacz_bez_dopasowania`
     pozycja musi istnieć I musi być NADAL do przejrzenia
@@ -912,6 +927,7 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
             f"Pozycja wyciągu id={pozycja_id} ma już zapisane rozstrzygnięcie „brak dopasowania”.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
+    sprawdz_nie_rozdzielona(conn, pozycja_id)
     z_propozycja = conn.execute(
         "SELECT 1 FROM bank_propozycja_decyzja WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()
@@ -1244,13 +1260,6 @@ def rozdziel_wplate(
         )
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
-        if conn.execute(
-            "SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)
-        ).fetchone() is not None:
-            raise BankError(
-                f"Wpłata id={pozycja_id} jest już rozdzielona. Najpierw cofnij rozdział.",
-                kod="bank.rozdzial_juz_rozdzielona",
-            )
         kwota = _dec(pozycja["kwota"])
         if kwota <= 0:
             raise BankError(
