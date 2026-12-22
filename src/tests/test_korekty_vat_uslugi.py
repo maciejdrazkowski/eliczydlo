@@ -18,6 +18,7 @@ from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -658,6 +659,27 @@ def test_proporcja_roku_z_obrotu_roku_poprzedniego(conn):
     assert wynik.obrot_calkowity == Decimal("100000.00")
     assert wynik.proporcja == Decimal("0.80")
     assert wynik.alternatywa is None
+
+
+def test_proporcja_roku_liczy_raporty_kasy_jako_sprzedaz_z_prawem(conn):
+    # 2026: raport RO brutto 369 000 zł przy stawce 23 % to netto 300 000 zł (369 000 * 100 / 123). Zwolniona
+    # sprzedaż faktura zw 100 000 zł. Obrót z prawem 300 000 zł z 400 000 zł ogółem: proporcja 75 % (art. 90 ust. 3
+    # i 4). Bez raportów kasy obrót z prawem wyszedłby 0 zł, czyli proporcja 0 %.
+    uslugi_rejestr_vat.zapisz_raport_kasy(
+        conn,
+        kontekst=kontekst_testowy("proporcja: raport kasy"),
+        data_raportu="2026-06-10",
+        brutto="369000,00",
+        stawka="23",
+    )
+    faktura_zw = _dodaj_fakture_sprzedazy(conn, pozycje=(("zw", "100000.00", "0.00"),), data="2026-07-10")
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+    wynik = korekty_vat.proporcja_roku(conn, 2027)
+
+    assert wynik.obrot_z_prawem == Decimal("300000.00")
+    assert wynik.obrot_calkowity == Decimal("400000.00")
+    assert wynik.proporcja == Decimal("0.75")
 
 
 def test_zle_dlugi_zaplata_po_90_dniach_koryguje_w_okresie_minus_i_plus(conn, monkeypatch):

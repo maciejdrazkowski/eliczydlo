@@ -331,6 +331,13 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
         (_suma_kolumn(w, ("k_13", "k_15", "k_17", "k_19", "k_21", "k_22")) for w in wiersze),
         _ZERO,
     )
+    # Raporty dobowe z kasy (RO) to sprzedaż opodatkowana bez faktury, więc wchodzą do obrotu z prawem
+    # i do mianownika tak jak rejestr sprzedaży (K_15 do K_20 w JPK_V7M).
+    raporty_kasy = conn.execute(
+        "SELECT netto FROM rejestr_vat_raport_kasy WHERE okres >= ? AND okres <= ?",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    z_prawem += sum((_dec(w[0]) for w in raporty_kasy), _ZERO)
     np_ii = sum((_suma_kolumn(w, ("k_12",)) for w in wiersze), _ZERO)
     np_wszystkie = sum((_suma_kolumn(w, ("k_11",)) for w in wiersze), _ZERO)
     zwolnione = sum((_suma_kolumn(w, ("k_10",)) for w in wiersze), _ZERO)
