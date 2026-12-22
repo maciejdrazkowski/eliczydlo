@@ -1,11 +1,11 @@
 """Skrzynka pracy pokazuje terminy zgłoszeń ZUS: ZUA z umowy płacowej i ZWUA właściciela przy zakończeniu JDG.
 
-Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, bez przesunięcia
-na dzień roboczy):
+Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, z przesunięciem
+na dzień roboczy, gdy wypada w sobotę lub dzień wolny: art. 57 § 4 KPA przez art. 123 u.s.u.s.):
 
 * umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027;
-* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia;
-* działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027.
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, przesunięte na poniedziałek 11.01.2027;
+* działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027 (czwartek, bez przesunięcia).
 
 Pozycja znika, gdy plik zgłoszenia, który program wytworzył, jest odnotowany w rejestrze złożeń jako złożony.
 """
@@ -21,6 +21,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import oznacz_podmiot
@@ -84,23 +85,58 @@ def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, konteks
     assert f"python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa_id}" in terminy[0].opis
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_w_sobote_przesuniety_na_poniedzialek(tmp_path, conn, kontekst):
+    """2.01 + 7 dni = 9.01.2027 (sobota). Przesunięcie na poniedziałek 11.01 (art. 57 § 4 KPA): `data` to dzień
+    roboczy, a `data_ustawowa` zostaje 9.01, bo to ona była ustawowym końcem terminu."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-02")
 
     terminy = _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 2)), umowa_id)
 
-    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 9), date(2027, 1, 9))]
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 11), date(2027, 1, 9))]
 
 
-def test_termin_zua_minely_nie_wraca_na_liste(tmp_path, conn, kontekst):
+def test_termin_zua_minely_niezlozony_zostaje_po_terminie(tmp_path, conn, kontekst):
+    """Umowa od 4.01.2027, termin 11.01. Od 12.01 to nie jest już termin (minal), ale niezłożone ZUA zostaje
+    zaległością „Po terminie”: Skrzynka i Pulpit czytają `uslugi.zaleglosci`. Skutek liczony ręcznie: 12.01 - 11.01 = 1 dzień."""
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
 
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 12))
-
     assert _zua_umowy(terminy, umowa_id) == []
+
+    zalegle = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 12)).pozycje
+    pozycje = [p for p in zalegle if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"]
+    assert [(p.czego_brak, p.termin, p.dni_po_terminie) for p in pozycje] == [("złożenie", date(2027, 1, 11), 1)]
+
+
+def test_zlozony_plik_po_terminie_zdejmuje_zaleglosc(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    conn.execute(SQL_DANE_OSOBY)
+    conn.commit()
+    wynik = uslugi_zus.zgloszenie_zus(
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
+        data_skladek_tekst="", dzis=date(2027, 1, 4),
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2027-01-12", sha256_pliku=wynik.sha256
+    )
+
+    zalegle = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 1, 12)).pozycje
+    assert [p for p in zalegle if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"] == []
+
+
+def test_zwua_wlasciciela_w_sobote_przesuniety_na_poniedzialek(tmp_path, conn):
+    """Koniec działalności 25.09.2027 (sobota). Ostatni dzień tytułu + 7 dni = 2.10.2027 (sobota), więc
+    termin to poniedziałek 4.10.2027 (art. 57 § 4 KPA). `data_ustawowa` zostaje 2.10."""
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 25))
+    assert date(2027, 9, 25).weekday() == 5 and date(2027, 10, 2).weekday() == 5
+
+    zwua = _zwua(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 9, 26)))
+
+    assert [(t.data, t.data_ustawowa) for t in zwua] == [(date(2027, 10, 4), date(2027, 10, 2))]
 
 
 def test_zlozony_plik_zua_zdejmuje_pozycje(tmp_path, conn, kontekst):

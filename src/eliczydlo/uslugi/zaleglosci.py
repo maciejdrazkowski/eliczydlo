@@ -121,6 +121,7 @@ from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.zus import kedu
 from eliczydlo.zlozenia.model import (
     WARUNEK_CIT8,
     WARUNEK_DRA,
@@ -663,6 +664,56 @@ def _zalegle_dra_platnika(
     return pozycje
 
 
+def _zalegle_zgloszenia_zus(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, wlasciciel: bool
+) -> list[Zaleglosc]:
+    """ZUA z umów płacowych i ZWUA właściciela, których termin minął bez odnotowanego złożenia.
+
+    Termin liczy się jak w Skrzynce: ustawowy (7 dni), przesunięty na dzień roboczy. Złożenie to plik z rejestru
+    złożeń (`uslugi.zus.zgloszenie_zlozone`). Zgłoszenie złożone poza programem zostaje na liście, dopóki nie
+    zostanie odnotowane tym plikiem, więc pozycja nie znika przez sam upływ czasu."""
+    wynik: list[Zaleglosc] = []
+    for umowa in place_kartoteka.lista_umow(conn):
+        if umowa.kod_tytulu is None:
+            continue
+        ustawowy, opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, "ZUA")
+        termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(
+            cfg, conn, rodzaj="ZUA", klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
+        ):
+            continue
+        wynik.append(
+            _pozycja(
+                f"ZUS ZUA, umowa nr {umowa.id}",
+                "złożenie",
+                umowa.obowiazuje_od.isoformat(),
+                terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
+                dzisiaj,
+                f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa.id}; złożone poza programem "
+                "odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj ZUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+            )
+        )
+    koniec = cfg.data_zakonczenia
+    if wlasciciel and koniec is not None:
+        ustawowy, opis = kedu.termin_wyrejestrowania(koniec, "ZWUA")
+        termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
+        if termin < dzisiaj and not uslugi_zus.zgloszenie_zlozone(
+            cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
+        ):
+            wynik.append(
+                _pozycja(
+                    "ZUS ZWUA właściciela",
+                    "złożenie",
+                    koniec.isoformat(),
+                    terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
+                    dzisiaj,
+                    "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; złożone poza "
+                    "programem odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj ZWUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                )
+            )
+    return wynik
+
+
 def zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
 ) -> Zaleglosci:
@@ -1133,6 +1184,10 @@ def zaleglosci(
     pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
     pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj)
     pozycje = [_z_przedawnieniem(z, dzisiaj) for z in pozycje]
+    # Zgłoszenia ZUS nie podlegają przedawnieniu z art. 70 OP, więc dokładane są po nim.
+    pozycje.extend(
+        _zalegle_zgloszenia_zus(cfg, conn, dzisiaj, wlasciciel=not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg))
+    )
     pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))
     return Zaleglosci(
         na_dzien=dzisiaj, pozycje=tuple(pozycje), nie_sprawdzono=tuple(nie_sprawdzono)
