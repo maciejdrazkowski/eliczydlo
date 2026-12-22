@@ -1138,8 +1138,11 @@ def wystaw_zaliczke_z_formularza(
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
+    # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
+    # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
+    termin_dane = _data_terminu(termin)
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
-        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
     )
     return wystaw_zaliczke_lub_rozliczenie(
         cfg,
@@ -1152,7 +1155,7 @@ def wystaw_zaliczke_z_formularza(
         srodowisko=srodowisko,
         zaliczka=zaliczka,
         zaliczki_ids=zaliczki_ids,
-        termin=_data_terminu(termin),
+        termin=termin_dane,
         gtu=kody_gtu,
         tp=tp,
         tryb=tryb,
@@ -9561,14 +9564,16 @@ def pobierz_historie_cit(
 
 
 def pobierz_roznice_cit(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None
 ) -> DaneRoznicCit:
-    """Ewidencja różnic ostatniego okresu obrotowego — sentynel z pustym
-    `okres_nazwa`, gdy nie ma żadnego okresu (ten sam wzorzec, co
-    `DaneSprawozdania`/`pobierz_sprawozdanie`)."""
-    okres = _okres_ostatni(conn)
-    if okres is None:
+    """Ewidencja różnic WSKAZANEGO okresu obrotowego. Różnica wiąże się z okresem, za który składa się
+    zeznanie (art. 27 ust. 1 CIT), więc bez wskazania nie ma ewidencji: sentynel z pustym `okres_nazwa`,
+    a nie ostatni okres (reguła 5). Okno i strona wskazują okres tym samym wyborem co zestawienie roczne."""
+    if okres_id is None:
         return DaneRoznicCit("", (), None)
+    okres = _okres_wybrany(conn, okres_id)
+    if okres is None:
+        raise RuntimeError(f"Nie ma okresu obrotowego o numerze {okres_id}.")
     wiersze = tuple(
         WierszRoznicyCit(
             id=r.id,

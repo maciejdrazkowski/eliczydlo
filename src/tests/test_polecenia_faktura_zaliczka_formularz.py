@@ -21,6 +21,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -218,6 +219,31 @@ def test_zal_bez_daty_sprzedazy_ma_p6_rowna_dacie_otrzymania(cfg, conn):
         (wynik.wystawienie.faktura_id,),
     ).fetchone()
     assert tuple(wiersz) == ("2026-10-05", "2026-09-28")
+
+
+def test_termin_rozliczenia_idzie_do_xml_faktury(cfg, conn):
+    """Termin wpisany w formularzu ROZ (2026-10-15) trafia do XML FA(3), a nie tylko do rozrachunku spółki.
+    Bez tego KSeF dostaje fakturę bez terminu, a późniejsze wezwanie do zapłaty odmawia (C139#5).
+    Termin podaje właściciel, program go nie wylicza. To data, nie kwota, więc kwot tu nie liczy się."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    with _klient_bez_sesji_ksef() as klient:
+        roz = polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie z formularza"),
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola={**POLA, "data_sprzedazy": ""},
+            pozycje=POZYCJE,
+            zaliczki=zal.numer,
+            termin="2026-10-15",
+            tryb="offline",
+            http=klient,
+        )
+    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (roz.numer,)).fetchone()[0]
+    assert "<Termin>2026-10-15</Termin>" in Path(sciezka).read_text(encoding="utf-8")
 
 
 def test_zal_z_data_sprzedazy_innej_niz_otrzymania_to_odmowa(cfg, conn):

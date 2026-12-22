@@ -815,7 +815,9 @@ class EkranCit(QWidget):
     def odswiez_roznice(self) -> None:
         self._przycisk_odswiez_roznice.setEnabled(False)
         self._zaslona.pokaz("Wczytywanie ewidencji różnic…")
-        self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.pobierz_roznice_cit)
+        # Ewidencja idzie za okresem wybranym na liście (bez wyboru nie ma ewidencji), nie za ostatnim.
+        polecenie = functools.partial(polecenia.pobierz_roznice_cit, okres_id=self._wybrany_okres_id())
+        self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenie)
         self.odswiez_zle_dlugi()
 
     def _pokaz_roznice(self, dane: DaneRoznicCit) -> None:
@@ -824,7 +826,9 @@ class EkranCit(QWidget):
         self._ustaw_stan_korekty()
         if not dane.okres_nazwa:
             self._etykieta_okres_korekty.setText(
-                "Korekta wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
+                "Wybierz okres obrotowy w zestawieniu rocznym, żeby zobaczyć jego ewidencję różnic."
+                if self._lista_okresow.count() > 1
+                else "Korekta wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
             )
             self._etykieta_okres_roznice.setText("Okres obrotowy: —")
             self._etykieta_roznice_puste.setVisible(False)
@@ -1050,6 +1054,7 @@ class EkranCit(QWidget):
         self._ustaw_stan_stawki()
         self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
         self._odczytaj_stawke()
+        self.odswiez_roznice()
 
     def _wybrany_okres_id(self) -> int | None:
         dane = self._lista_okresow.currentData()

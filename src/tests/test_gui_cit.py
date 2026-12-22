@@ -183,7 +183,7 @@ def test_roznice_bez_okresu_mowi_co_zrobic(qtbot, dwa_podmioty_jdg_i_spolka, pom
         # Po identyfikatorze: okno w konstruktorze zleca własne zadania
         # startowe, a gołe `waitSignal` puszcza na pierwszym z nich.
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
 
         assert ekran._stos_roznice.currentWidget() is ekran._pusty_roznice
         assert "ksiegi okres otworz" in ekran._pusty_roznice.opis()
@@ -523,6 +523,18 @@ def test_brak_kartoteki_wyszarza_akcje_zaliczki_z_powodem(
 # --- nkup ręczny w zakładce „Różnice”: formularz wiąże się z okresem ekranu ---
 
 
+def _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran) -> None:
+    """Okno nie wybiera okresu samo (program nie zgaduje): ewidencja różnic idzie za pozycją listy.
+    Gdy są okresy, test wskazuje najnowszy (pozycja 1, pozycja 0 to „nie wybrano”); bez okresów
+    ewidencja wczytuje się bez wyboru, jak u użytkownika."""
+    with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+        ekran.odswiez_okresy()
+    if ekran._lista_okresow.count() > 1:
+        ekran._lista_okresow.setCurrentIndex(1)
+    else:
+        ekran.odswiez_roznice()
+
+
 def _wypelnij_nkup(ekran, *, data: str, dra: str) -> None:
     ekran._wybor_rodzaju.setCurrentIndex(ekran._wybor_rodzaju.findData("nkup"))
     ekran._pole_roznica_data.setText(data)
@@ -544,7 +556,7 @@ def test_formularz_nkupu_czeka_na_okres_i_komplet_pol(qtbot, dwa_podmioty_jdg_i_
         assert not ekran._przycisk_dodaj_roznice.isEnabled()
 
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
         assert isinstance(ekran._okres_roznice_id, int)
         assert not ekran._przycisk_dodaj_roznice.isEnabled()
 
@@ -574,7 +586,7 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
         okres_id = ekran._okres_roznice_id
         assert okres_id is not None
 
@@ -623,7 +635,7 @@ def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 
@@ -668,7 +680,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
         ekran._przycisk_dodaj_roznice.click()
@@ -776,7 +788,7 @@ def test_nkup_samochodu_z_okna_przekazuje_odpowiedzi_do_adaptera(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
         okres_id = ekran._okres_roznice_id
         assert okres_id is not None
 
@@ -831,7 +843,7 @@ def test_karta_zle_dlugi_nie_wpisuje_bez_numeru_i_potwierdzenia(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
         assert not ekran._przycisk_zle_dlugi.isEnabled()
 
         ekran._pole_zle_dlugi.setText("3")
@@ -857,7 +869,7 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 
@@ -902,7 +914,7 @@ def test_odmowa_zle_dlugi_wraca_do_okna_bez_wiersza(
         ekran = okno._ekran_cit
         assert ekran is not None
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+            _odswiez_roznice_z_okresem(qtbot, pomost_zadan, ekran)
 
         ekran._pole_zle_dlugi.setText("999")
         ekran._potwierdzenie_zle_dlugi.setChecked(True)
