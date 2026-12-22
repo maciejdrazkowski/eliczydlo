@@ -65,12 +65,20 @@ def _z_operacja_lub_transakcja(funkcja: ast.AST) -> bool:
 
 
 def _mutuje(
-    modul: str, nazwa: str, domenowe: set[tuple[str, str]], glebokosc: int = 0, widziane: set[tuple[str, str]] | None = None
+    modul: str,
+    nazwa: str,
+    domenowe: set[tuple[str, str]],
+    glebokosc: int = 0,
+    widziane: dict[tuple[str, str], int] | None = None,
 ) -> bool:
-    widziane = set() if widziane is None else widziane
-    if (modul, nazwa) in widziane:
+    """`widziane` pamięta najmniejszą głębokość, na której węzeł był już sprawdzony. Przy limicie głębokości
+    węzeł na głębokości 2 nie schodzi w głąb, więc wynik zależy od tego, z jak płytka go widziano: ten sam węzeł
+    osiągnięty płyciej trzeba przejrzeć ponownie, zamiast uznać go za sprawdzony."""
+    widziane = {} if widziane is None else widziane
+    sprawdzony = widziane.get((modul, nazwa))
+    if sprawdzony is not None and sprawdzony <= glebokosc:
         return False
-    widziane.add((modul, nazwa))
+    widziane[(modul, nazwa)] = glebokosc
     if (modul, nazwa) in domenowe:
         return True
     funkcje = _funkcje_modulu(modul)

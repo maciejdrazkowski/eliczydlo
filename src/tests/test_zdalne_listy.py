@@ -518,3 +518,35 @@ def test_adapter_mutuje_przez_prywatny_pomocnik_piszacy_plik(tmp_path, monkeypat
 
     assert "zapisz_wyciag" in wynik
     assert "czytaj_wyciag" not in wynik
+
+
+# --- klasyfikator: węzeł osiągalny płyciej po wcześniejszym sprawdzeniu głębiej ------------------
+
+
+def _klasyfikuj_syntetyczny(monkeypatch, zrodlo: str) -> bool:
+    drzewo = ast.parse(zrodlo)
+    funkcje = {n.name: n for n in drzewo.body if isinstance(n, ast.FunctionDef)}
+    monkeypatch.setattr(klasyfikator_mutujacych, "_parsuj", lambda sciezka: drzewo)
+    monkeypatch.setattr(klasyfikator_mutujacych, "_funkcje_modulu", lambda modul: funkcje)
+    return klasyfikator_mutujacych._mutuje("eliczydlo.syntetyczny", "s", {("eliczydlo.syntetyczny", "zapisz")})
+
+
+def test_klasyfikator_przeglada_wezel_ponownie_gdy_osiagalny_plyciej(monkeypatch):
+    # s woła a (głębokość 1), a woła h na głębokości 2, gdzie nie schodzi do zapisz. Potem s woła h
+    # bezpośrednio (głębokość 1) i ma zejść do zapisz (głębokość 2). Ręcznie: s -> h -> zapisz to dwa
+    # kroki, więc s mutuje. Bez poprawki h jest zapamiętany z głębokości 2 i zwraca False.
+    zrodlo = (
+        "def s():\n    a()\n    h()\n"
+        "def a():\n    h()\n"
+        "def h():\n    zapisz()\n"
+        "def zapisz():\n    pass\n"
+    )
+    assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo) is True
+    # Kontrola: s -> a -> h -> zapisz ma trzy kroki, czyli poza limitem głębokości, więc nadal False.
+    zrodlo_poza_limitem = (
+        "def s():\n    a()\n"
+        "def a():\n    h()\n"
+        "def h():\n    zapisz()\n"
+        "def zapisz():\n    pass\n"
+    )
+    assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo_poza_limitem) is False
