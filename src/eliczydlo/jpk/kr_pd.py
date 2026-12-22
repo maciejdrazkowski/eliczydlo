@@ -43,7 +43,8 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   Daty zaksięgowania muszą rosnąć wraz z numerem, inaczej odmowa. Numer dekretu
   z bazy idzie do D_10 jako „nr <numer>: <opis>”.
 * D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
-* D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
+* D_3 i Kontrahent (T_1..T_3) z dokumentu źródłowego: polski NIP (T_2 = PL) albo kod kraju
+  i numer zagraniczny z faktury sprzedaży (`KontrahentKr`). Zakup nie niesie kraju, więc zostaje NIP.
 * D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
   rodzaj „Wyciąg bankowy” i datę waluty pozycji; pozostałe dekrety wewnętrzne numer „DW-<numer>”,
   rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
@@ -152,6 +153,8 @@ OSTRZEZENIE_AMORTYZACJA = (
 )
 
 _MAX_OPIS_DEKRETU = 512
+#: TNrIdentyfikacjiPodatkowej z `ElementarneTypyDanych_v10-0E.xsd`: 1-50 znaków.
+_MAKS_NR_KONTRAHENTA = 50
 _MAX_OPIS_ZAPISU = 512
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 _RODZAJ_DOWODU: dict[str, str] = {
@@ -201,11 +204,24 @@ class ZapisKr:
 
 
 @dataclass(frozen=True)
+class KontrahentKr:
+    """Kontrahent: T_2 to kraj nadania identyfikatora, T_3 to numer bez kodu kraju.
+    Kod T_1 i D_3 to sam NIP dla Polski, a przy zagranicznym numerze kod kraju i numer."""
+
+    kod_kraju: str
+    numer: str
+
+    @property
+    def kod(self) -> str:
+        return self.numer if self.kod_kraju == "PL" else f"{self.kod_kraju}{self.numer}"
+
+
+@dataclass(frozen=True)
 class DekretKr:
     """Dziennik: jeden zatwierdzony (lub stornowany) dekret okresu."""
 
     numer: int
-    d_3_kontrahent: str | None
+    kontrahent: KontrahentKr | None
     d_4: str
     d_5: str
     d_6: date
@@ -239,7 +255,7 @@ class DaneKrPd:
     okres_od: date
     okres_do: date
     podmiot: Podmiot
-    kontrahenci: tuple[str, ...]
+    kontrahenci: tuple[KontrahentKr, ...]
     zois: tuple[WierszZoisKr, ...]
     dzienniki: tuple[DekretKr, ...]
     rpd_grosze: dict[str, int]
@@ -460,6 +476,8 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
                d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
+               fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
+               fs.status AS fs_status, fs.offline_przypadek AS fs_offline_przypadek,
                z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis,
                (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
                  WHERE rr.zapis_id = z.id) AS wyciag_id,
@@ -474,6 +492,8 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
           FROM dekret AS d
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
+          LEFT JOIN faktura_sprzedazy AS fs
+            ON doc.encja_typ = 'faktura_sprzedazy' AND fs.id = doc.encja_id
          WHERE d.okres_id = ?
            AND d.status IN ({_STATUSY_SQL})
            AND d.rodzaj <> 'bilans_otwarcia'
@@ -544,6 +564,32 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
     return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
 
 
+def _kontrahent_kr(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
+    """Kontrahent dekretu z dokumentu. Faktura sprzedaży niesie kraj i rodzaj identyfikatora nabywcy,
+    więc numer zagraniczny (VAT UE albo inny identyfikator) idzie z własnym kodem kraju. Dokument bez
+    faktury sprzedaży (zakup) ma tylko numer: zostaje polskim NIP-em, który musi pasować do wzorca."""
+    numer_kontrahenta = glowny["kontrahent_nip"]
+    if not numer_kontrahenta:
+        return None
+    numer_kontrahenta = str(numer_kontrahenta)
+    if glowny["fs_rodzaj_id"] in (None, "nip"):
+        if not _WZOR_NIP_PL.fullmatch(numer_kontrahenta):
+            raise _odmow(
+                f"Dekret nr {numer} ma kontrahenta z NIP „{numer_kontrahenta}”, który nie jest polskim NIP "
+                "(10 cyfr, wzorzec TNrNIP). Dokument bez faktury sprzedaży nie niesie kodu kraju, więc numer "
+                "zagraniczny nie może tu być wpisany.",
+                "nip_kontrahenta_zly",
+            )
+        return KontrahentKr("PL", numer_kontrahenta)
+    if not 1 <= len(numer_kontrahenta) <= _MAKS_NR_KONTRAHENTA:
+        raise _odmow(
+            f"Dekret nr {numer} ma numer kontrahenta „{numer_kontrahenta}” pusty albo dłuższy niż "
+            f"{_MAKS_NR_KONTRAHENTA} znaków (T_3).",
+            "nr_kontrahenta_zly",
+        )
+    return KontrahentKr(str(glowny["fs_kod_kraju"]), numer_kontrahenta)
+
+
 def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksiegowano: date) -> DekretKr:
     opis_dekretu = str(glowny["dekret_opis"] or "").strip()
     if len(opis_dekretu) > _MAX_OPIS_DEKRETU:
@@ -571,13 +617,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         d_4 = str(glowny["numer_dokumentu"])
         d_5 = _RODZAJ_DOWODU.get(str(glowny["dok_rodzaj"]), "Inny dokument")
         d_7 = date.fromisoformat(str(glowny["data_dokumentu"]))
-        kontrahent = glowny["kontrahent_nip"]
-        if kontrahent and not _WZOR_NIP_PL.fullmatch(str(kontrahent)):
-            raise _odmow(
-                f"Dekret nr {numer} ma kontrahenta z NIP „{kontrahent}”, który nie jest polskim NIP "
-                "(10 cyfr, wzorzec TNrNIP). Numer zagraniczny wymaga kodu kraju, którego program nie ma.",
-                "nip_kontrahenta_zly",
-            )
+        kontrahent = _kontrahent_kr(glowny, numer)
         zrodlo = str(glowny["zrodlo"])
         nr_ksef = glowny["nr_ksef"]
         if nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(str(nr_ksef)):
@@ -610,7 +650,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
     return DekretKr(
         numer=numer,
-        d_3_kontrahent=str(kontrahent) if kontrahent else None,
+        kontrahent=kontrahent,
         d_4=d_4,
         d_5=d_5,
         d_6=date.fromisoformat(str(glowny["data_operacji"])),
@@ -676,7 +716,7 @@ def zbierz(
         )
 
     rpd, ostrzezenia_rpd = _rpd(conn, okres)
-    kontrahenci = tuple(sorted({d.d_3_kontrahent for d in dzienniki if d.d_3_kontrahent}))
+    kontrahenci = tuple(sorted({d.kontrahent for d in dzienniki if d.kontrahent}, key=lambda k: k.kod))
     zera = tuple(pole for pole in POLA_RPD if rpd[pole] == 0)
     return DaneKrPd(
         okres_id=okres.id,
@@ -744,11 +784,11 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
     if dane.znacznik_est:
         _el(podmiot1, "Znacznik_EST", "1")
 
-    for nip in dane.kontrahenci:
+    for kontrahent_kr in dane.kontrahenci:
         kontrahent = etree.SubElement(root, "Kontrahent")
-        _el(kontrahent, "T_1", nip)
-        _el(kontrahent, "T_2", "PL")
-        _el(kontrahent, "T_3", nip)
+        _el(kontrahent, "T_1", kontrahent_kr.kod)
+        _el(kontrahent, "T_2", kontrahent_kr.kod_kraju)
+        _el(kontrahent, "T_3", kontrahent_kr.numer)
 
     zois = etree.SubElement(root, "ZOiS")
     for w in dane.zois:
@@ -771,8 +811,8 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
         dziennik = etree.SubElement(root, "Dziennik")
         _el(dziennik, "D_1", str(numer_w_pliku))
         _el(dziennik, "D_2", "Dziennik")
-        if d.d_3_kontrahent:
-            _el(dziennik, "D_3", d.d_3_kontrahent)
+        if d.kontrahent:
+            _el(dziennik, "D_3", d.kontrahent.kod)
         _el(dziennik, "D_4", d.d_4)
         _el(dziennik, "D_5", d.d_5)
         _el(dziennik, "D_6", d.d_6.isoformat())

@@ -10,6 +10,7 @@ czyta z niego te same liczby, które go zbudowały.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -46,7 +47,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
     znacznik = sorted(kr_pd._enum_znacznikow(SCHEMAT))[0]
     dekret = kr_pd.DekretKr(
         numer=1,
-        d_3_kontrahent=None,
+        kontrahent=None,
         d_4="FV 1/01/2026",
         d_5="Zakup usług",
         d_6=date(2026, 1, 15),
@@ -937,6 +938,66 @@ def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():
     )
     dekret = _dekret(wiersze)
     assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("DW-17", "Dowód wewnętrzny", date(2026, 3, 12))
+
+
+_DOKUMENT_SPRZEDAZY: dict[str, object] = {
+    "dokument_id": 1, "dok_rodzaj": "faktura_sprzedazy", "numer_dokumentu": "FV/2026/1",
+    "data_dokumentu": "2026-03-10", "zrodlo": "import",
+}
+
+
+def _dekret_z_dokumentem(**pola: object) -> kr_pd.DekretKr:
+    """Sprzedaż 1000,00 zł = 100000 gr (Wn 100 / Ma 700) z dokumentem faktury. `pola` nadpisują kontrahenta."""
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "100", "strona": "Wn", "kwota_grosze": 100000},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 100000},
+        **{**_DOKUMENT_SPRZEDAZY, **pola},
+    )
+    return _dekret(wiersze)
+
+
+def test_nabywca_z_vat_ue_niesie_kraj_i_numer_bez_prefiksu_a_nie_polski_nip():
+    # C030#3: numer VAT UE 2020317068 (10 cyfr, pasuje do TNrNIP) z Słowacji idzie z T_2=SK i T_3=2020317068,
+    # a T_1 i D_3 to SK2020317068. Polski NIP z T_2=PL byłby fałszywym kontrahentem.
+    dekret = _dekret_z_dokumentem(kontrahent_nip="2020317068", fs_rodzaj_id="vat_ue", fs_kod_kraju="SK")
+    assert dekret.kontrahent == kr_pd.KontrahentKr("SK", "2020317068")
+    assert dekret.kontrahent.kod == "SK2020317068"
+
+
+def test_nabywca_z_niemiecka_9_cyfrowa_vat_ue_nie_blokuje_dekretu():
+    # C030#3: niemiecki numer VAT UE ma 9 cyfr, więc nie przechodził wzorca polskiego NIP-u i odmawiał na stałe.
+    dekret = _dekret_z_dokumentem(kontrahent_nip="123456789", fs_rodzaj_id="vat_ue", fs_kod_kraju="DE")
+    assert dekret.kontrahent == kr_pd.KontrahentKr("DE", "123456789")
+
+
+def test_nabywca_z_innym_identyfikatorem_idzie_z_kodem_kraju_z_faktury():
+    dekret = _dekret_z_dokumentem(kontrahent_nip="9876543210ABC", fs_rodzaj_id="nr_id", fs_kod_kraju="UA")
+    assert dekret.kontrahent == kr_pd.KontrahentKr("UA", "9876543210ABC")
+    assert dekret.kontrahent.kod == "UA9876543210ABC"
+
+
+def test_polski_nip_bez_faktury_sprzedazy_zostaje_z_kodem_pl():
+    dekret = _dekret_z_dokumentem(kontrahent_nip="1111111111", fs_rodzaj_id="nip", fs_kod_kraju="PL")
+    assert dekret.kontrahent == kr_pd.KontrahentKr("PL", "1111111111")
+    assert dekret.kontrahent.kod == "1111111111"
+
+
+def test_numer_kontrahenta_dluzszy_niz_50_znakow_odmawia():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret_z_dokumentem(kontrahent_nip="1" * 51, fs_rodzaj_id="nr_id", fs_kod_kraju="UA")
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_nr_kontrahenta_zly"
+
+
+def test_zagraniczny_kontrahent_przechodzi_xsd_z_krajem_w_t2():
+    kontrahent = kr_pd.KontrahentKr("SK", "2020317068")
+    dane = replace(_dane(), dzienniki=(replace(_dane().dzienniki[0], kontrahent=kontrahent),), kontrahenci=(kontrahent,))
+    xml = _xml(dane)
+    wynik = WALIDATOR.waliduj(xml)
+    assert wynik.ok, wynik.bledy
+    kontrahent_xml = next(el for el in etree.fromstring(xml).iter() if etree.QName(el).localname == "Kontrahent")
+    assert {etree.QName(c).localname: c.text for c in kontrahent_xml} == {
+        "T_1": "SK2020317068", "T_2": "SK", "T_3": "2020317068",
+    }
 
 
 def test_opisy_pol_rpd_sa_zgodne_z_xsd():
