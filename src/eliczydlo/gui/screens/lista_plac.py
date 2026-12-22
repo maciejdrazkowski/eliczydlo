@@ -18,6 +18,7 @@ from datetime import date
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -93,6 +94,7 @@ _KOLUMNY_POZYCJI = (
     "Zdrowotna",
     "Zaliczka",
     "Netto",
+    "Należność od uczestnika",
     "Koszt pracodawcy",
     "Data rachunku",
 )
@@ -229,6 +231,9 @@ class _DodajPozycjeDialog(QDialog):
         self._samochod_odplatnosc.setPlaceholderText("odpłatność pracownika za prywatny użytek, np. 150,00")
         self._autorskie = QLineEdit()
         self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
+        self._potwierdz_naleznosc = QCheckBox(
+            "Płatnik wpłaca zaliczkę z własnych środków (PPK po ustaniu umowy: należność od uczestnika)"
+        )
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -241,6 +246,7 @@ class _DodajPozycjeDialog(QDialog):
         uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
         uklad_formularza.addRow("Odpłatność za samochód (zł):", self._samochod_odplatnosc)
         uklad_formularza.addRow("Część z praw autorskich (zł):", self._autorskie)
+        uklad_formularza.addRow("", self._potwierdz_naleznosc)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -274,6 +280,7 @@ class _DodajPozycjeDialog(QDialog):
             "samochod_dni_tekst": self._samochod_dni.text().strip(),
             "samochod_odplatnosc_tekst": self._samochod_odplatnosc.text().strip(),
             "autorskie_tekst": self._autorskie.text().strip(),
+            "potwierdz_naleznosc_ppk": self._potwierdz_naleznosc.isChecked(),
         }
 
 
@@ -810,6 +817,7 @@ class EkranListaPlac(QWidget):
                 formatuj_kwote(p.zdrowotna),
                 formatuj_kwote(p.zaliczka),
                 formatuj_kwote(p.netto),
+                formatuj_kwote(p.naleznosc_od_uczestnika),
                 formatuj_kwote(p.koszt_pracodawcy),
                 _data_tekst(p.data_rachunku),
             )

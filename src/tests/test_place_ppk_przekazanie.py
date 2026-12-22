@@ -18,6 +18,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import lista as lista_plac
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -107,7 +108,9 @@ def _lista(cfg, conn, *, miesiac: str, data_wyplaty: str, numer: str) -> int:
     )
 
 
-def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
+def _pozycja(
+    cfg, conn, *, lista_id: int, umowa_id: int, brutto: str, potwierdz_naleznosc_ppk: bool = False
+) -> int:
     return uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
         conn,
@@ -115,6 +118,7 @@ def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
+        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
     )
 
 
@@ -357,7 +361,7 @@ def test_uczestnik_odchodzacy_z_przychodem_ppk_bez_wynagrodzenia(jdg, rejestr_20
     assert blad.value.kod == "place.ppk"
     assert "2026-12-31" in str(blad.value)
     assert "(150" in str(blad.value)  # przychód PPK z przekazania: 1,5 % × 10 000 zł = 150 zł
-    assert "PIT-2" in str(blad.value)  # komunikat podaje obie drogi: wniosek z art. 31c i PIT-2
+    assert "--potwierdz-naleznosc-ppk" in str(blad.value)  # komunikat podaje drogę potwierdzenia
 
 
 def _umowa_zakonczona(
@@ -384,15 +388,16 @@ def _umowa_zakonczona(
     )
 
 
-def test_uczestnik_odchodzacy_z_wnioskiem_31c_przechodzi_bez_zaliczki(jdg, rejestr_2027):
-    """Ten sam uczestnik, ale z wnioskiem z art. 31c (niepobieranie zaliczek). Przychód PPK 1,5 % × 10 000 zł = 150 zł
-    jest dochodem roku 2027 u tego płatnika: 150 zł nie przekracza progu 30 000 zł, więc zaliczki nie pobiera się.
-    Netto pozycji z brutto 0 wynosi wtedy 0, a nie -18 zł, więc pozycja przechodzi i lista stycznia się zatwierdza.
-    Bez zdjęcia odmowy pokrycia miesiąca pozycja odpadałaby z `place.okres`."""
+@pytest.mark.parametrize("wniosek_31c, pit2", [(True, False), (False, True)])
+def test_uczestnik_odchodzacy_z_wnioskiem_31c_albo_pit2_nie_zmienia_zaliczki(jdg, rejestr_2027, wniosek_31c, pit2):
+    """Ten sam uczestnik z wnioskiem z art. 31c albo z PIT-2. Po ustaniu stosunku prawnego płatnik pomija wnioski
+    i oświadczenia złożone wcześniej (art. 31a ust. 7 ustawy o PIT), więc ani wniosek 31c, ani pomniejszenie
+    z art. 31b nie zmniejsza zaliczki. Ręcznie: 1,5 % × 10 000 zł = 150 zł przychodu, 12 % × 150 = 18 zł zaliczki.
+    Bez potwierdzenia pozycja odpada z komunikatem i nic nie zapisuje; z potwierdzeniem zaliczka wynosi 18 zł."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     odchodzacy = _umowa_zakonczona(
-        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", wniosek_31c=True
+        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", wniosek_31c=wniosek_31c, pit2=pit2
     )
     bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
     grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
@@ -403,40 +408,18 @@ def test_uczestnik_odchodzacy_z_wnioskiem_31c_przechodzi_bez_zaliczki(jdg, rejes
 
     styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
     _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
-    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
-    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
+    assert blad.value.kod == "place.ppk"
+    assert "(18 zł)" in str(blad.value)
+    assert "31a ust. 7" in str(blad.value)
 
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0", potwierdz_naleznosc_ppk=True)
     stycznia = _pozycje(conn, styczen)
     assert stycznia[odchodzacy][1] == Decimal("150")  # przychód PPK z przekazania
-    assert stycznia[odchodzacy][3] == Decimal("0")  # zaliczka: wniosek z art. 31c, 150 zł poniżej progu 30 000 zł
+    assert stycznia[odchodzacy][3] == Decimal("18")  # zaliczka 12 % × 150 zł, bez pomniejszenia i bez wniosku
 
 
-def test_uczestnik_odchodzacy_z_pit2_bez_wniosku_zaliczka_zjeta_pomniejszeniem(jdg, rejestr_2027):
-    """Ten sam uczestnik z PIT-2, bez wniosku z art. 31c. Przychód PPK 150 zł daje zaliczkę 12 % × 150 = 18 zł.
-    Miesięczne pomniejszenie z art. 31b to 3600 zł / 12 = 300 zł, więc zjada tę zaliczkę do zera. Netto pozycji
-    z brutto 0 wynosi 0, pozycja przechodzi bez odmowy i lista stycznia się zatwierdza. Ta ścieżka nie wymaga
-    wniosku, bo pomniejszenie pokrywa zaliczkę w całości."""
-    cfg, conn = jdg
-    _stopa(cfg, conn)
-    odchodzacy = _umowa_zakonczona(
-        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", pit2=True
-    )
-    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
-    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
-    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=odchodzacy, brutto="10000")
-    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=bez_ppk, brutto="10000")
-    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
-    _przekaz(cfg, conn, grudzien, "2027-01-10")
-
-    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
-    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
-    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
-    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
-
-    stycznia = _pozycje(conn, styczen)
-    assert stycznia[odchodzacy][1] == Decimal("150")  # przychód PPK z przekazania
-    assert stycznia[odchodzacy][2] == Decimal("150")  # podstawa zaliczki: sam przychód PPK, bez KUP i składek
-    assert stycznia[odchodzacy][3] == Decimal("0")  # zaliczka: 18 zł zjęte pomniejszeniem PIT-2 z 300 zł
 
 
 # Rezygnacja z 30.06.2026 wraca do wpłat od 1.04.2027 (art. 23 ust. 6 ustawy o PPK). Okno od rezygnacji do 1.04.2027:
@@ -509,3 +492,103 @@ def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
     _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
+
+
+def _liczba_wierszy(conn, lista_id: int, umowa_id: int | None = None) -> int:
+    if umowa_id is None:
+        zapytanie, parametry = "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ?", (lista_id,)
+    else:
+        zapytanie = "SELECT COUNT(*) FROM pozycja_listy_plac WHERE lista_plac_id = ? AND umowa_placowa_id = ?"
+        parametry = (lista_id, umowa_id)
+    return int(conn.execute(zapytanie, parametry).fetchone()[0])
+
+
+@pytest.mark.parametrize("wniosek_31c, pit2", [(False, False), (True, False), (False, True)])
+def test_odejscie_ppk_bez_potwierdzenia_odmowa_i_baza_bez_zmian(jdg, rejestr_2027, wniosek_31c, pit2):
+    """Uczestnik po ustaniu umowy, przychód PPK 150 zł, bez potwierdzenia: pozycja odpada z komunikatem i nic
+    nie zapisuje. Ręcznie: zaliczka 12 % × 150 = 18 zł, netto 0 − 18 = −18 zł. Wniosek 31c i PIT-2 tej odmowy nie
+    zmieniają, bo po ustaniu umowy płatnik pomija wnioski i oświadczenia (art. 31a ust. 7 ustawy o PIT)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(
+        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", wniosek_31c=wniosek_31c, pit2=pit2
+    )
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista_grudnia(cfg, conn, odchodzacy, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    przed = _liczba_wierszy(conn, styczen)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
+    assert blad.value.kod == "place.ppk"
+    assert "(18 zł)" in str(blad.value)
+    assert "--potwierdz-naleznosc-ppk" in str(blad.value)
+    assert _liczba_wierszy(conn, styczen) == przed
+    assert _liczba_wierszy(conn, styczen, odchodzacy) == 0
+
+
+@pytest.mark.parametrize("wniosek_31c, pit2", [(False, False), (True, False), (False, True)])
+def test_odejscie_ppk_z_potwierdzeniem_lista_sie_zatwierdza_bez_wyplaty(jdg, rejestr_2027, wniosek_31c, pit2):
+    """Lista stycznia: uczestnik po ustaniu umowy (przychód PPK 150 zł, potwierdzony) i zwykły pracownik 10 000 zł.
+    Ręcznie: zaliczka 12 % × 150 = 18 zł, netto −18 zł. Wypłata (netto) tej pozycji to 0 zł, więc przelewu nie ma,
+    a należność od uczestnika to 18 zł. Dekret: Wn 230 należność 18 zł, Wn 225/Ma 224 zaliczka 18 zł, wpłata PPK
+    150 zł Wn/Ma: Wn 150 + 18 = 168 zł, Ma 18 + 150 = 168 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(
+        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", wniosek_31c=wniosek_31c, pit2=pit2
+    )
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista_grudnia(cfg, conn, odchodzacy, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0", potwierdz_naleznosc_ppk=True)
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+
+    status = conn.execute("SELECT status FROM lista_plac WHERE id = ?", (styczen,)).fetchone()[0]
+    assert status == "zatwierdzona"
+    netto, naleznosc, zaliczka, przychod = conn.execute(
+        "SELECT netto, naleznosc_od_uczestnika, zaliczka, ppk_przychod FROM pozycja_listy_plac "
+        "WHERE lista_plac_id = ? AND umowa_placowa_id = ?",
+        (styczen, odchodzacy),
+    ).fetchone()
+    assert Decimal(netto) == Decimal("0")  # wypłata 0 zł: nic nie idzie na przelew
+    assert Decimal(naleznosc) == Decimal("18")  # należność od uczestnika
+    assert Decimal(zaliczka) == Decimal("18")  # zaliczka 12 % × 150 zł, bez pomniejszenia i bez wniosku
+    assert Decimal(przychod) == Decimal("150")
+
+    pozycje = [p for p in lista_plac.pozycje_listy(conn, styczen) if p.umowa_id == odchodzacy]
+    dekret = uslugi_place._pozycje_dekretu(pozycje)
+    wn = sum((d.kwota for d in dekret if d.strona == "Wn"), Decimal(0))
+    ma = sum((d.kwota for d in dekret if d.strona == "Ma"), Decimal(0))
+    assert wn == ma == Decimal("168")
+    assert any(
+        d.konto_numer == uslugi_place.KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI and d.strona == "Wn" and d.kwota == Decimal("18")
+        for d in dekret
+    )
+    assert not any(d.strona == "Ma" and d.kwota < 0 for d in dekret)
+
+
+def test_ppk_bez_zakonczonej_umowy_nie_przyjmuje_potwierdzenia(jdg, rejestr_2027):
+    """Potwierdzenie dotyczy tylko uczestnika po ustaniu umowy. Umowa trwa, więc pozycja z brutto 0 i przychodem PPK
+    ma ujemne netto (−18 zł) i jest odmawiana jak dotąd, nawet z potwierdzeniem: zaliczka idzie z wynagrodzenia."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik = _umowa(cfg, conn, pesel=PESEL_UCZESTNIK, ppk="uczestniczy")
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=styczen, umowa_id=uczestnik, brutto="0", potwierdz_naleznosc_ppk=True)
+    assert blad.value.kod == "place.ppk"
+    assert "Gotówka z pozycji" in str(blad.value)
+    assert _liczba_wierszy(conn, styczen) == 0

@@ -52,6 +52,7 @@ KOLUMNY_POZYCJI = (
     Kolumna("zdrowotna", "Zdrowotna"),
     Kolumna("zaliczka", "Zaliczka"),
     Kolumna("netto", "Netto"),
+    Kolumna("naleznosc", "Należność od uczestnika"),
     Kolumna("koszt", "Koszt pracodawcy"),
     Kolumna("rachunek", "Data rachunku"),
 )
@@ -134,6 +135,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                     "zdrowotna": formaty.kwota_do_przelewu(p.zdrowotna),
                     "zaliczka": formaty.kwota_do_przelewu(p.zaliczka),
                     "netto": formaty.kwota_do_przelewu(p.netto),
+                    "naleznosc": formaty.kwota_do_przelewu(p.naleznosc_od_uczestnika),
                     "koszt": formaty.kwota_do_przelewu(p.koszt_pracodawcy),
                     "rachunek": "—" if p.data_rachunku is None else p.data_rachunku.isoformat(),
                 }
@@ -244,6 +246,7 @@ def dodaj_pozycje(
     samochod_dni: str = Form(""),
     samochod_odplatnosc: str = Form(""),
     autorskie: str = Form(""),
+    potwierdz_naleznosc_ppk: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"umowa": umowa_id, "brutto": brutto})
@@ -263,6 +266,7 @@ def dodaj_pozycje(
             samochod_dni_tekst=samochod_dni.strip(),
             samochod_odplatnosc_tekst=samochod_odplatnosc.strip(),
             autorskie_tekst=autorskie.strip(),
+            potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk == "1",
         )
         return f"Dodano pozycję do listy nr {lid}."
 

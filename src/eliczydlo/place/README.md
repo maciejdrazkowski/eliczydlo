@@ -27,6 +27,8 @@ PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wp
 - Zasiłek macierzyński według art. 31 ust. 3f-4a liczy `zasilki.kwota_macierzynskiego` z pól `PolaMacierzynskiego`: część drugiego rodzica (70 %), brak wykorzystania urlopu rodzicielskiego w pierwszym roku (70 %), wyrównanie do 100 % (311 z art. 30a) i zmniejszenie przy pracy (319). Pola bez wartości domyślnej; `sprawdz_pola_macierzynskiego` odmawia, gdy brakuje albo nie pasują do kodu.
 - Składka FEP (`obliczenia.wylicz`, `fep_aktywny`) to 1,5 % podstawy E/R po limicie z rejestru `FEP_STAWKA`, koszt płatnika. Znacznik osoby (`place.fep`, tabela `ubezpieczony_fep`) wskazuje, od którego dnia składka się zaczyna; liczy się za cały miesiąc, w którym dzień przypada.
 
+Uczestnik po ustaniu umowy, z przychodem PPK z przekazania i bez wynagrodzenia: zaliczka 12 % z przychodu, bez pomniejszenia z PIT-2 i bez wniosku z art. 31c (płatnik pomija je po ustaniu stosunku prawnego, art. 31a ust. 7 ustawy o PIT). Pozycja zapisuje się tylko z potwierdzeniem, że płatnik wpłaca zaliczkę z własnych środków: netto 0, a należność od uczestnika w osobnym polu (`naleznosc_od_uczestnika`, migracja 0339).
+
 Czego moduł nie robi: nie sprawdza obowiązku zawarcia umowy o zarządzanie PPK (art. 7 ust. 1) ani umowy o prowadzenie PPK (art. 8 ust. 1, 10 dni roboczych), nie stosuje wyłączenia dla mikroprzedsiębiorcy (art. 13 ust. 1 pkt 1) i nie przekazuje wpłat instytucji finansowej.
 
 ## Wpłaty płatnika: PFRON, ZFŚS

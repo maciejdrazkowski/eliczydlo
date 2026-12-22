@@ -14775,6 +14775,10 @@ def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
             f"  netto {p.netto}  zaliczka {p.zaliczka}"
             f"  koszt pracodawcy {p.koszt_pracodawcy}"
         )
+        if p.naleznosc_od_uczestnika:
+            print(
+                f"  należność od uczestnika {p.naleznosc_od_uczestnika} (zaliczka z własnych środków płatnika, nie wypłata)"
+            )
     return 0
 
 
@@ -15219,6 +15223,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             samochod_dni_tekst=args.samochod_dni,
             samochod_odplatnosc_tekst=args.samochod_odplatnosc,
             autorskie_tekst=args.autorskie,
+            potwierdz_naleznosc_ppk=args.potwierdz_naleznosc_ppk,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -22369,6 +22374,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="DNI",
         help="dni przepracowane w miesiącu (1-31) dla umowy o pracę zatrudnionej przez część miesiąca; minimalne wynagrodzenie idzie proporcjonalnie",
+    )
+    place_lista_pozycja.add_argument(
+        "--potwierdz-naleznosc-ppk",
+        action="store_true",
+        help="uczestnik PPK po ustaniu umowy z przychodem bez wynagrodzenia: płatnik wpłaca zaliczkę z własnych środków, "
+        "a ujemne netto staje się należnością od uczestnika (bez tej opcji pozycja się nie zapisuje)",
     )
     place_lista_nieobecnosc = place_lista_sub.add_parser(
         "nieobecnosc",

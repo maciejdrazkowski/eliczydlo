@@ -2095,6 +2095,7 @@ def _licz_pozycje(
     dni_przepracowane: int | None = None,
     samochod_odplatnosc: Decimal = Decimal("0"),
     ppk_przychod: Decimal | None = None,
+    potwierdz_naleznosc_ppk: bool = False,
 ) -> obliczenia.WynikPozycji:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
     wyliczenie. Zwraca kwoty po zaokrągleniach.
@@ -2420,10 +2421,13 @@ def _licz_pozycje(
             miesiac_przed=przed_miesiaca,
         )
 
-    wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
+    # Art. 31a ust. 7 ustawy o PIT: po ustaniu stosunku prawnego płatnik przy obliczaniu zaliczki pomija wnioski
+    # i oświadczenia złożone wcześniej (wniosek z art. 31c, PIT-2). Pozycja z samym przychodem PPK po ustaniu
+    # umowy liczy się więc bez nich: zaliczka 12 % z przychodu, bez pomniejszenia.
+    wynik = wylicz(pit2=umowa.pit2 and not przychod_ppk_po_ustaniu, bez_zaliczki=False)
     # Wniosek z art. 31c: dopóki dochód u tego płatnika w roku (łącznie z tą pozycją) nie przekroczy
     # progu, zaliczki się nie pobiera. Po przekroczeniu zaliczki liczy się bez pomniejszenia z art. 31b.
-    if umowa.wniosek_31c and not (ryczalt or nierezydent):
+    if umowa.wniosek_31c and not (ryczalt or nierezydent or przychod_ppk_po_ustaniu):
         przed = lista_plac.suma_roku_wyplaty_osoby(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
         )
@@ -2432,25 +2436,30 @@ def _licz_pozycje(
         else:
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
-    if wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
-        if brutto == 0 and umowa.obowiazuje_do is not None and umowa.obowiazuje_do < pierwszy:
+    if wynik.netto < Decimal("0") and przychod_ppk_po_ustaniu:
+        # Płatnik wpłaca zaliczkę z własnych środków, a ujemne netto staje się należnością od uczestnika.
+        # Bez wyraźnego potwierdzenia pozycji nie zapisuje się, bo program nie zgaduje, kto ma tę kwotę zapłacić.
+        if not potwierdz_naleznosc_ppk:
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
-                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
-                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje. Jeśli "
-                "uczestnik złożył wniosek z art. 31c PIT (niepobieranie zaliczek), zaznacz go w kartotece umowy: "
-                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki. "
-                "Gdy uczestnik ma PIT-2, zaznacz PIT-2 w kartotece: pomniejszenie z art. 31b zjada zaliczkę, "
-                "jeśli mieści się w miesięcznym pomniejszeniu.",
+                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczka od tego przychodu "
+                f"({wynik.zaliczka} zł) nie ma z czego być pobrana, bo wynagrodzenia w tym miesiącu nie ma. "
+                "Pozycja zapisze się tylko z potwierdzeniem: płatnik wpłaci zaliczkę z własnych środków, a "
+                f"{-wynik.netto} zł stanie się należnością od uczestnika, nie wypłatą. Potwierdź: w CLI opcją "
+                "--potwierdz-naleznosc-ppk, w oknie polem „Płatnik wpłaca zaliczkę z własnych środków”, na stronie "
+                "tym samym polem. Drugą drogą jest nie dopisywać tej pozycji: wtedy lista nie przejdzie kontroli "
+                "przychodu PPK. Wniosek z art. 31c ani PIT-2 nie zmieniają tej zaliczki: po ustaniu stosunku "
+                "prawnego płatnik pomija wnioski i oświadczenia złożone wcześniej (art. 31a ust. 7 ustawy o PIT).",
                 kod="place.ppk",
             )
+    elif wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na zaliczkę od przychodu PPK z przekazania "
             f"({przychod_ppk} zł). Zaliczka idzie z wynagrodzenia w tym miesiącu, więc wpisz wynagrodzenie "
             "w gotówce tej umowy.",
             kod="place.ppk",
         )
-    if wynik.netto < Decimal("0"):
+    elif wynik.netto < Decimal("0"):
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na składki i zaliczkę od świadczeń "
             f"w naturze ({natura} zł). Natura nie jest wypłacana, więc składki i zaliczka idą z gotówki: "
@@ -2522,6 +2531,7 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
+    potwierdz_naleznosc_ppk: bool = False,
 ) -> int:
     """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
     w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
@@ -2532,8 +2542,10 @@ def dodaj_pozycje_listy_plac(
     Pusta kwota to zero. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
     reguły na rok, 30-krotność narastająco, data rachunku przy wynagrodzeniu pracownika,
-    zasiłek w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
-    i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
+    zasiłek w pozycji ryczałtowanej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
+    i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy.
+    `potwierdz_naleznosc_ppk` przyjmuje pozycję z przychodem PPK po ustaniu umowy, której zaliczkę płatnik
+    wpłaci z własnych środków: ujemne netto idzie wtedy do należności od uczestnika, a wypłata to 0."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(
@@ -2651,8 +2663,13 @@ def dodaj_pozycje_listy_plac(
         dni_przepracowane=dni_przepracowane,
         samochod_odplatnosc=samochod_odplatnosc,
         ppk_przychod=ppk_przychod,
+        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
+    # Ujemne netto nie mieści się w kolumnie wypłaty (CHECK tylko na cyfry): wypłata to 0, a kwota
+    # ujemnego netto idzie do należności od uczestnika. Dodatnie netto zostaje bez zmian.
+    naleznosc = max(Decimal(0), -wynik.netto)
+    kwoty["netto"] = max(Decimal(0), wynik.netto)
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
     with operacja(conn, kontekst), transakcja(conn):
@@ -2667,6 +2684,7 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                naleznosc_od_uczestnika=naleznosc,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2683,6 +2701,7 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "naleznosc_od_uczestnika": str(naleznosc),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
@@ -4974,7 +4993,7 @@ def _pozycje_dekretu(
     pozycje: list[PozycjaListy], konto_emerytalne: str | None = None
 ) -> list[PozycjaDekretu]:
     """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
-    Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
+    Wn 230 należności od uczestnika (zaliczka z własnych środków płatnika), Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
     # Składka emerytalna płatnika idzie na analitykę z polityki (wiersz „w tym: emerytalne”); bez niej
@@ -4995,6 +5014,12 @@ def _pozycje_dekretu(
         (KONTO_SKLADKI_PLATNIKA, "Wn", platnik - emerytalne, "składki płatnika bez emerytalnej"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
+        (
+            KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI,
+            "Wn",
+            _suma(pozycje, lambda p: p.naleznosc_od_uczestnika),
+            "należności od uczestnika (zaliczka z własnych środków płatnika)",
+        ),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Wn", _suma(pozycje, lambda p: p.zasilek_platnika), "zasiłki wypłacone z należności ZUS"),
         (KONTO_ROZRACHUNKI_PIT, "Ma", _suma(pozycje, lambda p: p.zaliczka), "zaliczki PIT"),
@@ -6053,6 +6078,11 @@ def wydruk_listy_plac(
             linie.append(
                 f"  przychód opodatkowany "
                 f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
+            )
+        if pozycja.naleznosc_od_uczestnika:
+            linie.append(
+                f"  należność od uczestnika {_kwota_tekst(pozycja.naleznosc_od_uczestnika)} (zaliczka "
+                "z własnych środków płatnika, nie wypłata)"
             )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "

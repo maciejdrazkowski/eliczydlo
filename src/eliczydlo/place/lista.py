@@ -173,6 +173,9 @@ class PozycjaListy:
     #: Podstawa zaliczki: 'rezydent' (skala jak dla rezydenta) albo 'ryczalt_20' (zlecenie i dzieło nierezydenta);
     #: None to pozycja sprzed zapisu podstawy, której zatwierdzenie nie przepuszcza.
     podstawa_zaliczki: str | None = None
+    #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
+    #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.
+    naleznosc_od_uczestnika: Decimal = Decimal("0")
 
 
 def wstaw_liste(
@@ -289,6 +292,7 @@ def wstaw_pozycje(
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
     stan_zatwierdzonych: str,
+    naleznosc_od_uczestnika: Decimal = Decimal("0"),
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
@@ -301,8 +305,9 @@ def wstaw_pozycje(
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, "
+        f"naleznosc_od_uczestnika) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -312,6 +317,7 @@ def wstaw_pozycje(
             dni_przepracowane,
             podstawa_zaliczki,
             stan_zatwierdzonych,
+            str(naleznosc_od_uczestnika),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -334,7 +340,7 @@ def _kwota_podzialu(surowa: str | None) -> Decimal | None:
 
 
 #: Kolumny w kolejności, której wymaga `_z_wiersza_pozycji`. Każde zapytanie o pozycje bierze ten sam zestaw.
-_KOLUMNY_ODCZYTU = (*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki")
+_KOLUMNY_ODCZYTU = (*_KOLUMNY_POZYCJI, "dni_przepracowane", "podstawa_zaliczki", "naleznosc_od_uczestnika")
 
 
 def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
@@ -343,8 +349,9 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         for indeks, nazwa in enumerate(KWOTY_POZYCJI, start=3)
         if nazwa not in _PODZIAL_ZASILKU
     }
-    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane` i `podstawa_zaliczki` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa = w[-4], w[-3], w[-2], w[-1]
+    # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki` i `naleznosc_od_uczestnika` są ostatnimi
+    # kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni, podstawa, naleznosc = w[-5], w[-4], w[-3], w[-2], w[-1]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -356,6 +363,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         data_rachunku=None if data_rachunku is None else date.fromisoformat(data_rachunku),
         dni_przepracowane=None if dni is None else int(dni),
         podstawa_zaliczki=None if podstawa is None else str(podstawa),
+        naleznosc_od_uczestnika=Decimal(str(naleznosc)),
     )
 
 
