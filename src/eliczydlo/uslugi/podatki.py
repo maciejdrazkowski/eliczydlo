@@ -2818,18 +2818,21 @@ def ustaw_chorobowa_wspolnika(
     chorobowa_tekst: str,
     od_miesiaca_tekst: str | None = None,
     potwierdzam_korekte_dra: bool = False,
+    potwierdzam_date_z_wniosku: bool = False,
     dzisiaj: date | None = None,
 ) -> str:
     """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową (`tak` albo `nie`)
     w najnowszym okresie wspólnika.
 
     Pierwsza odpowiedź obowiązuje od początku okresu i nie podaje się dla niej dnia. Zmiana odpowiedzi, która
-    już działa, obowiązuje od pierwszego dnia wskazanego miesiąca (`od_miesiaca_tekst`, RRRR-MM-DD) i nie
-    może być wcześniejsza niż dzień zmiany: zgłoszenie działa od dnia złożenia, a nie wstecz. Miesiące przed
-    tym dniem zachowują składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od
-    tego dnia (wpłacona składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty
-    DRA, więc zwraca miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie
-    nic jeszcze nie zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
+    już działa, obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (`od_miesiaca_tekst`, RRRR-MM-DD),
+    zgodnie z art. 14 ust. 1 u.s.u.s. Dzień z wniosku może być przed dzisiejszą datą, ale wtedy wymaga
+    `potwierdzam_date_z_wniosku`, bo program nie zna dnia złożenia w ZUS, tylko dzień wpisu. Zmiana w środku
+    miesiąca jest odmową: program nie liczy chorobowej za część miesiąca. Miesiące przed dniem zmiany zachowują
+    składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od tego dnia (wpłacona
+    składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty DRA, więc zwraca
+    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie nic jeszcze nie
+    zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -2870,8 +2873,8 @@ def ustaw_chorobowa_wspolnika(
             )
             if zmiany or rozliczone_okresu:
                 raise NieprawidloweDaneError(
-                    "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia, od którego obowiązuje: "
-                    f"podaj pierwszy dzień miesiąca (RRRR-MM-DD), nie wcześniej niż {dzis.isoformat()}.",
+                    "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia z wniosku złożonego w ZUS: "
+                    "podaj pierwszy dzień miesiąca (RRRR-MM-DD), od którego obowiązuje.",
                     kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
                 )
             przed = okres.chorobowa
@@ -2889,15 +2892,14 @@ def ustaw_chorobowa_wspolnika(
             return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
 
         if od.day != 1:
+            # Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za część miesiąca, ale tylko przy objęciu
+            # albo ustaniu ubezpieczeń emerytalnego i rentowych. Składki chorobowej za część miesiąca program
+            # nie liczy, więc zmiany w środku miesiąca nie przyjmuje.
             raise NieprawidloweDaneError(
-                "Zmiana odpowiedzi o chorobową obowiązuje od pierwszego dnia miesiąca, np. 2027-01-01. Składka "
-                "liczy się za miesiąc, a program nie dzieli miesiąca.",
-                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
-            )
-        if od < dzis:
-            raise NieprawidloweDaneError(
-                f"Zmiana odpowiedzi o chorobową nie działa wstecz: {od.isoformat()} jest przed dniem zmiany "
-                f"{dzis.isoformat()}. Miesiące, które minęły, zostają przy poprzedniej odpowiedzi.",
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} wypada w środku miesiąca. Składka chorobowa "
+                "wspólnika liczy się za pełny miesiąc, a program nie ma reguły na część miesiąca: art. 18 ust. 9 "
+                "u.s.u.s. dotyczy najniższej podstawy emerytalnej i rentowej, nie chorobowej. Podaj pierwszy dzień "
+                "miesiąca, od którego zgłoszenie działa; składkę za ten miesiąc rozlicz poza programem.",
                 kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
             )
         if od <= okres.obowiazuje_od.replace(day=1):
@@ -2910,6 +2912,18 @@ def ustaw_chorobowa_wspolnika(
             raise NieprawidloweDaneError(
                 f"Zmiana odpowiedzi o chorobową wypada po końcu okresu wspólnika ({okres.obowiazuje_do.isoformat()}).",
                 kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od < dzis and not potwierdzam_date_z_wniosku:
+            # Art. 14 ust. 1 u.s.u.s.: objęcie chorobowym działa od dnia wskazanego w zgłoszeniu, nie wcześniej
+            # niż od dnia jego złożenia w ZUS. Program tego dnia nie zna, więc data przeszła idzie tylko z potwierdzeniem,
+            # że to dzień z wniosku, a nie dzień wpisu do programu.
+            raise NieprawidloweDaneError(
+                f"Dzień {od.isoformat()} jest przed dzisiejszą datą {dzis.isoformat()}. Data przeszła jest dozwolona "
+                "tylko wtedy, gdy to dzień wskazany w zgłoszeniu złożonym w ZUS (art. 14 ust. 1 u.s.u.s.), a nie dzień "
+                "wpisu do programu.\n"
+                "CO ZROBIĆ: potwierdź, że to dzień z wniosku (`--potwierdzam-date-z-wniosku` w CLI; pole potwierdzenia "
+                "w oknie i na stronie).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA,
             )
 
         po_zmianach = tuple(sorted({**dict(zmiany), od: chorobowa}.items()))

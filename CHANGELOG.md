@@ -5,7 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
-- Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od wskazanego pierwszego dnia miesiąca, nie wcześniej niż dzień zmiany; miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
+- Zmiana odpowiedzi o dobrowolną chorobową wspólnika obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (art. 14 ust. 1 ustawy o systemie ubezpieczeń społecznych); miesiące wcześniejsze zostają przy poprzedniej odpowiedzi. Data przeszła wymaga potwierdzenia, że to dzień z wniosku, a zmiana w środku miesiąca jest odmawiana, bo program nie liczy chorobowej za część miesiąca. Zmiana przelicza opłacone albo zgłoszone w DRA miesiące tylko po potwierdzeniu korekty DRA, a program wymienia te miesiące (`podatki wspolnik-okres --chorobowa tak|nie --chorobowa-od RRRR-MM-DD`). Migracja 0406.
 - Ewidencja wpłat podmiotu prowadzącego księgi handlowe oferuje rodzaj zaliczka CIT, więc pole okresu obrotowego w oknie i na stronie działa.
 - Rok w całości na ryczałcie bez wpisów KPiR nie jest już pokazywany jako pusty księgowo; lista kontrolna wskazuje PIT-28.
 - Zaliczka ryczałtu za rok po złożeniu PIT-28 nie da się usunąć ani dopisać, a miesiąc startu w połowie miesiąca dostaje formę i sposób zaliczek z dnia startu, jak składka i krok 6.

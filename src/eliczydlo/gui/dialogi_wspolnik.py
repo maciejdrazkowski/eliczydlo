@@ -74,7 +74,11 @@ class PanelWspolnika(QGroupBox):
 
         self._pole_chorobowa_od = QLineEdit()
         self._pole_chorobowa_od.setObjectName("wspolnik_chorobowa_od")
-        self._pole_chorobowa_od.setPlaceholderText("zmiana od (RRRR-MM-DD, 1. dzień miesiąca)")
+        self._pole_chorobowa_od.setPlaceholderText("dzień z wniosku do ZUS (RRRR-MM-DD, 1. dzień miesiąca)")
+        self._potwierdzenie_daty = QCheckBox(
+            "Potwierdzam, że to dzień z wniosku złożonego w ZUS (także przed dzisiejszą datą)"
+        )
+        self._potwierdzenie_daty.setObjectName("wspolnik_chorobowa_potwierdzenie_daty")
         self._potwierdzenie_chorobowej = QCheckBox(
             "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza"
         )
@@ -114,6 +118,7 @@ class PanelWspolnika(QGroupBox):
         uklad_chorobowej.addWidget(self._wybor_chorobowej)
         uklad_chorobowej.addWidget(QLabel("zmiana od:"))
         uklad_chorobowej.addWidget(self._pole_chorobowa_od)
+        uklad_chorobowej.addWidget(self._potwierdzenie_daty)
         uklad_chorobowej.addWidget(self._potwierdzenie_chorobowej)
         uklad_chorobowej.addWidget(self._przycisk_chorobowej)
         uklad_chorobowej.addStretch()
@@ -149,6 +154,7 @@ class PanelWspolnika(QGroupBox):
         self._pole_wpis.clear()
         self._pole_wykreslenie.clear()
         self._pole_chorobowa_od.clear()
+        self._potwierdzenie_daty.setChecked(False)
         self._potwierdzenie_chorobowej.setChecked(False)
         self._pole_miesiac.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
@@ -189,6 +195,7 @@ class PanelWspolnika(QGroupBox):
             chorobowa_tekst=str(self._wybor_chorobowej.currentData()),
             od_miesiaca_tekst=self._pole_chorobowa_od.text().strip() or None,
             potwierdzam_korekte_dra=self._potwierdzenie_chorobowej.isChecked(),
+            potwierdzam_date_z_wniosku=self._potwierdzenie_daty.isChecked(),
             opis="Dobrowolna chorobowa wspólnika",
         )
 

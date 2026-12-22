@@ -4146,6 +4146,7 @@ def ustaw_chorobowa_wspolnika(
     chorobowa_tekst: str,
     od_miesiaca_tekst: str | None = None,
     potwierdzam_korekte_dra: bool = False,
+    potwierdzam_date_z_wniosku: bool = False,
 ) -> str:
     """Okno, strona i tryb zdalny: odpowiedź o dobrowolną chorobową wspólnika
     (`uslugi.podatki.ustaw_chorobowa_wspolnika`), ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`.
@@ -4157,6 +4158,7 @@ def ustaw_chorobowa_wspolnika(
         chorobowa_tekst=chorobowa_tekst,
         od_miesiaca_tekst=od_miesiaca_tekst,
         potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+        potwierdzam_date_z_wniosku=potwierdzam_date_z_wniosku,
     )
 
 

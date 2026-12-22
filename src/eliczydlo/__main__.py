@@ -11702,11 +11702,20 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                     chorobowa_tekst=args.chorobowa,
                     od_miesiaca_tekst=args.chorobowa_od,
                     potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+                    potwierdzam_date_z_wniosku=args.potwierdzam_date_z_wniosku,
                 )
                 print(komunikat)
             return 0
-        if args.chorobowa is not None or args.chorobowa_od is not None or args.potwierdzam_korekte_dra:
-            print("BŁĄD: --chorobowa, --chorobowa-od i --potwierdzam-korekte-dra ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od.")
+        if (
+            args.chorobowa is not None
+            or args.chorobowa_od is not None
+            or args.potwierdzam_korekte_dra
+            or args.potwierdzam_date_z_wniosku
+        ):
+            print(
+                "BŁĄD: --chorobowa, --chorobowa-od, --potwierdzam-korekte-dra i --potwierdzam-date-z-wniosku "
+                "ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od."
+            )
             return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
@@ -22024,8 +22033,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     wspolnik_okres_parser.add_argument(
         "--chorobowa-od", default=None, metavar="RRRR-MM-DD",
-        help="pierwszy dzień miesiąca, od którego obowiązuje zmiana chorobowej, nie wcześniej niż dziś; "
-        "pierwsza odpowiedź w okresie tego nie przyjmuje",
+        help="pierwszy dzień miesiąca z wniosku złożonego w ZUS, od którego obowiązuje zmiana chorobowej "
+        "(art. 14 ust. 1 u.s.u.s.); data przeszła wymaga --potwierdzam-date-z-wniosku; zmiana w środku miesiąca "
+        "odmawia; pierwsza odpowiedź w okresie tego nie przyjmuje",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-date-z-wniosku", action="store_true",
+        help="potwierdzam, że --chorobowa-od to dzień wskazany w zgłoszeniu złożonym w ZUS, a nie dzień wpisu "
+        "do programu; wymagane dla daty przed dzisiejszą",
     )
     wspolnik_okres_parser.add_argument(
         "--potwierdzam-korekte-dra", action="store_true",

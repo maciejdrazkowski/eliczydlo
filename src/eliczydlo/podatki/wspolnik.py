@@ -54,6 +54,7 @@ KOD_TYTUL_WARTOSC = "podatki.wspolnik_tytul_wartosc"
 KOD_CHOROBOWA_NIEUSTALONA = "podatki.wspolnik_chorobowa_nieustalona"
 KOD_CHOROBOWA_WARTOSC = "podatki.wspolnik_chorobowa_wartosc"
 KOD_CHOROBOWA_OD = "podatki.wspolnik_chorobowa_od"
+KOD_CHOROBOWA_DATA_PRZESZLA = "podatki.wspolnik_chorobowa_data_przeszla"
 
 #: Tytuł składek właściciela w okresie wspólnika (art. 9 ust. 3 u.s.u.s.): składki z JDG albo składki wspólnika.
 TYTUL_JDG = "jdg"

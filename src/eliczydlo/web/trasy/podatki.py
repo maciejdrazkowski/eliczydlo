@@ -1144,6 +1144,7 @@ def ustaw_chorobowa_wspolnika_strona(
     chorobowa: str = Form(""),
     od_miesiaca: str = Form(""),
     potwierdzam_korekte_dra: bool = Form(False),
+    potwierdzam_date_z_wniosku: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
@@ -1157,6 +1158,7 @@ def ustaw_chorobowa_wspolnika_strona(
                 chorobowa_tekst=chorobowa.strip(),
                 od_miesiaca_tekst=od_miesiaca.strip() or None,
                 potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+                potwierdzam_date_z_wniosku=potwierdzam_date_z_wniosku,
             )
             return {"tekst": komunikat}
 
