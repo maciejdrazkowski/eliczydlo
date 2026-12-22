@@ -97,6 +97,9 @@ _POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
     ("srodki-trwale", "odpis-storno", "--id", "1", "--miesiac", "2027-02"),
     ("srodki-trwale", "wpisy-zbycia"),
     ("srodki-trwale", "nie-srodek", "--faktura-id", "1", "--uzasadnienie", "towar handlowy"),
+    ("ryczalt", "ewidencja", "--rok", "2027"),
+    ("ryczalt", "jpk-ewp", "--od", "2027-01-01", "--do", "2027-01-31"),
+    ("ryczalt", "pit28", "--rok", "2027"),
     ("podatki", "pit36l-xml", "--rok", "2027"),
     ("podatki", "pit36-xml", "--rok", "2027"),
 )

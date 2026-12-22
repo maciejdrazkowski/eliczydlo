@@ -29357,7 +29357,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.rr_polecenie in ("wystaw", "zaplac", "cofnij-zaplate", "korekta", "rozlicz-korekte", "lista", "pdf"):
             return _polecenie_rr(args)
 
-    if args.polecenie == "ryczalt":
+    if args.polecenie == "ryczalt" and args.ryczalt_polecenie is not None:
+        # Ewidencję przychodów prowadzi też spółka cywilna, a spółka z księgami handlowymi nie: bez bramy odczyt
+        # odpowiadałby jej „Brak przychodów” zamiast odmówić.
+        odmowa = _brama_ksiege_kpir(args)
+        if odmowa is not None:
+            return odmowa
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "dodaj":
             return _polecenie_ryczalt_dodaj(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":
