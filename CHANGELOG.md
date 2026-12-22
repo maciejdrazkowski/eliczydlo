@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
+- Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
+- Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
+- Informacja kwartalna SME odmawia, gdy brakuje kursu EBC waluty od 1 stycznia do końca kwartału. Przekroczenie liczy się od początku roku, więc bez tego kursu dzień przekroczenia i termin były zaniżone.
+- Składki właściciela: brak stawki FP albo FS na rok nie odmawia już odliczenia do zaliczki PIT ani składki zdrowotnej, bo odliczenie nie zawiera FP ani FS. Odmowa wraca tam, gdzie FP jest potrzebny: w DRA, w kwocie do zapłaty i w zaległościach, z tym samym komunikatem o stawce.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
@@ -124,6 +129,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Skrzynka: zaliczka CIT za ostatni miesiąc nie znika po samym złożeniu CIT-8. Przy zeznaniu odnotowanym przed zapłatą podatku zdanie podaje warunek z art. 25 ust. 1a ustawy o CIT.
 - Skrzynka: roczny PIT-8AR (do końca stycznia roku następnego, art. 42 ust. 1a PIT) jest w terminach i w Skrzynce za lata z podatkiem zryczałtowanym (zlecenia 12 %, nierezydenci, dywidendy, odsetki wspólnika). Znika po odnotowaniu złożenia.
 - Skrzynka: PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności, których nie odnotowano jako złożonych, zostają w Skrzynce jako „Po terminie” po dniu zaprzestania. Złożony dokument znika.
+- Skrzynka: pozycje IFT-1R i IFT-2R za lata z wypłatami zostają po zmianie roku, aż złożenie zostanie odnotowane w rejestrze złożeń (IFT-1R za rok, IFT-2R za miesiąc końca okresu obrotowego). Pytanie o wypłaty bez rezydencji podaje zakres dat wypłat, a nie rok. Osoba prawna nierezydent poza okresem obrotowym dostaje pozycję „Do decyzji” z prośbą o założenie okresu.
+- Skrzynka: korekta planowanego odpisu na ZFŚS mówi „w końcu roku”, zgodnie z terminem pozycji (31.12).
+- Skrzynka: pozycja o rachunku rozliczeniowym (art. 108e ustawy o VAT) prowadzi do ekranu „Rachunki bankowe”.
 - Skrzynka: brak danych w `config.toml` (np. e-mail podatnika) pokazuje się raz, a nie za każdy z poprzednich niezamkniętych miesięcy.
 - Skrzynka: pozycja dosyłki KSeF w terminie podaje, od kiedy grozi kara z art. 106ni ustawy o VAT (od 1.01.2028), tak jak pozycja po terminie.
 - Likwidacja kończy okres z końcem przyjętego roku obrotowego (CIT art. 8 ust. 6), a nie dniem przed otwarciem plus dwanaście miesięcy. Okres sięgający poza dzień przed otwarciem kończy się swoim zapisanym końcem. Gdy zapisy nie pokazują początku roku, a okres kończy się dniem przed otwarciem, koniec podaje właściciel w polu „Koniec przyjętego roku obrotowego” w oknie, na stronie i w Skrzynce (w wierszu poleceń `--koniec-roku RRRR-MM-DD`); program nie zgaduje go.

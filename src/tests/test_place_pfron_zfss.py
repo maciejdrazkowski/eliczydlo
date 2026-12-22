@@ -555,6 +555,22 @@ def test_skrzynka_zfss_po_30_wrzesnia_pokazuje_korekte_planowanej_kwoty(tmp_path
     assert not [p for p in pozycje if p.identyfikator.startswith("placowe:zfss:2026:20")]
 
 
+def test_skrzynka_zfss_korekta_konczy_sie_z_rokiem_i_mowi_o_koncu_roku(tmp_path, conn, kontekst):
+    """Korekta planowanego odpisu za 2026 r. jest do 31.12.2026 r. włącznie, a 1.01.2027 r. znika, bo termin minął. Zdanie
+    mówi „w końcu roku”, bo pozycja nie wskazuje działania po tym dniu, które znika razem z nią."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+
+    w_roku = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2026, 12, 31))
+    korekty = [p for p in w_roku if p.identyfikator == "placowe:zfss:2026:korekta"]
+    assert [p.termin for p in korekty] == [date(2026, 12, 31)]
+    assert "W końcu roku zapisz faktyczną" in korekty[0].zdanie
+    assert "Po zakończeniu roku" not in korekty[0].zdanie
+
+    po_roku = uslugi_skrzynka._pozycje_wplat_placowych(conn, date(2027, 1, 1))
+    assert not [p for p in po_roku if p.identyfikator == "placowe:zfss:2026:korekta"]
+
+
 def test_skrzynka_zfss_2027_pokazuje_odmowe_zamiast_kwoty(tmp_path, conn, kontekst):
     """50 etatów na 1.01.2027: obowiązek jest, ale podstawa za 2026 r. dopiero z obwieszczenia GUS w 2027 r.
     Obie raty (31.05 i 30.09) pokazują się jako zablokowane, bez wymyślonej kwoty."""

@@ -20,10 +20,31 @@
     <dt>Numer EX</dt><dd>{{ profil.numer_ex }}</dd>
     <dt>Państwa</dt><dd><ul>{% for panstwo in profil.panstwa %}<li>{{ panstwo }}</li>{% endfor %}</ul></dd>
     <dt>Obowiązuje od</dt><dd>{{ profil.od }}</dd>
+    <dt>Uprzednie powiadomienie</dt><dd>{{ profil.uprzednie if profil.uprzednie else "brak daty" }}</dd>
     {% if profil.numer_do %}<dt>Numer EX dezaktywowany</dt><dd>ostatni dzień ważności {{ profil.numer_do }}</dd>{% endif %}
   </dl>
+  {% if not profil.uprzednie %}
+  {{ komunikat("uwaga", "Brak daty uprzedniego powiadomienia. Informacje kwartalne za kwartały przed nadaniem numeru EX zależą od tej daty (art. 113b ust. 16 ustawy o VAT), więc ją wpisz.") }}
+  {% endif %}
   {% else %}
   {{ komunikat("uwaga", "Brak numeru EX. Faktura ze zwolnieniem SME nie przejdzie, dopóki go nie wpiszesz.") }}
+  {% endif %}
+  {% if profil and not profil.numer_do %}
+  <details class="sekcja">
+    <summary>Data uprzedniego powiadomienia (art. 113b ust. 16 ustawy o VAT)</summary>
+    <p class="przytlumiony">Dzień, w którym złożono uprzednie powiadomienie. Od jego kwartału informacja kwartalna jest dopuszczona i trafia do Skrzynki. Dzień musi być przed nadaniem numeru EX.</p>
+    {% call formularz("/sme/uprzednie", "wynik-uprzednie", token_uprzednie, "Zapisz datę") %}
+      {{ pole("data", "Dzień uprzedniego powiadomienia", typ="date", prefiks="upr-") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12 ustawy o VAT)</summary>
+    <p class="przytlumiony">Po przekroczeniu limitu albo utracie zwolnienia naczelnik dezaktywuje numer. Okresy państw się kończą, a po dezaktywacji można wpisać nowy numer.</p>
+    {% call formularz("/sme/dezaktywacja", "wynik-dezaktywacja", token_dezaktywacja, "Dezaktywuj numer") %}
+      {{ pole("dzien", "Dzień postanowienia (pierwszy dzień bez zwolnienia)", typ="date", prefiks="dez-") }}
+      {{ pole("podstawa", "Podstawa z postanowienia", podpowiedz="np. art. 113b ust. 12 pkt 1", prefiks="dez-") }}
+    {% endcall %}
+  </details>
   {% endif %}
   <details class="sekcja">
     <summary>Rezygnacja ze zwolnienia w państwach (art. 113b ust. 10 ustawy o VAT)</summary>
@@ -39,6 +60,7 @@
       {{ pole("numer_ex", "Numer EX", podpowiedz="PLxxxxEX, np. PL123456EX", prefiks="zwo-") }}
       {{ pole("panstwa", "Państwa UE bez Polski, po przecinku", podpowiedz="np. DE,CZ", prefiks="zwo-") }}
       {{ pole("od", "Obowiązuje od", typ="date", prefiks="zwo-") }}
+      {{ pole("uprzednie", "Dzień uprzedniego powiadomienia (przed nadaniem numeru, można pominąć)", wymagane=False, typ="date", prefiks="zwo-") }}
     {% endcall %}
   </details>
 </section>
@@ -75,6 +97,18 @@
       {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC SEK z 2.01.2027", prefiks="kuw-") }}
     {% endcall %}
   </details>
+</section>
+
+<section aria-labelledby="naglowek-korekta-kursu-euro">
+  <div class="karta-naglowek"><h2 id="naglowek-korekta-kursu-euro">Korekta kursu euro EBC roku {{ rok }}</h2></div>
+  <p class="przytlumiony">Korekta zapisuje stary i nowy kurs w dzienniku wraz z powodem. Program wskaże sprzedaże w złotych tego roku, które mogły dostać numer ze zwolnieniem przy starym kursie.</p>
+  {% call formularz("/sme/kurs-popraw", "wynik-kurs-popraw", token_kurs_popraw, "Popraw kurs euro") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("dzien_kursu", "Dzień ogłoszenia kursu", typ="date", prefiks="kpe-") }}
+    {{ pole("kurs", "Poprawny kurs EUR/PLN EBC", podpowiedz="np. 4,2500", tryb="decimal", prefiks="kpe-") }}
+    {{ pole("zrodlo", "Źródło kursu", podpowiedz="np. kurs EBC EUR/PLN z 4.01.2027", prefiks="kpe-") }}
+    {{ pole("powod", "Powód korekty", podpowiedz="np. literówka w kursie", prefiks="kpe-") }}
+  {% endcall %}
 </section>
 
 <section aria-labelledby="naglowek-korekta-kursu">
