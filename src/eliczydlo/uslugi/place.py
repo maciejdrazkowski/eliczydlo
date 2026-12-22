@@ -1947,6 +1947,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
+    """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
+    Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma wymiaru etatu, a minimum za część miesiąca zależy od niego. "
+            "Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            kod="place.wymiar",
+        )
+    licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
+    wymiar = Decimal(licznik) / Decimal(mianownik)
+    return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2024,14 +2038,18 @@ def _licz_pozycje(
         Decimal("0"),
         minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
     )
-    if dni_przepracowane is not None and brutto < minimum:
-        raise NieprawidloweDaneError(
-            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
-            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
-            "Pozycja nie zostanie zapisana.",
-            kod="place.minimalne",
-        )
+    if dni_przepracowane is not None:
+        # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
+        # wymiaru etatu. Próg FP wyżej tego wymiaru nie zależy, więc zostaje bez mnożenia.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
+        if brutto < minimum_odmowy:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
+                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
+                "Pozycja nie zostanie zapisana.",
+                kod="place.minimalne",
+            )
 
     # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
     natura_samochodu = Decimal("0")
