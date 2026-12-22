@@ -143,10 +143,11 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
 
 ## Terminy zgłoszeń w skrzynce
 
-- ZUA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`), bez
-  przesunięcia na dzień roboczy. Pozycja znika, gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót
-  odnotowany w rejestrze złożeń jako nieodrzucony; złożenie innego pliku jej nie zdejmuje. Umowy bez kodu tytułu
-  (nieodpłatne powołanie, umowa o dzieło) nie mają ZUA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
+- ZUA albo ZZA z umowy płacowej z kodem tytułu (ZZA, gdy zakres umowy to sama zdrowotna): 7 dni od `obowiazuje_od`
+  umowy (`uslugi.zus.terminy_zgloszen_zus`), z przesunięciem z soboty i dnia wolnego na dzień roboczy. Pozycja znika,
+  gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` albo `ZZA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót odnotowany w
+  rejestrze złożeń jako nieodrzucony; złożenie innego pliku jej nie zdejmuje. Umowy bez kodu tytułu (nieodpłatne
+  powołanie, umowa o dzieło) nie mają ZUA ani ZZA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
   przez wpis do CEIDG.
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
