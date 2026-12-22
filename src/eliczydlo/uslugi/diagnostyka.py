@@ -78,6 +78,9 @@ class StanSekretow:
     #: Komunikat, gdy certyfikat leży w starym, płaskim układzie katalogu sekretów
     #: i trzeba go przenieść do katalogu podmiotu; `None`, gdy nic do przeniesienia.
     przeniesienie_z_ukladu: str | None = None
+    #: `True`, gdy certyfikat ma być w poświadczeniach systemd, a TEN proces ich nie dostaje (web nie dostaje
+    #: `.p12`). Wtedy brak certyfikatu znaczy „nie sprawdzono tutaj”, a nie „nie ma go”.
+    niesprawdzono_w_procesie: bool = False
 
 
 @dataclass(frozen=True)
@@ -186,6 +189,9 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         if certyfikat is None
         else None
     )
+    # Przy systemd-credentials certyfikat dostaje worker (`LoadCredentialEncrypted` w jednostce web go nie ma).
+    # Brak pliku w tym procesie to więc brak dostępu, nie brak certyfikatu.
+    niesprawdzono = certyfikat is None and core_sekrety.zrodlo_sekretow(cfg) == core_sekrety.ZRODLO_SYSTEMD
     return StanSekretow(
         certyfikat_obecny=certyfikat is not None,
         certyfikat_srodowisko=srodowisko,
@@ -194,6 +200,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
         haslo_p12_format=format_hasla,
         przeniesienie_z_ukladu=przeniesienie,
+        niesprawdzono_w_procesie=niesprawdzono,
     )
 
 
@@ -292,6 +299,16 @@ def _policz_pozycja_automat(automat: StanAutomatu, *, sprawdzono_tekst: str) -> 
 def _policz_pozycja_certyfikat(
     sekrety_stan: StanSekretow, *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
+    if not sekrety_stan.certyfikat_obecny and sekrety_stan.niesprawdzono_w_procesie:
+        return PozycjaDiagnostyki(
+            obszar="Certyfikat",
+            status="uwaga",
+            szczegoly=(
+                f"Nie sprawdzono w tym procesie: certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) leży "
+                "w poświadczeniach workera, a ten proces ich nie dostaje. Termin ważności nie jest tu odczytywany."
+            ),
+            sprawdzono_tekst=sprawdzono_tekst,
+        )
     if not sekrety_stan.certyfikat_obecny:
         return PozycjaDiagnostyki(
             obszar="Certyfikat",
