@@ -663,7 +663,7 @@ class OstrzezenieZaplaty:
     """Jedno ostrzeżenie PRZED zapłatą nieopłaconej faktury zakupu:
     `spoza_wykazu` — najświeższe sprawdzenie rachunku w wykazie MF dało
     wynik odmowny; `inny_rachunek` — rachunek z dokumentu faktury różni
-    się od rachunku, na który ostatnio zapłacono temu samemu sprzedawcy.
+    się od rachunków, na które płacono temu samemu sprzedawcy wcześniej.
     Ostrzeżenie, nie blokada: sprzedawca może mieć nowy rachunek albo
     kilka rachunków, rozstrzyga człowiek."""
 
@@ -744,28 +744,33 @@ def _najnowsze_sprawdzenie(
 def _rachunki_poprzedniej_platnosci(
     conn: sqlite3.Connection, nip: str
 ) -> frozenset[str]:
-    """Zestaw rachunków z dokumentów OSTATNIEJ OPŁACONEJ faktury tego
-    sprzedawcy: opłacona = ma pozycję wyciągu przypiętą przez dopasowanie
-    (`wyciag_pozycja.faktura_zakupu_id`), najnowsza po dacie waluty
-    pozycji. Dostawca z kilkoma rachunkami (np. zwykłym i VAT) ma wszystkie
-    w zestawie, więc nowy rachunek jest „inny" tylko wtedy, gdy nie należy
-    do żadnego ze starych. Faktury bez dokumentu XML nie wchodzą do zestawu;
+    """Zestaw rachunków, na które program WIE, że płacono temu sprzedawcy: rachunek z każdej pozycji wyciągu
+    z ujemną kwotą przypiętej do jego faktury (przelew wyszedł tam, gdzie wskazuje wyciąg) oraz rachunki z
+    dokumentów wszystkich jego opłaconych faktur (`wyciag_pozycja.faktura_zakupu_id`). Dostawca z kilkoma
+    rachunkami (np. zwykłym i VAT) ma wszystkie w zestawie, więc nowy rachunek jest „inny" tylko wtedy, gdy nie należy
+    do żadnego ze starych. Faktura bez dokumentu XML wnosi tylko rachunek z wyciągu;
     pusty zestaw znaczy brak wiedzy, nie zgadywanie."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
-        wiersz = conn.execute(
-            "SELECT f.id FROM faktura_zakupu AS f "
-            "JOIN wyciag_pozycja AS w ON w.faktura_zakupu_id = f.id "
-            "WHERE f.sprzedawca_nip = ? "
-            "ORDER BY w.data_waluty DESC, w.id DESC LIMIT 1",
+        pozycje = conn.execute(
+            "SELECT w.faktura_zakupu_id, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
+            "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id "
+            "WHERE f.sprzedawca_nip = ?",
             (nip,),
-        ).fetchone()
+        ).fetchall()
     finally:
         conn.row_factory = poprzednie
-    if wiersz is None:
-        return frozenset()
-    return frozenset(rachunki_faktury_zakupu(conn, wiersz["id"]))
+    znane: set[str] = set()
+    faktury: set[int] = set()
+    for w in pozycje:
+        faktury.add(int(w["faktura_zakupu_id"]))
+        if Decimal(w["kwota"]) < 0:
+            znane.add(_znormalizuj(w["kontrahent_rachunek"] or ""))
+    znane.discard("")
+    for faktura_id in sorted(faktury):
+        znane.update(rachunki_faktury_zakupu(conn, faktura_id))
+    return frozenset(znane)
 
 
 def _od_miesiecy_wstecz(dzisiaj: date, miesiace: int) -> date:
@@ -783,7 +788,7 @@ def ostrzezenia_przed_zaplata_zakupow(
 ) -> tuple[OstrzezenieZaplaty, ...]:
     """Faktury zakupu NIEOPLACONE (bez pozycji wyciągu), których rachunek
     z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
-    rachunku ostatniej płatności temu samemu sprzedawcy. Zapłata jest
+    rachunków, na które płacono temu sprzedawcy. Zapłata jest
     krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
     niezależnie od progu 15 000 zł: fałszywy rachunek kosztuje pieniądze
     także poniżej progu kosztu z art. 22p."""

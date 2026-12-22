@@ -323,3 +323,43 @@ def test_awaria_po_odmowie_nie_zdejmuje_ostrzezenia_spoza_wykazu(conn, cfg, tmp_
     assert [(o.rodzaj, o.faktura_zakupu_id, o.brutto) for o in ostrzezenia] == [
         ("spoza_wykazu", faktura_id, Decimal("18450.00"))
     ]
+
+
+_RACHUNEK_B_CYFRY = "10249010140000071219812876"
+
+
+def _zasiej_platnosc_z_wyciagu(conn, faktura_id: int, rachunek: str, data_waluty: str, kwota: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+             typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
+             pewnosc_dopasowania, data_zlecenia)
+        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
+        """,
+        (data_waluty, f"-{kwota}", f"hash-{faktura_id}", rachunek, faktura_id, data_waluty),
+    )
+    conn.commit()
+
+
+def test_inny_rachunek_porownuje_z_rachunkami_wszystkich_oplaconych_faktur(conn, tmp_path):
+    """Ostatnia opłacona faktura dostawcy nie ma NrRB w dokumencie, więc wzorzec z dokumentu był pusty, a
+    wcześniejsze przelewy poszły na rachunek A z wyciągu. Nowa nieopłacona faktura 2000,00 zł z rachunkiem B
+    musi dostać ostrzeżenie `inny_rachunek` z rachunkiem A jako poprzednim."""
+    zaplacona_a = _zasiej_fakture_zakupu(conn, "1000.00", "FZ/PLA")
+    _zasiej_platnosc_z_wyciagu(conn, zaplacona_a, _RACHUNEK_CYFRY, "2026-08-25", "1000.00")
+    ostatnia_bez_nrrb = _zasiej_fakture_zakupu(conn, "300.00", "FZ/BEZ-NRRB")
+    _zasiej_platnosc_z_wyciagu(conn, ostatnia_bez_nrrb, _RACHUNEK_CYFRY, "2026-09-02", "300.00")
+    nowa = _zasiej_fakture_zakupu(conn, "2000.00", "FZ/NOWA")
+    xml = tmp_path / "nowa.xml"
+    xml.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_B_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), nowa))
+    conn.commit()
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 9, 1))
+    assert [
+        (o.rodzaj, o.faktura_zakupu_id, o.rachunek, o.rachunek_poprzedni, o.brutto) for o in ostrzezenia
+    ] == [("inny_rachunek", nowa, _RACHUNEK_B_CYFRY, _RACHUNEK_CYFRY, Decimal("2000.00"))]
