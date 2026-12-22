@@ -404,10 +404,12 @@ def test_blad_rejestru_vat_po_wysylce_cofa_zapis_a_dokoncz_domyka_sprawe(conn, c
     assert len(_wysylki_faktur(zapytania)) == 1, "dokończenie nie wysyła faktury drugi raz"
 
 
-def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
+def test_storno_do_zamknietego_sierpnia_zostaje_biuru(conn, cfg, monkeypatch, kontekst):
     """Faktura w KSeF, miesiąc zamknięty. Odmowa mówi, czego brakuje, i nie podaje komendy, bo przychód
-    nie może iść do późniejszego miesiąca. Rejestr VAT jest zasilony mimo odmowy KPiR, a ręczne ujęcie
-    poza komunikatem domyka sprawę bez braków."""
+    nie może iść do późniejszego miesiąca. Program nie wpisuje przychodu do zamkniętego sierpnia i nie
+    przenosi go do września: faktura z 25.08 ma przychód w sierpniu (art. 14 ust. 1c PIT), więc wrzesień
+    nie jest poprawnym wynikiem. Faktura zostaje na liście niezaksięgowanych do rozstrzygnięcia przez biuro,
+    a rejestr VAT jest zasilony."""
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
@@ -421,32 +423,29 @@ def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kont
     braki = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert len(braki) == 1 and braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
-    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        rok=2026,
-        miesiac="2026-09",
-        data_zdarzenia=date(2026, 9, 1),
-        nip_kontrahenta="1111111111",
-        nazwa_kontrahenta="Gmina Testowa",
-        opis="Faktura FV/2026/1 z 2026-08-25",
-        kwota_netto=Decimal("1234.56"),
-        nip_pracodawcow=[],
-        nr_ksef=_KSEF_NUMBER,
-        zrodlo_id=faktura_id,
-    )
-
-    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
-    conn.row_factory = sqlite3.Row
-    wpisy = conn.execute(
-        "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
-    ).fetchall()
-    assert [(w["miesiac"], w["kol11_razem_przychod"]) for w in wpisy] == [("2026-09", "1234.56")]
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 25),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura FV/2026/1 z 2026-08-25",
+            kwota_netto=Decimal("1234.56"),
+            nip_pracodawcow=[],
+            nr_ksef=_KSEF_NUMBER,
+            zrodlo_id=faktura_id,
+        )
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+    assert len(uslugi_faktury.niezaksiegowane(cfg, conn)) == 1
     vat = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchall()
-    assert [w["okres"] for w in vat] == ["2026-08"], "dokładnie jeden wiersz VAT, w sierpniu"
+    assert [w[0] for w in vat] == ["2026-08"], "dokładnie jeden wiersz VAT, w sierpniu"
 
 
 def test_dokonczenie_w_zamknietym_miesiacu_zwraca_odmowe_z_komenda(conn, cfg, monkeypatch, kontekst):
