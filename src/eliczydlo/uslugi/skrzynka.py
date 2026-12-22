@@ -2306,8 +2306,9 @@ def _pozycje_terminow(
 
 def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """IFT za poprzedni rok, z wypłat wspólników i umów zlecenia albo dzieła. Nierezydent osoba fizyczna: IFT-1R
-    do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R do końca marca roku następnego
-    (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny, więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
+    do końca lutego (art. 42 ust. 2 pkt 2 PIT). Nierezydent osoba prawna: IFT-2R za każdy zamknięty okres obrotowy
+    spółki, do końca trzeciego miesiąca po jego końcu (art. 26 ust. 3 pkt 2 i ust. 3a CIT). Każdy termin jest osobny,
+    więc po terminie IFT-1R IFT-2R nadal jest w skrzynce.
     Wypłaty bez wpisanej rezydencji to pytanie, nie zgadywanie. Rezydent Polski nie daje pozycji. JDG ma w zestawieniu
     tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     rok = dzisiaj.year - 1
@@ -2317,22 +2318,34 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
         reguly_cykliczne=(),
         terminy_jednorazowe=((koniec_lutego, "IFT-1R za poprzedni rok"),),
     )
-    termin_2r = najblizsze(
-        dzisiaj,
-        reguly_cykliczne=(),
-        terminy_jednorazowe=((date(dzisiaj.year, 3, 31), "IFT-2R za poprzedni rok"),),
-    )
     zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
     pozycje: list[PozycjaSkrzynki] = []
     if zestawienie.ift1r and termin_1r:
         pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r[0].data, dzisiaj))
-    if zestawienie.ift2r and termin_2r:
-        pozycje.append(_pozycja_ift2r_nierezydent(zestawienie.ift2r, rok, termin_2r[0].data, dzisiaj))
+    pozycje.extend(_pozycje_ift2r(cfg, conn, dzisiaj))
     if zestawienie.bez_rezydencji and termin_1r:
         pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r[0].data, dzisiaj))
     if zestawienie.rozbiezne and termin_1r:
         pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r[0].data, dzisiaj))
     return tuple(pozycje)
+
+
+def _pozycje_ift2r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[PozycjaSkrzynki]:
+    """IFT-2R za każdy zamknięty okres obrotowy spółki, jeśli jego termin ustawowy (art. 26 ust. 3a CIT) jeszcze nie
+    minął. Okres, który trwa albo kończy się dziś, nie ma pozycji: jego wypłaty są jeszcze niepełne."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for rok in (dzisiaj.year - 1, dzisiaj.year):
+        for grupa in uslugi_ift.zestawienie(cfg, conn, rok).ift2r:
+            if grupa.okres.data_do >= dzisiaj:
+                continue
+            termin = najblizsze(
+                dzisiaj,
+                reguly_cykliczne=(),
+                terminy_jednorazowe=((grupa.termin, "IFT-2R za okres obrotowy"),),
+            )
+            if termin:
+                pozycje.append(_pozycja_ift2r_nierezydent(grupa, termin[0].data, dzisiaj))
+    return pozycje
 
 
 def _pozycja_ift_rozbiezne(
@@ -2410,17 +2423,28 @@ def _pozycja_ift1r_nierezydent(
     )
 
 
-def _pozycja_ift2r_nierezydent(
-    wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
-) -> PozycjaSkrzynki:
+def _pozycja_ift2r_nierezydent(grupa: uslugi_ift.GrupaIft2r, termin: date, dzisiaj: date) -> PozycjaSkrzynki:
+    okres = grupa.okres
+    rok = okres.data_do.year
+    wyplaty = grupa.wyplaty
     kwota, pit = _kwoty_wyplat(wyplaty)
+    # Dla roku kalendarzowego klucz zostaje `rok`, jak w stanie skrzynki sprzed zmiany okresu.
+    if okres.data_od == date(rok, 1, 1) and okres.data_do == date(rok, 12, 31):
+        identyfikator = f"placowe:ift2r:{rok}:nierezydent"
+        nazwa = str(rok)
+        kiedy = f"W {rok} r."
+    else:
+        zakres = f"{okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}"
+        identyfikator = f"placowe:ift2r:{okres.data_od.isoformat()}:{okres.data_do.isoformat()}:nierezydent"
+        nazwa = f"okres {zakres}"
+        kiedy = f"W okresie {zakres}"
     return PozycjaSkrzynki(
-        identyfikator=f"placowe:ift2r:{rok}:nierezydent",
+        identyfikator=identyfikator,
         kategoria="Terminy",
         waga="Wysoki",
-        tytul=f"IFT-2R za {rok}: wypłaty dla nierezydenta osoby prawnej",
+        tytul=f"IFT-2R za {nazwa}: wypłaty dla nierezydenta osoby prawnej",
         zdanie=(
-            f"W {rok} r. było {len(wyplaty)} wypłat dla nierezydentów (osoby prawne) na kwotę {kwota} zł, "
+            f"{kiedy} było {len(wyplaty)} wypłat dla nierezydentów (osoby prawne) na kwotę {kwota} zł, "
             f"podatek {pit} zł. Złóż IFT-2R (art. 26 ust. 3 pkt 2 i ust. 3a CIT) i przepisz kwoty z zestawienia; "
             "program nie wypełnia wzoru tej deklaracji." + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
