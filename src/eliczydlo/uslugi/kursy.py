@@ -101,6 +101,8 @@ def uzupelnij_kurs_zakupu(
     kontekst: Kontekst,
     kurs: Decimal | None = None,
     tabela: str | None = None,
+    kurs_vat_reczny: Decimal | None = None,
+    tabela_vat_reczna: str | None = None,
     z_nbp: bool = False,
     client: httpx.Client | None = None,
 ) -> WynikUzupelnieniaKursu:
@@ -110,12 +112,21 @@ def uzupelnij_kurs_zakupu(
     dzień roboczy przed wystawieniem).
 
     Kurs VAT (art. 31a ustawy o VAT) pobiera tryb `z_nbp`, gdy jego dzień tabeli różni się od
-    dnia kursu PIT. Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
-    zakup się nie zaksięguje. Brak kursu albo błąd sieci to odmowa bez zapisu. Netto w złotych
-    liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę."""
-    if z_nbp == (kurs is not None or tabela is not None):
+    dnia kursu PIT). Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
+    zakup się nie zaksięguje. Kurs VAT można też wpisać ręcznie (`kurs_vat_reczny`, `tabela_vat_reczna`),
+    tak jak kurs PIT, bo tabela A NBP nie ma walut z tabeli B. Brak kursu albo błąd sieci to odmowa bez zapisu.
+    Netto w złotych liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę."""
+    reczny_pit = kurs is not None or tabela is not None
+    reczny_vat = kurs_vat_reczny is not None or tabela_vat_reczna is not None
+    if z_nbp and (reczny_pit or reczny_vat):
         raise NieprawidloweDaneError(
-            "Podaj albo --z-nbp, albo kurs i tabelę z tab NBP, dokładnie jedno z dwóch.",
+            "Podaj albo --z-nbp, albo kurs i tabelę z tab NBP (PIT) i kurs i tabelę VAT wpisane ręcznie, "
+            "nie jedno i drugie.",
+            kod="kurs.tryb",
+        )
+    if not z_nbp and not reczny_pit and not reczny_vat:
+        raise NieprawidloweDaneError(
+            "Podaj --z-nbp albo kurs i tabelę z tab NBP (PIT); dla waluty spoza tabeli A także kurs i tabelę VAT.",
             kod="kurs.tryb",
         )
     poprzednie = conn.row_factory
@@ -123,7 +134,7 @@ def uzupelnij_kurs_zakupu(
     try:
         wiersz = conn.execute(
             "SELECT numer_faktury, waluta, netto, data_wystawienia, data_wykonania, data_zaplaty, "
-            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku "
+            "kurs_nbp, tabela_nbp, netto_pln, kurs_vat, data_obowiazku, usluga_zwolniona "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
@@ -137,7 +148,7 @@ def uzupelnij_kurs_zakupu(
             kod="kurs.faktura_pln",
         )
     pit_zapisany = wiersz["kurs_nbp"] is not None
-    if not z_nbp and pit_zapisany:
+    if reczny_pit and pit_zapisany:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} ma już kurs NBP; program nie nadpisuje zapisanego kursu.",
             kod="kurs.juz_jest",
@@ -149,7 +160,20 @@ def uzupelnij_kurs_zakupu(
         date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
     )
     pit_potrzebny = not pit_zapisany
-    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz)
+    # Usługa zwolniona z importu nie ma VAT do przeliczenia: kurs VAT jej nie dotyczy, a zapis kursu zmieniłby
+    # dzień obowiązku, którego zapłata nie przesuwa przy zerowym VAT.
+    vat_potrzebny = rv_model.kurs_vat_brakuje(wiersz) and wiersz["usluga_zwolniona"] != 1
+    if reczny_vat and not vat_potrzebny:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer_faktury']} nie potrzebuje kursu VAT: "
+            "brak VAT do przeliczenia (usługa zwolniona) albo kurs VAT jest już zapisany z dnia obowiązku.",
+            kod="kurs.vat_niepotrzebny",
+        )
+    if pit_potrzebny and not z_nbp and not reczny_pit:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer_faktury']} nie ma kursu PIT: podaj kurs i tabelę z tab NBP albo --z-nbp.",
+            kod="kurs.pit_brak",
+        )
     if z_nbp and not pit_potrzebny and not vat_potrzebny:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} ma już kurs NBP i kurs VAT, jeśli jest potrzebny; "
@@ -198,6 +222,14 @@ def uzupelnij_kurs_zakupu(
                     kod="kurs.nbp_niedostepny",
                 )
             kurs_vat, tabela_vat, publikacja_vat = wynik_vat.kurs, wynik_vat.tabela, wynik_vat.data_publikacji
+        elif vat_potrzebny and reczny_vat:
+            if kurs_vat_reczny is None or kurs_vat_reczny <= 0:
+                raise NieprawidloweDaneError("Kurs VAT musi być dodatni.", kod="kurs.zle_dane")
+            if tabela_vat_reczna is None or not tabela_vat_reczna.strip():
+                raise NieprawidloweDaneError(
+                    "Podaj numer tabeli NBP dla kursu VAT, np. 173/A/NBP/2026.", kod="kurs.zle_dane"
+                )
+            kurs_vat, tabela_vat = kurs_vat_reczny, tabela_vat_reczna.strip()
 
         with transakcja(conn):
             if pit_potrzebny:

@@ -381,9 +381,11 @@ def uzupelnij_kurs(
     tryb: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    kurs_vat: str = Form(""),
+    tabela_vat: str = Form(""),
 ) -> Response:
-    """Uzupełnienie kursu NBP faktury zakupu w walucie (K2.3). `tryb` = `reczny`: kurs i tabela
-    z formularza, zapis od razu jak w CLI. `tryb` = `nbp`: kurs z NBP idzie przez kolejkę
+    """Uzupełnienie kursu NBP faktury zakupu w walucie (K2.3). `tryb` = `reczny`: kurs PIT i tabela oraz
+    kurs VAT i tabela z formularza, zapis od razu jak w CLI. `tryb` = `nbp`: kurs z NBP idzie przez kolejkę
     (strona nie ma sieci), a zapis robi worker tą samą funkcją. Puste pole kursu nie jest zgadywane."""
     if tryb == "nbp":
         token = operacje.sprawdz_token(token_operacji)
@@ -404,6 +406,8 @@ def uzupelnij_kurs(
         raise HTTPException(status_code=400, detail="Kurs: wybierz tryb nbp albo reczny.")
     kurs_napis = kurs.strip() or None
     tabela_napis = tabela.strip() or None
+    kurs_vat_napis = kurs_vat.strip() or None
+    tabela_vat_napis = tabela_vat.strip() or None
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -414,11 +418,17 @@ def uzupelnij_kurs(
                 kontekst=kon.kontekst(f"strona: ręczny kurs faktury zakupu id {faktura_id}"),
                 kurs=kurs_napis,
                 tabela=tabela_napis,
+                kurs_vat=kurs_vat_napis,
+                tabela_vat=tabela_vat_napis,
             )
-            return {
-                "wynik": f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela}). "
-                f"Netto w złotych dla KPiR: {wynik.netto_pln} zł."
-            }
+            if wynik.zrodlo == "zapisany":
+                tekst = f"Kurs PIT był już zapisany ({wynik.kurs}, tabela {wynik.tabela})."
+            else:
+                tekst = f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} (tabela {wynik.tabela})."
+            tekst += f" Netto w złotych dla KPiR: {wynik.netto_pln} zł."
+            if wynik.kurs_vat is not None:
+                tekst += f" Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} (tabela {wynik.tabela_vat})."
+            return {"wynik": tekst}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj, odmowa_zwalnia_token=True

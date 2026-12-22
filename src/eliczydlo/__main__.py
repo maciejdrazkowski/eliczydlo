@@ -6170,6 +6170,8 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "kurs uzupelnij"),
             kurs=args.kurs,
             tabela=args.tabela,
+            kurs_vat=args.kurs_vat,
+            tabela_vat=args.tabela_vat,
             z_nbp=args.z_nbp,
         )
     except NieprawidloweDaneError as e:
@@ -6190,11 +6192,14 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
         print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
     if wynik.kurs_vat is not None:
-        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się tylko z NBP, gdy dzień tabeli VAT różni się od dnia PIT.
-        assert wynik.data_publikacji_vat is not None
+        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się wtedy, gdy dzień tabeli VAT różni się od dnia PIT.
+        # Wpis ręczny nie ma dnia publikacji, kurs z NBP ma.
+        if wynik.data_publikacji_vat is not None:
+            zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
+        else:
+            zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
         print(
-            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} "
-            f"(z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()})."
+            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} ({zrodlo_vat})."
         )
     return 0
 
@@ -22153,6 +22158,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     uzupelnij_parser.add_argument("--kurs", default=None, metavar="KURS", help="kurs wpisany z tab NBP, np. 4,3100")
     uzupelnij_parser.add_argument(
         "--tabela", default=None, metavar="TABELA", help="numer tabeli NBP, np. 173/A/NBP/2026"
+    )
+    uzupelnij_parser.add_argument(
+        "--kurs-vat",
+        default=None,
+        metavar="KURS",
+        help="kurs VAT wpisany z tab NBP z dnia przed powstaniem obowiązku, gdy waluta nie jest w tabeli A",
+    )
+    uzupelnij_parser.add_argument(
+        "--tabela-vat", default=None, metavar="TABELA", help="numer tabeli NBP dla kursu VAT, np. 173/B/NBP/2026"
     )
     nbp_parser = kurs_sub.add_parser(
         "nbp",
