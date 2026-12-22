@@ -371,7 +371,7 @@ def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji,
 @pokrywa_mutacje("popraw_podstawe_okresu")
 def test_popraw_podstawy_odmawia_na_stronie_gdy_okres_ma_oplacony_miesiac(klient, konto, csrf_sesji, ustawienia):
     """F04-1 / F04-2: okres z wpłatą za styczeń nie przyjmuje poprawy wstecz. Strona pokazuje tę samą odmowę
-    co CLI i okno: zamknij okres na 31.01.2026 i nowy okres od 1.02.2026 z nową podstawą. Podstawa zostaje 5652.00."""
+    co CLI i okno: bez potwierdzenia korekty DRA za styczeń. Podstawa zostaje 5652.00."""
     _osoba(klient, csrf_sesji)
     _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
     okres_id = _id_okresu(ustawienia)
@@ -380,9 +380,32 @@ def test_popraw_podstawy_odmawia_na_stronie_gdy_okres_ma_oplacony_miesiac(klient
         f"{URL}/okres-podstawa",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pr", "okres_id": str(okres_id), "podstawa_deklarowana": "6019.80"},
     )
-    assert "komunikat-blad" in odp.text and "zamknij okres na 2026-01-31" in odp.text, odp.text
+    assert "komunikat-blad" in odp.text and "rozliczone miesiące 2026-01" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("5652.00",)]
     assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 0
+
+
+@pokrywa_mutacje("popraw_podstawe_okresu")
+def test_popraw_podstawy_z_potwierdzeniem_korekty_przechodzi_i_wymienia_miesiace(klient, konto, csrf_sesji, ustawienia):
+    """F04-1: z zaznaczonym potwierdzeniem korekty DRA poprawa przechodzi, a komunikat na stronie wymienia
+    miesiąc do korekty. Podstawa zapisana, dziennik ma jedną zmianę."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia), podstawa_deklarowana="5652.00")
+    okres_id = _id_okresu(ustawienia)
+    _wplata_skladki(ustawienia, "2026-01")
+    odp = klient.post(
+        f"{URL}/okres-podstawa",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "pk",
+            "okres_id": str(okres_id),
+            "podstawa_deklarowana": "6019.80",
+            "potwierdzam_korekte_dra": "1",
+        },
+    )
+    assert "Poprawiono podstawę okresu" in odp.text and "Za miesiące 2026-01 trzeba złożyć korektę DRA" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_deklarowana FROM okres_ubezpieczenia") == [("6019.80",)]
+    assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_podstawa") == 1
 
 
 @pokrywa_mutacje("popraw_podstawe_okresu")

@@ -951,6 +951,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         okres_id=1,
         obowiazuje_do_tekst="2026-12-31",
+        potwierdzam_korekte_dra=False,
     ),
     "popraw_podstawe_okresu": lambda cfg, conn: uslugi_podatki.popraw_podstawe_okresu(
         cfg,
@@ -958,6 +959,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         okres_id=1,
         podstawa_tekst="5652,00",
+        potwierdzam_korekte_dra=False,
     ),
     "zapisz_podstawe_mzp": lambda cfg, conn: uslugi_podatki.zapisz_podstawe_mzp(
         cfg,
@@ -966,6 +968,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         ubezpieczony_id=1,
         rok=2027,
         kwota_tekst="2465,76",
+        potwierdzam_korekte_dra=False,
     ),
     "zapisz_skladke_reczna": lambda cfg, conn: uslugi_podatki.zapisz_skladke_reczna(
         cfg,

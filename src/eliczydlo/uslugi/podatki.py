@@ -2394,6 +2394,13 @@ def zapisz_skladke_reczna(
         return id_wpisu
 
 
+def _komunikat_korekty(tekst: str, miesiace: tuple[str, ...]) -> str:
+    """Komunikat zapisu z miesiącami, za które trzeba złożyć korektę DRA. Program jej nie składa."""
+    if not miesiace:
+        return tekst
+    return f"{tekst} Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2401,17 +2408,25 @@ def zamknij_okres_ubezpieczenia(
     kontekst: Kontekst,
     okres_id: int,
     obowiazuje_do_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool,
+) -> str:
     """`Zamknij okres` (CLI `podatki okres-zamknij`, okno, strona): ustanie obowiązku od dnia po
     ostatnim dniu okresu, np. przed zawieszeniem albo po wykreśleniu z KRS. Okres, który trwa,
-    dostaje datę końca; następny okres pilnuje baza. Dziennik ma stan przed i po."""
+    dostaje datę końca; następny okres pilnuje baza. Dziennik ma stan przed i po oraz miesiące do korekty DRA.
+    Zwraca komunikat dla użytkownika."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Obowiązuje do"
     )
     with operacja(conn, kontekst), transakcja(conn):
-        przed, po = podatki_ubezpieczenie.zamknij_okres(
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_zamkniecia(
             conn, okres_id=okres_id, obowiazuje_do=obowiazuje_do
+        )
+        przed, po = podatki_ubezpieczenie.zamknij_okres(
+            conn,
+            okres_id=okres_id,
+            obowiazuje_do=obowiazuje_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -2422,9 +2437,12 @@ def zamknij_okres_ubezpieczenia(
             dane_po={
                 "obowiazuje_od": przed.obowiazuje_od.isoformat(),
                 "obowiazuje_do": po.obowiazuje_do.isoformat() if po.obowiazuje_do else None,
+                "miesiace_do_korekty_dra": list(do_korekty),
             },
         )
-        return okres_id
+    return _komunikat_korekty(
+        f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.isoformat()}.", do_korekty
+    )
 
 
 def popraw_podstawe_okresu(
@@ -2434,14 +2452,20 @@ def popraw_podstawe_okresu(
     kontekst: Kontekst,
     okres_id: int,
     podstawa_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool,
+) -> str:
     """`Popraw podstawę okresu` (CLI `podatki okres-podstawa`, okno, strona). Pusta podstawa to brak
-    deklaracji i odmowa trybu, tak jak przy zapisie okresu. Dla Małego ZUS Plus odmawia (podstawa na rok)."""
+    deklaracji i odmowa trybu, tak jak przy zapisie okresu. Dla Małego ZUS Plus odmawia (podstawa na rok).
+    Rozliczone miesiące okresu przelicza tylko z `potwierdzam_korekte_dra`; zwraca komunikat."""
     uslugi_kpir.wymagaj_kpir(cfg)
     podstawa = podstawa_tekst.strip() or None
     with operacja(conn, kontekst), transakcja(conn):
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_poprawy(conn, okres_id=okres_id)
         przed, po = podatki_ubezpieczenie.popraw_podstawe_okresu(
-            conn, okres_id=okres_id, podstawa_deklarowana=podstawa
+            conn,
+            okres_id=okres_id,
+            podstawa_deklarowana=podstawa,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -2449,9 +2473,12 @@ def popraw_podstawe_okresu(
             encja="okres_ubezpieczenia",
             encja_id=okres_id,
             dane_przed={"podstawa_deklarowana": przed.podstawa_deklarowana},
-            dane_po={"podstawa_deklarowana": po.podstawa_deklarowana},
+            dane_po={
+                "podstawa_deklarowana": po.podstawa_deklarowana,
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-        return okres_id
+    return _komunikat_korekty(f"Poprawiono podstawę okresu ubezpieczenia nr {okres_id}.", do_korekty)
 
 
 def zapisz_podstawe_mzp(
@@ -2462,15 +2489,23 @@ def zapisz_podstawe_mzp(
     ubezpieczony_id: int,
     rok: int,
     kwota_tekst: str,
-) -> int:
+    potwierdzam_korekte_dra: bool,
+) -> str:
     """Podstawa Małego ZUS Plus na rok kalendarzowy (CLI `podatki mzp-zapisz`, okno, strona). Podstawa
     z wyliczenia `podatki mzp-podstawa` jest kwotą do zatwierdzenia, zapisuje ją właściciel tym
     poleceniem. Zapis trafia do dziennika ze stanem przed."""
     uslugi_kpir.wymagaj_kpir(cfg)
     kwota = parsuj_kwote(kwota_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        id_wpisu, poprzednia = podatki_ubezpieczenie.zapisz_podstawe_mzp(
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_mzp(
             conn, ubezpieczony_id=ubezpieczony_id, rok=rok, kwota=kwota
+        )
+        id_wpisu, poprzednia = podatki_ubezpieczenie.zapisz_podstawe_mzp(
+            conn,
+            ubezpieczony_id=ubezpieczony_id,
+            rok=rok,
+            kwota=kwota,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -2478,9 +2513,16 @@ def zapisz_podstawe_mzp(
             encja="podstawa_mzp_roku",
             encja_id=id_wpisu,
             dane_przed=None if poprzednia is None else {"kwota": f"{poprzednia:.2f}"},
-            dane_po={"ubezpieczony_id": ubezpieczony_id, "rok": rok, "kwota": f"{kwota:.2f}"},
+            dane_po={
+                "ubezpieczony_id": ubezpieczony_id,
+                "rok": rok,
+                "kwota": f"{kwota:.2f}",
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-        return id_wpisu
+    return _komunikat_korekty(
+        f"Zapisano podstawę Małego ZUS Plus na {rok} rok: {kwota:.2f} zł (wpis nr {id_wpisu}).", do_korekty
+    )
 
 
 def zapisz_podstawe_etatu(

@@ -3418,10 +3418,16 @@ def zamknij_okres_ubezpieczenia(
     kontekst: Kontekst,
     okres_id: int,
     obowiazuje_do_tekst: str,
-) -> int:
-    """Zamknięcie okresu ubezpieczenia, który trwa (CLI `podatki okres-zamknij`, okno, strona)."""
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Zamknięcie okresu ubezpieczenia, który trwa (CLI `podatki okres-zamknij`, okno, strona). Zwraca komunikat."""
     return uslugi_podatki.zamknij_okres_ubezpieczenia(
-        cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_do_tekst=obowiazuje_do_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -3432,10 +3438,16 @@ def popraw_podstawe_okresu(
     kontekst: Kontekst,
     okres_id: int,
     podstawa_tekst: str,
-) -> int:
-    """Poprawa zadeklarowanej podstawy okresu (CLI `podatki okres-podstawa`, okno, strona)."""
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Poprawa zadeklarowanej podstawy okresu (CLI `podatki okres-podstawa`, okno, strona). Zwraca komunikat."""
     return uslugi_podatki.popraw_podstawe_okresu(
-        cfg, conn, kontekst=kontekst, okres_id=okres_id, podstawa_tekst=podstawa_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        podstawa_tekst=podstawa_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 
@@ -3447,10 +3459,17 @@ def zapisz_podstawe_mzp(
     ubezpieczony_id: int,
     rok: int,
     kwota_tekst: str,
-) -> int:
-    """Podstawa Małego ZUS Plus na rok (CLI `podatki mzp-zapisz`, okno, strona)."""
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Podstawa Małego ZUS Plus na rok (CLI `podatki mzp-zapisz`, okno, strona). Zwraca komunikat."""
     return uslugi_podatki.zapisz_podstawe_mzp(
-        cfg, conn, kontekst=kontekst, ubezpieczony_id=ubezpieczony_id, rok=rok, kwota_tekst=kwota_tekst
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+        rok=rok,
+        kwota_tekst=kwota_tekst,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 

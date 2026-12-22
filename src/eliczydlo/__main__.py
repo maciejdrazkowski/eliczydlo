@@ -10074,19 +10074,20 @@ def _polecenie_podatki_okres_zamknij(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        okres_id = uslugi_podatki.zamknij_okres_ubezpieczenia(
+        komunikat = uslugi_podatki.zamknij_okres_ubezpieczenia(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki okres-zamknij nr {args.okres} do {args.do}"),
             okres_id=args.okres,
             obowiazuje_do_tekst=args.do,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {args.do}.")
+    print(komunikat)
     return 0
 
 
@@ -10097,19 +10098,20 @@ def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        okres_id = uslugi_podatki.popraw_podstawe_okresu(
+        komunikat = uslugi_podatki.popraw_podstawe_okresu(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki okres-podstawa nr {args.okres}"),
             okres_id=args.okres,
             podstawa_tekst=args.kwota or "",
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Poprawiono podstawę okresu ubezpieczenia nr {okres_id}.")
+    print(komunikat)
     return 0
 
 
@@ -10120,20 +10122,21 @@ def _polecenie_podatki_mzp_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        id_wpisu = uslugi_podatki.zapisz_podstawe_mzp(
+        komunikat = uslugi_podatki.zapisz_podstawe_mzp(
             cfg,
             conn,
             kontekst=_kontekst(cfg, f"podatki mzp-zapisz rok {args.rok}"),
             ubezpieczony_id=args.ubezpieczony,
             rok=args.rok,
             kwota_tekst=args.kwota,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
         conn.close()
-    print(f"Zapisano podstawę Małego ZUS Plus na {args.rok} rok: {args.kwota} zł (wpis nr {id_wpisu}).")
+    print(komunikat)
     return 0
 
 
@@ -18334,6 +18337,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     okres_zamknij_parser.add_argument("--okres", type=int, required=True, metavar="ID")
     okres_zamknij_parser.add_argument("--do", required=True, metavar="RRRR-MM-DD", help="ostatni dzień okresu, włącznie")
+    okres_zamknij_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
+    )
     okres_podstawa_parser = podatki_sub.add_parser(
         "okres-podstawa", help="popraw zadeklarowaną podstawę okresu (nie Małego ZUS Plus, tam jest mzp-zapisz)"
     )
@@ -18341,12 +18348,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     okres_podstawa_parser.add_argument(
         "--kwota", default=None, metavar="KWOTA", help="podstawa w zł; pominięta = brak deklaracji"
     )
+    okres_podstawa_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
+    )
     mzp_zapisz_parser = podatki_sub.add_parser(
         "mzp-zapisz", help="zapisz podstawę Małego ZUS Plus na rok kalendarzowy (art. 18c ust. 3 u.s.u.s.)"
     )
     mzp_zapisz_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
     mzp_zapisz_parser.add_argument("--rok", type=int, required=True, metavar="RRRR")
     mzp_zapisz_parser.add_argument("--kwota", required=True, metavar="KWOTA", help="podstawa na rok w zł, np. 4000.00")
+    mzp_zapisz_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące roku, które zmiana przelicza; bez flagi taka zmiana odmawia",
+    )
 
     wspolnik_okres_parser = podatki_sub.add_parser(
         "wspolnik-okres",

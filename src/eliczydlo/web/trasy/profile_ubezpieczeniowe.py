@@ -343,19 +343,20 @@ def zamknij_okres(
     token_operacji: str = Form(""),
     okres_id: int = Form(...),
     obowiazuje_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"obowiązuje do": obowiazuje_do})
+        uzupelnij({"obowiaząuje do": obowiazuje_do})
         if not obowiazuje_do.strip():
             raise ValueError("Podaj ostatni dzień okresu.")
-        polecenia.zamknij_okres_ubezpieczenia(
+        return polecenia.zamknij_okres_ubezpieczenia(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: zamknięcie okresu ubezpieczenia nr {okres_id}"),
             okres_id=okres_id,
             obowiazuje_do_tekst=obowiazuje_do.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.strip()}."
 
     return uruchom(
         request,
@@ -374,16 +375,17 @@ def popraw_podstawe_okresu(
     token_operacji: str = Form(""),
     okres_id: int = Form(...),
     podstawa_deklarowana: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.popraw_podstawe_okresu(
+        return polecenia.popraw_podstawe_okresu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: poprawa podstawy okresu nr {okres_id}"),
             okres_id=okres_id,
             podstawa_tekst=podstawa_deklarowana,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Poprawiono podstawę okresu ubezpieczenia nr {okres_id}."
 
     return uruchom(
         request,
@@ -403,6 +405,7 @@ def zapisz_podstawe_mzp(
     ubezpieczony_id: int = Form(...),
     rok: str = Form(""),
     kwota: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"rok": rok, "podstawa na rok": kwota})
@@ -410,15 +413,15 @@ def zapisz_podstawe_mzp(
             rok_liczba = int(rok.strip())
         except ValueError:
             raise ValueError("Rok podstawy ma być liczbą, np. 2027.") from None
-        wpis_id = polecenia.zapisz_podstawe_mzp(
+        return polecenia.zapisz_podstawe_mzp(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa Małego ZUS Plus osoby nr {ubezpieczony_id} na {rok_liczba}"),
             ubezpieczony_id=ubezpieczony_id,
             rok=rok_liczba,
             kwota_tekst=kwota.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
-        return f"Zapisano podstawę Małego ZUS Plus na {rok_liczba} rok (wpis nr {wpis_id})."
 
     return uruchom(
         request,

@@ -91,6 +91,7 @@
     {% call formularz("/profile-ubezpieczeniowe/okres-zamknij", "wynik-okres-zamknij", token_zamknij, "Zamknij okres") %}
       {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="zamknij-") }}
       {{ pole("obowiazuje_do", "Ostatni dzień okresu", typ="date", prefiks="zamknij-") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które ta zmiana przelicza (bez zaznaczenia zmiana takich miesięcy odmawia)</label></p>
     {% endcall %}
   </details>
   <details class="sekcja">
@@ -99,6 +100,7 @@
     {% call formularz("/profile-ubezpieczeniowe/okres-podstawa", "wynik-okres-podstawa", token_okres_podstawa, "Popraw podstawę") %}
       {{ wybor("okres_id", "Okres ubezpieczenia", okresy_do_ulg, prefiks="podstawa-okresu-") }}
       {{ pole("podstawa_deklarowana", "Podstawa deklarowana (zł)", wymagane=False, podpowiedz="np. 5652,00; puste = brak deklaracji") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące tego okresu, które zmiana przelicza (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
   </details>
   {% endif %}
@@ -110,6 +112,7 @@
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="mzp-") }}
       {{ pole("rok", "Rok", podpowiedz="RRRR, np. 2027", prefiks="mzp-") }}
       {{ pole("kwota", "Podstawa na rok (zł)", podpowiedz="np. 4000,00") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące roku, które zmiana przelicza (bez zaznaczenia zmiana odmawia)</label></p>
     {% endcall %}
   </details>
   {% endif %}

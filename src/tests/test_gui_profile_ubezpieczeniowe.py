@@ -637,7 +637,13 @@ def test_adapter_zapisz_skladke_reczna_mutuje(watek_gotowy):
 
     # Podstawa Małego ZUS Plus jest na rok (migracja 0251), więc idzie osobną czynnością.
     polecenia.zapisz_podstawe_mzp(
-        cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=id_osoby, rok=2026, kwota_tekst="2465,76",
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        ubezpieczony_id=id_osoby,
+        rok=2026,
+        kwota_tekst="2465,76",
+        potwierdzam_korekte_dra=False,
     )
     id_wpisu = polecenia.zapisz_skladke_reczna(
         cfg, conn, kontekst=kontekst_testowy(), miesiac="2026-07", kwota_tekst="1234,56",
