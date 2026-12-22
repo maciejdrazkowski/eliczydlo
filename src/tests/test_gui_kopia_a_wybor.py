@@ -1,19 +1,21 @@
 """Okno zdalne: odświeżona kopia nie zdejmuje wyboru ani pól użytkownika na ekranach z danymi z kopii.
 
-Kopia tego samego podmiotu idzie sygnałem `kopia_odswiezona` (`KontekstPowloki`). Mechanizm
-`dialogi.PowlokaEkranu` nie wiąże go z `na_zmiane_podmiotu`: ekran czyści się tylko przy zmianie
-podmiotu, a kopia najwyżej każe mu czytać od nowa przez `na_odswiezenie_kopii`. Ekrany tutaj nie
-podają `na_odswiezenie_kopii`, więc kopia zostawia ich stan na miejscu.
+Kopia tego samego podmiotu idzie sygnałem `kopia_odswiezona` (`KontekstPowloki`). Ekran podaje
+`dialogi.PowlokaEkranu` tylko `na_zmiane_podmiotu`, a kopia nie woła go wcale. Ekrany tutaj nie podają
+`na_odswiezenie_kopii`, więc kopia zostawia ich stan na miejscu.
 
-Dawne wiązanie `_po_odswiezeniu_kopii` wołało `_na_zmiane_podmiotu`. Przy tamtym wiązaniu każdy test
-kopii pada, bo `_podmiot_zmieniony` tych ekranów zeruje dokładnie ten stan (wybrana osoba, okres,
-stan zer, lista do rozstrzygnięcia, pola formularza).
+`PowlokaEkranu` wiąże się z oknem dopiero przy pierwszym zleceniu (`_dogon`). Dlatego każdy test najpierw
+wiąże ekran (`_zwiaz`), a dopiero potem ustawia stan. Bez tego sygnał kopii nie miałby odbiorcy i test
+przechodziłby bez pilnowania czegokolwiek.
 
-Dla dwóch ekranów (lista do rozstrzygnięcia w banku, pola formularza wspólnika) test pilnuje też, że
-zmiana podmiotu dalej czyści ten stan.
+Gdyby kopia wołała `_na_zmiane_podmiotu`, każdy test kopii w tym pliku padłby: `_podmiot_zmieniony` każdego
+z tych ekranów zeruje dokładnie ten stan (wybrana osoba w panelu ZUS, okres w sprawozdaniu i w JPK_KR_PD,
+stan zer w JPK_KR_PD, lista do rozstrzygnięcia w banku, pola formularza wspólnika). Testy zmiany podmiotu
+są tylko dla banku i wspólników: tam pilnują, że `na_zmiane_podmiotu` dalej czyści stan.
 
-Zlecenia idą do przechwyconego `watek.wykonaj`. Wątek nie jest uruchomiony, więc żadna prawdziwa
-odpowiedź nie zdejmuje pozycji z kolejki w środku testu."""
+Zlecenie wiążące idzie do atrapy `_Zleceniodawca`, a czytanie po zleceniu do przechwyconego
+`watek.wykonaj` (tam, gdzie test go używa). Wątek nie jest uruchomiony, więc żadna prawdziwa odpowiedź
+nie zdejmuje pozycji z kolejki w środku testu."""
 
 from __future__ import annotations
 
@@ -30,7 +32,7 @@ from PySide6.QtWidgets import QWidget
 
 from eliczydlo.bank.dopasowanie import WierszDoPrzejrzenia
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.dialogi_zgloszenia_zus import _OSOBA_WSPOLNIK, PanelZgloszeniaZus
+from eliczydlo.gui.dialogi_zgloszenia_zus import PanelZgloszeniaZus
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens import jpk_kr_pd as jpk_modul
 from eliczydlo.gui.screens.bank import EkranBank
@@ -120,18 +122,34 @@ def ekran_wspolnicy(qtbot, cfg, watek, okno_z_powloka) -> EkranWspolnicySpolki:
     return ekran
 
 
+class _Zleceniodawca:
+    """Protokół zleceniodawcy z `kontekst_powloki`: przyjmuje zlecenie i nic z nim nie robi."""
+
+    def wykonaj(self, id_zadania, polecenie, *args, opis="", **kwargs):
+        return None
+
+
+def _zwiaz(ekran) -> None:
+    """Pierwsze zlecenie wiąże `PowlokaEkranu` z oknem. Bez tego sygnał kopii i zmiany podmiotu nie dociera do ekranu."""
+    ekran._kontekst.wyslij(_Zleceniodawca(), "test.wiazanie", lambda: None)
+
+
 def test_kopia_nie_zmienia_wybranej_osoby_w_zgloszeniu_zus(panel_zgloszen, okno_z_powloka):
-    """Panel zgłoszeń ZUS: wybrana osoba (wspólnik) zostaje po kopii tego samego podmiotu.
-    Panel nie ma własnej odpowiedzi na kopię, a listę osób ustawia ekran nadrzędny przez
+    """Panel zgłoszeń ZUS: wybrana osoba z umowy zostaje po kopii tego samego podmiotu.
+    Panel nie ma własnego czytania po kopii, a listę osób ustawia ekran nadrzędny przez
     `ustaw_osoby`, który zachowuje wybór."""
     panel = panel_zgloszen
-    indeks = panel._wybor_osoby.findData(_OSOBA_WSPOLNIK)
-    assert indeks > 0, "kontrola pozytywna: wspólnik nie jest na liście osób panelu"
+    _zwiaz(panel)
+    umowa = SimpleNamespace(id=12, imie="Anna", nazwisko="Testowa", kod_tytulu="0411 00")
+    panel.ustaw_osoby([umowa])
+    indeks = panel._wybor_osoby.findData(12)
+    assert indeks > 0, "kontrola pozytywna: osoba z umowy nie jest na liście osób panelu"
     panel._wybor_osoby.setCurrentIndex(indeks)
+    assert panel._wybor_osoby.currentData() == 12, "kontrola pozytywna: wybór osoby nie doszedł do panelu"
 
     okno_z_powloka.kontekst_powloki.kopia_odswiezona.emit()
 
-    assert panel._wybor_osoby.currentData() == _OSOBA_WSPOLNIK, (
+    assert panel._wybor_osoby.currentData() == 12, (
         "kopia tego samego podmiotu zdjęła wybraną osobę w zgłoszeniu ZUS"
     )
 
@@ -140,6 +158,7 @@ def test_kopia_nie_zdejmuje_pozycji_do_rozstrzygniecia_w_banku(ekran_bank, okno_
     """Bank, „Do ręcznego rozstrzygnięcia”: pozycja z dopasowania i jej zaznaczenie zostają po kopii.
     Lista przychodzi z wyniku dopasowania, a tu wstawiamy ją tym samym setterem, którego używa wynik."""
     ekran = ekran_bank
+    _zwiaz(ekran)
     wiersz = WierszDoPrzejrzenia(
         pozycja_id=7,
         kwota=Decimal("125.50"),
@@ -161,6 +180,7 @@ def test_kopia_nie_zdejmuje_pozycji_do_rozstrzygniecia_w_banku(ekran_bank, okno_
 def test_kopia_nie_zmienia_wybranego_okresu_w_sprawozdaniu(ekran_sprawozdanie, okno_z_powloka, przechwycone):
     """Sprawozdanie: wybrany okres obrotowy zostaje po kopii tego samego podmiotu."""
     ekran = ekran_sprawozdanie
+    _zwiaz(ekran)
     ekran._ustaw_okresy(
         (
             WierszOkresuObrotowego(okres_id=3, etykieta="2026"),
@@ -179,6 +199,7 @@ def test_kopia_nie_zmienia_wybranego_okresu_w_sprawozdaniu(ekran_sprawozdanie, o
 def test_kopia_nie_zmienia_okresu_ani_stanu_zer_w_jpk_kr_pd(ekran_jpk, okno_z_powloka, przechwycone):
     """JPK_KR_PD: wybrany okres i odczytany stan zer (pola do potwierdzenia) zostają po kopii."""
     ekran = ekran_jpk
+    _zwiaz(ekran)
     ekran.odswiez_okresy()
     ekran._wynik_gotowy(jpk_modul._POL_OKRESY, (WierszOkresuObrotowego(okres_id=5, etykieta="2026"),))
     ekran._wybor_okresu.setCurrentIndex(1)
@@ -200,6 +221,7 @@ def test_kopia_nie_zmienia_okresu_ani_stanu_zer_w_jpk_kr_pd(ekran_jpk, okno_z_po
 def test_kopia_nie_czysci_wpisanych_pol_formularza_wspolnika(ekran_wspolnicy, okno_z_powloka):
     """Wspólnicy spółki cywilnej: wpisane pola formularza dopisania wspólnika zostają po kopii."""
     ekran = ekran_wspolnicy
+    _zwiaz(ekran)
     ekran._nazwa.setText("Anna Testowa")
     ekran._udzial.setText("1/2")
     ekran._od.setText("2026-01-01")
@@ -220,6 +242,7 @@ def test_zmiana_podmiotu_po_kopii_czysci_pozycje_do_rozstrzygniecia_w_banku(
 ):
     """Po kopii lista do rozstrzygnięcia nadal stoi, a zmiana podmiotu ją zdejmuje."""
     ekran = ekran_bank
+    _zwiaz(ekran)
     wiersz = WierszDoPrzejrzenia(
         pozycja_id=7,
         kwota=Decimal("125.50"),
@@ -241,6 +264,7 @@ def test_zmiana_podmiotu_po_kopii_czysci_pozycje_do_rozstrzygniecia_w_banku(
 def test_zmiana_podmiotu_po_kopii_czysci_pola_formularza_wspolnika(ekran_wspolnicy, okno_z_powloka):
     """Po kopii pola formularza wspólnika nadal stoją, a zmiana podmiotu je czyści."""
     ekran = ekran_wspolnicy
+    _zwiaz(ekran)
     ekran._nazwa.setText("Anna Testowa")
     ekran._udzial.setText("1/2")
     ekran._od.setText("2026-01-01")

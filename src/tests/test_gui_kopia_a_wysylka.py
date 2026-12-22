@@ -199,6 +199,8 @@ def test_kopia_w_trakcie_wysylki_jpk_nie_kasuje_metody_a_wynik_przychodzi_jak_zw
     zlecone = _przechwyc_wykonaj(monkeypatch, watek)
     atrapa = _Zleceniodawca()
 
+    # Zmiana okresu zdejmuje metodę (`_okres_zmieniony` woła `_ustaw_metode(None)`), więc okres idzie pierwszy.
+    ekran._pole_okres.setText(OKRES_VAT)
     ekran._ustaw_metode("kwartalna")
     assert ekran._kwartalna is True, "kontrola pozytywna: metoda kwartalna nie została ustawiona"
     ekran._zlecona_wysylka = (OKRES_VAT, "JPK_V7K")
@@ -226,7 +228,6 @@ def test_kopia_w_trakcie_wysylki_jpk_nie_kasuje_metody_a_wynik_przychodzi_jak_zw
     assert ekran._kwartalna is True
 
     zlecone.clear()
-    ekran._pole_okres.setText(OKRES_VAT)
     ekran._generuj_v7m()
 
     assert _POL_GENERUJ_V7M in zlecone, "generowanie po kopii zatrzymało się na sprawdzeniu metody"
