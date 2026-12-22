@@ -1545,9 +1545,12 @@ def zapisz_remanent_miesieczny(
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
     with operacja(conn, kontekst):
-        return kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
             conn, miesiac=miesiac, wartosc=wartosc
         )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
 
 
 def wycofaj_remanent_miesieczny(
@@ -1563,7 +1566,9 @@ def wycofaj_remanent_miesieczny(
     from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 
     with operacja(conn, kontekst):
-        return kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
 
 
 def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
