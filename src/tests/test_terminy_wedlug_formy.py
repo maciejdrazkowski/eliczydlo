@@ -130,6 +130,10 @@ def test_rok_zeznania_przesuwa_sie_po_30_kwietnia_z_uwzglednieniem_swiat():
     # 30.04.2027 minęło, a zeznanie za 2027 upływa 2.05.2028 (30.04.2028 niedziela, 1.05 święto).
     assert terminarz_model.rok_zeznania_nastepnego(date(2027, 5, 1)) == 2027
     assert terminarz_model.rok_zeznania_nastepnego(date(2028, 1, 10)) == 2027
+    # 30.04.2028 to niedziela, 1.05 to święto, więc termin przesuwa się na 2.05.2028: w tym dniu zeznanie za 2027 jeszcze jest,
+    # a 3.05.2028 już nie. Bez przesunięcia 2.05 byłby po terminie i funkcja dałaby 2028.
+    assert terminarz_model.rok_zeznania_nastepnego(date(2028, 5, 2)) == 2027
+    assert terminarz_model.rok_zeznania_nastepnego(date(2028, 5, 3)) == 2028
 
 
 @pytest.mark.parametrize(
@@ -212,6 +216,13 @@ def test_ryczalt_kwartalny_od_2027_zdejmuje_miesieczne_i_daje_kwartalna(tmp_path
     assert date(2027, 2, 20) not in dat_ustawowych
     assert date(2027, 3, 20) not in dat_ustawowych
     assert (date(2027, 4, 20), "Ryczałt od przychodów ewidencjonowanych za I kwartał 2027") in _pary(terminy)
+    # Przy 15.01 pierwszeństwo ma grudzień 2026, więc asercje wyżej nie widzą wpłat za styczeń i luty: `_wplaty_pit_i_ryczaltu`
+    # zwraca najbliższą wpłatę każdego rodzaju. Dzień po 20.01 grudzień minął i wpłata miesięczna za styczeń (termin 20.02, sobota,
+    # przesunięty na 22.02) byłaby widoczna, gdyby kod ją dawał. Oczekiwana jest tylko kwartalna za I kwartał (20.04.2027, wtorek).
+    po_terminie = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 21))
+    wplaty = [(t.data, t.opis) for t in po_terminie if t.opis.startswith("Ryczałt od przychodów")]
+    assert wplaty == [(date(2027, 4, 20), "Ryczałt od przychodów ewidencjonowanych za I kwartał 2027")]
+    assert date(2027, 2, 20) not in {t.data_ustawowa for t in po_terminie}
 
 
 def test_brak_profilu_na_1_stycznia_zeznania_daje_brak_a_nie_pit_36l(tmp_path, conn):
@@ -363,6 +374,8 @@ def test_liniowy_z_kwartalnymi_zaliczkami_ma_wplate_za_kwartal_a_nie_miesieczna(
     _profil(conn, od=date(2026, 7, 14), forma="liniowy", zaliczki="kwartalne")
     # Rok 2027 jest po roku startu: bramka art. 22k ust. 11 liczy limit małego podatnika z kursem NBP, który
     # program musi mieć potwierdzony. Przychód 2026 r. to 0 zł, więc limit nie jest przekroczony.
+    # Księga 2026 ma tylko spis z dnia startu: bez żadnych danych za 2026 r. bramka odmawia.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     podatki_maly.zapisz_kurs(
         conn,
         rok=2027,

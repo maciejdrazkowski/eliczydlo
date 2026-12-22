@@ -121,7 +121,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import obliczenia, rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -215,21 +215,6 @@ class Zaleglosci:
 
 
 
-
-#: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
-#: 592) — różnica do 1000 zł włącznie nie musi
-#: być wpłacona, powyżej wpłacie podlega cała różnica.
-_PROG_ZALICZKI_PIT = Decimal("1000")
-
-
-def _prog_zaliczki(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> Decimal:
-    """Próg z art. 44 ust. 15 dla zaliczki za `okres`. Dotyczy tylko zaliczek z ust. 3 i 3f–3h;
-    zaliczki uproszczone (ust. 6b–6j) progu nie mają, więc każda należna kwota jest zaległością (próg 0)."""
-    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
-    if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
-        return Decimal("0")
-    return _PROG_ZALICZKI_PIT
 
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
@@ -825,6 +810,7 @@ def zaleglosci(
     elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
         terminy_zaliczki: dict[str, terminarz_model.Termin] = {}
+        okresy_uproszczone: set[str] = set()
         for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT):
             try:
                 sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, start)
@@ -834,6 +820,8 @@ def zaleglosci(
                 continue
             if zaliczki_sposob.zaliczka_platna_za_okres(sposob, okres):
                 terminy_zaliczki[okres] = termin
+                if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+                    okresy_uproszczone.add(okres)
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
@@ -912,7 +900,9 @@ def zaleglosci(
                 continue
             podatek_narastajaco = wynik.zaliczka_narastajaco
             wplacono_w_terminie = _wplacono_zaliczek_do_dnia(conn, okres, termin_zaliczki.data)
-            przekroczono = podatek_narastajaco - wplacono_w_terminie > _prog_zaliczki(conn, okres, start)
+            przekroczono = obliczenia.podlega_wplacie_zaliczki(
+                podatek_narastajaco - wplacono_w_terminie, uproszczona=okres in okresy_uproszczone
+            )
             # Wymagane narastająco na ten termin: cały podatek narastająco, gdy próg przekroczony, inaczej to,
             # co już wpłacono. Wymagalna kwota nie maleje: strata w kolejnym miesiącu obniża podatek, ale nie
             # cofa zaliczki, która minęła niezapłacona (art. 51 § 2 OP). Dlatego przyrost to nadwyżka nad
@@ -1043,8 +1033,10 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-            # Zawieszenie w całości: ani płatnik, ani właściciel nie składa DRA ani nie płaci za ten miesiąc.
+        # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
+        if podatki_profil.zawieszony_caly_okres(
+            conn, *place_kartoteka.granice_miesiaca(okres)
+        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):

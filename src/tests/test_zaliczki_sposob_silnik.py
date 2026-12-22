@@ -118,6 +118,18 @@ def test_uproszczone_2027_skala_daje_900_z_zeznania_za_2025(conn):
     assert wynik.zaliczka_biezaca == Decimal("900")
 
 
+def test_uproszczona_do_1000_zl_jest_do_zaplaty_w_silniku(conn):
+    # Art. 44 ust. 15 obejmuje tylko zaliczki z ust. 3 i 3f–3h, więc uproszczoną ratę 900 zł za styczeń
+    # (skala: (120 000 × 12 % − 3 600) / 12) wpłaca się bez progu 1000 zł.
+    _profil(conn, zaliczki_sposob="uproszczone", forma_opodatkowania="skala")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-01", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+
+    assert wynik.zaliczka_do_zaplaty == Decimal("900")
+
+
 def test_uproszczone_bez_podstawy_odmawia_zamiast_zgadywac(conn):
     _profil(conn, zaliczki_sposob="uproszczone")
     _remanent(conn)
@@ -168,6 +180,10 @@ def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
     # podatnika liczy się z limitu i potwierdzonego kursu. Zaliczka wypada dopiero za marzec.
     _kurs_2027(conn)
     _profil(conn, zaliczki_sposob="kwartalne")
+    # Limit czyta przychód 2026 z programu: bez księgi za 2026 program odmawia (nie zgaduje zera).
+    # 10 000 zł netto, bez rejestru VAT, mieści się w limicie 8 754 000 zł.
+    _remanent(conn, rok=2026)
+    _przychod(conn, "2026-12", "10000", rok=2026)
     _remanent(conn, rok=2027)
     for miesiac in ("2027-01", "2027-02", "2027-03"):
         _przychod(conn, miesiac, "10000", rok=2027)

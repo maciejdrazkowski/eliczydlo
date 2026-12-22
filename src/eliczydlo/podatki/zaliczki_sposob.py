@@ -31,6 +31,7 @@ from eliczydlo.podatki import rejestr_regul
 SPOSOB_MIESIECZNE = "miesieczne"
 SPOSOB_KWARTALNE = "kwartalne"
 SPOSOB_UPROSZCZONE = "uproszczone"
+SPOSOBY: tuple[str, ...] = (SPOSOB_MIESIECZNE, SPOSOB_KWARTALNE, SPOSOB_UPROSZCZONE)
 
 OPERACJA_PODSTAWA_UPROSZCZONA = "zaliczka_uproszczona_podstawa"
 ENCJA_ROK = "rok_podatkowy"

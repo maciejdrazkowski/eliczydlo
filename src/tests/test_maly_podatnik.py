@@ -329,4 +329,4 @@ def test_przychod_do_progu_pit_czynnego_vat_to_sprzedaz_z_vat(conn):
         "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '9840000.00', "
         "'8000000.00', '1840000.00', '8000000.00', '1840000.00')"
     )
-    assert podatki_deklaracja._przychod_do_progu_pit(conn, rok_limitu=2027) == Decimal("9840000")
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2026) == Decimal("9840000")

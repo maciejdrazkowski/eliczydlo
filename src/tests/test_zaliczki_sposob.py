@@ -16,6 +16,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
@@ -405,6 +406,56 @@ def test_brak_odpowiedzi_o_posrednika_to_standardowy_limit(conn):
     assert podatki_maly.klucz_limitu_vat(conn, rok=2026) == rejestr_regul.MALY_PODATNIK_VAT_EURO
 
 
+def test_prog_czynnego_vat_liczy_sprzedaz_brutto(conn):
+    """Czynny w VAT w 2025 r.: sprzedaż brutto z raportu kasy 8 610 000 zł (netto 7 000 000 zł × 1,23).
+    Limit 2026 przy kursie 4,2500: 2 000 000 euro × 4,25 = 8 500 000 zł. Netto 7 000 000 zł mieściłoby się
+    w limicie, brutto nie, więc kwartalne są odmowne. Przed poprawką program liczył netto z KPiR."""
+    _profil(conn, od=date(2020, 1, 1))
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2025-06', 'RO/2025/0001', '2025-06-10', '23', '8610000.00', "
+        "'7000000.00', '1610000.00', '7000000.00', '1610000.00')"
+    )
+    conn.commit()
+    podatki_maly.zapisz_kurs(
+        conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+    )
+    przychod = podatki_deklaracja._przychod_roku_do_progu(conn, 2025)
+    assert przychod == Decimal("8610000.00")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2020, przychod_roku_poprzedniego=przychod, wczesniejsza_dzialalnosc=None
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+
+
+def test_prog_zwolnionego_z_vat_liczy_przychod_kpir(conn):
+    """Zwolniony z VAT w 2025 r.: w KPiR nie ma VAT, więc przychód 7 000 000 zł z KPiR to wartość progu."""
+    _profil(conn, od=date(2020, 1, 1), status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2025, data_spisu=date(2025, 1, 1), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2025,
+        miesiac="2025-06",
+        data_zdarzenia=date(2025, 6, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura 1",
+        kwota_netto=Decimal("7000000"),
+        nip_pracodawcow=[],
+    )
+    assert podatki_deklaracja._przychod_roku_do_progu(conn, 2025) == Decimal("7000000")
+
+
+def test_brak_danych_za_rok_poprzedni_odmawia_zamiast_zerowego_przychodu(conn):
+    """Pusta baza: brak KPiR, zamknięcia i rejestru za 2025 r. Przychód 0 zł dałby podatnikowi
+    status małego podatnika bez podstawy, więc program odmawia."""
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja._przychod_roku_do_progu(conn, 2025)
+    assert blad.value.kod == "podatki.przychod_roku_nieznany"
+
+
 # --- bramka art. 22k ust. 11 jest w jednym miejscu: silnik, terminarz, zaległości i zeznania czytają ją stąd ---
 
 
@@ -412,7 +463,7 @@ def test_bramka_odmawia_kwartalnych_w_roku_startu_bez_odpowiedzi(conn, monkeypat
     # Przychód roku poprzedniego 10 000 000 zł przekracza limit, więc bez odpowiedzi o wcześniejszej działalności
     # program odmawia i nie zakłada „nie”.
     _kurs_2026(conn)
-    monkeypatch.setattr(podatki_deklaracja, "_przychod_do_progu_pit", lambda _conn, *, rok_limitu: Decimal("10000000"))
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000000"))
     _profil(conn, od=date(2026, 1, 15), zaliczki_sposob="kwartalne")
     with pytest.raises(PodatkiError) as blad:
         podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 1, 15))
@@ -423,7 +474,7 @@ def test_skrzynka_kwartalna_bez_odpowiedzi_daje_odmowe_zamiast_terminu(conn, mon
     # Wpłata kwartalna za III kwartał 2026 płatna 20.10.2026. Bez odpowiedzi program nie podaje ani terminu,
     # ani kwoty kwartalnej: zwraca powód odmowy.
     _kurs_2026(conn)
-    monkeypatch.setattr(podatki_deklaracja, "_przychod_do_progu_pit", lambda _conn, *, rok_limitu: Decimal("10000000"))
+    monkeypatch.setattr(podatki_deklaracja, "_przychod_roku_do_progu", lambda _conn, _rok: Decimal("10000000"))
     _profil(conn, zaliczki_sposob="kwartalne")
     cfg = SimpleNamespace(data_rozpoczecia=date(2026, 1, 1), data_zakonczenia=None)
     terminy, brak, odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2026, 9, 1))

@@ -30,6 +30,16 @@ from decimal import ROUND_HALF_UP, Decimal
 _GROSZ = Decimal("0.01")
 _ZLOTY = Decimal("1")
 
+#: Art. 44 ust. 15 ustawy o PIT: różnica między podatkiem należnym narastająco a sumą wpłaconych
+#: zaliczek do 1000 zł włącznie nie podlega wpłacie; powyżej wpłacie podlega cała różnica.
+PROG_WPLATY_ZALICZKI_PIT = Decimal("1000")
+
+
+def podlega_wplacie_zaliczki(roznica: Decimal, *, uproszczona: bool) -> bool:
+    """Jedna reguła art. 44 ust. 15 dla silnika miesięcznego i dla rozliczenia zaległości. Próg dotyczy
+    zaliczek z ust. 3 i 3f–3h; uproszczone (ust. 6b–6j) go nie mają, więc wpłacie podlega każda dodatnia kwota."""
+    return roznica > (Decimal("0") if uproszczona else PROG_WPLATY_ZALICZKI_PIT)
+
 
 def dochod(
     przychod_kol11: Decimal,
