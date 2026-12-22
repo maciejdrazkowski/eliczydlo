@@ -157,4 +157,5 @@ def test_rok_jeszcze_trwa_nie_zamyka_sie(repo, capsys, monkeypatch):
 
     assert _uruchom(repo, "kpir", "zamknij-rok", "--rok", "2026") == 1
 
-    assert "trwa do 31.12.2026" in capsys.readouterr().out
+    wydruk = capsys.readouterr().out
+    assert "trwa do 31.12.2026 włącznie, więc zamknąć go można najwcześniej od 01.01.2027" in wydruk

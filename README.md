@@ -414,7 +414,7 @@ Lukę w zabezpieczeniach zgłasza się prywatnie. Jak to zrobić i czego nie wkl
 - **Luka w zabezpieczeniach:** zgłoś ją prywatnie, nie na publicznym zgłoszeniu. Jak to zrobić i czego nie wklejać, opisuje [`SECURITY.md`](SECURITY.md).
 - **Pytanie o własne podatki:** program nie udziela porad podatkowych; zwróć się do Krajowej Informacji Skarbowej albo do księgowego.
 - **Chcesz pomóc w rozwoju:** jak uruchomić program i testy oraz jak przygotować zmianę, opisuje [`CONTRIBUTING.md`](CONTRIBUTING.md), a zasady pracy nad kodem [`AGENTS.md`](AGENTS.md).
-- **Historia zmian:** [`CHANGELOG.md`](CHANGELOG.md).
+- **Historia zmian:** [`CHANGELOG.md`](CHANGELOG.md), pełna lista zmian wydania 0.2.0: [`docs/ZMIANY-0.2.0.md`](docs/ZMIANY-0.2.0.md).
 
 ## Licencja
 

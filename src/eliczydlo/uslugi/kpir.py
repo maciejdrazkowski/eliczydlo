@@ -2479,16 +2479,18 @@ class WynikZamknieciaRokuIEksportu:
 def powod_trwania_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzis: date | None = None) -> str:
     """Zdanie z powodem, że rok `rok` jeszcze trwa, albo pusty napis, gdy zamknięcie roku wolno.
 
-    Rok zamyka się po 31.12, chyba że działalność zakończyła się w tym samym roku: wtedy remanent
-    końcowy jest na dzień zakończenia i rok może się zamknąć od razu. Ten sam predykat czyta strona i
-    okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
+    Rok zamyka się dopiero PO dniu końca: 31.12, a gdy działalność kończy się w tym roku, po dniu zakończenia
+    (wtedy remanent końcowy jest na ten dzień). Zdanie podaje dzień końca i pierwszy dzień, od którego wolno
+    zamknąć rok. Ten sam predykat czyta strona i okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
     a `zamknij_rok_i_eksportuj` odmawia nim przed pieczęcią, więc żaden klient nie zgaduje."""
     dzien = dzis if dzis is not None else _dzis()
     # Granica jest jedna: rok wolno zamknąć dopiero PO dniu końca, także w dniu zakończenia działalności.
-    if dzien > koniec_roku_podatkowego(cfg, conn, rok):
+    koniec = koniec_roku_podatkowego(cfg, conn, rok)
+    if dzien > koniec:
         return ""
     return (
-        f"Rok {rok} jeszcze trwa (dziś {dzien.isoformat()}). Rozliczenie roczne i zamknięcie roku "
+        f"Rok {rok} jeszcze trwa (dziś {dzien:%d.%m.%Y}): trwa do {koniec:%d.%m.%Y} włącznie, więc zamknąć go "
+        f"można najwcześniej od {koniec + timedelta(days=1):%d.%m.%Y}. Rozliczenie roczne i zamknięcie roku "
         "przygotowuje się po jego zakończeniu — wcześniej byłoby liczbą wyglądającą na wynik, a nim "
         "niebędącą. Wyjątek to działalność zakończona w tym roku."
     )

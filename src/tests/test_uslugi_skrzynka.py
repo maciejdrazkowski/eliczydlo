@@ -656,7 +656,7 @@ def test_identyfikator_nieustalonej_zaleglosci_nie_zalezy_od_tresci_powodu(
         monkeypatch.setattr(
             uslugi_zaleglosci, "zaleglosci", lambda *a, _p=powod, **k: wynik(_p)
         )
-        (pozycja,) = skrzynka._pozycje_zaleglosci(cfg, conn, date(2026, 10, 1))
+        (pozycja,) = skrzynka._pozycje_zaleglosci(cfg, conn, date(2026, 10, 1), z_kopii=False)
         identyfikatory.append(pozycja.identyfikator)
 
     assert identyfikatory == ["zalegle-nieustalone:2026-08:wpłata VAT"] * 2
@@ -1034,10 +1034,10 @@ def test_jdg_zakonczona_nie_zalega_za_miesiace_po_zakonczeniu(
     dzisiaj = date(2027, 9, 1)
 
     # DRA za lipiec (termin 20.08) jest po terminie 1.09; za sierpień (termin 20.09) jeszcze nie.
-    kontrola = [p.tytul for p in skrzynka._pozycje_zaleglosci(cfg, conn, dzisiaj)]
+    kontrola = [p.tytul for p in skrzynka._pozycje_zaleglosci(cfg, conn, dzisiaj, z_kopii=False)]
     assert any("ZUS DRA" in tytul and "za 2027-07" in tytul for tytul in kontrola), kontrola
 
-    tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj)]
+    tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj, z_kopii=False)]
     assert any("ZUS DRA" in tytul and "za 2027-06" in tytul for tytul in tytuly), tytuly
     assert not any("za 2027-07" in tytul for tytul in tytuly), tytuly
 
@@ -1336,6 +1336,9 @@ def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licz
     from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415 — test potrzebuje wpisu rejestru zakupu
     from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
 
+    # `conn` zakłada profil niezarejestrowany od 1.01.2026; scena VAT czynnego zastępuje go, bo drugi otwarty profil nachodzi.
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
     oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")

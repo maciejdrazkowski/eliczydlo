@@ -218,11 +218,22 @@ def test_rozjazd_dziennika_i_zois_trafia_do_niezgodnosci_podgladu():
 
 _ROK = 2026
 _KONTEKST_TESTU = "test JPK_KR_PD"
+# Pierwszy okres spółki z 1.07.2026 trwa 18 miesięcy: bez podstawy program odmawia (art. 3 ust. 1 pkt 9 UoR).
+_PODSTAWA_PIERWSZEGO_OKRESU = "pierwszy okres spółki od 1.07.2026"
 
 
-def _zaloz_spolke_jpk(katalog: Path, *, data_rozpoczecia: date, okres_od: date, okres_do: date, nazwa: str):
+def _zaloz_spolke_jpk(
+    katalog: Path,
+    *,
+    data_rozpoczecia: date,
+    okres_od: date,
+    okres_do: date,
+    nazwa: str,
+    podstawa: str | None = None,
+):
     """Spółka sp_zoo z jednym okresem obrotowym: plan kont, polityka, znaczniki kont.
-    Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
+    Dekrety dokłada test. Okres dłuższy niż 12 miesięcy wymaga `podstawa` (art. 3 ust. 1 pkt 9 UoR, decyzja człowieka).
+    Zwraca (cfg, conn, okres_id)."""
     wynik = inicjacja.zaloz_podmiot(
         katalog,
         kontekst=kontekst_testowy(_KONTEKST_TESTU),
@@ -238,7 +249,7 @@ def _zaloz_spolke_jpk(katalog: Path, *, data_rozpoczecia: date, okres_od: date, 
     ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=okres_od)
     okres_id = ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa=nazwa,
-        data_od=okres_od, data_do=okres_do,
+        data_od=okres_od, data_do=okres_do, podstawa=podstawa,
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=okres_od)
     ksiegi.ustal_polityke_rachunkowosci(
@@ -927,6 +938,7 @@ def test_okres_skrocony_likwidacja_do_29_09_przechodzi_jpk_kr_pd(tmp_path):
         okres_od=date(2026, 7, 1),
         okres_do=date(2027, 12, 31),
         nazwa="1.07.2026-31.12.2027",
+        podstawa=_PODSTAWA_PIERWSZEGO_OKRESU,
     )
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
     uslugi_likwidacja.otworz(
@@ -966,6 +978,7 @@ def test_okres_1_07_2026_do_29_09_2027_bez_likwidacji_odmawia(tmp_path):
         okres_od=date(2026, 7, 1),
         okres_do=date(2027, 12, 31),
         nazwa="1.07.2026-31.12.2027",
+        podstawa=_PODSTAWA_PIERWSZEGO_OKRESU,
     )
     okres = replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 9, 29), status="zamkniety")
     with pytest.raises(KsiegiError) as blad:
@@ -983,6 +996,7 @@ def _okres_17_miesiecy_do_15_12_2027(katalog: Path, *, podstawa: str | None):
         okres_od=date(2026, 7, 1),
         okres_do=date(2027, 12, 31),
         nazwa="1.07.2026-15.12.2027",
+        podstawa=_PODSTAWA_PIERWSZEGO_OKRESU,
     )
     conn.execute(
         "UPDATE okres_obrotowy SET data_do = ?, podstawa_zamkniecia = ? WHERE id = ?",
