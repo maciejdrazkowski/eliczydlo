@@ -101,6 +101,8 @@ def test_migracja_daje_istniejacej_pozycji_naleznosc_zero(tmp_path):
     """Pozycja sprzed 0439 po migracji ma należność '0' (typ TEXT), a brutto zostaje 3000."""
     conn = _baza_przed_0439(tmp_path)
     pozycja_id = _pozycja_przed_0439(conn, tmp_path, nr_osoby=1)
+    kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(pozycja_listy_plac)")}
+    assert "naleznosc_od_uczestnika" not in kolumny
 
     db.migruj(conn)
 
