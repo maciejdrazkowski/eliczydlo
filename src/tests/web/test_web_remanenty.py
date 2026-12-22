@@ -204,6 +204,24 @@ def test_zapis_remanentu_koncowego_z_data_ustalona_przez_program(klient, konto, 
     assert baza_ksiegowa.execute("SELECT data FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == f"{ROK}-12-31"
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
 
+def test_odmowa_remanentu_koncowego_przed_jego_dniem_zostawia_wpisane_wiersze(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Remanent końcowy na 31.12 roku, a dziś 22.12: domena odmawia (409), niczego nie zapisuje, a wiersz wpisany
+    w formularzu zostaje w polu zamiast pustego formularza."""
+    csrf = zaloguj(klient, zegar)
+    assert _zapisz(klient, csrf, SPIS, token=TOKEN + "p").status_code == 200  # początkowy: warunek końcowego
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    przed = _remanenty(baza_ksiegowa)
+
+    odp = _zapisz(klient, csrf, [("Pszenica graham", "3", "kg", "1,5", "")], rodzaj="koncowy", token=TOKEN + "k")
+
+    assert odp.status_code == 409
+    assert f"Spis na dzień {ROK}-12-31 jeszcze nie nadszedł" in odp.text
+    assert _remanenty(baza_ksiegowa) == przed
+    assert "Pszenica graham" in odp.text
+
+
 def test_zle_dane_formularza_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     assert _zapisz(klient, csrf, SPIS, rodzaj="okresowy").status_code == 400

@@ -425,7 +425,15 @@ def zapisz(
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"remanent_{rodzaj}", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Remanent {_RODZAJE[rodzaj]} {rok_i}")
-        return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
+        # Po odmowie formularz wraca z wpisanymi wierszami, tak jak w podglądzie, a nie pusty.
+        wpisany = (
+            {rodzaj: {"wiersze": wiersze, "data_spisu": data.isoformat(), "spis_pusty": bool(spis_pusty)}}
+            if kod != 200 else None
+        )
+        return _strona(
+            request, kon, "remanenty/strona.html",
+            _widok(kon, rok_i, wynik=opis, wpisane_formularze=wpisany), status=kod,
+        )
 
 
 @router.post("/remanenty/zakonczenie/data")
