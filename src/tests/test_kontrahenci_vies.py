@@ -50,7 +50,12 @@ def _odpowiedz_nieuznana() -> httpx.Response:
 
 
 def test_wazny_numer_ma_nazwe_i_date():
-    wynik = vies.sprawdz("IE6388047V", client=_klient(lambda r: _odpowiedz_wazna()))
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Segment `vat` jest częścią kontraktu REST VIES; bez niego VIES odpowiada 404, a nie danymi.
+        assert request.url.path == "/taxation_customs/vies/rest-api/ms/IE/vat/6388047V"
+        return _odpowiedz_wazna()
+
+    wynik = vies.sprawdz("IE6388047V", client=_klient(handler))
 
     assert wynik.wazny is True
     assert wynik.kod_panstwa == "IE"
