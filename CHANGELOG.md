@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Pierwszy wybór prawa do odliczenia importu środka trwałego zapisanego przed migracją 0216 nie jest odmawiany, gdy niczego w koszcie nie zmienia. Wcześniej JPK za ten okres czekał na wybór, a wybór był odmawiany. Odmowa zostaje tam, gdzie zmieniałaby się wartość początkowa środka.
 - Zapis importu usług i ustawienie prawa do odliczenia biorą status VAT tak samo jak art. 17 i rejestr VAT: bez profilu na dzień obowiązku wystarcza zapasowy `status_vat` z config.toml. Odmowa zostaje tylko przy statusie nieustalonym.
 - Korekta kosztu po zmianie prawa do odliczenia importu usług idzie do miesiąca KPiR, w którym stoi koszt faktury (miesiąc wystawienia), a nie do miesiąca obowiązku VAT. Przy przełomie roku korekta nie trafia już w inny rok niż koszt.
 - Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.

@@ -390,6 +390,15 @@ def _korekta_kosztu_po_zmianie(
     ).fetchone()
     if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
         return
+    podatek = Decimal(wiersz[1])
+    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
+    v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
+    # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
+    zmiana = v_przed - v_po
+    if zmiana == 0:
+        return
+    # Środek trwały: korekta zmieniłaby jego wartość początkową, więc taką zmianę program odmawia. Zmiana zerowa
+    # (np. pierwszy wybór prawa, który niczego w koszcie nie zmienia) przechodzi bez korekty.
     srodek = conn.execute(
         "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
     ).fetchone()
@@ -399,13 +408,6 @@ def _korekta_kosztu_po_zmianie(
             "jego wartość początkową. Program nie liczy takiej korekty: rozstrzyga ją się ręcznie.",
             kod="kpir.korekta_srodka_trwalego",
         )
-    podatek = Decimal(wiersz[1])
-    v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
-    v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
-    # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
-    zmiana = v_przed - v_po
-    if zmiana == 0:
-        return
     dzis = date.today()
     kwota = abs(zmiana)
     kierunek = "zmniejszenie" if zmiana > 0 else "zwiększenie"

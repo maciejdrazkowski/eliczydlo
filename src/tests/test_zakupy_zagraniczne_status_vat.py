@@ -294,6 +294,28 @@ def test_korekta_po_poprawie_idzie_do_miesiaca_kosztu_a_nie_obowiazku_vat(cfg, c
     assert [(miesiac, Decimal(kol15)) for miesiac, kol15 in korekty] == [("2026-04", Decimal("-920.00"))]
 
 
+def test_srodek_bez_prawa_z_wpisu_sprzed_migracji_dostaje_pierwszy_wybor_bez_korekty(cfg, conn):
+    """Licencja zapisana przed migracją 0216 jako środek trwały, prawo puste. Pierwszy wybór „pelne” niczego w koszcie
+    nie zmienia (VAT nieodliczony 0,00 zł), więc nie ma ani korekty, ani odmowy. Ręcznie: netto 1 000,00 zł, VAT 230,00 zł,
+    K_41 po wyborze = 230,00 zł, a wiersz zakupu idzie jako środek."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA_BIEZACA, odliczenie="pelne", srodek_trwaly=True)
+    _zasiej_wpis_sprzed_klucza(conn, wynik.faktura_zakupu_id)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="pelne"
+    )
+
+    _krotki(conn)
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == ("pelne",)
+    assert conn.execute(
+        "SELECT srodek_trwaly, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone() == (1, "230.00")
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
+
+
 def _zasiej_wpis_sprzed_klucza(conn, faktura_zakupu_id: int, *, kol15: str | None = None) -> None:
     """Wpis taki, jaki zapisało wydanie 0.1.0: w dzienniku nie ma `vat_nieodliczony`, a prawo importu jest puste
     (migracja 0216 przyszła później). `kol15` nadpisuje koszt KPiR, gdy trzeba zasymulować inny zapis."""
