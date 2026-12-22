@@ -15,6 +15,7 @@ import hashlib
 import sqlite3
 import zipfile
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import teka as uslugi_teka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -324,6 +326,39 @@ def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connect
     assert "jpk v7m" not in braki[0]
 
 
+def test_odrzucona_i_robocza_nie_wchodza_do_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura odrzucona przez KSeF i robocza maja pliki na dysku, ale nie ida do teki: faktura
+    zastepcza niesie ten sam przychod. Przed poprawka obie trafialy do ZIP-a, a braki byly puste."""
+    for numer, status, nr in (("FV/2026/12/7", "odrzucona", 7), ("FV/2026/12/8", "robocza", 8)):
+        xml = _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.xml", b"<FA3>x</FA3>")
+        pdf = _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.pdf", b"%PDF-1.4")
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, sciezka_xml, sciezka_pdf)
+            VALUES (?, 2026, ?, '2026-12-19', '2222222222', 'Nabywca Trzecia',
+                    'ul. Testowa 3', '100.00', '23.00', '123.00', ?, ?, ?)
+            """,
+            (numer, nr, status, xml, pdf),
+        )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert len(wynik.braki) == 2
+    assert any("FV/2026/12/7" in brak and "odrzucona" in brak for brak in wynik.braki)
+    assert any("FV/2026/12/8" in brak and "robocza" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        nazwy = teka.namelist()
+    assert not any("FV_2026_12_7" in n or "FV_2026_12_8" in n for n in nazwy)
+    assert "faktury/FV_2026_12_1.pdf" in nazwy
+
+
 def test_zakup_bez_pliku_xml_wpada_do_brakow(
     conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
 ) -> None:
@@ -342,6 +377,39 @@ def test_zakup_bez_pliku_xml_wpada_do_brakow(
         assert not any("FZ_2026_12_2" in n for n in teka.namelist())
 
 
+def test_dopisek_o_pustej_sciezce_jest_tam_gdzie_sciezka_jest_pusta(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Dopisek "ścieżka w bazie pusta" ma być przy pustej ścieżce, a nie przy wpisanej, której pliku brak.
+    Przed poprawką warunek był odwrócony (skopiowany z gałęzi faktur sprzedaży), więc dopisek był odwrotnie."""
+    _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/3", rok=2026, nr_w_roku=3, data="2026-12-22", z_plikami=False
+    )
+    id_brakujacego = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/4", rok=2026, nr_w_roku=4, data="2026-12-23"
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(tmp_path / "nie-ma-go.xml"), id_brakujacego),
+    )
+    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/3", sciezka_xml=tmp_path / "zakup.xml")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE numer_faktury = 'FZ/2026/12/3'"
+    )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "faktura FV/2026/12/3: brak pliku XML (ścieżka w bazie pusta)",
+        "faktura FV/2026/12/3: brak pliku PDF (ścieżka w bazie pusta)",
+        "faktura FV/2026/12/4: brak pliku XML",
+        "faktura zakupu FZ/2026/12/3: brak pliku XML (ścieżka w bazie pusta)",
+    )
+
+
 def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -> None:
     """Bez profilu na 2027-05 teka nie wie, czy podatnik jest miesięczny, czy kwartalny,
     więc wymienia oba polecenia."""
@@ -355,20 +423,122 @@ def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -
     assert "`jpk v7k --okres 2027-05`" in braki[0]
 
 
-def test_raport_kasy_w_okresie_wpada_do_brakow_teki(
+def test_raport_kasy_i_wew_sa_w_csv_bez_brakow(
     conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
 ) -> None:
-    """Raport kasy (RO) z grudnia nie wchodzi do pliku rejestru, więc teka wymienia go na liście
-    braków z liczbą 1. Przed poprawką teka miała `braki == ()`, jakby rejestr był pełny."""
+    """Raport kasy (RO) i dokument WEW z grudnia są w CSV sprzedaży (`rejestr_vat.eksport`), więc teka nie
+    zgłasza ich jako braków. Przed poprawką lista twierdziła, że CSV ich nie ma, a księgowa doliczała
+    raport drugi raz."""
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, "
         "brutto, netto, podatek, k_19, k_20) "
         "VALUES ('2026-12', 'RO/2026/12/1', '2026-12-20', '23', '1230.00', '1000.00', '230.00', '1000.00', '230.00')"
     )
+    conn.execute(
+        "INSERT INTO rejestr_vat_wewnetrzny (okres, dowod_sprzedazy, data_zdarzenia, rodzaj, "
+        "nazwa_odbiorcy, wartosc, stawka, k_19, k_20) "
+        "VALUES ('2026-12', 'WEW/2026/1', '2026-12-21', 'przekazanie', 'Przyjaciel', "
+        "'200.00', '23', '200.00', '46.00')"
+    )
+    conn.commit()
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert wynik.braki == ()
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        csv_sprzedaz = teka.read(
+            "rejestry/rejestr-vat-sprzedaz-2026-12.csv"
+        ).decode("utf-8")
+    assert "RO/2026/12/1" in csv_sprzedaz
+    assert "WEW/2026/1" in csv_sprzedaz
+
+
+def test_sprzedaz_kasowa_wpada_do_brakow_z_opisem_czesci_z_zaplat(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura sprzedaży na metodzie kasowej jest w CSV całą kwotą w miesiącu wystawienia, a JPK wykazuje ją
+    częściami z zapłat. Lista braków mówi o tym, zamiast twierdzić, że JPK jej nie zbiera."""
+    id_faktury = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/9", rok=2026, nr_w_roku=9, data="2026-12-09"
+    )
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (id_faktury,))
     conn.commit()
     wynik = uslugi_teka.zbuduj_teke_ksiegowa(
         cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
     )
     assert wynik.braki == (
-        "rejestr VAT za 2026-12, raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
+        "rejestr VAT za 2026-12, sprzedaż na metodzie kasowej: CSV ma całą kwotę w miesiącu wystawienia, "
+        "JPK wykazuje części z zapłat (wierszy: 1).",
+    )
+
+
+def test_wnt_jest_na_liscie_z_kwotami_a_wycofane_nie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """WNT 43 000 zł netto w grudniu, VAT 23 % = 9 890 zł (liczone ręcznie). CSV rejestru nabyć nie ma, więc teka
+    wymienia go z liczbą wierszy i kwotami. Wpis wycofany z tego samego miesiąca nie wchodzi ani do JPK, ani na listę."""
+    rv_nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/12/1",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 12, 10),
+        data_wystawienia=date(2026, 12, 10),
+        waluta="PLN",
+        kwota=Decimal("43000.00"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    wycofany = rv_nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/12/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 12, 11),
+        data_wystawienia=date(2026, 12, 11),
+        waluta="PLN",
+        kwota=Decimal("5000.00"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    rv_nabycie.wycofaj_nabycie(conn, nabycie_id=wycofany.id, uzasadnienie="zła kwota")
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, WNT: w CSV rejestru ich nie ma, JPK zbiera je osobno "
+        "(wierszy: 1, netto 43000,00 zł, VAT 9890,00 zł).",
+    )
+
+
+def test_czesc_zaplaty_za_fakture_z_innego_okresu_jest_na_liscie(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura z listopada na metodzie kasowej, zapłacona 10.12 kwotą 615,00 zł brutto. JPK grudnia wykazuje tę część,
+    CSV grudnia nie ma jej wcale, więc teka wymienia ją z liczbą wierszy."""
+    id_faktury = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/11/5", rok=2026, nr_w_roku=5, data="2026-11-25"
+    )
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (id_faktury,))
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2026-12-10', '615.00')",
+        (id_faktury,),
+    )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, części z zapłat metody kasowej za faktury sprzedaży z innych okresów: "
+        "w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
     )

@@ -91,6 +91,58 @@ def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
         )
 
 
+@pytest.mark.parametrize(
+    ("rok", "przestrzen_ordzu", "wersja_ordzu"),
+    [
+        (2026, "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/", "12-0E"),
+        (2025, "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/ORDZU/", "10-0E"),
+    ],
+)
+def test_uzasadnienie_korekty_trafia_do_zalacznika_ord_zu_w_xml(
+    rok: int, przestrzen_ordzu: str, wersja_ordzu: str
+):
+    """Urząd dostaje uzasadnienie w pliku: `Zalacznik_ORD-ZU/PozycjeSzczegolowe/P_13` (TTekstowy1,
+    1-2000 znaków). Schemat ORD-ZU jest inny dla 2025 (v10) i 2026 (v12); XML walidowany XSD."""
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne")
+    xml = pit36l_xml.buduj_xml(
+        poz,
+        _PODATNIK,
+        wzor_dla_roku(rok),
+        katalog_xsd=SCHEMATY_XSD_DOMYSLNE,
+        cel_zlozenia=2,
+        uzasadnienie="Pomyłka w poz. 47",
+    )
+    korzen = etree.fromstring(xml)
+    zalacznik = korzen.find("{*}Zalaczniki/{*}Zalacznik_ORD-ZU")
+    assert zalacznik is not None
+    assert etree.QName(zalacznik).namespace == przestrzen_ordzu
+    assert zalacznik.find("{*}Naglowek/{*}KodFormularza").attrib["wersjaSchemy"] == wersja_ordzu
+    assert zalacznik.find("{*}PozycjeSzczegolowe/{*}P_13").text == "Pomyłka w poz. 47"
+    # Zalacznik PIT/B stoi przed ORD-ZU w sekwencji Zalaczniki (wzor 2026 i 2025).
+    assert [etree.QName(e).localname for e in korzen.find("{*}Zalaczniki")] == [
+        "Zalacznik_PIT_B",
+        "Zalacznik_ORD-ZU",
+    ]
+
+
+def test_xml_bez_uzasadnienia_nie_ma_zalacznika_ord_zu_i_uzasadnienie_przy_cel_1_odmowa():
+    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne")
+    xml = pit36l_xml.buduj_xml(
+        poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE, cel_zlozenia=2
+    )
+    assert etree.fromstring(xml).find("{*}Zalaczniki/{*}Zalacznik_ORD-ZU") is None
+    assert b"ORD-ZU" not in xml
+    with pytest.raises(ValueError, match="tylko CelZlozenia 2"):
+        pit36l_xml.buduj_xml(
+            poz,
+            _PODATNIK,
+            wzor_dla_roku(2026),
+            katalog_xsd=SCHEMATY_XSD_DOMYSLNE,
+            cel_zlozenia=1,
+            uzasadnienie="x",
+        )
+
+
 def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
     dzien = date(2026, 10, 1)
     assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien) == Decimal("10000")
@@ -309,6 +361,11 @@ def test_zeznanie_korekta_z_uzasadnieniem_pisze_obok_zlozonego_i_zapisuje_wiersz
     katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
     assert wynik.sciezka == katalog / "2026-pit36l_korekta.xml"
     assert wynik.sciezka.read_bytes() == wynik.xml
+    # Uzasadnienie musi być w pliku, który idzie do urzędu (przycięte spacje), nie tylko w bazie.
+    p13 = etree.fromstring(wynik.sciezka.read_bytes()).find(
+        "{*}Zalaczniki/{*}Zalacznik_ORD-ZU/{*}PozycjeSzczegolowe/{*}P_13"
+    )
+    assert p13.text == "Pomyłka w poz. 47"
     assert not (katalog / "2026-pit36l.xml").exists()
     assert [(r[0], r[1], r[3]) for r in _wiersze_uzasadnien(conn)] == [
         ("PIT-36L", "2026", "Pomyłka w poz. 47")
@@ -338,7 +395,9 @@ def _jpk_z_nadplata(conn, monkeypatch, zlozone_p_51: str | None, *, nadwyzka: De
         p_39_nadwyzka_z_poprzedniej=nadwyzka,
         cel_zlozenia=2,
     )
-    monkeypatch.setattr(jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None: dane)
+    monkeypatch.setattr(
+        jpk_dane, "zbierz", lambda conn, okres, korekty=None, zwrot_termin=None, cfg=None, z_nadwyzka=True: dane
+    )
 
 
 def test_jpk_korekta_z_sama_nadwyzka_naliczonego_przechodzi_bez_uzasadnienia(jdg, monkeypatch):
@@ -387,3 +446,43 @@ def test_jpk_korekta_z_uzasadnieniem_pisze_plik_i_zapisuje_wiersz(jdg, monkeypat
     ((rodzaj, okres, nadplata, tekst),) = _wiersze_uzasadnien(conn)
     assert (rodzaj, okres, tekst) == ("JPK_V7M", "2026-10", "Zawyżony podatek naliczony")
     assert Decimal(str(nadplata)) == Decimal("10001")
+
+
+def _przyjety_plik_v7m(conn, *, proba_p51: str | None, rejestr_p51: str | None) -> None:
+    """Przyjęty JPK_V7M za `_OKRES` na prod: próba i wiersz rejestru z podanymi P_51 (`None` to NULL)."""
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'x.xml', '0', '0', '0', '0', '0', '0')",
+        (_OKRES,),
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, zakonczono_ts, wynik, p_51_do_zaplaty) "
+        "VALUES (?, 'prod', 'dane_autoryzujace', '2026-11-20T08:00:00.000Z', 'przetworzone', ?)",
+        (_OKRES, proba_p51),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, p_51_do_zaplaty, wyslano_ts) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?, '2026-11-20T08:00:00.000Z')",
+        (_OKRES, rejestr_p51),
+    )
+    conn.commit()
+
+
+def test_nadplata_bierze_p51_z_wiersza_rejestru_gdy_proba_go_nie_niesie(jdg):
+    """Próba sprzed zapisu P_51 ma NULL, a wiersz rejestru tego samego przyjętego pliku ma 10 001 zł. Nadpłata
+    idzie z rejestru, więc wynosi 10 001 zł, a nie `None`. Bez poprawki `nadplata_korekty` czytał próbę,
+    dostawał NULL i oddawał `None` (program nie zna kwoty), więc ta asercja padała."""
+    _cfg, conn = jdg
+    _przyjety_plik_v7m(conn, proba_p51=None, rejestr_p51="10001")
+
+    assert jpk_dane.nadplata_korekty(conn, _OKRES, Decimal("0")) == Decimal("10001")
+
+
+def test_nadplata_nie_zgaduje_z_proby_gdy_wiersz_rejestru_nie_ma_p51(jdg):
+    """Próba niesie 10 001 zł, a wiersz rejestru przyjętego pliku ma NULL: kwota złożonego pliku jest nieznana.
+    Program nie zgaduje z próby, więc wynik to `None`. Bez poprawki próba dawała 10 001 zł, a ta asercja padała."""
+    _cfg, conn = jdg
+    _przyjety_plik_v7m(conn, proba_p51="10001", rejestr_p51=None)
+
+    assert jpk_dane.nadplata_korekty(conn, _OKRES, Decimal("0")) is None

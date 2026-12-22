@@ -71,6 +71,8 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "PIT36": "PIT-36",
     "PIT28": "PIT-28",
     "CIT8": "CIT-8",
+    "CIT8E": "CIT-8E",
+    "PIT8AR": "PIT-8AR",
     "PIT11": "PIT-11",
     "PIT4R": "PIT-4R",
 }
@@ -147,6 +149,34 @@ def _sprawdz_okres_bezokresowy(rodzaj: str, okres: str | None) -> None:
         )
 
 
+def _okres_ift_ma_ksztalt(rodzaj: str, okres: str | None) -> bool:
+    """Kształt okresu IFT: IFT-1R za rok wypłat (`RRRR`), IFT-2R za miesiąc końca okresu obrotowego spółki (`RRRR-MM`).
+    Inne rodzaje tej reguły nie mają."""
+    klucz = klucz_rodzaju(rodzaj)
+    if klucz == "IFT1R":
+        return okres is not None and _OKRES_ROK.fullmatch(okres) is not None
+    if klucz == "IFT2R":
+        return okres is not None and _OKRES_MIESIAC.fullmatch(okres) is not None
+    return True
+
+
+def _sprawdz_okres_ift(rodzaj: str, okres: str | None) -> None:
+    """IFT-2R z samym rokiem albo bez okresu wskazywałby dwa okresy obrotowe naraz (oba zaczynające się w tym roku),
+    a IFT-1R bez roku nie wskazuje, za który rok wypłat jest informacja. Skrzynka czyta ten sam kształt."""
+    if _okres_ift_ma_ksztalt(rodzaj, okres):
+        return
+    if klucz_rodzaju(rodzaj) == "IFT1R":
+        raise NieprawidloweDaneError(
+            f"IFT-1R wymaga okresu RRRR, czyli roku wypłat (podano {okres!r}).\n"
+            "CO ZROBIĆ: wpisz rok, którego dotyczy informacja, np. '2026'.", kod="zlozenia.zle_dane"
+        )
+    raise NieprawidloweDaneError(
+        f"IFT-2R wymaga okresu RRRR-MM, czyli miesiąca końca okresu obrotowego (podano {okres!r}).\n"
+        "CO ZROBIĆ: wpisz miesiąc końca okresu, np. '2027-06' dla okresu 01.07.2026–30.06.2027.",
+        kod="zlozenia.zle_dane",
+    )
+
+
 def _sprawdz_okres_dra(kanal: str, rodzaj: str, okres: str | None) -> None:
     """DRA składa się za miesiąc należności. Okres roczny przy DRA wpisałby złożenie, którego rozliczenie
     z umowami nie umie wskazać miesiąca, więc rejestr odmawia go od razu."""
@@ -204,6 +234,7 @@ def zapisz(
     _sprawdz_ze_zbioru("zrodlo", zrodlo, ZRODLA)
     _sprawdz_okres(okres)
     _sprawdz_okres_roczny(rodzaj, okres)
+    _sprawdz_okres_ift(rodzaj, okres)
     _sprawdz_okres_dra(kanal, rodzaj, okres)
     _sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
@@ -398,6 +429,19 @@ WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
+#: IFT-1R za rok (art. 42 ust. 2 pkt 2 PIT): złożenie z okresem `RRRR`, czyli rokiem wypłat, których dotyczy.
+WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
+#: IFT-2R za okres obrotowy spółki (art. 26 ust. 3 pkt 2 i ust. 3a CIT): złożenie z okresem `RRRR-MM`, czyli miesiącem
+#: końca tego okresu. Rok początku nie wystarcza: dwa okresy zaczynające się w tym samym roku mają różne końce.
+WARUNEK_IFT2R = f"{_KLUCZ_RODZAJU} = 'IFT2R'"
+#: Deklaracja CIT-8E za rok w ryczałcie od dochodów spółek (art. 28r ust. 1 ustawy o CIT), okres roczny.
+WARUNEK_CIT8E = f"{_KLUCZ_RODZAJU} = 'CIT8E'"
+#: Roczna deklaracja PIT-8AR o zryczałtowanym podatku (art. 42 ust. 1a ustawy o PIT), okres roczny.
+WARUNEK_PIT8AR = f"{_KLUCZ_RODZAJU} = 'PIT8AR'"
+#: Roczna informacja PIT-11 o dochodach z umów o pracę (art. 42g ustawy o PIT), okres roczny.
+WARUNEK_PIT11 = f"{_KLUCZ_RODZAJU} = 'PIT11'"
+#: Roczna deklaracja PIT-4R o zaliczkach płatnika (art. 38 ust. 1a ustawy o PIT), okres roczny.
+WARUNEK_PIT4R = f"{_KLUCZ_RODZAJU} = 'PIT4R'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
 #: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
@@ -429,6 +473,17 @@ def data_zlozenia_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) 
     if wiersz is None or wiersz[0] is None:
         return None
     return date.fromisoformat(wiersz[0][:10])
+
+
+def daty_zlozen_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> list[date]:
+    """Daty wszystkich nieodrzuconych złożeń spełniających `warunek` za `okres`, rosnąco. Data w rejestrze to
+    'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', więc bierze się pierwsze dziesięć znaków. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT zlozono FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' ORDER BY zlozono",
+        (okres,),
+    ).fetchall()
+    return [date.fromisoformat(str(w[0])[:10]) for w in wiersze]
 
 
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
@@ -493,6 +548,33 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
         (klucz_rodzaju(rodzaj), od.isoformat()),
     ).fetchone()
     return wiersz is not None
+
+
+def wpisy_ift_zlego_okresu(conn: sqlite3.Connection) -> int:
+    """Liczba nieodrzuconych wpisów IFT-1R i IFT-2R, których okres nie ma kształtu z `_okres_ift_ma_ksztalt`
+    (zapisane przed tą regułą: IFT-2R z rokiem, IFT-1R albo IFT bez okresu). Predykaty ich nie dopasowują, więc nie
+    zamykają pozycji; skrzynka to pokazuje, zamiast pomijać je po cichu. Stary wpis z rokiem nie jest liczony, gdy
+    poprawny wpis tego samego rodzaju za ten sam rok został złożony nie wcześniej niż stary: odnotowanie poprawione
+    zastępuje stare, więc pozycja ma znikać."""
+    wiersze = conn.execute(
+        f"SELECT rodzaj, okres, zlozono FROM v_zlozenie WHERE status <> 'odrzucone' AND (({WARUNEK_IFT1R}) OR ({WARUNEK_IFT2R}))"
+    ).fetchall()
+    poprawne = [
+        (klucz_rodzaju(rodzaj), okres[:4], zlozono)
+        for rodzaj, okres, zlozono in wiersze
+        if okres is not None and _okres_ift_ma_ksztalt(rodzaj, okres)
+    ]
+    liczba = 0
+    for rodzaj, okres, zlozono in wiersze:
+        if _okres_ift_ma_ksztalt(rodzaj, okres):
+            continue
+        klucz = klucz_rodzaju(rodzaj)
+        if okres is not None and any(
+            k == klucz and rok == okres[:4] and z >= zlozono for k, rok, z in poprawne
+        ):
+            continue
+        liczba += 1
+    return liczba
 
 
 def sha256_zlozonych(conn: sqlite3.Connection, warunek: str, okres: str) -> frozenset[str]:

@@ -21,6 +21,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
@@ -115,10 +116,14 @@ def wplata_klienta(
 
 def zaksieguj_marzec(conn: Connection) -> None:
     """Remanent 2026 i jedna sprzedaż 1000 zł netto w marcu, z wpisem VAT-u
-    do rejestru sprzedaży (faktura o id 1)."""
+    do rejestru sprzedaży (faktura o id 1). P_39 lutego i marca wpisuje człowiek (zero),
+    bo deklaracji za styczeń i luty w programie nie ma, a program nie zgaduje nadwyżki.
+    Styczeń ma zero z początku działalności, więc bez wpisu."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
     )
+    for okres in ("2026-02", "2026-03"):
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, okres, "0", kontekst=kontekst_testowy("nadwyżka P_39"))
     rv.zasilanie_sprzedaz(conn, faktura_z_vatem(conn))
     kpir_model.zaksieguj_przychod(
         conn,

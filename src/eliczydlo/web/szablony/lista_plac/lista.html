@@ -80,6 +80,7 @@
       {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
       {{ pole("samochod_odplatnosc", "Odpłatność za samochód (zł)", wymagane=False, podpowiedz="pracownik płaci za prywatny użytek, np. 150,00") }}
       {{ pole("autorskie", "Część z praw autorskich (zł)", wymagane=False, podpowiedz="tylko umowa z KUP twórcy") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdz_naleznosc_ppk" value="1"> Płatnik wpłaca zaliczkę z własnych środków (PPK po ustaniu umowy: należność od uczestnika)</label></p>
     {% endcall %}
   </details>
 
@@ -102,7 +103,7 @@
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
       {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku, 0 gdy żadnych") }}
-      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 
@@ -154,7 +155,7 @@
   <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
-    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>
@@ -171,11 +172,15 @@
   </details>
   {% endif %}
 
-  {% if wybrana and wybrana.zatwierdzona and not wybrana.zaksiegowana %}
+  {% if wybrana and wybrana.nie_ma_czego_ksiegowac %}
+  {{ komunikat("uwaga", "Lista nie ma czego księgować: żadna kwota pozycji nie trafia do dekretu, więc program nie zapisuje pustego dekretu.") }}
+  {% endif %}
+
+  {% if wybrana and wybrana.moze_zaksiegowac %}
   <details class="sekcja">
-    <summary>Zaksięgłać listę</summary>
+    <summary>Zaksięgować listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
-    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>

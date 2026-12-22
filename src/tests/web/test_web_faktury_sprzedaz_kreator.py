@@ -114,6 +114,18 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    # Pola nagłówka niedomyślne jak w teście okna: data sprzedaży, EUR, kraj DE, rodzaj vat_ue, usługa
+    # budowlana, FP, pośrednik WDT (pozycja 0 WDT, bo okno i strona wypełniają pośrednika tylko przy WDT).
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-08-18', waluta = 'EUR', nabywca_kod_kraju = 'DE', "
+        "nabywca_rodzaj_id = 'vat_ue', usluga_budowlana = 1, vat_ue_posrednik = 1, faktura_do_paragonu = 1 "
+        "WHERE status = 'robocza'"
+    )
+    baza_ksiegowa.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stawka_vat = '0 WDT' WHERE faktura_id IN "
+        "(SELECT id FROM faktura_sprzedazy WHERE status = 'robocza')"
+    )
+    baza_ksiegowa.commit()
     szkic = polecenia.pobierz_szkic_do_wznowienia(
         ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
     )
@@ -126,6 +138,14 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     assert "Laptop" in html
     # znacznik załącznika 15 z szkicu jest odtworzony, nie domyślny
     assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
+    # pola nagłówka wracają ze szkicu z wartościami innymi niż domyślne
+    assert 'name="data_sprzedazy" value="2026-08-18"' in html
+    assert 'name="waluta" maxlength="3" value="EUR"' in html
+    assert 'name="nabywca_kod_kraju" maxlength="2" value="DE"' in html
+    assert re.search(r'name="nabywca_rodzaj_id" value="vat_ue" checked', html)
+    assert re.search(r'name="usluga_budowlana" value="tak" checked', html)
+    assert re.search(r'name="faktura_do_paragonu" value="tak" checked', html)
+    assert re.search(r'name="vat_ue_posrednik">\s*<option value="">\(wybierz\)</option>\s*<option value="tak" selected>', html)
 
 
 @DWA_TORY
@@ -158,6 +178,7 @@ def test_podsumowanie_pokazuje_sumy_z_modelu_faktury_i_nie_zostawia_sladu(
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "zw", False)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=_formularz(csrf_sesji))
 
@@ -182,6 +203,7 @@ def test_przelaczniki_wierszy_skladaja_sie_w_listy_przez_poz_id(klient, csrf_ses
             [formularze_faktury.WierszPozycji("Usługa testowa", "2", "szt", "500,00", "23", True)]
         ),
         date(2026, 8, 25),
+        nabywca_podatnik=True,
     )
     dane = _formularz(csrf_sesji)
     for klucz in ("poz_stawka_vat", "poz_zalacznik_15"):
@@ -224,6 +246,24 @@ def test_kurs_nbp_przyciski_odswiezaja_token_po_odpowiedzi(klient, csrf_sesji, f
     assert len(re.findall(r'<input type="hidden" name="token_kurs_nbp" value="[^"]+">', html)) == 1
     ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
     assert 'hasAttribute("data-nowy-token-kurs")' in ui_js
+
+
+def test_zmiana_nip_w_kreatorze_wymienia_nazwe_dopisana_przez_skrypt():
+    """C253#7: nazwa dopisana przez ui.js po wyborze NIP-u jest zapamiętana w `data-wpisana-przez-skrypt` i idzie za
+    zmianą NIP-u. Stary warunek `!docelowe.value` zostawiał nazwę poprzedniego kontrahenta. Ręcznie: wybór A daje
+    nazwę „Alfa”, wybór B bez nazwy na liście czyści ją, ręcznie wpisanej nazwy skrypt nie rusza. Uruchomienia JS
+    w testach nie ma, więc test sprawdza źródło skryptu i pole, do którego się odwołuje."""
+    from pathlib import Path
+
+    import eliczydlo.web as pakiet_web
+
+    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
+    assert 'setAttribute("data-wpisana-przez-skrypt", nazwa)' in ui_js
+    assert "!docelowe.value &&" not in ui_js
+    kreator = (Path(pakiet_web.__file__).parent / "szablony" / "faktury" / "kreator.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'name="nabywca_nip"' in kreator and 'data-wypelnij="nabywca_nazwa"' in kreator
 
 
 def test_kwota_w_walucie_faktury_pokazuje_kod_a_nie_zlote():
@@ -699,9 +739,44 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
+@DWA_TORY
+def test_podsumowanie_faktury_walutowej_pokazuje_walute_kurs_i_daty(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Faktura WDT w EUR: 2 × 500,00 EUR netto, VAT 0,00 EUR, brutto 1 000,00 EUR (liczone ręcznie). Przed
+    poprawką kwoty dostały napis zł, a ekran nie pokazywał waluty, kursu VAT ani dat."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(
+            csrf_sesji,
+            waluta="EUR",
+            tryb_vat="vat",
+            poz_stawka_vat=["0 WDT", "zw"],
+            nabywca_kod_kraju="DE",
+            nabywca_rodzaj_id="vat_ue",
+            nabywca_nip="123456789",
+            kurs_vat="4,2500",
+            tabela_vat="172/A/NBP/2026",
+            data_publikacji_vat="2026-09-30",
+            kurs_pit="4,2600",
+            tabela_pit="172/A/NBP/2026",
+            data_publikacji_pit="2026-09-30",
+        ),
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Waluta faktury" in tekst and "EUR" in tekst
+    assert "4,2500, tabela 172/A/NBP/2026, publikacja 2026-09-30" in tekst
+    assert "1\u202f000,00 EUR" in tekst
+    assert "1\u202f000,00 zł" not in tekst
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
 @JDG
-def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Podatnik dostaje fakturę do paragonu tylko z NIP na paragonie (art. 106b ust. 5 ustawy o VAT)."""
+def test_fp_dla_nabywcy_z_zagranicznym_identyfikatorem_przechodzi_do_podsumowania(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Art. 106b ust. 5 ustawy o VAT: paragon niesie numer nabywcy (tu identyfikator spoza UE, `nr_id`), więc faktura
+    do paragonu przechodzi do podsumowania. Przed poprawką podsumowanie odmawiało z 400 przed zadaniem."""
     dane = _formularz(
         csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
         faktura_do_paragonu="tak",
@@ -709,7 +784,22 @@ def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, 
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
 
-    assert odp.status_code == 400 and "art. 106b ust. 5" in odp.text
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_fp_z_wdt_dla_nabywcy_z_vat_ue_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Raport kasy nie niesie 0 WDT: FP z tą stawką odmawia podsumowanie (400), a kolejka pozostaje pusta."""
+    dane = _formularz(
+        csrf_sesji, tryb_vat="vat", poz_stawka_vat=["0 WDT", "zw"], nabywca_kod_kraju="DE",
+        nabywca_rodzaj_id="vat_ue", vat_ue_posrednik="nie", nabywca_nip="123456789",
+        faktura_do_paragonu="tak",
+    )
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 400 and "raport kasy nie niesie takiej sprzedaży" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
@@ -886,6 +976,26 @@ def test_kurs_vat_przy_wdt_szuka_dnia_wystawienia_a_nie_dostawy(klient, csrf_ses
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry == {"waluta": "EUR", "na_dzien": "2026-11-05"}
+
+
+@DWA_TORY
+def test_kurs_vat_i_kurs_pit_z_jednego_ekranu_nie_koliduja(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C228#7: kurs KPiR pobrany po kursie VAT (inne rodzaj i parametry) z tym samym tokenem dawał
+    `kolejka.konflikt_tokenu` 409. Kreator wydaje token w polu `token_kurs_nbp`, a po każdej odpowiedzi `ui.js`
+    wstawia tam nowy (tu drugi `POST` dostaje inny token, jak po tej podmianie), więc powstają dwa zlecenia."""
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+    token = re.search(r'name="token_kurs_nbp" value="([^"]+)"', html).group(1)  # type: ignore[union-attr]
+
+    wspolne = {"csrf": csrf_sesji, "waluta": "EUR", "data_wystawienia": "2026-11-05", "data_sprzedazy": "2026-10-30",
+               "usluga_budowlana": "nie", "poz_id": ["a"], "stawka_a": "zw"}
+    odp_vat = klient.post("/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": token, "rodzaj": "vat"})
+    odp_pit = klient.post(
+        "/faktury-sprzedaz/kurs-nbp", data={**wspolne, "token_kurs_nbp": "token-po-podmianie-0123456789", "rodzaj": "pit"}
+    )
+
+    assert odp_vat.status_code == 200, odp_vat.text
+    assert odp_pit.status_code == 200, odp_pit.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 2
 
 
 @DWA_TORY

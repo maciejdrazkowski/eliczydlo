@@ -14,10 +14,12 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.uslugi import zus as uslugi_zus
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 def cofnij_przy_usunieciu_wplaty(
@@ -42,30 +44,39 @@ def cofnij_przy_usunieciu_wplaty(
     roznica_id, data_ujecia_tekst, okres_id = odwrocenie
     data_ujecia = date.fromisoformat(str(data_ujecia_tekst))
     inne = [
-        (Decimal(str(kwota)), date.fromisoformat(str(data)))
-        for kwota, data in conn.execute(
-            "SELECT kwota, data_wplaty FROM wplata WHERE rodzaj = ? AND okres = ? AND id <> ?",
+        (int(id_), Decimal(str(kwota)), date.fromisoformat(str(data)))
+        for id_, kwota, data in conn.execute(
+            "SELECT id, kwota, data_wplaty FROM wplata WHERE rodzaj = ? AND okres = ? AND id <> ?",
             (wplata.rodzaj, wplata.okres, wplata.id),
         ).fetchall()
     ]
     nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, wplata.okres, data_ujecia)
-    if sum((kwota for kwota, data in inne if data <= data_ujecia), Decimal("0")) >= nalezne:
+    if sum((kwota for _, kwota, data in inne if data <= data_ujecia), Decimal("0")) >= nalezne:
         return
     opis = f"korekta #{roznica_id} z {data_ujecia:%d.%m.%Y}"
-    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+    okres_korekty = ksiegi_model.okres_po_id(conn, okres_id)
+    # Korekta za rok, za który złożono CIT-8, weszła do zeznania, nawet gdy księgi tego okresu
+    # jeszcze nie są zamknięte: jej usunięcie rozjechałoby się ze złożonym zeznaniem.
+    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None or zlozenia_model.zlozono_warunkiem(
+        conn, zlozenia_model.WARUNEK_CIT8, str(okres_korekty.data_od.year)
+    ):
         raise NieprawidloweDaneError(
             f"Wpłata {wplata.id} wywołała odwrócenie nkup za DRA {wplata.okres} ({opis}), a jego "
-            "okres obrotowy jest zamknięty. Korekta weszła do zeznania, więc program jej nie usuwa "
-            "i wpłaty nie cofa.\n"
+            "okres obrotowy jest zamknięty albo za jego rok złożono CIT-8. Korekta weszła do zeznania, "
+            "więc program jej nie usuwa i wpłaty nie cofa.\n"
             "CO ZROBIĆ: wpłata zostaje w rejestrze; korektę dochodu robi się poza programem.",
             kod="podatki.wplata_odwrocenie_zamkniety_okres",
         )
-    if sum((kwota for kwota, _ in inne), Decimal("0")) >= nalezne:
+    if sum((kwota for _, kwota, _ in inne), Decimal("0")) >= nalezne:
+        # Wpłaty do dnia odwrócenia nie domykają należnych (sprawdzono wyżej), więc przeszkadzają tylko późniejsze.
+        pozniejsze_ids = ", ".join(f"#{id_}" for id_, _, data in inne if data > data_ujecia)
         raise NieprawidloweDaneError(
-            f"Wpłata {wplata.id} wywołała odwrócenie nkup za DRA {wplata.okres} ({opis}). Należne "
-            "domykają dopiero wpłaty późniejsze, więc program nie przenosi odwrócenia na inną datę.\n"
-            f"CO ZROBIĆ: usuń korektę poleceniem `python -m eliczydlo cit roznica usun --id "
-            f"{roznica_id}`, potem usuń wpłatę.",
+            f"Wpłata {wplata.id} wywołała odwrócenie nkup za DRA {wplata.okres} ({opis}). Wpłaty tego okresu "
+            f"do dnia {data_ujecia:%d.%m.%Y} nie domykają należnych, a późniejsze ({pozniejsze_ids}) domykają, "
+            "więc program nie przenosi odwrócenia na inną datę.\n"
+            f"CO ZROBIĆ: usuń wpłaty {pozniejsze_ids}, potem wpłatę {wplata.id}, a wpłaty {pozniejsze_ids} wpisz "
+            "ponownie. Zapis wpłaty, która domyka należne, odtwarza odwrócenie w jej dniu. Korekty "
+            f"nr {roznica_id} nie usuwa się ręcznie, bo to usunięcie wpłaty zdejmuje ją razem z nkup.",
             kod="podatki.wplata_odwrocenie_nkup_pozniejsze",
         )
     conn.execute("DELETE FROM odwrocenie_nkup WHERE roznica_id = ?", (roznica_id,))

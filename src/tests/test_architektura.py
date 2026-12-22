@@ -1395,6 +1395,18 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nazwa_urzedu="Urząd Skarbowy",
         adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
     ),
+    "popraw_profil": lambda cfg, conn: uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        profil_id=1,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy",
+        adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
+    ),
     "ustaw_metode_kasowa": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
         cfg,
         conn,
@@ -1437,6 +1449,12 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         okres_id=1,
         obowiazuje_do_tekst="2026-12-31",
         potwierdzam_korekte_dra=False,
+    ),
+    "dezaktywuj_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
+    ),
+    "przywroc_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.przywroc_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
     ),
     "popraw_podstawe_okresu": lambda cfg, conn: uslugi_podatki.popraw_podstawe_okresu(
         cfg,
@@ -1559,6 +1577,28 @@ def _osoba_r8(conn: sqlite3.Connection) -> int:
     )
 
 
+def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
+    """Usługa zamyka tylko otwarte okno podstawy z etatu, więc najpierw takie okno zakłada osobie spółki."""
+    uid = _osoba_r8(conn)
+    uslugi_podatki.zapisz_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_od="2026-07",
+        miesiac_do=None,
+        kwota_tekst="4806,00",
+    )
+    return uslugi_podatki.zamknij_podstawe_etatu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ubezpieczony_id=uid,
+        miesiac_do="2026-12",
+        potwierdzam_korekte_dra=False,
+    )
+
+
 #: Lista B z założeń: funkcje `uslugi.podatki` JAWNIE WSPÓLNE dla obu form.
 #: Bramy nie dostają i dostać nie mogą — ewidencja wpłat jest jedna dla
 #: obu form (od migracji 0037 przyjmuje `zaliczka_cit`), almanach
@@ -1600,6 +1640,8 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
         miesiac_do=None,
         kwota_tekst="4806,00",
     ),
+    # Zamknięcie otwartego okna: ostatni miesiąc podaje właściciel, program nie zgaduje końca.
+    "zamknij_podstawe_etatu": _zamknij_etat_r8,
     "lista_podstaw_etatu": lambda cfg, conn: uslugi_podatki.lista_podstaw_etatu(
         cfg, conn, ubezpieczony_id=_osoba_r8(conn)
     ),
@@ -1914,8 +1956,9 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 44 and len(_R8_JAWNIE_WSPOLNE) == 18, (
-        "Zestawienie wylicza 44 funkcje pod bramą i 18 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 47 and len(_R8_JAWNIE_WSPOLNE) == 19, (
+        "Zestawienie wylicza 47 funkcji pod bramą i 19 jawnie wspólnych; "
+        "zamknięcie okna podstawy z etatu `zamknij_podstawe_etatu` jest wspólne jak jej zapis; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -2070,6 +2113,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
     ),
+    "powod_po_zakonczeniu": "odczyt: zdanie, dlaczego wpis po dniu zakończenia nie wejdzie do księgi; nic nie zapisuje",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
@@ -2132,7 +2176,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, 1, data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
+        cfg, conn, (1,), data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "koryguj_i_zaksieguj": lambda cfg, conn: uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -2143,6 +2187,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         przyczyna="reguła 8",
         typ_korekty=1,
         data_wystawienia=date(2027, 1, 31),
+        dzisiaj=date(2027, 1, 31),
     ),
     "sprawdz_przed_numerem": lambda cfg, conn: uslugi_faktury.sprawdz_przed_numerem(
         cfg, conn, rok=2027, nabywca_nip=NIP_TESTOWY, potwierdzono_9a=False, tryb="online", srodowisko=None
@@ -2185,6 +2230,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt informacyjny zaliczek bez wpisu KPiR, bez zapisu; CLI pokazuje go tylko na torze "
         "KPiR (`faktury niezaksiegowane`), a na księgach spółki nie woła go nikt"
     ),
+    "sprawdz_zaliczki_przed_numerem": (
+        "odmowy ZAL i ROZ przed kolejką, tylko odczyt bez numeru; brama toru stoi przy wystawieniu "
+        "(`wystaw_zaliczke_lub_rozliczenie`), a tu te same odmowy co w `wystaw`"
+    ),
     "nie_dokonczono_po_wysylce": (
         "zapis zdania i śladu PO wysyłce do KSeF (faktura już w KSeF); nie odmawia przed krokiem nieodwracalnym"
     ),
@@ -2194,6 +2243,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     ),
     "faktura_do_domkniecia_po_zatwierdzeniu": (
         "odczyt z dziennika, czy po zatwierdzeniu zostało coś do domknięcia; bez zapisu i bez wysyłki"
+    ),
+    "braki_po_zatwierdzeniu": (
+        "odczyt z dziennika, które faktury czekają na PDF albo eksport, do listy braków; bez zapisu i bez "
+        "wysyłki, wspólny dla obu torów"
     ),
 }
 
@@ -2741,7 +2794,7 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te dwanaście, z numerami.
+#: nagłówek tamtego modułu wymienia dokładnie te szesnaście, z numerami.
 #: Ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
 _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
     {
@@ -2757,6 +2810,10 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "pobierz_zrodla_wyliczen",
         "lista_interpretacji",
         "zapisz_zmiane_interpretacji",
+        "sprawdz_zaliczke_z_formularza",
+        "_odmow_9a_w_spolce",
+        "pobierz_plan_odpisow",
+        "stornuj_odpis",
     }
 )
 
@@ -2791,7 +2848,7 @@ def test_lista_rozgalezien_w_poleceniach_okna_jest_zupelna():
     """Zupełność w OBIE strony: żaden adapter nie wybiera toru poza
     listą, i żaden wpis listy nie jest martwy.
 
-    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z dziesięcioma
+    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z szesnastoma
     nazwanymi wyjątkami. Bez tej asercji szósty wyjątek wchodził do
     pliku wraz z jego docstringiem i nikt się o tym nie dowiadywał —
     dokładnie tak powstał rozjazd zmierzony w.
@@ -4257,6 +4314,17 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
 #: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
 _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dywidenda.wyplaty_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, 2026),
+    "dywidenda.wpisy_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=2027),
+    "dywidenda.wplaty_do_terminu": lambda cfg, conn: uslugi_dywidenda.wplaty_do_terminu(
+        cfg, conn, od=date(2027, 1, 1)
+    ),
+    "dywidenda.usun_wpis": lambda cfg, conn: uslugi_dywidenda.usun_wpis(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie wpisu"),
+        tabela="dywidenda",
+        wpis_id=1,
+    ),
     "dywidenda.wyplaty_wspolnikow_miedzy": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow_miedzy(
         cfg, conn, date(2026, 1, 1), date(2026, 12, 31)
     ),
@@ -4294,6 +4362,13 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
         wspolnik="Wspólnik Pierwszy",
         data=date(2027, 3, 10),
         kwota=Decimal("20000"),
+    ),
+    "pozyczka_wspolnika.lista": lambda cfg, conn: uslugi_pozyczka.lista(cfg, conn),
+    "pozyczka_wspolnika.usun": lambda cfg, conn: uslugi_pozyczka.usun(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("wspólnik: usunięcie pożyczki"),
+        wpis_id=1,
     ),
 }
 

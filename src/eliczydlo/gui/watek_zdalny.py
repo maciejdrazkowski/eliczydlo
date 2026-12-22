@@ -323,6 +323,11 @@ class WatekZdalny(WatekBazy):
         PDF po dosłaniu), więc kopia z poprzedniego pobrania bywa nieaktualna."""
         self._wloz(_PobierzPlik(token, str(sciezka_serwera)))
 
+    @property
+    def podmiot(self) -> str:
+        """Podmiot, do którego łącze kieruje zapytania. Okno wpisuje go do `WynikNierozstrzygniety`."""
+        return self._podmiot
+
     def sprawdz_stan_polecenia(self, token: object, command_id: str) -> None:
         """Wołane z wątku UI po `WynikNierozstrzygniety`: wkłada do kolejki
         pytanie serwera o stan polecenia o tym `command_id`. Wynik wraca
@@ -528,6 +533,7 @@ class WatekZdalny(WatekBazy):
                 powod=_powod(zadanie.opis, zadanie.id),
                 wersja_kopii=wersja_kopii,
                 potwierdzenie=wywolanie.potwierdzone and wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA,
+                command_id=zadanie.command_id,
             )
         except WynikNierozstrzygniety as blad:
             self._ustaw_stan(

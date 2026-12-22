@@ -52,6 +52,7 @@ __all__ = [
     "prog_skali",
     "termin_wyboru_formy_opodatkowania",
     "profil_cit_pokrywa_rok",
+    "pierwszy_brak_profilu_cit",
     "KSEF_KARY_OD",
     "miesiac_pierwszego_przychodu",
     "MIESIAC_DOPELNIK",
@@ -299,6 +300,7 @@ def prog_skali(
     miesiac_startowy: str,
     miesiac_docelowy: str | None = None,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> ProgSkali | None:
     """Fakty o progu skali albo `None`, gdy kontroli dziś nie ma.
 
@@ -318,7 +320,12 @@ def prog_skali(
         return None
     try:
         wynik = podatki_deklaracja.wylicz_narastajaco(
-            conn, miesiac_startowy, miesiac_docelowy, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
+            conn,
+            miesiac_startowy,
+            miesiac_docelowy,
+            rok=dzisiaj.year,
+            od_dzialalnosci=od_dzialalnosci,
+            data_zakonczenia=data_zakonczenia,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.forma_opodatkowania_nieobslugiwana":
@@ -330,9 +337,17 @@ def prog_skali(
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzisiaj)
     miesiac_przekroczenia: str | None = None
     if wynik.dochod_po_stracie_narastajaco > prog:
-        for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
+        # Próg jest roczny, więc przegląd zaczyna się od stycznia roku docelowego. Start z
+        # rozpoczęcia działalności sprzed lat dawałby miesiące bez kartoteki z tamtego roku.
+        start = podatki_deklaracja.start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
+        for m in _zakres_miesiecy(start, miesiac_docelowy):
             czesciowy = podatki_deklaracja.wylicz_narastajaco(
-                conn, miesiac_startowy, m, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
+                conn,
+                start,
+                m,
+                rok=dzisiaj.year,
+                od_dzialalnosci=od_dzialalnosci,
+                data_zakonczenia=data_zakonczenia,
             )
             if czesciowy.dochod_po_stracie_narastajaco > prog:
                 miesiac_przekroczenia = m
@@ -406,6 +421,34 @@ MIESIAC_DOPELNIK = (
 # --- kontrola 23: kartoteka CIT na rok następny -------------------------------
 
 
+def pierwszy_brak_profilu_cit(
+    conn: sqlite3.Connection, *, rok: int
+) -> tuple[date, str] | None:
+    """`(dzien, powod)` pierwszego sprawdzanego dnia roku `rok`, którego kartoteka podatkowa nie pokrywa,
+    albo `None`, gdy pokrywa cały rok. `dzien` mówi, od którego dnia brakuje kartoteki: naprawa w skrzynce
+    podaje od niego początek roku podatkowego."""
+    for miesiac in range(1, 13):
+        dzien = date(rok, miesiac, 1)
+        karta = podatki_cit.profil_lub_brak(conn, dzien)
+        if karta is None:
+            return dzien, (
+                f"brak kartoteki obowiązującej od {dzien.day} "
+                f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
+            )
+        if not _status_pokrywa_dzien(conn, karta, dzien):
+            return dzien, _powod_statusu(karta, rok)
+    dzien = date(rok, 12, 31)
+    karta = podatki_cit.profil_lub_brak(conn, dzien)
+    if karta is None:
+        return dzien, (
+            f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
+            "się w ciągu roku"
+        )
+    if not _status_pokrywa_dzien(conn, karta, dzien):
+        return dzien, _powod_statusu(karta, rok)
+    return None
+
+
 def profil_cit_pokrywa_rok(
     conn: sqlite3.Connection, *, rok: int
 ) -> tuple[bool, str | None]:
@@ -418,24 +461,39 @@ def profil_cit_pokrywa_rok(
     przeliczanych po średnim kursie NBP z pierwszego dnia roboczego
     października poprzedniego roku podatkowego, w zaokrągleniu do
     1000 zł) jest w euro, a przychodu za rok poprzedni ta baza nie musi
-    znać (księgi mogły być prowadzone gdzie indziej). Kontrola pyta więc
-    tylko o kompletność kartoteki, nie o prawdziwość statusu.
+    znać (księgi mogły być prowadzone gdzie indziej). Kontrola więc nie
+    sprawdza prawdziwości statusu. Pyta o dwie rzeczy: czy kartoteka jest
+    kompletna i czy status małego podatnika albo rozpoczynającego jest
+    potwierdzony w roku podatkowym, czyli w okresie obrotowym (albo przewidywanym roku) obejmującym dany
+    dzień (`ProfilCit.status_potwierdzony_w_roku`, ta sama reguła co w stawce). Rok
+    kalendarzowy nie jest miarą: okres od 1 września 2026 do 31 grudnia 2027 ma
+    jedną kartotekę na cały swój rok. Kartoteka z okresu poprzedniego nie
+    wystarcza. Dzień poza okresami należy do przewidywanego roku (`podatki_cit.rok_podatkowy_dla_dnia`).
 
     Sprawdzany jest każdy pierwszy dzień miesiąca ORAZ 31 grudnia. Luka
     w środku roku jest osiągalna ręczną edycją bazy (serwis `cit profil
     ustal` zamyka poprzedni profil, więc sam luk nie tworzy) — kontrola
     ma ją wyłapać, zamiast jej nie widzieć. `powod` wraca BEZ kropki —
     zdanie skrzynki dokłada ją samo."""
-    for miesiac in range(1, 13):
-        dzien = date(rok, miesiac, 1)
-        if podatki_cit.profil_lub_brak(conn, dzien) is None:
-            return False, (
-                f"brak kartoteki obowiązującej od {dzien.day} "
-                f"{MIESIAC_DOPELNIK[dzien.month - 1]} {rok}"
-            )
-    if podatki_cit.profil_lub_brak(conn, date(rok, 12, 31)) is None:
-        return False, (
-            f"brak kartoteki obowiązującej 31 grudnia {rok} — obecna kończy "
-            "się w ciągu roku"
-        )
-    return True, None
+    brak = pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
+        return True, None
+    return False, brak[1]
+
+
+def _status_pokrywa_dzien(
+    conn: sqlite3.Connection, karta: podatki_cit.ProfilCit, dzien: date
+) -> bool:
+    """Czy status z kartoteki wystarcza na rok podatkowy obejmujący `dzien`: okres z ksiąg albo przewidywany."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return karta.status_potwierdzony_w(None)
+    return karta.status_potwierdzony_w_roku(*rok_podatkowy)
+
+
+def _powod_statusu(karta: podatki_cit.ProfilCit, rok: int) -> str:
+    nazwa = podatki_cit.NAZWY_STATUSU_OBNIZONEJ_STAWKI[karta.status_podatnika]
+    return (
+        f"status „{nazwa}” z kartoteki od {karta.obowiazuje_od.isoformat()} "
+        f"nie jest potwierdzony na rok {rok}"
+    )

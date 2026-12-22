@@ -618,7 +618,7 @@ def test_generuj_kazda_kwota_wiersza_trafia_do_wlasnego_k(conn: sqlite3.Connecti
             kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
             kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki,
             kol17_wolna, kol18_koszty_br, zrodlo_typ
-        ) VALUES (?, 1, '2026-10', '2026-10-15', 'Wiersz z każdą kolumną kwotową',
+        ) VALUES (?, 2, '2026-10', '2026-10-15', 'Wiersz z każdą kolumną kwotową',
                   '1000.00', '500.00', '1500.00', '300.00', '40.00',
                   '700.00', '200.00', '900.00', '50.00', '0', 'dowod_wewnetrzny')
         """,

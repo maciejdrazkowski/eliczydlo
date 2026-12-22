@@ -14,13 +14,14 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
@@ -140,8 +141,8 @@ def _zdanie_o_ostatniej_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, ko
         kwartalna = profil.wplaty_ryczaltu == "kwartalna"
     else:
         kwartalna = profil.zaliczki_sposob == zaliczki_sposob.SPOSOB_KWARTALNE
-    ostatni_miesiac = ((koniec.month - 1) // 3 + 1) * 3 if kwartalna else koniec.month
-    okres_ostatni = f"{koniec.year}-{ostatni_miesiac:02d}"
+    okres_ostatni = zaliczki_sposob.miesiac_3_kwartalu(koniec) if kwartalna else okres
+    ostatni_miesiac = int(okres_ostatni[5:7])
     if kwartalna:
         okres_tekst = "za " + terminarz_model.opis_kwartalu(okres_ostatni)
         koniec_tekst = "za kolejne kwartały zaliczki nie ma."
@@ -164,7 +165,7 @@ def _zdanie_o_ostatniej_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, ko
 def konsekwencje_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> tuple[str, ...]:
     """Zdania o tym, co z dnia `koniec` wynika. Terminy liczy terminarz, nie ten tekst. Nazwy zeznania i zaliczki
     biorą się z profilu podatkowego, bez profilu zdanie mówi, że forma jest nieznana."""
-    zwua, _ = termin_wyrejestrowania(koniec, "ZWUA")
+    zwua = terminarz_model.przesun_na_dzien_roboczy(termin_wyrejestrowania(koniec, "ZWUA")[0])
     wycena = koniec + timedelta(days=terminarz_model.dni_na_wycene_spisu(koniec))
     pit_termin = terminarz_model.przesun_na_dzien_roboczy(date(koniec.year + 1, 4, 30))
     zaliczka_zdanie = _zdanie_o_ostatniej_zaliczce(cfg, conn, koniec)
@@ -268,12 +269,14 @@ def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.Pozycj
                 kod="zakonczenie.spis_zly_format",
             )
         nazwa, ilosc, jm, cena, stawka, zbior = (czesc.strip() for czesc in czesci)
+        # Ta sama funkcja co formularz remanentu (przecinek albo kropka, bez zgadywania).
         try:
-            ilosc_dec = Decimal(ilosc)
-            cena_dec = Decimal(cena)
-        except InvalidOperation as blad:
+            ilosc_dec = parsuj_kwote(ilosc)
+            cena_dec = parsuj_kwote(cena)
+        except NieprawidloweDaneError as blad:
             raise NieprawidloweDaneError(
-                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami.",
+                f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami "
+                f"(przecinek albo kropka). {blad}",
                 kod="zakonczenie.spis_nieliczbowa",
             ) from blad
         try:

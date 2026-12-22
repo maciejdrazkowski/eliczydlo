@@ -46,6 +46,7 @@ import functools
 from fractions import Fraction
 import hashlib
 import importlib
+import inspect
 import json
 import os
 import re
@@ -200,8 +201,10 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.aktualizacje:WynikSprawdzenia",
     "eliczydlo.uslugi.backup:StanKopii",
     "eliczydlo.uslugi.backup:ZrzutLokalny",
+    "eliczydlo.uslugi.bank:WplataZatwierdzenia",
     "eliczydlo.uslugi.bank:WynikDopasowania",
     "eliczydlo.uslugi.bank:WynikImportu",
+    "eliczydlo.uslugi.bank:WynikPoprawyRoznicy",
     "eliczydlo.uslugi.bank:WynikRozstrzygniecia",
     "eliczydlo.uslugi.bank:WynikZatwierdzeniaPropozycji",
     "eliczydlo.uslugi.diagnostyka:PozycjaDiagnostyki",
@@ -212,6 +215,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:Zestawienie",
     "eliczydlo.uslugi.faktury:FakturaNiezaksiegowana",
     "eliczydlo.uslugi.faktury:OdswiezenieWizualizacji",
+    "eliczydlo.uslugi.faktury:WykonanaZaliczka",
     "eliczydlo.uslugi.faktury:WynikDokonczenia",
     "eliczydlo.uslugi.faktury:WynikWykonaniaZaliczki",
     "eliczydlo.uslugi.faktury:WynikWystawieniaIZaksiegowania",
@@ -256,7 +260,10 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.place:WynikEkwiwalentu",
     "eliczydlo.uslugi.place:WynikNieobecnosci",
     "eliczydlo.uslugi.place:WynikPit11",
+    "eliczydlo.uslugi.place:WynikWnioskuWyrownania",
     "eliczydlo.uslugi.place:WynikWplatyPlatnika",
+    "eliczydlo.uslugi.place:WynikWystawieniaPit11",
+    "eliczydlo.uslugi.place:ZablokowanaPit11",
     "eliczydlo.uslugi.place:ZestawienieZfss",
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",
     "eliczydlo.uslugi.podatki:WynikZapisuWplaty",
@@ -279,6 +286,8 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ryczalt:PrzychodRyczaltu",
     "eliczydlo.uslugi.ryczalt:WynikJpkEwp",
     "eliczydlo.uslugi.ryczalt:ZeznaniePit28Xml",
+    "eliczydlo.uslugi.skrzynka:PozycjaSkrzynki",
+    "eliczydlo.uslugi.skrzynka:Skrzynka",
     "eliczydlo.uslugi.sme:PanstwoZwolnienia",
     "eliczydlo.uslugi.sme:Zwolnienie",
     "eliczydlo.uslugi.teka:WynikTeki",
@@ -287,7 +296,10 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ustawienia:ZmianaUstawienia",
     "eliczydlo.uslugi.vat_rr:WierszRR",
     "eliczydlo.uslugi.vat_rr:WierszRolnika",
+    "eliczydlo.uslugi.vat_rr:WynikCofnieciaZaplatyRR",
+    "eliczydlo.uslugi.vat_rr:WynikKorektyRR",
     "eliczydlo.uslugi.vat_rr:WynikRR",
+    "eliczydlo.uslugi.vat_rr:WynikRozliczeniaKorektyRR",
     "eliczydlo.uslugi.vat_rr:WynikZaplatyRR",
     "eliczydlo.uslugi.vat_ue:WynikInformacji",
     "eliczydlo.uslugi.zakupy_zagraniczne:WynikZakupuZagranicznego",
@@ -298,6 +310,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.zakonczenie:WynikSpisu",
     "eliczydlo.dokumenty.umowy:Umowa",
     "eliczydlo.uslugi.umowy:WynikDodania",
+    "eliczydlo.uslugi.place:WynikPozycjiListy",
     "eliczydlo.uslugi.zakonczenie:WynikZakonczenia",
     "eliczydlo.uslugi.zdarzenia_podmiotu:PotwierdzeniePkd",
     "eliczydlo.uslugi.zdarzenia_podmiotu:Zdarzenie",
@@ -314,6 +327,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.podatki.wspolnicy:ZaliczkaWspolnika",
     "eliczydlo.uslugi.decyzje_organu:DecyzjaOrganu",
     "eliczydlo.uslugi.decyzje_organu:Rata",
+    "eliczydlo.uslugi.dywidenda:WpisWspolnika",
     "eliczydlo.uslugi.dywidenda:WynikDywidendy",
     "eliczydlo.uslugi.dywidenda:WynikOdsetek",
     "eliczydlo.uslugi.estonski:Podstawa",
@@ -323,6 +337,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:Zawiadomienie",
     "eliczydlo.uslugi.ksiegi_dokumenty:RuchZaliczkiZWyciagu",
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
+    "eliczydlo.uslugi.przeksztalcenie:WynikKorekty",
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
     "eliczydlo.uslugi.rachunek_vat:ObnizenieVat",
     "eliczydlo.uslugi.rachunek_vat:WniosekRachunekVat",
@@ -385,25 +400,65 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
     ("eliczydlo.bledy:FakturyError", "atrybuty"),
     ("eliczydlo.bledy:KsefError", "atrybuty"),
-    ("eliczydlo.podatki.skladki_spoleczne:OdmowaPierwszegoMiesiaca", "atrybuty"),
+    ("eliczydlo.podatki.skladki_spoleczne:OdmowaMiesiacaRecznego", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
     ("eliczydlo.core.plik_wyniku:PlikWynikuError", "atrybuty"),
 )
 
 
 def skrot_rejestru() -> str:
-    """Skrót kompilacji okna zdalnego: pierwsze 12 znaków SHA-256 po
-    POSORTOWANYCH wpisach `_WYJATKI` (`modul:Klasa` z trybem) i `_DANE`.
+    """Skrót kompilacji okna zdalnego: pierwsze 12 znaków SHA-256 po POSORTOWANYCH opisach tego, co
+    łącze przenosi i wykonawca woła: pól dataclassów z `_DANE`, wpisów `_WYJATKI` (`modul:Klasa` z
+    trybem) oraz sygnatur adapterów z `ZAPISY` i `ODCZYTY_SERWERA`. Dopisane pole wyniku albo zmieniony
+    parametr adaptera bez zmiany kompilacji zmienia skrót, więc inna kompilacja nie dostaje tego samego.
 
-    Okno i serwer tej samej kompilacji mają identyczny rejestr kodeka, więc
-    i identyczny skrót; różnica albo brak pola `skrot_rejestru` po drugiej
-    stronie znaczy dwie różne kompilacje programu i jest odmową rozjazdu
-    wersji, nie tolerancją."""
+    Okno i serwer tej samej kompilacji mają identyczny rejestr kodeka i adaptery, więc i identyczny
+    skrót; różnica albo brak pola `skrot_rejestru` po drugiej stronie znaczy dwie różne kompilacje
+    programu i jest odmową rozjazdu wersji, nie tolerancją."""
+    opisy = (*_opisy_pol(), *(f"{opis}|{tryb}" for opis, tryb in _WYJATKI), *_opisy_adapterow())
     skrot = hashlib.sha256()
-    for wpis in sorted((*_DANE, *(f"{opis}|{tryb}" for opis, tryb in _WYJATKI))):
+    for wpis in sorted(opisy):
         skrot.update(wpis.encode("utf-8"))
         skrot.update(b"\n")
     return skrot.hexdigest()[:12]
+
+
+def _opisy_pol() -> tuple[str, ...]:
+    """Nazwa i adnotacja każdego pola każdego dataclassu z `_DANE`. Dopisane pole to inny kodek, a nie ten sam."""
+    return tuple(
+        f"{opis}|pole|{pole.name}|{pole.type!r}" for opis in _DANE for pole in fields(_wczytaj_klase(opis))
+    )
+
+
+def _opisy_adapterow() -> tuple[str, ...]:
+    """Sygnatura każdego adaptera z `ZAPISY` i `ODCZYTY_SERWERA`: wykonawca wiąże argumenty po niej.
+
+    Import lokalny: moduły klienta leżą wyżej w łańcuchu importów niż ten kodek."""
+    from eliczydlo.klienci import polecenia, zdalne
+
+    wynik: list[str] = []
+    for nazwa in sorted((*zdalne.ZAPISY, *zdalne.ODCZYTY_SERWERA)):
+        adapter = getattr(polecenia, nazwa, None)
+        if not inspect.isfunction(adapter):
+            wynik.append(f"adapter|{nazwa}|brak")
+            continue
+        sygnatura = inspect.signature(adapter)
+        parametry = ",".join(_opis_parametru(p) for p in sygnatura.parameters.values())
+        wynik.append(f"adapter|{nazwa}|({parametry})->{sygnatura.return_annotation!r}")
+    return tuple(wynik)
+
+
+def _opis_parametru(parametr: inspect.Parameter) -> str:
+    domyslna = "" if parametr.default is inspect.Parameter.empty else "=" + _opis_wartosci(parametr.default)
+    return f"{parametr.kind.name}:{parametr.name}:{parametr.annotation!r}{domyslna}"
+
+
+def _opis_wartosci(wartosc: object) -> str:
+    """Wartość domyślna bez adresu obiektu w tekście: proste typy po treści, reszta po nazwie typu. Adres
+    zmieniałby skrót przy każdym uruchomieniu."""
+    if wartosc is None or isinstance(wartosc, (bool, int, float, str, Decimal, date)):
+        return repr(wartosc)
+    return type(wartosc).__qualname__
 
 
 def nazwa_typu(klasa: type) -> str:

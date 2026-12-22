@@ -47,16 +47,21 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import config as core_config
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, OknoGlowne, cele_skrzynki
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
+from eliczydlo.uslugi import pulpit as uslugi_pulpit
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
     terminy_skrzynki_do_pulpitu,
@@ -95,7 +100,28 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
     fakturą sprzedaży wystawioną przez `faktury wystaw`, dekretem zakupu,
     odpisem amortyzacyjnym i domkniętym miesiącem. To jest różnica, którą
     wnosi: krok 4 liczy się tu z ksiąg, które przeszły cały łańcuch,
-    a nie z jednego dekretu wstawionego pod test."""
+    a nie z jednego dekretu wstawionego pod test.
+
+    Kwoty liczone RĘCZNIE z dokumentów fixture (wydruk CLI ani usługa nie są źródłem):
+
+    CIT, dochód narastająco do miesiąca M, stawka 9% (art. 19 ust. 1 pkt 2 ustawy o CIT):
+      przychód: faktura sprzedaży z dnia M, netto 1 000,00 zł (VAT 230,00 zł nie jest przychodem);
+      koszt w księgach: odpis bilansowy 12 000,00 × 20% / 12 = 200,00 zł, zaksięgowany za luty;
+      koszt podatkowy: KŚT 491 przekodowany na 487, stawka 30%: 12 000,00 × 30% / 12 = 300,00 zł
+      za każdy miesiąc od lutego;
+      korekta (art. 16a–16m ustawy o CIT): za luty 200,00 − 300,00 = −100,00 zł; raty bilansowe od marca
+      nie są zaksięgowane, więc do korekty nie wchodzą;
+      dochód od lutego: 1 000,00 − 200,00 − 100,00 = 700,00 zł, podatek 9% = 63,00 zł;
+      styczeń: odpisu jeszcze nie ma, dochód 1 000,00 zł, podatek 9% = 90,00 zł.
+
+    VAT (art. 86 ust. 1 i art. 87 ust. 2 ustawy o VAT):
+      należny w miesiącu M: 23% × 1 000,00 = 230,00 zł (podstawa 1 000,00 zł);
+      naliczony w styczniu: zakup netto 12 000,00 zł, VAT 2 760,00 zł, odliczenie pełne (środek trwały);
+      od lutego P_39 = 2 760,00 zł (nadwyżka z stycznia przenosi się przez miesiące bez VAT); należny
+      230,00 zł jest mniejszy od nadwyżki, więc do zapłaty 0,00 zł, a nadwyżka 2 530,00 zł idzie dalej;
+      styczeń: P_39 = 0, naliczony 2 760,00 zł, należny 230,00 zł, do zapłaty 0,00 zł.
+
+    Razem = CIT + VAT: 63,00 zł od lutego, 90,00 zł w styczniu."""
     watek = _watek(spolka_po_obiegu)
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
@@ -135,6 +161,19 @@ def test_okno_spolki_po_obiegu_pokazuje_zaliczke_cit_bez_okna_bledu(
         assert [p.nazwa for p in wyliczenia.pozycje] == ["Zaliczka CIT", "VAT"]
         assert [k.title() for k in ekran._karty[:2]] == ["Zaliczka CIT", "VAT"]
         assert all(k.isVisibleTo(ekran) for k in ekran._karty[:2])
+        # Oczekiwane kwoty z ręcznego rachunku w docstringu testu, nie z usługi CIT ani z wydruku CLI.
+        oczekiwany_cit = Decimal("90.00") if spolka_po_obiegu.okres.endswith("-01") else Decimal("63.00")
+        oczekiwany_vat = Decimal("0.00")
+        cit, vat = wyliczenia.pozycje
+        assert cit.kwota_tekst == f"{formatuj_kwote(oczekiwany_cit)} zł"
+        assert cit.kwota == oczekiwany_cit
+        assert vat.kwota_tekst == f"{formatuj_kwote(oczekiwany_vat)} zł"
+        assert vat.kwota == oczekiwany_vat
+        assert vat.podstawa == Decimal("1000.00")
+        assert vat.odliczenia == Decimal("230.00")
+        razem = oczekiwany_cit + oczekiwany_vat
+        assert wyliczenia.razem == razem
+        assert wyliczenia.razem_tekst == f"{formatuj_kwote(razem)} zł"
         # Trzeci slot SCHOWANY, nie pusty: puste miejsce po składce
         # zdrowotnej czytałoby się jak „program tego jeszcze nie policzył".
         assert not ekran._karty[2].isVisibleTo(ekran)
@@ -171,7 +210,7 @@ def _dane_pulpitu(qtbot, pomost_zadan, przebieg: PrzebiegCli):
 
 
 def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
-    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli
+    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli, monkeypatch
 ) -> None:
     """Punkt 6 „Listy dla ", pierwsza połowa: Pulpit spółki PO obiegu.
 
@@ -182,6 +221,10 @@ def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
     przez NIEOBECNOŚĆ na liście luk: gdyby `uslugi.pulpit` liczyła
     spółce miesiące z `kpir_wpis` (tabeli, do której tor ksiąg nie pisze
     i pisać nie ma), miesiąc pełen dekretów wyszedłby jako luka."""
+    # Dzień pulpitu podstawiony przez `uslugi.pulpit._dzis`, a nie zegar. Od stycznia do marca pulpit nie ma
+    # luk do wskazania (styczeń i luty mają dekrety), więc dzień musi być w kwietniu albo później.
+    dzis = date(spolka_po_obiegu.rok, 6, 30)
+    monkeypatch.setattr(uslugi_pulpit, "_dzis", lambda: dzis)
     dane = _dane_pulpitu(qtbot, pomost_zadan, spolka_po_obiegu)
 
     ekran = EkranPulpit()
@@ -192,11 +235,17 @@ def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
     luki = [
         ekran._lista_luki.item(i).text() for i in range(ekran._lista_luki.count())
     ]
-    assert luki, (
-        "Pulpit spółki po obiegu ma pokazać niepustą listę luk (miesiące "
-        "roku, w których nie ma dekretu) — inaczej nagłówek nad nią nie "
-        "ma czego nazywać."
+    # Dekrety roku: zakup (styczeń), odpis (luty) i faktura sprzedaży (miesiąc `spolka_po_obiegu.okres`, czyli
+    # dzisiejszy). Luki to każdy miesiąc od stycznia do dnia pulpitu bez tych miesięcy, zbiór policzony ręcznie.
+    miesiac_sprzedazy = int(spolka_po_obiegu.okres[5:7])
+    oczekiwane = tuple(
+        f"{spolka_po_obiegu.rok}-{m:02d}"
+        for m in range(1, dzis.month + 1)
+        if m not in {1, 2, miesiac_sprzedazy}
     )
+    assert oczekiwane, "przy tej dacie luki muszą istnieć, inaczej test nic nie mierzy"
+    assert dane.miesiace_bez_wpisow == oczekiwane
+    assert luki == list(oczekiwane)
     assert spolka_po_obiegu.okres not in luki, (
         f"miesiąc {spolka_po_obiegu.okres} ma dekret faktury sprzedaży, a "
         f"Pulpit wymienia go wśród miesięcy bez dekretów: {luki}"
@@ -241,3 +290,25 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
         "Pulpit w oknie i Skrzynka w wierszu poleceń pokazują RÓŻNE terminy "
         f"— okno {sorted(terminy_okna)}, Skrzynka {sorted(terminy_skrzynki)}"
     )
+
+
+def test_wynagrodzenie_platnika_prowadzi_do_panelu_dra_rca_osobno_dla_jdg_i_spolki() -> None:
+    """Pozycja „Wynagrodzenie płatnika” w Skrzynce ma przycisk „Przejdź do ekranu”, który prowadzi do panelu
+    DRA i RCA, tam gdzie jest przycisk „Oznacz wynagrodzenie jako ujête ręcznie”. JDG ma panel na Podatkach, spółka
+    na Płacach (`dra_rca_platnika`). Okno czyta tę mapę z `cele_skrzynki`; stronę pilnuje lustro w
+    `web/trasy/skrzynka.py` (test AST w `test_web_skrzynka_historia.py`)."""
+
+    class _Wynik:
+        def fetchall(self) -> list[tuple[str, str, str]]:
+            return [("2026-12", "0.35", "miesiąc zamknięty")]
+
+    class _Polaczenie:
+        def execute(self, *_argumenty: object) -> _Wynik:
+            return _Wynik()
+
+    (pozycja,) = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(_Polaczenie())
+    cel = pozycja.cel_nawigacji
+
+    assert cele_skrzynki(KPIR, "jdg")[cel] == "podatki"
+    assert cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ)[cel] == "dra_rca_platnika"
+    assert cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")[cel] == "dra_rca_platnika"

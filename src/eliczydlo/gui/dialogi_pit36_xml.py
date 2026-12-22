@@ -162,6 +162,7 @@ _POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
 #: Stan cywilny za rok; pierwsza pozycja to „bez zmiany”, czyli zostaje zapisana wartość.
 _STANY_CYWILNE_OPCJE: tuple[tuple[str, str], ...] = (
     ("malzenstwo_caly_rok", "w małżeństwie przez cały rok"),
+    ("slub_w_trakcie_roku", "ślub w trakcie roku"),
     ("inny", "inny"),
 )
 
@@ -201,6 +202,7 @@ class DialogDanePit36(QDialog):
         self._usun_osobno = QCheckBox("Usuń zapisany dochód małżonka rozliczającego się osobno")
         self._usun_osobno.setObjectName("pit36_dane_usun_malzonka_osobno")
         formularz.addRow(self._usun_osobno)
+        self._usun_osobno.toggled.connect(self._przy_usunieciu_osobno)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -215,6 +217,14 @@ class DialogDanePit36(QDialog):
         pole.setObjectName(f"pit36_dane_{klucz}")
         self._pola[klucz] = pole
         return pole
+
+    def _przy_usunieciu_osobno(self, usun: bool) -> None:
+        """Usunięcie dochodu osobno kasuje też jego pola: usługa odmawia, gdy usunięcie idzie razem z wartościami,
+        więc pola wysyłają się puste. Odznaczenie przywraca zapisane wartości."""
+        for klucz, _etykieta in _POLA_MALZONKA_OSOBNO:
+            pole = self._pola[klucz]
+            pole.setText("" if usun else self._zapisane.get(klucz, ""))
+            pole.setEnabled(not usun)
 
     def wartosci(self) -> dict[str, str]:
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""
@@ -410,7 +420,7 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk_dane.clicked.connect(self._zapisz_dane)
         self._przycisk_ulga_dodaj.clicked.connect(self._dodaj_ulge)
         self._przycisk_ulga_usun.clicked.connect(self._usun_ulge)
-        self._selektor_rok.valueChanged.connect(lambda _rok: self._odswiez_ulgi())
+        self._selektor_rok.valueChanged.connect(lambda _rok: self._zmieniono_rok())
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.wynik_gotowy.connect(self._wynik_progu)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
@@ -454,10 +464,21 @@ class PanelXmlPit36(QGroupBox):
         )
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
+        # Przycisk pobrania nie idzie tutaj: jego widoczność ustawia tylko `ustaw_plik` (tryb zdalny, z plikiem).
         self._wydruk.setVisible(widoczny)
-        self._otworz_plik.setVisible(widoczny)
         if not widoczny:
             self._otworz_plik.ustaw_plik(None)
+
+    def _uniewaznij_wynik(self, komunikat: str) -> None:
+        """Zmiana danych, ulg albo roku czyni wydruk i plik XML nieaktualnymi: panel je czyści, żeby
+        stare kwoty nie wisiały pod aktualnym zeznaniem."""
+        self._wydruk.clear()
+        self._pokaz_wynik(False)
+        self._komunikat.setText(komunikat)
+
+    def _zmieniono_rok(self) -> None:
+        self._uniewaznij_wynik(_ZDANIE_PUSTE)
+        self._odswiez_ulgi()
 
     def _zapisz_plik(self) -> None:
         rok = self._selektor_rok.value()
@@ -518,16 +539,19 @@ class PanelXmlPit36(QGroupBox):
             if not self._kontekst.przyjmij(id_polecenia):
                 return
             self._przycisk_dane.setEnabled(True)
-            self._komunikat.setText("Dane zeznania PIT-36 zapisane. Teraz można zapisać plik XML za rok.")
+            self._uniewaznij_wynik(
+                "Dane zeznania PIT-36 zapisane. Plik XML i wydruk za rok trzeba zapisać od nowa."
+            )
             return
         if id_polecenia == _POL_WYDRUK_PIT36:
             if not self._kontekst.przyjmij(id_polecenia):
                 return
             self._przycisk_wydruk.setEnabled(True)
-            self._otworz_plik.ustaw_plik(None)
             self._wydruk.clear()
             self._komunikat.setText(f"Wydruk PIT-36 zapisany: {wynik}")
             self._pokaz_wynik(False)
+            # W trybie zdalnym wydruk leży na serwerze: przycisk go pobiera i otwiera (lokalnie się nie pojawia).
+            self._otworz_plik.ustaw_plik(wynik)
             return
         if id_polecenia != _POL_XML_PIT36:
             return
@@ -629,6 +653,7 @@ class PanelXmlPit36(QGroupBox):
             self._komunikat_ulg.setText(f"Zapisano ulgę za {rok}.")
         else:
             self._komunikat_ulg.setText(f"Usunięto wpis ulgi za {rok}.")
+        self._uniewaznij_wynik(f"Zmieniono ulgi za {rok}: wydruk i plik XML są nieaktualne, zapisz plik od nowa.")
         self._odswiez_ulgi()
 
     def _pokaz_ulgi(self, ulgi: UlgiZeznania) -> None:

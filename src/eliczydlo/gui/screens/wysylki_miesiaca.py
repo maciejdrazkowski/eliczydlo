@@ -32,7 +32,6 @@ drogi wyjścia)."""
 
 from __future__ import annotations
 
-import httpx
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -72,7 +71,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.dane import DaneKwartaluV7K
-from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import KOD_WYNIK_NIEZNANY, srodowisko_wysylki_jpk
 from eliczydlo.uslugi.rozliczenie import PozycjaWysylki, Problem, StanRozliczenia, WysylkiMiesiaca
 from eliczydlo.uslugi.zlozenia import KANALY, STATUSY, Zlozenie
 
@@ -689,18 +688,16 @@ class EkranWysylkiMiesiaca(QWidget):
         self._odebrano(id_polecenia)
 
         if id_polecenia == _POL_WYSLIJ:
-            if isinstance(wyjatek, httpx.TransportError):
+            if getattr(wyjatek, "kod", None) == KOD_WYNIK_NIEZNANY:
                 # Stan 6: bramka nie ODPOWIADA (timeout, połączenie
                 # zerwane) — to nie jest odrzucenie (odmowa `jpk.bramka`, która
                 # WCIĄŻ idzie do `pokaz_blad_domenowy` niżej, bo tam usługa
                 # odpowiedziała i ma coś do powiedzenia). Właściciel ma
-                # dostać zdanie NAZYWAJĄCE usługę, nie okno z surową nazwą
-                # klasy wyjątku httpx.
+                # dostać trwałe zdanie NAZYWAJĄCE usługę. Treść z usługi mówi, żeby
+                # nie wysyłać ponownie (deklaracja mogła dojść) i jak rozstrzygnąć próbę.
                 self._etykieta_usluga_niedostepna.setText(
-                    "Bramka Ministerstwa Finansów (JPK) nie odpowiada "
-                    f"({type(wyjatek).__name__}: {wyjatek}). Wynik wysyłki jest nieznany: deklaracja "
-                    "mogła dojść do urzędu. Nie wysyłaj jej ponownie; sprawdź w e-Urzędzie Skarbowym, "
-                    "czy plik za ten okres jest zarejestrowany."
+                    f"Bramka Ministerstwa Finansów (JPK) nie odpowiada. {wyjatek} "
+                    "Dane o dotychczasowych wysyłkach poniżej pozostają aktualne."
                 )
             else:
                 pokaz_blad_domenowy(self, wyjatek)
@@ -876,9 +873,15 @@ class EkranWysylkiMiesiaca(QWidget):
         if kwartalna and self._dane_kwartalu is None:
             return
         dane_kwartalu = self._dane_kwartalu
+        dane_do_wysylki = dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk
+        if dane_do_wysylki.p_39_nadwyzka_z_poprzedniej is None:
+            # Bez znanej nadwyżki plik się nie wygenerował, a okno potwierdzenia czyta P_39 i rzucałoby wyjątek
+            # w slocie Qt. Odmowa niesie powód z programu, tak jak generator.
+            QMessageBox.warning(self, "Wysyłka JPK", dane_do_wysylki.p_39_powod)
+            return
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
-            (dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk),
+            dane_do_wysylki,
             srodowisko,
             parent=self,
             forma_prawna=self._cfg.forma_prawna,

@@ -39,6 +39,9 @@ from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
     CallOffZdarzenieDialog,
     PrzemieszczenieDialog,
+    PrzemieszczenieDowodDialog,
+    PrzemieszczenieStawkaDialog,
+    AdresDostawcyDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
@@ -64,7 +67,15 @@ from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, WynikRR, WynikZaplatyRR
+from eliczydlo.uslugi.vat_rr import (
+    WierszRolnika,
+    WierszRR,
+    WynikCofnieciaZaplatyRR,
+    WynikKorektyRR,
+    WynikRR,
+    WynikRozliczeniaKorektyRR,
+    WynikZaplatyRR,
+)
 
 _POL_LISTA = "faktury_zakupu_lista"
 _POL_PULL = "faktury_zakupu_pull"
@@ -75,9 +86,12 @@ _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
+_POL_ADRES_DOSTAWCY = "faktury_zakupu_adres_dostawcy"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
+_POL_DOWOD_PRZEMIESZCZENIA = "faktury_zakupu_dowod_przemieszczenia"
+_POL_STAWKA_PRZEMIESZCZENIA = "faktury_zakupu_stawka_przemieszczenia"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
 _POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
@@ -89,8 +103,12 @@ _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
+_POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
+_POL_RR_KOREKTA = "faktury_zakupu_rr_korekta"
+_POL_RR_COFNIJ_ZAPLATE = "faktury_zakupu_rr_cofnij_zaplate"
+_POL_RR_ROZLICZ_KOREKTE = "faktury_zakupu_rr_rozlicz_korekte"
 _POL_RR_LISTA = "faktury_zakupu_rr_lista"
 _POL_RR_ROLNICY = "faktury_zakupu_rr_rolnicy"
 _POL_RR_PDF = "faktury_zakupu_rr_pdf"
@@ -113,6 +131,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_REPREZENTACJA,
     _POL_ZAGRANICZNY,
     _POL_ODLICZENIE_IMPORTU,
+    _POL_ADRES_DOSTAWCY,
     _POL_PODPOWIEDZ_REGULY,
     _POL_REGULA_DODAJ,
     _POL_REGULA_USUN,
@@ -120,6 +139,8 @@ _POLECENIA_ZAJMUJACE = (
     _POL_WEWNETRZNY,
     _POL_ANULUJ_WEWNETRZNY,
     _POL_ANULUJ_PRZEMIESZCZENIE,
+    _POL_DOWOD_PRZEMIESZCZENIA,
+    _POL_STAWKA_PRZEMIESZCZENIA,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -131,8 +152,12 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF_LISTA,
     _POL_ZAPLATA_KASOWA,
     _POL_RR_ROLNIK,
+    _POL_RR_ZMIEN_ROLNIKA,
     _POL_RR_WYSTAW,
     _POL_RR_ZAPLAC,
+    _POL_RR_KOREKTA,
+    _POL_RR_COFNIJ_ZAPLATE,
+    _POL_RR_ROZLICZ_KOREKTE,
     _POL_RR_PDF,
 )
 
@@ -249,9 +274,12 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
+        self._przycisk_adres_dostawcy = QPushButton("Adres dostawcy…")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
         self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
+        self._przycisk_dowod_przemieszczenia = QPushButton("Dowód wywozu przemieszczenia…")
+        self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
         self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
@@ -269,8 +297,12 @@ class EkranFakturyZakupu(QWidget):
             "Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama."
         )
         self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
+        self._przycisk_rr_zmien_rolnika = QPushButton("Zmień rolnika VAT RR")
         self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
         self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
+        self._przycisk_rr_korekta = QPushButton("Korekta faktury VAT RR")
+        self._przycisk_rr_cofnij_zaplate = QPushButton("Cofnij zapłatę VAT RR")
+        self._przycisk_rr_rozlicz_korekte = QPushButton("Rozlicz korektę VAT RR")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
         # tor ksiąg handlowych nie ma jeszcze dekretu importu usług.
         self._przycisk_zagraniczny.setVisible(not self._ksiegi_handlowe)
@@ -299,9 +331,12 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
+        pasek.addWidget(self._przycisk_adres_dostawcy)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
+        pasek.addWidget(self._przycisk_dowod_przemieszczenia)
+        pasek.addWidget(self._przycisk_stawka_przemieszczenia)
         pasek.addWidget(self._przycisk_anuluj_call_off)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
         pasek.addWidget(self._przycisk_powrot_wylaczenia)
@@ -313,8 +348,12 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
+        pasek.addWidget(self._przycisk_rr_zmien_rolnika)
         pasek.addWidget(self._przycisk_rr_wystaw)
         pasek.addWidget(self._przycisk_rr_zaplac)
+        pasek.addWidget(self._przycisk_rr_korekta)
+        pasek.addWidget(self._przycisk_rr_cofnij_zaplate)
+        pasek.addWidget(self._przycisk_rr_rozlicz_korekte)
         pasek.addWidget(self._przycisk_pomin)
         pasek.addWidget(self._przycisk_reprezentacja)
         pasek.addWidget(self._przycisk_cofnij_reprezentacje)
@@ -385,9 +424,12 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
+        self._przycisk_adres_dostawcy.clicked.connect(self._uzupelnij_adres_dostawcy)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
         self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
+        self._przycisk_dowod_przemieszczenia.clicked.connect(self._dowod_przemieszczenia)
+        self._przycisk_stawka_przemieszczenia.clicked.connect(self._stawka_przemieszczenia)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
         self._przycisk_powrot_wylaczenia.clicked.connect(self._powrot_wylaczenia)
@@ -399,8 +441,12 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
+        self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
         self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
+        self._przycisk_rr_korekta.clicked.connect(self._korekta_rr)
+        self._przycisk_rr_cofnij_zaplate.clicked.connect(self._cofnij_zaplate_rr)
+        self._przycisk_rr_rozlicz_korekte.clicked.connect(self._rozlicz_korekte_rr)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
         self._przycisk_reprezentacja.clicked.connect(lambda: self._zmien_reprezentacje(True))
         self._przycisk_cofnij_reprezentacje.clicked.connect(lambda: self._zmien_reprezentacje(False))
@@ -531,6 +577,8 @@ class EkranFakturyZakupu(QWidget):
         self._wiersze_rr = tuple(wiersze)
         self._tabela_rr.setRowCount(len(self._wiersze_rr))
         for wiersz, faktura in enumerate(self._wiersze_rr):
+            korekta = faktura.rodzaj == "korekta"
+            # Numer wiersza to numer dokumentu; korektę opisuje kolumna "korekta faktury ..." (jak na stronie).
             kolumny = (
                 faktura.numer,
                 faktura.data_wystawienia,
@@ -538,7 +586,7 @@ class EkranFakturyZakupu(QWidget):
                 faktura.wartosc_netto,
                 faktura.kwota_zwrotu,
                 faktura.wartosc_brutto,
-                faktura.data_zaplaty or "nieopłacona",
+                f"korekta faktury {faktura.numer_korygowanej}" if korekta else (faktura.data_zaplaty or "nieopłacona"),
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_rr.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
@@ -595,6 +643,7 @@ class EkranFakturyZakupu(QWidget):
                         regula.prawo_do_odliczenia,
                         regula.proporcja,
                         regula.srodek_trwaly,
+                        regula.podstawa_czesciowego,
                     )
                 ),
             )
@@ -617,6 +666,7 @@ class EkranFakturyZakupu(QWidget):
                         p.prawo_do_odliczenia,
                         p.proporcja,
                         p.srodek_trwaly,
+                        p.podstawa_czesciowego,
                     )
                 ),
             )
@@ -642,6 +692,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             prawo_do_odliczenia=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
         )
 
@@ -680,6 +731,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=p.kolumna_kosztu,
             prawo_do_odliczenia=p.prawo_do_odliczenia,
             proporcja=p.proporcja,
+            podstawa_czesciowego=p.podstawa_czesciowego,
             srodek_trwaly=p.srodek_trwaly,
         )
 
@@ -824,6 +876,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
             self._ustaw_zajety(False)
             self.odswiez()
+        elif id_polecenia == _POL_ADRES_DOSTAWCY:
+            self._ustaw_zajety(False)
+            self.odswiez()
         elif id_polecenia == _POL_ZAPLATA_KASOWA:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -845,6 +900,14 @@ class EkranFakturyZakupu(QWidget):
                 f"Zapisano rolnika ryczałtowego id={wynik}. Wybierz go z listy przy wystawieniu faktury VAT RR.",
             )
             self.odswiez()
+        elif id_polecenia == _POL_RR_ZMIEN_ROLNIKA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Rolnik zmieniony",
+                "Zmieniono adres, rachunek albo wskazanie w KSeF rolnika. Faktury już wystawione zostają bez zmian.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_RR_WYSTAW:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRR)
@@ -859,6 +922,25 @@ class EkranFakturyZakupu(QWidget):
             assert isinstance(wynik, WynikZaplatyRR)
             QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
             self.odswiez()
+        elif id_polecenia == _POL_RR_KOREKTA:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikKorektyRR)
+            QMessageBox.information(
+                self, "Faktura VAT RR KOREKTA", f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej."
+            )
+            self.odswiez()
+        elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikCofnieciaZaplatyRR)
+            QMessageBox.information(self, "Zapłata cofnięta", f"Cofnięto zapłatę faktury VAT RR {wynik.numer}.")
+            self.odswiez()
+        elif id_polecenia == _POL_RR_ROZLICZ_KOREKTE:
+            self._ustaw_zajety(False)
+            assert isinstance(wynik, WynikRozliczeniaKorektyRR)
+            QMessageBox.information(
+                self, "Korekta rozliczona", f"Rozliczono korektę VAT RR {wynik.numer}: {wynik.powod}."
+            )
+            self.odswiez()
         elif id_polecenia == _POL_RR_PDF:
             self._ustaw_zajety(False)
             self._otworz_plik_rr(str(wynik))
@@ -868,6 +950,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
+        elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Przemieszczenie", str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
@@ -884,9 +969,12 @@ class EkranFakturyZakupu(QWidget):
             )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
             self._ustaw_zajety(False)
-            # Przejęcie i powrót nie zwracają nic, ustanie i rozliczenie zwracają (id, numer WEW).
-            dokument = f" Dokument: {wynik[1]}." if isinstance(wynik, tuple) else ""
-            QMessageBox.information(self, "Magazyn call-off", f"Zapisano zdarzenie wysyłki call-off.{dokument}")
+            # Przejęcie i powrót zwracają numer zdarzenia (do anulowania), ustanie i rozliczenie (id, numer WEW).
+            if isinstance(wynik, tuple):
+                tekst = f"Zapisano zdarzenie wysyłki call-off. Dokument: {wynik[1]}."
+            else:
+                tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik} (do anulowania)."
+            QMessageBox.information(self, "Magazyn call-off", tekst)
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
@@ -1028,9 +1116,16 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu.setEnabled(
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
+        # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
+        # Gdy adres już jest, przycisk nie działa: usługa nie nadpisuje adresu z dokumentu.
+        self._przycisk_adres_dostawcy.setEnabled(
+            wolny and wiersz is not None and wiersz.adres_dostawcy_brak
+        )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_przemieszczenie.setEnabled(wolny)
+        self._przycisk_dowod_przemieszczenia.setEnabled(wolny)
+        self._przycisk_stawka_przemieszczenia.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
         self._przycisk_powrot_wylaczenia.setEnabled(wolny)
@@ -1074,7 +1169,16 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_regula_usun.setEnabled(wolny and self._zaznaczona_regula() is not None)
         faktura_rr = self._zaznaczony_rr()
         self._przycisk_rr_pdf.setEnabled(wolny and faktura_rr is not None)
-        self._przycisk_rr_zaplac.setEnabled(wolny and faktura_rr is not None and faktura_rr.data_zaplaty is None)
+        # Korekta nie ma zapłaty ani korekty: przyciski zapłaty, korekty i cofnięcia idą tylko z faktury pierwotnej.
+        rr_pierwotna = faktura_rr if faktura_rr is not None and faktura_rr.rodzaj == "faktura" else None
+        self._przycisk_rr_zaplac.setEnabled(wolny and rr_pierwotna is not None and rr_pierwotna.data_zaplaty is None)
+        self._przycisk_rr_korekta.setEnabled(wolny and rr_pierwotna is not None)
+        self._przycisk_rr_cofnij_zaplate.setEnabled(
+            wolny and rr_pierwotna is not None and rr_pierwotna.data_zaplaty is not None
+        )
+        self._przycisk_rr_rozlicz_korekte.setEnabled(
+            wolny and faktura_rr is not None and faktura_rr.do_rozliczenia
+        )
         propozycja_wybrana = self._zaznaczona_propozycja() is not None
         self._przycisk_propozycja_zapisz.setEnabled(wolny and propozycja_wybrana)
         self._przycisk_propozycja_odrzuc.setEnabled(wolny and propozycja_wybrana)
@@ -1128,23 +1232,33 @@ class EkranFakturyZakupu(QWidget):
             polecenia.uzupelnij_kurs_zakupu,
             wiersz.id,
             opis=f"Uzupełnienie kursu faktury zakupu (id {wiersz.id})",
-            kurs=None if z_nbp else dialog.kurs(),
-            tabela=None if z_nbp else dialog.tabela(),
+            kurs=None if z_nbp else dialog.kurs() or None,
+            tabela=None if z_nbp else dialog.tabela() or None,
+            kurs_vat=None if z_nbp else dialog.kurs_vat() or None,
+            tabela_vat=None if z_nbp else dialog.tabela_vat() or None,
             z_nbp=z_nbp,
         )
 
     def _pokaz_wynik_kursu(self, wynik) -> None:
-        zrodlo = (
-            f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
-            if wynik.zrodlo == "nbp"
-            else f"wpisany ręcznie, tabela {wynik.tabela}"
-        )
-        QMessageBox.information(
-            self,
-            "Kurs uzupełniony",
-            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).\n"
+        """Wynik tej samej usługi co CLI: kurs PIT z źródła `zrodlo` (`zapisany` gdy był już w fakturze) i kurs VAT,
+        gdy go zapisano. Kurs VAT z NBP ma dzień publikacji, wpis ręczny nie."""
+        if wynik.zrodlo == "nbp":
+            zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        elif wynik.zrodlo == "zapisany":
+            zrodlo = f"zapisany wcześniej, tabela {wynik.tabela}"
+        else:
+            zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
+        linie = [
+            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).",
             f"Netto w złotych dla KPiR: {wynik.netto_pln} zł.",
-        )
+        ]
+        if wynik.kurs_vat is not None:
+            if wynik.data_publikacji_vat is not None:
+                zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
+            else:
+                zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
+            linie.append(f"Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} ({zrodlo_vat}).")
+        QMessageBox.information(self, "Kurs uzupełniony", "\n".join(linie))
 
     def _zaksieguj(self) -> None:
         wiersz = self._zaznaczony_wiersz()
@@ -1197,6 +1311,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
@@ -1220,8 +1335,25 @@ class EkranFakturyZakupu(QWidget):
                 odliczenie=dialog.odliczenie(),
                 rodzaj_zmiany=dialog.rodzaj_zmiany(),
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
+                proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
+        )
+
+    def _zmien_rolnika_rr(self) -> None:
+        """Zmiana adresu, rachunku i wskazania KSeF rolnika przez `polecenia.zmien_rolnika_rr`. Ta sama usługa co CLI i strona."""
+        from eliczydlo.gui.dialogi_vat_rr import ZmienRolnikaRRDialog
+
+        dialog = ZmienRolnikaRRDialog(self._rolnicy, parent=self)
+        if dialog.exec() != ZmienRolnikaRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ZMIEN_ROLNIKA,
+            polecenia.zmien_rolnika_rr,
+            opis="Zmiana danych rolnika ryczałtowego w fakturach VAT RR",
+            **dialog.parametry(),
         )
 
     def _dodaj_rolnika_rr(self) -> None:
@@ -1279,6 +1411,86 @@ class EkranFakturyZakupu(QWidget):
             **dialog.parametry(),
         )
 
+    def _korekta_rr(self) -> None:
+        """Faktura VAT RR KOREKTA do zaznaczonej faktury pierwotnej: dialog zbiera dzień, nową ilość i cenę oraz
+        wybór oczywistej omyłki, a `polecenia.skoryguj_fakture_rr` liczy różnicę (ta sama usługa co CLI `rr korekta`)."""
+        from eliczydlo.gui.dialogi_vat_rr import KorektaRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.rodzaj != "faktura":
+            return
+        dialog = KorektaRRDialog(faktura, parent=self)
+        if dialog.exec() != KorektaRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_KOREKTA,
+            polecenia.skoryguj_fakture_rr,
+            opis="Korekta faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _cofnij_zaplate_rr(self) -> None:
+        """Cofnięcie zapłaty zaznaczonej, opłaconej faktury VAT RR po potwierdzeniu dialogiem. Usługa zdejmuje
+        zapłatę, odliczenie i storno zwrotu w KPiR (ta sama usługa co CLI `rr cofnij-zaplate`)."""
+        from eliczydlo.gui.dialogi_vat_rr import CofnijZaplateRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or faktura.rodzaj != "faktura" or faktura.data_zaplaty is None:
+            return
+        dialog = CofnijZaplateRRDialog(faktura, parent=self)
+        if dialog.exec() != CofnijZaplateRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_COFNIJ_ZAPLATE,
+            polecenia.cofnij_zaplate_rr,
+            opis="Cofnięcie zapłaty faktury VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _rozlicz_korekte_rr(self) -> None:
+        """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z zaznaczonej korekty po zapłacie: dialog zbiera dzień,
+        rachunek i tytuł albo dokument, a `polecenia.rozlicz_korekte_rr` zapisuje wiersz rejestru (ta sama usługa co CLI
+        `rr rozlicz-korekte`)."""
+        from eliczydlo.gui.dialogi_vat_rr import RozliczenieKorektyRRDialog
+
+        faktura = self._zaznaczony_rr()
+        if faktura is None or not faktura.do_rozliczenia:
+            return
+        dialog = RozliczenieKorektyRRDialog(faktura, parent=self)
+        if dialog.exec() != RozliczenieKorektyRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ROZLICZ_KOREKTE,
+            polecenia.rozlicz_korekte_rr,
+            opis="Rozliczenie korekty VAT RR",
+            **dialog.parametry(),
+        )
+
+    def _uzupelnij_adres_dostawcy(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.adres_dostawcy_brak:
+            return
+        dialog = AdresDostawcyDialog(wiersz.numer_faktury, parent=self)
+        if dialog.exec() != AdresDostawcyDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ADRES_DOSTAWCY,
+            partial(
+                polecenia.uzupelnij_adres_dostawcy_zakupu,
+                faktura_id=wiersz.id,
+                adres=dialog.adres(),
+            ),
+            opis=f"Adres dostawcy faktury {wiersz.numer_faktury}",
+        )
+
     def _dodaj_zagraniczny(self) -> None:
         dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
@@ -1319,6 +1531,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
+        try:
+            zaliczki = dialog.zaliczki()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowe zaliczki", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1331,7 +1548,12 @@ class EkranFakturyZakupu(QWidget):
             termin=dialog.termin(),
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
+            konto_zaliczek=dialog.konto_zaliczek(),
+            zaliczki=zaliczki,
+            nie_rozlicza_zaliczek=dialog.nie_rozlicza_zaliczek(),
+            w_biezacym_okresie=dialog.w_biezacym_okresie(),
         )
 
     def _zaplata_kasowa(self) -> None:
@@ -1451,7 +1673,7 @@ class EkranFakturyZakupu(QWidget):
         pytanie.setWindowTitle("Propozycja reguły księgowania zakupu")
         pytanie.setText(
             f"{p.liczba_decyzji} jednakowych decyzji księgowania dla NIP "
-            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)}).\n\n"
+            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego)}).\n\n"
             "Zapisać regułę? Podpowie te wartości przy kolejnych fakturach "
             "tego sprzedawcy (i nigdy nie księguje sama)."
         )
@@ -1470,6 +1692,7 @@ class EkranFakturyZakupu(QWidget):
                 kolumna_kosztu=p.kolumna_kosztu,
                 prawo_do_odliczenia=p.prawo_do_odliczenia,
                 proporcja=p.proporcja,
+                podstawa_czesciowego=p.podstawa_czesciowego,
                 srodek_trwaly=p.srodek_trwaly,
             )
         elif pytanie.clickedButton() is przycisk_odrzuc:
@@ -1549,6 +1772,9 @@ class EkranFakturyZakupu(QWidget):
                 data_wysylki=parametry["data_wysylki"],
                 data_wprowadzenia=parametry["data_wprowadzenia"],
                 wartosc=parametry["wartosc"],
+                adres_magazynu=parametry["adres_magazynu"],
+                opis=parametry["opis"],
+                ilosc=parametry["ilosc"],
             ),
             opis="Magazyn call-off (wysyłka do magazynu)",
         )
@@ -1575,10 +1801,17 @@ class EkranFakturyZakupu(QWidget):
             )
         elif p["rodzaj"] == "ustanie":
             wykonanie = partial(
-                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"], wartosc=p["wartosc"]
+                polecenia.ustanie_call_off,
+                call_off_id=numer,
+                data=dzien,
+                powod=p["powod"],
+                wartosc=p["wartosc"],
+                nr_vat_wlasny=p["nr_vat_wlasny"],
             )
         elif p["rodzaj"] == "rozlicz":
-            wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)
+            wykonanie = partial(
+                polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien, nr_vat_wlasny=p["nr_vat_wlasny"]
+            )
         else:
             QMessageBox.warning(self, "Zdarzenie wysyłki", "Wybierz rodzaj zdarzenia.")
             return
@@ -1603,11 +1836,17 @@ class EkranFakturyZakupu(QWidget):
     def _opis_otwartych(wysylki) -> str:
         if not wysylki:
             return "Brak otwartych wysyłek call-off."
-        return "\n".join(
-            f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
-            f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
-            for w in wysylki
-        )
+        wiersze: list[str] = []
+        for w in wysylki:
+            wiersze.append(
+                f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
+                f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
+            )
+            # Numer zdarzenia podaje się do anulowania przejęcia albo powrotu.
+            wiersze.extend(
+                f"  zdarzenie {z.id}: {z.rodzaj} {z.data.isoformat()}, {z.wartosc} zł" for z in w.zdarzenia
+            )
+        return "\n".join(wiersze)
 
     def _pokaz_wynik_przemieszczenia(self, wynik) -> None:
         QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
@@ -1678,15 +1917,27 @@ class EkranFakturyZakupu(QWidget):
         nr_vat_ue, ok = QInputDialog.getText(self, tytul, "Numer VAT UE podatnika w kraju wyłączenia:")
         if not ok or not nr_vat_ue.strip():
             return
+        # WDT z ustania wyłączenia trafia do JPK_V7M i VAT-UE, a cofnięcia nie ma: pytamy przed zleceniem.
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Ustanie wyłączenia {dowod.strip()} tworzy WDT za {dzien.strip()} w JPK_V7M i VAT-UE "
+            f"(nr {nr_vat_ue.strip()}). Cofnięcia nie ma. Zapisać?",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USTANIE_WYLACZENIA,
-            partial(
-                polecenia.ustanie_wylaczenia,
-                dowod=dowod.strip(),
-                na_dzien=dzien.strip(),
-                nr_vat_ue=nr_vat_ue.strip(),
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.ustanie_wylaczenia,
+                    dowod=dowod.strip(),
+                    na_dzien=dzien.strip(),
+                    nr_vat_ue=nr_vat_ue.strip(),
+                ),
             ),
             opis=f"{tytul} {dowod.strip()}",
         )
@@ -1752,6 +2003,41 @@ class EkranFakturyZakupu(QWidget):
             funkcja=polecenia.anuluj_przemieszczenie,
             argument="dowod",
             opis="przemieszczenie",
+        )
+
+    def _dowod_przemieszczenia(self) -> None:
+        dialog = PrzemieszczenieDowodDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieDowodDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOWOD_PRZEMIESZCZENIA,
+            partial(
+                polecenia.zapisz_dowod_przemieszczenia,
+                numer=parametry["numer"],
+                data_otrzymania=parametry["data_otrzymania"],
+                dokument=parametry["dokument"],
+            ),
+            opis=f"Dowód wywozu przemieszczenia {parametry['numer']}",
+        )
+
+    def _stawka_przemieszczenia(self) -> None:
+        dialog = PrzemieszczenieStawkaDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieStawkaDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAWKA_PRZEMIESZCZENIA,
+            partial(
+                polecenia.zapisz_stawke_przemieszczenia,
+                numer=parametry["numer"],
+                stawka_vat=parametry["stawka_vat"],
+            ),
+            opis=f"Stawka krajowa przemieszczenia {parametry['numer']}",
         )
 
     def _anuluj_call_off(self) -> None:

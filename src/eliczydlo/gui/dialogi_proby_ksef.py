@@ -230,6 +230,10 @@ class ZapiszStanRecznieDialog(QDialog):
         return self._pole_uzasadnienie.text().strip()
 
     def nr_ksef(self) -> str | None:
+        """Numer tylko przy „Faktura DOSZŁA”. Pole jest wyłączone przy „NIE MA”, ale może mieć tekst
+        wpisany przed zmianą wyboru. Usługa odmawia numeru przy „nie doszła”, więc okno go nie wysyła."""
+        if not self._radio_doszla.isChecked():
+            return None
         tekst = self._pole_nr_ksef.text().strip()
         return tekst or None
 

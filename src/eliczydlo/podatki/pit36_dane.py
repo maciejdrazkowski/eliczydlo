@@ -1,10 +1,11 @@
 """Dane zeznania PIT-36(32) za rok, które wpisuje człowiek: adres zamieszkania
-podatnika i małżonek we wspólnym rozliczeniu (tabela `zeznanie_pit36_dane`,
-migracja 0120). Program nie zgaduje tych danych; brak wiersza za rok to
-odmowa zeznania, a nie wartość domyślna.
+podatnika, stan cywilny do progu ulgi na dzieci, małżonek we wspólnym rozliczeniu
+albo dochód i składki małżonka rozliczającego się osobno (tabela
+`zeznanie_pit36_dane`, migracje 0120, 0253, 0275, 0373, 0374). Program nie zgaduje
+tych danych; brak wiersza za rok to odmowa zeznania, a nie wartość domyślna.
 
-Kwoty małżonka są w groszach (przychód, koszty) i w pełnych złotych (zaliczka
-pobrana przez płatnika), jak w PIT-11 i w pozycjach wzoru."""
+Kwoty małżonka są w groszach (przychód, koszty, składki, dochód osobny) i w pełnych
+złotych (zaliczka pobrana przez płatnika), jak w PIT-11 i w pozycjach wzoru."""
 
 from __future__ import annotations
 

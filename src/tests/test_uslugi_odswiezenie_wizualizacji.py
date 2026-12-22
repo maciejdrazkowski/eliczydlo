@@ -481,7 +481,8 @@ def test_rozstrzygniecie_nie_doszla_nie_odswieza_niczego(cfg, conn, monkeypatch,
     assert wywolania == []
 
 
-_NR_KSEF_RECZNY = "1122003017-20260825-0123AB-4567CD-EF"
+#: Ręczne rozstrzygnięcie przyjmuje tylko 35 znaków z NIP-em sprzedawcy i poprawną sumą kontrolną.
+_NR_KSEF_RECZNY = "1122003017-20260825-ABCDEF000000-A1"
 
 
 def test_reczne_rozstrzygniecie_doszla_odswieza_pdf_numerem_ksef(cfg, conn, monkeypatch, kontekst):

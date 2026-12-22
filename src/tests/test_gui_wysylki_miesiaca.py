@@ -27,10 +27,10 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-import httpx
 import pytest
 from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -342,7 +342,7 @@ def _sledz_pobierz_wysylki(monkeypatch) -> list[str]:
 def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Stan 6: bramka nie ODPOWIADA (błąd transportu httpx) — właściciel
+    """Stan 6: bramka nie ODPOWIADA (usługa oddaje `KOD_WYNIK_NIEZNANY`) — właściciel
     dostaje zdanie NAZYWAJĄCE usługę i widzi, że dane o dotychczasowych
     wysyłkach poniżej są nadal aktualne; nie dostaje modalnego okna z
     surową nazwą klasy wyjątku (`pokaz_blad_domenowy` NIE jest wołane dla
@@ -361,7 +361,10 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         wywolania_wysylki = _sledz_pobierz_wysylki(monkeypatch)
 
         def _padnij_siecia(cfg, conn, okres, *, kontekst, srodowisko, tryb_autoryzacji, client=None):
-            raise httpx.ConnectError("Connection refused")
+            raise VatJpkError(
+                "Wynik wysyłki JPK za 2026-08 jest nieznany. NIE wysyłaj jej ponownie.",
+                kod=uslugi_jpk.KOD_WYNIK_NIEZNANY,
+            )
 
         monkeypatch.setattr(polecenia, "wyslij_jpk_v7m", _padnij_siecia)
 
@@ -371,9 +374,8 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         tekst = ekran._etykieta_usluga_niedostepna.text()
         assert "nie odpowiada" in tekst.lower()
         assert "ministerstwa finansów" in tekst.lower()
-        # Wynik nieznany: nie ma zdania o ponowieniu, jest zdanie o sprawdzeniu w e-Urzędzie (C119#6).
-        assert "nie wysyłaj jej ponownie" in tekst.lower()
-        assert "e-urzędzie skarbowym" in tekst.lower()
+        # Deklaracja mogła dojść do urzędu, więc zdanie nie może radzić ponownej wysyłki (C119#6).
+        assert "NIE wysyłaj jej ponownie" in tekst
         assert "spróbuj ponownie" not in tekst.lower()
         assert len(zapadka_okien_bledu) == 0
         # Dane lokalne (co wysłano, co nie) pozostają widoczne, nie puste.
@@ -716,6 +718,36 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
         assert len(teksty) == 1
         assert "Zwrot nadwyżki (P_54): 270,00 zł" in teksty[0]
         assert "P_62" not in teksty[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wyslij_bez_p39_odmawia_powodem_zamiast_okna_potwierdzenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Bez znanej nadwyżki (P_39) generator nie zrobił pliku, a przycisk może być aktywny. Okno potwierdzenia czyta
+    P_39, więc bez tej odmowy wyjątek poleciałby w slocie Qt. Wysyłka ma pokazać `p_39_powod` i nie otworzyć okna."""
+    powod = "W programie nie ma deklaracji za 2026-07, więc nadwyżka do przeniesienia za 2026-08 nie jest znana."
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj_deklaracje_ze_zwrotem(tmp_path)
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._dane_jpk = replace(ekran._dane_jpk, p_39_nadwyzka_z_poprzedniej=None, p_39_powod=powod)
+
+        ostrzezenia: list[str] = []
+        monkeypatch.setattr(QMessageBox, "warning", lambda _okno, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+        otwarte: list[object] = []
+        monkeypatch.setattr(
+            PotwierdzenieWysylkiJPKDialog,
+            "exec",
+            lambda self: otwarte.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._wyslij()
+        assert ostrzezenia == [powod]
+        assert otwarte == []
     finally:
         watek.zatrzymaj()
         watek.wait()

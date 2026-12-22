@@ -243,6 +243,7 @@ def test_strata_z_lat_ubieglych_odliczona_w_zeznaniu_jest_w_pliku_i_na_stronie(
         rok_powstania=2025,
         kwota="100000,00",
         odliczono_przed="0",
+        jednorazowe_przed_programem="nie",
         uwagi=None,
         kontekst=kontekst(),
     )
@@ -275,7 +276,8 @@ def _formularz_wysylki(odp) -> dict[str, str]:
     odpowiedzi strony; sam formularz, żeby nie złapać pól innych form."""
     poczatek = odp.text.index('action="/podatki/edeklaracje/wyslij"')
     formularz = odp.text[poczatek : odp.text.index("</form>", poczatek)]
-    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', formularz))
+    # Pole tokenu ma `id` (podmiana przez hx-swap-oob), a `name` nie zawsze stoi zaraz po `type`.
+    return dict(re.findall(r'<input type="hidden"(?: id="[^"]*")? name="(\w+)" value="([^"]*)"', formularz))
 
 
 def test_po_wygenerowaniu_jest_przycisk_wysylki_testowej_z_plikiem_i_sha256_bez_kwoty(

@@ -112,7 +112,7 @@
     <h3>Ulga na złe długi (art. 18f CIT)</h3>
     <p class="przypis">Rozrachunki z terminem sprzed {{ zle_dlugi_dni }} dni, które nadal nie są zapłacone, albo zapłacone po wcześniejszej korekcie. Wpisujesz korektę po potwierdzeniu warunków z art. 18f ust. 9, 10 i 18: dłużnik nie jest w restrukturyzacji, upadłości ani likwidacji, transakcja jest handlowa, a strony nie są powiązane.</p>
     {% if zle_dlugi %}
-    <ul>{% for k in zle_dlugi %}<li>{{ k.opis }}: {{ k.kwota }} zł, etap {{ k.etap }}</li>{% endfor %}</ul>
+    <ul>{% for k in zle_dlugi %}<li>{{ k.opis }}: {{ k.kwota }}, etap {{ k.etap }}</li>{% endfor %}</ul>
     <form method="post" action="/cit/zle-dlugi/ujmij" hx-post="/cit/zle-dlugi/ujmij" hx-target="#wynik-zle-dlugi">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_zle_dlugi }}">
@@ -121,6 +121,9 @@
       <div class="pole"><label><input type="checkbox" name="potwierdzam" value="tak" required> Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT</label></div>
       <div class="pole"><label for="zle-dlugi-koszt">Koszt z faktury zakupu w złotych, bez VAT odliczonego (faktura w walucie: po przeliczeniu kursem z dekretu)</label>
       <input type="text" id="zle-dlugi-koszt" name="koszt" inputmode="decimal" placeholder="np. 1000,00"></div>
+      <div class="pole"><label for="zle-dlugi-zlozenie">Dzień złożenia zeznania za okres z 90. dniem (RRRR-MM-DD)</label>
+      <input type="date" id="zle-dlugi-zlozenie" name="zlozenie"></div>
+      <p class="przypis">Wymagany, gdy wpłata wypada po końcu okresu obrotowego, bo od niego zależy, czy zmniejszenie zostaje w zeznaniu.</p>
       <button type="submit">Ujmij korektę</button>
     </form>
     {% else %}
@@ -187,7 +190,7 @@
   <p class="przypis">Stawka {{ stawka_obnizona }}% przysługuje, gdy nie ma wyłączeń z ust. 1a i 1c ani zysków kapitałowych, a przychód roku mieści się w limicie. Potwierdzasz to tutaj, a program zapisuje kurs NBP z pierwszego dnia roboczego roku. Bez potwierdzenia program nie liczy stawki {{ stawka_obnizona }}%.</p>
   <form method="post" action="/cit/stawka/potwierdz" hx-post="/cit/stawka/potwierdz" hx-target="#wynik-stawka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_stawka }}">
+    <input type="hidden" id="token-stawka" name="token_operacji" value="{{ token_stawka }}">
     <div class="pole"><label for="stawka-okres">Okres obrotowy</label>
     <select id="stawka-okres" name="okres_id" required>
       {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}
@@ -209,7 +212,7 @@
   <p class="przypis">Próg przychodów roku poprzedniego z art. 38ae ust. 4 pkt 3 liczy się kursem NBP z ostatniego dnia roboczego tego roku. Wybierz okres roku poprzedniego i pobierz kurs; program zapisuje go w dzienniku okresu.</p>
   <form method="post" action="/cit/art38ae/kurs" hx-post="/cit/art38ae/kurs" hx-target="#wynik-kurs-38ae">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_kurs_38ae }}">
+    <input type="hidden" id="token-kurs-38ae" name="token_operacji" value="{{ token_kurs_38ae }}">
     <div class="pole"><label for="kurs-38ae-okres">Okres obrotowy roku poprzedniego</label>
     <select id="kurs-38ae-okres" name="okres_id" required>
       {% for o in okresy %}<option value="{{ o.id }}"{% if o.id == okres_id %} selected{% endif %}>{{ o.etykieta }}</option>{% endfor %}

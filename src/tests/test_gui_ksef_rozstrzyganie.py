@@ -127,9 +127,9 @@ def _zasiej_otwarta_probe(
     szkic = numeracja.zarezerwuj_numer(conn, rok)
     conn.execute(
         "UPDATE faktura_sprzedazy SET nabywca_nazwa = 'Gmina Testowa', "
-        "nabywca_nip = ?, tryb_vat = 'zwolniony_113', brutto = '1000.00', "
+        "nabywca_nip = ?, sprzedawca_nip = ?, tryb_vat = 'zwolniony_113', brutto = '1000.00', "
         "status = 'robocza' WHERE id = ?",
-        (_NABYWCA_NIP, szkic.id),
+        (_NABYWCA_NIP, _FIRMA_NIP, szkic.id),
     )
     kursor = conn.execute(
         "INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko, rozpoczeto_ts, szczegoly) "
@@ -249,7 +249,7 @@ def test_zapisz_recznie_odmawia_pustego_uzasadnienia(qtbot, monkeypatch):
     dialog = ZapiszStanRecznieDialog("FV/2026/1")
     qtbot.addWidget(dialog)
     dialog._radio_doszla.setChecked(True)
-    dialog._pole_nr_ksef.setText("1111111111-20260701-0A1B2C-3D4E5F-01")
+    dialog._pole_nr_ksef.setText("1122003017-20260701-0A1B2C3D4E5F-BD")
     # `_pole_uzasadnienie` zostaje puste — to jest przedmiot testu.
 
     qtbot.mouseClick(
@@ -509,7 +509,7 @@ def test_zapisz_recznie_zapisuje_stan_i_odswieza_liste(
 
     def fake_exec(self):  # noqa: ANN001 — monkeypatch, sygnatura metody Qt
         self._radio_doszla.setChecked(True)
-        self._pole_nr_ksef.setText("1111111111-20260701-0A1B2C-3D4E5F-02")
+        self._pole_nr_ksef.setText("1122003017-20260701-0A1B2C3D4E5F-BD")
         self._pole_uzasadnienie.setText(
             "Sprawdziłem fakturę w aplikacji KSeF, zakładka Wystawione — jest."
         )
@@ -562,9 +562,9 @@ def test_zapisz_recznie_zapisuje_stan_i_odswieza_liste(
     proba, faktura, dziennik = _z_dysku(sciezka_bazy, _odczyt)
     assert proba["zakonczono_ts"] is not None
     assert proba["wynik"] == "przyjeta"
-    assert proba["nr_ksef"] == "1111111111-20260701-0A1B2C-3D4E5F-02"
+    assert proba["nr_ksef"] == "1122003017-20260701-0A1B2C3D4E5F-BD"
     assert faktura["status"] == "przyjeta"
-    assert faktura["nr_ksef"] == "1111111111-20260701-0A1B2C-3D4E5F-02"
+    assert faktura["nr_ksef"] == "1122003017-20260701-0A1B2C3D4E5F-BD"
     assert len(dziennik) == 1
 
 # --- Routing błędu domenowego: próba znika między odświeżeniem a kliknięciem ---
@@ -930,6 +930,26 @@ def test_zapisz_recznie_swiezy_formularz_nie_ma_domyslnego_wyboru(qtbot, monkeyp
 
     assert okna == [("warning", "Brak wyboru", "Wybierz, czy faktura doszła do KSeF, czy nie.")]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_zapisz_recznie_nie_wysyla_numeru_ksef_przy_nie_doszla(qtbot, monkeypatch):
+    """Numer KSeF wpisany przy „Faktura DOSZŁA” zostaje w polu, gdy użytkownik przełączy na „Faktury NIE
+    MA”. Pole jest wtedy wyłączone, a usługa odmawia takiej sprzeczności. Okno nie wysyła więc numeru
+    przy „nie doszła”: `nr_ksef()` daje `None`, a zatwierdzenie przechodzi bez ostrzeżenia."""
+    okna = _przechwyc_okna(monkeypatch)
+    dialog = ZapiszStanRecznieDialog("FV/2026/1")
+    qtbot.addWidget(dialog)
+    dialog._radio_doszla.setChecked(True)
+    dialog._pole_nr_ksef.setText("1111111111-20260701-0A1B2C-3D4E5F-02")
+    dialog._radio_nie_doszla.setChecked(True)
+    dialog._pole_uzasadnienie.setText("Sprawdziłem w aplikacji KSeF — faktury tam nie ma.")
+
+    dialog._sprobuj_zatwierdzic()
+
+    assert okna == []
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.doszla() is False
+    assert dialog.nr_ksef() is None
 
 
 def test_zapisz_recznie_anulowany_formularz_nie_zamyka_proby(

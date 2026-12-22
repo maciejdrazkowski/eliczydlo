@@ -7,8 +7,13 @@ usługi w `test_cit_zle_dlugi.py`; tutaj mierzymy to, co widzi i zapisuje strona
 
 from __future__ import annotations
 
+from datetime import date
+from types import SimpleNamespace
+
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import ksiegi_dokumenty
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN
 from tests.web.test_web_cit import SPOLKA, _okres_i_kartoteka
@@ -61,7 +66,9 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
         },
     )
     assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
-    assert wolania == [{"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
+    assert wolania == [
+        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "1000,00", "zlozenie_zeznania": None}
+    ]
     assert "Podaj kwotę kosztową." in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
 
@@ -108,5 +115,163 @@ def test_wpis_nieistniejacego_rozrachunku_odmawia_bez_zapisu(
         },
     )
     assert odp.status_code == 409  # odmowa usługi zwraca 409 bez zapisu (`_odpowiedz_zapisu`)
+    assert "Nie ma rozrachunku o identyfikatorze 999" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj IN ('nkup', 'przychod_niepodatkowy')") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
+
+
+class _DzisiajLipiec2026(date):
+    """`date.today` polecenia: 1.07.2026, po 90. dniu od terminu 31.03.2026 (czyli 29.06.2026), w okresie 2026."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2026, 7, 1)
+
+
+def _zobowiazanie_po_terminie(ustawienia, conn) -> int:
+    """Faktura zakupu netto 1000,00 zł i VAT 230,00 zł (brutto 1230,00 zł), wystawiona 10.03.2026 z terminem
+    31.03.2026, zadekretowana w spółce. Zwraca id rozrachunku zobowiązania."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
+            kurs_nbp, tabela_nbp, status_walidacji_xsd
+        ) VALUES ('KSEF-R211', 'FZ R211/2026', '1111111111', 'Dostawca sp. j.', ?,
+                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'hash-r211', NULL, NULL, 'ok')
+        """,
+        (NIP_TESTOWY, "2026-03-10", "2026-03-10", "2026-03-10", "2026-03-10"),
+    )
+    faktura_id = int(cur.lastrowid or 0)
+    conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id)
+        VALUES ('faktura_zakupu', 'FZ R211/2026', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)
+        """,
+        (faktura_id,),
+    )
+    conn.commit()
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        ustawienia.cfg,
+        conn,
+        kontekst=kontekst_testowy("dekret zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=date(2026, 3, 31),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        kursy_client=None,
+    )
+    assert wynik.rozrachunek_id is not None
+    return wynik.rozrachunek_id
+
+
+@SPOLKA
+@pokrywa_mutacje("ujmij_zly_dlug")
+def test_zobowiazanie_z_kosztem_zapisuje_korekte_przez_prawdziwy_adapter(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Udana droga zapisu na stronie idzie przez prawdziwy adapter `polecenia.ujmij_zly_dlug`, bez szpiega.
+    Kwota kosztowa z formularza dochodzi do usługi i zapisuje nkup na 90. dzień oraz wiersz `zly_dlug_cit`.
+    Ręcznie: saldo 1230,00 zł × koszt 1000,00 zł / brutto 1230,00 zł = 1000,00 zł = 100000 gr;
+    podstawa to saldo 1230,00 zł = 123000 gr; bez rozliczeń granica 0."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    rozrachunek_id = _zobowiazanie_po_terminie(ustawienia, baza_ksiegowa)
+    monkeypatch.setattr(polecenia, "date", _DzisiajLipiec2026)
+
+    odp = klient.post(
+        "/cit/zle-dlugi/ujmij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek": str(rozrachunek_id),
+            "potwierdzam": "tak",
+            "koszt": "1000,00",
+        },
+    )
+    assert odp.status_code == 200
+    roznice = baza_ksiegowa.execute(
+        "SELECT id, rodzaj, data_ujecia, kwota_grosze FROM roznica_podatkowa ORDER BY id"
+    ).fetchall()
+    assert [tuple(w)[1:] for w in roznice] == [("nkup", "2026-06-29", 100000)]
+    roznica_id = roznice[0][0]
+    assert f"Ujęto korektę z art. 18f CIT (różnica nr {roznica_id})." in odp.text
+    zly_dlug = baza_ksiegowa.execute(
+        "SELECT rozrachunek_id, etap, roznica_id, data_ujecia, podstawa_grosze, granica_rozliczenia_id "
+        "FROM zly_dlug_cit"
+    ).fetchall()
+    assert [tuple(w) for w in zly_dlug] == [(rozrachunek_id, "dzien_90", roznica_id, "2026-06-29", 123000, 0)]
+
+
+@SPOLKA
+def test_strona_pokazuje_pole_dnia_zlozenia_przy_kandydacie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Pole dnia złożenia zeznania jest na stronie, obok kosztu, z opisem jak w CLI (`--zlozenie-zeznania`)."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    kandydat = SimpleNamespace(rozrachunek_id=7, kontrahent_nip="1111111111", opis="FZ 1/2026", etap="dzien_90")
+    monkeypatch.setattr(polecenia, "pobierz_kandydatow_zlych_dlugow", lambda cfg, conn, **kwargs: [kandydat])
+    monkeypatch.setattr(polecenia, "kwota_zlego_dlugu_tekst", lambda k: "1230,00 zł")
+    odp = klient.get("/cit")
+    assert odp.status_code == 200, odp.text
+    assert 'id="zle-dlugi-zlozenie" name="zlozenie"' in odp.text
+    assert "Wymagany, gdy wpłata wypada po końcu okresu" in odp.text
+
+
+@SPOLKA
+def test_zla_data_zlozenia_to_odmowa_przed_zapisem_i_token_zostaje_otwarty(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Data złożenia, której nie ma w kalendarzu, to 400 przed wywołaniem usługi. Token nie jest zużyty,
+    więc poprawiony formularz z tym samym tokenem wykonuje się."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[object] = []
+
+    def szpieg(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs["zlozenie_zeznania"])
+        return 1
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "rozrachunek": "7", "potwierdzam": "tak", "koszt": "1000,00"}
+    zla = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "zlozenie": "2027-02-31"})
+    assert zla.status_code == 400
+    assert wolania == []
+
+    dobra = klient.post("/cit/zle-dlugi/ujmij", data={**dane, "zlozenie": "2027-03-15"})
+    assert dobra.status_code == 200, dobra.text
+    assert wolania == [date(2027, 3, 15)]
+    assert "Ujęto korektę z art. 18f CIT (różnica nr 1)." in dobra.text
+
+
+@SPOLKA
+def test_korekta_odwrotna_z_dniem_zlozenia_przekazuje_date_do_uslugi(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Wpłata po końcu okresu (korekta odwrotna) wymaga dnia złożenia zeznania: strona przekazuje go do usługi
+    jako datę, a usługa liczy, czy zmniejszenie zostaje w zeznaniu."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[dict] = []
+
+    def szpieg(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        return 2
+
+    monkeypatch.setattr(polecenia, "ujmij_zly_dlug", szpieg)
+    odp = klient.post(
+        "/cit/zle-dlugi/ujmij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek": "7",
+            "potwierdzam": "tak",
+            "koszt": "",
+            "zlozenie": "2027-02-15",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wolania == [
+        {"rozrachunek_id": 7, "potwierdzam_warunki": True, "koszt_tekst": "", "zlozenie_zeznania": date(2027, 2, 15)}
+    ]
+    assert "Ujęto korektę z art. 18f CIT (różnica nr 2)." in odp.text

@@ -43,7 +43,7 @@ NIP_JDG = "1122003017"
 PYTHON_VENV = "/usr/local/lib/eliczydlo/venv/bin/python"
 
 #: Klucze, którymi jednostki CLI wolno się różnić od wzorca `eliczydlo-cli@.service`: polecenie, czas i
-#: priorytet zadania. Poświadczenia porównuje osobny test (wrapper bierze je z katalogu w czasie działania).
+#: priorytet zadania. Poświadczenia i ExecStartPre pilnuje `test_poswiadczenia_i_execstartpre_jak_w_cli`.
 _KLUCZE_POLECENIA = {"Type", "ExecStart", "ExecStartPre", "TimeoutStartSec", "LoadCredentialEncrypted"}
 _KLUCZE_PRIORYTETU = {"CPUWeight", "IOWeight", "Nice"}
 
@@ -95,6 +95,18 @@ def test_piaskownica_jak_cli(nazwa):
     wzorzec = _bez(_service("eliczydlo-cli@.service"), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
     jednostka = _bez(_service(nazwa), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
     assert jednostka == wzorzec, (nazwa, jednostka - wzorzec, wzorzec - jednostka)
+
+
+@pytest.mark.parametrize("nazwa", ["eliczydlo-cli@.service", *JEDNOSTKI_CLI])
+def test_poswiadczenia_i_execstartpre_jak_w_cli(nazwa):
+    """`_KLUCZE_POLECENIA` pomija LoadCredentialEncrypted i ExecStartPre, więc ten test je pilnuje. Bez
+    `proxy_haslo` jednostka nie złoży HTTPS_PROXY i nie dojdzie do KSeF; bez kopii rclone.conf backup i
+    pobieranie z KSeF nie znajdą remote'u. Oczekiwane wartości przepisane z `eliczydlo-cli@.service`."""
+    poswiadczenia = [p for p in _service(nazwa) if p[0] in {"LoadCredentialEncrypted", "ExecStartPre"}]
+    assert poswiadczenia == [
+        ("LoadCredentialEncrypted", "proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred"),
+        ("ExecStartPre", "-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf"),
+    ], nazwa
 
 
 def test_wrapper_ma_piaskownice_cli():
@@ -409,6 +421,16 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     hosty |= {urlsplit(vies._BASE_URL).hostname}
     hosty |= {urlsplit(adres).hostname for adres in bramka.ADRESY.values() if adres}
     assert hosty <= set(domeny.dokladne), hosty - set(domeny.dokladne)
+
+
+def test_host_poczty_z_wzorca_serwera_jest_na_liscie_proxy(cfg_serwera):
+    """Wysyłka e-mailem idzie z workera i CLI przez proxy: proces ma sam loopback, a `smtplib` nie czyta
+    HTTPS_PROXY, więc `uslugi.mail._tunel` robi CONNECT. Host:port z `[mail]` wzorca musi być na liście,
+    inaczej proxy odmówi i każda wysyłka się nie uda. Ręcznie: port 587 z `[mail]` jest w zbiorze portów hosta."""
+    domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
+    poczta = cfg_serwera.dane_surowe["mail"]
+    porty = domeny.dokladne.get(poczta["host"], frozenset())
+    assert int(poczta["port"]) in porty, (poczta["host"], poczta["port"])
 
 
 # --- pliki wykonywane na serwerze ------------------------------------------------------------------
@@ -1028,6 +1050,59 @@ def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
         "INSTALACJA-SERWERA.md",
     ):
         assert fraza in windows, fraza
+
+
+# --- instalacja venv bramki z commita (uwaga C272#5) ------------------------------------------------
+
+
+def _wlasciwosci_instalacji_bramki() -> dict[str, str]:
+    """Pary `-p Klucz=Wartość` z tablicy `instalacja=(systemd-run ...)` w `bramka_serwer.sh`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_bytes().decode("utf-8")
+    blok = re.search(r"instalacja=\((.*?)\)\n", tekst, re.S)
+    assert blok, "bramka_serwer.sh: brak tablicy instalacja=(systemd-run ...)"
+    slowa = shlex.split(blok.group(1))
+    pary = [slowa[i + 1].split("=", 1) for i, s in enumerate(slowa) if s == "-p"]
+    return {klucz: wartosc for klucz, wartosc in pary}
+
+
+def test_sprawdzenie_pyside6_i_znacznik_gotowe_nie_biegna_jako_root():
+    """Venv należy do eliczydlo, a backend budowania z commita może do niego pisać. Root więc nie uruchamia z niego
+    pythona (sprawdzenie PySide6) ani nie tworzy znacznika `.gotowe` w tym katalogu: obie czynności idą przez `instalacja`
+    (jako eliczydlo) albo przez `runuser -u eliczydlo`. Tablica `instalacja` jest zdefiniowana przed `if` z budową venv,
+    bo sprawdzenie działa także wtedy, gdy venv już istnieje."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert tekst.index("instalacja=(") < tekst.index('if [ ! -f "$venv/.gotowe" ]')
+    assert '"${instalacja[@]}" "$venv/bin/python" -c \'import PySide6\'' in tekst
+    assert 'runuser -u eliczydlo -- touch "$venv/.gotowe"' in tekst
+    for wiersz in tekst.splitlines():
+        assert not (wiersz.lstrip().startswith("touch") or "\"$venv/bin/python\" -c 'import PySide6'" in wiersz and "instalacja" not in wiersz), wiersz
+
+
+def test_log_bramki_zapisuje_i_czyta_uzytkownik_eliczydlo_a_root_nie_dotyka_sciezki_logu():
+    """Log biegu zapisuje `tee` i czyta `grep` jako eliczydlo, który ma prawo zapisu w swoim katalogu. Gdyby robił to
+    root, podłożone przez eliczydlo dowiązanie `$log` kierowałoby zapis (i `chown` roota) na dowolny plik. Dlatego
+    nie ma `chown` roota na `$log`, a potok idzie przez `runuser -u eliczydlo`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert '2>&1 | runuser -u eliczydlo -- tee "$log"' in tekst
+    assert 'runuser -u eliczydlo -- grep -Eo' in tekst
+    assert 'chown eliczydlo:eliczydlo "$log"' not in tekst
+    assert '| tee "$log"' not in tekst
+
+
+def test_instalacja_venv_bramki_biegnie_jako_eliczydlo_w_izolacji():
+    """`pip install -e` uruchamia backend budowania z commita, więc ten krok idzie jak bieg: jako
+    eliczydlo, z tymi samymi ukryciami (`InaccessiblePaths`), nie jako root. Sieć zostaje tylko na czas
+    instalacji, a bieg ma `PrivateNetwork`. Tablica `instalacja` to jedna definicja dla wszystkich kroków."""
+    skrypt = DEPLOY / "bramka_serwer.sh"
+    wiersz_edytowalny = next(
+        linia for linia in skrypt.read_bytes().decode("utf-8").splitlines() if '--no-deps -e "$repo/src"' in linia
+    )
+    assert wiersz_edytowalny.lstrip().startswith('"${instalacja[@]}"'), wiersz_edytowalny
+    instalacja = _wlasciwosci_instalacji_bramki()
+    bieg = dict(_wlasciwosci_z_bloku(skrypt, "\nsystemd-run "))
+    assert instalacja["User"] == "eliczydlo" and instalacja["Group"] == "eliczydlo"
+    assert instalacja["InaccessiblePaths"] == bieg["InaccessiblePaths"]
+    assert "PrivateNetwork" not in instalacja
 
 
 def test_powrot_po_migracji_wraca_do_starszego_commita_i_instaluje_go():

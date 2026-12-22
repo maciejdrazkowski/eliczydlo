@@ -279,9 +279,9 @@ def test_bilans_otwarcia_niezbilansowany_nie_zostawia_wiersza(spolka) -> None:
 
 
 def test_kapital_zakladowy_jest_saldem_konta_a_nie_kartoteka(spolka) -> None:
-    """Kapitał zakładowy nie ma w tym programie własnej tabeli. Odczyt
-    kapitałów czyta salda zespołu 8 — druga kopia tej liczby rozjechałaby
-    się przy pierwszym podwyższeniu kapitału."""
+    """Kapitał zakładowy nie ma w tym programie własnej tabeli. Jego kwota
+    jest saldem konta 800 — druga kopia tej liczby rozjechałaby się przy
+    pierwszym podwyższeniu kapitału."""
     conn, okres_id = spolka
     uslugi_ksiegi.wprowadz_bilans_otwarcia(
         conn,
@@ -290,8 +290,6 @@ def test_kapital_zakladowy_jest_saldem_konta_a_nie_kartoteka(spolka) -> None:
         pozycje=_pozycje_kapitalu(),
     )
 
-    kapitaly = uslugi_ksiegi.kapitaly(conn, na_dzien=_KONIEC)
-    assert [(k.konto_numer, k.saldo) for k in kapitaly] == [("800", _KAPITAL)]
     # Saldo kapitału jest DODATNIE po stronie Ma — odwrotnie niż w
     # `saldo_konta`, gdzie plus znaczy Wn. Kapitał pokazany jako liczba
     # ujemna byłby wierny konwencji i nieprawdziwy wobec bilansu.
@@ -355,3 +353,28 @@ def test_dekret_otwarcia_ma_date_pierwszego_dnia_okresu(spolka) -> None:
     ).fetchone()
     assert wiersz["data_operacji"] == _START.isoformat()
     assert wiersz["rodzaj"] == "bilans_otwarcia"
+
+
+def test_bilans_otwarcia_nie_przyjmuje_konta_wynikowego(spolka) -> None:
+    """Konto wynikowe nie ma salda na początku roku: jego saldo z poprzedniego
+    roku jest już na 860. Pozycja 700 Ma 100 000,00 (przychód poprzedniego
+    roku z zestawienia sprzed zamknięcia) przeszłaby do RZiS i dochodu CIT
+    nowego roku, więc odmowa idzie przed zapisem dekretu.
+
+    Liczba ręczna: 130 Wn 100 000,00 = 700 Ma 100 000,00, bilans zbilansowany,
+    więc jedyną przyczyną odmowy jest rodzaj konta 700."""
+    conn, okres_id = spolka
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.wprowadz_bilans_otwarcia(
+            conn,
+            kontekst=kontekst_testowy("bilans otwarcia z przychodem"),
+            okres_id=okres_id,
+            pozycje=[
+                PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=Decimal("100000.00")),
+                PozycjaBilansuOtwarcia(konto_numer="700", strona="Ma", kwota=Decimal("100000.00")),
+            ],
+        )
+    assert exc.value.kod == "ksiegi.bilans_otwarcia_konto_wynikowe"
+    assert ksiegi_bilans_otwarcia.dekret_otwarcia(conn, okres_id) is None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == 0

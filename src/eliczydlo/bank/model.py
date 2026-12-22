@@ -17,6 +17,10 @@ Wybrany klucz: `sha256(rachunek_wlasny | data_waluty | data_ksiegowania
 | kwota | saldo_po | opis_znormalizowany | kontrahent_rachunek_znorm |
 referencja_znorm)`.
 
+`rachunek_wlasny` wchodzi po `bank.rachunki.znormalizuj_rachunek_wlasny` (bez spacji, z PL przed 26 cyframi).
+Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. `importuj` rozpoznaje go po treści
+(`_istnieje_pod_starym_kluczem`), zamiast przeliczać hashe w bazie.
+
 `saldo_po` (saldo rachunku PO danej pozycji) jest tu kluczowym składnikiem:
 MT940 nie podaje salda per-transakcja wprost, ale da się je policzyć
 przez akumulację od salda otwarcia (`:60F:`/`:60M:`) przez kolejne
@@ -77,6 +81,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from eliczydlo.bank.rachunki import rachunek_z_pola_25, znormalizuj_rachunek_wlasny
 from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
@@ -138,21 +143,88 @@ def _normalizuj(tekst: str | None) -> str:
     return re.sub(r"\s+", " ", tekst).strip()
 
 
-def klucz_idempotencji(pozycja: PozycjaWyciagu) -> str:
-    """Patrz docstring modułu, sekcja "Klucz idempotencji"."""
+def _klucz_ze_skladnikow(
+    rachunek_wlasny: str,
+    data_waluty: str,
+    data_ksiegowania: str | None,
+    kwota: str,
+    saldo_po: str | None,
+    opis: str | None,
+    kontrahent_rachunek: str | None,
+    nr_referencyjny_banku: str | None,
+) -> str:
+    """Hash składników klucza idempotencji. Rachunek idzie dokładnie tak, jak podano: normalizację robi
+    wołający. Wiersz zapisany przed normalizacją ma hash policzony z numerem w postaci z pliku, więc tylko
+    ta funkcja z surowym numerem go odtwarza (`_istnieje_pod_starym_kluczem`)."""
     skladniki = "|".join(
         [
-            pozycja.rachunek_wlasny,
-            pozycja.data_waluty,
-            pozycja.data_ksiegowania or "",
-            str(pozycja.kwota),
-            str(pozycja.saldo_po) if pozycja.saldo_po is not None else "",
-            _normalizuj(pozycja.opis),
-            _normalizuj(pozycja.kontrahent_rachunek),
-            _normalizuj(pozycja.nr_referencyjny_banku),
+            rachunek_wlasny,
+            data_waluty,
+            data_ksiegowania or "",
+            kwota,
+            saldo_po or "",
+            _normalizuj(opis),
+            _normalizuj(kontrahent_rachunek),
+            _normalizuj(nr_referencyjny_banku),
         ]
     )
     return hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+
+
+def klucz_idempotencji(pozycja: PozycjaWyciagu) -> str:
+    """Patrz docstring modułu, sekcja "Klucz idempotencji"."""
+    return _klucz_ze_skladnikow(
+        pozycja.rachunek_wlasny,
+        pozycja.data_waluty,
+        pozycja.data_ksiegowania,
+        str(pozycja.kwota),
+        str(pozycja.saldo_po) if pozycja.saldo_po is not None else None,
+        pozycja.opis,
+        pozycja.kontrahent_rachunek,
+        pozycja.nr_referencyjny_banku,
+    )
+
+
+def _klucz_wiersza(wiersz: sqlite3.Row, rachunek_wlasny: str) -> str:
+    """Klucz, jaki wiersz `wyciag_pozycja` ma przy danym zapisie rachunku własnego."""
+    return _klucz_ze_skladnikow(
+        rachunek_wlasny,
+        wiersz["data_waluty"],
+        wiersz["data_ksiegowania"],
+        wiersz["kwota"],
+        wiersz["saldo_po"],
+        wiersz["opis"],
+        wiersz["kontrahent_rachunek"],
+        wiersz["nr_referencyjny_banku"],
+    )
+
+
+def _istnieje_pod_starym_kluczem(
+    conn: sqlite3.Connection, pozycja: PozycjaWyciagu, bazowy: str, numer: int
+) -> bool:
+    """Czy ta operacja jest już w bazie pod kluczem sprzed normalizacji numeru rachunku własnego.
+
+    Wcześniej rachunek szedł do klucza tak, jak wpisano go w pliku albo w poleceniu (np. `61109...` bez PL,
+    ze spacjami), więc po aktualizacji ten sam wyciąg dawał inny hash i dublował pozycje. Taki wiersz nie ma
+    pasującego hasha, więc szukamy go po treści: rachunek zapisany w wierszu, po normalizacji, ma być
+    rachunkiem pozycji, a pozostałe składniki równe. Hash wiersza sprawdzamy według klucza, jaki ten wiersz
+    dostał przy zapisie: z jego własnym, surowym rachunkiem, z sufiksem `|numer` dla kolejnego wystąpienia.
+    Różne operacje o tej samej treści (drugie wystąpienie) nadal wchodzą, bo ich numer nie zgadza się z wierszem.
+    Wymaga `row_factory = sqlite3.Row` na połączeniu (ustawia go `importuj`)."""
+    kandydaci = conn.execute(
+        "SELECT rachunek_wlasny, data_waluty, data_ksiegowania, kwota, saldo_po, opis, "
+        "kontrahent_rachunek, nr_referencyjny_banku, hash_pozycji FROM wyciag_pozycja "
+        "WHERE data_waluty = ? AND kwota = ? AND rachunek_wlasny <> ?",
+        (pozycja.data_waluty, str(pozycja.kwota), pozycja.rachunek_wlasny),
+    ).fetchall()
+    for wiersz in kandydaci:
+        if _klucz_wiersza(wiersz, znormalizuj_rachunek_wlasny(wiersz["rachunek_wlasny"])) != bazowy:
+            continue
+        stary = _klucz_wiersza(wiersz, wiersz["rachunek_wlasny"])
+        oczekiwany = stary if numer == 1 else hashlib.sha256(f"{stary}|{numer}".encode()).hexdigest()
+        if wiersz["hash_pozycji"] == oczekiwany:
+            return True
+    return False
 
 
 def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportImportu:
@@ -175,15 +247,17 @@ def importuj(conn: sqlite3.Connection, pozycje: list[PozycjaWyciagu]) -> RaportI
     wystapienia: dict[str, int] = {}
     with transakcja(conn):
         for pozycja in pozycje:
-            hash_pozycji = klucz_idempotencji(pozycja)
+            bazowy = klucz_idempotencji(pozycja)
+            hash_pozycji = bazowy
+            numer = 1
             if pozycja.saldo_po is None and not pozycja.nr_referencyjny_banku:
-                numer = wystapienia[hash_pozycji] = wystapienia.get(hash_pozycji, 0) + 1
+                numer = wystapienia[bazowy] = wystapienia.get(bazowy, 0) + 1
                 if numer > 1:
-                    hash_pozycji = hashlib.sha256(f"{hash_pozycji}|{numer}".encode()).hexdigest()
+                    hash_pozycji = hashlib.sha256(f"{bazowy}|{numer}".encode()).hexdigest()
             istniejaca = conn.execute(
                 "SELECT id FROM wyciag_pozycja WHERE hash_pozycji = ?", (hash_pozycji,)
             ).fetchone()
-            if istniejaca is not None:
+            if istniejaca is not None or _istnieje_pod_starym_kluczem(conn, pozycja, bazowy, numer):
                 pominiete += 1
                 continue
 
@@ -238,16 +312,72 @@ def hash_wyciagu(wyciag: WyciagBankowy) -> str:
     opisują WYŁĄCZNIE ten jeden wyciąg; dwie różne wersje tego samego
     wyciągu (bank poprawił saldo) różnią się hashem i dostają osobny
     wiersz, a rozjazd między nimi zostaje widoczny w `bank.salda`."""
+    return _klucz_wyciagu(
+        wyciag.rachunek_wlasny,
+        wyciag.numer,
+        str(wyciag.saldo_otwarcia),
+        str(wyciag.saldo_zamkniecia) if wyciag.saldo_zamkniecia is not None else None,
+        wyciag.data_zamkniecia,
+    )
+
+
+def _klucz_wyciagu(
+    rachunek_wlasny: str,
+    numer: str | None,
+    saldo_otwarcia: str,
+    saldo_zamkniecia: str | None,
+    data_zamkniecia: str | None,
+) -> str:
+    """Hash składników klucza wyciągu. Rachunek idzie tak, jak zapisany: wiersz zapisany przed normalizacją
+    pola `:25:` ma hash z surowym rachunkiem, więc tylko ta funkcja z tymi samymi składnikami go odtwarza
+    (`_id_wyciagu_pod_starym_kluczem`)."""
     skladniki = "|".join(
         [
-            wyciag.rachunek_wlasny,
-            _normalizuj(wyciag.numer),
-            str(wyciag.saldo_otwarcia),
-            str(wyciag.saldo_zamkniecia) if wyciag.saldo_zamkniecia is not None else "",
-            wyciag.data_zamkniecia or "",
+            rachunek_wlasny,
+            _normalizuj(numer),
+            saldo_otwarcia,
+            saldo_zamkniecia or "",
+            data_zamkniecia or "",
         ]
     )
     return hashlib.sha256(skladniki.encode("utf-8")).hexdigest()
+
+
+def _id_wyciagu_pod_starym_kluczem(conn: sqlite3.Connection, wyciag: WyciagBankowy, hash_nowy: str) -> int | None:
+    """Id wiersza `bank_wyciag` zapisanego pod kluczem sprzed normalizacji `:25:`, albo None.
+
+    Wcześniej rachunek własny szedł do klucza tak, jak stał w polu `:25:` (z ukośnikiem, walutą albo
+    spacjami), więc ponowny import tego samego wyciągu po normalizacji dostawał inny hash i dopisywał drugi
+    wiersz `bank_wyciag`. Łańcuch sald grupuje wiersze po rachunku, więc taki wiersz tworzył osobny łańcuch.
+    Wiersz ze starym kluczem ma hash policzony z surowego rachunku, więc szukamy go po treści: rachunek po rozpoznaniu
+    `:25:` ma być rachunkiem tego wyciągu, a hash wiersza ma się zgadzać z kluczem policzonym z jego własnych
+    zapisanych składników. Wymaga `row_factory = sqlite3.Row` (ustawia go `zapisz_wyciagi`)."""
+    kandydaci = conn.execute(
+        "SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia, hash_wyciagu "
+        "FROM bank_wyciag WHERE saldo_otwarcia = ? AND rachunek_wlasny <> ?",
+        (str(wyciag.saldo_otwarcia), wyciag.rachunek_wlasny),
+    ).fetchall()
+    for wiersz in kandydaci:
+        if rachunek_z_pola_25(wiersz["rachunek_wlasny"]) != wyciag.rachunek_wlasny:
+            continue
+        stary = _klucz_wyciagu(
+            wiersz["rachunek_wlasny"],
+            wiersz["numer"],
+            wiersz["saldo_otwarcia"],
+            wiersz["saldo_zamkniecia"],
+            wiersz["data_zamkniecia"],
+        )
+        # Ten sam wyciąg, a nie inna wersja: po normalizacji rachunku klucz wiersza ma być kluczem tego wyciągu.
+        nowy = _klucz_wyciagu(
+            wyciag.rachunek_wlasny,
+            wiersz["numer"],
+            wiersz["saldo_otwarcia"],
+            wiersz["saldo_zamkniecia"],
+            wiersz["data_zamkniecia"],
+        )
+        if stary == wiersz["hash_wyciagu"] and nowy == hash_nowy:
+            return int(wiersz["id"])
+    return None
 
 
 def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tuple[int, ...]:
@@ -263,9 +393,12 @@ def zapisz_wyciagi(conn: sqlite3.Connection, wyciagi: list[WyciagBankowy]) -> tu
             istniejacy = conn.execute(
                 "SELECT id FROM bank_wyciag WHERE hash_wyciagu = ?", (hash_w,)
             ).fetchone()
-            if istniejacy is not None:
-                wyciag_id = int(istniejacy["id"])
-            else:
+            wyciag_id = (
+                int(istniejacy["id"])
+                if istniejacy is not None
+                else _id_wyciagu_pod_starym_kluczem(conn, wyciag, hash_w)
+            )
+            if wyciag_id is None:
                 cur = conn.execute(
                     """
                     INSERT INTO bank_wyciag (

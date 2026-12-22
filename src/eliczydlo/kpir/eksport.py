@@ -81,8 +81,11 @@ def eksportuj_kpir(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
 
 def eksportuj_remanenty(conn: sqlite3.Connection, sciezka: Path) -> Path:
     conn.row_factory = sqlite3.Row
+    # Spis miesięczny (tabela `remanent_miesieczny`) idzie obok rocznych, z typem `miesieczny`.
     wiersze = conn.execute(
-        "SELECT rok, typ, data, wartosc, sciezka_dokumentu FROM remanent ORDER BY rok, typ"
+        "SELECT rok, typ, data, wartosc, sciezka_dokumentu FROM remanent "
+        "UNION ALL SELECT CAST(substr(miesiac, 1, 4) AS INTEGER), 'miesieczny', data, wartosc, NULL "
+        "FROM remanent_miesieczny ORDER BY rok, typ"
     ).fetchall()
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
