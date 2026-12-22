@@ -984,6 +984,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1016,6 +1017,12 @@ def wystaw_zaliczke_lub_rozliczenie(
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if potwierdzono_9a:
+            raise FakturyError(
+                "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
+                "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+                kod="faktury.potwierdzenie_9a_nie_dotyczy",
+            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1041,6 +1048,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         kontekst=kontekst,
         rok=rok,
         nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         srodowisko=srodowisko,
         gtu=gtu,
@@ -1138,6 +1146,7 @@ def wystaw_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     tp: bool = False,
+    potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1179,6 +1188,7 @@ def wystaw_zaliczke_z_formularza(
         termin=termin_dane,
         gtu=kody_gtu,
         tp=tp,
+        potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         http=http,
     )
