@@ -518,6 +518,9 @@ def test_ekran_zbudowany_bez_rodzica_wiaze_sie_przy_zleceniu_po_wpieciu_pod_okno
     assert ekran._model.rowCount() == 0, "zmiana podmiotu przed wiązaniem nie wyczyściła ekranu"
 
     ekran._wynik_gotowy(_POL_SRODKI, _srodki(1))
+    assert ekran._model.rowCount() == 1, (
+        "odpowiedź na zlecenie w nowym podmiocie nie trafiła na ekran — kontrola pozytywna nie przechodzi"
+    )
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_A)
     assert ekran._model.rowCount() == 0, "po związaniu zmiana podmiotu ma czyścić ekran jak dotąd"
     assert ekran._kontekst.entity_id == NIP_A
