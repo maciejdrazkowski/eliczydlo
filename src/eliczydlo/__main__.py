@@ -10410,7 +10410,6 @@ def _polecenie_rejestr_vat_raport_kasy_storno(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = uslugi_rejestr_vat.storno_raportu_kasy(
-            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-storno"),
             dowod=args.numer,
@@ -21391,7 +21390,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     raport_kasy_storno_parser = rejestr_vat_sub.add_parser(
         "raport-kasy-storno",
-        help="storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: nowy wiersz z minusem w otwartym miesiącu",
+        help="storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: nowy wiersz z minusem w miesiącu raportu",
     )
     raport_kasy_storno_parser.add_argument(
         "numer", metavar="RO/RRRR/NNNN", help="numer raportu z rejestru VAT, np. RO/2026/0003"

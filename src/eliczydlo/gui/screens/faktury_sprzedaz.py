@@ -243,7 +243,7 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_storno_raportu_kasy = QPushButton("Storno raportu kasy…")
         self._przycisk_storno_raportu_kasy.setToolTip(
-            "Storno błędnego raportu kasy (RO) po numerze, także z zamkniętego miesiąca: wpisuje ujemny wiersz w otwartym miesiącu."
+            "Storno błędnego raportu kasy (RO) po numerze, także z zamkniętego miesiąca: wpisuje ujemny wiersz w miesiącu raportu."
         )
         self._przycisk_zadekretuj.setEnabled(False)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
@@ -729,7 +729,7 @@ class EkranFakturySprzedazy(QWidget):
         data, zatwierdzono = QInputDialog.getText(
             self,
             "Storno raportu kasy (RO)",
-            "Dzień storna w formacie RRRR-MM-DD (w otwartym miesiącu, nie przed dniem raportu):",
+            "Dzień storna w formacie RRRR-MM-DD (nie przed dniem raportu):",
         )
         if not zatwierdzono or not data.strip():
             return

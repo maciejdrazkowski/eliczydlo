@@ -36,7 +36,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
@@ -173,7 +172,8 @@ def zapisz_raport_kasy(
     Jedna funkcja dla wiersza polecenia, okna i strony: wszystkie wejścia idą jako napisy
     z formularza. Pusta stawka i pusta kwota to odmowa, nie wartość domyślna (reguła 5).
     Gdy sprzedaż konsumentów w roku poprzednim przekroczyła próg zwolnienia, wynik niesie
-    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma.
+    ostrzeżenie, bo zwolnienia z obowiązku kas na ten rok nie ma. Gdy JPK za miesiąc raportu jest złożony,
+    wynik może wskazać korektę ewidencji (zapis po złożeniu zmienia ewidencję za złożony okres).
 
     Ta sama data, stawka i kwota co wcześniejszy raport to odmowa, chyba że `potwierdz_druga_kase`
     mówi, że to druga kasa z tą samą kwotą (wtedy wpis przechodzi jako kolejny RO).
@@ -198,15 +198,23 @@ def zapisz_raport_kasy(
                 conn, raport, potwierdzona_druga_kasa=potwierdz_druga_kase
             )
             przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
 
-    uwaga = None
+    uwagi: list[str] = []
     if przekroczenie is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(dzien.year, 1, 1))
-        uwaga = (
+        uwagi.append(
             f"Zwolnienie z obowiązku prowadzenia ewidencji kasami nie przysługuje w {dzien.year} roku: "
             f"sprzedaż konsumentów w {dzien.year - 1} roku wyniosła {przekroczenie} zł, powyżej "
             f"{prog} zł (DU/2024/1902 § 3 ust. 1 pkt 1)."
         )
+    if jpk_zlozony:
+        # Wpis w zamkniętym albo złożonym okresie to korekta ewidencji, nie zwykły zapis (art. 109 ust. 3e).
+        uwagi.append(
+            f"Za okres {raport.okres} JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+            "(art. 109 ust. 3e ustawy o VAT)."
+        )
+    uwaga = " ".join(uwagi) or None
     return WynikRaportuKasy(
         rejestr_id=rejestr_id,
         dowod=dowod,
@@ -282,24 +290,22 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                 raise NieprawidloweDaneError(
                     f"Raport {numer} należy do miesiąca {okres}, a ten jest zamknięty. Jego usunięcie "
                     "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto. Wpisz storno raportu "
-                    "(`rejestr-vat raport-kasy-storno`) z dnia w otwartym miesiącu.",
+                    "(`rejestr-vat raport-kasy-storno`), które wpisze się w miesiącu raportu.",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
     return numer
 
 
-def storno_raportu_kasy(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
-) -> str:
+def storno_raportu_kasy(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str) -> str:
     """Storno raportu kasy (RO) po numerze `RO/RRRR/NNNN`: nowy wiersz z kwotami ze znakiem minus w miesiącu
-    `data_storna` (`raport_kasy.storno`). Działa też dla raportu z zamkniętego miesiąca, którego
-    usunąć nie wolno. Data storna musi być RRRR-MM-DD, nie wcześniejsza niż dzień raportu i nie może
-    wypaść w zamkniętym miesiącu. Zwraca komunikat z numerem storna; gdy JPK za miesiąc raportu jest
-    złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
+    raportu (`raport_kasy.storno`), także gdy ten miesiąc jest zamknięty. To korekta ewidencji za okres
+    błędu (art. 109 ust. 3e ustawy o VAT), więc zamknięcie miesiąca jej nie blokuje. Data storna musi być
+    RRRR-MM-DD i nie wcześniejsza niż dzień raportu; trafia do dziennika. Zwraca komunikat z numerem storna; gdy
+    JPK za miesiąc raportu jest złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
 
     Odmowy: `rejestr_vat.raport_kasy` (brak raportu, storno storna, drugie storno), `NieprawidloweDaneError`
-    (brak numeru, data, zamknięty miesiąc storna)."""
+    (brak numeru, data)."""
     numer = dowod.strip()
     if not numer:
         raise NieprawidloweDaneError(
@@ -311,20 +317,13 @@ def storno_raportu_kasy(
         raise NieprawidloweDaneError(
             f"Data storna {data_storna!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.raport_kasy"
         ) from None
-    okres_storna = okres_miesieczny(dzien)
     with operacja(conn, kontekst):
         with transakcja(conn):
             okres_raportu = raport_kasy.okres_raportu(conn, numer)
-            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
-                raise NieprawidloweDaneError(
-                    f"Miesiąc {okres_storna} jest zamknięty, więc storno nie może się w nim wpisać. "
-                    "Wpisz storno z dnia w otwartym miesiącu. Nic nie stornowano.",
-                    kod="rejestr_vat.raport_kasy_zamkniety",
-                )
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
             jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_raportu)
     komunikat = (
-        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
+        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_raportu}. "
         f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
     )
     if jpk_zlozony:
