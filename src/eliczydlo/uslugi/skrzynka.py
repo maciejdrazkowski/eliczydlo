@@ -152,6 +152,7 @@ from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
@@ -1023,16 +1024,18 @@ def _termin_zaliczki_cit(
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
     """`(termin, None)` albo `(None, brak)` dla najbliższej zaliczki CIT.
 
-    KTÓRE miesiące spółka rozlicza zaliczką, rozstrzyga wyłącznie
-    `uslugi.cit.miesiace_zaliczek` — czyli `ProfilCit.czestotliwosc_
-    zaliczek` z kartoteki podatkowej. Do zaliczka szła tędy jako
-    reguła CYKLICZNA co miesiąc i spółka na zaliczkach kwartalnych
-    dostawała termin 20. dnia każdego miesiąca, czyli datę wymyśloną
-.
-
-    Zwracana jest data USTAWOWA (20. dzień miesiąca po miesiącu
-    rozliczeniowym); przesunięcie na dzień roboczy robi `najblizsze`,
-    bo to termin podatkowy i art. 12 Ordynacji go dotyczy."""
+    Zaliczka za ostatni miesiąc albo kwartał roku podatkowego ma termin już w następnym roku, więc
+    najpierw liczą się miesiące okresu, który skończył się przed `dzisiaj`. Odpada on, gdy odnotowano
+    złożenie CIT-8 za ten okres: zaliczki za ostatni miesiąc wtedy się nie wpłaca (art. 25 ust. 1a ustawy o CIT)."""
+    zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
+    if zakonczone:
+        poprzedni = max(zakonczone, key=lambda o: o.data_do)
+        if not zlozenia_model.zlozono_warunkiem(
+            conn, zlozenia_model.WARUNEK_CIT8, str(poprzedni.data_od.year)
+        ):
+            termin, _ = _termin_zaliczki_okresu(conn, poprzedni, dzisiaj, koniec)
+            if termin is not None:
+                return termin, None
     okres = ksiegi_model.okres_dla_daty(conn, dzisiaj)
     if okres is None:
         return None, (
@@ -1040,6 +1043,17 @@ def _termin_zaliczki_cit(
             if not ksiegi_model.okresy(conn)
             else _brak_okresu_na_dzis(dzisiaj)
         )
+    return _termin_zaliczki_okresu(conn, okres, dzisiaj, koniec)
+
+
+def _termin_zaliczki_okresu(
+    conn: sqlite3.Connection, okres: ksiegi_model.OkresObrotowy, dzisiaj: date, koniec: date | None
+) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
+    """Najbliższy niemniony termin zaliczki CIT z miesięcy jednego okresu obrotowego.
+
+    Które miesiące spółka rozlicza zaliczką, rozstrzyga `uslugi.cit.miesiace_zaliczek`, czyli
+    częstotliwość zaliczek z kartoteki podatkowej. Zwracana jest data ustawowa (20. dzień miesiąca po
+    miesiącu rozliczeniowym); na dzień roboczy przesuwa ją `najblizsze` (art. 12 § 5 Ordynacji)."""
     try:
         miesiace = uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id)
     except PodatkiError as blad:

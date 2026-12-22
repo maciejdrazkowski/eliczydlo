@@ -551,3 +551,34 @@ def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
     assert blad.value.kod == "cit.zly_dlug_koszt_nie_dotyczy"
     assert [k[0] for k in _roznice(conn)] == ["nkup"]
 
+
+def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
+    """Art. 18f ust. 10 pkt 2 ogranicza pierwszą korektę. Odwrotna po zapłacie (ust. 8) terminu nie ma,
+    więc po jego upływie odmawia tylko pierwsza, a druga nadal jest na liście."""
+    cfg, conn, _ = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    po_limicie = date(2030, 1, 15)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("ulga po terminie"),
+            rozrachunek_id=rozrachunek_id,
+            na_dzien=po_limicie,
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_2_lata"
+    assert uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=po_limicie) == ()
+
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _zaplac(cfg, conn, int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0]))
+
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=po_limicie)
+    assert kandydat.etap == "rozliczenie"

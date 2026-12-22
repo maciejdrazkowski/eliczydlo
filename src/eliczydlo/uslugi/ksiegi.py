@@ -788,7 +788,7 @@ def zaksieguj_odpis_amortyzacyjny(
     więc jego nadwyżka trafia do ewidencji różnic jako nkup, w tej samej transakcji co dekret.
     Dane samochodu (napęd, emisja CO2) muszą być wpisane PRZED odpisem: brak danych odmawia,
     zanim cokolwiek zapisze się w księgach."""
-    with operacja(conn, kontekst):
+    with operacja(conn, kontekst), transakcja(conn):
         samochod = _samochod_do_limitu(conn, srodek_trwaly_id)
         klucz: str | None = None
         dzien: date | None = None

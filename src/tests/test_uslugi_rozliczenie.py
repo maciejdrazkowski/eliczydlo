@@ -21,6 +21,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.bledy import RozliczenieError
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -442,11 +443,9 @@ def test_faktura_robocza_nie_jest_problemem(conn):
 # Krok 5 — wysyłki
 # --------------------------------------------------------------------
 
-def test_otwarta_proba_ksef_blokuje_zamkniecie_ale_nie_wysylke(conn):
-    """Nie wiadomo, czy faktura jest w KSeF — zapieczętowanie miesiąca
-    utrwaliłoby tę niewiedzę. Przed powtórną wysyłką broni już
-    `jpk.nierozstrzygnieta_wysylka`, więc druga bramka na
-    ten sam warunek byłaby drugim komunikatem o jednej rzeczy."""
+def test_otwarta_proba_ksef_blokuje_zamkniecie_i_wysylke_jpk(conn):
+    """Nie wiadomo, czy faktura jest w KSeF. Zapieczętowanie miesiąca utrwaliłoby tę niewiedzę,
+    a JPK poszedłby do urzędu bez tej sprzedaży, bo faktura robocza nie ma wiersza w rejestrze VAT."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/9", data_wystawienia="2026-08-22"
     )
@@ -456,8 +455,20 @@ def test_otwarta_proba_ksef_blokuje_zamkniecie_ale_nie_wysylke(conn):
 
     (problem,) = _krok(stan, 5).problemy
     assert problem.blokuje_zamkniecie is True
-    assert problem.blokuje_wysylke is False
+    assert problem.blokuje_wysylke is True
     assert problem.krok == 5
+    with pytest.raises(RozliczenieError):
+        rozliczenie.waliduj_gotowosc_wysylki(_cfg(), conn, OKRES)
+
+
+def test_otwarta_proba_ksef_blokuje_miesiac_sprzedazy(conn):
+    # Usługa z sierpnia, faktura z września: obowiązek VAT jest w sierpniu.
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/9", data_wystawienia="2026-09-03")
+    conn.execute("UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-08-31' WHERE id = ?", (faktura_id,))
+    _otwarta_proba_ksef(conn, faktura_id)
+
+    (problem,) = _krok(rozliczenie.stan_miesiaca(_cfg(), conn, OKRES), 5).problemy
+    assert problem.kod == "ksef_otwarta_proba"
 
 def test_otwarta_proba_przy_fakturze_bez_daty_blokuje_kazdy_miesiac(conn):
     """Usterka znaleziona przy scalaniu z bramką

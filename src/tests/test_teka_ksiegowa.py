@@ -270,3 +270,19 @@ def test_deklaracja_bez_pliku_na_dysku_wpada_do_brakow(
     assert any("JPK_V7M za 2026-12" in brak for brak in wynik.braki)
     with zipfile.ZipFile(wynik.sciezka_zip) as teka:
         assert "jpk/JPK_V7M_2026-12.xml" not in teka.namelist()
+
+
+def test_teka_kwartalnika_niesie_jpk_v7k(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    plik = tmp_path / "JPK_V7K_2027-05.xml"
+    plik.write_bytes(b"<JPK_V7K>maj</JPK_V7K>")
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2027-05', 0, ?)",
+        (str(plik),),
+    )
+    conn.row_factory = sqlite3.Row
+
+    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+
+    assert braki == []
+    assert wpis is not None and (wpis.zrodlo, wpis.rodzaj) == (plik, "JPK_V7K")
+    assert uslugi_teka._wpis_jpk(conn, "2027-06")[0] is None

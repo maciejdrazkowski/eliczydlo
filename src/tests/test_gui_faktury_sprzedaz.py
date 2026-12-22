@@ -29,7 +29,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja
 from eliczydlo.faktury import wezwanie as faktury_wezwanie
-from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury, Sumy, podsumuj_pozycje
 from eliczydlo.faktury.odtworz import buduj_fa3
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane as jpk_dane
@@ -1770,3 +1770,19 @@ def test_pole_zwolnienia_sme_bez_wartosci_domyslnej_idzie_do_formularza(qtbot, w
     assert dialog._pola_naglowka()["zwolnienie_sme_kraj"] == ""
     dialog._pole_zwolnienie_sme.setText("DE")
     assert dialog._pola_naglowka()["zwolnienie_sme_kraj"] == "DE"
+
+
+def test_dialog_potwierdzenia_pokazuje_walute_faktury(qtbot):
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Usługa", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("1000.00"), stawka_vat="23"
+        ),
+    )
+    dialog = PotwierdzenieWysylkiDialog(
+        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1)), "test", waluta="EUR"
+    )
+    qtbot.addWidget(dialog)
+
+    tekst = "\n".join(w.text() for w in dialog.findChildren(QLabel))
+    assert "1230,00 EUR" in tekst
+    assert "1230,00 zł" not in tekst

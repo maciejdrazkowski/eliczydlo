@@ -1171,16 +1171,19 @@ def _problemy_kontrola(
 def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 5 — próby wysyłki, które wyszły i nie wróciły.
 
-    Blokują ZAMKNIĘCIE, nie wysyłkę. Program nie wie, czy dokument jest u
-    odbiorcy; zapieczętowanie miesiąca utrwaliłoby tę niewiedzę na stałe.
-    Wysyłki nie blokują, bo przed powtórną wysyłką broni już
-    `jpk.nierozstrzygnieta_wysylka` — druga bramka na ten
+    Blokują ZAMKNIĘCIE. Program nie wie, czy dokument jest u odbiorcy;
+    zapieczętowanie miesiąca utrwaliłoby tę niewiedzę na stałe.
+    Próba KSeF blokuje też wysyłkę JPK: faktura, której los jest nieznany, zostaje robocza
+    i nie ma wiersza w rejestrze VAT, więc plik poszedłby do urzędu bez jej sprzedaży.
+    Próba JPK wysyłki tu nie blokuje, bo przed powtórną wysyłką broni już
+    `jpk.nierozstrzygnieta_wysylka`, a druga bramka na ten
     sam warunek dawałaby dwa różne komunikaty o jednej rzeczy."""
     problemy: list[Problem] = []
 
     for proba in uslugi_ksef.otwarte_proby(conn):
         data_wystawienia: str | None = proba["data_wystawienia"]
-        if not _nalezy_do_okresu(data_wystawienia, okres):
+        # Obowiązek VAT bywa w miesiącu sprzedaży, wcześniejszym niż miesiąc wystawienia.
+        if not _nalezy_do_okresu(data_wystawienia, okres) and str(proba["data_sprzedazy"] or "")[:7] != okres:
             continue
         problemy.append(
             Problem(
@@ -1201,7 +1204,7 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 etykieta_akcji="Rozstrzygnij",
                 cel_nawigacji="Wysyłki",
                 blokuje_zamkniecie=True,
-                blokuje_wysylke=False,
+                blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
                     "python -m eliczydlo ksef rozstrzygnij --proba "

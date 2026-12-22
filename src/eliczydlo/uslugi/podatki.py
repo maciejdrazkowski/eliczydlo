@@ -760,7 +760,7 @@ def _zeznanie_obejmujace_wplate(
     """Złożone zeznanie roczne, do którego wpłata wchodzi kwotą: jego nazwa i rok.
 
     Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
-    Składka zdrowotna odlicza się kasowo w roku daty wpłaty i tylko w PIT-36L (zeznanie
+    Składka zdrowotna odlicza się kasowo w roku daty wpłaty, w PIT-36L i w PIT-28 (zeznanie
     skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
     PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
@@ -771,7 +771,10 @@ def _zeznanie_obejmujace_wplate(
     kandydaci: tuple[tuple[str, str], ...]
     if rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA:
         rok = data_wplaty.year
-        kandydaci = ((zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),)
+        kandydaci = (
+            (zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),
+            (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
+        )
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_PIT:
         rok = int(okres[:4])
         kandydaci = (
@@ -792,12 +795,13 @@ def _zeznanie_obejmujace_wplate(
         rok = okres_obrotowy.data_od.year
         kandydaci = ((zlozenia_model.WARUNEK_CIT8, "CIT-8"),)
     elif rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA:
-        # Odliczenie kasowe: składka wchodzi do zeznania roku dnia wpłaty, obu
-        # wersji zeznania (skala i liniowiec) ten sam przepis art. 26 ust. 1 pkt 2.
+        # Odliczenie kasowe: składka wchodzi do zeznania roku dnia wpłaty, w każdej
+        # formie opodatkowania (art. 26 ust. 1 pkt 2 ustawy o PIT, art. 11 ustawy o ryczałcie).
         rok = data_wplaty.year
         kandydaci = (
             (zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),
             (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
+            (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
         )
     else:
         return None

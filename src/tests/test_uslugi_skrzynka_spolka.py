@@ -879,3 +879,16 @@ def test_po_wykresleniu_miesiac_po_nim_nie_rodzi_rozliczenia(tmp_path: Path) -> 
     _wykresl(podmiot, _WYKRESLENIE)
 
     assert uslugi_skrzynka._pozycje_rozliczenia(podmiot.cfg, podmiot.conn, "2028-04") == ()
+
+
+@pytest.mark.parametrize("czestotliwosc", ["miesieczna", "kwartalna"])
+def test_zaliczka_za_grudzien_ma_termin_w_styczniu_nastepnego_roku(tmp_path: Path, czestotliwosc: str) -> None:
+    """5.01.2028 trwa już okres 2028, a zaliczkę za ostatni miesiąc 2027 płaci się do 20.01.2028."""
+    podmiot = _spolka_z_okresami(tmp_path, czestotliwosc=czestotliwosc)
+
+    zaliczki = [t for t in _terminy(podmiot, date(2028, 1, 5)) if t.opis.startswith("Zaliczka CIT")]
+
+    assert [(t.data, "2027-12" in t.opis) for t in zaliczki] == [(date(2028, 1, 20), True)]
+    # Po terminie zostaje pierwsza zaliczka nowego roku.
+    nastepne = [t for t in _terminy(podmiot, date(2028, 1, 21)) if t.opis.startswith("Zaliczka CIT")]
+    assert "2027-12" not in nastepne[0].opis

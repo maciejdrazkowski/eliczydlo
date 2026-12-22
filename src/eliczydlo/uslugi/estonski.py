@@ -309,7 +309,7 @@ def zapisz_oswiadczenia(
                     "okres_od": _data_iso(okres_od),
                     "kod": kod,
                     "spelnia": bool(spelnia),
-                    "poprzednio": None if poprzednia is None else bool(poprzednia["spelnia"]),
+                    "poprzednio": None if poprzednia is None else bool(poprzednia[0]),
                 },
             )
 

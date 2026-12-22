@@ -123,7 +123,7 @@ def otwarte_proby(
         """
         SELECT p.id AS proba_id, p.faktura_id, p.srodowisko, p.rozpoczeto_ts,
                p.szczegoly, f.numer, f.status AS status_faktury,
-               f.data_wystawienia
+               f.data_wystawienia, f.data_sprzedazy
         FROM proba_wysylki_ksef p
         JOIN faktura_sprzedazy f ON f.id = p.faktura_id
         WHERE p.zakonczono_ts IS NULL

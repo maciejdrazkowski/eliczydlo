@@ -27,7 +27,7 @@ Cztery rzeczy pod pomiarem:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -40,6 +40,7 @@ from eliczydlo.bledy import (
     BladFormularzaFakturyError,
     FakturyError,
     KonfiguracjaError,
+    KsefError,
     KsiegiError,
 )
 from eliczydlo.core import config as core_config
@@ -54,6 +55,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import (
@@ -2139,4 +2141,54 @@ def test_prowadzi_ksiegi_handlowe_zna_obie_znane_formy(tmp_path: Path) -> None:
             _config_firmy(tmp_path / "jdg", forma="jdg")
         )
         is False
+    )
+
+
+def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Usługa wykonana przed wystawieniem faktury należy do okresu wykonania (art. 6 ust. 1 UoR)."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wykonanie = _SPRZEDAZ - timedelta(days=1)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wykonania = ? WHERE id = ?", (wykonanie.isoformat(), faktura_id)
+    )
+
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+
+    data_operacji, data_zaksiegowania = conn.execute(
+        "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (wynik.dekret_id,)
+    ).fetchone()
+    assert (data_operacji, data_zaksiegowania) == (wykonanie.isoformat(), _SPRZEDAZ.isoformat())
+
+
+def test_zadekretowanego_zakupu_nie_da_sie_pominac(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret nie zmienia `status_ksiegowania`, więc odmowa patrzy na czynny dekret."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+
+    with pytest.raises(KsefError, match="czynny dekret"):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="nie księguję", kontekst=kontekst_testowy("pominięcie")
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
+def _zadekretuj_zakup_pelny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
+) -> ksiegi_dokumenty.WynikDekretacjiZakupu:
+    return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
     )

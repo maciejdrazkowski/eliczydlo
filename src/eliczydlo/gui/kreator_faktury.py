@@ -901,7 +901,12 @@ class KreatorFakturyDialog(QDialog):
 
         srodowisko = self._stan.ksef_srodowisko
         dialog = PotwierdzenieWysylkiDialog(
-            self._pole_nazwa.text().strip(), nip, sumy, srodowisko, parent=self
+            self._pole_nazwa.text().strip(),
+            nip,
+            sumy,
+            srodowisko,
+            parent=self,
+            waluta=self._pole_waluta.text().strip().upper() or "PLN",
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

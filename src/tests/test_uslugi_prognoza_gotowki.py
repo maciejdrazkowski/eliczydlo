@@ -1010,3 +1010,42 @@ def test_naleznosc_w_walucie_obcej_stoi_poza_suma_w_zlotych(tmp_path, conn):
         u.startswith("należności w walucie obcej w oknie (1, 123,00 EUR)")
         for u in dane.okno_30.uzupelnienia
     )
+
+
+def _operacja(rachunek: str, dzien: str, kwota: str, saldo: str) -> bank_model.PozycjaWyciagu:
+    return bank_model.PozycjaWyciagu(
+        rachunek_wlasny=rachunek,
+        data_waluty=dzien,
+        data_ksiegowania=dzien,
+        kwota=Decimal(kwota),
+        opis=f"{kwota} {saldo}",
+        zrodlo_pliku="wyciag.csv",
+        typ_zrodla="csv",
+        saldo_po=Decimal(saldo),
+    )
+
+
+def test_saldo_z_pliku_od_najnowszej_operacji_bierze_koniec_dnia(conn):
+    # Dzień: 5900 zł, wpływ 100 zł (6000 zł), wypłata 5000 zł (1000 zł). Bank podał operacje od najnowszej.
+    bank_model.importuj(
+        conn,
+        [
+            _operacja("PL61109010140000071219812874", "2026-12-21", "-5000.00", "1000.00"),
+            _operacja("PL61109010140000071219812874", "2026-12-21", "100.00", "6000.00"),
+        ],
+    )
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("1000.00")]
+    assert razem == Decimal("1000.00")
+
+
+def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
+    bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-20", "10.00", "500.00")])
+    bank_model.importuj(conn, [_operacja("61 1090 1014 0000 0712 1981 2874", "2026-12-21", "20.00", "520.00")])
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert len(salda) == 1
+    assert razem == Decimal("520.00")

@@ -394,7 +394,8 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
     if zobowiazanie == "vat":
         return zaleglosc.obowiazek in ("VAT", "VAT (kwartał)")
     if zobowiazanie == "zaliczka-pit":
-        return zaleglosc.obowiazek.startswith("Zaliczka PIT")
+        # Zaliczka PIT-4 to podatek pobrany pracownikom, osobne zobowiązanie płatnika.
+        return zaleglosc.obowiazek.startswith("Zaliczka PIT") and zaleglosc.obowiazek != "Zaliczka PIT-4"
     return zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN[zobowiazanie]
 
 

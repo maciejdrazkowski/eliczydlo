@@ -59,10 +59,11 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         srodowisko: str,
         parent: QWidget | None = None,
         rodzaj: str = "faktury",
+        waluta: str = "PLN",
     ) -> None:
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
-            f"Kwota brutto: {formatuj_kwote(sumy.brutto)} zł\n"
+            f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
             "Wysyłka do KSeF jest NIEODWRACALNA — faktury nie da się wycofać."

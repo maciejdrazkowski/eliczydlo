@@ -1750,10 +1750,19 @@ def zgloszenie_zlozone(
 
 
 def _zapisz_zgloszenie(
-    cfg: Konfiguracja, *, rodzaj: str, klucz: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, klucz: str, xml: bytes, kod_tytulu: str, data: date, termin: date | None, dzis: date
 ) -> PlikZgloszeniaKedu:
     """Plik zgłoszenia do `dane/eksport/` pod nazwą z rodzajem, kluczem i datą (bez PESEL-u w nazwie)."""
     sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
+    if sciezka.is_file() and sciezka.read_bytes() != xml:
+        # Plik z rejestru złożeń jest dowodem tego, co poszło do ZUS. Nowe bajty by go zniszczyły.
+        zapisany = hashlib.sha256(sciezka.read_bytes()).hexdigest()
+        if conn.execute("SELECT 1 FROM v_zlozenie WHERE sha256_pliku = ?", (zapisany,)).fetchone():
+            raise NieprawidloweDaneError(
+                f"Zgłoszenie {rodzaj} z datą {data.isoformat()} jest już złożone (rejestr złożeń ma SHA-256 "
+                f"pliku {sciezka.name}), a z obecnych danych wychodzi inny plik. Złożony plik zostaje bez zmian.",
+                kod="zus.zgloszenie_zlozone",
+            )
     _zapisz_atomowo(sciezka, xml)
     return PlikZgloszeniaKedu(
         rodzaj=rodzaj,
@@ -1864,7 +1873,7 @@ def zgloszenie_do_ubezpieczen(
         katalog_xsd=cfg.sciezka("xsd"),
     )
     return _zapisz_zgloszenie(
-        cfg, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
+        cfg, conn, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
         dzis=dzis,
     )
 
@@ -1922,7 +1931,7 @@ def wyrejestrowanie_zwua(
     )
     termin, _opis = kedu.termin_wyrejestrowania(do, "ZWUA")
     return _zapisz_zgloszenie(
-        cfg,
+        cfg, conn,
         rodzaj="ZWUA",
         klucz=klucz_pliku or klucz,
         xml=xml,
@@ -1935,6 +1944,7 @@ def wyrejestrowanie_zwua(
 
 def zgloszenie_platnika_zpa(
     cfg: Konfiguracja,
+    conn: sqlite3.Connection,
     *,
     data_wpisu: date,
     organ: str,
@@ -1959,7 +1969,7 @@ def zgloszenie_platnika_zpa(
         katalog_xsd=cfg.sciezka("xsd"),
     )
     return _zapisz_zgloszenie(
-        cfg,
+        cfg, conn,
         rodzaj="ZPA",
         klucz="spolka",
         xml=xml,
@@ -2099,6 +2109,7 @@ def _plik_zgloszenia(
     if rodzaj == "ZPA":
         return zgloszenie_platnika_zpa(
             cfg,
+            conn,
             data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
             organ=organ,
             data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),

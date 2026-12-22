@@ -1521,3 +1521,14 @@ def test_zeznanie_pit36l_start_w_trakcie_roku_podaje_date_w_nie_sprawdzono(tmp_p
     tresc = [n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "zeznanie roczne"]
     assert len(tresc) == 1 and "14.07.2026" in tresc[0]
     assert "pierwszego dnia roku albo działalności" in tresc[0]
+
+
+def test_raty_zaliczki_pit_wlasciciela_nie_kryja_zaliczki_pit4():
+    def pozycja(obowiazek: str) -> uslugi_zaleglosci.Zaleglosc:
+        return uslugi_zaleglosci.Zaleglosc(
+            obowiazek=obowiazek, czego_brak="wpłata", okres="2027-03", termin=date(2027, 4, 20),
+            termin_ustawowy=date(2027, 4, 20), dni_po_terminie=1, brakuje=Decimal("100"), zdanie="", naprawa="",
+        )
+
+    assert uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", pozycja("Zaliczka PIT-36L"))
+    assert not uslugi_zaleglosci._pasuje_do_decyzji("zaliczka-pit", pozycja("Zaliczka PIT-4"))

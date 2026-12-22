@@ -1446,3 +1446,26 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
     with pytest.raises(VatJpkError) as blad:
         uslugi_jpk._wymagaj_zgodnosci_pliku_v7m(cfg, conn, "2026-10", xml)
     assert blad.value.kod == "jpk.plik_nieaktualny"
+
+
+def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
+    # Plik kwartalny ma własną tabelę prób. Bez tego otwarta próba V7K blokowałaby wysyłkę na stałe.
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'ConnectError')"
+    )
+    conn.commit()
+
+    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-09", "test", kontekst=kontekst)
+
+    wiersz = conn.execute(
+        "SELECT id, wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
+    ).fetchone()
+    assert tuple(wiersz) == (proba_id, "odrzucone", 1)
+    encja = conn.execute(
+        "SELECT encja FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
+    ).fetchone()
+    assert encja[0] == "proba_wysylki_jpk_v7k"

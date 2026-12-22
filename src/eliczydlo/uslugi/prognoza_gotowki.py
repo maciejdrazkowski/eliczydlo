@@ -311,6 +311,28 @@ def _miesiace_okien(na_dzien: date) -> list[str]:
     return wynik
 
 
+def _klucz_rachunku(rachunek: str) -> str:
+    """Numer rachunku bez spacji, myślników, kropek i przedrostka PL."""
+    klucz = "".join(z for z in rachunek if z not in " -.").upper()
+    return klucz[2:] if klucz.startswith("PL") else klucz
+
+
+def _ostatnia_operacja(pozycje: list[sqlite3.Row]) -> sqlite3.Row:
+    """Ostatnia operacja ostatniego dnia wyciągu jednego rachunku.
+
+    Kolejność w pliku nie wystarcza, bo bank eksportuje CSV od najnowszej albo od najstarszej operacji.
+    Ostatnią jest ta, od której salda nie zaczyna się żadna inna operacja tego dnia (saldo przed operacją
+    to saldo po niej pomniejszone o jej kwotę). Gdy łańcuch sald tego nie rozstrzyga, zostaje ostatnia w bazie."""
+    dzien = max(str(p["data_sort"]) for p in pozycje)
+    dnia = [p for p in pozycje if str(p["data_sort"]) == dzien]
+    otwarcia = {p["id"]: _dec(p["saldo_po"]) - _dec(p["kwota"]) for p in dnia}
+    koncowe = [
+        p for p in dnia
+        if all(_dec(p["saldo_po"]) != otwarcie for id_, otwarcie in otwarcia.items() if id_ != p["id"])
+    ]
+    return koncowe[0] if len(koncowe) == 1 else max(dnia, key=lambda p: int(p["id"]))
+
+
 def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal | None, str]:
     """Salda z wyciągów: najświeższe `saldo_po` per rachunek własny.
 
@@ -322,7 +344,7 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
-        SELECT w.rachunek_wlasny, w.saldo_po,
+        SELECT w.id, w.rachunek_wlasny, w.saldo_po, w.kwota,
                COALESCE(w.data_ksiegowania, w.data_waluty) AS data_sort,
                (SELECT rb.waluta FROM rachunek_bankowy AS rb
                  WHERE rb.iban_znormalizowany = (
@@ -347,13 +369,12 @@ def _salda(conn: sqlite3.Connection) -> tuple[tuple[SaldoRachunku, ...], Decimal
             )
         return (), None, "Brak wyciągów bankowych w bazie (`bank import-mt940`) — saldo prognozy nieznane."
 
-    najnowsze: dict[str, sqlite3.Row] = {}
-    rachunki: list[str] = []
+    # Ten sam rachunek bywa zapisany ze spacjami albo z przedrostkiem PL, zależnie od źródła wyciągu.
+    grupy: dict[str, list[sqlite3.Row]] = {}
     for wiersz in wiersze:
-        rachunek = str(wiersz["rachunek_wlasny"])
-        if rachunek not in najnowsze:
-            rachunki.append(rachunek)
-        najnowsze[rachunek] = wiersz
+        grupy.setdefault(_klucz_rachunku(str(wiersz["rachunek_wlasny"])), []).append(wiersz)
+    najnowsze = {str(g[-1]["rachunek_wlasny"]): _ostatnia_operacja(g) for g in grupy.values()}
+    rachunki = list(najnowsze)
 
     salda: list[SaldoRachunku] = []
     znane: list[Decimal] = []

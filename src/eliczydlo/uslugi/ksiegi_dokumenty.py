@@ -908,7 +908,11 @@ def zadekretuj_fakture_zakupu(
     netto = _dec(faktura["netto"])
     vat = _dec(faktura["vat"])
     brutto = _dec(faktura["brutto"])
+    # Koszt należy do okresu wykonania, a nie wystawienia (art. 6 ust. 1 ustawy o rachunkowości). Faktura
+    # wystawiona przed wykonaniem zostaje przy dniu wystawienia, bo dekret nie wyprzedza dowodu.
     data_operacji = data_wystawienia
+    if faktura["data_wykonania"] is not None:
+        data_operacji = min(data_wystawienia, _data(faktura["data_wykonania"]))
     kurs: KursDekretu | None = None
     if str(faktura["waluta"]) != "PLN":
         dzien_operacji = _dzien_operacji_zakupu(faktura)

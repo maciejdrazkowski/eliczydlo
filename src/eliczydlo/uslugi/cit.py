@@ -585,10 +585,10 @@ def kandydaci_zlych_dlugow(
     """
     wynik: list[KandydatZlegoDlugu] = []
     for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
-        if not _w_okresie_ulgi(r, na_dzien):
-            continue
         ujete = _etapy_ujete(conn, r.id)
         if "dzien_90" not in ujete:
+            if not _w_okresie_ulgi(r, na_dzien):
+                continue
             etap = "dzien_90"
             gotowe = not r.rozliczony and _dzien_90(r) <= na_dzien
         elif "rozliczenie" not in ujete:
@@ -643,15 +643,17 @@ def ujmij_zly_dlug(
         )
     with operacja(conn, kontekst):
         r = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
-        if not _w_okresie_ulgi(r, na_dzien):
-            raise NieprawidloweDaneError(
-                f"Od wystawienia faktury rozrachunku {r.id} minęły 2 lata, licząc od końca roku "
-                "wystawienia, więc ulga z art. 18f ust. 10 pkt 2 nie przysługuje.",
-                kod="cit.zly_dlug_2_lata",
-            )
         ujete = _etapy_ujete(conn, rozrachunek_id)
         kwota: Decimal
         if "dzien_90" not in ujete:
+            # Limit dwóch lat dotyczy tylko pierwszej korekty. Odwrotna po zapłacie (ust. 7 i 8) nie ma
+            # terminu i jest obowiązkowa także po jego upływie.
+            if not _w_okresie_ulgi(r, na_dzien):
+                raise NieprawidloweDaneError(
+                    f"Od wystawienia faktury rozrachunku {r.id} minęły 2 lata, licząc od końca roku "
+                    "wystawienia, więc ulga z art. 18f ust. 10 pkt 2 nie przysługuje.",
+                    kod="cit.zly_dlug_2_lata",
+                )
             if r.rozliczony:
                 raise NieprawidloweDaneError(
                     f"Rozrachunek {r.id} jest już zapłacony. Ulga z art. 18f przysługuje tylko od kwoty "

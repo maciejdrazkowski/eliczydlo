@@ -149,7 +149,7 @@ jobs:
         run: |
           systemctl enable --now eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-worker.service eliczydlo-web.service
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
-          systemctl is-active eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-siec.service
+          for u in eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy-most.socket eliczydlo-siec.service; do systemctl is-active "$u"; done
           [ "$(curl -sS --unix-socket /run/eliczydlo-sock/web.sock -o /dev/null -w '%{http_code}' http://localhost/zdrowie)" = 200 ]
 
       - name: "6. Caddy"
@@ -310,7 +310,7 @@ jobs:
               grep -qx "LoadCredentialEncrypted=$NIP.$c:/etc/eliczydlo/creds/$NIP.$c.cred" "/etc/systemd/system/$u.service.d/20-poswiadczenia.conf"
             done
           done
-          systemctl is-active eliczydlo-worker.service "eliczydlo-ksef-pull-$NIP.timer"
+          for u in eliczydlo-worker.service "eliczydlo-ksef-pull-$NIP.timer"; do systemctl is-active "$u"; done
           systemctl list-timers --no-pager 'eliczydlo-*' | grep -q "eliczydlo-ksef-pull-$NIP.timer"
           # Przejście na produkcję. Timer zatrzymany: test nie łączy się z KSeF.
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
@@ -320,7 +320,7 @@ jobs:
           systemctl restart eliczydlo-worker eliczydlo-web
           python3 -c 'import tomllib; c = tomllib.load(open("/var/lib/eliczydlo/config.toml", "rb")); assert c["ksef"]["srodowisko_domyslne"] == "prod" and c["jpk"]["srodowisko_domyslne"] == "test"'
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
-          systemctl is-active eliczydlo-web.service eliczydlo-worker.service
+          for u in eliczydlo-web.service eliczydlo-worker.service; do systemctl is-active "$u"; done
 
       - name: "10. Okno na Windows: klucz ssh ograniczony do eliczydlo zdalnie"
         run: |
@@ -410,7 +410,7 @@ jobs:
           eliczydlo serwis migruj
           systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
-          systemctl is-active eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+          for u in eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"; do systemctl is-active "$u"; done
           # KSeF jest już na produkcji (krok 9): test nie łączy się z KSeF.
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
           [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://$DOMENA/logowanie")" = 200 ]

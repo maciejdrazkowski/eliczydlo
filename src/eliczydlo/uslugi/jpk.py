@@ -250,7 +250,12 @@ def zamknij_probe_odrzucona(
     niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
     with operacja(conn, kontekst):
         with transakcja(conn):
+            # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
+            tabela: TabelaProby = "proba_wysylki_jpk"
             wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko)
+            if wiersz is None:
+                tabela = "proba_wysylki_jpk_v7k"
+                wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela)
             if wiersz is None:
                 raise VatJpkError(
                     f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}.",
@@ -258,14 +263,14 @@ def zamknij_probe_odrzucona(
                 )
             proba_id = int(wiersz["id"])
             conn.execute(
-                "UPDATE proba_wysylki_jpk SET zakonczono_ts = "
+                f"UPDATE {tabela} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
                 (proba_id,),
             )
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
-                encja="proba_wysylki_jpk",
+                encja=tabela,
                 encja_id=proba_id,
                 dane_przed={
                     "okres": okres,

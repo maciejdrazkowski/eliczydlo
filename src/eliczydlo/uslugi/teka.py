@@ -108,24 +108,21 @@ def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
     ]
 
 
-def _wpis_jpk_v7m(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
-    """JPK_V7M za okres — TEN, co użytkownik wygenerował (`jpk v7m`).
-    Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka
-    ma być zbieraniem dowodów."""
-    wiersz = conn.execute(
-        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
-    ).fetchone()
-    if wiersz is None or not wiersz["sciezka_xml"]:
-        return None, [
-            f"JPK_V7M za {okres} nie jest wygenerowany — zbuduj go poleceniem "
-            "`jpk v7m --okres " + okres + "` i dołóż do kolejnej teki."
-        ]
-    sciezka = Path(str(wiersz["sciezka_xml"]))
-    if not sciezka.is_file():
-        return None, [
-            f"JPK_V7M za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."
-        ]
-    return _Wpis(f"jpk/{sciezka.name}", sciezka, "JPK_V7M"), []
+def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
+    """JPK_V7M albo JPK_V7K za okres, ten plik, który użytkownik wygenerował (`jpk v7m`, `jpk v7k`).
+    Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka ma być zbieraniem dowodów."""
+    for rodzaj, tabela in (("JPK_V7M", "jpk_v7m_deklaracja"), ("JPK_V7K", "jpk_v7k_deklaracja")):
+        wiersz = conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()
+        if wiersz is None or not wiersz["sciezka_xml"]:
+            continue
+        sciezka = Path(str(wiersz["sciezka_xml"]))
+        if not sciezka.is_file():
+            return None, [f"{rodzaj} za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."]
+        return _Wpis(f"jpk/{sciezka.name}", sciezka, rodzaj), []
+    return None, [
+        f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem `jpk v7m --okres {okres}` "
+        f"(rozliczenie miesięczne) albo `jpk v7k --okres {okres}` (kwartalne) i dołóż do kolejnej teki."
+    ]
 
 
 def _spis(wpisy: list[_Wpis]) -> str:
@@ -162,7 +159,7 @@ def zbuduj_teke_ksiegowa(
     with operacja(conn, kontekst):
         wpisy_faktur, braki_faktur = _wpisy_faktur(conn, okres)
         wpisy_rejestrow = _wpisy_rejestrow(cfg, conn, okres)
-        wpis_jpk, braki_jpk = _wpis_jpk_v7m(conn, okres)
+        wpis_jpk, braki_jpk = _wpis_jpk(conn, okres)
         wpisy = [
             *wpisy_faktur,
             *wpisy_rejestrow,
