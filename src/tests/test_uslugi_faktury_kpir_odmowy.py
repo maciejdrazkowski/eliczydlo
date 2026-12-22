@@ -489,7 +489,9 @@ def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys
     monkeypatch.setattr(cli, "_kontekst", lambda cfg, opis: None)
     monkeypatch.setattr(cli, "_wypisz_wizualizacje", lambda wizualizacja: None)
 
-    kod = cli._polecenie_faktury_dokoncz_ksiegowanie(argparse.Namespace(faktura=7, termin=None, gtu=None, tp=None))
+    kod = cli._polecenie_faktury_dokoncz_ksiegowanie(
+        argparse.Namespace(faktura=7, termin=None, gtu=None, tp=None, forma_zaplaty=None)
+    )
 
     assert kod == 0
     assert "Domknięto księgowanie faktury FV/2026/7." in capsys.readouterr().out

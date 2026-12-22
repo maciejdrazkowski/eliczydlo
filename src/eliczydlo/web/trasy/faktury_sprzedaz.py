@@ -2159,16 +2159,9 @@ def dokoncz_ksiegowanie(
                 )
             termin_iso = data_iso(termin, "termin płatności")
         gtu_wynik, tp_wynik = _oznaczenia_dokonczenia(gtu, bez_gtu, tp)
+        # Brak formy przy ZAL w spółce odmawia usługa przed zapisem (`faktury.forma_zaplaty_brak`, liczone przed
+        # transakcją dekretu); odmowa domeny zwalnia token. Trasa nie liczy, czy forma jest potrzebna.
         forma = forma_zaplaty.strip() or None
-        # Odmowa formy stoi PRZED zapisem: usługa odmawia `faktury.forma_zaplaty_brak` przed dekretem,
-        # a tu nie liczymy, czy ZAL wymaga formy (decyduje usługa przez `forma_zaplaty_wymagana` w wierszu).
-        wiersz = _wiersz_faktury(kon, faktura_id)
-        if wiersz.forma_zaplaty_wymagana and forma is None:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Faktura {wiersz.numer} to zaliczka ZAL w spółce: dokończenie wymaga formy zapłaty, na które "
-                "konto wpłynęła zaliczka. Wybierz ją w polu „Forma zapłaty zaliczki”. Nic nie zapisano.",
-            )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.dokoncz_ksiegowanie(
