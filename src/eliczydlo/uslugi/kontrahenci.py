@@ -12,7 +12,7 @@ import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 import httpx
@@ -28,6 +28,7 @@ from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
@@ -38,6 +39,7 @@ from eliczydlo.kontrahenci.bialalista import (
     WynikRachunku,
     WynikWeryfikacji,
     komunikat_kosztu,
+    koniec_terminu_zaw,
 )
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -927,6 +929,124 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
     return None if status is None else status.casefold() == "czynny"
 
 
+def _kurs_faktury(faktura: sqlite3.Row) -> Decimal | None:
+    """Kurs NBP faktury zakupu w walucie obcej; `None` dla PLN. Brak kursu albo kurs
+    nie-liczbowy to odmowa: kwoty wyłączeń liczą się w złotych, a program nie zgaduje kursu."""
+    waluta = faktura["waluta"]
+    if waluta == "PLN":
+        return None
+    # Kurs w bazie bywa zapisany z przecinkiem (`4,3100`).
+    tekst = (faktura["kurs_nbp"] or "").strip().replace(",", ".")
+    odmowa = (
+        f"Faktura zakupu w walucie {waluta} nie ma kursu NBP, więc nie da się ocenić progu 15 000 zł "
+        "ani kwot kosztów w złotych. CO ZROBIĆ: uzupełnij kurs NBP faktury (średni kurs z ostatniego "
+        "dnia roboczego przed wystawieniem)."
+    )
+    if not tekst:
+        raise NieprawidloweDaneError(odmowa, kod="zaplata.brak_kursu_nbp")
+    try:
+        kurs = Decimal(tekst)
+    except InvalidOperation as blad:
+        raise NieprawidloweDaneError(odmowa, kod="zaplata.brak_kursu_nbp") from blad
+    if not kurs.is_finite() or kurs <= 0:
+        raise NieprawidloweDaneError(odmowa, kod="zaplata.brak_kursu_nbp")
+    return kurs
+
+
+def _na_zlote(kwota: Decimal, kurs: Decimal | None) -> Decimal:
+    """Kwota w złotych: bez kursu (PLN) zostaje, z kursem zaokrąglona do grosza."""
+    if kurs is None:
+        return kwota
+    return (kwota * kurs).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _kwota_zaplaty_pln(
+    conn: sqlite3.Connection,
+    *,
+    waluta_faktury: str,
+    kurs: Decimal | None,
+    faktura_zakupu_id: int,
+    pozycja_id: int,
+    kwota: Decimal,
+    rachunek_wlasny: str,
+) -> Decimal:
+    """Kwota zapłaty z wyciągu w złotych, z której liczy się koszt. `kwota` to wartość bezwzględna pozycji.
+
+    Faktura w złotych (`kurs` None): kwota z wyciągu, bo rachunek w złotych. Faktura w walucie obcej płacona
+    z rachunku w tej samej walucie: kwota z wyciągu razy kurs NBP faktury. Faktura w walucie obcej płacona
+    z rachunku w złotych: wyciąg podaje złotówki po kursie banku, więc koszt idzie z części faktury w jej
+    walucie (`roznica_kursowa.kwota_waluty` tej pozycji) razy kurs NBP. Bez takiego wiersza nie wiadomo, jaką
+    częścią faktury była zapłata, i program nie mnoży ani kwoty z wyciągu, ani kwoty z zgadniętego kursu.
+    Waluta rachunku nieznana albo inna niż faktury i złotówki: odmowa z komunikatem."""
+    if kurs is None:
+        return kwota
+    waluta_rachunku = waluta_wyciagu(conn, rachunek_wlasny)
+    if waluta_rachunku is None:
+        raise NieprawidloweDaneError(
+            "Rachunek własny pozycji wyciągu nie ma waluty w kartotece, więc nie wiadomo, w jakiej walucie "
+            "była zapłata. CO ZROBIĆ: ustaw walutę rachunku poleceniem `bank rachunek ustaw-walute`.",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    if waluta_rachunku == waluta_faktury:
+        return _na_zlote(kwota, kurs)
+    if waluta_rachunku != "PLN":
+        raise NieprawidloweDaneError(
+            f"Rachunek w walucie {waluta_rachunku}, a faktura w {waluta_faktury}: program nie przelicza zapłaty "
+            "między dwiema walutami obcymi.",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    wiersz = conn.execute(
+        "SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
+        (pozycja_id, faktura_zakupu_id),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        raise NieprawidloweDaneError(
+            "Zapłata z rachunku w złotych za fakturę w walucie obcej nie ma wiersza różnicy kursowej, więc nie "
+            "wiadomo, jaką częścią faktury była. W KPiR przypisz ją poleceniem `bank rozstrzygnij` z `--kwota-waluty` "
+            "(kwota w walucie faktury). W księgach różnicę kursową liczy domknięcie rozrachunków i przypisanie nie "
+            "przyjmuje kwoty w walucie, więc tej zapłaty program nie ocenia.",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    return _na_zlote(Decimal(wiersz[0]), kurs)
+
+
+def _objety_zawiadomieniem_pierwszym(
+    conn: sqlite3.Connection, nip: str, rachunek: str, zlecenie: date | None
+) -> bool:
+    """Czy ZAW-NR złożony w terminie przy PIERWSZEJ zapłacie na `rachunek` obejmuje zapłatę
+    o zleceniu `zlecenie` (art. 117ba § 3 pkt 2 OP). Pierwsza zapłata to zapłata o najwcześniejszym zleceniu
+    przelewu z wyciągu na ten rachunek za faktury tego sprzedawcy. Zapłaty bez daty zlecenia nie są tu brane pod
+    uwagę, bo bez niej nie wiadomo, która była pierwsza. Zapłaty nie przypięte do faktury nie mają NIP-u,
+    więc też nie są tu widoczne. Wtedy pierwsza zapłata bywa późniejsza niż prawdziwa i ocena może
+    wypaść łagodniej. To ograniczenie, które idzie do raportu, a nie zgadywanie.
+    Wymaga, żeby wiersz wyciągu znał rachunek i jego NIP przez fakturę (`row_factory` = `sqlite3.Row`)."""
+    if not rachunek or zlecenie is None:
+        return False
+    pierwsze = [
+        date.fromisoformat(w["data_zlecenia"])
+        for w in conn.execute(
+            "SELECT w.data_zlecenia, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja w "
+            "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE f.sprzedawca_nip = ? "
+            "AND w.data_zlecenia IS NOT NULL",
+            (nip,),
+        ).fetchall()
+        if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
+    ]
+    if not pierwsze:
+        return False
+    pierwsza = min(pierwsze)
+    if zlecenie < pierwsza:
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM zawiadomienie_zaw_nr WHERE nip = ? AND rachunek_znormalizowany = ? "
+            "AND data_zlozenia BETWEEN ? AND ? LIMIT 1",
+            (nip, rachunek, pierwsza.isoformat(), koniec_terminu_zaw(pierwsza).isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
 def komunikat_kosztu_faktury(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> KomunikatKosztu:
@@ -936,15 +1056,20 @@ def komunikat_kosztu_faktury(
     (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy
     `zaplata_bez_rachunku`. Pozycja wyciągu liczy się jako zapłata na
     rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
-    tego samego dnia co data waluty (dowód z `weryfikacja_rachunku`).
+    na dzień zlecenia przelewu (`wyciag_pozycja.data_zlecenia`, dowód z `weryfikacja_rachunku`). Bez daty zlecenia
+    zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
-    złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni. Rachunek spoza wykazu ma skutek tylko przy
-    czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zapłaty."""
+    złożenia po dacie zlecenia przelewu; `komunikat_kosztu` sprawdza termin 7 dni od zlecenia, przesunięty na
+    dzień roboczy. Rachunek spoza wykazu ma skutek tylko przy czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
+
+    Faktura w walucie obcej: próg liczy się po kursie VAT (`kwoty_pln_zakupu`), a koszt po kursie NBP faktury
+    (`kurs_nbp`); program nie zapisuje kursu z dnia zapłaty. Zapłata z rachunku w złotych liczy się z części
+    faktury z wiersza `roznica_kursowa` (patrz `_kwota_zaplaty_pln`), nie z kwoty z wyciągu."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         faktura = conn.execute(
-            "SELECT sprzedawca_nip, brutto, data_wystawienia, kraj_dostawcy, art17_dostawa "
+            "SELECT sprzedawca_nip, brutto, waluta, kurs_nbp, data_wystawienia, kraj_dostawcy, art17_dostawa "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
@@ -954,48 +1079,94 @@ def komunikat_kosztu_faktury(
                 kod="zaplata.brak_faktury",
             )
         nip = faktura["sprzedawca_nip"]
+        # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a kwoty zapłat po
+        # kursie PIT faktury (`kurs_nbp`), którym zaksięgowano koszt. Bez kursu nie wiadomo, czy próg przekroczono:
+        # komunikat to brak, nie zgadnięta odpowiedź.
+        try:
+            _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+            kurs = _kurs_faktury(faktura)
+        except (BankError, NieprawidloweDaneError) as blad:
+            if blad.kod not in ("bank.mpp_brak_kursu", "zaplata.brak_kursu_nbp"):
+                raise
+            return KomunikatKosztu(
+                wylaczenia=(),
+                nieustalone=(),
+                ostrzezenia=(),
+                tekst=(
+                    "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu, więc nie wiadomo, "
+                    f"czy transakcja przekracza 15 000 zł. {blad}"
+                ),
+            )
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
+            "SELECT id, data_waluty, data_zlecenia, kwota, kontrahent_rachunek, rachunek_wlasny, zaplata_mpp "
+            "FROM wyciag_pozycja WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
             kwota = Decimal(w["kwota"])
             if kwota >= 0:
                 continue
+            try:
+                kwota_pln = _kwota_zaplaty_pln(
+                    conn,
+                    waluta_faktury=faktura["waluta"],
+                    kurs=kurs,
+                    faktura_zakupu_id=faktura_zakupu_id,
+                    pozycja_id=w["id"],
+                    kwota=-kwota,
+                    rachunek_wlasny=w["rachunek_wlasny"],
+                )
+            except NieprawidloweDaneError as blad:
+                # Kwoty tej jednej zapłaty program nie zna. Pozostałe zapłaty faktury oceniają się dalej.
+                platnosci.append(
+                    Platnosc(
+                        data=date.fromisoformat(w["data_waluty"]),
+                        kwota=None,
+                        powod_nieustalenia=str(blad),
+                    )
+                )
+                continue
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
+            data_zlecenia = date.fromisoformat(w["data_zlecenia"]) if w["data_zlecenia"] is not None else None
             w_wykazie = False
             zaw_nr = None
-            if rachunek:
+            if rachunek and data_zlecenia is not None:
                 w_wykazie = (
                     conn.execute(
                         "SELECT 1 FROM weryfikacja_rachunku "
                         "WHERE nip = ? AND rachunek_znormalizowany = ? "
                         "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
-                        (nip, rachunek, w["data_waluty"]),
+                        (nip, rachunek, w["data_zlecenia"]),
                     ).fetchone()
                     is not None
                 )
+            if rachunek and data_zlecenia is not None:
                 najwczesniejsze = conn.execute(
                     "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
                     "WHERE nip = ? AND rachunek_znormalizowany = ? "
                     "AND data_zlozenia >= ?",
-                    (nip, rachunek, w["data_waluty"]),
+                    (nip, rachunek, w["data_zlecenia"]),
                 ).fetchone()["d"]
                 if najwczesniejsze is not None:
                     zaw_nr = date.fromisoformat(najwczesniejsze)
             platnosci.append(
                 Platnosc(
                     data=date.fromisoformat(w["data_waluty"]),
-                    kwota=-kwota,
+                    kwota=kwota_pln,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
-                    dostawca_czynny=(
-                        False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))
+                    objety_zawiadomieniem_pierwszej_zaplaty=_objety_zawiadomieniem_pierwszym(
+                        conn, nip, rachunek, data_zlecenia
                     ),
+                    dostawca_czynny=(
+                        False
+                        if rozlicza_nabywca
+                        else None if data_zlecenia is None else _dostawca_czynny(conn, nip, data_zlecenia)
+                    ),
+                    zlecenie=data_zlecenia,
                 )
             )
         for g in conn.execute(
@@ -1013,22 +1184,6 @@ def komunikat_kosztu_faktury(
     finally:
         conn.row_factory = poprzednie
 
-    # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a nie w walucie
-    # faktury. Bez kursu nie wiadomo, czy próg przekroczono: komunikat to brak, nie zgadnięta odpowiedź.
-    try:
-        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
-    except BankError as blad:
-        if blad.kod != "bank.mpp_brak_kursu":
-            raise
-        return KomunikatKosztu(
-            wylaczenia=(),
-            nieustalone=(),
-            ostrzezenia=(),
-            tekst=(
-                "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu VAT, więc nie wiadomo, "
-                f"czy transakcja przekracza 15 000 zł. {blad}"
-            ),
-        )
     return komunikat_kosztu(
         brutto=brutto_pln,
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),

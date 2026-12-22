@@ -1395,9 +1395,7 @@ def test_dopytanie_statusu_v7m_zleca_zadanie_z_okresem_i_bramka_z_jpk(
     assert odp.status_code == 200, odp.text[:300]
     (wiersz,) = _zadania(baza_ksiegowa)
     assert wiersz[0] == "jpk_dopytaj_status"
-    parametry = json.loads(wiersz[1])
-    assert parametry["okres"] == OKRES
-    assert parametry["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+    assert json.loads(wiersz[1]) == {"okres": OKRES, "srodowisko": srodowisko_wysylki_jpk(ustawienia.cfg)}
 
 
 @pokrywa_mutacje("dopytaj_status_jpk")

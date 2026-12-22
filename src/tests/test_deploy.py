@@ -1030,6 +1030,59 @@ def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
         assert fraza in windows, fraza
 
 
+# --- instalacja venv bramki z commita (uwaga C272#5) ------------------------------------------------
+
+
+def _wlasciwosci_instalacji_bramki() -> dict[str, str]:
+    """Pary `-p Klucz=Wartość` z tablicy `instalacja=(systemd-run ...)` w `bramka_serwer.sh`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_bytes().decode("utf-8")
+    blok = re.search(r"instalacja=\((.*?)\)\n", tekst, re.S)
+    assert blok, "bramka_serwer.sh: brak tablicy instalacja=(systemd-run ...)"
+    slowa = shlex.split(blok.group(1))
+    pary = [slowa[i + 1].split("=", 1) for i, s in enumerate(slowa) if s == "-p"]
+    return {klucz: wartosc for klucz, wartosc in pary}
+
+
+def test_sprawdzenie_pyside6_i_znacznik_gotowe_nie_biegna_jako_root():
+    """Venv należy do eliczydlo, a backend budowania z commita może do niego pisać. Root więc nie uruchamia z niego
+    pythona (sprawdzenie PySide6) ani nie tworzy znacznika `.gotowe` w tym katalogu: obie czynności idą przez `instalacja`
+    (jako eliczydlo) albo przez `runuser -u eliczydlo`. Tablica `instalacja` jest zdefiniowana przed `if` z budową venv,
+    bo sprawdzenie działa także wtedy, gdy venv już istnieje."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert tekst.index("instalacja=(") < tekst.index('if [ ! -f "$venv/.gotowe" ]')
+    assert '"${instalacja[@]}" "$venv/bin/python" -c \'import PySide6\'' in tekst
+    assert 'runuser -u eliczydlo -- touch "$venv/.gotowe"' in tekst
+    for wiersz in tekst.splitlines():
+        assert not (wiersz.lstrip().startswith("touch") or "\"$venv/bin/python\" -c 'import PySide6'" in wiersz and "instalacja" not in wiersz), wiersz
+
+
+def test_log_bramki_zapisuje_i_czyta_uzytkownik_eliczydlo_a_root_nie_dotyka_sciezki_logu():
+    """Log biegu zapisuje `tee` i czyta `grep` jako eliczydlo, który ma prawo zapisu w swoim katalogu. Gdyby robił to
+    root, podłożone przez eliczydlo dowiązanie `$log` kierowałoby zapis (i `chown` roota) na dowolny plik. Dlatego
+    nie ma `chown` roota na `$log`, a potok idzie przez `runuser -u eliczydlo`."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert '2>&1 | runuser -u eliczydlo -- tee "$log"' in tekst
+    assert 'runuser -u eliczydlo -- grep -Eo' in tekst
+    assert 'chown eliczydlo:eliczydlo "$log"' not in tekst
+    assert '| tee "$log"' not in tekst
+
+
+def test_instalacja_venv_bramki_biegnie_jako_eliczydlo_w_izolacji():
+    """`pip install -e` uruchamia backend budowania z commita, więc ten krok idzie jak bieg: jako
+    eliczydlo, z tymi samymi ukryciami (`InaccessiblePaths`), nie jako root. Sieć zostaje tylko na czas
+    instalacji, a bieg ma `PrivateNetwork`. Tablica `instalacja` to jedna definicja dla wszystkich kroków."""
+    skrypt = DEPLOY / "bramka_serwer.sh"
+    wiersz_edytowalny = next(
+        linia for linia in skrypt.read_bytes().decode("utf-8").splitlines() if '--no-deps -e "$repo/src"' in linia
+    )
+    assert wiersz_edytowalny.lstrip().startswith('"${instalacja[@]}"'), wiersz_edytowalny
+    instalacja = _wlasciwosci_instalacji_bramki()
+    bieg = dict(_wlasciwosci_z_bloku(skrypt, "\nsystemd-run "))
+    assert instalacja["User"] == "eliczydlo" and instalacja["Group"] == "eliczydlo"
+    assert instalacja["InaccessiblePaths"] == bieg["InaccessiblePaths"]
+    assert "PrivateNetwork" not in instalacja
+
+
 def test_powrot_po_migracji_wraca_do_starszego_commita_i_instaluje_go():
     """Krok 14 testu instalacji: po próbnej aktualizacji z migracją (tabela `proba_powrotu`, której starsza wersja nie
     zna) wraca do poprzedniego commita, instaluje go ponownie i odtwarza bazę ze zrzutu sprzed migracji, który robi

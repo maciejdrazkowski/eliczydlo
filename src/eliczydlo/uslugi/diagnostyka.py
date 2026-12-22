@@ -300,6 +300,15 @@ def _policz_pozycja_automat(automat: StanAutomatu, *, sprawdzono_tekst: str) -> 
     )
 
 
+def certyfikat_waznosc_tekst(sekrety_stan: StanSekretow) -> str:
+    """Fraza o ważności certyfikatu KSeF dla okna, strony i pozycji: "wygasa 2026-12-01 (za 10 dni)",
+    a po terminie "wygasł 2026-11-01 (30 dni temu)". Dni liczy ta funkcja, nie wołający."""
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
+    if dni is not None and dni < 0:
+        return f"wygasł {sekrety_stan.certyfikat_wygasa_tekst} ({-dni} dni temu)"
+    return f"wygasa {sekrety_stan.certyfikat_wygasa_tekst} (za {dni} dni)"
+
+
 def _policz_pozycja_certyfikat(
     sekrety_stan: StanSekretow, *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
@@ -314,13 +323,13 @@ def _policz_pozycja_certyfikat(
             ),
             sprawdzono_tekst=sprawdzono_tekst,
         )
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
     return PozycjaDiagnostyki(
         obszar="Certyfikat",
-        status="ok",
+        status="uwaga" if dni is not None and dni < 0 else "ok",
         szczegoly=(
-            f"Certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) wygasa "
-            f"{sekrety_stan.certyfikat_wygasa_tekst} "
-            f"(za {sekrety_stan.certyfikat_dni_do_wygasniecia} dni)."
+            f"Certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) "
+            f"{certyfikat_waznosc_tekst(sekrety_stan)}."
         ),
         sprawdzono_tekst=sprawdzono_tekst,
     )

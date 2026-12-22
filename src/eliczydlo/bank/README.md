@@ -125,7 +125,7 @@ czym go zamknąć.
 
 Rozstrzygnięcie to co najmniej dwie różne czynności:
 
-- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None)`
+- `dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, *, faktura_id, typ, kurs_platnosci=None, zaplata_mpp=None, data_zlecenia=None)`
   — łączy pozycję z KONKRETNYM kandydatem (`typ` = `'sprzedaz'` albo
   `'zakup'`), ustawia FK i `pewnosc_dopasowania = 'pewne'` (ta sama
   wartość co dopasowanie automatyczne — potwierdzenie właściciela jest
@@ -221,10 +221,10 @@ Propozycja niczego nie księguje.
   `PIT` z okresem miesięcznym (`PIT 26M11`) to zaliczka przy skali, tak jak `PPL`
   przy podatku liniowym; goły `PIT` bez okresu i goły `CIT` to płatność z decyzji.
   Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT, z `PPL` i `PIT`
-  (kwartalna zaliczka PIT) oraz z `PPE` (zaliczka ryczałtu za kwartał). Wpłata kwartału
-  VAT jest jedyną wpłatą kwartału: ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2
-  ustawy o VAT), zaliczka PIT i ryczałtu też. Z zaliczką CIT okres kwartalny nie wnosi
-  rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
+  (kwartalna zaliczka PIT), z `CIT` (kwartalna zaliczka CIT) oraz z `PPE` (zaliczka ryczałtu
+  za kwartał). Wpłata kwartału VAT jest jedyną wpłatą kwartału: ewidencja dostaje miesiąc 3
+  kwartału (art. 103 ust. 2 ustawy o VAT), zaliczki PIT i ryczałtu też. Zaliczka CIT dostaje miesiąc 3 kwartału, gdy cały kwartał leży w jednym okresie obrotowym (art. 25 ust. 1b i 1c CIT). Kwartał przecinający granicę okresów obrotowych (łamany rok) nie ma okresu: tytuł nie wskazuje, którego okresu zaliczka to dotyczy, więc program okresu nie podaje i pokazuje to zdanie w propozycji. `PIT-4R` i
+  `CIT 6R` to inne formularze.
 - ZUS: rodzaju składki nie daje tytuł. Zatwierdzenie wymaga rodzaju (JDG: składka zdrowotna,
   składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), kwoty
   równej całemu przelewowi i okresu podanego przy zatwierdzeniu. Składki płatnika zapisuje
@@ -306,7 +306,7 @@ python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --fa
     kandydat nie pasuje (`uslugi.bank.oznacz_bez_dopasowania`, eksportu NIE
     regeneruje — nic w nim się nie zmienia).
     `--mpp` (tylko przy `--faktura-zakup`) zapisuje, czy zapłacono w mechanizmie
-    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232).
+    podzielonej płatności, w kolumnie `wyciag_pozycja.zaplata_mpp` (migracja 0232). `--data-zlecenia RRRR-MM-DD` (tylko przy `--faktura-zakup`, nie później niż data waluty) zapisuje datę zlecenia przelewu w `wyciag_pozycja.data_zlecenia` (migracja 0319): rachunek w wykazie i status VAT dostawcy ocenia się na tę datę. Bez niej zapłata nie wyłącza kosztu ani nie rodzi ostrzeżenia, tylko trafia do komunikatu jako „nie ustalono”. Zapłaty za fakturę zakupu bez tej daty wypisuje `bank bez-daty-zlecenia` (`dopasowanie.zaplaty_bez_daty_zlecenia`, czysty odczyt); ta sama lista jest w oknie Bank i na stronie Bank, a `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona wołają tę samą usługę) uzupełnia datę później.
     Przy fakturze z P_18A = 1 i kwotą powyżej progu bez podpola `/VAT/` w opisie
     wyciągu odpowiedź jest wymagana, bez wartości domyślnej. Zapłata poza MPP
     trafia do skrzynki z ryzykiem do 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT).

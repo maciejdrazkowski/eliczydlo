@@ -105,7 +105,7 @@ if TYPE_CHECKING:
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
-from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
@@ -120,7 +120,7 @@ from eliczydlo.core.kwoty import (
     parsuj_proporcje_procent,
     parsuj_proporcje_ulamek,
 )
-from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
+from eliczydlo.bledy import BankError, BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
@@ -4830,9 +4830,9 @@ def dopytaj_status_jpk(
     srodowisko: str,
     client: httpx.Client | None = None,
 ) -> WynikWysylkiIZapisu:
-    """Dopytanie bramki o status wysyłki JPK za `okres`, która przerwała się po otwarciu sesji:
-    ta sama funkcja co CLI `jpk dopytaj-status`, okno i strona (kolejka workera). Zapisuje wynik
-    i UPO albo zostawia próbę otwartą, gdy bramka wciąż przetwarza."""
+    """Dopytanie bramki o wynik nierozstrzygniętej wysyłki JPK za `okres` (V7M albo V7K): ta sama
+    funkcja co CLI `jpk dopytaj-status`, okno i strona (kolejka workera). Zapisuje wynik i UPO albo
+    odmowę, a gdy bramka jeszcze nie rozstrzygnęła, zostawia próbę otwartą. Niczego nie składa ponownie."""
     return uslugi_jpk.dopytaj_status_wysylki(
         cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
     )
@@ -5878,6 +5878,14 @@ def pobierz_nierozliczone_pozycje_wyciagu(
     return uslugi_bank.nierozliczone_pozycje(conn, okres)
 
 
+def pobierz_zaplaty_bez_daty_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[ZaplataBezDatyZlecenia, ...]:
+    """Czysty odczyt zapłat za faktury zakupu bez daty zlecenia przelewu (`uslugi.bank.zaplaty_bez_daty_zlecenia`).
+    Okno, strona i `bank bez-daty-zlecenia` pokazują tę samą listę; datę ustawia `ustaw_date_zlecenia`."""
+    return uslugi_bank.zaplaty_bez_daty_zlecenia(conn)
+
+
 def dopasuj_wyciag_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> WynikDopasowania:
@@ -5898,6 +5906,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: str | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
+    data_zlecenia: str | None = None,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -5922,6 +5931,27 @@ def zatwierdz_dopasowanie(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
+        data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
+    )
+
+
+def _data_zlecenia(tekst: str) -> date:
+    """Data zlecenia przelewu z pola formularza albo okna: RRRR-MM-DD. Zapis spoza tego wzorca to odmowa,
+    a nie zgadywanie daty."""
+    try:
+        return date.fromisoformat(tekst.strip())
+    except ValueError:
+        raise BankError("Data zlecenia przelewu ma postać RRRR-MM-DD.", kod="bank.data_zlecenia_zle") from None
+
+
+def ustaw_date_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, data_zlecenia: str, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Data zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu (np. z dopasowania automatycznego,
+    które jej nie ustawia). Okno, strona i `bank zlecenie` wołają tę samą usługę; data w postaci
+    RRRR-MM-DD przechodzi przez `_data_zlecenia`, bez zgadywania."""
+    return uslugi_bank.ustaw_date_zlecenia(
+        cfg, conn, pozycja_id, data_zlecenia=_data_zlecenia(data_zlecenia), kontekst=kontekst
     )
 
 

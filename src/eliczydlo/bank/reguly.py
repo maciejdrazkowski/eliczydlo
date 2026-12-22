@@ -20,14 +20,14 @@ propozycji wpisu:
   w numerze rachunku.
 
 Dla podatku czytany jest TYTUŁ przelewu: symbol formularza (`PPL`,
-`PIT` i `CIT` z okresem miesięcznym, `PPE`, `JPK-V7M`, `JPK-V7K`, `VAT-7`, `VAT-7K`, Dz.U. 2025
+`PIT` i `CIT` z okresem miesięcznym albo kwartalnym, `PPE`, `JPK-V7M`, `JPK-V7K`, `VAT-7`, `VAT-7K`, Dz.U. 2025
 poz. 1305 i pole 11 kodu QR programu) daje rodzaj wpłaty; zeznań rocznych `PIT-36L` i `CIT-8` tytuł nie zamienia na rodzaj, a okres `RRM M`
 (np. `26M11`, objaśnienia MF do wzoru polecenia, Dz.U. 2026 poz. 537)
 daje okres wpłaty; kwartalny okres `RRKk` (np. `26K03`, ten sam wzór)
-daje go kwartalnikowi VAT: jedyna wpłata kwartału ląduje w ewidencji za
-miesiąc 3 kwartału (art. 103 ust. 2 ustawy o VAT), tak samo czyta ją
-`uslugi.zaleglosci`; kwartalna zaliczka PIT i ryczałtu też trafia na miesiąc 3
-kwartału. Symbol kwartalny bez okresu kwartału daje rodzaj
+daje go zaliczce kwartalnej: kwartalnikowi VAT (art. 103 ust. 2 ustawy o VAT),
+małemu podatnikowi z PIT i CIT (art. 44 ust. 3g i 3h ustawy o PIT, art. 25 ust.
+1b ustawy o CIT) oraz ryczałtowi (art. 21 ust. 1a). Wpłata kwartału ląduje w
+ewidencji za miesiąc 3 kwartału, tak samo czyta ją `uslugi.zaleglosci`. Symbol kwartalny bez okresu kwartału daje rodzaj
 bez okresu, jak miesięczny bez `RRM M`.
 KAŻDY z nich tylko wtedy, gdy w tytule jest jeden, jednoznaczny odczyt.
 Dla ZUS tytuł nie daje ani rodzaju, ani okresu: rozporządzenie 537 dotyczy
@@ -49,9 +49,13 @@ z decyzją — już nigdy propozycji.
 
 from __future__ import annotations
 
+import calendar
+import functools
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import BankError, KonfiguracjaError, NieprawidloweDaneError
@@ -120,6 +124,16 @@ _TOKEN_OKRES_MIESIECZNY = re.compile(r"\d{2}m\d{2}")
 #: kwartalnie) i `PPE` (zaliczka ryczałtu za kwartał) dają rodzaj wpłaty.
 _TOKEN_OKRES_KWARTALNY = re.compile(r"\d{2}k(?:0[1-4]|[1-4])")
 
+#: Klasy wpłat, które płaci się kwartalnie i których okres kwartału jest rodzajem
+#: wpłaty z tytułu: VAT (art. 103 ust. 2 ustawy o VAT), zaliczka PIT i CIT małego
+#: podatnika, zaliczka ryczałtu (art. 21 ust. 1a).
+_KLASY_KWARTALNE = frozenset({"vat", "zaliczka_pit", "zaliczka_cit", "zaliczka_ryczaltu"})
+
+
+def _okres_zaliczki(token: str) -> bool:
+    """Okres zaliczki jako cały token: miesięczny `RRMM` albo kwartalny `RRKk`."""
+    return _TOKEN_OKRES_MIESIECZNY.fullmatch(token) is not None or _TOKEN_OKRES_KWARTALNY.fullmatch(token) is not None
+
 #: Pauzy i minusy Unicode, którymi tytuły zastępują łącznik ("PIT–4R").
 #: Zamieniane na zwykły łącznik przed podziałem na tokeny.
 _LACZNIKI_UNICODE = re.compile(r"[\u2010-\u2015\u2212]")
@@ -131,8 +145,8 @@ _TOKEN = re.compile(r"[^\W_]+(?:-[^\W_]+)*")
 #: Okres inny niż miesięczny w tytule: roczny `26R` albo kwartalny `RRKk`
 #: (`26K03` wg wzoru MF i skrócony `26K3`). Dopłata roczna albo kwartalna
 #: zapisana jako zaliczka miesięczna byłaby błędem, więc taki tytuł nie
-#: wnosi rodzaju wpłaty — wyjątkiem są klasy `vat`, `zaliczka_pit` i
-#: `zaliczka_ryczaltu` z okresem kwartału: te wpłaty bywają kwartalne (VAT: art. 103 ust. 2 ustawy o VAT).
+#: wnosi rodzaju wpłaty — wyjątkiem są zaliczki kwartalne (VAT, PIT, CIT,
+#: ryczałt), patrz `_z_tytulu`, gdzie okres kwartału musi być jedyny w tytule.
 #: Wzór `26K03` (dwie cyfry kwartału) nie pasował tu do skróconego wzoru
 #: `k[1-4]` i zsuwał się przez kontrolę; `k\d{1,2}` łapie obie postawy.
 _OKRES_NIEMIESIECZNY = re.compile(r"\b\d{2}(?:r|k\d{1,2})\b")
@@ -158,11 +172,13 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     klasę wpłaty VAT co miesięczny JPK-V7M — program prowadzi jedną ewidencję wpłat rodzaju `vat`
     dla obu metod rozliczenia.
 
-    `PIT` z okresem miesięcznym `RRMM` to zaliczka przy skali (wykaz MF, część II, Lp. 1), tak jak
-    `PPL` przy podatku liniowym: kod QR zaliczki skali niesie właśnie ten symbol. `PIT` z okresem
-    kwartalnym to ta sama zaliczka płatna kwartalnie, a `PPL` daje zaliczkę PIT z każdym okresem. `CIT` z okresem
-    miesięcznym to zaliczka CIT (część I, Lp. 1). `PPE` z okresem miesięcznym albo kwartalnym to
-    zaliczka ryczałtu (część II, Lp. 21); kwartalną program składa sam (art. 21 ust. 1a).
+    `PIT` z okresem miesięcznym `RRMM` albo kwartalnym `RRKk` to zaliczka przy skali (wykaz MF, część II,
+    Lp. 1), tak jak `PPL` przy podatku liniowym: kod QR zaliczki skali niesie właśnie ten symbol, a `PPL`
+    daje zaliczkę PIT z każdym okresem. Kwartalną zaliczkę małego podatnika (art. 44 ust. 3g i 3h PIT)
+    program liczy jak ryczałt. `CIT` z okresem miesięcznym albo kwartalnym to zaliczka CIT (część I, Lp. 1;
+    kwartalna dla małego podatnika, art. 25 ust. 1b CIT; taki tytuł program sam składa w
+    `uslugi.rozliczenie.tytul_zaliczki_cit`). `PPE` z okresem miesięcznym albo kwartalnym to zaliczka
+    ryczałtu (część II, Lp. 21); kwartalną program składa sam (art. 21 ust. 1a).
     Goły `PIT` i goły `CIT` bez okresu nie dają rodzaju: wg rozporządzenia (Dz.U. 2026 poz. 537,
     załącznik 2, pole 12 pkt 2) symbol bez formularza wpisuje się przy płatności z decyzji,
     postanowienia albo tytułu wykonawczego, a taka płatność nie jest zaliczką.
@@ -173,17 +189,12 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     klasy: set[str] = set()
     for i, token in enumerate(tokeny):
         nastepny = tokeny[i + 1] if i + 1 < len(tokeny) else ""
-        if token == "ppl" or (
-            token == "pit"
-            and (_TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny) or _TOKEN_OKRES_KWARTALNY.fullmatch(nastepny))
-        ):
+        if token == "ppl" or (token == "pit" and _okres_zaliczki(nastepny)):
             klasy.add("zaliczka_pit")
-        elif token == "cit" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
+        elif token == "cit" and _okres_zaliczki(nastepny):
             # Tym symbolem program sam opisuje zaliczkę CIT w kodzie QR (`mikrorachunek.SYMBOL_ZALICZKA_CIT`).
             klasy.add("zaliczka_cit")
-        elif token == "ppe" and (
-            _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny) or _TOKEN_OKRES_KWARTALNY.fullmatch(nastepny)
-        ):
+        elif token == "ppe" and _okres_zaliczki(nastepny):
             # Zaliczka ryczałtu (wykaz MF, część II, Lp. 21). Okres kwartału rozstrzyga `_z_tytulu`.
             klasy.add("zaliczka_ryczaltu")
         elif token in ("jpk-v7m", "jpk-v7k") or (token == "jpk" and nastepny in ("v7m", "v7k")):
@@ -374,11 +385,36 @@ def zapisz_decyzje(
 # --- rozpoznanie --------------------------------------------------------
 
 
-def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | None, str]:
+def _przecina_okresy_obrotowe(conn: sqlite3.Connection, koniec_kwartalu: str, poczatek: date | None = None) -> bool:
+    """Czy kwartał kalendarzowy kończący się w `koniec_kwartalu` ('RRRR-MM') leży w dwóch okresach obrotowych
+    (łamany rok). Okres każdego dnia bierze się z `ksiegi.model.okres_dla_daty`. Brak okresu dla obu dni
+    (kalendarz bez ksiąg) to `False`: kwartał kalendarzowy jest wtedy kwartałem podatkowym. Dzień w okresie i dzień
+    poza nim to `True`, bo wtedy też nie wiadomo, którego okresu zaliczka.
+
+    `poczatek` to data rozpoczęcia działalności, gdy wypada w tym kwartale. Dni przed nią nie należą do żadnego
+    okresu i nie działają, więc kwartał liczy się od tego dnia. Bez niej (albo gdy wypada poza kwartałem) liczy się
+    od pierwszego dnia kwartału."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
+    rok = int(koniec_kwartalu[:4])
+    koniec = int(koniec_kwartalu[5:7])
+    pierwszy = date(rok, koniec - 2, 1)
+    ostatni = date(rok, koniec, calendar.monthrange(rok, koniec)[1])
+    if poczatek is not None and pierwszy < poczatek <= ostatni:
+        pierwszy = poczatek
+    return ksiegi_model.okres_dla_daty(conn, pierwszy) != ksiegi_model.okres_dla_daty(conn, ostatni)
+
+
+def _z_tytulu(
+    tytul: str | None,
+    *,
+    podatek: bool,
+    przecina_okres: Callable[[str], bool] | None = None,
+) -> tuple[str | None, str | None, str]:
     """Klasy symbolów i okres odczytane z tytułu: (rodzaj_wplaty, okres,
     opis). KAŻDY z dwóch składników wraca tylko, gdy odczyt jest
-    jednoznaczny — jeden symbol i jeden okres (`RRM M`, dla kwartalnika
-    VAT i kwartalnej zaliczki PIT albo ryczałtu `RRKk`) w tytule; dwa symbole albo dwa okresy to brak odczytu, bo
+    jednoznaczny — jeden symbol i jeden okres (`RRM M`, a dla zaliczki
+    kwartalnej `RRKk`) w tytule; dwa symbole albo dwa okresy to brak odczytu, bo
     wybranie jednego z nich byłoby zgadywaniem."""
     # Tylko podatek ma rodzaj i okres z tytułu; ZUS (stały rodzaj, bez okresu)
     # i prowizja (bez rodzaju wpłaty) nie dostają zdania o tytule.
@@ -396,24 +432,32 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
             okresy.add(f"20{rok}-{miesiac}")
     kwartaly: set[str] = set()
     for rok, kwartal in _OKRES_KWARTALNY.findall(znorm):
-        # Kwartalnik VAT płaci RAZ za kwartał, do 25. dnia miesiąca po
-        # kwartale (art. 103 ust. 2 ustawy o VAT), więc wpłata kwartału
-        # `RRKk` ląduje w ewidencji za miesiąc 3 kwartału — ten sam okres,
-        # po który pyta `uslugi.zaleglosci` i `uslugi.podatki.dane_platnosci`.
+        # Zaliczka kwartalna (VAT, PIT, CIT, ryczałt) płacona RAZ za kwartał idzie w ewidencji na
+        # miesiąc 3 kwartału (`zaliczki_sposob.koniec_kwartalu`), więc okres `RRKk` jest ten sam, po
+        # który pytają `uslugi.zaleglosci` i `uslugi.podatki.dane_platnosci`.
         kwartaly.add(f"20{rok}-{int(kwartal) * 3:02d}")
 
     niemiesieczny = _OKRES_NIEMIESIECZNY.search(znorm) is not None
     rodzaj_wplaty: str | None
     okres: str | None
-    if klasy in ({"vat"}, {"zaliczka_pit"}, {"zaliczka_ryczaltu"}) and len(kwartaly) == 1 and not okresy:
-        # Kwartalny VAT (symbol JPK-V7K albo VAT-7K z okresem kwartału), kwartalna zaliczka PIT (`PPL 26K01`,
-        # `PIT 26K01`, art. 44 ust. 6 ustawy o PIT) i kwartalna zaliczka ryczałtu (`PPE 26K01`, art. 21 ust. 1a;
-        # program sam składa taki tytuł w `uslugi.ryczalt`) to poprawne tytuły, nie zaliczka miesięczna: rodzaj
-        # i okres idą do propozycji tak samo jak przy miesięcznym tytule. Okres to miesiąc 3, 6, 9 albo 12
-        # kwartału (`zaliczki_sposob.koniec_kwartalu`). Zaliczka CIT jest tylko miesięczna, bo program nie liczy
-        # kwartalnej.
+    if (
+        len(klasy) == 1
+        and klasy <= _KLASY_KWARTALNE
+        and len(kwartaly) == 1
+        and not okresy
+        # Każdy okres niemiesięczny w tytule (roczny `26R`, kwartał spoza 1-4) musi być odczytany
+        # jako kwartał, inaczej w tytule są dwa okresy i odczyt nie jest jednoznaczny.
+        and len(_OKRES_NIEMIESIECZNY.findall(znorm)) == len(_OKRES_KWARTALNY.findall(znorm))
+    ):
+        # Kwartalny VAT (JPK-V7K, VAT-7K z okresem kwartału) to poprawny tytuł kwartalnika, nie dopłata
+        # zapisana jako zaliczka miesięczna. Tak samo zaliczka PIT, CIT i ryczałtu z okresem kwartału:
+        # rodzaj i okres idą do propozycji jak przy miesięcznym tytule.
         rodzaj_wplaty = next(iter(klasy))
         okres = next(iter(kwartaly))
+        # Zaliczka CIT za kwartał przecinający granicę okresów obrotowych (łamany rok) nie ma jednego okresu: tytuł
+        # podaje kwartał kalendarzowy, a zaliczka wpada w ewidencję miesiąca kończącego okres, którego tytuł nie wskazuje.
+        if rodzaj_wplaty == "zaliczka_cit" and przecina_okres is not None and przecina_okres(okres):
+            okres = None
     else:
         rodzaj_wplaty = next(iter(klasy)) if len(klasy) == 1 and not niemiesieczny else None
         okres = next(iter(okresy)) if len(okresy) == 1 else None
@@ -431,8 +475,21 @@ def _z_tytulu(tytul: str | None, *, podatek: bool) -> tuple[str | None, str | No
     return rodzaj_wplaty, okres, "; ".join(fragmenty)
 
 
+def _poczatek_dzialalnosci(cfg: Konfiguracja) -> date | None:
+    """Data rozpoczęcia z config.toml [dzialalnosc]; `None`, gdy jej nie ma. Program jej nie zgaduje, więc bez niej
+    okres kwartału rozpoczynającego się w łamanym roku zostaje nieznany."""
+    try:
+        return cfg.data_rozpoczecia
+    except (KeyError, KonfiguracjaError):
+        return None
+
+
 def zbadaj(
-    cfg: Konfiguracja, wiersz: sqlite3.Row, reguly_list: tuple[Regula, ...]
+    cfg: Konfiguracja,
+    wiersz: sqlite3.Row,
+    reguly_list: tuple[Regula, ...],
+    *,
+    conn: sqlite3.Connection | None = None,
 ) -> PropozycjaWpisu | None:
     """Propozycja wpisu dla jednej pozycji (wiersz `wyciag_pozycja`) albo
     None, gdy żadna twarda cecha nie pasuje. Czysty odczyt: brak NIP-u,
@@ -497,7 +554,15 @@ def zbadaj(
         if rodzaj is None:
             return None
 
-    rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(opis, podatek=rodzaj == "podatek")
+    # Bez połączenia nie ma okresów obrotowych do sprawdzenia; z połączeniem łamany rok nie zgaduje okresu zaliczki CIT.
+    przecina = (
+        None
+        if conn is None
+        else functools.partial(_przecina_okresy_obrotowe, conn, poczatek=_poczatek_dzialalnosci(cfg))
+    )
+    rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(
+        opis, podatek=rodzaj == "podatek", przecina_okres=przecina
+    )
 
     rodzaj_wplaty: str | None = None
     if rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
@@ -554,6 +619,6 @@ def propozycje(
     do_przejrzenia = tuple(
         prop
         for wiersz in _pozycje_bez_faktury(conn, okres=okres)
-        if (prop := zbadaj(cfg, wiersz, reguly_list)) is not None
+        if (prop := zbadaj(cfg, wiersz, reguly_list, conn=conn)) is not None
     )
     return do_przejrzenia
