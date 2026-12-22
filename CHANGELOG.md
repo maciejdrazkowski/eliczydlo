@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dosyłka i rozstrzygnięcie próby: faktura podatnika na ryczałcie bez wpisu KPiR nie dostaje ostrzeżenia o niedokończonym księgowaniu, bo ta faktura wpisu nie ma.
 - `faktury rozliczenie` dla podatnika na ryczałcie wypisuje ostrzeżenie o ewidencji ryczałtu, a zdanie o zaliczce drukuje tylko `faktury zaliczka`.
 - Korekta faktury po zmianie formy: forma i miesiąc wpisu idą z dnia, w którym korekta trafia do ksiąg (TypKorekty=2 dzień wystawienia korekty, TypKorekty=1 miesiąc korygowanej), więc lista niezaksięgowanych i zapis się zgadzają; korekta w innym miesiącu niż korygowana jest odmawiana przed numerem.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
