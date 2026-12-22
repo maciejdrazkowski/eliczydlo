@@ -25,7 +25,8 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDateEdit, QWidget
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import QAbstractSpinBox, QDateEdit, QWidget
 
 #: Wartość-znacznik „puste". Data z przeszłości, której żaden dokument
 #: tego programu nie użyje, a jednocześnie na tyle późna, że kalendarz
@@ -53,6 +54,24 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
 
     def wybrano(self) -> bool:
         return self.date() != _PUSTA
+
+    # Puste pole nie ma kroku. Z „— wybierz datę —” krok dawał 02.01.1900,
+    # a ta data od razu wyglądała jak wybór właściciela, którego nie było.
+    # Trzy wejścia, bo strzałki, klawisze i kółko idą różnymi drogami Qt.
+    def stepBy(self, steps: int) -> None:
+        if self.wybrano():
+            super().stepBy(steps)
+
+    def stepEnabled(self) -> QAbstractSpinBox.StepEnabled:
+        if not self.wybrano():
+            return QAbstractSpinBox.StepEnabledFlag.StepNone
+        return super().stepEnabled()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        if self.wybrano():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
 
     def wartosc(self) -> date | None:
         """Wybrana data albo `None`. `None` nie jest tu błędem — jest

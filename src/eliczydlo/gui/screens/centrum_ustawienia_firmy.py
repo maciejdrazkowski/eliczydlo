@@ -136,6 +136,18 @@ class _PotwierdzZapisDialog(QDialog):
         )
         lista.setWordWrap(True)
 
+        try:
+            przyszla = date.fromisoformat(obowiazuje_od) > date.today()
+        except ValueError:
+            przyszla = False
+        # Program nie czeka do daty obowiązywania: wartość działa od wklejenia, więc data z przyszłości to
+        # pozorne opóźnienie. Ostrzeżenie osobno, bo właściciel może je przeoczyć w liście zmian.
+        ostrzezenie_daty = QLabel(
+            "<b>Data w przyszłości:</b> program nie czeka do tego dnia. Wartość zacznie działać od chwili "
+            "wklejenia i ponownego uruchomienia programu."
+        )
+        ostrzezenie_daty.setWordWrap(True)
+
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
         )
@@ -149,6 +161,8 @@ class _PotwierdzZapisDialog(QDialog):
         uklad = QVBoxLayout(self)
         uklad.addWidget(ostrzezenie)
         uklad.addWidget(lista)
+        if przyszla:
+            uklad.addWidget(ostrzezenie_daty)
         uklad.addWidget(przyciski)
 
 
@@ -166,6 +180,14 @@ class _DoRecznegoWklejeniaDialog(QDialog):
         )
         info.setWordWrap(True)
 
+        # Data „Obowiązuje od” nie trafia do tekstu, więc program nie rozdziela wartości według dat.
+        wazne = QLabel(
+            "<b>Program nie zapisuje daty „Obowiązuje od”.</b> Wpisane wartości działają od chwili wklejenia "
+            "i ponownego uruchomienia programu, także dla dokumentów za wcześniejsze miesiące, które program "
+            "wygeneruje później. Wklej je więc dopiero od dnia podanego jako „Obowiązuje od”."
+        )
+        wazne.setWordWrap(True)
+
         self._tekst = QPlainTextEdit(wynik.do_recznego_wklejenia)
         self._tekst.setReadOnly(True)
 
@@ -181,6 +203,7 @@ class _DoRecznegoWklejeniaDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(info)
+        uklad.addWidget(wazne)
         uklad.addWidget(self._tekst)
         uklad.addLayout(pasek)
 

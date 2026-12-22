@@ -151,7 +151,8 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
 
-    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-01")
+    # Termin za 2026 r.: 31.01.2026 to sobota, więc przesuwa się na poniedziałek 02.02 (art. 12 § 5 OP).
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-03")
 
     assert "jest po terminie" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
@@ -342,6 +343,19 @@ def test_usuniecie_pozycji_bez_wplaty_zostaje_w_dzienniku_a_z_wplata_odmawia(
 
     assert "wpłacono już" in odmowa.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_podstawa WHERE id = 2") == 1
+
+
+@SPOLKA
+def test_cit8e_pobierz_zly_skrot_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    """Plik CIT-8E oddaje się tylko z SHA-256 z wyniku przygotowania; zły skrót to 400."""
+    odp = klient.post(
+        "/estonski/cit8e/pobierz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p", "rok": "2027",
+            "imie": "Jan", "nazwisko": "Kowalski", "data_wypelnienia": "2028-02-01", "sha256": "nie-skrot",
+        },
+    )
+    assert odp.status_code == 400
 
 
 @SPOLKA
