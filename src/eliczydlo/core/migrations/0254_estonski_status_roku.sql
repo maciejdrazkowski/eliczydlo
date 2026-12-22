@@ -7,6 +7,8 @@
 -- dostaje więc swój wiersz. Brak wiersza za rok to odmowa, nie wartość domyślna.
 --
 -- Status z ZAW-RD przechodzi do roku, w którym zaczyna się ryczałt (ta sama wartość, co była w ZAW-RD).
+-- Dwa zawiadomienia w jednym roku z tym samym statusem dają jeden wiersz, a z różnymi żadnego: program nie
+-- zgaduje, który obowiązywał, i pyta o status roku. Oba statusy zostają w dzienniku zdarzeń.
 -- Kolumna `status_stawki` w `estonski_zawiadomienie` znika: jedyne źródło stawki to ta tabela.
 -- Istniejących migracji nie zmieniamy.
 
@@ -34,8 +36,10 @@ BEGIN
 END;
 
 INSERT INTO estonski_status_roku (rok, status_stawki)
-SELECT CAST(substr(okres_od, 1, 4) AS INTEGER), status_stawki
-  FROM estonski_zawiadomienie;
+SELECT CAST(substr(okres_od, 1, 4) AS INTEGER), MIN(status_stawki)
+  FROM estonski_zawiadomienie
+ GROUP BY CAST(substr(okres_od, 1, 4) AS INTEGER)
+HAVING COUNT(DISTINCT status_stawki) = 1;
 
 ALTER TABLE estonski_zawiadomienie DROP COLUMN status_stawki;
 
