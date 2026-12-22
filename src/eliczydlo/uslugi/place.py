@@ -5614,6 +5614,19 @@ def _wynagrodzenie_platnika(pobrany_podatek: Decimal, stawka: Decimal) -> int:
     return int((pobrany_podatek * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
+def _odmow_gdy_robocza_lista_roku(conn: sqlite3.Connection, rok: int, *, dokument: str, kod: str) -> None:
+    """Odmowa, gdy jakakolwiek lista z wypłatą w `rok` jest robocza. Jej wypłat nie ma w sumach PIT-4R, PIT-11
+    ani PIT-8AR, a zatwierdzenie po wydaniu informacji nie da się już wystawić ponownie. Ta sama reguła
+    dla każdego dokumentu rocznego, żeby okno, strona i CLI odmawiały tak samo."""
+    for lista in lista_plac.lista_list(conn):
+        if lista.data_wyplaty.year == rok and lista.status == lista_plac.STATUS_ROBOCZY:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista.id} (wypłata {lista.data_wyplaty.isoformat()}) jest robocza. "
+                f"{dokument} nie wykaże jej wypłat: zatwierdź ją albo usuń, zanim powstanie {dokument}.",
+                kod=kod,
+            )
+
+
 def zbuduj_pit4r(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date
 ) -> tuple[bytes, str]:
@@ -5634,14 +5647,8 @@ def zbuduj_pit4r(
             f"(art. 38 ust. 1a i art. 42 ust. 1a ustawy o PIT), więc zbuduj ją po 31 grudnia {rok}.",
             kod="place.pit4r",
         )
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-4R", kod="place.pit4r")
     za_rok = [lista for lista in lista_plac.lista_list(conn) if lista.data_wyplaty.year == rok]
-    for lista in za_rok:
-        if lista.status == lista_plac.STATUS_ROBOCZY:
-            raise NieprawidloweDaneError(
-                f"Lista płac nr {lista.id} (wypłata {lista.data_wyplaty.isoformat()}) jest robocza. "
-                "PIT-4R nie wykaże jej wypłat: zatwierdź ją albo usuń, zanim zbudujesz deklarację.",
-                kod="place.pit4r",
-            )
     zatwierdzone = [lista for lista in za_rok if lista.status == lista_plac.STATUS_ZATWIERDZONA]
     if not zatwierdzone:
         raise NieprawidloweDaneError(
@@ -6128,6 +6135,7 @@ def wystaw_pit11(
     transakcji, a przy błędzie pliki z tej partii są usuwane."""
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
@@ -6523,6 +6531,7 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
             f"kwoty za cały rok, więc zbuduj go po 31 grudnia {rok}.",
             kod="place.pit8ar",
         )
+    _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-8AR", kod="place.pit8ar")
     przychody = place_pit8ar.przychody_roku(conn, rok)
     ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
     zapisane = zapisane_wiersze_pit8ar_roku(conn, rok=rok)

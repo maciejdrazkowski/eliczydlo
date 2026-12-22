@@ -601,3 +601,25 @@ def test_usuniecie_bez_recznego_wpisu_odmawia_i_nic_nie_zapisuje(tmp_path, conn)
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
     ).fetchone()[0] == 0
+
+
+def test_robocza_lista_roku_odmawia_pit8ar_zamiast_pominac_zlecenie(tmp_path, conn):
+    # Zlecenie 200 zł zatwierdzone 20.11.2026; lista z wypłatą 31.12.2026 zostaje robocza. Bez odmowy PIT-8AR
+    # wykazałby tylko zatwierdzone wypłaty, a deklaracji nie da się potem poprawić. Odmowa, bez pliku.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-12",
+        data_wyplaty_tekst="2026-12-31",
+        numer_tekst="12/2026",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar"

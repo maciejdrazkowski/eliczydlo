@@ -1037,3 +1037,18 @@ def test_podstawa_zasilku_bierze_umowe_przed_obecna_bez_przerwy(tmp_path, conn, 
     lancuch = uslugi_place._umowy_bez_przerwy(conn, nowa)
 
     assert sorted(zakresy[i] for i in lancuch) == ["2026-09-15", "2026-11-02"]
+
+
+def test_robocza_lista_roku_odmawia_pit11_zamiast_pominac_wyplate(tmp_path, conn, kontekst):
+    # Lista za 12.2026 z wypłatą 31.12.2026 jest robocza. PIT-11 bez niej powstałby jako wydany, a po
+    # zatwierdzeniu listy nie dałoby się go wystawić ponownie. Odmowa: bez pliku i bez wpisu w rejestrze.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert not katalog.exists()
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit11_wydana").fetchone()[0] == 0
