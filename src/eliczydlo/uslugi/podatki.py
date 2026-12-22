@@ -4755,6 +4755,13 @@ def _sprawdz_malzonka_osobno(osobno: pit36_xml.DochodMalzonkaOsobnoP36) -> None:
             )
 
 
+def _rozni_sie(tekst: str, zapisana: Decimal | None) -> bool:
+    """Pole formularza różni się od zapisanej kwoty. Pusty tekst to bez zmiany, więc się nie różni."""
+    if not tekst:
+        return False
+    return zapisana is None or parsuj_kwote(tekst) != zapisana
+
+
 def _rozliczenie_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
@@ -4777,9 +4784,13 @@ def _rozliczenie_z_napisow(
     dochod_tekst = malzonek_osobno_dochod.strip()
     skladki_tekst = malzonek_osobno_skladki_spoleczne.strip()
     if usun_malzonka_osobno.strip():
-        if dochod_tekst or skladki_tekst:
+        # Okno i strona pokazują zapisane kwoty w polach, więc pole równe zapisanej kwocie nie jest nowym wpisem
+        # i nie odmawia. Zmieniona kwota razem z usunięciem to sprzeczność: zostaje odmowa.
+        dochod_zapisany = None if zapisany_osobno is None else zapisany_osobno.dochod
+        skladki_zapisane = None if zapisany_osobno is None else zapisany_osobno.skladki_spoleczne
+        if _rozni_sie(dochod_tekst, dochod_zapisany) or _rozni_sie(skladki_tekst, skladki_zapisane):
             raise NieprawidloweDaneError(
-                "Dochód małżonka osobno wpisano razem z jego usunięciem. Zostaw jedno.",
+                "Dochód małżonka osobno wpisano razem z jego usunięciem, a kwota różni się od zapisanej. Zostaw jedno.",
                 kod="podatki.pit36_malzonek_osobno_niepelny",
             )
         return stan, None

@@ -728,3 +728,36 @@ def test_dochod_malzonka_osobno_bez_skladek_odmawia_przed_zapisem(jdg_50k):
         )
     assert blad.value.kod == "podatki.pit36_malzonek_osobno_niepelny"
     assert _liczba_zeznan_pit36(conn) == 0
+
+
+_ADRES_NAPISOWY = dict(
+    wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo", miejscowosc="Testowo",
+    kod_pocztowy="00-001", nr_domu="1", ulica="Testowa",
+)
+
+
+def test_usuniecie_malzonka_osobno_przechodzi_gdy_pola_rowne_zapisanym(jdg_50k):
+    """Okno i strona wypełniają pola zapisanymi kwotami, więc zaznaczone usunięcie przy polach równych zapisanym
+    kasuje dochód osobno. Zmieniona kwota razem z usunięciem (62000,01 przy zapisanych 62000,00) to odmowa."""
+    cfg, conn = jdg_50k
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, ROK, **_ADRES_NAPISOWY, stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="62000,00", malzonek_osobno_skladki_spoleczne="0,00",
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg, conn, ROK, **_ADRES_NAPISOWY, malzonek_osobno_dochod="62000,01",
+            malzonek_osobno_skladki_spoleczne="0,00", usun_malzonka_osobno="tak",
+        )
+    assert blad.value.kod == "podatki.pit36_malzonek_osobno_niepelny"
+    assert uslugi_podatki.pola_danych_pit36(cfg, conn, ROK)["malzonek_osobno_dochod"] == "62000,00"
+
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg, conn, ROK, **_ADRES_NAPISOWY, malzonek_osobno_dochod="62000,00",
+        malzonek_osobno_skladki_spoleczne="0,00", usun_malzonka_osobno="tak",
+    )
+    pola = uslugi_podatki.pola_danych_pit36(cfg, conn, ROK)
+    assert "malzonek_osobno_dochod" not in pola
+    assert "malzonek_osobno_skladki_spoleczne" not in pola
+    assert pola["stan_cywilny"] == "malzenstwo_caly_rok"
