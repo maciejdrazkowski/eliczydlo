@@ -448,7 +448,7 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
 
 
 def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
-    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
@@ -1166,7 +1166,9 @@ def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_de
     assert ("To jest KOREKTA" in tresc) is korekta
 
 
-def test_kwartalna_generacja_i_wysylka_v7k_z_okna(qtbot, watek_kwartalny, pomost_zadan, monkeypatch):
+def test_kwartalna_generacja_i_wysylka_v7k_z_okna(
+    qtbot, watek_kwartalny, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
     """Okno kwartalnika za grudzień (ostatni miesiąc kwartału): przycisk „Generuj JPK_V7K” zapisuje plik, potwierdzenie
     pokazuje kwotę kwartału (P_51 = 230,00 zł), a wysyłka idzie adapterem `wyslij_jpk_v7k` do atrapy bramki i zapisuje
     wiersz `jpk_v7k_wysylka` ze statusem przetworzone i numerem z bramki. Sprzedaż 1000,00 zł netto + 230,00 zł VAT
