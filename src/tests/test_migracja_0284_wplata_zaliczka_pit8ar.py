@@ -14,6 +14,7 @@ import sqlite3
 import pytest
 
 from eliczydlo.core import db
+from tests.conftest import oznacz_podmiot
 
 BADANA = "0284_wplata_zaliczka_pit8ar"
 
@@ -65,10 +66,13 @@ def test_migracja_0284_zachowuje_wplaty_i_ich_powiazania(tmp_path):
     katalog = _katalog_przed_badana(tmp_path)
     conn = db.polacz(tmp_path / "przed0284.db")
     db.migruj(conn, katalog=katalog)
-    for rodzaj, data_wplaty, okres, kwota, uwagi in _WIERSZE_PRZED_MIGRACJA:
+    # Podmiot przed wpłatami: wyzwalacz `trg_wplata_entity_id` nadaje każdej wpłacie niepusty `entity_id`,
+    # a `utworzono` dostaje jawną, starą wartość (domyślne datetime('now') nie odróżnia przebudowy od kopiowania).
+    oznacz_podmiot(conn)
+    for i, (rodzaj, data_wplaty, okres, kwota, uwagi) in enumerate(_WIERSZE_PRZED_MIGRACJA):
         conn.execute(
-            "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi) VALUES (?, ?, ?, ?, ?)",
-            (rodzaj, data_wplaty, okres, kwota, uwagi),
+            "INSERT INTO wplata (rodzaj, data_wplaty, okres, kwota, uwagi, utworzono) VALUES (?, ?, ?, ?, ?, ?)",
+            (rodzaj, data_wplaty, okres, kwota, uwagi, f"2026-12-20 10:15:{i:02d}"),
         )
     powiazania = _powiazania_przed_migracja(conn)
     conn.execute(
@@ -96,11 +100,17 @@ def test_migracja_0284_zachowuje_wplaty_i_ich_powiazania(tmp_path):
     assert any(w[11] == 4242 for w in przed)
     assert any(w[10] == powiazania["dokument"] and w[8] == powiazania["wyciag"] for w in przed)
     assert any(w[12] == powiazania["kpir"] for w in przed)
+    entity_id_podmiotu = conn.execute("SELECT entity_id FROM podmiot").fetchone()[0]
+    assert entity_id_podmiotu != ""
+    assert all(w[7] == entity_id_podmiotu for w in przed)
+    assert {f"2026-12-20 10:15:{i:02d}" for i in range(len(_WIERSZE_PRZED_MIGRACJA))} <= {w[6] for w in przed}
 
     zastosowane = db.migruj(conn)
 
     assert zastosowane == [w for w in (p.stem for p in db.dostepne_migracje()) if w >= BADANA]
-    assert conn.execute(_ZAPYTANIE_WIERSZY).fetchall() == przed
+    po = conn.execute(_ZAPYTANIE_WIERSZY).fetchall()
+    assert po == przed
+    assert all(w[7] == entity_id_podmiotu for w in po)
     conn.close()
 
 
