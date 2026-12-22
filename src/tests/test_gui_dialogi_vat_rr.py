@@ -13,7 +13,7 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
 
-from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
+from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog, ZmienRolnikaRRDialog
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
 
@@ -152,3 +152,25 @@ def test_zaplata_rr_klucze_parametrow_sa_argumentami_uslugi(qtbot):
     podpis = set(inspect.signature(polecenia.zaplac_fakture_rr).parameters) - {"cfg", "conn", "kontekst"}
     assert set(okno.parametry()) == podpis
     assert okno.parametry()["data_zaplaty"] == date(2027, 4, 20)
+
+
+def test_zmien_rolnika_nie_ma_wartosci_startowych_i_klucze_jak_usluga(qtbot):
+    # Wskazanie KSeF bez wyboru nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę.
+    okno = ZmienRolnikaRRDialog([WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True)])
+    qtbot.addWidget(okno)
+
+    assert not okno._ok.isEnabled()
+    okno._rolnik.setCurrentIndex(0)
+    okno._adres.setText("Wieś 2, 00-002 Wieś")
+    assert not okno._ok.isEnabled()
+    okno._wskazany.setCurrentIndex(1)
+
+    assert okno._ok.isEnabled()
+    assert okno.parametry() == {
+        "rolnik_id": 3,
+        "adres": "Wieś 2, 00-002 Wieś",
+        "rachunek": None,
+        "wskazany_w_ksef": False,
+    }
+    podpis = set(inspect.signature(polecenia.zmien_rolnika_rr).parameters) - {"cfg", "conn", "kontekst"}
+    assert set(okno.parametry()) == podpis

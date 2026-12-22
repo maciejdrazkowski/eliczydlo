@@ -83,6 +83,7 @@ _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
+_POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
 _POL_RR_ZAPLAC = "faktury_zakupu_rr_zaplac"
 _POL_RR_LISTA = "faktury_zakupu_rr_lista"
@@ -119,6 +120,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF_LISTA,
     _POL_ZAPLATA_KASOWA,
     _POL_RR_ROLNIK,
+    _POL_RR_ZMIEN_ROLNIKA,
     _POL_RR_WYSTAW,
     _POL_RR_ZAPLAC,
     _POL_RR_PDF,
@@ -251,6 +253,7 @@ class EkranFakturyZakupu(QWidget):
             "Odliczenie VAT idzie w okresie zapłaty. Zapłata z dopasowanego wyciągu liczy się sama."
         )
         self._przycisk_rr_rolnik = QPushButton("Rolnik VAT RR")
+        self._przycisk_rr_zmien_rolnika = QPushButton("Zmień rolnika VAT RR")
         self._przycisk_rr_wystaw = QPushButton("Wystaw fakturę VAT RR")
         self._przycisk_rr_zaplac = QPushButton("Zapłać fakturę VAT RR")
         # Import usług księguje się do KPiR (`uslugi.zakupy_zagraniczne`);
@@ -289,6 +292,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
+        pasek.addWidget(self._przycisk_rr_zmien_rolnika)
         pasek.addWidget(self._przycisk_rr_wystaw)
         pasek.addWidget(self._przycisk_rr_zaplac)
         pasek.addWidget(self._przycisk_pomin)
@@ -369,6 +373,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
+        self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
         self._przycisk_rr_zaplac.clicked.connect(self._zaplac_rr)
         self._przycisk_pomin.clicked.connect(self._przelacz_pominiecie)
@@ -815,6 +820,14 @@ class EkranFakturyZakupu(QWidget):
                 f"Zapisano rolnika ryczałtowego id={wynik}. Wybierz go z listy przy wystawieniu faktury VAT RR.",
             )
             self.odswiez()
+        elif id_polecenia == _POL_RR_ZMIEN_ROLNIKA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Rolnik zmieniony",
+                "Zmieniono adres, rachunek albo wskazanie w KSeF rolnika. Faktury już wystawione zostają bez zmian.",
+            )
+            self.odswiez()
         elif id_polecenia == _POL_RR_WYSTAW:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikRR)
@@ -1180,6 +1193,22 @@ class EkranFakturyZakupu(QWidget):
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
+        )
+
+    def _zmien_rolnika_rr(self) -> None:
+        """Zmiana adresu, rachunku i wskazania KSeF rolnika przez `polecenia.zmien_rolnika_rr`. Ta sama usługa co CLI i strona."""
+        from eliczydlo.gui.dialogi_vat_rr import ZmienRolnikaRRDialog
+
+        dialog = ZmienRolnikaRRDialog(self._rolnicy, parent=self)
+        if dialog.exec() != ZmienRolnikaRRDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RR_ZMIEN_ROLNIKA,
+            polecenia.zmien_rolnika_rr,
+            opis="Zmiana danych rolnika ryczałtowego w fakturach VAT RR",
+            **dialog.parametry(),
         )
 
     def _dodaj_rolnika_rr(self) -> None:

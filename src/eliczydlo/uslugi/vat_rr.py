@@ -27,6 +27,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import kwota_slownie
@@ -194,6 +195,47 @@ def dodaj_rolnika(
             ),
         )
         return int(cursor.lastrowid or 0)
+
+
+def zmien_rolnika(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rolnik_id: int,
+    adres: str,
+    rachunek: str | None,
+    wskazany_w_ksef: bool,
+) -> None:
+    """Zmienia dane rolnika, które nie są jego tożsamością: adres, rachunek i flagę wskazania nabywcy w KSeF.
+
+    Nazwa i PESEL albo NIP zostają: od nich zależy, kto jest dostawcą w KPiR i w JPK. Rachunek idzie do zwrotu
+    przy zapłacie, więc nowa zapłata na nowy rachunek liczy się od nowego numeru. Faktury już wystawione nie
+    zmieniają się: koszt i wydruk niosą dane z chwili wystawienia, a decyzję o zwrocie zapisuje zapłata.
+    Wpis w dzienniku ma stan przed i po zmianie."""
+    adres_czysty = _wymagany_tekst(adres, "adres")
+    rachunek_czysty = dom.znormalizuj_rachunek(rachunek) if rachunek is not None and rachunek.strip() else None
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT adres, rachunek, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = ?", (rolnik_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma rolnika o id={rolnik_id}.", kod="rr.brak_rolnika")
+        conn.execute(
+            "UPDATE rolnik_ryczaltowy SET adres = ?, rachunek = ?, wskazany_w_ksef = ? WHERE id = ?",
+            (adres_czysty, rachunek_czysty, 1 if wskazany_w_ksef else 0, rolnik_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zmiana_rolnika_rr",
+            encja="rolnik_ryczaltowy",
+            encja_id=rolnik_id,
+            dane_przed={"adres": wiersz[0], "rachunek": wiersz[1], "wskazany_w_ksef": int(wiersz[2])},
+            dane_po={
+                "adres": adres_czysty,
+                "rachunek": rachunek_czysty,
+                "wskazany_w_ksef": 1 if wskazany_w_ksef else 0,
+            },
+        )
 
 
 def _wymagaj_vat_czynnego(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:

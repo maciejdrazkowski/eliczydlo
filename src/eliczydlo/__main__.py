@@ -12796,6 +12796,24 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
             identyfikator = f"NIP {rolnik.nip}" if rolnik.nip else ("PESEL" if rolnik.pesel_podany else "bez NIP i PESEL")
             print(f"{rolnik.id}\t{rolnik.nazwa}\t{identyfikator}")
         return 0
+    if args.rr_rolnik_polecenie == "zmien":
+        from eliczydlo.klienci import polecenia
+
+        cfg, conn = _otworz_baze(args)
+        try:
+            polecenia.zmien_rolnika_rr(
+                cfg,
+                conn,
+                rolnik_id=args.id,
+                adres=args.adres,
+                rachunek=args.rachunek,
+                wskazany_w_ksef=args.wskazany_w_ksef == "tak",
+                kontekst=_kontekst(cfg, f"rr: zmiana rolnika {args.id}"),
+            )
+        finally:
+            conn.close()
+        print(f"Zmieniono rolnika {args.id}: adres, rachunek i wskazanie w KSeF.")
+        return 0
     if args.rr_rolnik_polecenie != "dodaj":
         print("BŁĄD: podaj podpolecenie: rr rolnik dodaj albo rr rolnik lista.")
         return 1
@@ -22572,6 +22590,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
     )
     rr_rolnik_sub.add_parser("lista", help="rolnicy ryczałtowi z numerami do `rr wystaw --rolnik`")
+    rr_rolnik_zmien = rr_rolnik_sub.add_parser(
+        "zmien", help="zmień adres, rachunek i wskazanie KSeF rolnika (nazwa i PESEL albo NIP zostają)"
+    )
+    rr_rolnik_zmien.add_argument("--id", required=True, type=int, help="numer rolnika (`rr rolnik lista`)")
+    rr_rolnik_zmien.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
+    rr_rolnik_zmien.add_argument(
+        "--rachunek",
+        required=True,
+        help="numer NRB rolnika (26 cyfr); pusty napis usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia",
+    )
+    rr_rolnik_zmien.add_argument(
+        "--wskazany-w-ksef",
+        required=True,
+        choices=("tak", "nie"),
+        help="czy rolnik wskazał nabywcę w KSeF (art. 116 ust. 3i): wtedy faktura RR idzie wyłącznie przez KSeF",
+    )
     rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF (bez księgowania)")
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
@@ -23914,7 +23948,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
-        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista"):
+        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista", "zmien"):
             return _polecenie_rr(args)
         if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
             return _polecenie_rr(args)

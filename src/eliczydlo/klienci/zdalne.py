@@ -356,6 +356,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_zakup_zagraniczny",
     "uzupelnij_adres_dostawcy_zakupu",
     "dodaj_rolnika_rr",
+    "zmien_rolnika_rr",
     "pdf_faktury_rr",
     "wystaw_fakture_rr",
     "zaplac_fakture_rr",

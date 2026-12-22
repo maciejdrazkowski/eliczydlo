@@ -254,6 +254,7 @@ def faktury_zakup(request: Request) -> Response:
             "rr_faktury": rr_faktury,
             "rr_rolnicy": rr_rolnicy,
             "token_rr_rolnik": operacje.nowy_token(),
+            "token_rr_zmien_rolnika": operacje.nowy_token(),
             "token_rr_wystaw": operacje.nowy_token(),
             "tak_nie": _TAK_NIE,
             "odliczenia": ODLICZENIA,
@@ -1148,6 +1149,45 @@ def rr_dodaj_rolnika(
             kon.ust, "rr_rolnik", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Rolnik VAT RR", wynik, stan)
+
+
+@router.post("/faktury-zakup/rr/rolnik/zmien")
+def rr_zmien_rolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    rolnik_id: str = Form(""),
+    adres: str = Form(""),
+    rachunek: str = Form(""),
+    wskazany_w_ksef: str = Form(""),
+) -> Response:
+    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI `rr rolnik zmien`."""
+    try:
+        id_rolnika = int(rolnik_id)
+    except ValueError:
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Wybierz rolnika z listy.")
+    try:
+        wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
+    except HTTPException as blad:
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", str(blad.detail))
+    with otworz(request, EKRAN) as kon:
+        _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.zmien_rolnika_rr(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}"),
+                rolnik_id=id_rolnika,
+                adres=adres,
+                rachunek=rachunek,
+                wskazany_w_ksef=wskazany,
+            )
+            return {"wynik": f"Zmieniono rolnika {id_rolnika}: adres, rachunek i wskazanie w KSeF."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "rr_zmien_rolnika", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Zmiana rolnika VAT RR", wynik, stan)
 
 
 @router.post("/faktury-zakup/rr/wystaw")

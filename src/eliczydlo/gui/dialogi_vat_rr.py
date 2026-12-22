@@ -217,3 +217,53 @@ class ZaplataRRDialog(QDialog):
             "tytul_przelewu": (self._tytul.text() or None) if przelew else None,
             "dokument_zaplaty": (self._dokument.text().strip() or None) if przelew else None,
         }
+
+
+class ZmienRolnikaRRDialog(QDialog):
+    """Zmiana adresu, rachunku i wskazania KSeF wybranego rolnika. Nazwa i identyfikator zostają.
+    Żadne pole nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę w KSeF."""
+
+    def __init__(self, rolnicy, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zmiana rolnika VAT RR")
+        self._rolnik = QComboBox()
+        for rolnik in rolnicy:
+            self._rolnik.addItem(f"{rolnik.id}: {rolnik.nazwa}", rolnik.id)
+        self._rolnik.setCurrentIndex(-1)
+        self._adres = QLineEdit()
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("26 cyfr NRB; pusty usuwa rachunek")
+        self._wskazany = QComboBox()
+        self._wskazany.addItem("tak", True)
+        self._wskazany.addItem("nie", False)
+        self._wskazany.setCurrentIndex(-1)
+        formularz = QFormLayout()
+        formularz.addRow("Rolnik:", self._rolnik)
+        formularz.addRow("Adres zamieszkania:", self._adres)
+        formularz.addRow("Rachunek NRB:", self._rachunek)
+        formularz.addRow("Rolnik wskazał nabywcę w KSeF:", self._wskazany)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self._ok.setEnabled(False)
+        self._rolnik.currentIndexChanged.connect(self._odswiez)
+        self._wskazany.currentIndexChanged.connect(self._odswiez)
+        self._adres.textChanged.connect(self._odswiez)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _odswiez(self, *_: object) -> None:
+        self._ok.setEnabled(
+            self._rolnik.currentIndex() >= 0 and self._wskazany.currentIndex() >= 0 and bool(self._adres.text().strip())
+        )
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.zmien_rolnika_rr` bez kontekstu i konfiguracji."""
+        return {
+            "rolnik_id": int(self._rolnik.currentData()),
+            "adres": self._adres.text(),
+            "rachunek": self._rachunek.text() or None,
+            "wskazany_w_ksef": bool(self._wskazany.currentData()),
+        }

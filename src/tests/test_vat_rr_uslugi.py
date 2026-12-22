@@ -607,3 +607,47 @@ def test_wydruk_rr_niesie_dokument_zaplaty_obok_daty_i_rachunku(cfg, conn, monke
     assert wydruki[0].zaplata == (
         f"Zapłata: przelewem dnia 2027-04-20 na rachunek {RACHUNEK_ROLNIKA}. Dokument zapłaty: PRZ 2027/04/20 nr 77."
     )
+
+
+def test_zmiana_rachunku_rolnika_przed_zaplata_kieruje_zwrot_na_nowy_rachunek(cfg, conn):
+    # Rolnik zmienia rachunek przed zapłatą. Przelew na nowy numer daje odliczenie: netto 10 000 zł, zwrot 700 zł
+    # (art. 116 ust. 6 pkt 2). Stary rachunek byłby już odmową. Bez `zmien_rolnika` nie ma funkcji, więc test jest czerwony.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    vat_rr.zmien_rolnika(
+        conn, kontekst=_kontekst(), rolnik_id=rolnik_id, adres="Wieś 2, 00-002 Wieś", rachunek=INNY_RACHUNEK, wskazany_w_ksef=False
+    )
+
+    zaplata = _zaplac(cfg, conn, wynik.id, rachunek=INNY_RACHUNEK)
+
+    assert zaplata.ma_prawo_odliczenia
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
+    ).fetchone() == ("pelne", "700.00")
+
+
+def test_zmiana_rolnika_zostawia_nazwe_i_identyfikator_i_pisze_dziennik(cfg, conn):
+    rolnik_id = _rolnik(conn, nip=NIP_ROLNIKA)
+    vat_rr.zmien_rolnika(
+        conn, kontekst=_kontekst(), rolnik_id=rolnik_id, adres="Wieś 2, 00-002 Wieś", rachunek=None, wskazany_w_ksef=False
+    )
+
+    assert conn.execute("SELECT nazwa, nip, adres, rachunek FROM rolnik_ryczaltowy WHERE id = ?", (rolnik_id,)).fetchone() == (
+        "Jan Kowalski", NIP_ROLNIKA, "Wieś 2, 00-002 Wieś", None
+    )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_rolnika_rr' AND encja = 'rolnik_ryczaltowy'"
+    ).fetchone()[0] == 1
+
+
+def test_flaga_ksef_ustawiona_po_dodaniu_rolnika_odmawia_wystawienia_poza_ksef(cfg, conn):
+    # Rolnik wskazuje nabywcę w KSeF po rejestracji: od tej chwili faktura RR idzie wyłącznie przez KSeF (art. 116 ust. 3i).
+    rolnik_id = _rolnik(conn)
+    vat_rr.zmien_rolnika(
+        conn, kontekst=_kontekst(), rolnik_id=rolnik_id, adres="Wieś 1, 00-001 Wieś", rachunek=RACHUNEK_ROLNIKA, wskazany_w_ksef=True
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wystaw(cfg, conn, rolnik_id)
+    assert blad.value.kod == "rr.rolnik_wskazany_w_ksef"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
