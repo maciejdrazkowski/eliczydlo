@@ -47,6 +47,10 @@ nie dotyczy w inny sposób niż reszty modułu.
 | kwota | saldo_po | opis_znormalizowany | kontrahent_rachunek_znorm |
 referencja_banku_znorm)`.
 
+`rachunek_wlasny` wchodzi po normalizacji (`rachunki.znormalizuj_rachunek_wlasny`: bez spacji, z PL przed 26 cyframi).
+Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. Ponowny import tego pliku rozpoznaje
+go po treści (`model._istnieje_pod_starym_kluczem`) i nie dopisuje pozycji; hashów w bazie się nie przelicza.
+
 Numer referencyjny banku **nie wystarcza sam** jako klucz — bywa
 unikalny wyłącznie w obrębie jednego wyciągu (niektóre banki zerują
 liczniki referencji co miesiąc). Zamiast tego klucz opiera się na
