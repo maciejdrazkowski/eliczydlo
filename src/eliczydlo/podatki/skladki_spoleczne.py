@@ -918,6 +918,21 @@ def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int, data_zakoncze
         1 for r, m in miesiace if not miesiac_zawieszony_caly(conn, f"{r:04d}-{m:02d}")
     )
 
+
+def _numer_preferencji(conn: sqlite3.Connection, okres_id: int, miesiac: date) -> int:
+    """Numer miesiąca składek preferencyjnych za `miesiac` liczony od najwcześniejszej ulgi preferencyjnej ciągłej
+    działalności okresu `okres_id`, tak jak w `tryb_skladek_w_miesiacu`. Okres z ulgą preferencyjną należy do
+    swojej ciągłej działalności, więc minimum z tych ulg istnieje."""
+    _, _, ciagla = podatki_ubezpieczenie.ciagla_dzialalnosc(conn, okres_id)
+    poczatek = min(
+        wpis.obowiazuje_od
+        for okres_ciagly in ciagla
+        for wpis in podatki_ubezpieczenie.ulgi_okresu(conn, okres_ciagly)
+        if wpis.rodzaj == "preferencyjne_skladki"
+    )
+    return _miesiac_preferencji(poczatek, miesiac)
+
+
 def _warunki_mzp_ust11(
     conn: sqlite3.Connection, wlasciciel: int, rok_poprzedni: int, poczatek: date
 ) -> None:
@@ -951,9 +966,14 @@ def _warunki_mzp_ust11(
         for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id):
             if ulga.rodzaj not in ("ulga_na_start", "preferencyjne_skladki"):
                 continue
-            if ulga.obowiazuje_od <= poczatek and (
-                ulga.obowiazuje_do is None or ulga.obowiazuje_do >= poczatek
-            ):
+            # Ulga trwa do wcześniejszej z dat: końca ulgi, końca okresu z tą ulgą i, dla składek preferencyjnych, 24. miesiąca
+            # (art. 18a ust. 1 u.s.u.s.). Ulga bez daty końca nie obejmuje późniejszych miesięcy, bo licznik się kończy.
+            okres_trwa = o.obowiazuje_do is None or o.obowiazuje_do >= poczatek
+            ulga_trwa = ulga.obowiazuje_do is None or ulga.obowiazuje_do >= poczatek
+            w_oknie = ulga.rodzaj == "ulga_na_start" or (
+                _numer_preferencji(conn, o.id, poczatek) <= podatki_ubezpieczenie.PREFERENCJA_MIESIECY
+            )
+            if ulga.obowiazuje_od <= poczatek and okres_trwa and ulga_trwa and w_oknie:
                 raise PodatkiError(
                     "Mały ZUS Plus nie przysługuje równolegle z ulgą na start "
                     "ani składkami preferencyjnymi (art. 18c ust. 11 pkt 2 "

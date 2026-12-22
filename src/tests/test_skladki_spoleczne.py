@@ -2281,6 +2281,21 @@ def test_licznik_preferencji_idzie_od_ciaglej_dzialalnosci_nie_od_okresu(tmp_pat
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
 
 
+def test_mzp_ulga_preferencyjna_bez_konca_nie_obejmuje_25_miesiaca(tmp_path: Path):
+    """N4 (art. 18c ust. 11 pkt 2 u.s.u.s.): 05 70 od 1.01.2025 bez końca okresu i bez końca ulgi. Licznik preferencji
+    kończy się grudniem 2026 (miesiąc nr 24), więc styczeń 2027 nie ma już ulgi preferencyjnej i Mały ZUS Plus przechodzi.
+    Grudzień 2026 nadal odmawia tym przepisem. Przed poprawką ulga bez końca obejmowała każdy późniejszy miesiąc,
+    więc styczeń odmawiał."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+
+    with pytest.raises(PodatkiError, match="pkt 2"):
+        skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2025, date(2026, 12, 1))
+    skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2026, date(2027, 1, 1))
+    conn.close()
+
+
 def test_mzp_wspolnik_dwa_lata_wczesniej_nie_odmawia(tmp_path: Path):
     """C064#13, granica: pkt 4 patrzy tylko na rok poprzedni. Wspólnik w 2024 nie wyłącza Małego ZUS Plus na 2026,
     gdy 2025 to sam JDG (365 dni). Podstawa 5 652,00 zł, emerytalne 1 103,27 zł."""
