@@ -17,9 +17,12 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import config as core_config, db
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.podatki import profil as podatki_profil
 
 def _zasiej_podmiot(
@@ -658,3 +661,32 @@ def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
     ).fetchone()[0]
     assert liczba == 0
+
+
+def _zasiej_sprzedaz_i_zakup_sierpnia(conn) -> None:
+    """Sprzedaż 1000,00 netto + 230,00 VAT (23%) i zakup 100,00 netto + 23,00 VAT, oba w sierpniu 2026.
+    Ręcznie policzone kwoty VAT za sierpień: P_37 (podstawa) 1000,00; P_38 (należny) 230,00;
+    P_48 (naliczony) 23,00; P_51 (do zapłaty) = 230,00 - 23,00 = 207,00."""
+    rejestr_vat.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-08-05")
+    )
+    rejestr_vat.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="100.00", vat="23.00", data="2026-08-10"),
+        prawo_do_odliczenia="pelne",
+    )
+
+
+def test_wyliczenia_vat_z_zasiewu_ma_trzy_rozne_pola_z_recznie_policzonych_kwot(cfg_conn):
+    """Karta VAT kroku 4 sprawdzona na kwotach, które nie są zerami: podstawa 1000,00, należny 230,00,
+    do zapłaty 207,00. Test na samych zerach przechodziłby przy zamienionych P_37 i P_38 albo przy stałym zerze."""
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
+    vat = wynik.pozycje[2]
+
+    assert vat.nazwa == "VAT"
+    assert vat.podstawa_tekst == "1000,00 zł"
+    assert vat.odliczenia_tekst == "230,00 zł"
+    assert vat.kwota_tekst == "207,00 zł"
