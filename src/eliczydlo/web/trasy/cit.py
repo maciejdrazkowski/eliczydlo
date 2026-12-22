@@ -311,7 +311,8 @@ def ustal_profil(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_profil_ustal", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_profil_ustal", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Kartoteka podatkowa", wynik, stan)
 
@@ -365,7 +366,8 @@ def dodaj_roznice(
             return {"tekst": f"Ujęto korektę (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
@@ -393,7 +395,8 @@ def usun_roznice(
             return {"tekst": f"Korekta nr {roznica} usunięta z ewidencji różnic."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_roznica_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_roznica_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
@@ -441,7 +444,8 @@ def ujmij_zly_dlug(
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
@@ -486,7 +490,8 @@ def dodaj_nkup_samochodu(
             return {"tekst": f"Ujęto nkup z limitu samochodu (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
@@ -523,7 +528,8 @@ def ustal_okres_zaliczki(
             return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Podatek CIT", wynik, stan)
 
@@ -592,7 +598,8 @@ def odpowiedz_art38ae(
             return {"tekst": f"Zapisano: działalność z art. 38ae ust. 4 pkt 1 to {odpowiedz}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Art. 38ae", wynik, stan)
 
@@ -713,7 +720,10 @@ def odpowiedz_cit8(
             )
             return {"tekst": f"Zapisano odpowiedź na pole {pole} za {rok_zeznania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odpowiedz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zeznanie CIT-8 {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -741,7 +751,10 @@ def zapisz_strate_cit8_strona(
             )
             return {"tekst": f"Zapisano stratę z {rok_straty} roku."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_strata", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_strata", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -772,7 +785,10 @@ def odlicz_strate_cit8_strona(
             )
             return {"tekst": f"Zapisano odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_odlicz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -802,7 +818,10 @@ def usun_odliczenie_straty_cit8_strona(
             )
             return {"tekst": f"Usunięto odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -831,7 +850,10 @@ def usun_strate_cit8_strona(
             )
             return {"tekst": f"Usunięto stratę z {rok_straty} roku."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_strate", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_usun_strate", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -881,7 +903,10 @@ def eksport_cit8(
                 "sha256": zeznanie.sha256,
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_eksport", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_eksport", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Plik XML CIT-8 za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, eksport=wynik, status=kod)
 
