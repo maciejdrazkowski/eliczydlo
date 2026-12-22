@@ -272,8 +272,9 @@ class Platnosc:
     """Jedna zapłata części faktury zakupu i to, co o niej wiadomo."""
 
     data: date
-    #: Dodatnia.
-    kwota: Decimal
+    #: Dodatnia; `None`, gdy program nie zna kwoty tej zapłaty w złotych (`powod_nieustalenia` mówi dlaczego).
+    #: Taka zapłata nie wchodzi do wyłączeń ani ostrzeżeń, a pozostałe zapłaty tej faktury oceniają się dalej.
+    kwota: Decimal | None
     #: `True`: zapłata bez pośrednictwa rachunku płatniczego (gotówka).
     bez_rachunku: bool = False
     #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia
@@ -299,6 +300,7 @@ class Platnosc:
     #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
     #: `None`: nieznana, więc zapłata trafia do `bez_daty`; program nie zgaduje tej daty z daty waluty.
     zlecenie: date | None = None
+    powod_nieustalenia: str = ""
 
 
 @dataclass(frozen=True)
@@ -372,7 +374,11 @@ def komunikat_kosztu(
     bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
+    nieustalone_kwoty: list[Platnosc] = []
     for p in platnosci:
+        if p.kwota is None:
+            nieustalone_kwoty.append(p)
+            continue
         if p.bez_rachunku:
             wylaczone[(p.data.year, p.data.month)] = (
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
@@ -454,12 +460,14 @@ def komunikat_kosztu(
             "albo na odpowiedzialność solidarną: brak daty zlecenia przelewu, a od niej zależy wykaz i status VAT "
             "dostawcy. Podaj ją poleceniem `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona robią to samo)."
         )
+    for p in nieustalone_kwoty:
+        linie.append(f"Nie ustalono kosztu zapłaty z {p.data.isoformat()}: {p.powod_nieustalenia}")
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia and not bez_daty:
+    if not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(

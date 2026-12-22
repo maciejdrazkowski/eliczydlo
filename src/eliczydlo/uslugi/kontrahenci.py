@@ -1002,8 +1002,9 @@ def _kwota_zaplaty_pln(
     if wiersz is None or wiersz[0] is None:
         raise NieprawidloweDaneError(
             "Zapłata z rachunku w złotych za fakturę w walucie obcej nie ma wiersza różnicy kursowej, więc nie "
-            "wiadomo, jaką częścią faktury była. CO ZROBIĆ: przypisz zapłatę ręcznie z kwotą w walucie faktury "
-            "(`--kwota-waluty`).",
+            "wiadomo, jaką częścią faktury była. W KPiR przypisz ją poleceniem `bank rozstrzygnij` z `--kwota-waluty` "
+            "(kwota w walucie faktury). W księgach różnicę kursową liczy domknięcie rozrachunków i przypisanie nie "
+            "przyjmuje kwoty w walucie, więc tej zapłaty program nie ocenia.",
             kod="zaplata.nie_ustalono_waluty",
         )
     return _na_zlote(Decimal(wiersz[0]), kurs)
@@ -1118,12 +1119,15 @@ def komunikat_kosztu_faktury(
                     rachunek_wlasny=w["rachunek_wlasny"],
                 )
             except NieprawidloweDaneError as blad:
-                return KomunikatKosztu(
-                    wylaczenia=(),
-                    nieustalone=(),
-                    ostrzezenia=(),
-                    tekst=f"Nie ustalono kosztu: {blad}",
+                # Kwoty tej jednej zapłaty program nie zna. Pozostałe zapłaty faktury oceniają się dalej.
+                platnosci.append(
+                    Platnosc(
+                        data=date.fromisoformat(w["data_waluty"]),
+                        kwota=None,
+                        powod_nieustalenia=str(blad),
+                    )
                 )
+                continue
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
             data_zlecenia = date.fromisoformat(w["data_zlecenia"]) if w["data_zlecenia"] is not None else None
             w_wykazie = False

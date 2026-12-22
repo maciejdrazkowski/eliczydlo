@@ -372,7 +372,7 @@ def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_roznicy_nie_jest_ocen
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
 
-    assert wynik.tekst.startswith("Nie ustalono kosztu")
+    assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
     assert wynik.wylaczenia == ()
 
 
@@ -387,8 +387,55 @@ def test_faktura_w_euro_zaplata_z_rachunku_bez_waluty_w_kartotece_nie_jest_oceni
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
 
-    assert wynik.tekst.startswith("Nie ustalono kosztu")
+    assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
     assert wynik.wylaczenia == ()
+
+
+def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_nie_blokuje_oceny_reszty(conn):
+    """Faktura 15.12.2026 na 5 000 EUR, kurs NBP 4,2000 zł (21 000 zł, powyżej progu). Zapłata z rachunku
+    w złotych (16 900 zł na wyciągu) nie ma wiersza różnicy kursowej, więc jej kwoty program nie zna i jej nie
+    ocenia. Zapłata 1 000 EUR z rachunku w euro to 4 200 zł po kursie NBP i idzie na rachunek spoza wykazu bez ZAW-NR,
+    przy czynnym dostawcy: wyłączenie 4 200 zł w 12.2026 i ostrzeżenie art. 117ba. Nieustalona zapłata nie wchodzi do żadnej sumy."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/43")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_status_vat(conn, "2026-12-16")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_PLN, "PLN")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "16900.00", "2026-12-15", _RACHUNEK_SPOZA, "h43a", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
+    )
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "1000.00", "2026-12-16", _RACHUNEK_SPOZA, "h43b", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert "Nie ustalono kosztu zapłaty z 2026-12-15" in wynik.tekst
+    assert wynik.wylaczenia == ((2026, 12, Decimal("4200.00")),)
+    assert len(wynik.ostrzezenia) == 1
+    assert "2026-12-16" in wynik.ostrzezenia[0]
+
+
+def test_faktura_w_euro_ponizej_progu_nie_ocenia_zaplat_bez_wiersza_roznicy(conn):
+    """Faktura 15.12.2026 na 1 000 EUR, kurs NBP 4,2000 zł: 4 200 zł, poniżej 15 000 zł. Zapłata z rachunku
+    w złotych bez wiersza różnicy nie zmienia wyniku: próg wypada przed oceną zapłat, więc nie ma
+    "Nie ustalono kosztu" ani wyłączeń."""
+    faktura_id = _zasiej_fakture(conn, "1000.00", "2026-12-15", "FZ/44")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_PLN, "PLN")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "4300.00", "2026-12-15", _RACHUNEK_SPOZA, "h44", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.tekst.startswith("Transakcja nie przekracza 15 000 zł")
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
 
 
 def test_zaplata_bez_daty_zlecenia_dostaje_date_po_dopasowaniu_i_wylacza_koszt(conn):
