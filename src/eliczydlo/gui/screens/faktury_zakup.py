@@ -1156,6 +1156,7 @@ class EkranFakturyZakupu(QWidget):
             odliczenie=dialog.odliczenie(),
             proporcja=proporcja,
             srodek_trwaly=dialog.srodek_trwaly(),
+            korekta_bledu=dialog.korekta_bledu(),
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,

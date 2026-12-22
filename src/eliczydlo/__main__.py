@@ -632,6 +632,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
+            korekta_bledu=args.korekta_bledu,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
                 args.leasing_kategoria,
@@ -16250,6 +16251,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zakup dotyczy środka trwałego (rejestr VAT: K_40/K_41 zamiast K_42/K_43); "
             f"powyżej {rejestr_regul.liczba_tekst(rejestr_regul.AMORT_JEDNORAZOWY_PROG_ZL, date.today())} zł wartości początkowej (z VAT nieodliczonym) koszt nie idzie "
             "do KPiR, tylko odpisami z ewidencji (art. 22d ust. 1 PIT)"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--korekta-bledu",
+        action="store_true",
+        help=(
+            "korekta poprawia błąd rachunkowy albo oczywistą omyłkę: koszt wchodzi do KPiR w okresie "
+            "oryginału (art. 22 ust. 7c ustawy o PIT), a --miesiac musi być miesiącem oryginału"
         ),
     )
     zakup_parser.add_argument(

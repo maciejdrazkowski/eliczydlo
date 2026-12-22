@@ -1029,6 +1029,7 @@ def zaksieguj(
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
     srodek_trwaly: str = Form(""),
+    korekta_bledu: str = Form(""),
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
     leasing_czesc_objeta_limitem: str = Form(""),
@@ -1042,6 +1043,7 @@ def zaksieguj(
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja(prawo, proporcja)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    bledu = _tak_nie(korekta_bledu, "korekta błędu")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
@@ -1057,6 +1059,7 @@ def zaksieguj(
                 odliczenie=prawo,  # type: ignore[arg-type]
                 proporcja=ulamek,
                 srodek_trwaly=trwaly,
+                korekta_bledu=bledu,
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
                 leasing_czesc_objeta_limitem=leasing[2],

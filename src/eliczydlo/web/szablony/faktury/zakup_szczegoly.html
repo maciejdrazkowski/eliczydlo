@@ -84,6 +84,7 @@
     <label for="proporcja_d">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 0,86">
     {{ wybor_segmentow("srodek_trwaly", "Środek trwały", (("tak", "Tak"), ("nie", "Nie"))) }}
+    {{ wybor_segmentow("korekta_bledu", "Korekta poprawia błąd rachunkowy albo oczywistą omyłkę (koszt w okresie oryginału, art. 22 ust. 7c PIT)", (("nie", "Nie"), ("tak", "Tak")), "nie") }}
     <button type="submit">Zadekretuj</button>
   </form>
   <div id="wynik-zadekretuj" aria-live="polite"></div>
