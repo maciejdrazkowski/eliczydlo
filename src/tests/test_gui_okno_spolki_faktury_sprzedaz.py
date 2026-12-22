@@ -80,6 +80,9 @@ _START = date(ROK, 1, 1)
 _KONIEC = date(ROK, 12, 31)
 _SPRZEDAZ = date(ROK, 3, 10)
 _TERMIN = date(ROK, 3, 24)
+# Termin, który okno ma wziąć z dialogu. Inny niż `_TERMIN` z zasiewu, więc podstawiona data
+# (np. sprzedaży) nie przejdzie przez zgodność z przypadkiem.
+_TERMIN_Z_DIALOGU = date(ROK, 4, 7)
 _NIP_ODBIORCY = "1111111111"
 
 
@@ -321,7 +324,7 @@ class _AtrapaDialoguTerminu:
         return type(self).odpowiedz
 
     def termin(self) -> date:
-        return _TERMIN
+        return _TERMIN_Z_DIALOGU
 
     def gtu(self) -> frozenset[str]:
         return frozenset()
@@ -425,6 +428,14 @@ def test_dokonczenie_ksiegowania_w_oknie_spolki_daje_dekret_a_nie_wpis_kpir(
         "faktura_dokonczenie_dekretacji",
         z_brakami,
     ) == 1, "dokończenie dekretacji ma zostawić ślad w dzienniku zdarzeń"
+    # Termin z dialogu trafia do rozrachunku nowej dekretacji (id 2); pierwszy (id 1) jest z zasiewu.
+    # Zły termin przechodziłby przez wszystkie asercje wyżej, bo dekret i wiersze go nie niosą.
+    conn = db.polacz(_baza(plik))
+    try:
+        terminy = [w[0] for w in conn.execute("SELECT termin FROM rozrachunek ORDER BY id").fetchall()]
+    finally:
+        conn.close()
+    assert terminy == [_TERMIN.isoformat(), _TERMIN_Z_DIALOGU.isoformat()]
 
 
 def test_anulowanie_dialogu_terminu_nie_zleca_niczego(
