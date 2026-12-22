@@ -17,7 +17,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
@@ -356,6 +356,38 @@ def test_korekta_tylko_vat_bierze_prawo_z_oryginalu(conn_uslugi, cfg, kontekst, 
     ).fetchone()
     assert prawo == "pelne"
     assert Decimal(k_43) == Decimal("-230.00")
+
+
+def test_korekta_tylko_vat_pominieta_odmawia_i_zostawia_slad(conn_uslugi, cfg, kontekst, tmp_path):
+    """Korekta pominięta (`ksef pomin`) nie wchodzi do rejestru VAT ani do `zaksiegowana`, także gdy oryginał nie był
+    kosztem. Odmowa tym samym kodem co tor zwykły, a w dzienniku zostaje wpis `.nieudana`. Korekta -230,00 zł VAT."""
+    _remanenty(conn_uslugi)
+    oryginal = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-REP-P", netto="1000.00", vat="230.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00", reprezentacja=1,
+    )
+    rv_model.zasilanie_zakup(conn_uslugi, oryginal, prawo_do_odliczenia="brak")
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-REP-P", netto="-1000.00", vat="-230.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "kor-rep-p.xml", "ZAK-REP-P"),
+    )
+    conn_uslugi.execute("INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'test')", (korekta,))
+    conn_uslugi.commit()
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+            przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.faktura_zakupu_pominieta"
+    assert conn_uslugi.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
+    ).fetchone()[0] == 0
+    operacje = [w["operacja"] for w in dziennik.wpisy_encji(conn_uslugi, encja="faktura_zakupu", encja_id=korekta)]
+    assert "ksiegowanie_faktury_zakupu.nieudana" in operacje
 
 
 def test_korekta_tylko_vat_jawny_wybor_sprzeczny_z_oryginalem_odmawia(conn_uslugi, cfg, kontekst, tmp_path):

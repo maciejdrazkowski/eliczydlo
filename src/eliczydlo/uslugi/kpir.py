@@ -784,6 +784,30 @@ def _prawo_zakupu(
     return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
 
 
+def _wymagaj_niepominietej_korekty(conn: sqlite3.Connection, faktura_zakupu_id: int, *, miesiac: str) -> None:
+    """Korekta tylko VAT wchodzi do rejestru i ustawia `zaksiegowana`, więc pominiętej nie wolno zaksięgować. Tor
+    zwykły odmawia takiej faktury w `kpir_model`; ta ścieżka odmawia tym samym kodem i zostawia ślad w dzienniku.
+    `zapisz_probe` zapisuje wpis `.nieudana` dopiero po wycofaniu transakcji odmowy."""
+    pominiecie = conn.execute(
+        "SELECT powod FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if pominiecie is None:
+        return
+    dziennik.zapisz_probe(
+        conn,
+        operacja="ksiegowanie_faktury_zakupu",
+        encja="faktura_zakupu",
+        dane_przed={"faktura_zakupu_id": faktura_zakupu_id, "miesiac": miesiac, "tryb": "tylko_vat"},
+        encja_id=faktura_zakupu_id,
+    )
+    raise KpirError(
+        f"Faktura zakupu id={faktura_zakupu_id} jest pominięta (powód: {pominiecie[0]}). Jedno pojęcie, jedna droga: "
+        "żeby ją zaksięgować, najpierw cofnij decyzję poleceniem "
+        f"`ksef cofnij-pominiecie --faktura-id {faktura_zakupu_id}`.",
+        kod="kpir.faktura_zakupu_pominieta",
+    )
+
+
 def _prawo_korekty_tylko_vat(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1301,6 +1325,7 @@ def zaksieguj_zakup_i_eksportuj(
             if decyzja is None:
                 # Oryginał nie był kosztem w KPiR: korekta zmienia tylko VAT w rejestrze, bez wpisu KPiR, więc limit
                 # kosztu samochodu się tu nie liczy. Prawo idzie z oryginału, a nie z domyślnego (art. 86 ust. 19a zd. 2).
+                _wymagaj_niepominietej_korekty(conn, faktura_zakupu_id, miesiac=miesiac)
                 odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
                     conn,
                     faktura_zakupu_id,
