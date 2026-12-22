@@ -32,7 +32,12 @@ def _dodaj_fakture_sprzedazy(
     nr_ksef: str | None = "1234567890-20260901-ABCDEF123456-A1",
     data: str = "2026-09-05",
     pozycje: tuple[tuple[str, str, str], ...] = (("23", "1000.00", "230.00"),),
+    seria: str = "FV",
+    koryguje_fakture_id: int | None = None,
+    typ_korekty: int | None = None,
 ) -> int:
+    """`seria` wchodzi do klucza `UNIQUE (seria, rok, nr_w_roku)`: korekta FK z numerem FK/2026/1
+    nie koliduje z FV/2026/1. Seria FK wymaga `koryguje_fakture_id` i `typ_korekty` już w INSERT-cie."""
     rok = int(numer.split("/")[1])
     nr_w_roku = int(numer.split("/")[2])
     cur = conn.execute(
@@ -40,11 +45,12 @@ def _dodaj_fakture_sprzedazy(
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
-            tryb_vat, netto, vat, brutto, status, nr_ksef
+            tryb_vat, netto, vat, brutto, status, nr_ksef,
+            seria, koryguje_fakture_id, typ_korekty
         ) VALUES (?, ?, ?, ?, ?, '1122003017', '1111111111', 'Gmina Testowa',
-                  'ul. Testowa 1', 'vat', '0', '0', '0', ?, ?)
+                  'ul. Testowa 1', 'vat', '0', '0', '0', ?, ?, ?, ?, ?)
         """,
-        (numer, rok, nr_w_roku, data, data, status, nr_ksef),
+        (numer, rok, nr_w_roku, data, data, status, nr_ksef, seria, koryguje_fakture_id, typ_korekty),
     )
     faktura_id = db.wymagany_lastrowid(cur)
     for lp, (stawka, netto, vat) in enumerate(pozycje, start=1):

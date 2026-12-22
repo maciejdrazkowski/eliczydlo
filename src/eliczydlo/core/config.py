@@ -372,16 +372,18 @@ class Konfiguracja:
         zaliczki PIT narastająco (podatki.deklaracja)."""
         wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
         # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
+        if isinstance(wartosc, date):
+            return wartosc
         if isinstance(wartosc, str):
             try:
                 return date.fromisoformat(wartosc.strip())
-            except ValueError as exc:
-                raise KonfiguracjaError(
-                    "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
-                    "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
-                    kod="konfiguracja.data_rozpoczecia",
-                ) from exc
-        return wartosc
+            except ValueError:
+                pass
+        raise KonfiguracjaError(
+            "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
+            "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
+            kod="konfiguracja.data_rozpoczecia",
+        )
 
     @property
     def data_zakonczenia(self) -> date | None:
