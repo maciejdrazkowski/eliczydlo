@@ -901,7 +901,8 @@ def zapisz_dowod_przemieszczenia(
     conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_otrzymania: date, dokument: str
 ) -> str:
     """Wpisuje dowód wywozu do WDT z przemieszczenia po numerze `WEW/RRRR/NNNN` (art. 42 ust. 14 ustawy o VAT).
-    Bez dowodu JPK i VAT-UE za okres WDT nie wychodzą. Ta sama funkcja co `rejestr-vat przemieszczenie-dowod`,
+    Bez dowodu JPK za okres WDT powstaje bez tej dostawy, a stawka krajowa idzie tylko do JPK. Ta sama funkcja co
+    `rejestr-vat przemieszczenie-dowod`,
     okno i strona. Zwraca numer WEW."""
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -915,7 +916,7 @@ def zapisz_stawke_krajowa_przemieszczenia(
     conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, stawka: str
 ) -> str:
     """Wpisuje stawkę krajową WDT z przemieszczenia (art. 42 ust. 12 ustawy o VAT). Bez niej dostawa bez dowodu
-    w terminie nie wejdzie do JPK i VAT-UE za okres, w którym ma wejść ze stawką krajową. Ta sama funkcja co
+    w terminie nie wejdzie do JPK za okres, w którym ma wejść ze stawką krajową (art. 42 ust. 12). Ta sama funkcja co
     `rejestr-vat przemieszczenie-stawka`, okno i strona. Zwraca numer WEW."""
     with operacja(conn, kontekst):
         with transakcja(conn):

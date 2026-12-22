@@ -1851,7 +1851,7 @@ class EkranFakturyZakupu(QWidget):
 
     def _dowod_przemieszczenia(self) -> None:
         """Dowód wywozu do WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod` i strona.
-        Bez dowodu JPK i VAT-UE za okres WDT nie wychodzą."""
+        Bez dowodu JPK za okres WDT powstaje bez tej dostawy."""
         from datetime import date
 
         tytul = "Dowód wywozu przemieszczenia"

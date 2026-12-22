@@ -1282,6 +1282,16 @@ def _dane_kursu(csrf: str, **zmiany: str) -> dict[str, str]:
     return dane
 
 
+def test_strona_zakup_mowi_co_program_robi_bez_dowodu_wywozu(klient, csrf_sesji, baza_ksiegowa):
+    """Bez dowodu wywozu JPK za okres powstaje bez tej dostawy, a stawka krajowa idzie tylko do JPK (art. 42 ust. 12).
+    Stare zdanie, że bez dowodu JPK i VAT-UE nie wychodzą, nie wraca na stronę."""
+    tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+
+    assert "Bez dowodu w terminie JPK za okres powstaje bez tej dostawy" in tekst
+    assert "stawka krajowa idzie tylko do JPK" in tekst
+    assert "VAT-UE nie wychodzą" not in tekst
+
+
 def test_formularz_zagraniczny_ma_przycisk_kursu_nbp(klient, csrf_sesji, baza_ksiegowa):
     tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
     assert "Pobierz kurs z NBP" in tekst

@@ -21594,7 +21594,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przemieszczenie_anuluj_parser.add_argument("--powod", required=True, help="dlaczego przemieszczenie jest błędne")
     przemieszczenie_dowod_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie-dowod",
-        help="dowód wywozu do WDT z przemieszczenia: bez niego JPK i VAT-UE za okres WDT nie wychodzą",
+        help="dowód wywozu do WDT z przemieszczenia: bez niego JPK za okres WDT powstaje bez tej dostawy",
     )
     przemieszczenie_dowod_parser.add_argument(
         "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",

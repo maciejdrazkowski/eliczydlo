@@ -713,7 +713,7 @@ def dowod_przemieszczenia(
     dokument: str = Form(""),
 ) -> Response:
     """Dowód wywozu do WDT z przemieszczenia po numerze WEW: ta sama funkcja co `rejestr-vat przemieszczenie-dowod`
-    i okno. Bez dowodu JPK i VAT-UE za okres WDT nie wychodzą."""
+    i okno. Bez dowodu JPK za okres WDT powstaje bez tej dostawy."""
     with otworz(request, EKRAN) as kon:
         numer = dowod.strip()
 

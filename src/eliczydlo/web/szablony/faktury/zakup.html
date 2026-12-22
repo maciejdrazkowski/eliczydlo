@@ -291,7 +291,7 @@
 
 <section>
   <h2>Dowód wywozu do WDT z przemieszczenia</h2>
-  <p>WDT z przemieszczenia wchodzi do JPK_V7M i VAT-UE tylko z dowodem wywozu (art. 42 ust. 1 pkt 2 ustawy o VAT). Bez dowodu za okres WDT JPK i VAT-UE nie wychodzą. Dowód przyjmuje się także po terminie deklaracji (art. 42 ust. 12a); korektę za okres obowiązku składa się wtedy osobno.</p>
+  <p>WDT z przemieszczenia wchodzi do JPK tylko z dowodem wywozu (art. 42 ust. 1 pkt 2 ustawy o VAT). Bez dowodu w terminie JPK za okres powstaje bez tej dostawy. Dowód przyjmuje się także po terminie deklaracji (art. 42 ust. 12a); korektę za okres obowiązku składa się wtedy osobno.</p>
   <form method="post" action="/faktury-zakup/przemieszczenie/dowod" hx-post="/faktury-zakup/przemieszczenie/dowod" hx-target="#wynik-dowod-przemieszczenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_dowod_przemieszczenia }}">
@@ -308,7 +308,7 @@
 
 <section>
   <h2>Stawka krajowa WDT z przemieszczenia</h2>
-  <p>Bez dowodu wywozu w terminie WDT z przemieszczenia wchodzi do JPK_V7M i VAT-UE ze stawką krajową w okresie następnym (art. 42 ust. 12 ustawy o VAT). Program jej nie zna: wpisz stawkę. Bez niej ten okres się nie złoży, a program powie, co uzupełnić.</p>
+  <p>Bez dowodu wywozu w terminie stawka krajowa idzie tylko do JPK: miesięcznie w okresie po następnym, kwartalnie w następnym (art. 42 ust. 12 ustawy o VAT). Program jej nie zna: wpisz stawkę. Bez niej JPK za ten okres odmawia, a program powie, co uzupełnić.</p>
   <form method="post" action="/faktury-zakup/przemieszczenie/stawka" hx-post="/faktury-zakup/przemieszczenie/stawka" hx-target="#wynik-stawka-przemieszczenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_stawka_przemieszczenia }}">
