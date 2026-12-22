@@ -804,6 +804,7 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         self._data_zbycia.setDate(QDate(2026, 8, 20))
         self._przyczyna.setCurrentIndex(self._przyczyna.findData("S"))
         self._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
+        self._pole_przychod.setText("3000,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)

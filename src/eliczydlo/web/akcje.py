@@ -110,6 +110,7 @@ def uruchom(
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
     skrot_danych: bool = True,
+    pobierz: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -127,7 +128,8 @@ def uruchom(
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
     a nie wraca stara odmowa. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
     formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
-    drugi raz."""
+    drugi raz. `pobierz` (adres pliku, który operacja zapisała) daje pod wynikiem link „Pobierz plik”;
+    pusty znaczy brak linku."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -151,6 +153,7 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
+            "pobierz": pobierz,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

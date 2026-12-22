@@ -308,3 +308,64 @@ def test_wydruk_pit36_zapisuje_plik_i_oddaje_go_do_pobrania(klient, csrf_sesji, 
     assert plik.exists()
     assert odp.content == plik.read_bytes()
     assert b"PIT-36" in odp.content
+
+
+MALZONEK = {
+    "malzonek_nip": "80010100109",
+    "malzonek_imie": "Anna",
+    "malzonek_nazwisko": "Testowa",
+    "malzonek_data_urodzenia": "1980-01-01",
+    "malzonek_przychod": "20000,00",
+    "malzonek_koszty": "250,00",
+    "malzonek_zaliczka": "1000",
+    "malzonek_skladki_spoleczne": "0,00",
+}
+
+
+def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
+    """Pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła: zaznaczony
+    checkbox albo radio, niezaznaczonych nie."""
+    poczatek = html.index(f'action="{akcja}"')
+    koniec = html.index("</form>", poczatek)
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", html[poczatek:koniec]):
+        nazwa = re.search(r'\sname="(\w+)"', znacznik)
+        wartosc = re.search(r'\svalue="([^"]*)"', znacznik)
+        if nazwa is None or wartosc is None:
+            continue
+        typ = re.search(r'\stype="(\w+)"', znacznik)
+        if typ is not None and typ.group(1) in ("checkbox", "radio") and re.search(r"\schecked\b", znacznik) is None:
+            continue
+        pola[nazwa.group(1)] = wartosc.group(1)
+    return pola
+
+
+def test_pola_formularza_pomija_niezaznaczone_pola_wyboru():
+    html = (
+        '<form action="/x"><input type="checkbox" name="a" value="1">'
+        '<input type="radio" name="b" value="2" checked><input type="text" name="c" value="3"></form>'
+    )
+    assert _pola_formularza(html, "/x") == {"b": "2", "c": "3"}
+
+
+def test_zmiana_adresu_na_stronie_zachowuje_malzonka(klient, csrf_sesji, baza_ksiegowa, skala):
+    """Formularz startuje z zapisanymi danymi, więc poprawka numeru domu wysłana ze strony nie kasuje
+    małżonka (wspólne rozliczenie zostaje wspólne). Przed poprawką pola były puste i zapis tworzył
+    rozliczenie indywidualne."""
+    assert _dane(klient, csrf_sesji, token="pit36-dane-malzonek-0001", **MALZONEK).status_code == 200
+
+    ekran = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+    assert ekran.status_code == 200, ekran.text
+    pola = _pola_formularza(ekran.text, "/podatki/pit36-dane")
+    assert pola["malzonek_nip"] == MALZONEK["malzonek_nip"]
+    assert pola["nr_domu"] == DANE_ADRESOWE["nr_domu"]
+    pola["nr_domu"] = "7"
+
+    odp = klient.post("/podatki/pit36-dane", data=pola)
+
+    assert odp.status_code == 200, odp.text
+    # Wiersz z połączenia to sqlite3.Row, a Row nie równa się krotce: porównujemy te same wartości po tuple.
+    wiersz = baza_ksiegowa.execute(
+        "SELECT nr_domu, malzonek_identyfikator FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone()
+    assert tuple(wiersz) == ("7", "80010100109")

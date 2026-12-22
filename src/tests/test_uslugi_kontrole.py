@@ -550,6 +550,7 @@ def test_prog_skali_liczy_od_podstawy_po_odliczeniu_straty(conn_skala: sqlite3.C
         kwota=Decimal("100000.00"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0.00"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
     podatki_straty.wstaw_odliczenie(

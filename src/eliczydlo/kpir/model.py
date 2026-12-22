@@ -655,8 +655,9 @@ def zaksieguj_fakture_zakupu(
 
     Zwykła faktura (KSeF albo spoza KSeF) wchodzi do KPiR w roku wystawienia i nie
     wcześniej niż w miesiącu wystawienia: koszt potrąca się w roku poniesienia (art. 22 ust. 4
-    ustawy o PIT), a dzień poniesienia to dzień wystawienia (art. 22 ust. 6b). Ustawa nie daje
-    wyboru metody, a wpis w późniejszym miesiącu tego roku przechodzi: przesuwa koszt miesięczny,
+    ustawy o PIT), a dzień poniesienia to dzień wystawienia (art. 22 ust. 6b). Program obsługuje tylko
+    metodę uproszczoną (art. 22 ust. 6 PIT dopuszcza też memoriałową, której tu nie ma), więc wpis
+    w późniejszym miesiącu tego roku przechodzi: przesuwa koszt miesięczny,
     nie roczny.
 
     Zwraca `None` (i NIE księguje nic), jeśli sprzedawcą jest
@@ -732,7 +733,8 @@ def zaksieguj_fakture_zakupu(
             if miesiac[:4] != wystawiona[:4]:
                 raise KpirError(
                     f"Faktura {row['numer_faktury']} z {wystawiona} jest kosztem roku {wystawiona[:4]}, "
-                    f"a podano miesiąc {miesiac}. Koszt uproszczony potrąca się w roku poniesienia "
+                    f"a podano miesiąc {miesiac}. Program prowadzi KPiR tylko metodą uproszczoną, w której koszt "
+                    f"potrąca się w roku poniesienia "
                     f"(art. 22 ust. 4 ustawy o PIT): wpis idzie w roku {wystawiona[:4]}, "
                     f"od miesiąca {wystawiona[:7]} do grudnia.",
                     kod="kpir.rok_inny_niz_wystawienia",
@@ -850,7 +852,20 @@ def zaksieguj_fakture_zakupu(
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
             kol3 = None
-            kol5 = row["dostawca_nr_vat"]
+            # Numer dostawcy spoza Polski bez własnego prefiksu (same cyfry) dostaje kod kraju dostawcy,
+            # bo JPK czyta kod z dwóch pierwszych znaków. Numer z prefiksem (IE1234567FA) zostaje jak był.
+            kraj = row["kraj_dostawcy"]
+            nr = row["dostawca_nr_vat"]
+            if kraj and kraj != "PL" and nr:
+                # Ta sama reguła co JPK_PKPiR (`jpk/pkpir.py`): kod kraju dostawcy plus numer bez kodu. Przedrostek
+                # VAT UE (EL dla Grecji) rozpoznaje klasyfikator, a nie to, czy dwa pierwsze znaki są literami.
+                # Import leniwy: `rejestr_vat` czyta `kpir`, więc import na poziomie modułu tworzyłby cykl.
+                from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
+
+                dostawca = klasyfikuj_dostawce(kraj, nr)
+                kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
+            else:
+                kol5 = nr
             if row["waluta"] == "PLN":
                 opis_przeliczenia = f"{_fmt(_dec(row['netto']))} PLN"
             else:

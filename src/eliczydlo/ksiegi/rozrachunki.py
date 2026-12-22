@@ -1084,6 +1084,21 @@ class PozycjaWyciaguDoRozliczenia:
     faktura_sprzedazy_id: int | None
     faktura_zakupu_id: int | None
     pewnosc_dopasowania: str
+    #: Przydziały rozdzielonej zapłaty zakupu (C001#9): faktura zakupu i kwota w złotych. Pozycja z przydziałami nie
+    #: ma FK na fakturę, więc domknięcie rozlicza każdy przydział osobno.
+    przydzialy_zakupu: tuple[tuple[int, Decimal], ...] = ()
+
+
+def _przydzialy_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> tuple[tuple[int, Decimal], ...]:
+    """Przydziały rozdzielonej zapłaty zakupu (`bank.dopasowanie.rozdziel_zaplate_zakupu`) dla jednej pozycji."""
+    return tuple(
+        (int(w[0]), Decimal(int(w[1])).scaleb(-2))
+        for w in conn.execute(
+            "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+            "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            (pozycja_id,),
+        ).fetchall()
+    )
 
 
 def pozycje_wyciagu_bez_rozliczenia(
@@ -1112,7 +1127,11 @@ def pozycje_wyciagu_bez_rozliczenia(
                w.pewnosc_dopasowania AS pewnosc_dopasowania
           FROM wyciag_pozycja AS w
          WHERE (w.faktura_sprzedazy_id IS NOT NULL
-                OR w.faktura_zakupu_id IS NOT NULL)
+                OR w.faktura_zakupu_id IS NOT NULL
+                OR EXISTS (
+                SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS p
+                 WHERE p.pozycja_id = w.id
+           ))
            AND NOT EXISTS (
                 SELECT 1 FROM rozliczenie_rozrachunku AS r
                  WHERE r.wyciag_pozycja_id = w.id
@@ -1170,6 +1189,7 @@ def pozycje_wyciagu_bez_rozliczenia(
                 None if w["faktura_zakupu_id"] is None else int(w["faktura_zakupu_id"])
             ),
             pewnosc_dopasowania=str(w["pewnosc_dopasowania"] or ""),
+            przydzialy_zakupu=_przydzialy_zakupu(conn, int(w["id"])),
         )
         for w in conn.execute(sql, tuple(parametry)).fetchall()
     ]

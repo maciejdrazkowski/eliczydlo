@@ -176,6 +176,17 @@ def sprawdz(kod_vat: str, *, nip_pytajacego: str, client: httpx.Client | None = 
             blad=f"VIES: {', '.join(kody) or 'usługa odrzuciła zapytanie'}",
         )
 
+    # `userError` inny niż pusty, VALID i INVALID to awaria usługi państwa członkowskiego (np. MS_UNAVAILABLE),
+    # a odpowiedź bywa wtedy `valid: false`. Bez tej gałęzi awaria wyglądałaby jak brak rejestracji kontrahenta.
+    kod_uzytkownika = str(dane.get("userError") or "")
+    if kod_uzytkownika not in ("", "VALID", "INVALID"):
+        return WynikVies(
+            kod_panstwa=panstwo,
+            vat=numer,
+            wazny=None,
+            blad=f"usługa VIES zwróciła {kod_uzytkownika}",
+        )
+
     wazny = dane.get("valid")
     if not isinstance(wazny, bool):
         return WynikVies(
