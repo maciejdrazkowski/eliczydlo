@@ -8447,6 +8447,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_koszty=args.malzonek_koszty or "",
             malzonek_zaliczka=args.malzonek_zaliczka or "",
             malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
+            malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -19057,6 +19058,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     pit36_dane_parser.add_argument(
         "--malzonek-skladki-spoleczne", default=None,
         help="składki na ubezpieczenia społeczne małżonka za rok, zł z groszami (poz. 209)",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-sposob-zaliczek", choices=["miesieczne", "kwartalne", "uproszczone"], default=None,
+        help="sposób wpłacania zaliczek małżonka: kwartalne idzie do P_53, uproszczone do P_55, miesieczne nie "
+        "ma pozycji; bez flagi zostaje wartość zapisana wcześniej, a brak wartości to odmowa zeznania",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
