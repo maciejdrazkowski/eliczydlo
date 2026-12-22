@@ -11928,6 +11928,18 @@ def usun_nieobecnosc_zus_rsa(
     )
 
 
+def usun_wniosek_wyrownania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wniosek_id: int,
+) -> None:
+    """Cofa wniosek o wyrównanie złożony bez wpisu 311: ta sama funkcja co CLI
+    `place zasilek-zus wniosek-wyrownania-usun`, okno i strona."""
+    uslugi_place.usun_wniosek_wyrownania(cfg, conn, kontekst=kontekst, wniosek_id=wniosek_id)
+
+
 def zloz_wniosek_wyrownania_macierzynskiego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -11936,9 +11948,9 @@ def zloz_wniosek_wyrownania_macierzynskiego(
     umowa_id: int,
     miesiac_naleznosci: str,
     data_porodu_tekst: str,
-) -> int:
+) -> uslugi_place.WynikWnioskuWyrownania:
     """Wniosek o wyrównanie do 100 % (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311: ta sama funkcja co CLI
-    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku."""
+    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku i komunikat."""
     return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
         cfg,
         conn,
