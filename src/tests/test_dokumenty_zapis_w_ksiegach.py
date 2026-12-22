@@ -221,13 +221,14 @@ def test_powiazanie_bez_zapisu_z_werdyktem_duplikat_nie_blokuje(conn):
     assert uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03") == []
 
 
-def test_odwiazanie_zdejmuje_powiazanie_i_zapisuje_wartosci_przed_i_po(conn):
+def test_odwiazanie_zdejmuje_powiazanie_i_zapisuje_wartosci_przed_i_po(spolka):
     """Błędne powiązanie bez zapisu w księgach da się cofnąć. Dziennik niesie wartości przed i po, więc widać,
     co było powiązane."""
+    cfg, conn = spolka
     faktura = _faktura_zakupu(conn, numer="FZ/2027/6")
     dokument = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-odwiaz", numer="FZ/2027/6")
 
-    uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument, kontekst=kontekst_testowy())
 
     assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)).fetchone()) == (
         None,
@@ -241,15 +242,16 @@ def test_odwiazanie_zdejmuje_powiazanie_i_zapisuje_wartosci_przed_i_po(conn):
     assert json.loads(dziennik[0][1])["encja_id"] is None
 
 
-def test_odwiazanie_odmawia_gdy_faktura_ma_zapis_w_ksiegach(conn):
+def test_odwiazanie_odmawia_gdy_faktura_ma_zapis_w_ksiegach(spolka):
     """Zapis w księgach oparty na dokumencie blokuje odwiązanie: najpierw storno, dopiero potem zdjęcie. Odmowa
     przed zmianą, więc powiązanie zostaje, a dziennik nie ma wpisu."""
+    cfg, conn = spolka
     faktura = _faktura_zakupu(conn, numer="FZ/2027/7")
     dokument = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-odwiaz-zapis", numer="FZ/2027/7")
     _zadekretuj(conn, dokument_id=dokument, opis="Faktura zakupu FZ/2027/7")
 
     with pytest.raises(DokumentyError) as blad:
-        uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+        uslugi_dokumenty.odwiaz(cfg, conn, dokument, kontekst=kontekst_testowy())
 
     assert blad.value.kod == "dokumenty.zapis_w_ksiegach"
     assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)).fetchone()) == (
@@ -259,14 +261,15 @@ def test_odwiazanie_odmawia_gdy_faktura_ma_zapis_w_ksiegach(conn):
     assert conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'").fetchone()[0] == 0
 
     dekretacja.stornuj_dokument(conn, dokument_id=dokument, data_zaksiegowania=date(2027, 4, 1), opis="Storno")
-    uslugi_dokumenty.odwiaz(conn, dokument, kontekst=kontekst_testowy())
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument, kontekst=kontekst_testowy())
     assert conn.execute("SELECT encja_typ FROM dokument WHERE id = ?", (dokument,)).fetchone()[0] is None
 
 
-def test_skan_dopiety_do_zaksiegowanej_faktury_odpina_sie_bez_storna(conn):
+def test_skan_dopiety_do_zaksiegowanej_faktury_odpina_sie_bez_storna(spolka):
     """G-2. Zapis w księgach stoi na dokumencie źródłowym (XML z KSeF, czynny dekret). Skan dopięty do tej samej faktury
     nie jest podstawą zapisu, więc odwiązanie go przechodzi, a źródło zostaje powiązane z fakturą i z zapisem.
     Dane fikcyjne."""
+    cfg, conn = spolka
     faktura = _faktura_zakupu(conn, numer="FZ/2027/9")
     zrodlo = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-g2-zrodlo", numer="FZ/2027/9")
     _zadekretuj(conn, dokument_id=zrodlo, opis="Faktura zakupu FZ/2027/9")
@@ -281,7 +284,7 @@ def test_skan_dopiety_do_zaksiegowanej_faktury_odpina_sie_bez_storna(conn):
     ).lastrowid
     conn.commit()
 
-    uslugi_dokumenty.odwiaz(conn, int(skan), kontekst=kontekst_testowy())
+    uslugi_dokumenty.odwiaz(cfg, conn, int(skan), kontekst=kontekst_testowy())
 
     assert tuple(conn.execute("SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (skan,)).fetchone()) == (
         None,
@@ -304,7 +307,7 @@ def test_odwiazanie_zrodla_zaksiegowanej_faktury_podaje_dosłowne_kroki(spolka):
     dekret = _zadekretuj_zwykla_droga(cfg, conn, faktura)
 
     with pytest.raises(DokumentyError) as blad:
-        uslugi_dokumenty.odwiaz(conn, zrodlo, kontekst=kontekst_testowy())
+        uslugi_dokumenty.odwiaz(cfg, conn, zrodlo, kontekst=kontekst_testowy())
     assert blad.value.kod == "dokumenty.zapis_w_ksiegach"
     komunikat = str(blad.value)
     assert "jego czynny dekret księguje tę encję" in komunikat
@@ -318,11 +321,49 @@ def test_odwiazanie_zrodla_zaksiegowanej_faktury_podaje_dosłowne_kroki(spolka):
         opis="Storno FZ/2027/10",
     )
     with pytest.raises(DokumentyError) as blad:
-        uslugi_dokumenty.odwiaz(conn, zrodlo, kontekst=kontekst_testowy())
+        uslugi_dokumenty.odwiaz(cfg, conn, zrodlo, kontekst=kontekst_testowy())
     komunikat = str(blad.value)
     assert "jest dokumentem źródłowym faktury" in komunikat
     assert "python -m eliczydlo ksiegi dekret wycofaj-vat --dekret <id dekretu>" in komunikat
     assert "storno dekretu" not in komunikat
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    """JDG na KPiR: tor bez dekretów, więc odmowa `odwiaz` nie może podać polecenia storna ani wycofania VAT."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie JDG"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowy JDG",
+        data_rozpoczecia=_START,
+        forma_prawna="jdg",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    polaczenie = db.polacz(wynik.sciezka_bazy)
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+def test_jdg_odmowa_odwiazania_mowi_gdzie_zapis_stoi_bez_polecen_dekretowych(jdg):
+    """Zaksięgowana faktura zakupu w JDG: zapis stoi w KPiR, więc odmowa mówi to i że program go nie zdejmuje.
+    Storna i wycofania VAT nie podaje, bo JDG nie ma dekretów, a polecenie `ksiegi dekret` nie dałoby się wykonać.
+    Dane fikcyjne."""
+    cfg, conn = jdg
+    faktura = _faktura_zakupu(conn, numer="FZ/2027/11")
+    zrodlo = _dokument_wskazujacy(conn, faktura_id=faktura, hash_="hash-jdg-kpir", numer="FZ/2027/11")
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?", (faktura,))
+    conn.commit()
+
+    with pytest.raises(DokumentyError) as blad:
+        uslugi_dokumenty.odwiaz(cfg, conn, zrodlo, kontekst=kontekst_testowy())
+
+    assert blad.value.kod == "dokumenty.zapis_w_ksiegach"
+    komunikat = str(blad.value)
+    assert "Zapis stoi w KPiR i w rejestrze VAT, a program go nie zdejmuje." in komunikat
+    assert "ksiegi dekret" not in komunikat
+    assert "storno" not in komunikat
+    assert conn.execute("SELECT encja_typ FROM dokument WHERE id = ?", (zrodlo,)).fetchone()[0] == "faktura_zakupu"
 
 
 def test_dwa_dokumenty_jednej_faktury_to_jeden_koszt(conn):

@@ -114,6 +114,11 @@
       <input type="text" id="data-wystawienia-{{ p.id }}" name="data_wystawienia" autocomplete="off" placeholder="{{ p.data_wystawienia }}">
       <label for="data-sprzedazy-{{ p.id }}">Data sprzedaży: RRRR-MM-DD; puste = data z planu. Ta data decyduje o przychodzie PIT i okresie VAT.</label>
       <input type="text" id="data-sprzedazy-{{ p.id }}" name="data_sprzedazy" autocomplete="off">
+      <label for="okres-od-{{ p.id }}">Okres rozliczeniowy od (RRRR-MM-DD; wymagany, gdy usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 nie ma okresu w planie)</label>
+      <input type="text" id="okres-od-{{ p.id }}" name="okres_od" autocomplete="off">
+      <label for="okres-do-{{ p.id }}">Okres rozliczeniowy do (RRRR-MM-DD; równy dacie sprzedaży)</label>
+      <input type="text" id="okres-do-{{ p.id }}" name="okres_do" autocomplete="off">
+      <label><input type="checkbox" name="potwierdzenie_wywozu" value="tak"> Potwierdzam wywóz towaru poza UE (0 EX do nabywcy z UE); plan tego nie niesie, więc bez zaznaczenia odmowa.</label>
       {% if p.ostrzezenie_9a %}
       <p class="komunikat komunikat-blad" role="alert" id="ostrzezenie-9a-{{ p.id }}">{{ p.ostrzezenie_9a }}</p>
       <label><input type="checkbox" name="potwierdzam_9a" value="on" required> Rozumiem ryzyko utraty podatku liniowego (art. 9a ust. 3 ustawy o PIT) i świadomie wystawiam fakturę.</label>
