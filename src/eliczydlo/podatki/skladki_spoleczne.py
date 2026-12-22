@@ -1573,7 +1573,8 @@ def _skladki_wspolnika(
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
     daje odmowę z `okres_obejmujacy_miesiac`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
-    if okres.chorobowa is None:
+    chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
+    if chorobowa is None:
         raise PodatkiError(
             f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
             "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
@@ -1586,7 +1587,7 @@ def _skladki_wspolnika(
         podatki_wspolnik.KOD_TYTULU,
         podstawa,
         poczatek,
-        chorobowe_oplacana=okres.chorobowa,
+        chorobowe_oplacana=chorobowa,
     )
     return replace(wynik, fp_fs=_skladka_fp_fs(conn, podstawa, poczatek))
 def _wymagaj_jednych_wakacji_w_roku(conn: sqlite3.Connection, wlasciciel: int, miesiac: str) -> None:

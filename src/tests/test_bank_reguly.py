@@ -1515,6 +1515,23 @@ def test_zeznanie_pit28_blokuje_zaliczke_pit_przy_usunieciu_i_zapisie(cfg, conn)
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == [wplata_id]
 
 
+def test_pit28_blokuje_usuniecie_i_zapis_zaliczki_ryczaltu(cfg, conn):
+    """Zaliczka ryczałtu za 2026-12 wchodzi kwotą do PIT-28 (poz. 236), więc po złożeniu PIT-28 nie da się jej
+    usunąć ani dopisać za ten sam rok. Bez gałęzi rodzaju ryczałtu odmowa nie padała i rejestr rozjeżdżał się z zeznaniem."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, data_wplaty=date(2027, 1, 20), okres="2026-12", kwota=Decimal("1000.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, wplata_id)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-28 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, data_tekst="2027-01-20", okres="2026-11", kwota_tekst="1000,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU) == [wplata_id]
+
+
 def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
     """Zeznanie skalowe PIT-36 nie odlicza składki zdrowotnej, więc jego złożenie nie blokuje składki.
     Blokuje ją wyłącznie PIT-36L."""

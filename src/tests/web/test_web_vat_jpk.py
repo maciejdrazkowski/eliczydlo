@@ -34,9 +34,11 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -56,6 +58,16 @@ WYTWORZENIE = datetime(2026, 10, 1, 12, 0, 0)
 
 def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
+
+
+MIESIACE_2026 = tuple(f"2026-{miesiac:02d}" for miesiac in range(1, 13))
+
+
+def _nadwyzka_zero(baza_ksiegowa, ustawienia, okresy=MIESIACE_2026) -> None:
+    """Firma czynna od początku roku bez deklaracji JPK w programie: P_39 okresu to nadwyżka wpisana jawnie przez
+    usługę jako zero, a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`)."""
+    for okres in okresy:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, okres, "0", kontekst=_kontekst(ustawienia))
 
 
 @pytest.fixture
@@ -229,6 +241,7 @@ def test_v7m_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
 @pokrywa_mutacje("generuj_jpk_v7k")
 def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie):
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     # Kwartalnik czynny od początku roku: bramka metody (art. 99 ust. 3
     # ustawy o VAT) przepuszcza generację JPK_V7K tylko przy profilu
     # kwartalnym obejmującym cały okres.
@@ -301,6 +314,7 @@ def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, 
     """Sprzedaż 1000 zł netto i 230 zł VAT w lipcu. Plik za wrzesień niesie deklarację całego kwartału, więc
     P_38 wynosi 230 zł, choć we wrześniu sprzedaży nie ma. Plik za lipiec deklaracji nie ma."""
     zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2025, 1, 1),
@@ -376,10 +390,10 @@ def test_pkpir_nie_dotyczy_spolki(klient, konto, zegar, ustawienia, baza_ksiegow
 
 
 @pytest.fixture
-def firma_czynna(baza_ksiegowa):
+def firma_czynna(baza_ksiegowa, ustawienia):
     """Podatnik czynny, metoda MIESIĘCZNA — realny profil w kartotece,
     nie łatka odczytu: ekran rozstrzyga po nim i rodzaj JPK (V7M/V7K),
-    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT)."""
+    i status „czynny” (art. 99 ust. 2 i 3 ustawy o VAT). Nadwyżka z poprzedniego okresu jest jawnym zerem."""
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -390,6 +404,7 @@ def firma_czynna(baza_ksiegowa):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
 
 
 @pytest.fixture
@@ -687,6 +702,48 @@ def test_sumy_podatnika_kwartalnego_sa_za_miesiac_i_tak_sie_nazywaja(
     assert p_38 is not None and "690,00" in p_38.group(1)
 
 
+def test_kwartalnik_widzi_naliczony_miesiaca_bez_p39_i_bez_kwot_kwartalu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Kwartalnik ogląda wrzesień bez wpisu nadwyżki z poprzedniego kwartału. Sekcja sum ma podatek naliczony
+    miesiąca i nie ma w niej P_48, P_51, P_53 ani P_62 (kwoty kwartału i nadwyżki z poprzedniego kwartału), ani
+    powodu o nieznanym P_39. Ręcznie: sprzedaż wrzesień 3000,00 zł netto z VAT 690,00 zł daje P_38 690,00 zł;
+    zakup wrzesień 1000,00 zł netto z VAT 230,00 zł z pełnym prawem do odliczenia daje naliczony miesiąca 230,00 zł."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "3000.00", "690.00")
+    faktura_zakupu_id = _dodaj_fakture_zakupu(baza_ksiegowa, netto="1000.00", vat="230.00", data="2026-09-10")
+    rejestr_vat.zasilanie_zakup(baza_ksiegowa, faktura_zakupu_id, prawo_do_odliczenia="pelne")
+    baza_ksiegowa.commit()
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    sekcja = strona.text[strona.text.index('id="sumy-jpk"'):]
+    sekcja = sekcja[: sekcja.index("</section>")]
+    assert "nieznane" not in sekcja
+    assert "P_48" not in sekcja
+    assert "P_51" not in sekcja
+    assert "P_53" not in sekcja
+    assert "P_62" not in sekcja
+    naliczony = re.search(
+        r'Podatek naliczony miesiąca \(bez nadwyżki z poprzedniego kwartału\)</div>\s*<div class="wartosc">([^<]*)</div>',
+        sekcja,
+    )
+    assert naliczony is not None and "230,00" in naliczony.group(1)
+    p_38 = re.search(r'P_38 \(należny\)</div>\s*<div class="wartosc">([^<]*)</div>', sekcja)
+    assert p_38 is not None and "690,00" in p_38.group(1)
+
+
 def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
     klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
 ):
@@ -835,6 +892,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     w zapisanej deklaracji kwartalnej (wiersz `jpk_v7k_deklaracja`), jak w oknie i w CLI. Profil kwartalny,
     bo JPK_V7K za miesięczny profil jest odmawiany (art. 99 ust. 3 ustawy o VAT)."""
     csrf = zaloguj(klient, zegar)
+    _nadwyzka_zero(baza_ksiegowa, ustawienia)
     podatki_profil.zapisz(
         baza_ksiegowa,
         obowiazuje_od=date(2026, 1, 1),
@@ -1320,3 +1378,32 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         assert "Content-Disposition" not in odp.headers
         assert odmowa_sierpnia in odp.text
         assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
+
+
+@pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")
+def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odmawia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Skutek w bazie: P_39 wpisany z deklaracji poza programem trafia do `jpk_nadwyzka_otwarcia` z kwotą zaokrągloną
+    do grosza i zostawia wpis `jpk_nadwyzka_otwarcia_ustawiona` w dzienniku. Kwota, której nie da się odczytać, to
+    odmowa (409): wiersz i dziennik bez zmian."""
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'")
+
+    odp = klient.post(
+        "/vat-jpk/nadwyzka-otwarcia",
+        data=_dane(csrf, okres=OKRES, kwota="1234,5"),
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute("SELECT okres, kwota FROM jpk_nadwyzka_otwarcia").fetchall() == [(OKRES, "1234.50")]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
+
+    odmowa = klient.post(
+        "/vat-jpk/nadwyzka-otwarcia",
+        data={"csrf": csrf, "token_operacji": TOKEN + "x", "okres": OKRES, "kwota": "dużo"},
+    )
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert baza_ksiegowa.execute("SELECT okres, kwota FROM jpk_nadwyzka_otwarcia").fetchall() == [(OKRES, "1234.50")]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1

@@ -1,10 +1,10 @@
 """Skrzynka pracy pokazuje terminy zgłoszeń ZUS: ZUA z umowy płacowej i ZWUA właściciela przy zakończeniu JDG.
 
-Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, bez przesunięcia
-na dzień roboczy):
+Terminy liczone ręcznie z art. 36 ust. 4 i 11 ustawy o systemie ubezpieczeń społecznych (7 dni, z przesunięciem
+z soboty albo dnia wolnego na następny dzień roboczy):
 
 * umowa od 4.01.2027 (poniedziałek): 4.01 + 7 dni = 11.01.2027;
-* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, bez przesunięcia;
+* umowa od 2.01.2027 (sobota): 2.01 + 7 dni = 9.01.2027, sobota, przesunięte na poniedziałek 11.01.2027;
 * działalność zakończona 30.09.2027 (czwartek): wyrejestrowanie z 1.10.2027, termin 30.09 + 7 dni = 7.10.2027.
 
 Pozycja znika, gdy plik zgłoszenia, który program wytworzył, jest odnotowany w rejestrze złożeń jako złożony.
@@ -84,14 +84,16 @@ def test_umowa_od_4_stycznia_pokazuje_zua_do_11_stycznia(tmp_path, conn, konteks
     assert f"python -m eliczydlo zus zgloszenie --rodzaj ZUA --umowa {umowa_id}" in terminy[0].opis
 
 
-def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_bez_przesuniecia(tmp_path, conn, kontekst):
+def test_umowa_od_2_stycznia_termin_9_stycznia_w_sobote_przesuwa_sie_na_11_stycznia(tmp_path, conn, kontekst):
+    """Koniec terminu 9.01.2027 przypada na sobotę, więc termin przechodzi na poniedziałek 11.01 (niedziela 10.01
+    też jest dniem wolnym). Program pokazuje datę przesuniętą i ustawową 9.01, jak przy każdym przesunięciu."""
     cfg = _cfg(tmp_path)
     assert date(2027, 1, 2).weekday() == 5 and date(2027, 1, 9).weekday() == 5
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-02")
 
     terminy = _zua_umowy(uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 2)), umowa_id)
 
-    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 9), date(2027, 1, 9))]
+    assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 1, 11), date(2027, 1, 9))]
 
 
 def test_termin_zua_minely_nie_wraca_na_liste(tmp_path, conn, kontekst):

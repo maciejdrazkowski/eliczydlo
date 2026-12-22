@@ -51,6 +51,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -571,7 +572,18 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
 
 
 def _vat_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Decimal | None, str]:
-    """Należny VAT miesiąca `(kwota, "")` albo `(None, powód)`, gdy P_39 miesiąca jest nieznane."""
+    """Należny VAT miesiąca `(kwota, "")` albo `(None, powód)`, gdy P_39 okresu jest nieznane. Podatnik kwartalny
+    ma jedną należność za kwartał (art. 103 ust. 2 ustawy o VAT): P_51 deklaracji kwartalnej w ostatnim miesiącu
+    kwartału, a w dwóch pierwszych zero."""
+    if rv_nabycie.okres_kwartalny(conn, okres):
+        if int(okres[5:7]) % 3:
+            return Decimal("0"), ""
+        kwartal = jpk_dane.zbierz_kwartal(
+            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        ).kwartal_dane
+        return jpk_dane.odczyt_lub_powod(
+            lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.p_51_do_zaplaty)
+        )
     return jpk_dane.odczyt_lub_powod(
         lambda: jpk_dane.nalezny_vat_po_obnizeniu(
             conn,

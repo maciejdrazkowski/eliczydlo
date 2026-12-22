@@ -389,6 +389,23 @@ def test_podglad_ostatniego_miesiaca_pokazuje_kwartal(conn, cfg):
     assert "VAT-7K (17)" in podglad.tekst()
 
 
+def test_miesiac_kwartalnika_nie_zadaje_nadwyzki_z_poprzedniej_deklaracji(conn):
+    """Kwartalnik w miesiącu 2 i 3 kwartału nie ma deklaracji za poprzedni miesiąc w programie i nie musi ją mieć:
+    jego ewidencja nie niesie P_39. Dawniej `zbierz` odmawiał `jpk.brak_nadwyzki_otwarcia`, a ekran statusu padł. Kwoty
+    kwartału i nadwężka deklaracji dalej liczą się w `zbierz_kwartal`."""
+    _profil_vat(conn, czestotliwosc="kwartalna")
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/5", data="2026-05-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+
+    maj = jpk_dane.zbierz(conn, "2026-05")
+    assert maj.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert len(maj.sprzedaz) == 1
+    czerwiec = jpk_dane.zbierz(conn, "2026-06")
+    assert czerwiec.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+
+
 def test_podglad_kwartalny_nie_porownuje_p_z_ewidencja_miesiaca(conn, cfg):
     """Faktura z października: netto 1000,00 zł i VAT 230,00 zł (23%). Plik za
     grudzień niesie deklarację za cały kwartał, więc ręcznie: P_19 = 1000,

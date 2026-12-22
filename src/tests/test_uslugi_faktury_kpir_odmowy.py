@@ -17,9 +17,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import FakturyError, KpirError
+from eliczydlo.bledy import FakturyError, KpirError, KsefError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -36,6 +37,7 @@ from tests.test_integracja_faktury_kpir import (
     _wystaw_z_awaria_po_wysylce,
     _wystaw_zaliczke_przez_usluge,
     _zbuduj_dane,
+    _zbuduj_rozliczenie,
     _zbuduj_zaliczke,
     cfg,
     conn,
@@ -246,6 +248,51 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
+def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac(conn, cfg, kontekst):
+    """FP w stawce 0 powstała, zanim przygotowanie formularza zaczęło odmawiać. Reguła stawek FP nie siedzi
+    w `DaneFaktury`, więc taka faktura odtwarza się z bazy, korekta ją przyjmuje i dziedziczy flagę FP."""
+    def zbuduj(numer: str) -> DaneFaktury:
+        baza = _zbuduj_dane(numer)
+        return replace(
+            baza,
+            faktura_do_paragonu=True,
+            tryb_vat="vat",
+            pozycje=tuple(replace(p, stawka_vat="0") for p in baza.pozycje),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        fp = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            zbuduj,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+        odtworzona = faktury_odtworz.odtworz_z_bazy(conn, fp.wystawienie.faktura_id)
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=fp.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie sprzedaży",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert (odtworzona.faktura_do_paragonu, odtworzona.pozycje[0].stawka_vat) == (True, "0")
+    assert kor.kpir_wpis_id is None
+    assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
+    assert kor.dane.pozycje[0].stawka_vat == "0"
+
+
 def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kontekst):
     """Korekta TypKorekty=2 z datą 2027-01-02 bez remanentu 2027: odmowa przed rezerwacją numeru FK i przed
     wysyłką, a nie po wysłaniu do KSeF."""
@@ -407,10 +454,12 @@ def test_blad_rejestru_vat_po_wysylce_cofa_zapis_a_dokoncz_domyka_sprawe(conn, c
     assert len(_wysylki_faktur(zapytania)) == 1, "dokończenie nie wysyła faktury drugi raz"
 
 
-def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
+def test_storno_do_zamknietego_sierpnia_zostaje_biuru(conn, cfg, monkeypatch, kontekst):
     """Faktura w KSeF, miesiąc zamknięty. Odmowa mówi, czego brakuje, i nie podaje komendy, bo przychód
-    nie może iść do późniejszego miesiąca. Rejestr VAT jest zasilony mimo odmowy KPiR, a ręczne ujęcie
-    poza komunikatem domyka sprawę bez braków."""
+    nie może iść do późniejszego miesiąca. Program nie wpisuje przychodu do zamkniętego sierpnia i nie
+    przenosi go do września: faktura z 25.08 ma przychód w sierpniu (art. 14 ust. 1c PIT), więc wrzesień
+    nie jest poprawnym wynikiem. Faktura zostaje na liście niezaksięgowanych do rozstrzygnięcia przez biuro,
+    a rejestr VAT jest zasilony."""
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
@@ -424,32 +473,29 @@ def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kont
     braki = uslugi_faktury.niezaksiegowane(cfg, conn)
     assert len(braki) == 1 and braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
-    uslugi_kpir.zaksieguj_przychod_i_eksportuj(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        rok=2026,
-        miesiac="2026-09",
-        data_zdarzenia=date(2026, 9, 1),
-        nip_kontrahenta="1111111111",
-        nazwa_kontrahenta="Gmina Testowa",
-        opis="Faktura FV/2026/1 z 2026-08-25",
-        kwota_netto=Decimal("1234.56"),
-        nip_pracodawcow=[],
-        nr_ksef=_KSEF_NUMBER,
-        zrodlo_id=faktura_id,
-    )
-
-    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
-    conn.row_factory = sqlite3.Row
-    wpisy = conn.execute(
-        "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
-    ).fetchall()
-    assert [(w["miesiac"], w["kol11_razem_przychod"]) for w in wpisy] == [("2026-09", "1234.56")]
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2026,
+            miesiac="2026-08",
+            data_zdarzenia=date(2026, 8, 25),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura FV/2026/1 z 2026-08-25",
+            kwota_netto=Decimal("1234.56"),
+            nip_pracodawcow=[],
+            nr_ksef=_KSEF_NUMBER,
+            zrodlo_id=faktura_id,
+        )
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+    assert len(uslugi_faktury.niezaksiegowane(cfg, conn)) == 1
     vat = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchall()
-    assert [w["okres"] for w in vat] == ["2026-08"], "dokładnie jeden wiersz VAT, w sierpniu"
+    assert [w[0] for w in vat] == ["2026-08"], "dokładnie jeden wiersz VAT, w sierpniu"
 
 
 def test_dokonczenie_w_zamknietym_miesiacu_zwraca_odmowe_z_komenda(conn, cfg, monkeypatch, kontekst):
@@ -529,7 +575,7 @@ def test_wykonanie_zaliczki_calosc_ksieguje_netto_w_dniu_wykonania(conn, cfg, ko
     assert [z.faktura_id for z in uslugi_faktury.zaliczki_nierozliczone(conn)] == [zal_id]
 
     wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
     )
 
     assert wynik.netto == Decimal("10000.00")
@@ -554,7 +600,7 @@ def test_wykonanie_zaliczki_czesciowej_odmawia_a_rozliczenie_wnosi_netto_raz(con
 
     with pytest.raises(FakturyError, match="nie pokryła całości"):
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
         )
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
 
@@ -587,7 +633,7 @@ def test_rozliczenie_po_wykonaniu_zaliczki_odmawia_przed_numerem(conn, cfg, kont
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst)
     zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
 
     def zbuduj_roz(numer: str) -> DaneFaktury:
@@ -634,13 +680,177 @@ def test_wykonanie_zaliczki_drugi_raz_odmawia(conn, cfg, kontekst):
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst)
+    uslugi_faktury.zaksieguj_wykonanie_zaliczki(cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst)
 
     with pytest.raises(FakturyError, match="już w KPiR"):
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 5, 2), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 5, 2), kontekst=kontekst
         )
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+def _zbuduj_zaliczke_w_ratach(numer: str) -> DaneFaktury:
+    """Zamówienie 1000,00 zł netto (1230,00 zł brutto, 23 %). Zaliczka 615,00 zł brutto to połowa, a każda z dwóch
+    zaliczek niesie w XML pełne zamówienie."""
+    return replace(
+        _zbuduj_zaliczke_calosc(numer),
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa projektowa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1000.00"),
+                stawka_vat="23",
+            ),
+        ),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("615.00"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+
+
+def test_wykonanie_dwoch_zaliczek_pokrywajacych_zamowienie_ksieguje_obie(conn, cfg, kontekst):
+    """Ręcznie: dwie zaliczki po 615,00 zł brutto na zamówienie 1230,00 zł brutto. Suma równa się całości, więc
+    wykonanie księguje netto każdej zaliczki (615,00 / 1,23 = 500,00 zł) w dniu wykonania: razem 1000,00 zł,
+    dwa wpisy KPiR, każdy powiązany ze swoją zaliczką. Pojedyncza z tych zaliczek nie pokrywa całości, więc sama by odmawiała."""
+    zal_ids: list[int] = []
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        for _ in range(2):
+            zal = uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_zaliczke_w_ratach,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="ZAL",
+            )
+            zal_ids.append(zal.wystawienie.faktura_id)
+
+    wynik = uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+        cfg, conn, tuple(zal_ids), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+    )
+
+    assert wynik.netto == Decimal("1000.00")
+    assert [w.netto for w in wynik.zaliczki] == [Decimal("500.00"), Decimal("500.00")]
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute(
+        "SELECT zrodlo_id, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY zrodlo_id"
+    ).fetchall()
+    assert [(w["zrodlo_id"], w["kol11_razem_przychod"]) for w in wpisy] == [
+        (zal_ids[0], "500.00"),
+        (zal_ids[1], "500.00"),
+    ]
+    assert uslugi_faktury.zaliczki_nierozliczone(conn) == []
+
+
+def test_zapis_sladu_po_wysylce_nie_rzuca_gdy_baza_padla(conn, monkeypatch):
+    """Po przyjęciu faktury przez KSeF pełny dysk albo zablokowana baza mogą położyć też zapis śladu. Wtedy zdanie
+    dla właściciela wraca z numerem KSeF i zakazem ponownego wystawienia, a nie wyjątkiem, i mówi, że śladu nie ma."""
+
+    def padnij(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(uslugi_faktury.dziennik, "zapisz", padnij)
+
+    zdanie = uslugi_faktury.nie_dokonczono_po_wysylce(
+        conn,
+        faktura_id=7,
+        numer="FV/2026/7",
+        nr_ksef="1122003017-20261020-AAAA-BB",
+        slad="faktura_zaksiegowanie",
+        blad=RuntimeError("zapis KPiR"),
+    )
+
+    assert "1122003017-20261020-AAAA-BB" in zdanie
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in zdanie
+    assert "w dzienniku zdarzeń NIE ma" in zdanie
+
+
+def test_wysylka_jpk_bez_wyniku_zamyka_okres_wiersza(conn):
+    """Wysyłka JPK_V7M za październik bez zapisanego wyniku może już być w urzędzie. Wiersz za wrzesień liczy się
+    jako zamknięty, bo ten plik go niesie (metoda kasowa), a wiersz za listopad jeszcze nie."""
+    from eliczydlo.rejestr_vat import model as rv_model
+
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-10', 'prod', 'token_eus')"
+    )
+    conn.commit()
+
+    assert rv_model.okres_zamkniety_jpk(conn, "2026-09") is True
+    assert rv_model.okres_zamkniety_jpk(conn, "2026-11") is False
+
+
+def _utrata_odpowiedzi_ksef(*_a, **_k):
+    raise httpx.ReadTimeout("brak odpowiedzi KSeF")
+
+
+def test_wykonanie_zaliczki_odmawia_gdy_korekta_zaliczki_ma_otwarta_probe(conn, cfg, kontekst, monkeypatch):
+    """ZAL 123,00 zł brutto na zamówienie 1000,00 zł netto, korygowana na 369,00 zł. Wysyłka korekty (KOR_ZAL) nie
+    dostaje odpowiedzi, więc szkic zostaje 'robocza' z otwartą próbą: KSeF mógł ją już przyjąć. Wykonanie odmawia
+    kodem `ksef.nierozstrzygnieta_wysylka` przed zapisem. Zaliczka jest też za mała, więc bez tej odmowy padłaby
+    odmową „nie pokryła całości”; to rozróżnia obie przyczyny. Liczba wpisów KPiR zostaje."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    zal_id = zal.wystawienie.faktura_id
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            uslugi_faktury.koryguj_i_zaksieguj(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej=zal.dane.numer,
+                nowa_kwota_zaplaty=Decimal("369.00"),
+                przyczyna="Zwiekszenie zaliczki",
+                typ_korekty=2,
+                data_wystawienia=date(2026, 8, 25),
+                dzisiaj=date(2026, 8, 25),
+                srodowisko="test",
+                http=client,
+            )
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert "FK/2026/1" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
+def test_wykonanie_zaliczki_odmawia_gdy_roz_ma_otwarta_probe(conn, cfg, kontekst, monkeypatch):
+    """ZAL 123,00 zł brutto na zamówienie 1000,00 zł netto, rozliczana fakturą ROZ. Wysyłka ROZ nie dostaje
+    odpowiedzi, więc szkic ROZ zostaje 'robocza' z otwartą próbą, a jego `rozliczenie_zaliczki` wiąże tę zaliczkę.
+    ROZ mogła już przyjąć KSeF i wnieść to samo netto, więc wykonanie odmawia kodem `ksef.nierozstrzygnieta_wysylka`."""
+    zal = _wystaw_zaliczke_przez_usluge(conn, cfg, kontekst)
+    zal_id = zal.wystawienie.faktura_id
+    zaliczki = uslugi_faktury.zaliczki_do_rozliczenia(conn, (zal_id,))
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _utrata_odpowiedzi_ksef)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                _zbuduj_rozliczenie(zaliczki),
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="online",
+                srodowisko="test",
+                http=client,
+                kontekst=kontekst,
+                seria="ROZ",
+                zaliczki_ids=(zal_id,),
+            )
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    with pytest.raises(KsefError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
 
 
 # --- Wiersz poleceń `faktury zaliczka`: wynik po wysyłce ----------------------
@@ -964,7 +1174,61 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
     przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
     with pytest.raises(FakturyError) as blad:
         uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+            cfg, conn, (zal_id,), data_wykonania=date(2026, 4, 20), kontekst=kontekst
         )
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
+def test_blad_eksportu_przy_dokonczeniu_wraca_wynikiem_a_zapis_zostaje(conn, cfg, monkeypatch, kontekst):
+    """Awaria po wysyłce zostawia księgi puste. Dokończenie zapisuje KPiR i rejestr VAT, a potem eksport
+    pada (plik zablokowany). Zapis jest już zatwierdzony, więc błąd wraca wynikiem z numerem KSeF i poleceniem,
+    a nie wyjątkiem, który zachęca do drugiego wysłania (AGENTS, reguła 8). Kwota policzona ręcznie:
+    zwolnienie, netto 1234,56 zł, więc przychód w KPiR 1234,56 zł."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+
+    def zablokowany(*_a, **_kw):
+        raise PermissionError("plik eksportu otwarty w Excelu")
+
+    monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", zablokowany)
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.nie_dokonczono is not None
+    assert _KSEF_NUMBER in wynik.nie_dokonczono
+    assert "PermissionError" in wynik.nie_dokonczono
+    assert "NIE WYSTAWIAJ" in wynik.nie_dokonczono
+    assert "dokoncz-ksiegowanie" in wynik.nie_dokonczono
+    assert wynik.eksport == []
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dokonczenie_ksiegowania.nie_dokonczono'"
+    ) == 1
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute("SELECT kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchall()
+    assert [w["kol11_razem_przychod"] for w in wpisy] == ["1234.56"]
+
+    monkeypatch.undo()
+    powtorka = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+    assert powtorka.nie_dokonczono is None, "komenda dokończenia domyka eksport bez drugiego wpisu KPiR"
+    assert powtorka.kpir_wpis_id is None and powtorka.rejestr_vat_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+def test_dokonczenie_bierze_date_wystawienia_z_xml_faktury(conn, cfg, monkeypatch, kontekst):
+    """Awaria bazy wyzerowała datę wystawienia wysłanej faktury, a XML z KSeF nosi ją w P_1 (2026-08-25). Dokończenie
+    czyta datę z dokumentu, zapisuje ją w wierszu i w dzienniku, potem księguje. Kwota policzona ręcznie: zwolnienie,
+    netto 1234,56 zł, dzień przychodu 25.08.2026, więc KPiR 1234,56 zł w sierpniu."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET data_wystawienia = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    assert wynik.faktura.data_wystawienia == date(2026, 8, 25)
+    assert conn.execute("SELECT data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "2026-08-25"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_uzupelnienie_daty_wystawienia'") == 1
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+    conn.row_factory = sqlite3.Row
+    wpisy = conn.execute("SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchall()
+    assert [(w["miesiac"], w["kol11_razem_przychod"]) for w in wpisy] == [("2026-08", "1234.56")]

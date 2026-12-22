@@ -387,6 +387,10 @@ class _AtrapaSMTP:
     def quit(self) -> tuple[int, bytes]:
         return (221, b"bye")
 
+    # `uslugi.mail._zamknij` zamyka gniazdo po QUIT, więc atrapa musi mieć i tę metodę.
+    def close(self) -> None:
+        return None
+
 
 def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
     """Pełny łańcuch rodzaju `faktura_email`: zlecenie, worker, adapter,

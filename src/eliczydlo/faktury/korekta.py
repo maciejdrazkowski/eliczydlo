@@ -162,6 +162,17 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             kod="faktury.korekta_niedozwolona")
 
 
+def _sprawdz_zbuduj(zbuduj_dane: Callable[[str], DaneFaktury]) -> Callable[[str], DaneFaktury]:
+    """Próbna budowa treści PRZED rezerwacją numeru: odmowa `DaneFaktury` (np. ROZ z załącznikiem nr 15)
+    wraca jako `FakturyError`, a nie jako wyjątek z wnętrza `wystaw`. Korekta dziedziczy flagę FP z
+    korygowanej, więc reguły stawek FP (`sprawdz_fakture_do_paragonu`) tu nie ma."""
+    try:
+        zbuduj_dane("PROBA")
+    except ValueError as blad:
+        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+    return zbuduj_dane
+
+
 def przygotuj_korekte_zaliczki(
     korygowana: DaneFaktury,
     *,
@@ -249,7 +260,7 @@ def przygotuj_korekte_zaliczki(
             korekta=korekta,
         )
 
-    return zbuduj_dane
+    return _sprawdz_zbuduj(zbuduj_dane)
 
 
 def przygotuj_korekte(
@@ -334,7 +345,7 @@ def przygotuj_korekte(
             korekta=korekta,
         )
 
-    return zbuduj_dane
+    return _sprawdz_zbuduj(zbuduj_dane)
 
 
 def stan_po_korekcie(

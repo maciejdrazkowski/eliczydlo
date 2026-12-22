@@ -84,6 +84,7 @@ def cfg(tmp_path) -> Konfiguracja:
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {
                 "biezace": "biezace",
+                "eksport": "eksport",
                 # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
             },
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},

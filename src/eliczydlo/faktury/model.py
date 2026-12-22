@@ -11,6 +11,7 @@ przełącznik to `tryb_vat="vat"`, bez zmiany kodu.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -62,6 +63,9 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
+#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu w trybie `vat` z inną
+#: stawką nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum deklaracji, więc kwota by zginęła.
+STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5")
 
 #: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
 #: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
@@ -185,17 +189,24 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    brutto: Decimal,
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
-    pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
+    pkt 18a ustawy o VAT). P_18A dotyczy dostawy na rzecz podatnika, więc dla nabywcy bez
+    identyfikatora (konsumenta, `brak_id`) wynik to zawsze „nie”: `nabywca_podatnik=False`.
+    Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
     reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
     MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
     obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
     brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
-    return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
+    return nabywca_podatnik and any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
 
 @dataclass(frozen=True)
@@ -236,14 +247,20 @@ class PodgladZaliczki:
 
 
 def podsumuj_pozycje(
-    pozycje: tuple["PozycjaFaktury", ...], na_dzien: date, *, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
     pełny `DaneFaktury` jeszcze nie istnieje. `na_dzien` to P_6: od niego
-    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP."""
+    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP.
+    `nabywca_podatnik` jest wymagany, nawet gdy wołający czyta tylko netto albo brutto: nie ma
+    wartości domyślnej, żeby żaden wołający nie zgadywał P_18A."""
     if not pozycje:
         raise ValueError("Nie można podsumować pustej listy pozycji faktury.")
 
@@ -270,7 +287,9 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(
+        pozycje, brutto, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+    )
     mpp_obowiazkowy_opis = (
         "obowiązkowy mechanizm podzielonej płatności (MPP)"
         if mpp_obowiazkowy
@@ -468,7 +487,8 @@ def podsumuj_rozliczenie(
     zamówienia, VAT zaliczki od VAT tej samej stawki. Dzięki temu suma VAT ROZ i zaliczek daje
     VAT zamówienia co do grosza, a każda stawka zamówienia niesie własny podatek. Program nie
     przesuwa kwoty między stawkami: zaliczka większa niż zamówienie w swojej stawce to odmowa."""
-    zamowienie = podsumuj_pozycje(pozycje, na_dzien)
+    # Tylko kwota brutto zamówienia: P_18A tej sumy nie trafia do dokumentu, więc nabywca nie ma tu znaczenia.
+    zamowienie = podsumuj_pozycje(pozycje, na_dzien, nabywca_podatnik=True)
     pozostalo = zamowienie.brutto - sum(
         (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
     )
@@ -601,6 +621,12 @@ class Podmiot:
                     f"Numer VAT UE podaje się bez prefiksu kraju, a {self.nip!r} zaczyna się od {prefiks!r}."
                 )
 
+    @property
+    def czy_podatnik(self) -> bool:
+        """Czy nabywca może być podatnikiem VAT, czyli dostawa jest „na rzecz podatnika” (art. 106e
+        ust. 1 pkt 18a ustawy o VAT). Nabywca bez identyfikatora (`brak_id`) nie ma NIP ani numeru VAT UE."""
+        return self.rodzaj_id != "brak_id"
+
 
 @dataclass(frozen=True)
 class DaneKorekty:
@@ -647,6 +673,26 @@ def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
         raise ValueError(
             "Faktura w trybie 'vat' nie może mieć pozycji ze stawką 'zw' — "
             "użyj tryb_vat='zwolniony_113', jeśli sprzedaż jest zwolniona."
+        )
+
+
+def sprawdz_fakture_do_paragonu(faktura_do_paragonu: bool, tryb_vat: str, stawki: Iterable[str]) -> None:
+    """Faktura do paragonu w trybie `vat` niesie tylko stawki raportu kasy (23, 8 i 5 %).
+
+    Wiersz FP nie wchodzi do sum deklaracji (`jpk.dane`), a kwotę niesie raport kasy RO, który przyjmuje
+    `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach. W zwolnieniu (`zwolniony_113`) FP
+    niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie w deklaracji. Regułę wywołuje przygotowanie
+    danych z formularza przed numerem, a nie `DaneFaktury`: faktura zapisana wcześniej musi się dać odtworzyć
+    i skorygować."""
+    if not faktura_do_paragonu or tryb_vat == "zwolniony_113":
+        return
+    zle = sorted(set(stawki) - set(STAWKI_RAPORTU_KASY))
+    if zle:
+        raise ValueError(
+            f"Faktura do paragonu ze stawką {', '.join(zle)}: raport kasy nie niesie takiej sprzedaży "
+            f"(przyjmuje stawki {', '.join(STAWKI_RAPORTU_KASY)} %), więc jej kwota nie trafi do deklaracji "
+            "JPK_V7M. Odznacz fakturę do paragonu (FP) i wystaw zwykłą fakturę. Sprzedaży z tej faktury nie "
+            "wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)."
         )
 
 
@@ -752,7 +798,10 @@ class DaneFaktury:
     #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
-    #: więc faktura nie zwiększa sum deklaracji. Firma dostaje ją tylko z NIP na paragonie, konsument bez.
+    #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
+    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza. W trybie `vat` stawka tylko z
+    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
+    #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:
@@ -780,7 +829,6 @@ class DaneFaktury:
             )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
-        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -1055,15 +1103,6 @@ class DaneFaktury:
                 "(próg MPP liczy się w złotych)."
             )
 
-    def _sprawdz_fakture_do_paragonu(self) -> None:
-        # Konsument (nabywca bez identyfikatora) dostaje fakturę do każdego paragonu, a art. 109 ust. 3d ustawy
-        # o VAT nie pozwala jej zwiększyć sprzedaży z raportu kasy. Art. 106b ust. 5 dotyczy tylko podatników.
-        if self.faktura_do_paragonu and self.nabywca.rodzaj_id not in ("nip", "brak_id"):
-            raise ValueError(
-                "Fakturę do paragonu wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez "
-                "identyfikatora (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
-            )
-
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:
         stawki = {p.stawka_vat for p in self.pozycje}
         nabywca = self.nabywca
@@ -1158,7 +1197,10 @@ class DaneFaktury:
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
         return podsumuj_pozycje(
-            self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
+            self.pozycje,
+            self.data_sprzedazy,
+            nabywca_podatnik=self.nabywca.czy_podatnik,
+            kurs=None if self.kurs is None else self.kurs.kurs,
         )
 
     @property
@@ -1172,7 +1214,9 @@ class DaneFaktury:
         wartość wykonanej usługi, czyli dla ROZ pełne netto zamówienia, a nie
         pozostała część z sum faktury (ta idzie do VAT)."""
         if self.rozliczone_zaliczki:
-            return podsumuj_pozycje(self.pozycje, self.data_sprzedazy).netto
+            return podsumuj_pozycje(
+                self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
+            ).netto
         return self.netto
 
     @property

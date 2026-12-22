@@ -3824,6 +3824,47 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
+    """`podatki profil popraw --id N ...` — korekta błędnie wpisanego profilu w miejscu. Ta sama
+    funkcja co okno i strona (`uslugi.podatki.popraw_profil`)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.popraw_profil(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki profil popraw nr {args.id}"),
+            profil_id=args.id,
+            forma_opodatkowania=args.forma_opodatkowania,
+            status_vat=args.status_vat,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            kod_urzedu_skarbowego=args.kod_urzedu_skarbowego,
+            nazwa_urzedu=args.nazwa_urzedu,
+            adres_urzedu=args.adres_urzedu,
+            nip_urzedu=args.nip_urzedu,
+            wyczysc_nip=args.wyczysc_nip,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            wyczysc_wylaczenia_art113=args.wyczysc_wylaczenia_art113,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
+        f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
+    )
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> int:
     """`podatki profil ustaw-metode-kasowa --id N --metoda-kasowa tak|nie` — odpowiedź
     o metodzie kasowej w profilu. Ta sama funkcja co okno i strona."""
@@ -5588,8 +5629,8 @@ def _polecenie_jpk_przenies_upo(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    for id_wiersza, stara, nowa in wynik.przeniesione:
-        print(f"przeniesiono (wiersz {id_wiersza}): {stara} -> {nowa}")
+    for tabela, id_wiersza, stara, nowa in wynik.przeniesione:
+        print(f"przeniesiono ({tabela} id {id_wiersza}): {stara} -> {nowa}")
     print(
         f"Przeniesiono {len(wynik.przeniesione)} plik(i) UPO testowego; "
         f"już przeniesionych wcześniej: {wynik.juz_przeniesione}."
@@ -6874,18 +6915,19 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         wynik = polecenia.zaksieguj_wykonanie_zaliczki(
             cfg,
             conn,
-            args.zaliczka,
+            tuple(args.zaliczka),
             data_wykonania=data_wykonania,
             kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
         )
-    except (FakturyError, KpirError) as e:
+    except (FakturyError, KpirError, KsefError) as e:
         print(str(e))
         return 1
     finally:
         conn.close()
 
-    print(f"Przychód z zaliczki {wynik.numer} zaksięgowany w dniu {data_wykonania.isoformat()}.")
-    print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}, netto {wynik.netto} zł")
+    print(f"Przychód z zaliczek zaksięgowany w dniu {data_wykonania.isoformat()}, razem {wynik.netto} zł netto.")
+    for zaliczka in wynik.zaliczki:
+        print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
     return 0
@@ -6952,13 +6994,20 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         if wynik.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
         _wypisz_wizualizacje(wynik.wizualizacja)
+        if wynik.nie_dokonczono is not None:
+            print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
+            return 1
         return 0
 
     if wynik.odmowa_kpir is not None:
         print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
         print(f"  ODMOWA KPiR: {wynik.odmowa_kpir}")
+    elif wynik.nie_dokonczono is not None:
+        print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: zapis po wysyłce nie jest pełny.")
     else:
         print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.kpir_wpis_id is not None:
         print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}")
     if wynik.rejestr_vat_id is not None:
@@ -6966,7 +7015,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     _wypisz_wizualizacje(wynik.wizualizacja)
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
-    return 1 if wynik.odmowa_kpir is not None else 0
+    return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
 def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
@@ -8120,8 +8169,8 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
-    """`przeksztalcenie zapisz|stan|spis|wykaz`: te same funkcje co okno i strona
-    (`uslugi.przeksztalcenie`). Wpis działa w obu bazach; spis i wykaz tylko w bazie JDG."""
+    """`przeksztalcenie zapisz|korekta|stan|spis|wykaz`: te same funkcje co okno i strona
+    (`uslugi.przeksztalcenie`). Wpis i jego korekta działają w obu bazach; spis i wykaz tylko w bazie JDG."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
@@ -8139,6 +8188,28 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                 cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie zapisz")
             )
             print(f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku (id={wynik.dziennik_id}).")
+            print("Z tej daty wynika:")
+            for zdanie in wynik.konsekwencje:
+                print(f"  - {zdanie}")
+            return 0
+        if polecenie == "korekta":
+            try:
+                data = date.fromisoformat(args.data)
+            except ValueError:
+                print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                return 1
+            if args.potwierdz != uslugi_przeksztalcenie.FRAZA_KOREKTY:
+                print(
+                    f"BŁĄD: korekta daty wpisu wymaga potwierdzenia: --potwierdz \"{uslugi_przeksztalcenie.FRAZA_KOREKTY}\"."
+                )
+                return 1
+            wynik = uslugi_przeksztalcenie.korekta(
+                cfg, conn, data, kontekst=_kontekst(cfg, "przeksztalcenie korekta")
+            )
+            print(
+                f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} na "
+                f"{wynik.data_wpisu.isoformat()} (id={wynik.dziennik_id}); w dzienniku są obie daty."
+            )
             print("Z tej daty wynika:")
             for zdanie in wynik.konsekwencje:
                 print(f"  - {zdanie}")
@@ -11684,16 +11755,27 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                 )
                 print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
             if args.chorobowa is not None:
-                id_okresu = uslugi_podatki.ustaw_chorobowa_wspolnika(
+                komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
                     cfg,
                     conn,
                     kontekst=_kontekst(cfg, f"podatki wspolnik-okres --chorobowa {args.chorobowa}"),
                     chorobowa_tekst=args.chorobowa,
+                    od_miesiaca_tekst=args.chorobowa_od,
+                    potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
+                    potwierdzam_date_z_wniosku=args.potwierdzam_date_z_wniosku,
                 )
-                print(f"Ustawiono chorobową dobrowolną {args.chorobowa} w okresie wspólnika nr {id_okresu}.")
+                print(komunikat)
             return 0
-        if args.chorobowa is not None:
-            print("BŁĄD: --chorobowa ustawia odpowiedź w istniejącym okresie, więc podaj go bez --od.")
+        if (
+            args.chorobowa is not None
+            or args.chorobowa_od is not None
+            or args.potwierdzam_korekte_dra
+            or args.potwierdzam_date_z_wniosku
+        ):
+            print(
+                "BŁĄD: --chorobowa, --chorobowa-od, --potwierdzam-korekte-dra i --potwierdzam-date-z-wniosku "
+                "ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od."
+            )
             return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
@@ -14698,6 +14780,8 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_pit11_pobierz(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
     from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.place import kartoteka as place_kartoteka
 
@@ -18910,6 +18994,64 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro); brak wyboru zostawia obecną odpowiedź",
     )
 
+    profil_popraw = profil_sub.add_parser(
+        "popraw",
+        help=(
+            "popraw błędnie wpisany profil w miejscu (ten sam nr i okres); odmowa, gdy za jego okres "
+            "jest już złożony plik"
+        ),
+    )
+    profil_popraw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
+    profil_popraw.add_argument(
+        "--forma-opodatkowania", required=True, choices=["liniowy", "skala", "ryczalt"]
+    )
+    profil_popraw.add_argument(
+        "--status-vat", required=True, choices=["czynny", "zwolniony", "niezarejestrowany"]
+    )
+    profil_popraw.add_argument(
+        "--czestotliwosc-jpk", required=True, choices=["miesieczna", "kwartalna"]
+    )
+    profil_popraw.add_argument("--kod-urzedu-skarbowego", required=True, metavar="KOD")
+    profil_popraw.add_argument("--nazwa-urzedu", required=True)
+    profil_popraw.add_argument("--adres-urzedu", required=True)
+    profil_popraw.add_argument(
+        "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
+    )
+    profil_popraw.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
+    )
+    profil_popraw.add_argument(
+        "--wplaty-ryczaltu", default=None, choices=["miesieczna", "kwartalna"],
+        help="sposób wpłat ryczałtu; brak wyboru zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT; brak wyboru zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik z art. 2 pkt 25 lit. b ustawy o VAT; brak wyboru zostawia zapisaną odpowiedź",
+    )
+    profil_popraw.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma, a jej zmianę robi `ustaw-metode-kasowa`",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-nip", action="store_true",
+        help="usuwa zapisany NIP urzędu; bez tej flagi brak --nip-urzedu zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-wylaczenia-art113", action="store_true",
+        help="usuwa zapisaną odpowiedź o wyłączenia z art. 113 ust. 13 (brak odpowiedzi); bez tej flagi brak --wylaczenia-art113 zostawia zapisaną",
+    )
+
+
     profil_pokaz = profil_sub.add_parser(
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
     )
@@ -19599,7 +19741,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z NIP na paragonie albo konsument (brak_id)",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat tylko stawki 23, 8 i 5 %, w zwolnieniu (zwolniony_113) stawka zw",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
@@ -19809,7 +19951,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--usluga-budowlana",
         dest="usluga_budowlana",
         action="store_true",
-        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT)",
+        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT; tylko dla nabywcy z NIP albo numerem VAT UE, dla nabywcy BrakID faktury nie wystawi, art. 106b ust. 1 pkt 1)",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-art19a-5pkt4",
@@ -20043,7 +20185,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przychód z zaliczki, która pokryła całe zamówienie: netto wpada do KPiR w dniu wykonania",
     )
     wykonanie_zaliczki_parser.add_argument(
-        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL z listy `faktury niezaksiegowane`"
+        "--zaliczka",
+        type=int,
+        nargs="+",
+        required=True,
+        metavar="ID",
+        help="id zaliczek ZAL z listy `faktury niezaksiegowane`; zestaw zaliczek jednego zamówienia podajesz razem",
     )
     wykonanie_zaliczki_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
@@ -21593,7 +21740,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_ioss_zloz_parser.add_argument("--zlozono", required=True, metavar="RRRR-MM-DD")
     oss_ioss_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
     oss_ioss_ewidencja_parser = oss_sub.add_parser(
-        "ioss-ewidencja", help="zestawienie transakcji IOSS w roku z numerem faktury (nie ewidencja z art. 138h: brakuje pól)"
+        "ioss-ewidencja", help="zestawienie wpisów IOSS w roku (pomocnicze, nie ewidencja z art. 138h: brakuje pól)"
     )
     oss_ioss_ewidencja_parser.add_argument("--rok", type=int, required=True)
     oss_ioss_zestawienie_dodaj_parser = oss_sub.add_parser(
@@ -22026,6 +22173,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wspolnik_okres_parser.add_argument(
         "--chorobowa", default=None, choices=("tak", "nie"),
         help="dobrowolna chorobowa wspólnika (art. 11 ust. 2 u.s.u.s.): tak (zgłoszona, 2,45%%) albo nie; bez --od ustawia ją w najnowszym okresie",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--chorobowa-od", default=None, metavar="RRRR-MM-DD",
+        help="pierwszy dzień miesiąca z wniosku złożonego w ZUS, od którego obowiązuje zmiana chorobowej "
+        "(art. 14 ust. 1 u.s.u.s.); data przeszła wymaga --potwierdzam-date-z-wniosku; zmiana w środku miesiąca "
+        "odmawia; pierwsza odpowiedź w okresie tego nie przyjmuje",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-date-z-wniosku", action="store_true",
+        help="potwierdzam, że --chorobowa-od to dzień wskazany w zgłoszeniu złożonym w ZUS, a nie dzień wpisu "
+        "do programu; wymagane dla daty przed dzisiejszą",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana chorobowej przelicza; bez flagi taka zmiana odmawia",
     )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",
@@ -23322,6 +23484,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przeksztalcenie_zapisz_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wpisu spółki do KRS"
     )
+    przeksztalcenie_korekta_parser = przeksztalcenie_sub.add_parser(
+        "korekta", help="poprawia błędnie wpisaną datę wpisu do KRS (z potwierdzeniem, ślad w dzienniku)"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD", help="poprawny dzień wpisu spółki do KRS"
+    )
+    przeksztalcenie_korekta_parser.add_argument(
+        "--potwierdz",
+        default="",
+        metavar="FRAZA",
+        help='wpisz dosłownie: "KORYGUJ WPIS PRZEKSZTAŁCENIA"',
+    )
     przeksztalcenie_spis_parser = przeksztalcenie_sub.add_parser(
         "spis",
         help="spis z natury na dzień wpisu (JDG), każda pozycja ze stawką VAT (art. 14 ust. 5 ustawy o VAT)",
@@ -24015,6 +24189,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_zapisz(args)
             if args.profil_polecenie == "zaplanuj-zmiane":
                 return _polecenie_podatki_profil_zaplanuj_zmiane(args)
+            if args.profil_polecenie == "popraw":
+                return _polecenie_podatki_profil_popraw(args)
             if args.profil_polecenie == "pokaz":
                 return _polecenie_podatki_profil_pokaz(args)
             if args.profil_polecenie == "ustaw-metode-kasowa":
@@ -24732,6 +24908,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "przeksztalcenie" and args.przeksztalcenie_polecenie is not None:
         if args.przeksztalcenie_polecenie == "zapisz":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "korekta":
             return _polecenie_przeksztalcenie(args)
         if args.przeksztalcenie_polecenie == "spis":
             return _polecenie_przeksztalcenie(args)

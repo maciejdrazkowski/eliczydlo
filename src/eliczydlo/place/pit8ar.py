@@ -2,8 +2,8 @@
 odczyt pozycji zatwierdzonych list płac, z których idą wiersze 6 (ryczałt zlecenia) i 1 (ryczałt nierezydenta).
 
 Moduł tylko czyta i zapisuje kwoty. Nie liczy podatku (`podatki.pit8ar`) i nie decyduje,
-które wiersze są obsługiwane (`podatki.pit8ar.WIERSZE`) ani czy pozycja idzie ryczałtem
-(`place.kartoteka.pozycja_idzie_ryczaltem`); to robi usługa `uslugi.place`.
+które wiersze są obsługiwane (`podatki.pit8ar.WIERSZE`). Czy pozycja idzie ryczałtem 12 % jest zapisane
+przy pozycji przy liczeniu listy (`ryczalt_zlecenia`), więc odczyt nie wraca do kartoteki.
 Kwota trzymana jest jako tekst z dwoma miejscami po przecinku, więc odczyt daje ten sam
 `Decimal`, który zapisano."""
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.place.lista import SQL_RYCZALT_NIEREZYDENTA, SQL_ZALICZKA_REZYDENTA
+from eliczydlo.place.lista import SQL_RYCZALT_NIEREZYDENTA, SQL_RYCZALT_ZLECENIA
 
 
 def zapisz_przychod(
@@ -82,10 +82,10 @@ def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWy
     ]
 
 
-def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
-    """Pozycje list ZATWIERDZONYCH z wypłatą w `rok` z zaliczką rezydenta (wiersz 6). Przychód powstaje w dniu
-    wypłaty, więc wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
-    return _pozycje(conn, rok, SQL_ZALICZKA_REZYDENTA)
+def pozycje_ryczaltu_zlecen_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
+    """Pozycje ZATWIERDZONYCH list z wypłatą w `rok`, których zlecenie albo dzieło idzie ryczałtem 12 % (wiersz 6).
+    Przychód powstaje w dniu wypłaty, więc wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
+    return _pozycje(conn, rok, SQL_RYCZALT_ZLECENIA)
 
 
 def pozycje_ryczaltu_nierezydenta_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
@@ -96,7 +96,7 @@ def pozycje_ryczaltu_nierezydenta_roku(conn: sqlite3.Connection, rok: int) -> li
 __all__ = [
     "PozycjaWyplaty",
     "pozycje_ryczaltu_nierezydenta_roku",
-    "pozycje_zatwierdzone_roku",
+    "pozycje_ryczaltu_zlecen_roku",
     "przychody_roku",
     "usun_przychod",
     "zapisz_przychod",

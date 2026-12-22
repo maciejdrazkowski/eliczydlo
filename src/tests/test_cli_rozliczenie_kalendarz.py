@@ -57,8 +57,8 @@ def jdg(tmp_path: Path) -> Path:
 def spolka(tmp_path: Path) -> Path:
     """Spółka bez okresu obrotowego i kartoteki CIT (jak fixture
     `spolka_bez_okresu` w `test_uslugi_skrzynka_spolka.py`) i z profilem VAT „niezarejestrowany”: start
-    zostawia status pusty, a pusty status nie wyłącza JPK. Jedyny termin okresu 2026-09-01..2026-12-31
-    to koniec wyjątku faktur poza KSeF."""
+    zostawia status pusty, a wtedy program nie zgaduje terminu JPK, tylko pokazuje brak (`uslugi.skrzynka._brak_jpk_vat`). Profil „niezarejestrowany” od 1.01.2026 wyłącza ten obowiązek. Jedyny termin okresu
+    2026-09-01..2026-12-31 to koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT, 31.12.2026)."""
     plik = _podmiot(tmp_path / "spolka", "sp_zoo", NIP_TESTOWY_SPOLKA)
     sciezka_bazy = core_config.wczytaj(sciezka_config=plik).sciezka("baza_danych")
     conn = db.polacz(sciezka_bazy)
