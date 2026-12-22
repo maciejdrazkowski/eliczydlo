@@ -228,13 +228,16 @@ async def dodaj_zalacznik(
                     "Pojawi się na liście „Załączniki roczne”."
                 }
 
-            # Bez `odmowa_zwalnia_token`: plik trafia na dysk przed rejestracją, więc odmowa może przyjść po zapisie.
+            # Odmowa zwalnia token: adapter sprawdza rozszerzenie, pusty plik i sygnaturę, zanim zapisze bajty,
+            # a plik, który sam utworzył, usuwa przy każdym wyjątku. Po odmowie nic nie zostaje, więc poprawione
+            # wysłanie tym tokenem ma się wykonać, a nie oddać zapamiętaną odmowę.
             wynik, stan = operacje.jednorazowo(
                 kon.ust,
                 "zalacznik_roczny",
                 token_operacji,
                 wykonaj,
                 skrot_danych=request.state.skrot_danych,
+                odmowa_zwalnia_token=True,
             )
             opis, kod = widok_wyniku(wynik, stan, f"Załącznik roczny {rok_i}")
             return _strona(request, kon, rok_i, wynik=opis, status=kod)

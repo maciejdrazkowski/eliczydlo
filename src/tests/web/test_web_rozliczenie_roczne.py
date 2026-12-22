@@ -124,6 +124,34 @@ def test_przygotowanie_rozliczenia_zamyka_rok_po_pisemnym_potwierdzeniu(
     assert list(ustawienia.cfg.sciezka("eksport").glob("*")), "eksport audytowy w dane/eksport"
 
 
+def _rok_bez_remanentu_koncowego(conn) -> None:
+    """Rok jak `rok_gotowy_do_zamkniecia`, bez ostatniego kroku: remanentu końcowego jeszcze nie ma."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    wpis_kosztowy(conn, f"{ROK}-01")
+    for numer in range(1, 13):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer:02d}")
+
+
+@pokrywa_mutacje("zamknij_rok")
+def test_odmowa_zamkniecia_roku_zwalnia_token_a_poprawka_tym_samym_tokenem_zamyka_rok(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, po_koncu_roku
+):
+    _rok_bez_remanentu_koncowego(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = {**_dane(csrf, "token-zamkniecia-zwolnij-0123456789"), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"}
+    odmowa = klient.post("/rozliczenie-roczne/zamknij", data=dane)
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
+
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        baza_ksiegowa, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0")
+    )
+    poprawka = klient.post("/rozliczenie-roczne/zamknij", data=dane)
+    assert poprawka.status_code == 200, poprawka.text
+    wiersz = baza_ksiegowa.execute("SELECT suma_kontrolna FROM zamkniecie_roku WHERE rok = ?", (ROK,)).fetchone()
+    assert wiersz is not None and wiersz[0] in poprawka.text
+
+
 @pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
 def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
@@ -153,6 +181,23 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     assert len(_pliki(ustawienia)) == 1  # plik z odrzuconego duplikatu nie został na dysku
+
+
+@pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
+def test_odmowa_zalacznika_zwalnia_token_a_poprawione_wyslanie_zapisuje_wiersz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Plik z obcą zawartością to odmowa przed zapisem bajtów: token się zwalnia i poprawiony plik tym samym
+    tokenem trafia do rejestru. Bez zwolnienia ten sam token oddałby zapamiętaną odmowę jako niepewną."""
+    csrf = zaloguj(klient, zegar)
+    zly = _wgraj(klient, csrf, "udaje.pdf", b"<html><script>alert(1)</script>")
+    assert zly.status_code == 409, zly.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+    poprawny = _wgraj(klient, csrf, "zestawienie 2026.pdf", PDF)
+    assert poprawny.status_code == 200, poprawny.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
+    assert len(_pliki(ustawienia)) == 1
 
 
 def test_nazwa_z_katalogami_laduje_w_katalogu_zalacznikow(klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path):

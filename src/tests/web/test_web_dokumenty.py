@@ -250,7 +250,6 @@ def test_oznacz_rozne_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_
     assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 1
 
 
-@pokrywa_mutacje("ustaw_date_dokumentu")
 def test_powiaz_nieznany_rodzaj_encji_i_zla_liczba_to_400(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     dokument = _dokument(baza_ksiegowa, numer="FZ/21", data="2026-10-02")
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}
