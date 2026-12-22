@@ -809,6 +809,7 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
         router.zarejestruj(_POL_WPLATA_USUN, self._blad)
         router.zarejestruj(_POL_WPLATA_OKRES, self._blad)
+        router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, self._blad)
         router.zarejestruj(_POL_PLATNOSCI, self._blad)
         router.zarejestruj(_POL_SKLADKA_ZDROWOTNA, self._blad)
         router.zarejestruj(_POL_ZRODLA_REGULY, self._blad)
@@ -1126,6 +1127,8 @@ class EkranPodatki(QWidget):
         self._przycisk_odswiez_wplaty.setEnabled(True)
         self._przycisk_zapisz_wplate.setEnabled(True)
         self._przycisk_usun_wplate.setEnabled(True)
+        self._przycisk_na_ryczalt.setEnabled(True)
+        self._przycisk_uzupelnij_okres.setEnabled(True)
         self._przycisk_os.setEnabled(True)
         self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.

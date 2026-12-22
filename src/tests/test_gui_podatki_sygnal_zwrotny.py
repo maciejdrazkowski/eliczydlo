@@ -37,6 +37,7 @@ from eliczydlo.gui.screens.podatki import (
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
     _POL_WPLATA_OKRES,
+    _POL_WPLATA_PRZEKLASYFIKUJ,
     _POL_WPLATA_USUN,
     _POL_WPLATA_ZAPISZ,
     _POL_WPLATY_LISTA,
@@ -187,6 +188,32 @@ def test_wskazanie_okresu_wplaty_wraca_do_zycia_po_odmowie(ekran):
 
     ekran._watek.router_bledow.obsluz(_POL_WPLATA_OKRES, RuntimeError("odmowa okresu"))
 
+    assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
+
+
+def test_przeklasyfikacja_na_ryczalt_wraca_do_zycia_po_odmowie(ekran):
+    """Odmowa zmiany rodzaju wpłaty na zaliczkę ryczałtu idzie przez `RouterBledow` do ekranu, który
+    wysłał polecenie. Bez rejestracji `_POL_WPLATA_PRZEKLASYFIKUJ` błąd nie miał właściciela, a przycisk
+    „Zmień na zaliczkę ryczałtu…” zostawał wyłączony do restartu programu.
+    MUTACJA: usuń `router.zarejestruj(_POL_WPLATA_PRZEKLASYFIKUJ, ...)` z `EkranPodatki.__init__`."""
+    ekran._przycisk_na_ryczalt.setEnabled(False)
+
+    ekran._watek.router_bledow.obsluz(_POL_WPLATA_PRZEKLASYFIKUJ, RuntimeError("odmowa przeklasyfikowania"))
+
+    assert ekran._przycisk_na_ryczalt.isEnabled() is True
+
+
+def test_zmiana_podmiotu_odblokowuje_przyciski_wplat_z_ewidencji(ekran):
+    """Przycisk przeklasyfikowania i „Wskaż okres” są przyciskami odczytu ewidencji, więc po przełączeniu
+    podmiotu mają wrócić do życia tak jak „Zapisz wpłatę” i „Usuń”, a nie zostać wyłączone po zleceniu z
+    poprzedniego podmiotu.
+    MUTACJA: usuń linie `setEnabled(True)` tych dwóch przycisków z `_podmiot_zmieniony`."""
+    ekran._przycisk_na_ryczalt.setEnabled(False)
+    ekran._przycisk_uzupelnij_okres.setEnabled(False)
+
+    ekran._podmiot_zmieniony(NIP_B)
+
+    assert ekran._przycisk_na_ryczalt.isEnabled() is True
     assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
 
 
