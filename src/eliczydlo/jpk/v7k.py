@@ -42,7 +42,6 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
@@ -61,18 +60,18 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: naruszenie obowiązku z art. 19a
-#: ustawy Prawo przedsiębiorców (art. 99 ust. 4b), o którym program nie ma danych. Pozostałe wyłączenia sprawdza
-#: przed generacją: dostawy z załącznika nr 15 i import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`) oraz
-#: sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: dostawy towarów z załącznika nr 15
+#: powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 4b),
+#: o którym program nie ma danych. Sprawdzane przed generacją: import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`)
+#: oraz sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
 #: 2026 poz. 1263, art. 99 ust. 3a-3e, 4b, 5.
 WYKLUCZENIA_KWARTALNE = (
-    "Przed generacją program sprawdza dostawy towarów z załącznika nr 15 powyżej 50 000 zł w miesiącu "
-    "(art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT), import na zasadach art. 33a ust. 1 "
-    "(art. 99 ust. 3a pkt 3, 3d i 4a) oraz sprzedaż roku powyżej limitu do drugiego miesiąca kwartału "
-    "(art. 99 ust. 5). NIE sprawdza naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym "
-    "(art. 99 ust. 4b), bo nie ma o nim danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
+    "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a) oraz "
+    "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5). NIE sprawdza dostaw towarów "
+    "z załącznika nr 15 powyżej 50 000 zł w miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT) ani "
+    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 4b), o którym program nie "
+    "ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
 )
 
 
@@ -333,26 +332,8 @@ def _miesiac_z_indeksu(indeks: int) -> str:
     return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
 
 
-def _dostawy_zal15_miesieczne(conn: sqlite3.Connection, od: str, do: str) -> dict[str, Decimal]:
-    """Wartość netto (PLN) dostaw z załącznika nr 15 według miesiąca sprzedaży (`data_sprzedazy`). Pozycja
-    w walucie idzie po kursie NBP z faktury, tym samym przelicznikiem co rejestr VAT. Szkic i odrzucona nie wchodzą."""
-    sumy: dict[str, Decimal] = {}
-    for okres, netto, kurs in conn.execute(
-        "SELECT substr(f.data_sprzedazy, 1, 7) AS okres, p.wartosc_netto, f.kurs_nbp "
-        "FROM pozycja_faktury_sprzedazy AS p JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        "WHERE p.zalacznik_15 = 1 AND f.status NOT IN ('odrzucona', 'szkic') "
-        "AND substr(f.data_sprzedazy, 1, 7) BETWEEN ? AND ?",
-        (od, do),
-    ).fetchall():
-        wartosc = Decimal(netto)
-        if kurs is not None:
-            wartosc = przelicz_na_pln(wartosc, Decimal(kurs))
-        sumy[okres] = sumy.get(okres, Decimal("0")) + wartosc
-    return sumy
-
-
 def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) -> None:
-    """Odmowa, gdy kwartał z `okres` nie może być rozliczony kwartalnie (art. 99 ust. 3a pkt 2-3 ustawy o VAT).
+    """Odmowa, gdy kwartał z `okres` nie może być rozliczony kwartalnie z powodu importu (art. 99 ust. 3a pkt 3 ustawy o VAT).
 
     Zdarzenie w pierwszym albo drugim miesiącu kwartału wyłącza ten kwartał, a w trzecim dopiero następny (art. 99
     ust. 3c i 3d). Dlatego liczą się miesiące od 12 miesięcy przed pierwszym miesiącem kwartału do jego drugiego
@@ -364,17 +345,6 @@ def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) 
     start = rok * 12 + (m1 - 1)
     okno = [_miesiac_z_indeksu(i) for i in range(start - 12, start + 2)]
 
-    sumy = _dostawy_zal15_miesieczne(conn, okno[0], okno[-1])
-    sumy_okna = {m: sumy[m] for m in okno if m in sumy}
-    if podatki_profil.kwartalne_wylaczone_dostawami_zal15(sumy_okna):
-        miesiac_zdarzenia, suma = max(sumy_okna.items(), key=lambda p: p[1])
-        raise PodatkiError(
-            f"W {miesiac_zdarzenia} dostawy towarów z załącznika nr 15 wyniosły {suma} zł netto, powyżej "
-            "50 000 zł w miesiącu, w tym kwartale albo w 4 poprzednich (art. 99 ust. 3a pkt 2 i ust. 3c ustawy "
-            "o VAT), więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
-            kod="jpk.v7k_zal15_powyzej_progu",
-        )
-
     import_rok = conn.execute(
         "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'IMP' AND okres BETWEEN ? AND ? "
         "ORDER BY okres LIMIT 1",
@@ -384,7 +354,7 @@ def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) 
         raise PodatkiError(
             f"W {import_rok[0]} był import towarów na zasadach art. 33a ust. 1 ustawy o VAT, a w tym kwartale "
             "albo w 4 poprzednich nie wolno rozliczać kwartalnie (art. 99 ust. 3a pkt 3, 3d i 4a ustawy o VAT), "
-            "o VAT), więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
+            "więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
             kod="jpk.v7k_import_33a",
         )
 
@@ -422,7 +392,7 @@ def generuj(
     # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
     # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
-    # Dostawy z zał. 15 i import z art. 33a z danych programu (art. 99 ust. 3a pkt 2-3).
+    # Import z art. 33a z danych programu (art. 99 ust. 3a pkt 3).
     _wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
     _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
     with transakcja(conn):

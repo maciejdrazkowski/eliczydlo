@@ -551,60 +551,35 @@ def test_generacja_v7k_bez_profilu_obejmujacego_okres_odmawia(conn, cfg):
 # --- ostrzeżenie 12 miesięcy (art. 99 ust. 3a pkt 1) -----------------------
 
 
-# --- przesłanki odmowy kwartalnego JPK_V7K (art. 99 ust. 3a pkt 2-3 ustawy o VAT) ---------------------
+# --- przesłanki odmowy kwartalnego JPK_V7K (art. 99 ust. 3a pkt 3 i ust. 5 ustawy o VAT) ----------------
 
 
 def _zal15_w_fakturze(conn, *, numer: str, data: str, netto: str) -> None:
-    """Faktura sprzedaży jednej pozycji z załącznikiem nr 15 (dostawa towarów) o podanej wartości netto w PLN."""
+    """Faktura sprzedaży jednej pozycji z załącznikiem nr 15 o podanej wartości netto w PLN, zapisana w rejestrze."""
     fid = _dodaj_fakture_sprzedazy(
         conn, numer=numer, data=data, pozycje=(("23", netto, str(Decimal(netto) * Decimal("0.23"))),)
     )
     conn.execute("UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 1 WHERE faktura_id = ?", (fid,))
+    rv.zasilanie_sprzedaz(conn, fid)
     conn.commit()
 
 
-def test_zal15_powyzej_50000_w_drugim_miesiacu_kwartalu_odmawia_v7k(conn, cfg):
-    """Ręcznie: dostawa z zał. 15 za 60 000,00 zł netto w listopadzie 2026, czyli w drugim miesiącu kwartału
-    październik–grudzień. Miesiąc przekracza 50 000 zł, więc kwartał jest miesięczny (art. 99 ust. 3a pkt 2
-    i ust. 3c): JPK_V7K za 2026-10 nie zostaje wygenerowany. Przed poprawką generacja szła dalej."""
-    from eliczydlo.bledy import PodatkiError
-
+def test_usluga_zal15_60000_w_listopadzie_nie_wylacza_kwartalu(conn, cfg, walidator):
+    """Ręcznie: usługa z zał. 15 za 60 000,00 zł netto w listopadzie 2026, czyli w drugim miesiącu kwartału
+    październik–grudzień. Art. 99 ust. 3a pkt 2 dotyczy dostaw towarów, nie usług, więc zał. 15 nie wyłącza tu
+    kwartału: generacja za grudzień idzie jako deklaracja kwartalna, P_37 = 60 000, P_38 = 60 000 × 23 % = 13 800.
+    Przed poprawką generacja padała na nieistniejącej funkcji `kwartalne_wylaczone_dostawami_zal15`."""
     _zal15_w_fakturze(conn, numer="FV/2026/2", data="2026-11-05", netto="60000.00")
-    with pytest.raises(PodatkiError) as blad:
-        v7k.generuj(conn, cfg, "2026-10")
-    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
-    assert _wiersz(conn, "2026-10") is None
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
-def test_zal15_w_trzecim_miesiacu_kwartalu_przenosi_zmiane_na_nastepny(conn):
-    """Ręcznie: 60 000,00 zł netto w grudniu 2026, czyli w trzecim miesiącu kwartału październik–grudzień.
-    Art. 99 ust. 3c pkt 2: miesięczne rozliczenie zaczyna się od następnego kwartału, więc kwartał październik–
-    grudzień zostaje kwartalny (brak odmowy), a styczeń–marzec 2027 jest miesięczny (odmowa)."""
-    from eliczydlo.bledy import PodatkiError
-
-    _zal15_w_fakturze(conn, numer="FV/2026/3", data="2026-12-05", netto="60000.00")
-    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
-    with pytest.raises(PodatkiError) as blad:
-        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2027-01")
-    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
-
-
-def test_zal15_w_trzecim_miesiacu_poprzedniego_kwartalu_odmawia_nastepnemu(conn):
-    """Ręcznie: 60 000,00 zł netto we wrześniu 2026, czyli w trzecim miesiącu lipiec–wrzesień. Miesięczne
-    rozliczenie zaczyna się od października (art. 99 ust. 3c pkt 2), więc JPK_V7K za 2026-10 jest odmową."""
-    from eliczydlo.bledy import PodatkiError
-
-    _zal15_w_fakturze(conn, numer="FV/2026/4", data="2026-09-05", netto="60000.00")
-    with pytest.raises(PodatkiError) as blad:
-        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10")
-    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
-
-
-def test_zal15_50000_rowno_nie_odmawia(conn):
-    """Próg z art. 99 ust. 3a pkt 2 to „przekroczyła” 50 000 zł: dokładnie 50 000,00 zł netto w listopadzie 2026
-    nie wyłącza kwartału."""
-    _zal15_w_fakturze(conn, numer="FV/2026/5", data="2026-11-05", netto="50000.00")
-    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert wynik.z_deklaracja is True
+    pozycje = _dziecko(_dziecko(etree.fromstring(wynik.xml_bytes), "Deklaracja"), "PozycjeSzczegolowe")
+    assert pozycje.findtext(f"{_NS}P_37") == "60000"
+    assert pozycje.findtext(f"{_NS}P_38") == "13800"
+    assert _wiersz(conn, "2026-12")["z_deklaracja"] == 1
 
 
 def test_import_33a_w_oknie_kwartalu_odmawia_a_starszy_nie(conn):
