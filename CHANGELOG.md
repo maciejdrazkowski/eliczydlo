@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Wydruk PIT-28 na stronie po zapisie zeznania XML pokazuje pozycje 232 do 238 (ryczałt należny, zaliczki zapłacone, do zapłaty, nadpłata), tak jak CLI i okno. Plik pobiera się osobnym przyciskiem. Wcześniej strona oddawała sam plik, bez kwoty do zapłaty.
 - Wspólnicy spółki cywilnej na stronie: miesiąc w złym formacie (np. `01-2027`) pokazuje komunikat zamiast błędu 500. Formularz poprawki zapisuje wspólnika, którego dane są na ekranie; zmiana wspólnika idzie tylko przez „Pokaż dane wspólnika”.
 - Harmonogram K_44 na stronie: nieznany albo niejednoznaczny numer faktury zakupu pokazuje treść odmowy (z listą pasujących faktur), zamiast błędu 500.
 - Ekran okresu JPK_V7M i podgląd JPK_V7K, także w oknie i w `jpk podglad`: wiersz deklaracji, którego plik zniknął z dysku, daje odmowę z poleceniem ponownej generacji zamiast błędu 500 albo wyjątku w konsoli. Reszta ekranu działa.
