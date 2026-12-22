@@ -2,7 +2,7 @@
 
 Liczby policzone ręcznie z przepisu:
 
-* ZAW-RD złożone 20.01.2026 za rok od 1.01.2026 (w terminie, do 31.01.2026);
+* ZAW-RD złożone 20.01.2026 za rok od 1.01.2026 (w terminie, do 31.01.2026); termin z weekendem przechodzi na 2.02.2026;
 * podział zysku 2026 uchwalony 30.06.2027, kwota 100 000 zł, ryczałt 10 % = 10 000 zł, płatny do 31.03.2028;
 * ukryte zyski 5 000 zł z 15.03.2027, ryczałt 500 zł, wpłata do 20.04.2027;
 * dywidenda z tego podziału 100 000 zł: PIT 19 % = 19 000 zł, pomniejszenie 90 % × 10 000 zł = 9 000 zł,
@@ -121,9 +121,18 @@ def test_zawiadomienie_zapisuje_wybor_w_kartotece_i_dziennik(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.zawiadomienie") == 1
 
 
-def test_zawiadomienie_po_terminie_nie_zmienia_kartoteki(conn):
+def test_zawiadomienie_z_pierwszego_dnia_roboczego_po_weekendzie_przechodzi(conn):
+    # 31.01.2026 to sobota: art. 12 § 5 OP przenosi termin na poniedziałek 2.02.2026, więc ZAW-RD z 2.02 jest w terminie.
+    _zawiadomienie(conn, data_zlozenia=date(2026, 2, 2), dzisiaj=date(2026, 2, 2))
+
+    assert uslugi_estonski.status_roku(conn, 2026) == "maly"
+    assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "ryczalt"
+
+
+def test_zawiadomienie_po_przesunietym_terminie_nie_zmienia_kartoteki(conn):
+    # Termin to 2.02.2026 (poniedziałek), więc 3.02.2026 jest po terminie.
     with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, data_zlozenia=date(2026, 2, 1), dzisiaj=date(2026, 2, 2))
+        _zawiadomienie(conn, data_zlozenia=date(2026, 2, 3), dzisiaj=date(2026, 2, 3))
 
     assert blad.value.kod == "podatki.estonski_zaw_po_terminie"
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "pozostaly"

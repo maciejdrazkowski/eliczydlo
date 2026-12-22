@@ -409,7 +409,7 @@ def zloz_zawiadomienie(
                 "okres_od": _data_iso(okres_od),
                 "data_zlozenia": _data_iso(data_zlozenia),
                 "status_stawki": status_stawki,
-                "termin": _data_iso(podatki_estonski.koniec_pierwszego_miesiaca(okres_od)),
+                "termin": _data_iso(podatki_estonski.termin_zawiadomienia(okres_od)),
             },
             encja_id=id_zaw,
         )
