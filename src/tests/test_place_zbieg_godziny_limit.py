@@ -354,7 +354,7 @@ def test_iwa_dla_platnika_z_10_ubezpieczonymi_za_2027(tmp_path, conn, kontekst):
     # informacja ZUS-IWA za 2027 r. do 31.01.2028 (poniedziałek, bez przesunięcia).
     cfg = _cfg(tmp_path)
     _umowy_wypadkowe(cfg, conn, kontekst, 10)
-    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10)) == (2027,)
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=False) == (2027,)
     terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2028, 1, 10))
     iwa = [t for t in terminy if "ZUS-IWA za 2027" in t.opis]
     assert [t.data for t in iwa] == [date(2028, 1, 31)]
@@ -391,7 +391,7 @@ def test_iwa_nie_powstaje_przy_9_ubezpieczonych(tmp_path, conn, kontekst):
     # 9 osób: średnia 9 < 10, więc płatnik nie przekazuje ZUS-IWA (art. 28 ust. 1 wypadkowej).
     cfg = _cfg(tmp_path)
     _umowy_wypadkowe(cfg, conn, kontekst, 9)
-    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10)) == ()
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=False) == ()
 
 
 def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, conn, kontekst):
@@ -439,3 +439,23 @@ def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
     assert place_kartoteka.liczba_ubezpieczonych_do_stopy(
         conn, date(2028, 5, 1), dolicz_wlasciciela=False
     ) == 2
+
+
+def test_iwa_liczy_wlasciciela_jdg_w_miesiacach_z_okresem_ubezpieczenia(tmp_path, conn, kontekst):
+    # JDG: 9 pracowników i właściciel z okresem ubezpieczenia przez cały 2027 r. Średnia to
+    # (9 * 12 + 1 * 12) / 12 = 10 >= 10 (art. 28 ust. 2 i 3 ustawy wypadkowej), więc ZUS-IWA za 2027 r.
+    # się należy. Bez właściciela średnia to 9 (test wyżej) i informacji nie ma.
+    _umowy_wypadkowe(_cfg(tmp_path), conn, kontekst, 9)
+    kursor = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Jan', 'Wlasciciel', ?, 'wlasciciel')",
+        (_pesel_z_numerem(99),),
+    )
+    conn.execute(
+        "INSERT INTO okres_ubezpieczenia "
+        "(ubezpieczony_id, kod_tytulu, obowiazuje_od, obowiazuje_do, podstawa_zdrowotnej) "
+        "VALUES (?, '051100', '2027-01-01', NULL, 'dochod')",
+        (int(kursor.lastrowid or 0),),
+    )
+    conn.commit()
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=False) == ()
+    assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=True) == (2027,)

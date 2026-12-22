@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from decimal import Decimal
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -45,6 +43,8 @@ from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
+    from decimal import Decimal
+
     from eliczydlo.podatki.pit36_ulgi import UlgiZeznania
     from eliczydlo.uslugi.podatki import ZeznaniePit36Xml
 
@@ -144,6 +144,14 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
     ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
 )
+#: Sposób zaliczek małżonka (`podatki.zaliczki_sposob`). Pusty wybór nie jest wartością: zostawia zapisaną
+#: wcześniej, a gdy jej nie ma, zeznanie odmawia. Nie ma wyboru domyślnego.
+_SPOSOBY_MALZONKA: tuple[tuple[str, str], ...] = (
+    ("", "bez zmiany (zostaje zapisana wartość)"),
+    ("miesieczne", "miesięczne (bez pozycji w zeznaniu)"),
+    ("kwartalne", "kwartalne (pozycja P_53)"),
+    ("uproszczone", "uproszczone (pozycja P_55)"),
+)
 
 
 class DialogDanePit36(QDialog):
@@ -162,6 +170,12 @@ class DialogDanePit36(QDialog):
         formularz.addRow(QLabel("Małżonek przy wspólnym rozliczeniu (wszystkie pola puste = rozliczenie indywidualne):"))
         for klucz, etykieta in _POLA_MALZONKA:
             formularz.addRow(etykieta, self._pole(klucz))
+        self._sposob = QComboBox()
+        self._sposob.setObjectName("pit36_dane_malzonek_sposob_zaliczek")
+        for wartosc, etykieta in _SPOSOBY_MALZONKA:
+            self._sposob.addItem(etykieta, wartosc)
+        self._sposob.setCurrentIndex(max(self._sposob.findData(self._zapisane.get("malzonek_sposob_zaliczek", "")), 0))
+        formularz.addRow("Sposób wpłacania zaliczek małżonka", self._sposob)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -179,7 +193,9 @@ class DialogDanePit36(QDialog):
 
     def wartosci(self) -> dict[str, str]:
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""
-        return {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
+        wartosci = {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
+        wartosci["malzonek_sposob_zaliczek"] = self._sposob.currentData() or ""
+        return wartosci
 
 
 def _tekst_pola(pole: QWidget) -> str:

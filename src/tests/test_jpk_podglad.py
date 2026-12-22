@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -512,6 +513,7 @@ def _zasiej_rejestry(conn: sqlite3.Connection) -> None:
 
 def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
     _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     podglad_wynik = podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7M_2026-10.xml")
     assert podglad_wynik.zgodne is True, podglad_wynik.rozbieznosci
@@ -637,6 +639,7 @@ def test_upo_bez_dowodu_zlozenia_to_odmowa(nazwa, fragment):
 def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path):
     # Wysyłka ma klucz obcy do deklaracji, więc najpierw plik wygenerowany.
     _zasiej_rejestry(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     plik = tmp_path / "upo.xml"
     plik.write_bytes(_UPO)

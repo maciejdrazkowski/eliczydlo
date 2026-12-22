@@ -335,6 +335,79 @@ def test_lista_sprzed_migracji_wlicza_wplate_w_miesiacu_wyplaty(jdg, rejestr_202
     assert blad.value.kod == "place.ppk"
 
 
+def test_uczestnik_odchodzacy_z_przychodem_ppk_bez_wynagrodzenia(jdg, rejestr_2027):
+    """Umowa uczestnika skończyła się 31.12.2026. Grudniowa wypłata 10 000 zł, wpłata PPK 150 zł (1,5 %),
+    przekazana 10.01.2027 wchodzi do listy stycznia 2027 jako przychód PPK pozycji z brutto 0. Ręcznie: 1,5 % ×
+    10 000 = 150 zł; zaliczka od tego przychodu, 12 % × 150 = 18 zł, nie ma z czego być pobrana, więc pozycja
+    zostaje odrzucona z komunikatem, a nie zgadywaną kwotą."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31")
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=odchodzacy, brutto="10000")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=bez_ppk, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
+    assert blad.value.kod == "place.ppk"
+    assert "2026-12-31" in str(blad.value)
+    assert "(150" in str(blad.value)  # przychód PPK z przekazania: 1,5 % × 10 000 zł = 150 zł
+
+
+def _umowa_zakonczona(cfg, conn, *, pesel: str, obowiazuje_do: str, wniosek_31c: bool = False) -> int:
+    return uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=pesel,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=obowiazuje_do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        wniosek_31c=wniosek_31c,
+    )
+
+
+def test_uczestnik_odchodzacy_z_wnioskiem_31c_przechodzi_bez_zaliczki(jdg, rejestr_2027):
+    """Ten sam uczestnik, ale z wnioskiem z art. 31c (niepobieranie zaliczek). Przychód PPK 1,5 % × 10 000 zł = 150 zł
+    jest dochodem roku 2027 u tego płatnika: 150 zł nie przekracza progu 30 000 zł, więc zaliczki nie pobiera się.
+    Netto pozycji z brutto 0 wynosi wtedy 0, a nie -18 zł, więc pozycja przechodzi i lista stycznia się zatwierdza.
+    Bez zdjęcia odmowy pokrycia miesiąca pozycja odpadałaby z `place.okres`."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(
+        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", wniosek_31c=True
+    )
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=odchodzacy, brutto="10000")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=bez_ppk, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+
+    stycznia = _pozycje(conn, styczen)
+    assert stycznia[odchodzacy][1] == Decimal("150")  # przychód PPK z przekazania
+    assert stycznia[odchodzacy][3] == Decimal("0")  # zaliczka: wniosek z art. 31c, 150 zł poniżej progu 30 000 zł
+
+
 # Rezygnacja z 30.06.2026 wraca do wpłat od 1.04.2027 (art. 23 ust. 6 ustawy o PPK). Okno od rezygnacji do 1.04.2027:
 # PESEL 71101012342 (10.10.1971) kończy 55 lat w oknie, 56081512349 (15.08.1956) kończy 70 lat w oknie.
 PESEL_55_W_OKNIE = "71101012342"
