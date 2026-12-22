@@ -483,21 +483,39 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
 
     from eliczydlo.klienci import zdalne
 
-    z_http = {
+    # Adapter z klientem sieciowym (`http`, `client` albo `klient`) może wyjść poza program. Zbiór liczy się
+    # z sygnatur, a nie z ręcznej listy, więc nowy taki zapis bez potwierdzenia nie przejdzie po cichu.
+    sieciowe = {
         nazwa
         for nazwa in zdalne.ZAPISY
-        if "http" in inspect.signature(getattr(polecenia, nazwa)).parameters
+        if {"http", "client", "klient"} & set(inspect.signature(getattr(polecenia, nazwa)).parameters)
     }
-    assert z_http <= zdalne.WYMAGAJA_POTWIERDZENIA
     assert zdalne.WYMAGAJA_POTWIERDZENIA <= set(zdalne.ZAPISY)
-    # wysyłka JPK, zamknięcia, ręczne rozstrzygnięcie próby, list do
-    # kontrahenta, usunięcie straty albo odliczenia, zasianie planu kont,
-    # storno dekretu, anulowanie WEW i usunięcie raportu kasy nie mają klienta HTTP, a wymagają potwierdzenia
-    assert zdalne.WYMAGAJA_POTWIERDZENIA == z_http | {
-        "wyslij_jpk_v7m",
-        "wyslij_fakture_email",
-        "wyslij_podsumowanie_email",
-        "wyslij_jpk_v7k",
+    # Każdy zapis z dołożonym klientem w `dokladane_na_serwerze` musi mieć taki klient w sygnaturze.
+    assert {nazwa for nazwa, opis in zdalne.ZAPISY.items() if opis.dokladane_na_serwerze} <= sieciowe
+    # Sieciowe bez potwierdzenia: odczyty z NBP, GUS, VIES, KSeF i rejestrów, zapisy potwierdzeń stawki
+    # i kursu w bazie oraz wysyłka do środowiska testowego e-Deklaracji. Każdy z nich świadomie bez potwierdzenia.
+    assert sieciowe - zdalne.WYMAGAJA_POTWIERDZENIA == {
+        "sprawdz_kontrahenta",
+        "pobierz_kurs_nbp",
+        "rozstrzygnij_probe_ksef",
+        # Wniosek o certyfikat KSeF nie wysyła dokumentu; czy ma wymagać potwierdzenia, decyduje właściciel.
+        "wniosek_certyfikat_ksef",
+        "wykonaj_ksef_pull",
+        "sprawdz_rachunek_dostawcy",
+        "uzupelnij_kurs_zakupu",
+        "sprawdz_kontrahenta_gus",
+        "sprawdz_vies_kontrahenta",
+        "potwierdz_kurs_malego_podatnika",
+        "potwierdz_stawke_cit",
+        "zapisz_kurs_roku_art38ae_cit",
+        "wyslij_zeznanie_testowo_edeklaracje",
+        "sprawdz_status_zeznania_testowo_edeklaracje",
+        "wyslij_zeznanie_testowo_edeklaracje_z_konfiguracji",
+    }
+    # Zapisy bez klienta sieciowego, które wymagają potwierdzenia: zamknięcia, usunięcia strat i odliczeń,
+    # anulowania, cofnięcia i storna, czyli skutek w księgach albo w rejestrze VAT.
+    assert zdalne.WYMAGAJA_POTWIERDZENIA - sieciowe == {
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
@@ -513,6 +531,10 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zasiej_plan_kont",
         "stornuj_dekret",
         "anuluj_dokument_wewnetrzny",
+        "anuluj_przemieszczenie",
+        "anuluj_call_off",
+        "anuluj_zdarzenie_call_off",
+        "ustanie_wylaczenia",
     }
 
 
