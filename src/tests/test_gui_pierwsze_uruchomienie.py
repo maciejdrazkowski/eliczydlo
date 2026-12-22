@@ -34,7 +34,7 @@ from eliczydlo.gui import aplikacja, ekran_awaryjny, logowanie
 from eliczydlo.gui.ekran_awaryjny import DialogNowegoPodmiotu, EkranAwaryjny
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
-NIP_NOWY = "1132988884"
+NIP_NOWY = "1132988888"
 NAZWA = "Nowa Firma Jan Kowalski"
 DATA = "2026-04-01"
 

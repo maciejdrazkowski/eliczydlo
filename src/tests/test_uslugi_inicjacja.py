@@ -31,7 +31,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import harmonogram, inicjacja, podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow, wejscie
 
-NIP_NOWY = "1132988884"
+NIP_NOWY = "1132988888"
 NIP_OBCY = "1122003017"
 DATA_STARTU = date(2026, 9, 1)
 
@@ -402,10 +402,10 @@ def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
 
 
 def test_nip_z_separatorami_jest_przyjmowany(tmp_path: Path, rejestr: Path) -> None:
-    """Kontrola do testu wyżej: `113-298-88-84` przepisany z KRS-u to ten
+    """Kontrola do testu wyżej: `113-298-88-88` przepisany z KRS-u to ten
     sam NIP, nie błąd użytkownika."""
     wynik = _zaloz(
-        tmp_path, rejestr, nip="113-298-88-84", kontekst=_koperta(NIP_NOWY)
+        tmp_path, rejestr, nip="113-298-88-88", kontekst=_koperta(NIP_NOWY)
     )
 
     assert wynik.entity_id == NIP_NOWY

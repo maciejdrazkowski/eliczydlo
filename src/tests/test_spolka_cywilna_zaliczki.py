@@ -26,7 +26,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
-NIP_SPOLKI = "1132988884"
+NIP_SPOLKI = "1132988888"
 
 
 @pytest.fixture

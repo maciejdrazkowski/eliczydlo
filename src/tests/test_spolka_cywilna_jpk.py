@@ -17,7 +17,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import oznacz_podmiot
 
-NIP_SPOLKI = "1132988884"
+NIP_SPOLKI = "1132988888"
 NAZWA_SPOLKI = "Spółka Testowa"
 
 

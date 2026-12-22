@@ -491,7 +491,7 @@ def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch
 #: NIP drugiego podmiotu. Rozny od `NIP_TESTOWY` na kazdej pozycji poza
 #: dwiema — porownanie sciezek, ktore myli sie o jedna cyfre, ma tu
 #: czerwieniec, a nie przechodzic „na oko".
-NIP_TESTOWY_SPOLKA = "1132988884"
+NIP_TESTOWY_SPOLKA = "1132988888"
 
 #: Data rozpoczecia obu podmiotow fixture'a. Ta sama dla obu CELOWO: gdyby
 #: roznily sie data, czesc rozdzielen (nazwa zrzutu niesie znacznik czasu,

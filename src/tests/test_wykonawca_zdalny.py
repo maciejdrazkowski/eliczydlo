@@ -332,7 +332,7 @@ def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) 
     assert reszta == b""
     _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1], "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
-    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988884", **_zgodnosc()})
+    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988888", **_zgodnosc()})
     _odmowa(naglowek, KOD_PODMIOT)
 
 

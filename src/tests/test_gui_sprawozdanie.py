@@ -65,7 +65,7 @@ from eliczydlo.uslugi import zdarzenia_podmiotu
 from tests import test_ksiegi_sprawozdanie_xml as sprawozdanie_xml_testy
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
-NIP_SPOLKA = "1132986013"
+NIP_SPOLKA = "1132986010"
 ROK = 2027
 _START = date(ROK, 1, 1)
 _KONIEC = date(ROK, 12, 31)
