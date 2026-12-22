@@ -178,6 +178,12 @@
           <label><input type="radio" name="potwierdzenie_wywozu" value="nie"{% if p.potwierdzenie_wywozu != "tak" %} checked{% endif %}><span>Nie</span></label>
           <label><input type="radio" name="potwierdzenie_wywozu" value="tak"{% if p.potwierdzenie_wywozu == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
+        <fieldset>
+        <legend>Okres rozliczeniowy (art. 19a ust. 5 pkt 4)</legend>
+        <p class="pole"><label for="okres_od">Okres od (RRRR-MM-DD)</label><input type="text" id="okres_od" name="okres_od" value="{{ p.okres_od }}" autocomplete="off"></p>
+        <p class="pole"><label for="okres_do">Okres do (RRRR-MM-DD, równy dacie sprzedaży)</label><input type="text" id="okres_do" name="okres_do" value="{{ p.okres_do }}" autocomplete="off"></p>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Usługa z art. 19a ust. 5 pkt 4 niesie okres zamiast daty sprzedaży. Program nie wylicza okresu sam: wpisz początek i koniec.</p></details>
+        </fieldset>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Program nie zgaduje miejsca wysyłki: eksport do nabywcy z UE (z numerem VAT UE) wymaga potwierdzenia, że towar wyjechał poza UE. Bez niego faktura 0 EX się nie wystawi. Stawka 0 EX musi być wybrana.</p></details>
       </fieldset>
       <fieldset class="pole wybor-segmenty">

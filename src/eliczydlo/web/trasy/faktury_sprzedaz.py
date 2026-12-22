@@ -1059,6 +1059,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "usluga_art19a_5pkt4": "nie",
         "usluga_okresowa": "nie",
         "potwierdzenie_wywozu": "nie",
+        "okres_od": "",
+        "okres_do": "",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1105,6 +1107,8 @@ def kreator_formularz(request: Request) -> Response:
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
             pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
+            pola["okres_od"] = szkic.okres_od or ""
+            pola["okres_do"] = szkic.okres_do or ""
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
@@ -2009,6 +2013,7 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    okres: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -2064,6 +2069,7 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                okres_regula=okres.strip().replace("-", "_") or None,
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

@@ -410,6 +410,7 @@ def dodaj_szablon(
     usluga_budowlana: bool = False,
     usluga_art19a_5pkt4: bool = False,
     usluga_okresowa: bool = False,
+    okres_regula: str | None = None,
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
@@ -444,6 +445,7 @@ def dodaj_szablon(
             usluga_budowlana=usluga_budowlana,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4,
             usluga_okresowa=usluga_okresowa,
+            okres_regula=okres_regula,
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
@@ -464,6 +466,7 @@ def dodaj_szablon(
                 "usluga_budowlana": usluga_budowlana,
                 "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
                 "usluga_okresowa": usluga_okresowa,
+                "okres_regula": okres_regula,
             },
         )
     return szablon_id
@@ -610,6 +613,10 @@ def przygotuj_plany_cykliczne(
                             "usluga_budowlana": szablon.usluga_budowlana,
                             "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
                             "usluga_okresowa": szablon.usluga_okresowa,
+                            # Okres z jawnej reguły szablonu: `miesiac_sprzedazy` to od 1. dnia miesiąca daty sprzedaży
+                            # do tej daty. Bez reguły szablon z tą usługą nie zostaje zapisany (`dodaj_szablon`).
+                            "okres_od": (termin.replace(day=1).isoformat() if szablon.okres_regula else None),
+                            "okres_do": (termin.isoformat() if szablon.okres_regula else None),
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`

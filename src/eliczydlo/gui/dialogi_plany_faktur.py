@@ -730,6 +730,8 @@ _POLA_SZABLONU_CYKLICZNEGO = (
         wybory=_WYBORY_TAK_NIE,
     ),
     Pole("usluga_okresowa", "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)", wybory=_WYBORY_TAK_NIE),
+    # Reguła okresu jest wymagana przy usłudze z art. 19a ust. 5 pkt 4; bez niej szablon odmawia (program nie zgaduje).
+    Pole("okres_regula", "Reguła okresu (art. 19a ust. 5 pkt 4)", "miesiac-sprzedazy albo puste", opcjonalne=True),
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
     Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
@@ -1125,6 +1127,7 @@ class SzablonyCykliczneDialog(QDialog):
             usluga_budowlana=w["usluga_budowlana"] == "tak",
             usluga_art19a_5pkt4=w["usluga_art19a_5pkt4"] == "tak",
             usluga_okresowa=w["usluga_okresowa"] == "tak",
+            okres_regula=w["okres_regula"].strip().replace("-", "_") or None,
         )
 
     def _zatrzymaj(self) -> None:

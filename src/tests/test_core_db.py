@@ -290,7 +290,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0302_punkt_zwolnienia_i_status_z_data",
         "0304_pojazd_podstawy_konstrukcja_odprzedaz",
         "0305_korekta_pit36",
-        "0308_faktura_zakupu_adres_dostawcy",
+        "0308_faktura_sprzedazy_wywoz_i_okres",
         "0309_srodek_wydatki_nabycia",
         "0310_zly_dlug_czesci_wplat",
         "0313_chorobowa_wspolnika",

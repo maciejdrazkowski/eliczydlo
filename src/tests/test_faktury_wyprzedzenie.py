@@ -1,7 +1,7 @@
 """Data sprzedaży względem daty wystawienia (art. 106i ust. 7 ustawy o VAT).
 
 Faktury nie wystawia się wcześniej niż 60. dnia przed dostawą albo przed otrzymaniem zapłaty.
-Odmowa przy `DaneFaktury` idzie przed nadaniem numeru, więc literówka w roku daty sprzedaży
+Odmowa idzie przy wystawianiu (`DaneFaktury.sprawdz_wyprzedzenie_wystawienia`, przed nadaniem numeru), więc literówka w roku daty sprzedaży
 nie trafia do KSeF."""
 
 from __future__ import annotations
@@ -44,11 +44,13 @@ def test_sprzedaz_60_dni_po_wystawieniu_przechodzi():
 
 
 def test_sprzedaz_61_dni_po_wystawieniu_to_odmowa():
+    dane = _dane(date(2026, 8, 5), date(2026, 10, 5))
     with pytest.raises(ValueError, match="60. dnia"):
-        _dane(date(2026, 8, 5), date(2026, 10, 5))
+        dane.sprawdz_wyprzedzenie_wystawienia()
 
 
 def test_literowka_w_roku_daty_sprzedazy_to_odmowa():
     # Wystawiono 2026-08-05, wpisano sprzedaż 2027-08-01 zamiast 2026-08-01: różnica 361 dni.
+    dane = _dane(date(2026, 8, 5), date(2027, 8, 1))
     with pytest.raises(ValueError, match="361 dni"):
-        _dane(date(2026, 8, 5), date(2027, 8, 1))
+        dane.sprawdz_wyprzedzenie_wystawienia()

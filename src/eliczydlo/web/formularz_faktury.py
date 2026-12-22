@@ -217,6 +217,8 @@ async def formularz_faktury(
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
     potwierdzenie_wywozu: str = Form("nie"),
+    okres_od: str = Form(""),
+    okres_do: str = Form(""),
     tp: str = Form("nie"),
     gtu: list[str] = Form([]),
     tryb: str = Form(""),
@@ -309,6 +311,8 @@ async def formularz_faktury(
         "usluga_art19a_5pkt4": _tak_nie(usluga_art19a_5pkt4, "usluga z art. 19a ust. 5 pkt 4"),
         "usluga_okresowa": _tak_nie(usluga_okresowa, "usluga rozliczana w okresach"),
         "potwierdzenie_wywozu": _tak_nie(potwierdzenie_wywozu, "potwierdzenie wywozu poza UE"),
+        "okres_od": okres_od.strip(),
+        "okres_do": okres_do.strip(),
     }
     pozycje = [
         {

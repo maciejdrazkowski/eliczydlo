@@ -734,6 +734,10 @@ class DaneFaktury:
     #: a przy spóźnieniu z upływem terminu płatności (art. 19a ust. 7). Faktura niesie wtedy okres rozliczeniowy
     #: (`OkresFa`), co wyłącza odmowę z art. 106i ust. 7 (ust. 8). Wymaga `termin_platnosci`; program nie zgaduje daty.
     usluga_art19a_5pkt4: bool = False
+    #: Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (`OkresFa/P_6_Od` i `P_6_Do`, art. 106i ust. 8 ustawy o VAT).
+    #: Wymagany przy tej usłudze i tylko przy niej. Program nie wyprowadza go z daty sprzedaży.
+    okres_od: date | None = None
+    okres_do: date | None = None
     #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód powstaje na koniec okresu,
     #: czyli w dniu sprzedaży na fakturze, a nie z wystawienia.
     usluga_okresowa: bool = False
@@ -837,7 +841,7 @@ class DaneFaktury:
         self._sprawdz_nabywce_wzgledem_stawek()
         self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
-        self._sprawdz_wyprzedzenie_wystawienia()
+        self._sprawdz_okres()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
             if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
@@ -1031,11 +1035,42 @@ class DaneFaktury:
             if len(self.zwolnienie_sme_kraj) != 2 or not self.zwolnienie_sme_kraj.isupper():
                 raise ValueError(f"Kod państwa SME {self.zwolnienie_sme_kraj!r} to dwie wielkie litery.")
 
-    def _sprawdz_wyprzedzenie_wystawienia(self) -> None:
+    def _sprawdz_okres(self) -> None:
+        """Okres rozliczeniowy (`OkresFa`) dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 (art. 106i ust. 8
+        ustawy o VAT). Przy tej usłudze program nie zgaduje okresu: musi być jawny początek i koniec, a koniec to
+        data sprzedaży, bo XML niesie okres zamiast `P_6` i schemat FA(3) nie łączy obu. Początek nie może być
+        później niż koniec."""
+        if self.okres_od is None and self.okres_do is None:
+            if self.usluga_art19a_5pkt4:
+                raise ValueError(
+                    "Usługa z art. 19a ust. 5 pkt 4 wymaga okresu rozliczeniowego: podaj początek i koniec okresu. "
+                    "Program nie zgaduje okresu z daty sprzedaży."
+                )
+            return
+        if not self.usluga_art19a_5pkt4:
+            raise ValueError(
+                "Okres rozliczeniowy (OkresFa) dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 ustawy o VAT."
+            )
+        if self.okres_od is None or self.okres_do is None:
+            raise ValueError("Okres rozliczeniowy wymaga początku i końca: podaj oba.")
+        if self.okres_od > self.okres_do:
+            raise ValueError(
+                f"Początek okresu {self.okres_od.isoformat()} jest później niż koniec "
+                f"{self.okres_do.isoformat()}."
+            )
+        if self.okres_do != self.data_sprzedazy:
+            raise ValueError(
+                f"Koniec okresu {self.okres_do.isoformat()} musi być datą sprzedaży "
+                f"{self.data_sprzedazy.isoformat()}: przy usłudze z art. 19a ust. 5 pkt 4 okres zastępuje P_6."
+            )
+
+    def sprawdz_wyprzedzenie_wystawienia(self) -> None:
         """Art. 106i ust. 7 ustawy o VAT: faktury nie wystawia się wcześniej niż 60. dnia przed dostawą
-        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8 (okres rozliczeniowy w fakturze dla usług z art. 19a
-        ust. 5 pkt 4) ma faktura z `usluga_art19a_5pkt4`, a dla pozostałych faktur odmowa obowiązuje. Literówka w roku
-        daty sprzedaży to właśnie ten przypadek: bez tej kontroli faktura trafia do KSeF."""
+        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8: usługa z art. 19a ust. 5 pkt 4 niesie okres
+        rozliczeniowy, a bez okresu nie ma wyjątku (`_sprawdz_okres` każe go podawać). Kontrola idzie PRZY
+        WYSTAWIANIU (`faktury.wystaw`, przed rezerwacją numeru), a nie przy odtwarzaniu faktury z XML: stara
+        faktura zostaje taka, jaką wystawiono. Literówka w roku daty sprzedaży to właśnie ten przypadek:
+        bez tej kontroli faktura trafia do KSeF."""
         if self.usluga_art19a_5pkt4:
             return
         dni = (self.data_sprzedazy - self.data_wystawienia).days

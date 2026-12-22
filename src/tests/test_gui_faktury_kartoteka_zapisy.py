@@ -277,6 +277,7 @@ _WARTOSCI_SZABLONU = {
     "usluga_budowlana": "nie",
     "usluga_art19a_5pkt4": "nie",
     "usluga_okresowa": "nie",
+    "okres_regula": "",
 }
 
 
@@ -441,7 +442,8 @@ def test_szablon_zapisuje_znaczniki_art19a_i_okresowej_z_formularza(qtbot, przyg
     komunikaty = _przechwyc_komunikaty(monkeypatch)
 
     _formularz_zaakceptowany(
-        monkeypatch, {**_WARTOSCI_SZABLONU, "usluga_art19a_5pkt4": "tak", "usluga_okresowa": "tak"}
+        monkeypatch,
+        {**_WARTOSCI_SZABLONU, "usluga_art19a_5pkt4": "tak", "usluga_okresowa": "tak", "okres_regula": "miesiac-sprzedazy"},
     )
     dialog._dodaj()
     qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)

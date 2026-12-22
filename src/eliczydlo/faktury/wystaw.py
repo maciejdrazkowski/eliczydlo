@@ -733,6 +733,8 @@ def wystaw(
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    # Art. 106i ust. 7 przy wystawianiu, przed rezerwacją numeru (nie przy odtwarzaniu z XML).
+    probe.sprawdz_wyprzedzenie_wystawienia()
     if seria == "ROZ":
         sprawdz_tozsamosc_zaliczek(
             conn, zaliczki_ids,
@@ -860,6 +862,7 @@ def wystaw(
                 nabywca_kod_kraju = ?, nabywca_rodzaj_id = ?,
                 weryfikacja_bialej_listy = ?, tryb_wystawienia = ?,
                 potwierdzono_9a = ?, usluga_budowlana = ?, usluga_art19a_5pkt4 = ?, usluga_okresowa = ?, potwierdzenie_wywozu = ?,
+                okres_od = ?, okres_do = ?,
                 vat_ue_posrednik = ?,
                 faktura_do_paragonu = ?,
                 zastepuje_fakture_id = ?,
@@ -902,6 +905,8 @@ def wystaw(
                 1 if dane.usluga_art19a_5pkt4 else 0,
                 1 if dane.usluga_okresowa else 0,
                 1 if dane.potwierdzenie_wywozu else 0,
+                dane.okres_od.isoformat() if dane.okres_od is not None else None,
+                dane.okres_do.isoformat() if dane.okres_do is not None else None,
                 1 if dane.vat_ue_posrednik else 0,
                 1 if dane.faktura_do_paragonu else 0,
                 zastepuje_fakture_id,

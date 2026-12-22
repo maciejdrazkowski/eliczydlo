@@ -93,6 +93,11 @@ class EkranFakturyZaliczkowej(QWidget):
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
         self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
         self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
+        # Okres usługi z art. 19a ust. 5 pkt 4 na ROZ wpisuje człowiek: program nie wyprowadza go z daty.
+        self._okres_od = QLineEdit()
+        self._okres_od.setPlaceholderText("RRRR-MM-DD, tylko ROZ z usługą z art. 19a ust. 5 pkt 4")
+        self._okres_do = QLineEdit()
+        self._okres_do.setPlaceholderText("RRRR-MM-DD, równy dacie sprzedaży")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
@@ -122,6 +127,8 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("", self._usluga_budowlana)
         formularz.addRow("", self._usluga_art19a_5pkt4)
         formularz.addRow("", self._usluga_okresowa)
+        formularz.addRow("Okres rozliczeniowy od:", self._okres_od)
+        formularz.addRow("Okres rozliczeniowy do:", self._okres_do)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
@@ -239,6 +246,8 @@ class EkranFakturyZaliczkowej(QWidget):
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._usluga_okresowa.isChecked(),
+            "okres_od": self._okres_od.text().strip(),
+            "okres_do": self._okres_do.text().strip(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None

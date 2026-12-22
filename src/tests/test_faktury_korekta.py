@@ -217,6 +217,8 @@ def _wystaw_fv_art19a(cfg, conn, client):
         lambda numer: replace(
             _fv(numer, nabywca=nabywca, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
             usluga_art19a_5pkt4=True,
+            okres_od=date(2026, 10, 1),
+            okres_do=date(2026, 10, 10),
         ),
         kontekst=kontekst_testowy("FV z art. 19a"),
         rok=2026,

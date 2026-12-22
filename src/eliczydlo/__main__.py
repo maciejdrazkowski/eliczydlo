@@ -4458,6 +4458,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 usluga_art19a_5pkt4=bool(getattr(args, "usluga_art19a_5pkt4", False)),
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 potwierdzenie_wywozu=bool(getattr(args, "potwierdzenie_wywozu", False)),
+                okres_od=args.okres_od,
+                okres_do=args.okres_do,
                 termin_platnosci=args.termin,
                 waluta=args.waluta,
                 nabywca_kod_kraju=args.nabywca_kraj,
@@ -4696,6 +4698,14 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
     )
     parser.add_argument(
+        "--okres-od", default=None, metavar="YYYY-MM-DD",
+        help="początek okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (ROZ)",
+    )
+    parser.add_argument(
+        "--okres-do", default=None, metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (ROZ); równy --data-sprzedazy",
+    )
+    parser.add_argument(
         "--usluga-art19a-5pkt4",
         action="store_true",
         help=(
@@ -4779,6 +4789,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
+                okres_od=args.okres_od,
+                okres_do=args.okres_do,
                 termin_platnosci=termin,
             ),
             pozycje,
@@ -14049,6 +14061,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=args.usluga_okresowa,
+                okres_regula=args.okres.replace("-", "_") if args.okres else None,
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
@@ -19690,6 +19703,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     wystaw_parser.add_argument(
+        "--okres-od",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="początek okresu rozliczeniowego usługi z art. 19a ust. 5 pkt 4 (art. 106i ust. 8 ustawy o VAT); wymagany przy tej usłudze",
+    )
+    wystaw_parser.add_argument(
+        "--okres-do",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego; musi być równy --data-sprzedazy (okres zastępuje P_6)",
+    )
+    wystaw_parser.add_argument(
         "--usluga-okresowa",
         action="store_true",
         help=(
@@ -19847,6 +19872,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="usluga_art19a_5pkt4",
         action="store_true",
         help="pozycje są usługą z art. 19a ust. 5 pkt 4 ustawy o VAT (najem, dzierżawa, obsługa biurowa i podobne); wymaga --termin-dni",
+    )
+    cykliczne_dodaj_parser.add_argument(
+        "--okres",
+        default=None,
+        choices=("miesiac-sprzedazy",),
+        help=(
+            "reguła okresu usługi z art. 19a ust. 5 pkt 4 (wymagana przy --usluga-art19a-5pkt4): "
+            "miesiac-sprzedazy = od 1. dnia miesiąca daty sprzedaży do tej daty. Program nie zgaduje okresu."
+        ),
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-okresowa",

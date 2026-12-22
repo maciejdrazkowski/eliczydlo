@@ -479,6 +479,13 @@ class KreatorFakturyDialog(QDialog):
         formularz_naglowek.addRow("", self._checkbox_art19a_5pkt4)
         formularz_naglowek.addRow("", self._checkbox_okresowa)
         formularz_naglowek.addRow("", self._checkbox_potwierdzenie_wywozu)
+        # Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 wpisuje użytkownik: program nie wyprowadza go z daty.
+        self._pole_okres_od = QLineEdit()
+        self._pole_okres_od.setPlaceholderText("RRRR-MM-DD")
+        self._pole_okres_do = QLineEdit()
+        self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, również data sprzedaży")
+        formularz_naglowek.addRow("Okres rozliczeniowy od (art. 19a ust. 5 pkt 4):", self._pole_okres_od)
+        formularz_naglowek.addRow("Okres rozliczeniowy do:", self._pole_okres_do)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
         formularz_naglowek.addRow("Kurs KPiR (art. 11a ustawy o PIT):", pasek_kurs_pit)
@@ -805,6 +812,8 @@ class KreatorFakturyDialog(QDialog):
                 usluga_art19a_5pkt4=self._checkbox_art19a_5pkt4.isChecked(),
                 usluga_okresowa=self._checkbox_okresowa.isChecked(),
                 potwierdzenie_wywozu=self._checkbox_potwierdzenie_wywozu.isChecked(),
+                okres_od=self._pole_okres_od.text().strip(),
+                okres_do=self._pole_okres_do.text().strip(),
                 termin_platnosci=self._termin_wybrany(),
                 waluta=self._pole_waluta.text().strip(),
                 nabywca_kod_kraju=self._pole_kraj_nabywcy.text().strip(),
@@ -870,6 +879,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
         # Zawsze z szkicu: bez tego wczytanie szkicu zostawia potwierdzenie z poprzedniej faktury.
         self._checkbox_potwierdzenie_wywozu.setChecked(szkic.potwierdzenie_wywozu)
+        self._pole_okres_od.setText(szkic.okres_od or "")
+        self._pole_okres_do.setText(szkic.okres_do or "")
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
         self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
         if szkic.termin_platnosci:
@@ -1086,6 +1097,8 @@ class KreatorFakturyDialog(QDialog):
             "usluga_art19a_5pkt4": self._checkbox_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._checkbox_okresowa.isChecked(),
             "potwierdzenie_wywozu": self._checkbox_potwierdzenie_wywozu.isChecked(),
+            "okres_od": self._pole_okres_od.text().strip(),
+            "okres_do": self._pole_okres_do.text().strip(),
             "waluta": self._pole_waluta.text().strip(),
             "nabywca_kod_kraju": self._pole_kraj_nabywcy.text().strip(),
             "nabywca_rodzaj_id": self._combo_rodzaj_id.currentText(),

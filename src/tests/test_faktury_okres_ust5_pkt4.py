@@ -30,6 +30,8 @@ def _dane(
     termin_platnosci: date | None,
     okresowa: bool = True,
     usluga_budowlana: bool = False,
+    okres_od: date | None = None,
+    okres_do: date | None = None,
 ) -> DaneFaktury:
     return DaneFaktury(
         numer="FV/2026/7",
@@ -51,6 +53,8 @@ def _dane(
         termin_platnosci=termin_platnosci,
         usluga_art19a_5pkt4=okresowa,
         usluga_budowlana=usluga_budowlana,
+        okres_od=okres_od,
+        okres_do=okres_do,
     )
 
 
@@ -101,17 +105,51 @@ def test_okres_nie_laczy_sie_z_usluga_budowlana():
 def test_okresowa_faktura_ponad_60_dni_przed_sprzedaza_przechodzi():
     # Wystawiona 2026-08-05, sprzedaż 2026-12-01 (118 dni później). Wyjątek z art. 106i ust. 8 dla okresu
     # rozliczeniowego, więc odmowy z ust. 7 nie ma.
-    dane = _dane(date(2026, 8, 5), date(2026, 12, 1), termin_platnosci=date(2026, 8, 20))
+    dane = _dane(
+        date(2026, 8, 5), date(2026, 12, 1), termin_platnosci=date(2026, 8, 20),
+        okres_od=date(2026, 11, 1), okres_do=date(2026, 12, 1),
+    )
     assert dane.data_sprzedazy == date(2026, 12, 1)
 
 
 def test_zwykla_faktura_ponad_60_dni_nadal_odmowa():
+    # Kontrola art. 106i ust. 7 idzie przy wystawianiu (`sprawdz_wyprzedzenie_wystawienia`), nie przy budowie obiektu.
+    dane = _dane(date(2026, 8, 5), date(2026, 12, 1), termin_platnosci=None, okresowa=False)
     with pytest.raises(ValueError, match="60. dnia"):
-        _dane(date(2026, 8, 5), date(2026, 12, 1), termin_platnosci=None, okresowa=False)
+        dane.sprawdz_wyprzedzenie_wystawienia()
+
+
+def test_najem_i_iii_2027_z_data_sprzedazy_31_03_niesie_okres_w_xml():
+    # Ręcznie: czynsz za I-III 2027, 1000,00 zł netto, 23%, data sprzedaży 31.03.2027 (koniec okresu), wystawienie
+    # 20.03.2027, termin 10.04.2027. W XML `OkresFa` to 2027-01-01 i 2027-03-31, a `P_6` nie idzie.
+    dane = _dane(
+        date(2027, 3, 20), date(2027, 3, 31), termin_platnosci=date(2027, 4, 10),
+        okres_od=date(2027, 1, 1), okres_do=date(2027, 3, 31),
+    )
+    xml = etree.fromstring(buduj_fa3(dane, data_wytworzenia=None))
+    assert xml.xpath("//f:Fa/f:P_6", namespaces=_NS) == []
+    assert xml.xpath("//f:Fa/f:OkresFa/f:P_6_Od/text()", namespaces=_NS) == ["2027-01-01"]
+    assert xml.xpath("//f:Fa/f:OkresFa/f:P_6_Do/text()", namespaces=_NS) == ["2027-03-31"]
+
+
+def test_okres_z_poczatkiem_po_koncu_to_odmowa():
+    with pytest.raises(ValueError, match="później niż koniec"):
+        _dane(
+            date(2027, 3, 20), date(2027, 3, 31), termin_platnosci=date(2027, 4, 10),
+            okres_od=date(2027, 4, 1), okres_do=date(2027, 3, 31),
+        )
+
+
+def test_usluga_5_pkt_4_bez_okresu_to_odmowa():
+    with pytest.raises(ValueError, match="wymaga okresu rozliczeniowego"):
+        _dane(date(2027, 3, 20), date(2027, 3, 31), termin_platnosci=date(2027, 4, 10))
 
 
 def test_okresowa_faktura_niesie_okres_zamiast_p_6():
-    dane = _dane(date(2026, 11, 28), date(2026, 12, 31), termin_platnosci=date(2026, 12, 10))
+    dane = _dane(
+        date(2026, 11, 28), date(2026, 12, 31), termin_platnosci=date(2026, 12, 10),
+        okres_od=date(2026, 12, 1), okres_do=date(2026, 12, 31),
+    )
     xml = etree.fromstring(buduj_fa3(dane, data_wytworzenia=None))
     assert xml.xpath("//f:Fa/f:P_6", namespaces=_NS) == []
     assert xml.xpath("//f:Fa/f:OkresFa/f:P_6_Od/text()", namespaces=_NS) == ["2026-12-01"]

@@ -5,3 +5,14 @@
 -- więc ten plik ich nie powtarza.
 ALTER TABLE faktura_sprzedazy ADD COLUMN potwierdzenie_wywozu INTEGER NOT NULL DEFAULT 0
     CHECK (potwierdzenie_wywozu IN (0, 1));
+
+-- Okres rozliczeniowy usługi z art. 19a ust. 5 pkt 4 (art. 106i ust. 8 ustawy o VAT): jawny początek
+-- i koniec, `OkresFa/P_6_Od` i `P_6_Do`. NULL dla faktur bez okresu, także dla starych wierszy, których XML jest źródłem.
+-- Program nie zgaduje okresu, więc brak okresu przy usłudze z ust. 5 pkt 4 odmawia przed rezerwacją numeru.
+ALTER TABLE faktura_sprzedazy ADD COLUMN okres_od TEXT NULL;
+ALTER TABLE faktura_sprzedazy ADD COLUMN okres_do TEXT NULL;
+
+-- Jawna reguła okresu szablonu cyklicznego: użytkownik wybiera ją przy zakładaniu szablonu. `miesiac_sprzedazy` to
+-- kalendarzowy miesiąc daty sprzedaży. NULL przy usłudze z ust. 5 pkt 4 szablon odmawia, a program nie zgaduje okresu.
+ALTER TABLE szablon_cykliczny ADD COLUMN okres_regula TEXT NULL
+    CHECK (okres_regula IS NULL OR okres_regula IN ('miesiac_sprzedazy'));

@@ -191,6 +191,9 @@ def przygotuj_korekte_zaliczki(
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
+            okres_od=korygowana.okres_od,
+            okres_do=korygowana.okres_do,
             # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
             # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
             potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
@@ -271,6 +274,9 @@ def przygotuj_korekte(
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Okres z art. 19a ust. 5 pkt 4 idzie z korygowanej: korekta dotyczy tej samej usługi i tego samego okresu.
+            okres_od=korygowana.okres_od,
+            okres_do=korygowana.okres_do,
             # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
             # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
             potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
