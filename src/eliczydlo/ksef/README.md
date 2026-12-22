@@ -380,7 +380,7 @@ Tytuł składa `bank/przelew_zbiorczy.py`, a lista „Do zapłaty” (`uslugi.ko
 
 ### Generowanie identyfikatora (`ksef/zbiorcze.py::generuj`)
 
-Nabywca także może wygenerować identyfikator dla swoich faktur zakupu: `POST /collective-identifiers` z body `invoices` (`ksefNumber` każdej faktury). Woła to `ksef identyfikator-zbiorczy`, okno (Faktury zakupu, lista „Do zapłaty”) i strona (zlecenie `ksef_identyfikator_zbiorczy`). Zestaw sprawdza się przed uwierzytelnieniem i wywołaniem API:
+Nabywca także może wygenerować identyfikator dla swoich faktur zakupu: `POST /collective-identifiers` z body `invoices` (`ksefNumber` każdej faktury). Woła to `ksef identyfikator-zbiorczy`, okno (ekran Kontrahenci, karta „Do zapłaty — rachunki do sprawdzenia”) i strona (zlecenie `ksef_identyfikator_zbiorczy`). Zestaw sprawdza się przed uwierzytelnieniem i wywołaniem API:
 
 - co najmniej dwie różne faktury (API: `minItems` 2), najwyżej 500 (domyślny limit KSeF),
 - wszystkie z KSeF (faktura spoza KSeF nie ma numeru), wszystkie od jednego sprzedawcy (KSeF odrzuca mieszany zestaw kodem 71004, więc program nie wysyła go wcale),
