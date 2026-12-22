@@ -1117,23 +1117,25 @@ def zbierz(
 
     p_39 = _p39_okresu(conn, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
 
-    # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
-    # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
-    # odnotowane ręcznie (`zlozenia dodaj --kanal inny --rodzaj JPK_V7M`). Ten sam
-    # warunek na rodzaj co w `uslugi.zaleglosci`. Okres bez złożenia to złożenie
-    # pierwotne (1).
-    zlozone = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
-        "AND okres = ? AND status = 'przyjete' LIMIT 1",
-        (okres,),
-    ).fetchone()
+    # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez urząd — próba
+    # programu na bramkę prod (ta sama, z której odmowa `jpk.juz_przyjeta` i kwota korekty) albo
+    # odnotowane ręcznie (`zlozenia dodaj --kanal inny --rodzaj JPK_V7M`). Ten sam warunek na rodzaj co
+    # w `uslugi.zaleglosci`. Okres bez złożenia to złożenie pierwotne (1).
+    zlozone = bool(przyjete_proby_programu(conn, okres, "proba_wysylki_jpk")) or (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+            "AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
 
     return DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(sprzedaz),
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
-        cel_zlozenia=2 if zlozone is not None else 1,
+        cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
         zaplacone_mpp=_zaplaty_mpp(conn),
@@ -1375,11 +1377,14 @@ def zbierz_kwartal(
     # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie
     # osobno).
-    zlozone = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) "
-        "AND okres = ? AND status = 'przyjete' LIMIT 1",
-        (okres,),
-    ).fetchone()
+    zlozone = bool(przyjete_proby_programu(conn, okres, "proba_wysylki_jpk_v7k")) or (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) "
+            "AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
 
     # Wiersz spisu z natury (K_33) każdego miesiąca wchodzi do ewidencji kwartału razem z pozostałymi wierszami.
     kwartal_dane = DaneOkresuJPK(
@@ -1387,7 +1392,7 @@ def zbierz_kwartal(
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
-        cel_zlozenia=2 if zlozone is not None else 1,
+        cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
         zaplacone_mpp=_zaplaty_mpp(conn),
@@ -1404,6 +1409,20 @@ def zbierz_kwartal(
     )
 
 
+def przyjete_proby_programu(conn: sqlite3.Connection, okres: str, tabela: str) -> list[sqlite3.Row]:
+    """Próby wysyłki za `okres` na bramkę produkcyjną, które urząd przyjął: wynik `wyslane` (przyjęta bez
+    UPO) albo `przetworzone`, także zamknięte ręcznie z numerem. To jedno źródło przyjęcia dla generatora
+    (CelZlozenia 2), odmowy `jpk.juz_przyjeta` i kwoty korekty. Najnowsza pierwsza. `tabela` to nazwa z tych
+    stałych: `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K)."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        f"SELECT id, sha256_pliku, p_51_do_zaplaty, rozpoczeto_ts FROM {tabela} "
+        "WHERE okres = ? AND srodowisko = 'prod' AND zakonczono_ts IS NOT NULL "
+        "AND wynik IN ('wyslane', 'przetworzone') ORDER BY id DESC",
+        (okres,),
+    ).fetchall()
+
+
 def nadplata_korekty(
     conn: sqlite3.Connection, okres: str, p_51_korekty: Decimal, *, kwartalny: bool = False
 ) -> Decimal | None:
@@ -1412,19 +1431,18 @@ def nadplata_korekty(
     P_53 nadpłatą nie jest: to nadwyżka naliczonego, która przechodzi na następny okres albo do zwrotu.
     `None`, gdy kwoty złożonego pliku program nie zna: złożono go poza programem albo wysłano przed
     migracją 0294 i wygenerowano ponownie."""
-    tabela, warunek = ("jpk_v7k_wysylka", WARUNEK_JPK_V7K) if kwartalny else ("jpk_v7m_wysylka", WARUNEK_JPK)
-    wyslany = conn.execute(
-        f"SELECT p_51_do_zaplaty, wyslano_ts FROM {tabela} "
-        "WHERE okres = ? AND srodowisko = 'prod' AND status = 'przetworzone' ORDER BY id DESC LIMIT 1",
-        (okres,),
-    ).fetchone()
-    if wyslany is None or wyslany[0] is None:
+    tabela_proby, warunek = (
+        ("proba_wysylki_jpk_v7k", WARUNEK_JPK_V7K) if kwartalny else ("proba_wysylki_jpk", WARUNEK_JPK)
+    )
+    przyjete = przyjete_proby_programu(conn, okres, tabela_proby)
+    if not przyjete or przyjete[0]["p_51_do_zaplaty"] is None:
         return None
+    wyslany = przyjete[0]
     poza_programem = conn.execute(
         f"SELECT 1 FROM v_zlozenie WHERE ({warunek}) AND zrodlo_wiersza <> 'jpk' "
         "AND okres = ? AND status = 'przyjete' AND zlozono > ? LIMIT 1",
-        (okres, wyslany[1]),
+        (okres, wyslany["rozpoczeto_ts"]),
     ).fetchone()
     if poza_programem is not None:
         return None
-    return max(_dec(wyslany[0]) - p_51_korekty, _ZERO)
+    return max(_dec(wyslany["p_51_do_zaplaty"]) - p_51_korekty, _ZERO)

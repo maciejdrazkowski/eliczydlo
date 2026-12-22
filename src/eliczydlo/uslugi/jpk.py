@@ -299,6 +299,16 @@ def zamknij_probe(
                     kod="jpk.proba_juz_zamknieta",
                 )
             if numer:
+                # Przyjęta bez UPO: wiersz rejestru złożeń liczony jako przyjęty (status `wyslane`), z P_51 i skrótem
+                # z próby. Generator i odmowa czytają przyjęcie z próby, a rejestr pokazuje złożenie.
+                wysylka = _TABELE_V7M.wysylka if tabela == _TABELE_V7M.proba else _TABELE_V7K.wysylka
+                conn.execute(
+                    f"INSERT INTO {wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+                    "skrot_pliku, p_51_do_zaplaty, wyslano_ts) "
+                    f"SELECT okres, tryb_autoryzacji, srodowisko, 'wyslane', ?, sha256_pliku, p_51_do_zaplaty, "
+                    f"rozpoczeto_ts FROM {tabela} WHERE id = ?",
+                    (numer, proba_id),
+                )
                 potwierdzenie = (
                     f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
                 )
@@ -733,14 +743,7 @@ def _wymagaj_nieprzyjetej_wysylki(
     skrot = _skrot_pliku(xml_bytes)
     if srodowisko != "prod":
         return skrot
-    przyjete = [
-        wiersz[0]
-        for wiersz in conn.execute(
-            f"SELECT sha256_pliku FROM {tabela} WHERE okres = ? AND srodowisko = ? "
-            "AND wynik IN ('wyslane', 'przetworzone')",
-            (okres, srodowisko),
-        ).fetchall()
-    ]
+    przyjete = [wiersz["sha256_pliku"] for wiersz in jpk_dane.przyjete_proby_programu(conn, okres, tabela)]
     if przyjete and _sufiks_korekty(sciezka_xml) == "":
         raise VatJpkError(
             f"Deklaracja za {okres} na bramkę prod została już przyjęta. Wysłanie złożenia "
