@@ -41,6 +41,7 @@ def zasiej_kpir(cfg: Any, conn: sqlite3.Connection) -> None:
             opis=opis,
             kwota_netto=Decimal(kwota),
             nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
         )
 
 
