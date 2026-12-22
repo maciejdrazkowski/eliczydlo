@@ -1442,7 +1442,12 @@ def _dane_platnika(
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
     cz2: kedu.DaneDraCz2 | None = None
-    if cfg.forma_prawna == "jdg":
+    if cfg.forma_prawna == "jdg" and _jdg_zawieszona_bez_wspolnika(conn, okres):
+        # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), więc blok
+        # właściciela (zdrowotna z minimum, FP, FGŚ, blok II) nie wchodzi do DRA. Program nie wylicza zdrowotnej
+        # z minimum dla miesięca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
+        platnik_osoba = None
+    elif cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2 = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
         # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
@@ -1557,6 +1562,16 @@ def skladka_zdrowotna_wlasciciela_w_dra(
     PIT: przy ryczałcie i przy odmowie PIT-36L wyliczenie kwoty nie daje, a DRA tę składkę już odjęła. Odmowa tą
     samą drogą co DRA (`NieprawidloweDaneError`, `KonfiguracjaError`)."""
     return _zdrowotna_wlasciciela_w_dra(_dane_platnika(cfg, conn, okres, dzis))
+
+
+def _jdg_zawieszona_bez_wspolnika(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy w `okres` działalność JDG jest zawieszona w całym miesiącu i nie ma okresu wspólnika. Taki miesiąc
+    nie ma żadnej składki właściciela w DRA płatnika (art. 36a ust. 3 u.s.u.s.). Okres wspólnika zostawia to
+    `dra_kedu`, a tu odmawia `zus.dra_rca_wspolnik` przed zbudowaniem bloku."""
+    pierwszy, ostatni = place_kartoteka.granice_miesiaca(okres)
+    if podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, pierwszy) is not None:
+        return False
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
 def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:

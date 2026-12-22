@@ -2471,6 +2471,43 @@ def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path
     assert wynik.zdrowotna == Decimal("705.57")
 
 
+def test_jdg_zawieszona_w_calym_miesiacu_z_osoba_na_zleceniu_dra_bez_bloku_wlasciciela(tmp_path, conn, kontekst):
+    # JDG zawieszona w sierpniu 2026 (art. 36a ust. 3 u.s.u.s.), bez okresu wspólnika. Lista za lipiec wypłacona 28.08:
+    # zlecenie 3000 zł (procent20, stopa 1,67 %). Ręcznie: IV.37 = 292,80 + 292,80 + 45,00 + 195,00 + 50,10 = 875,70;
+    # zdrowotna (3000 − 292,80 − 45,00) × 9 % = 239,60. Blok właściciela (zdrowotna z minimum 4806 × 9 % = 432,54,
+    # FP i FS, FGŚ) nie wchodzi, więc VI.07 = 239,60 i IV.37 bez składek właściciela.
+    # Bez poprawki `_platnik_jdg` liczy zdrowotną z minimum i odmawia, a zawieszenie daje odmowę.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _stopa(cfg, conn, kontekst)
+    zlecenie = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-07-01",
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-08-01', '2026-08-31', 'wniosek testowy')"
+    )
+    conn.commit()
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-07", data_wyplaty_tekst="2026-08-28", numer_tekst="07/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="3000.00",
+        godziny_tekst=_godziny_zlecenia(conn, zlecenie, "3000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-08", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("875.70")
+    assert wynik.zdrowotna == Decimal("239.60")
+    xml = etree.fromstring(wynik.sciezka.read_bytes())
+    # Jedna osoba w RCA (zlecenie), bez bloku właściciela: nie ma zdrowotnej z minimum 432,54 ani FP/FS właściciela.
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    assert xml.xpath("count(/k:KEDU/k:ZUSDRA/k:II)", namespaces=NS) == 1
+
+
 def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, monkeypatch):
     # Płace za marzec 2026 wypłacone 10.04.2026 niosą składki DRA za kwiecień, więc stopa to stopa kwietnia.
     # Płatnik ma 10 ubezpieczonych (stopa z kartoteki): do 31.03 1,20 %, od 1.04 2,00 %. Anna 6000 zł:

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- DRA płatnika JDG za miesiąc zawieszenia w całości (bez tytułu wspólnika) z osobą na zleceniu nie odmawia: blok właściciela z minimum zdrowotnej nie wchodzi do pliku, a osoby na listach idą z własnymi kwotami.
 - ZWUA właściciela bez podanego tytułu nie wyrejestrowuje tytułu, który trwa dalej (zmiana podstawy w tym samym kodzie), i nie schodzi do starszych okresów po złożonym ZWUA.
 - DRA z osobami (RCA) za miesiąc z wypłatami w różnych terminach: pozycja umowy za miesiąc należności szuka się na zatwierdzonych listach tego miesiąca, bez względu na datę wypłaty, zamiast odmawiać.
 - DRA z osobami bez zatwierdzonej listy odmawia, gdy umowa z obowiązkiem jest też za miesiąc DRA i nie jest cały czas na zasiłku. Program nie przyjmuje już założenia, że płaca idzie z dołu.
