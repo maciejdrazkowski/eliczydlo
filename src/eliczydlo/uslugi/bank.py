@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
     from eliczydlo.bank.dopasowanie import (
         ParaBezRoznicyKursowej,
+        ZaplataBezZnacznikaMpp,
         PozycjaNierozliczona,
         WierszDoPrzejrzenia,
         ZaplataBezDatyZlecenia,
@@ -374,6 +375,14 @@ def pary_bez_roznicy_kursowej(cfg: Konfiguracja, conn: sqlite3.Connection) -> tu
     if cfg.rodzaj_ksiegi != "kpir":
         return ()
     return bank_dopasowanie.pary_bez_roznicy_kursowej(conn)
+
+
+def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple["ZaplataBezZnacznikaMpp", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank bez-znacznika-mpp`: zapłaty za faktury zakupu bez znacznika MPP.
+    Nic nie zapisuje, więc nie przyjmuje `Kontekst`. Znacznik ustawia `ustaw_znacznik_mpp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    return bank_dopasowanie.zaplaty_bez_znacznika_mpp(conn)
 
 
 def uzupelnij_roznice_kursowa(

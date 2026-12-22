@@ -1307,6 +1307,8 @@ class ParaBezRoznicyKursowej:
     faktura_id: int
     numer: str
     waluta: str
+    #: Waluta rachunku, z którego zapłacono; None, gdy kartoteka rachunku jej nie ma.
+    rachunek_waluta: str | None
 
 
 def pary_bez_roznicy_kursowej(conn: sqlite3.Connection) -> tuple[ParaBezRoznicyKursowej, ...]:
@@ -1315,7 +1317,7 @@ def pary_bez_roznicy_kursowej(conn: sqlite3.Connection) -> tuple[ParaBezRoznicyK
     strona i `bank roznica-kursowa pary`, a `uzupelnij_roznice_kursowa` ją domyka."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT w.id, w.data_waluty, w.kwota, w.faktura_sprzedazy_id, w.faktura_zakupu_id, "
+        "SELECT w.id, w.data_waluty, w.kwota, w.rachunek_wlasny, w.faktura_sprzedazy_id, w.faktura_zakupu_id, "
         "COALESCE(fs.numer, fz.numer_faktury) AS numer, COALESCE(fs.waluta, fz.waluta) AS waluta "
         "FROM wyciag_pozycja w "
         "LEFT JOIN faktura_sprzedazy fs ON fs.id = w.faktura_sprzedazy_id "
@@ -1334,6 +1336,38 @@ def pary_bez_roznicy_kursowej(conn: sqlite3.Connection) -> tuple[ParaBezRoznicyK
             faktura_id=w["faktura_sprzedazy_id"] if w["faktura_sprzedazy_id"] is not None else w["faktura_zakupu_id"],
             numer=w["numer"] or "",
             waluta=w["waluta"],
+            rachunek_waluta=waluta_wyciagu(conn, w["rachunek_wlasny"]),
+        )
+        for w in wiersze
+    )
+
+
+@dataclass(frozen=True)
+class ZaplataBezZnacznikaMpp:
+    """Zapłata dopasowana do faktury zakupu, której znacznik MPP jest nieznany (`zaplata_mpp` NULL)."""
+
+    pozycja_id: int
+    data_waluty: date
+    kwota: Decimal
+    opis: str
+    faktura_zakupu_id: int
+
+
+def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[ZaplataBezZnacznikaMpp, ...]:
+    """Czysty ODCZYT: zapłaty za faktury zakupu bez znacznika MPP. Dopasowanie automatyczne zostawia znacznik pusty,
+    gdy opis nie mówi o MPP, a JPK liczy taką fakturę jako nierozstrzygniętą. Ustawia go `ustaw_znacznik_mpp`."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT id, data_waluty, kwota, opis, faktura_zakupu_id FROM wyciag_pozycja "
+        "WHERE faktura_zakupu_id IS NOT NULL AND zaplata_mpp IS NULL ORDER BY data_waluty, id"
+    ).fetchall()
+    return tuple(
+        ZaplataBezZnacznikaMpp(
+            pozycja_id=w["id"],
+            data_waluty=date.fromisoformat(w["data_waluty"]),
+            kwota=_dec(w["kwota"]),
+            opis=w["opis"] or "",
+            faktura_zakupu_id=w["faktura_zakupu_id"],
         )
         for w in wiersze
     )

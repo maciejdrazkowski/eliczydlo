@@ -10113,6 +10113,29 @@ def _polecenie_bank_mpp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_bez_znacznika_mpp(args: argparse.Namespace) -> int:
+    """`bank bez-znacznika-mpp` — zapłaty za faktury zakupu bez znacznika MPP: ta sama lista, co okno i strona."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    zaplaty = klienci_polecenia.pobierz_zaplaty_bez_znacznika_mpp(
+        cfg, conn, kontekst=_kontekst(cfg, "bank bez-znacznika-mpp")
+    )
+    conn.close()
+    if not zaplaty:
+        print("Brak zapłat za faktury zakupu bez znacznika MPP.")
+        return 0
+    for z in zaplaty:
+        print(
+            f"pozycja #{z.pozycja_id} z {z.data_waluty.isoformat()} — {formatuj_kwote(z.kwota)} zł, "
+            f"faktura zakupu #{z.faktura_zakupu_id}"
+        )
+        print(f"  tytuł: {z.opis}")
+    print("Znacznik ustawia: bank mpp --pozycja N --tak albo --nie")
+    return 0
+
+
 def _polecenie_bank_roznica_pary(args: argparse.Namespace) -> int:
     """`bank roznica-kursowa pary` — pary z automatu bez różnicy kursowej: ta sama lista, co okno i strona."""
     from eliczydlo.core.kwoty import formatuj_kwote
@@ -22441,6 +22464,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     bank_sub.add_parser(
+        "bez-znacznika-mpp",
+        help="wypisz zapłaty za faktury zakupu bez znacznika MPP (ustawia `bank mpp --pozycja N --tak|--nie`)",
+    )
+
+    bank_sub.add_parser(
         "bez-daty-zlecenia",
         help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu, od której zależy ocena (datę ustawia `bank zlecenie`)",
     )
@@ -26465,6 +26493,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_zlecenie(args)
         if args.bank_polecenie == "mpp":
             return _polecenie_bank_mpp(args)
+        if args.bank_polecenie == "bez-znacznika-mpp":
+            return _polecenie_bank_bez_znacznika_mpp(args)
         if args.bank_polecenie == "bez-daty-zlecenia":
             return _polecenie_bank_bez_daty_zlecenia(args)
         if args.bank_polecenie == "roznica-kursowa":

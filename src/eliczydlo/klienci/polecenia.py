@@ -110,6 +110,7 @@ from eliczydlo.bank.dopasowanie import (
     Kandydat,
     ParaBezRoznicyKursowej,
     PozycjaNierozliczona,
+    ZaplataBezZnacznikaMpp,
     WierszDoPrzejrzenia,
     ZaplataBezDatyZlecenia,
 )
@@ -6356,6 +6357,15 @@ def pobierz_pary_bez_roznicy_kursowej(
     czytają tę samą listę (`uslugi.bank.pary_bez_roznicy_kursowej`). Wątek bazy przekazuje `kontekst` każdemu poleceniu."""
     del kontekst
     return uslugi_bank.pary_bez_roznicy_kursowej(cfg, conn)
+
+
+def pobierz_zaplaty_bez_znacznika_mpp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[ZaplataBezZnacznikaMpp, ...]:
+    """Czysty odczyt zapłat za faktury zakupu bez znacznika MPP (`uslugi.bank.zaplaty_bez_znacznika_mpp`). Okno, strona
+    i `bank bez-znacznika-mpp` czytają tę samą listę; wątek bazy przekazuje `kontekst` każdemu poleceniu."""
+    del cfg, kontekst
+    return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
 
 
 def uzupelnij_roznice_kursowa(
