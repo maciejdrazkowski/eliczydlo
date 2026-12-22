@@ -537,3 +537,28 @@ def test_blad_domenowy_wznowienia_odswieza_liste_i_pokazuje_komunikat(dialog, zl
     assert bledy_domenowe == [odmowa]
     assert emitowane == [1]
     assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]
+
+
+def test_niezapisany_plik_upo_po_wystawieniu_z_planu_jest_ostrzezeniem(dialog, monkeypatch):
+    """Zapis UPO po wysyłce z planu nie uda się (np. brak miejsca): okno ma to powiedzieć, tak jak kreator i CLI."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    wynik = SimpleNamespace(
+        wystawienie=SimpleNamespace(
+            numer="FV/3/2026",
+            status="przyjeta",
+            nr_ksef="KSEF-3",
+            ostrzezenia_limitu_vat=(),
+            ostrzezenia_bialej_listy=(),
+            ostrzezenia_vat_ue=(),
+            ostrzezenia_terminu=(),
+            ostrzezenia_bezpieczenstwa=(),
+            ostrzezenie_pliku_upo="Zapis pliku UPO nie powiodl sie: brak miejsca na dysku.",
+        ),
+        sciezka_pdf=Path("faktura.pdf"),
+    )
+
+    dialog._pokaz_wynik_wystawienia(wynik)
+
+    assert ostrzezenia == ["Zapis pliku UPO nie powiodl sie: brak miejsca na dysku."]

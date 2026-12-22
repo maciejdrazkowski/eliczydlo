@@ -469,6 +469,9 @@ class PlanyFakturDialog(QDialog):
             *wystawienie.ostrzezenia_terminu,
             *wystawienie.ostrzezenia_bezpieczenstwa,
         ]
+        # Zapis UPO po wysyłce może się nie udać (brak miejsca, uprawnień): faktura w KSeF zostaje, plik czeka na ponowienie.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(wystawienie.ostrzezenie_pliku_upo)
         zapis = getattr(wynik, "ostrzezenie_zapisu", None)
         if zapis:
             ostrzezenia.append(zapis)
