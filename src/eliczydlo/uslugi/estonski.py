@@ -425,13 +425,13 @@ def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: i
         )
     wynik = ksiegi_sprawozdanie.sporzadz(conn, okres=okres).wynik_netto
     wynik_grosze = int(wynik * 100)
-    # Limit dotyczy SUMY podziałów roku zysku, nie pojedynczej uchwały: drugi podział tego
-    # samego zysku ma być liczony razem z pierwszym (art. 28m ust. 1 pkt 1 ustawy o CIT).
+    # Limit dotyczy SUMY podziałów i pokryć straty roku zysku, nie pojedynczej uchwały: każda kolejna
+    # uchwała z tego samego zysku liczy się razem z wcześniejszymi (art. 28m ust. 1 pkt 1 lit. a i b ustawy o CIT).
     podzielone_grosze = int(
         conn.execute(
             "SELECT COALESCE(SUM(kwota_grosze), 0) FROM estonski_podstawa "
-            "WHERE rodzaj = 'podzielony_zysk' AND rok_zysku = ?",
-            (rok_zysku,),
+            "WHERE rodzaj IN (?, ?) AND rok_zysku = ?",
+            (*podatki_estonski.RODZAJE_Z_UCHWALA, rok_zysku),
         ).fetchone()[0]
     )
     razem_grosze = podzielone_grosze + kwota_grosze
@@ -495,7 +495,6 @@ def dodaj_podstawe(
                 "podstawą ryczałtu (art. 28m ust. 1 pkt 1). Zysk z okresu przed ryczałtem rozlicza się osobno.",
                 kod="podatki.estonski_zysk_przed_ryczaltem",
             )
-        ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
     else:
         if rok_zysku is not None:
             raise NieprawidloweDaneError(
@@ -510,6 +509,10 @@ def dodaj_podstawe(
         termin = podatki_estonski.termin_ukrytych_zyskow(data)
 
     with operacja(conn, kontekst), transakcja(conn):
+        # Suma roku zysku czytana w tej samej transakcji, która zapisuje pozycję: równoległy zapis nie
+        # przejdzie między sprawdzeniem limitu a wpisem (BEGIN IMMEDIATE w `transakcja`).
+        if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and rok_zysku is not None:
+            ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
         # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
         duplikat = conn.execute(
             "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?",
