@@ -44,6 +44,15 @@
 
 <section aria-labelledby="naglowek-plik">
   <div class="karta-naglowek"><h2 id="naglowek-plik">Plik JPK_KR_PD</h2></div>
+  <form method="post" action="/jpk-kr-pd/potwierdz-zakres">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zakres }}">
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
+    <fieldset class="pole wybor-segmenty"><legend>Zakres spółki, którego program nie wykrywa (wpis w dzienniku zdarzeń). Bez tego plik nie powstanie.</legend>
+    {% for zakres in zakresy_niewykrywalne %}<label><input type="checkbox" name="zakresy" value="{{ zakres }}"><span>{{ zakres }}</span></label>{% endfor %}
+    </fieldset>
+    <button type="submit">Potwierdź zakres w dzienniku</button>
+  </form>
   <form method="post" action="/jpk-kr-pd/generuj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_generuj }}">

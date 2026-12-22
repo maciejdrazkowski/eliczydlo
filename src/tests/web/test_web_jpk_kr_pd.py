@@ -79,6 +79,17 @@ def _potwierdz_zakres(klient, csrf: str, okres_id: int, zakresy: list[str]):
     )
 
 
+@SPOLKA
+def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Bez tego formularza spółka pracująca przez stronę nie ma jak potwierdzić zakresu,
+    # a generator odmawia bez niego. Test szuka formularza w wyrenderowanym HTML.
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
+    assert odp.status_code == 200
+    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
+    assert 'name="zakresy" value="zalacznik_3"' in odp.text
+
+
 def test_jdg_nie_ma_ekranu_jpk_kr_pd(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
     assert klient.get("/jpk-kr-pd").status_code == 404
