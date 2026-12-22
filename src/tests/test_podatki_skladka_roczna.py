@@ -21,7 +21,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
 
 #: Dzień po końcu roku składkowego 2026/2027 — od niego rozliczenie w
 #: ogóle wolno policzyć.
@@ -650,3 +650,29 @@ def test_miesiace_po_zakonczeniu_dzialalnosci_nie_maja_skladki(conn: sqlite3.Con
     )
 
     assert [m.miesiac for m in miesiace] == ["2026-07", "2026-08", "2026-09"]
+
+
+def test_skladki_spoleczne_pomniejszaja_roczna_podstawe(tmp_path):
+    """Art. 81 ust. 2 ustawy o świadczeniach: dochód pomniejsza się o składki na ubezpieczenia
+    emerytalne, rentowe, chorobowe i wypadkowe opłacone w roku. Właściciel z pełnym ZUS (05 10 00).
+
+    Ręcznie: dochód 2026 = 100 000,48 zł; składki społeczne za 12 miesięcy = 12 × 1 788,29 = 21 459,48 zł.
+    Roczna podstawa = 100 000,48 − 21 459,48 = 78 541,00 zł; 4,9 % z niej = 3 848,509, czyli 3 848,51 zł.
+    Minimum 12 × 4 806,00 zł × 9 % = 5 190,48 zł jest wyższe, więc składka roczna = 5 190,48 zł.
+    Bez odliczenia składka od dochodu wyniosłaby 4,9 % × 100 000,48 = 4 900,02 zł."""
+    conn = db.polacz(tmp_path / "zus.db")
+    db.migruj(conn)
+    zasiej_zus_wlasciciela(conn, rok=2026)
+    _profil(conn, forma_opodatkowania="liniowy")
+    try:
+        _rok_2026_pelny(conn, {"2026-06": "100000.48"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+        )
+    finally:
+        conn.close()
+
+    assert r.skladki_spoleczne_odliczone == Decimal("21459.48")
+    assert r.roczna_podstawa == Decimal("78541.00")
+    assert r.skladka_od_dochodu == Decimal("3848.51")
+    assert r.skladka_roczna == Decimal("5190.48")
