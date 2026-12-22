@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bank.reguly import RODZAJE_WPLAT_ZATWIERDZANE, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
+from eliczydlo.bledy import BankError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
@@ -506,6 +507,8 @@ class EkranBank(QWidget):
         self._stan: StanRozliczenia | None = None
         self._do_przejrzenia: tuple[WierszDoPrzejrzenia, ...] = ()
         self._pozycja_w_trakcie_rozstrzygania: int | None = None
+        # Rozdział zapłaty zakupu wysłany albo czekający na odpowiedź o MPP: (id pozycji, przydziały). Pusty, gdy nic nie trwa.
+        self._rozdzial_czeka: tuple[int, list[tuple[int, str]]] | None = None
         self._propozycje: tuple[PropozycjaWpisu, ...] = ()
         self._decyzje: tuple[DecyzjaPropozycji, ...] = ()
         self._rozjazdy: tuple[RozjazdSalda, ...] = ()
@@ -811,6 +814,7 @@ class EkranBank(QWidget):
             _POL_IMPORT_MT940,
             _POL_ROZDZIEL_ZAKUPU,
             _POL_COFNIJ_ROZDZIAL_ZAKUPU,
+            _POL_COFNIJ_BRAK,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -878,6 +882,7 @@ class EkranBank(QWidget):
         self._stan = None
         self._do_przejrzenia = ()
         self._pozycja_w_trakcie_rozstrzygania = None
+        self._rozdzial_czeka = None
         self._propozycje = ()
         self._decyzje = ()
         self._rozjazdy = ()
@@ -1308,6 +1313,9 @@ class EkranBank(QWidget):
         # okno tylko zbiera tekst.
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
         if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            QMessageBox.warning(
+                self, "Rozdziel zapłatę zakupu", "Zaznacz wydatek na liście „do przejrzenia”, który chcesz rozdzielić."
+            )
             return
         wiersz = self._do_przejrzenia[indeksy[0].row()]
         tekst, wpisano = QInputDialog.getText(
@@ -1329,15 +1337,27 @@ class EkranBank(QWidget):
                 return
             przydzialy.append((int(id_txt), kwota.strip()))
         if not przydzialy:
+            QMessageBox.warning(
+                self, "Rozdziel zapłatę zakupu", "Podaj przynajmniej jedną fakturę i kwotę, np. 12:1000,00."
+            )
             return
+        self._rozdzial_czeka = (wiersz.pozycja_id, przydzialy)
+        self._wyslij_rozdzial(None)
+
+    def _wyslij_rozdzial(self, zaplata_mpp: bool | None) -> None:
+        # Odpowiedź o MPP idzie tylko z odpowiedzi właściciela; `None` znaczy, że usługa sama odmówi, gdy jest potrzebna.
+        if self._rozdzial_czeka is None:
+            return
+        pozycja_id, przydzialy = self._rozdzial_czeka
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ROZDZIEL_ZAKUPU,
             polecenia.rozdziel_zaplate_zakupu,
-            wiersz.pozycja_id,
-            opis=f"Rozdział wydatku #{wiersz.pozycja_id} na {len(przydzialy)} faktur zakupu.",
+            pozycja_id,
+            opis=f"Rozdział wydatku #{pozycja_id} na {len(przydzialy)} faktur zakupu.",
             przydzialy=przydzialy,
+            zaplata_mpp=zaplata_mpp,
         )
 
     def _cofnij_rozdzial_zakupu(self) -> None:
@@ -1395,6 +1415,11 @@ class EkranBank(QWidget):
         self._pokaz()
 
     def _po_rozdziale_zakupu(self) -> None:
+        # Rozdzielona pozycja znika z lokalnej listy „do przejrzenia”: odświeżenie z bazy tej listy nie zmienia.
+        if self._rozdzial_czeka is not None:
+            pozycja_id, _ = self._rozdzial_czeka
+            self._rozdzial_czeka = None
+            self._ustaw_do_przejrzenia(tuple(w for w in self._do_przejrzenia if w.pozycja_id != pozycja_id))
         QMessageBox.information(
             self,
             "Rozdział zapłaty zakupu",
@@ -1515,8 +1540,37 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        if id_polecenia == _POL_ROZDZIEL_ZAKUPU and self._rozdzial_czeka is not None:
+            if isinstance(wyjatek, BankError) and wyjatek.kod == "bank.mpp_brak_odpowiedzi":
+                # Program nie zgaduje MPP: pytamy właściciela i ponawiamy ten sam rozdział z jego odpowiedzią.
+                odpowiedz = self._zapytaj_o_mpp_rozdzialu(str(wyjatek))
+                if odpowiedz is not None:
+                    self._wyslij_rozdzial(odpowiedz)
+                    return
+            self._rozdzial_czeka = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zapytaj_o_mpp_rozdzialu(self, tekst: str) -> bool | None:
+        """Pytanie o MPP po odmowie `bank.mpp_brak_odpowiedzi`. `None`, gdy właściciel anuluje: bez wybranej odpowiedzi
+        rozdział się nie zapisuje, a przycisk „Anuluj” jest domyślny, więc Enter nie wybiera MPP za niego."""
+        pytanie = QMessageBox(self)
+        pytanie.setWindowTitle("Rozdział zapłaty zakupu")
+        pytanie.setText(
+            f"{tekst}\n\nCzy zapłacono w MPP? Odpowiedź dotyczy całego przelewu i stosuje się ją tylko do faktur, "
+            "które jej wymagają."
+        )
+        przycisk_tak = pytanie.addButton("Tak, w MPP", QMessageBox.ButtonRole.YesRole)
+        przycisk_nie = pytanie.addButton("Nie, zwykłym przelewem", QMessageBox.ButtonRole.NoRole)
+        przycisk_anuluj = pytanie.addButton("Anuluj", QMessageBox.ButtonRole.RejectRole)
+        pytanie.setDefaultButton(przycisk_anuluj)
+        pytanie.exec()
+        klikniety = pytanie.clickedButton()
+        if klikniety is przycisk_tak:
+            return True
+        if klikniety is przycisk_nie:
+            return False
+        return None
 
     # --- stan przycisków ---
 
