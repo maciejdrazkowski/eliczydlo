@@ -306,6 +306,25 @@ def test_cisza_pulla_nie_udaje_ciszy_backupu(conn):
     )
 
 
+def test_nieudana_wysylka_kopii_nie_jest_sprawnym_backupem(conn):
+    """Zrzut powstaje co noc, a wysyłka pada: kopia leży tylko obok bazy."""
+
+    def wysylka(operacja: str, ts: datetime) -> None:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (operacja, ts, encja) VALUES (?, ?, 'backup')",
+            (operacja, ts.strftime("%Y-%m-%dT%H:%M:%S.000Z")),
+        )
+
+    _zdarzenie_backupu(conn, _TERAZ - timedelta(hours=6))
+    wysylka("backup_wyslij.nieudana", _TERAZ - timedelta(hours=5))
+    stan = _stan_obu(conn)
+    assert stan.backup_w_porzadku is False
+    assert "wysyłka kopii" in stan.komunikat_backupu
+
+    wysylka("backup_wyslij", _TERAZ - timedelta(hours=4))
+    assert _stan_obu(conn).backup_w_porzadku is True
+
+
 def test_prog_ciszy_backupu_to_trzy_dni(conn):
     """Trzy dni bez zrzutu to jeszcze w porządku, cztery to już cisza."""
     _zdarzenie_backupu(

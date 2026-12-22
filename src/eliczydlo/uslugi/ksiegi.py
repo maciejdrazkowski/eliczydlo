@@ -30,6 +30,7 @@ from pathlib import Path
 
 from eliczydlo import __version__ as wersja_programu
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
@@ -1049,6 +1050,10 @@ def eksportuj_dokumentacje_polityki(
     return sciezka
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
 def zamknij_okres(
     conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
 ) -> WynikZamknieciaOkresu:
@@ -1061,6 +1066,13 @@ def zamknij_okres(
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
     kolejności, nie granicy."""
     with operacja(conn, kontekst):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        if _dzis() <= okres.data_do:
+            raise KsiegiError(
+                f"Okres obrotowy „{okres.nazwa}” kończy się {okres.data_do.isoformat()}. Księgi zamyka się na dzień "
+                "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
+                kod="ksiegi.okres_trwa",
+            )
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
 
 

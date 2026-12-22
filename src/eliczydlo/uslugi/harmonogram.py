@@ -190,6 +190,8 @@ class StanAutomatu:
     zadanie_backupu_w_systemie: bool | None = None
     ostatni_udany_backup: datetime | None = None
     dni_bez_backupu: int | None = None
+    #: Ostatnia próba wysyłki kopii do celu poza komputerem skończyła się błędem.
+    wysylka_kopii_nieudana: bool = False
     #: Kod z pola „Last Result"/„Ostatni wynik" Harmonogramu Windows.
     #: `None` znaczy „nie odczytano" (nie pytano systemu, brak
     #: `schtasks`, nieznany układ wyjścia) — osobno od `0`, czyli
@@ -233,9 +235,11 @@ class StanAutomatu:
 
         Tak samo jak przy pullu rozstrzyga DZIENNIK, nie obecność zadania
         w Harmonogramie: zadanie, które codziennie kończy się błędem,
-        wygląda na liście dokładnie tak samo jak działające."""
+        wygląda na liście dokładnie tak samo jak działające. Zrzut, którego nie udało się wysłać do
+        ustawionego celu, zostaje na tym samym dysku co baza, więc też nie jest sprawną kopią."""
         return (
-            self.dni_bez_backupu is not None
+            not self.wysylka_kopii_nieudana
+            and self.dni_bez_backupu is not None
             and self.dni_bez_backupu <= PROG_MILCZENIA_BACKUPU_DNI
         )
 
@@ -279,6 +283,11 @@ class StanAutomatu:
         if self.backup_w_porzadku:
             linie.append(
                 "Kopia zapasowa powstaje — sprawdzone w dzienniku, nie założone."
+            )
+        elif self.wysylka_kopii_nieudana:
+            linie.append(
+                "Ostatnia wysyłka kopii poza ten komputer się nie udała: kopia leży tylko na tym samym dysku "
+                "co baza. Uruchom `backup zrzut --wyslij` i przeczytaj powód."
             )
         elif self.zadanie_backupu_w_systemie is not True:
             linie.append(
@@ -621,6 +630,9 @@ def stan_automatu(
     ostatni_start = _ostatnie(conn, "ksef_pull_start")
     ostatni_backup = _ostatnie(conn, OPERACJA_ZRZUTU)
 
+    ostatnia_wysylka = _ostatnie(conn, "backup_wyslij")
+    nieudana_wysylka = _ostatnie(conn, "backup_wyslij.nieudana")
+
     dni = None if ostatni_koniec is None else (teraz - ostatni_koniec).days
     dni_backupu = None if ostatni_backup is None else (teraz - ostatni_backup).days
     przerwany = (
@@ -639,6 +651,8 @@ def stan_automatu(
         zadanie_backupu_w_systemie=szczegoly_backupu.istnieje,
         ostatni_udany_backup=ostatni_backup,
         dni_bez_backupu=dni_backupu,
+        wysylka_kopii_nieudana=nieudana_wysylka is not None
+        and (ostatnia_wysylka is None or nieudana_wysylka > ostatnia_wysylka),
         ostatni_wynik_pulla=szczegoly_pulla.ostatni_wynik,
         ostatni_wynik_backupu=szczegoly_backupu.ostatni_wynik,
         system_zadania=szczegoly_pulla.system,

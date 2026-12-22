@@ -459,6 +459,14 @@ def _zablokuj_siec_httpx(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", zablokowany_async)
 
 @pytest.fixture(autouse=True)
+def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Okresy obrotowe w testach leżą w latach, które dla zegara CI jeszcze trwają, a `uslugi.ksiegi.zamknij_okres`
+    odmawia przed końcem okresu. Odmowę sprawdza `test_zamkniecie_okresu_przed_jego_koncem_odmawia`."""
+    from eliczydlo.uslugi import ksiegi
+
+    monkeypatch.setattr(ksiegi, "_dzis", lambda: date.max)
+
+@pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
 

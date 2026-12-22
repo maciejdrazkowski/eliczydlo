@@ -21,7 +21,7 @@ import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -927,6 +927,11 @@ def _sposob_wplat(conn: sqlite3.Connection, rok: int, nr: int) -> str:
     return podatki_profil.obowiazujacy(conn, date(rok, nr, 1)).wplaty_ryczaltu
 
 
+def _do_zlotych(kwota: Decimal) -> Decimal:
+    """Kwota do wpłaty w pełnych złotych (art. 63 § 1 Ordynacji podatkowej: od 50 groszy w górę)."""
+    return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
 def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRyczaltu:
     """Ryczałt za `miesiac` (RRRR-MM) z ewidencji (art. 21 ust. 1) po odliczeniu 50 % składek
     zdrowotnych zapłaconych do końca miesiąca (art. 11 ust. 1a). Wymaga formy ryczałtu na
@@ -939,7 +944,8 @@ def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRycz
             "za kwartał, poleceniem `ryczalt zaliczka-kwartalna`.",
             kod="ryczalt.wplaty_kwartalne",
         )
-    return _zaliczki_roku_do(conn, rok, nr)[-1]
+    zaliczka = _zaliczki_roku_do(conn, rok, nr)[-1]
+    return replace(zaliczka, zaliczka=_do_zlotych(zaliczka.zaliczka))
 
 
 @dataclass(frozen=True)
@@ -1062,7 +1068,7 @@ def zaliczka_kwartalna(
         rok=rok,
         kwartal=kwartal,
         miesiace=miesiace,
-        zaliczka=sum((m.zaliczka for m in miesiace), Decimal("0")),
+        zaliczka=_do_zlotych(sum((m.zaliczka for m in miesiace), Decimal("0"))),
         termin=_termin_zaliczki_kwartalnej(rok, kwartal),
         podstawa=podstawa,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(

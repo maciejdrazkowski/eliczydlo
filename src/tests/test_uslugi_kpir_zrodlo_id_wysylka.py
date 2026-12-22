@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
@@ -167,3 +168,33 @@ def test_bez_zrodlo_id_wpis_zostaje_osierocony_i_bramka_odmawia_dalej(cfg, conn,
         if p.kod == "faktura_sprzedazy_niekompletna" and p.blokuje_wysylke
     ]
     assert "wpisu w KPiR" in problem.opis
+
+
+def test_drugi_wpis_tej_samej_faktury_odmawia_a_numer_dowodu_idzie_z_faktury(cfg, conn, kontekst):
+    """Drugi wpis podwoiłby przychód, a wpisu nie da się usunąć. Bez podanego dowodu kol. 4 niesie numer faktury."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", status="wyslana", data="2026-08-05")
+
+    def ksieguj(zrodlo_id: int) -> None:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            rok=2026,
+            miesiac=OKRES,
+            data_zdarzenia=date(2026, 8, 5),
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Gmina Testowa",
+            opis="Faktura FV/2026/1",
+            kwota_netto=Decimal("1000.00"),
+            nip_pracodawcow=[],
+            zrodlo_id=zrodlo_id,
+        )
+
+    ksieguj(faktura_id)
+    for zrodlo_id, kod in ((faktura_id, "kpir.faktura_sprzedazy_juz_zaksiegowana"), (999, "kpir.brak_faktury_sprzedazy")):
+        with pytest.raises(KpirError) as blad:
+            ksieguj(zrodlo_id)
+        assert blad.value.kod == kod
+    assert [tuple(w) for w in conn.execute("SELECT kol4_nr_dowodu, zrodlo_id FROM kpir_wpis")] == [
+        ("FV/2026/1", faktura_id)
+    ]

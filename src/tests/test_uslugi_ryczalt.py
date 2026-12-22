@@ -743,7 +743,8 @@ def test_zaliczka_miesiaca_odlicza_polowe_zaplaconej_zdrowotnej(baza):
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
     assert wynik.przychod == Decimal("10000")
     assert wynik.odliczenie_zdrowotnej == Decimal("249.18")
-    assert wynik.zaliczka == Decimal("1170.10")
+    # 1170,10 zł zaokrąglone do pełnych złotych (art. 63 § 1 Ordynacji podatkowej).
+    assert wynik.zaliczka == Decimal("1170")
 
 
 def test_zaliczka_miesiaca_bez_wplaty_nie_odlicza(baza):
@@ -805,11 +806,11 @@ def test_pit28_roczny_sumuje_zaliczki_miesieczne_i_polowe_skladki(baza):
     wynik = uslugi_ryczalt.pit28_roczny(conn, rok=2026)
     assert wynik.przychod_roku == Decimal("330000")
     assert wynik.odliczenie_zdrowotnej_roku == Decimal("4319.02")
-    miesieczne = sum(
-        (uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=f"2026-{m:02d}").zaliczka for m in range(1, 13)),
-        Decimal("0"),
-    )
-    assert wynik.zaliczki_roku == miesieczne
+    # Zeznanie liczy grosze, a kwota do wpłaty za miesiąc idzie w pełnych złotych.
+    assert wynik.zaliczki_roku == sum(wynik.zaliczki_miesieczne, Decimal("0"))
+    for m, dokladna in enumerate(wynik.zaliczki_miesieczne, start=1):
+        do_wplaty = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=f"2026-{m:02d}").zaliczka
+        assert do_wplaty == do_wplaty.to_integral_value() and abs(do_wplaty - dokladna) <= Decimal("0.5")
 
 
 def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
@@ -1036,7 +1037,8 @@ def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
     assert wynik.odliczenie_zdrowotnej == Decimal("249.18")
-    assert wynik.zaliczka == Decimal("828.82")
+    # 828,82 zł do wpłaty to 829 zł (art. 63 § 1 Ordynacji podatkowej).
+    assert wynik.zaliczka == Decimal("829")
 
 
 def test_punkt_4_bez_cechy_najmu_odmawia_przed_zapisem(baza):

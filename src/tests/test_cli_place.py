@@ -182,6 +182,21 @@ def test_umowa_skoryguj_przez_cli_zmienia_wiersz(repo, monkeypatch):
     assert len(_dziennik(repo, "umowa_placowa_skorygowana")) == 1
 
 
+def test_umowa_skoryguj_bez_opcji_zostawia_reszte_pol(repo, monkeypatch):
+    """Zapis zastępuje całą umowę, więc pole bez opcji bierze obecną wartość, a nie domyślną."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_o_prace", "--wymiar-etatu", "1/2",
+        "--od", "2026-01-01", "--do", "2026-12-31", "--kod", "011000", "--kup", "podstawowe",
+        "--pit2", "tak", "--pit2-platnikow", "3", "--ppk", "nie_uczestniczy",
+    ) == 0
+    sql = "SELECT obowiazuje_do, wymiar_etatu, pit2, pit2_platnikow, kod_tytulu, kup FROM umowa_placowa"
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--kup", "podwyzszone") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("2026-12-31", "1/2", 1, 3, "011000", "podwyzszone")]
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--do", "trwa") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, "1/2", 1, 3, "011000", "podwyzszone")]
+
+
 def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",

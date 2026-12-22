@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import DokumentyError, UstawieniaError
+from eliczydlo.bledy import DokumentyError, KsiegiError, UstawieniaError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -294,3 +294,16 @@ def test_spolka_cli_ustaw_date_w_zamknietym_okresie(spolka: Spolka, tmp_path: Pa
         assert _data_w_bazie(conn, dokument_id) is None
     finally:
         conn.close()
+
+
+def test_zamkniecie_okresu_przed_jego_koncem_odmawia(spolka, monkeypatch):
+    """Zamknięcia nie da się cofnąć, a księgi zamyka się na dzień kończący rok obrotowy (art. 12 ust. 2 UoR)."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: _KONIEC)
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_trwa"
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 1))
+    _zamknij_okres_2026(spolka)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"

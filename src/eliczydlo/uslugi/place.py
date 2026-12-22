@@ -1487,6 +1487,14 @@ def zakoncz_stope_wypadkowa(
         )
 
 
+def umowa_placowa(conn: sqlite3.Connection, umowa_id: int) -> UmowaPlacowa:
+    """Jedna umowa z kartoteki; nieznany numer to odmowa."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    return umowa
+
+
 def lista_umow_placowych(conn: sqlite3.Connection) -> list[UmowaPlacowa]:
     return kartoteka.lista_umow(conn)
 

@@ -270,8 +270,24 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   prawnej: zleceniobiorca w zbiegu z etatem ma tę samą podstawę w obu formach,
 #:   a pozycja listy płac czyta ją z kartoteki. Brama odmawiałaby spółce wpisania
 #:   podstawy, a zbieg bez niej nie przechodzi.
+_POMOC_PESEL = (
+    "bez tej opcji program czyta PESEL z wejścia standardowego: argument zostaje w historii powłoki "
+    "i jest widoczny na liście procesów"
+)
+
+
+def _pesel_z_wejscia(podany: str | None) -> str:
+    """PESEL z argumentu, a bez niego z jednej linii wejścia standardowego (jak `place umowa dodaj`)."""
+    if podany is not None:
+        return podany
+    pesel = sys.stdin.readline().strip()
+    if not pesel:
+        raise NieprawidloweDaneError("Podaj PESEL na wejściu standardowym (jedna linia).", kod="place.pesel")
+    return pesel
+
+
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu", "postepowanie"}
 )
 
 
@@ -593,13 +609,26 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
         regula = _podpowiedz_dla_faktury(conn, args.faktura_id)
         if regula is not None:
             print(_zdanie_reguly_zakupu(regula))
+            pominiete = []
+            if args.kolumna is None and regula.kolumna_kosztu != "15":
+                pominiete.append("--kolumna")
+            if args.odliczenie is None and regula.prawo_do_odliczenia != "pelne":
+                pominiete.append("--odliczenie")
+            if pominiete:
+                # Wpisu nie da się cofnąć, a reguła przeczy wartości, którą program przyjąłby sam.
+                print(
+                    f"BŁĄD: reguła mówi co innego niż wartość przyjmowana bez wyboru. Podaj {' i '.join(pominiete)} "
+                    "i powtórz polecenie. Nic nie zaksięgowano."
+                )
+                conn.close()
+                return 1
         wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg,
             conn,
             args.faktura_id,
             kontekst=_kontekst(cfg, "kpir zaksięguj zakup"),
             miesiac=args.miesiac,
-            kolumna_kosztu=args.kolumna,
+            kolumna_kosztu=args.kolumna or "15",
             odliczenie=args.odliczenie,
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly,
@@ -866,16 +895,16 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
 
 
 def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
-    from decimal import Decimal, InvalidOperation
-
-    from eliczydlo.core import stop_9a
-    from eliczydlo.kpir import model as kpir_model
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        kwota = Decimal(args.kwota)
-    except InvalidOperation:
-        print(f"BŁĄD: --kwota {args.kwota!r} nie jest poprawną liczbą.")
+        kwota = parsuj_kwote(args.kwota)
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: --kwota: {e}")
+        return 1
+    if args.zrodlo_id is None and not (args.nr_dowodu or "").strip():
+        print("BŁĄD: podaj numer dowodu sprzedaży (--dowod) albo fakturę z programu (--faktura-id).")
         return 1
 
     cfg, conn = _otworz_baze(args)
@@ -910,6 +939,7 @@ def _polecenie_kpir_zaksieguj_przychod(args: argparse.Namespace) -> int:
     except (
         ValueError,
         KpirError,
+        NieprawidloweDaneError,
     ) as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -10559,6 +10589,7 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
     from datetime import date as _date
     from decimal import Decimal as _Decimal
 
+    from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -10573,7 +10604,7 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
             data_zbycia=_date.fromisoformat(args.data),
             przyczyna=args.przyczyna,
             dokument=args.dokument,
-            przychod=_Decimal(args.przychod) if args.przychod else _Decimal("0"),
+            przychod=parsuj_kwote(args.przychod) if args.przychod else _Decimal("0"),
             przychod_z_kpir_wpisu_id=args.przychod_z_wpisu,
             powod_innego=args.powod,
         )
@@ -13749,7 +13780,7 @@ def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place osoba status"),
-            pesel_tekst=args.pesel,
+            pesel_tekst=_pesel_z_wejscia(args.pesel),
             prawo_emerytury_renty=args.prawo,
             stopien_tekst=args.stopien,
         )
@@ -13771,7 +13802,7 @@ def _polecenie_place_osoba_dane(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place osoba dane"),
-            pesel_tekst=args.pesel,
+            pesel_tekst=_pesel_z_wejscia(args.pesel),
             nazwisko_rodowe=args.nazwisko_rodowe,
             obywatelstwo=args.obywatelstwo,
             kod_zawodu=args.kod_zawodu,
@@ -13838,7 +13869,7 @@ def _polecenie_place_pit11_adres(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place pit11-adres"),
-            pesel=args.osoba,
+            pesel=_pesel_z_wejscia(args.osoba),
             miejscowosc=args.miejscowosc,
             kod_pocztowy=args.kod_pocztowy,
             kod_urzedu=args.kod_urzedu,
@@ -13871,7 +13902,7 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "place pit11"),
             rok=args.rok,
             katalog=Path(args.katalog),
-            pesel=args.osoba,
+            pesel=_pesel_z_wejscia(None) if args.osoba == "-" else args.osoba,
             korekta=args.korekta,
         )
     except NieprawidloweDaneError as e:
@@ -13895,7 +13926,7 @@ def _polecenie_place_pit11_wniosek(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "place pit11-wniosek"),
             rok=args.rok,
-            pesel=args.osoba,
+            pesel=_pesel_z_wejscia(args.osoba),
             data_wniosku=args.data,
         )
     except NieprawidloweDaneError as e:
@@ -14264,33 +14295,63 @@ def _polecenie_place_lista_pozycje(args: argparse.Namespace) -> int:
 def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
     """`place umowa skoryguj` — zmiana pól umowy. Odmowa, gdy zmiana dotyka okresu rozliczonego w DRA."""
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import place as uslugi_place
+
+    def tak_nie(podane: str | None, obecne: bool | None) -> bool | None:
+        return obecne if podane is None else podane == "tak"
+
+    def data_albo_brak(podane: str | None, obecna: date | None, slowo: str) -> str | None:
+        if podane is None:
+            return None if obecna is None else obecna.isoformat()
+        return None if podane == slowo else podane
 
     cfg, conn = _otworz_baze(args)
     try:
+        # Zapis zastępuje całą umowę, więc pole bez opcji bierze obecną wartość, jak w oknie i na stronie.
+        umowa = uslugi_place.umowa_placowa(conn, args.id)
+        rodzaj = args.rodzaj or umowa.rodzaj
+        # Kod tytułu, wymiar, oświadczenia i dobrowolne chorobowe należą do rodzaju umowy: przy zmianie
+        # rodzaju nie przechodzą.
+        ten_sam = rodzaj == umowa.rodzaj
+        pit2 = bool(tak_nie(args.pit2, umowa.pit2))
+        ppk = args.ppk or umowa.ppk
+        oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
+        oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
         polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place umowa skoryguj"),
             umowa_id=args.id,
-            rodzaj=args.rodzaj,
-            obowiazuje_od_tekst=args.od,
-            obowiazuje_do_tekst=args.do,
-            wynagradzany=not args.bez_wynagrodzenia,
-            kod_tytulu=args.kod,
-            kup=args.kup,
-            pit2=args.pit2 == "tak",
-            pit2_platnikow=args.pit2_platnikow,
-            wniosek_31c=args.wniosek_31c == "tak",
-            ppk=args.ppk,
-            ppk_rezygnacja_tekst=args.ppk_rezygnacja,
-            zarzad_inny_platnik=None if args.zarzad_inny_platnik is None else args.zarzad_inny_platnik == "tak",
-            dzielo_na_rzecz_pracodawcy=None
-            if args.dzielo_na_rzecz_pracodawcy is None
-            else args.dzielo_na_rzecz_pracodawcy == "tak",
-            wymiar_etatu=args.wymiar_etatu,
-            dobrowolne_chorobowe=args.chorobowe,
-            oswiadczenie=args.oswiadczenie,
-            oswiadczenie_data_tekst=args.oswiadczenie_data,
+            rodzaj=rodzaj,
+            obowiazuje_od_tekst=args.od or umowa.obowiazuje_od.isoformat(),
+            obowiazuje_do_tekst=data_albo_brak(args.do, umowa.obowiazuje_do, "trwa"),
+            wynagradzany=not tak_nie(args.bez_wynagrodzenia, not umowa.wynagradzany),
+            kod_tytulu=args.kod or (umowa.kod_tytulu if ten_sam else None),
+            kup=args.kup or umowa.kup,
+            pit2=pit2,
+            pit2_platnikow=args.pit2_platnikow or (umowa.pit2_platnikow if pit2 else 1),
+            wniosek_31c=bool(tak_nie(args.wniosek_31c, umowa.wniosek_31c)),
+            ppk=ppk,
+            ppk_rezygnacja_tekst=data_albo_brak(
+                args.ppk_rezygnacja, umowa.ppk_rezygnacja if ppk == umowa.ppk else None, "brak"
+            ),
+            zarzad_inny_platnik=tak_nie(args.zarzad_inny_platnik, umowa.zarzad_inny_platnik if ten_sam else None),
+            dzielo_na_rzecz_pracodawcy=tak_nie(
+                args.dzielo_na_rzecz_pracodawcy, umowa.dzielo_na_rzecz_pracodawcy if ten_sam else None
+            ),
+            wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
+            dobrowolne_chorobowe=bool(
+                tak_nie(
+                    args.chorobowe, ten_sam and rodzaj == "umowa_zlecenia" and "chorobowe" in umowa.zakres
+                )
+            ),
+            oswiadczenie=oswiadczenie,
+            oswiadczenie_data_tekst=args.oswiadczenie_data
+            or (
+                umowa.oswiadczenie_data.isoformat()
+                if umowa.oswiadczenie_data is not None and oswiadczenie == umowa.oswiadczenie
+                else None
+            ),
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14690,7 +14751,7 @@ def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
             cfg,
             conn,
             kontekst=_kontekst(cfg, "place znacznik ustaw"),
-            pesel_tekst=args.pesel,
+            pesel_tekst=_pesel_z_wejscia(args.pesel),
             stopien_tekst=args.stopien,
             od_tekst=args.od,
             do_tekst=args.do,
@@ -15671,9 +15732,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zakup_parser.add_argument("--miesiac", required=True, metavar="YYYY-MM")
     zakup_parser.add_argument(
         "--kolumna",
-        default="15",
+        default=None,
         choices=["12", "13", "14", "15"],
-        help="kolumna kosztu KPIR (12/13/14/15) — decyzja księgowa, domyślnie 15 (pozostałe wydatki)",
+        help=(
+            "kolumna kosztu KPIR (12/13/14/15), decyzja księgowa; bez wyboru 15 (pozostałe wydatki), "
+            "a gdy reguła sprzedawcy mówi inaczej, odmowa"
+        ),
     )
     zakup_parser.add_argument(
         "--odliczenie",
@@ -15900,7 +15964,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przychod_parser.add_argument("--opis", required=True)
     przychod_parser.add_argument("--kwota", required=True, help="kwota netto w zł")
     przychod_parser.add_argument("--nr-ksef", default=None)
-    przychod_parser.add_argument("--dowod", default=None, dest="nr_dowodu", help="numer dowodu sprzedaży (kolumna 4 KPiR)")
+    przychod_parser.add_argument("--dowod", default=None, dest="nr_dowodu", help="numer dowodu sprzedaży (kolumna 4 KPiR); wymagany, chyba że podasz --faktura-id")
     przychod_parser.add_argument(
         "--faktura-id",
         type=int,
@@ -21029,25 +21093,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",
-        help="zmień pola umowy (daty, kod, KUP, oświadczenie); odmowa, gdy dotyka okresu w DRA",
+        help=(
+            "zmień pola umowy (daty, kod, KUP, oświadczenie); pole bez opcji zostaje bez zmian, "
+            "a zmiana dotykająca okresu w DRA to odmowa"
+        ),
     )
     place_umowa_skoryguj.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_skoryguj.add_argument(
-        "--rodzaj", required=True, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"]
+        "--rodzaj", default=None, choices=["umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"]
     )
-    place_umowa_skoryguj.add_argument("--od", required=True, metavar="RRRR-MM-DD")
-    place_umowa_skoryguj.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = trwa")
+    place_umowa_skoryguj.add_argument("--od", default=None, metavar="RRRR-MM-DD")
+    place_umowa_skoryguj.add_argument(
+        "--do", default=None, metavar="RRRR-MM-DD", help="dzień końca albo `trwa`, gdy umowa nie ma końca"
+    )
     place_umowa_skoryguj.add_argument("--kod", default=None, metavar="RRRRRR")
     place_umowa_skoryguj.add_argument(
-        "--kup", required=True, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
+        "--kup", default=None, choices=["podstawowe", "podwyzszone", "procent20", "tworca", "brak"]
     )
-    place_umowa_skoryguj.add_argument("--pit2", required=True, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument("--pit2", default=None, choices=["tak", "nie"])
     place_umowa_skoryguj.add_argument(
-        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
+        "--pit2-platnikow", type=int, default=None, choices=[1, 2, 3],
         help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
     )
     place_umowa_skoryguj.add_argument(
-        "--wniosek-31c", default="nie", choices=["tak", "nie"],
+        "--wniosek-31c", default=None, choices=["tak", "nie"],
         help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
     )
     place_umowa_skoryguj.add_argument(
@@ -21062,12 +21131,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wymiar-etatu", default=None, metavar="L/M",
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
-    place_umowa_skoryguj.add_argument("--ppk", required=True, choices=["nie_uczestniczy", "uczestniczy"])
-    place_umowa_skoryguj.add_argument("--ppk-rezygnacja", default=None, metavar="RRRR-MM-DD")
-    place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", action="store_true")
-    place_umowa_skoryguj.add_argument("--chorobowe", action="store_true")
+    place_umowa_skoryguj.add_argument("--ppk", default=None, choices=["nie_uczestniczy", "uczestniczy"])
     place_umowa_skoryguj.add_argument(
-        "--oswiadczenie", default=None, choices=["student_do_26", "zbieg_z_etatem"]
+        "--ppk-rezygnacja", default=None, metavar="RRRR-MM-DD", help="dzień rezygnacji albo `brak`"
+    )
+    place_umowa_skoryguj.add_argument("--bez-wynagrodzenia", default=None, choices=["tak", "nie"])
+    place_umowa_skoryguj.add_argument(
+        "--chorobowe", default=None, choices=["tak", "nie"], help="dobrowolna składka chorobowa zleceniobiorcy"
+    )
+    place_umowa_skoryguj.add_argument(
+        "--oswiadczenie", default=None, choices=["student_do_26", "zbieg_z_etatem", "brak"]
     )
     place_umowa_skoryguj.add_argument("--oswiadczenie-data", default=None, metavar="RRRR-MM-DD")
     place_stopa_parser = place_sub.add_parser(
@@ -21111,7 +21184,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_osoba_status = place_osoba_sub.add_parser(
         "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
     )
-    place_osoba_status.add_argument("--pesel", required=True, metavar="PESEL")
+    place_osoba_status.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_osoba_status.add_argument(
         "--prawo",
         required=True,
@@ -21128,7 +21201,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "dane",
         help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
     )
-    place_osoba_dane.add_argument("--pesel", required=True, metavar="PESEL")
+    place_osoba_dane.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_osoba_dane.add_argument("--nazwisko-rodowe", required=True, metavar="NAZWISKO")
     place_osoba_dane.add_argument(
         "--obywatelstwo", required=True, metavar="OBYWATELSTWO", help="tekst do 22 znaków, np. POLSKIE"
@@ -21165,7 +21238,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
     place_znacznik_ustaw = place_znacznik_sub.add_parser("ustaw", help="wpisz znacznik z oknem dat i podstawą")
-    place_znacznik_ustaw.add_argument("--pesel", required=True, metavar="PESEL")
+    place_znacznik_ustaw.add_argument("--pesel", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_znacznik_ustaw.add_argument(
         "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
     )
@@ -21616,7 +21689,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pit11_adres = place_sub.add_parser(
         "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11"
     )
-    place_pit11_adres.add_argument("--osoba", required=True, metavar="PESEL")
+    place_pit11_adres.add_argument("--osoba", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
     place_pit11_adres.add_argument(
@@ -21634,7 +21707,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_parser.add_argument("--rok", type=int, required=True)
     place_pit11_parser.add_argument(
-        "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy"
+        "--osoba", default=None, metavar="PESEL", help="tylko ta osoba; brak = wszyscy; `-` czyta PESEL z wejścia standardowego"
     )
     place_pit11_parser.add_argument("--katalog", required=True, metavar="KATALOG")
     place_pit11_parser.add_argument(
@@ -21645,7 +21718,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
-    place_pit11_wniosek.add_argument("--osoba", required=True, metavar="PESEL")
+    place_pit11_wniosek.add_argument("--osoba", default=None, metavar="PESEL", help=_POMOC_PESEL)
     place_pit11_wniosek.add_argument(
         "--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD",
         help="dzień, w którym pracownik złożył wniosek na piśmie",

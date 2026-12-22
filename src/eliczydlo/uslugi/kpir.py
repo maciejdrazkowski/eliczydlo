@@ -952,7 +952,9 @@ def zaksieguj_przychod_i_eksportuj(
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
-    with operacja(conn, kontekst):
+    with operacja(conn, kontekst), transakcja(conn):
+        if zrodlo_id is not None:
+            nr_dowodu = _sprawdz_fakture_przychodu(conn, zrodlo_id, nr_dowodu)
         wpis_id = kpir_model.zaksieguj_przychod(
             conn,
             rok=rok,
@@ -974,6 +976,25 @@ def zaksieguj_przychod_i_eksportuj(
     return WynikZaksiegowaniaPrzychodu(
         wpis_id=wpis_id, eksport=eksport, ostrzezenie=_ostrzezenie_terminu_zapisu(miesiac)
     )
+
+
+def _sprawdz_fakture_przychodu(conn: sqlite3.Connection, faktura_id: int, nr_dowodu: str | None) -> str:
+    """Faktura, z którą wiąże się ręczny wpis: istnieje i nie ma jeszcze wpisu przychodu (drugi podwoiłby
+    podatek, a wpisu nie da się usunąć). Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
+    faktura = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if faktura is None:
+        raise KpirError(f"Nie ma faktury sprzedaży o id {faktura_id}.", kod="kpir.brak_faktury_sprzedazy")
+    wpis = conn.execute(
+        "SELECT rok, lp FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id LIMIT 1",
+        (faktura_id,),
+    ).fetchone()
+    if wpis is not None:
+        raise KpirError(
+            f"Faktura {faktura[0]} ma już wpis przychodu w KPiR ({wpis[0]}, lp. {wpis[1]}). "
+            "Drugi wpis podwoiłby przychód.",
+            kod="kpir.faktura_sprzedazy_juz_zaksiegowana",
+        )
+    return nr_dowodu or str(faktura[0] or "")
 
 
 def _ostrzezenie_terminu_zapisu(miesiac: str) -> str | None:
