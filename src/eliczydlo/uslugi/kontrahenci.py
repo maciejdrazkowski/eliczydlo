@@ -1634,10 +1634,10 @@ def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Komunikat
             faktura["waluta"],
             faktura["kurs_nbp"],
         )
-        srodek = conn.execute(
-            "SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchone()
-        srodek_trwaly = srodek is not None and bool(srodek["srodek_trwaly"])
+        # Środek rozpoznaje `kpir.czy_zakup_srodkiem`, także bez wiersza rejestru VAT (nabywca bez prawa do odliczenia).
+        from eliczydlo.uslugi import kpir as uslugi_kpir
+
+        srodek_trwaly = uslugi_kpir.czy_zakup_srodkiem(conn, faktura_zakupu_id)
         # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a kwoty zapłat po
         # kursie PIT faktury (`kurs_nbp`), którym zaksięgowano koszt. Bez kursu nie wiadomo, czy próg przekroczono:
         # komunikat to brak, nie zgadnięta odpowiedź.

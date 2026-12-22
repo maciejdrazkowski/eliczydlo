@@ -401,6 +401,25 @@ def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
     assert zapisana == "1234.56"
 
 
+def test_srodek_bez_wiersza_rejestru_vat_dostaje_zdanie_o_odpisach(conn):
+    """Środek trwały u nabywcy bez prawa do odliczenia, czyli bez wiersza rejestru VAT. Faktura 20 000 zł zapłacona
+    poza wyciągiem na rachunek spoza wykazu. Koszt idzie przez odpisy, więc komunikat ma mówić, że przy zapłacie bez
+    rachunku trzeba wyłączyć część odpisów (art. 22p ust. 3 pkt 1 PIT, w spółce art. 15d ust. 1 CIT), a nie że zapłata
+    nie zmienia kosztów. Środek rozpoznaje `kpir.czy_zakup_srodkiem` z `srodek_trwaly_bez_rejestru`. Przed poprawką
+    srodek liczył się tylko z wiersza rejestru, więc zdanie nie padało."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/SRODEK")
+    conn.execute("UPDATE faktura_zakupu SET srodek_trwaly_bez_rejestru = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-srodek")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    assert "Środek trwały: koszt wchodzi do KPiR przez odpisy" in wynik.tekst
+    assert "art. 22p ust. 3 pkt 1 ustawy o PIT" in wynik.tekst
+    assert "art. 15d ust. 1 ustawy o CIT" in wynik.tekst
+    assert "Nie wiadomo, jaka część faktury wchodzi do kosztów" not in wynik.tekst
+
+
 def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):
     with pytest.raises(NieprawidloweDaneError):
         uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
