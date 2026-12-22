@@ -33,7 +33,6 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
@@ -223,14 +222,14 @@ def zapisz_raport_kasy(
 
 
 def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K za kwartał, w którym ten miesiąc leży.
-    Złożenie kwartalne bywa zapisane na dowolnym miesiącu kwartału, więc sprawdza się cały zakres."""
-    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
+    """Czy urząd przyjął JPK za `miesiac`: JPK_V7M tego miesiąca albo JPK_V7K z tym miesiącem pliku.
+    Plik JPK_V7K jest miesięczny (`jpk_v7k_deklaracja.okres`, miesiąc pliku). Za miesiąc 1 i 2 kwartału niesie
+    ewidencję tylko tego miesiąca, a za miesiąc 3 ewidencję tego miesiąca i deklarację kwartalną. Dokument z
+    października albo listopada nie jest więc w pliku za grudzień."""
     wiersz = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
-        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = ?) "
-        "OR ((kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') AND okres BETWEEN ? AND ?)) LIMIT 1",
-        (miesiac, pierwszy, ostatni),
+        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND okres = ? AND ("
+        "(kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') OR (kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K')) LIMIT 1",
+        (miesiac,),
     ).fetchone()
     return wiersz is not None
 

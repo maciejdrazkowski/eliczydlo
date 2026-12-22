@@ -300,10 +300,20 @@ def test_anulowanie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(conn):
     )
 
 
-def test_anulowanie_za_kwartal_z_przyjetym_jpk_v7k_przypomina_o_korekcie(conn):
-    """Złożenie V7K zapisane na listopadzie obejmuje grudniowy dokument, bo kwartał to październik-grudzień."""
+def test_anulowanie_za_grudzien_z_v7k_za_listopad_nie_przypomina_o_korekcie(conn):
+    """JPK_V7K za listopad (miesiąc 2 kwartału) niesie ewidencję tylko za listopad. Dokument z 10.12.2026
+    nie jest w tym pliku, więc nie ma czego korygować: zdania o korekcie nie ma."""
     pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
     _zloz_jpk(conn, "JPK_V7K", "2026-11")
+
+    assert "14 dni" not in _anuluj(conn, pomylka.dowod)
+
+
+def test_anulowanie_za_grudzien_z_przyjetym_v7k_za_grudzien_przypomina_o_korekcie(conn):
+    """JPK_V7K za grudzień (miesiąc 3 kwartału) niesie ewidencję grudnia i deklarację kwartalną,
+    więc dokument z 10.12.2026 jest w złożonym pliku i trzeba go skorygować."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7K", _OKRES)
 
     assert "14 dni" in _anuluj(conn, pomylka.dowod)
 
