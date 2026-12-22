@@ -26482,8 +26482,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     subparsers.add_parser(
         "mcp",
         help=(
-            "lokalny serwer MCP na stdio, wyłącznie do odczytu (KPiR, rejestry "
-            "VAT, podatki, terminy, skrzynka, kontrahenci) dla klientów MCP; "
+            "lokalny serwer MCP na stdio, wyłącznie do odczytu (KPiR, faktury sprzedaży "
+            "i zakupu, podatki, terminy, skrzynka, kontrahenci) dla klientów MCP; "
             "podłączenie opisuje docs/MCP-ODCZYT.md, "
             "pakiet `mcp` instaluje się z katalogu src: pip install -e \".[mcp]\""
         ),

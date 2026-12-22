@@ -195,7 +195,7 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy każdej pozycji prowadzi do ekranu, na którym ją załatwisz.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/okno-02-skrzynka-pracy.png"><img src="docs/zrzuty/okno-02-skrzynka-pracy.png" alt="Skrzynka pracy" width="400"></a><br><sub>Skrzynka pracy zbiera terminy i sprawy do decyzji, a przy większości pozycji prowadzi do ekranu, na którym ją załatwisz.</sub></td>
 <td width="50%" valign="top"><a href="docs/zrzuty/okno-03-faktury-sprzedazy.png"><img src="docs/zrzuty/okno-03-faktury-sprzedazy.png" alt="Faktury sprzedaży w oknie" width="400"></a><br><sub>Faktury sprzedaży z kontrahentem, kwotą brutto, statusem wysyłki i numerem KSeF.</sub></td>
 </tr>
 <tr>
@@ -342,7 +342,7 @@ cd src
 python -m eliczydlo.gui
 ```
 
-Okno ma ekrany: Pulpit, Faktury sprzedży i zakupu, Bank, Prognoza gotówki, Kontrahenci, Dokumenty, Środki trwałe, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), przy KPiR dochodzą Księga (KPiR) i Remanenty, w jednoosobowej działalności Podatki i Rozliczenie roczne, a w spółce z o.o. dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
+Okno ma ekrany: Pulpit, Faktury sprzedaży i zakupu, Bank, Prognoza gotówki, Kontrahenci, Dokumenty, Środki trwałe, VAT i JPK, Rozliczenie miesiąca i roku, Zamknięcia, Centrum (podmioty, ustawienia firmy, kopie zapasowe, diagnostyka), przy KPiR dochodzą Księga (KPiR) i Remanenty, w jednoosobowej działalności Podatki i Rozliczenie roczne, a w spółce z o.o. dziennik, obroty i salda, plan kont, sprawozdanie i CIT.
 
 Spółka z o.o. otwiera i zamyka okres obrotowy na ekranie Zamknięcia (ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz`). Zamknięcie przeksięgowuje wynik na konto 860, pokazuje pieczęć okresu i jest nieodwracalne. Rozliczenie wyniku przenosi saldo 860 na konto 820 albo 801 pod datą uchwały; konto wybiera właściciel, program nie ma wartości domyślnej. Status VAT spółki, częstotliwość JPK i metodę kasową prowadzi kartoteka statusu VAT spółki (`vat-spolki ustal`, ekran „VAT i JPK”), a nie profil podatkowy, który jest dla osób fizycznych.
 

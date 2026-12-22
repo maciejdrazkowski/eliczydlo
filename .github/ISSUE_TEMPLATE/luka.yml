@@ -1,0 +1,16 @@
+name: Chcę zgłosić lukę
+description: Nie mogę użyć prywatnego formularza. Zgłoś samą informację, że chcesz zgłosić lukę.
+labels: ["bezpieczeństwo"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Nie opisuj tu luki.** Zgłoszenie jest publiczne i widzi je każdy. Nie podawaj w tym formularzu szczegółów: ani kroków, ani plików, ani fragmentów kodu, logu czy danych.
+        Napisz tylko, że chcesz zgłosić lukę w zabezpieczeniach. Szczegóły przekażesz osobnym kanałem, który autorzy wskażą w odpowiedzi na zgłoszenie.
+  - type: checkboxes
+    id: bez-szczegolow
+    attributes:
+      label: Szczegóły luki
+      options:
+        - label: Zgłoszenie nie zawiera szczegółów luki ani prawdziwych danych mojej ani cudzej firmy.
+          required: true
