@@ -123,7 +123,7 @@ def _uzupelnia_puste_pola(
 def _sprawdz_zgodnosc_z_zlozonym(
     conn: sqlite3.Connection, okres: podatki_status_vat.OkresVat, czestotliwosc_jpk: str
 ) -> None:
-    """Uzupełniana częstotliwość nie może przeczyć plikowi, który już póšł za miesiące wpisu: kwartalna przy złożonym
+    """Uzupełniana częstotliwość nie może przeczyć plikowi, który już poszedł za miesiące wpisu: kwartalna przy złożonym
     JPK_V7M, miesięczna przy złożonym JPK_V7K. Rodzaj pliku czyta się z `zlozenie` (predykaty `zlozenia.model`).
     Miesiące bez złożenia nie mają czego przeczyć, więc przechodzą."""
     od = f"{okres.obowiazuje_od:%Y-%m}"
