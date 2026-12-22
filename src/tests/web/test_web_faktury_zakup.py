@@ -313,6 +313,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "waluta": "EUR",
         "kwota_netto": "180,00",
         "kwota_vat": "",
+        "stawka_vat": "23",
         "kurs_nbp": "4,3100",
         "tabela_nbp": "173/A/NBP/2026",
         "kurs_vat": "4,3100",
@@ -672,7 +673,11 @@ def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji
 
 @pokrywa_mutacje("zapisz_call_off", "przejecie_call_off", "rozlicz_call_off")
 @JDG
-def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Rozliczenie z 11.01.2028 jest w przyszłości względem zegara maszyny, więc dzisiaj ustawiam na 1.06.2028.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     dane = {
         **_podstawa(csrf_sesji, "token-call-off-dodaj-0123456789"),
         "nazwa_nabywcy": "Muster GmbH",
@@ -890,9 +895,11 @@ def _dane_dekretu(csrf: str, **zmiany: str) -> dict[str, str]:
 
 @pokrywa_mutacje("zadekretuj_fakture_zakupu", "zadekretuj_fakture_zakupu_z_formularza")
 @SPOLKA
-def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
+def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Strona nie ma sieci: POST zleca rodzaj `faktura_zakup_zadekretuj`, a dekret i rejestr VAT powstają w
+    zadaniu. Drugi POST z tym samym tokenem dostaje to samo zadanie, więc dekret jest jeden."""
     _zasiej_zakup_z_dowodem(baza_ksiegowa)
     dane = _dane_dekretu(csrf_sesji)
 
@@ -900,10 +907,13 @@ def test_dekretacja_zostawia_dekret_i_rejestr_vat_jeden_raz_na_token(
     drugi = klient.post("/faktury-zakup/1/zadekretuj", data=dane)
 
     assert pierwszy.status_code == drugi.status_code == 200, pierwszy.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'faktura_zakup_zadekretuj'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
-    assert "Zadekretowano: dekret" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "Zadekretowano: dekret" in klient.get(f"/zadania/{TOKEN}").text
 
 
 @SPOLKA
@@ -945,7 +955,8 @@ def test_zakup_w_walucie_obcej_z_kursem_z_faktury_zadekretuje_w_zlotych(
     odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
 
     assert odp.status_code == 200, odp.text
-    assert "Zadekretowano: dekret" in odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 1
@@ -968,11 +979,52 @@ def test_zakup_w_walucie_obcej_bez_kursu_i_bez_nbp_odmawia_i_nie_zapisuje(
 
     odp = klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji))
 
-    assert odp.status_code == 400, odp.text
-    assert "Brak kursu EUR" in odp.text
+    assert odp.status_code == 200, odp.text
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "Brak kursu EUR" in zadanie.wynik["blad"]
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM dekret_kurs_waluty") == 0
+
+
+@SPOLKA
+def test_dekretacja_czesciowa_zleca_proporcje_z_formularza_i_zadanie_zapisuje_ulamek(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Proporcja `0,5` (50 %) idzie do zadania napisem z formularza i wraca w rejestrze VAT jako ułamek 0.5."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%\"proporcja\": \"0,5\"%'") == 1
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+    proporcja, prawo = baza_ksiegowa.execute(
+        "SELECT proporcja_odliczenia, prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1"
+    ).fetchone()
+    assert Decimal(proporcja) == Decimal("0.5") and prawo == "czesciowe"
+
+
+@SPOLKA
+def test_zadekretowana_faktura_nie_oferuje_dekretu_ani_pominiecia(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Czynny dekret zostaje w księgach, a status faktury dalej mówi „niezaksięgowana”. Ekran więc chowa
+    „Zadekretuj” i „Nie księguję”, a pominięcie usługa odmawia."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+
+    tekst = tekst_widoczny(klient.get("/faktury-zakup/1?rok=2026").text)
+    assert "Zadekretuj" not in tekst and "Nie księguję tej faktury" not in tekst
+
+    odp = klient.post("/faktury-zakup/1/pomin", data={**_podstawa(csrf_sesji, TOKEN + "p"), "powod": "test"})
+    assert "czynny dekret" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pominiecie_faktury_zakupu") == 0
 
 
 @JDG
@@ -1307,6 +1359,25 @@ def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
     html = klient.get("/faktury-zakup/1?rok=2026").text
 
     assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
+
+
+@JDG
+def test_reprezentacja_na_szczegolach_jest_w_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Oznaczenie reprezentacji idzie przez `wymagaj_ksiege_podatkowej`, więc na księgach handlowych
+    formularz nie jest ofertą. W KPiR jest."""
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert "Oznacz jako reprezentację" in html
+
+
+@SPOLKA
+def test_reprezentacja_na_szczegolach_nie_jest_oferta_dla_spolki(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    odp = klient.get("/faktury-zakup/1?rok=2026")
+    assert odp.status_code == 200, odp.text
+    assert "Oznacz jako reprezentację" not in odp.text
 
 
 @pokrywa_mutacje("usun_regule_zakupu")

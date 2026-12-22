@@ -802,8 +802,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
-    pit2_platnikow: int = 1,
-    wniosek_31c: bool = False,
+    pit2_platnikow: int,
+    wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
@@ -1112,6 +1112,25 @@ def _cyfry(nazwa: str, wartosc: str, ile: int) -> str:
     return tekst
 
 
+#: Kody oddziałów wojewódzkich NFZ wpisywane w ZUA VII p2 i ZZA VI p2 (01R–16R). Kod spoza listy to odmowa;
+#: to samo ograniczenie ma CHECK kolumny `ubezpieczony.kod_oddzialu_nfz` (migracja 0369).
+KODY_ODDZIALOW_NFZ: tuple[str, ...] = tuple(f"{numer:02d}R" for numer in range(1, 17))
+
+
+def _kod_oddzialu_nfz(wartosc: str) -> str:
+    tekst = wartosc.strip()
+    if not tekst:
+        raise NieprawidloweDaneError(
+            "Brak: Kod oddziału NFZ. Uzupełnij poleceniem `place osoba dane`.", kod="place.dane_osoby"
+        )
+    if tekst not in KODY_ODDZIALOW_NFZ:
+        raise NieprawidloweDaneError(
+            f"Kod oddziału NFZ {tekst!r} nie jest kodem oddziału: podaj jeden z 01R–16R, np. 07R dla mazowieckiego.",
+            kod="place.dane_osoby",
+        )
+    return tekst
+
+
 def _pole_adresu(etykieta: str, klucz: str, wartosc: str) -> str:
     """Jedno niepuste pole adresu: format i długość. Kod pocztowy 00-001 zapisuje się jako 00001, bo tak
     wymaga schemat (`\\d{5}`)."""
@@ -1198,7 +1217,7 @@ def zapisz_dane_zgloszenia_osoby(
         "nazwisko_rodowe": nazwisko_rodowe,
         "obywatelstwo": obywatelstwo,
         "kod_zawodu": _cyfry("Kod wykonywanego zawodu", kod_zawodu, 6),
-        "kod_oddzialu_nfz": _cyfry("Kod oddziału NFZ", kod_oddzialu_nfz, 3),
+        "kod_oddzialu_nfz": _kod_oddzialu_nfz(kod_oddzialu_nfz),
     }
     kolumny |= _adres_do_kolumn(
         "adres zameldowania", "zameldowanie",
@@ -1266,9 +1285,11 @@ def ustaw_zwolnienie_art21(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
+    skasuj: bool = False,
 ) -> None:
     """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
-    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    (art. 31a ust. 1 ustawy o PIT). Kasowanie to `rodzaj` None z `skasuj` i bez danych; bez `skasuj`
+    brak rodzaju to odmowa, a nie cichy skutek. Pkt 152: `rok_od_tekst` to
     pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
     `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
     bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
@@ -1279,8 +1300,28 @@ def ustaw_zwolnienie_art21(
     przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
     dane: tuple[str | None, date | None, int | None, int | None]
     if rodzaj is None:
+        if not skasuj:
+            raise NieprawidloweDaneError(
+                "Brak rodzaju zwolnienia. Kasowanie wymaga jawnej flagi `--skasuj`, a bez niej program nic nie kasuje.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if data_tekst or rok_od_tekst or dzieci_tekst:
+            raise NieprawidloweDaneError(
+                "Kasowanie zwolnienia nie przyjmuje daty, roku ani liczby dzieci: podaj same `--skasuj`.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if umowa.zwolnienie_art21 is None:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} nie ma zwolnienia z art. 21 ust. 1 pkt 152–154, nie ma czego kasować.",
+                kod="place.zwolnienie_kasowanie",
+            )
         dane = (None, None, None, None)
     else:
+        if skasuj:
+            raise NieprawidloweDaneError(
+                "Podano rodzaj zwolnienia i `--skasuj` naraz: albo zapisujesz zwolnienie, albo je kasujesz.",
+                kod="place.zwolnienie_kasowanie",
+            )
         if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
             raise NieprawidloweDaneError(
                 f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
@@ -2135,6 +2176,14 @@ def _licz_pozycje(
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
         )
     )
+    if (ryczalt or nierezydent) and przychod_ppk:
+        # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
+        # ValueError, którego lista nie łapie.
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
     przychod_zwolnienia = przychod + przychod_ppk
     # Przychodu opodatkowanego ryczałtem 12 % i 20 % nie zwalnia się z pkt 148 ani 152–154 (art. 21 ust. 39
     # i art. 30 ust. 10 ustawy o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
@@ -2194,16 +2243,14 @@ def _licz_pozycje(
         zajete = lista_plac.obciazenie_limitu_kup_roku(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year
         )
-        stala_pracy = Decimal("0")
-        if umowa.rodzaj == "umowa_o_prace" and przychod - autorskie > Decimal("0"):
-            stala_pracy = stawki.kup_podwyzszone if kup_bazowe == "podwyzszone" else stawki.kup_podstawowe
+        # Stały KUP pracownika (art. 22 ust. 2) nie jest w ust. 9 pkt 1–3, więc limitu z ust. 9a nie zajmuje.
         # Zasiłek macierzyński nie jest przychodem ze stosunku pracy, więc jego zwolnienie tu nie wchodzi.
         zwolniony_pracy = (
             zwolniony + zwolniony_152 - zasilek_zw_148 - zasilek_zw_152
             if umowa.rodzaj == "umowa_o_prace"
             else Decimal("0")
         )
-        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - stala_pracy - zwolniony_pracy)
+        limit_kup = max(Decimal("0"), stawki.prog_skali - zajete - zwolniony_pracy)
 
     # Znacznik FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych): brak wpisu to brak składki.
     fep_aktywny = _fep_za_miesiac(

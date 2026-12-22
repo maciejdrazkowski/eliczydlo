@@ -262,6 +262,10 @@ class EkranKorespondencjiUrzedu(QWidget):
 
     # --- odczyt ---
 
+    def odswiez(self) -> None:
+        """Ponowne czytanie list po zapisie w innym ekranie, po pobraniu kopii z serwera i przy wejściu na ekran."""
+        self._pokaz()
+
     def _pokaz(self) -> None:
         for id_polecenia, funkcja in (
             (_POL_PELNOMOCNICTWA, polecenia.lista_pelnomocnictw),
@@ -412,7 +416,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             return
         w = self._potwierdz(_FormularzDialog("Doręczenie interpretacji", [
             ("wpis_id", "Wniosek", opcje, ""),
-            ("data_doreczenia", "Data doręczenia (przy e-doręczeniu dzień dowodu wysłania)", None, ""),
+            ("data_doreczenia", "Data doręczenia (e-doręczenie: dzień odebrania, a bez odebrania dzień po 14 dniach od wpłynięcia)", None, ""),
         ], self))
         if w is None:
             return

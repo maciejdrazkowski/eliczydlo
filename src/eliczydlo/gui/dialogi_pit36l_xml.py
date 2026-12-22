@@ -42,6 +42,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -88,7 +89,7 @@ class PanelXmlPit36l(QGroupBox):
         self.ostatni_plik: ZeznaniePit36LXml | None = None
 
         self._selektor_rok = QSpinBox()
-        self._selektor_rok.setRange(2020, 2100)
+        self._selektor_rok.setRange(dolna_granica_roku(rok_domyslny), 2100)
         self._selektor_rok.setValue(rok_domyslny)
         self._przycisk = QPushButton("Plik XML PIT-36L za rok")
         self._przycisk.setObjectName("pit36l_xml_przycisk")

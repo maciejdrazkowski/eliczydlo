@@ -131,7 +131,7 @@ def _strona(
 
 
 def _numer_okresu(tekst: str) -> int | None:
-    """Okres z pola formularza: pusty znaczy ostatni, a coś innego niż numer to błąd żądania."""
+    """Okres z pola formularza: pusty przy podglądzie znaczy ostatni, a zapis i wydruk go odmawiają; coś innego niż numer to błąd żądania."""
     if not tekst.strip():
         return None
     if not (tekst.isascii() and tekst.isdigit()):
