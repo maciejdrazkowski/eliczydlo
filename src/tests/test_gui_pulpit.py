@@ -561,6 +561,72 @@ def test_kazdy_krok_procesu_prowadzi_do_istniejacego_ekranu(qtbot, tmp_path):
     )
 
 
+def test_pokaz_blad_zdejmuje_zaleglosci_i_uwage_sprzed_bledu(qtbot):
+    """Zaległość ZUS i uwaga o terminach sprzed błędu odczytu nie mogą zostać obok „NIE WIADOMO”:
+    właścicielka zobaczyłaby zaległość jako aktualną i mogłaby zapłacić drugi raz. `pokaz_blad` ma je schować.
+    Kwota i termin z zaległości nie są tu liczone; test sprawdza, że tekst znika."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+    from eliczydlo.uslugi.zaleglosci import Nieustalone, Zaleglosci
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2027,
+            stan=StanKsiegi(rok=2027, remanent_istnieje=True, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            terminy_uwaga="Terminów nie policzono: test",
+            zaleglosci=Zaleglosci(
+                na_dzien=date(2027, 1, 2),
+                pozycje=(),
+                nie_sprawdzono=(Nieustalone("2026-11", "ZUS DRA", "brak danych"),),
+            ),
+        )
+    )
+    assert ekran._po_terminie.text() == "Nie ustalono za 2026-11: brak danych"
+    assert not ekran._uwaga_terminow.isHidden()
+
+    ekran.pokaz_blad(ValueError("awaria testowa"))
+
+    assert ekran._po_terminie.text() == ""
+    assert ekran._po_terminie.isHidden()
+    assert ekran._uwaga_terminow.text() == ""
+    assert ekran._uwaga_terminow.isHidden()
+
+
+def test_pokaz_dane_wypelnia_uwage_terminow_i_blokady(qtbot):
+    """Uwaga o niepełnej liście terminów (spółka bez okresu obrotowego) i lista blokad muszą trafić na ekran.
+    Bez tej asercji usunięcie `_uwaga_terminow.setVisible(...)` albo wypełniania `_lista_blokady` nie czerwieniłoby
+    żadnego testu w tym pliku."""
+    from eliczydlo.kpir.stan import StanKsiegi
+    from eliczydlo.uslugi.pulpit import DanePulpitu
+
+    ekran = EkranPulpit()
+    qtbot.addWidget(ekran)
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2026,
+            stan=StanKsiegi(rok=2026, remanent_istnieje=True, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=("Brak numeru KRS w config.toml",),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+            terminy_uwaga="Terminów nie policzono: brak okresu obrotowego",
+        )
+    )
+
+    assert ekran._uwaga_terminow.text() == "Terminów nie policzono: brak okresu obrotowego"
+    assert not ekran._uwaga_terminow.isHidden()
+    assert ekran._lista_blokady.count() == 1
+    assert ekran._lista_blokady.item(0).text() == "Brak numeru KRS w config.toml"
+
+
 # ---------------------------------------------------------------------
 # Nagłówek karty luk: „dekrety" dla ksiąg rachunkowych, „wpisy" dla KPiR
 # (— rozgałęzienie istniało
