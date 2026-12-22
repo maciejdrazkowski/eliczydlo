@@ -908,6 +908,21 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
     assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
 
 
+def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
+    # Wpis znika z zestawienia, więc dziennik musi zapamiętać kraj, stawkę, netto i walutę (ślad po sprzedaży).
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst_testowy(), id_wpisu=wpis_id)
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    slady = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'ioss_zestawienie_usuniete' AND encja_id = ?",
+        (wpis_id,),
+    ).fetchall()
+    assert len(slady) == 1
+    assert "DE" in slady[0][0] and "3000.00" in slady[0][0] and "19" in slady[0][0]
+
+
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)

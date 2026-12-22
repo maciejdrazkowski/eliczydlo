@@ -9224,7 +9224,10 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             polecenia.usun_zestawienie_ioss(
                 cfg, conn, id_wpisu=args.id, kontekst=_kontekst(cfg, f"oss ioss-zestawienie-usun {args.id}")
             )
-            print(f"Zestawienie IOSS: wpis nr {args.id} usunięty.")
+            print(
+                f"Zestawienie IOSS: wpis nr {args.id} usunięty. Jeśli sprzedaż już była zgłoszona, korektę "
+                "wpisz ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT); program jej nie wysyła."
+            )
         elif args.oss_polecenie == "ioss-brak-sprzedazy":
             polecenia.potwierdz_brak_sprzedazy_ioss(
                 cfg,

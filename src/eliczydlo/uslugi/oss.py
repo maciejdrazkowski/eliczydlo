@@ -427,13 +427,32 @@ def zapisz_zestawienie_ioss(
 
 
 def usun_zestawienie_ioss(conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int) -> None:
-    """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa."""
+    """Usuwa wpis zestawienia IOSS. Za miesiąc ze złożonym VIOSS-DO wpisy się nie usuwa.
+
+    Wpis znika z zestawienia, więc dziennik zapisuje jego pełne dane (kraj, stawka, netto, waluta, kurs), żeby
+    ślad po sprzedaży został po usunięciu. Korektę w deklaracji za bieżący miesiąc wpisuje się ręcznie
+    (art. 138g ust. 5 ustawy o VAT); program jej nie wysyła."""
     with operacja(conn, kontekst), transakcja(conn):
         wpis = sprzedaz.wpis_zestawienia_ioss(conn, id_wpisu)
         if wpis is None:
             raise OssError(f"Brak wpisu zestawienia IOSS o numerze {id_wpisu}.", kod="ioss.brak_wpisu")
         _sprawdz_okres_zapisu(conn, wpis.rok, wpis.miesiac)
         conn.execute("DELETE FROM ioss_zestawienie WHERE id = ?", (id_wpisu,))
+        dziennik.zapisz(
+            conn,
+            operacja="ioss_zestawienie_usuniete",
+            encja="ioss_zestawienie",
+            encja_id=id_wpisu,
+            dane_przed={
+                "rok": wpis.rok,
+                "miesiac": wpis.miesiac,
+                "kraj": wpis.kraj,
+                "stawka_panstwa": str(wpis.stawka_panstwa),
+                "netto": str(wpis.netto),
+                "waluta": wpis.waluta,
+                "kurs_pln": None if wpis.kurs_pln is None else str(wpis.kurs_pln),
+            },
+        )
 
 
 def potwierdz_brak_sprzedazy_ioss(
@@ -522,7 +541,10 @@ def wydruk_zestawienia_ioss(
     potwierdzono: date | None,
 ) -> str:
     """Wpisy zestawienia miesięcznego IOSS, tekstem, z numerami do usunięcia. Kwoty netto w walucie wpisu."""
-    linie = [f"Zestawienie miesięczne IOSS za {miesiac:02d}.{rok}, kwoty netto w walucie wpisu."]
+    linie = [
+        f"Zestawienie miesięczne IOSS za {miesiac:02d}.{rok}, kwoty netto w walucie wpisu.",
+        "Korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).",
+    ]
     if not wpisy:
         if potwierdzono is None:
             linie.append(
