@@ -187,8 +187,8 @@ Podwójne zaksięgowanie do KPIR nie grozi — `uslugi.ksef._uzupelnij_kolumne3`
 
 ### Routing błędu domenowego w oknie prób KSeF
 
-`gui.dialogi_proby_ksef.PrzerwaneWysylkiDialog` rejestruje wszystkie trzy swoje polecenia
-(`_POL_LISTA`, `_POL_ZAPYTAJ`, `_POL_ZAPISZ_RECZNIE`) w `RouterBledow` już od pierwszej wersji —
+`gui.dialogi_proby_ksef.PrzerwaneWysylkiDialog` rejestruje wszystkie cztery swoje polecenia
+(`_POL_LISTA`, `_POL_ZAPYTAJ`, `_POL_ZAPISZ_RECZNIE`, `_POL_ODRZUC_ZAJETY`) w `RouterBledow` już od pierwszej wersji —
 ścieżka udana (trzy wyniki „Zapytaj KSeF") miała testy, ale ścieżka błędu (np. próba rozstrzygnięta
 przez inny proces MIĘDZY odświeżeniem listy dialogu a kliknięciem — `wczytaj_probe` rzuca wtedy
 `KsefError` z kodem `ksef.rozstrzygnij`, „już rozstrzygnięta") nie miała żadnego testu. Domknięte testem
