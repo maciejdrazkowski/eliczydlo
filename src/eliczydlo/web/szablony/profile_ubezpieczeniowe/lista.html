@@ -79,7 +79,7 @@
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="podstawa-", pusta="wybierz") }}
       {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01") }}
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
-      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie") }}
     {% endcall %}
   </details>

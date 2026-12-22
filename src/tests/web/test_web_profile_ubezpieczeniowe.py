@@ -156,6 +156,26 @@ def test_podstawa_z_etatu_z_miesiacem_konca_i_bez_konca_to_odmowa(klient, konto,
     assert wiersze(ustawienia, "SELECT id FROM podstawa_etatu") == []
 
 
+def test_podstawa_z_etatu_z_samym_miesiacem_konca_zapisuje_koniec(klient, konto, csrf_sesji, ustawienia):
+    """C252#1: etat 2027-01 do 2027-06, pole „bez końca” nieruszone (odznaczone), kwota 5000,00.
+    Zapisuje się okno z końcem 2027-06, a nie okno otwarte."""
+    _osoba(klient, csrf_sesji)
+    odp = _podstawa(
+        klient, csrf_sesji, _id_osoby(ustawienia), miesiac_od="2027-01", miesiac_do="2027-06", bez_konca="", kwota="5000,00"
+    )
+    assert "Zapisano podstawę z etatu od 2027-01" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_od, miesiac_do, kwota FROM podstawa_etatu") == [
+        ("2027-01", "2027-06", "5000.00")
+    ]
+
+
+def test_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesji, ustawienia):
+    """C252#1: „Okno trwa (bez końca)” nie jest zaznaczone z góry. Zaznaczone z góry psuje wpis miesiąca końca,
+    który użytkownik wpisuje, nie ruszając pola. Przed poprawką strona miała `checked` i ten test był czerwony."""
+    _osoba(klient, csrf_sesji)
+    assert 'name="bez_konca" value="1" checked' not in klient.get(URL).text
+
+
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _osoba(klient, csrf_sesji)
     odp = _podstawa(klient, csrf_sesji, _id_osoby(ustawienia), bez_konca="", miesiac_do="")

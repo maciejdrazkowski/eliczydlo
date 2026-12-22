@@ -1031,6 +1031,13 @@ def test_podstawa_z_etatu_komunikat_podaje_zapisany_koniec_okna(klient, konto, c
     assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-03",)]
 
 
+def test_kartoteka_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesji, ustawienia):
+    """C252#1 w kartotece: „Okno trwa (bez końca)” nie jest zaznaczone z góry, tak jak w profilach. Zaznaczone
+    z góry zmusza do odznaczenia przy każdym wpisie miesiąca końca. Przed poprawką strona miała `checked`."""
+    _umowa(klient, csrf_sesji)
+    assert 'name="bez_konca" value="1" checked' not in klient.get(URL).text
+
+
 @pokrywa_mutacje("zapisz_podstawe_etatu")
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)
