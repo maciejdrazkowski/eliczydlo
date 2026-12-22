@@ -548,8 +548,8 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     wiersze = conn.execute(
         f"""
         SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
-               d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
-               d.numer_dowodu, d.data_dowodu,
+               d.opis AS dekret_opis, d.dokument_id, dd.typ_dowodu,
+               dd.numer_dowodu, dd.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
                fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
@@ -566,6 +566,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
                  WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
                                  WHERE rr.zapis_id = z.id)) AS wyciag_data
           FROM dekret AS d
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
           LEFT JOIN faktura_sprzedazy AS fs

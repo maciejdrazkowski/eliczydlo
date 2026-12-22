@@ -1375,6 +1375,28 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    eksport = uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret uzupelnij-dowod {args.dekret}"),
+        dekret_id=args.dekret,
+        numer_dowodu=args.numer_dowodu,
+        data_dowodu=date.fromisoformat(args.data_dowodu),
+        typ_dowodu=args.typ_dowodu,
+    )
+    print(
+        f"Dowód dekretu {args.dekret} uzupełniony: {args.numer_dowodu.strip()}, typ {args.typ_dowodu}. "
+        "Kwoty, konta i daty dekretu bez zmian."
+    )
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
     """`ksiegi dekret sprzedaz` — sklejka faktury sprzedaży z dziennikiem
     ksiąg handlowych.
@@ -17396,6 +17418,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
 
+    ksiegi_dekret_uzupelnij_dowod = ksiegi_dekret_sub.add_parser(
+        "uzupelnij-dowod",
+        help=(
+            "uzupełnij numer, datę i typ dowodu zatwierdzonego dekretu; wszystkie trzy pola wymagane, "
+            "wypełnia tylko puste pola, kwoty i konta bez zmian"
+        ),
+    )
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--dekret", type=int, required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--numer-dowodu", required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--data-dowodu", required=True, metavar="YYYY-MM-DD")
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--typ-dowodu", required=True, choices=TYPY_DOWODU)
+
     ksiegi_rozrachunki_parser = ksiegi_sub.add_parser(
         "rozrachunki", help="rozrachunki ksiąg handlowych po dopasowaniu bankowym"
     )
@@ -23975,6 +24009,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_dekret_lista(args)
             if args.ksiegi_dekret_polecenie == "storno":
                 return _polecenie_ksiegi_dekret_storno(args)
+            if args.ksiegi_dekret_polecenie == "uzupelnij-dowod":
+                return _polecenie_ksiegi_dekret_uzupelnij_dowod(args)
             if args.ksiegi_dekret_polecenie == "sprzedaz":
                 return _polecenie_ksiegi_dekret_sprzedaz(args)
             if args.ksiegi_dekret_polecenie == "zakup":

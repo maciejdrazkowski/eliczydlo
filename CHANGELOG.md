@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dekret zatwierdzony bez numeru, daty albo typu dowodu da się uzupełnić: `ksiegi dekret uzupelnij-dowod`, okno dziennika i strona. Wypełnia tylko puste pola, kwoty, konta i daty dekretu zostają, a wpis zostaje w dzienniku zdarzeń (migracja 0414).
 - Storno dekretu niesie typ, uzasadnienie i wykaz dowodu pierwotnego dekretu, więc dowody w JPK_KR_PD zgadzają się z zapisem, który storno koryguje.
 - JPK_KR_PD: dekret i storno na koncie syntetycznym, którego analityka ma ruch w roku, nie blokują już pliku. Odmowa `konto_syntetyczne_z_zapisami` dotyczy tylko konta z własnym ruchem.
 - Faktury zakupu spoza KSeF: przycisk „Adres dostawcy” kończył się błędem w oknie i na stronie. Teraz zapisuje adres faktury bez adresu; przycisk jest aktywny tylko wtedy, a zapis nie nadpisuje adresu z dokumentu.

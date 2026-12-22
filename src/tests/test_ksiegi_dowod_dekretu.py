@@ -324,6 +324,163 @@ def test_storno_niesie_typ_i_uzasadnienie_dowodu_jak_dekret_pierwotny(conn, okre
     assert (wiersz["numer_dowodu"], wiersz["data_dowodu"]) == ("FZ/77", "2027-02-27")
 
 
+def _dekret_bez_dowodu(conn: sqlite3.Connection) -> int:
+    return dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="zakup bez dowodu", pozycje=_sprzedaz(),
+    )
+
+
+def test_uzupelnienie_dowodu_wypelnia_puste_pola_bez_zmiany_dekretu(conn, okres):
+    """Zatwierdzony dekret bez dowodu dostaje numer, datę i typ w tabeli uzupełnień. Sam dekret i jego zapisy
+    zostają takie same: kwota 100,00 zł na 200 Wn i na 700 Ma (ręcznie). Widok dowodu niesie uzupełnienie."""
+    dekret_id = _dekret_bez_dowodu(conn)
+
+    dziennik.uzupelnij_dowod(
+        conn, dekret_id, numer_dowodu="  FZ/77 ", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+    )
+
+    wiersz = dziennik.dekret(conn, dekret_id)
+    assert (wiersz["numer_dowodu"], wiersz["data_dowodu"], wiersz["typ_dowodu"]) == (None, None, None)
+    assert conn.execute(
+        "SELECT numer_dowodu, data_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)
+    ).fetchone() == ("FZ/77", "2027-02-27", "zewnetrzny_obcy")
+    assert [(z["konto_numer"], z["kwota_grosze"]) for z in dziennik.zapisy(conn, dekret_id)] == [
+        ("200", 10000), ("700", 10000),
+    ]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_dowodu' AND encja_id = ?",
+        (dekret_id,),
+    ).fetchone()[0] == 1
+
+
+def test_uzupelnienie_dopelnia_tylko_brakujace_pole_zgodne_z_dekretem(conn, okres):
+    """Dekret ma już numer i typ, brakuje daty: uzupełnienie wpisuje datę, a numer i typ musi mieć te same."""
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="paragon", pozycje=_sprzedaz(),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027",
+    )
+
+    dziennik.uzupelnij_dowod(
+        conn, dekret_id, numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27), typ_dowodu="wewnetrzny",
+    )
+
+    assert conn.execute(
+        "SELECT numer_dowodu, data_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)
+    ).fetchone() == ("KP 12/2027", "2027-02-27", "wewnetrzny")
+    assert conn.execute(
+        "SELECT numer_dowodu, data_dowodu FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone() == ("KP 12/2027", None)
+
+
+def test_uzupelnienie_nie_zmienia_wypelnionego_pola(conn, okres):
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="paragon", pozycje=_sprzedaz(),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027",
+    )
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.uzupelnij_dowod(
+            conn, dekret_id, numer_dowodu="KP 13/2027", data_dowodu=date(2027, 2, 27), typ_dowodu="wewnetrzny",
+        )
+    assert blad.value.kod == "ksiegi.dowod_uzupelnienie_pole_zajete"
+    assert conn.execute("SELECT COUNT(*) FROM dekret_uzupelnienie_dowodu").fetchone()[0] == 0
+
+
+def test_uzupelnienie_kompletnego_dowodu_odmawia(conn, okres):
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="paragon", pozycje=_sprzedaz(),
+        typ_dowodu="wewnetrzny", numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+    )
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.uzupelnij_dowod(
+            conn, dekret_id, numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27), typ_dowodu="wewnetrzny",
+        )
+    assert blad.value.kod == "ksiegi.dowod_uzupelnienie_komplet"
+
+
+def test_uzupelnienie_drugi_raz_odmawia_i_zostawia_pierwsze(conn, okres):
+    dekret_id = _dekret_bez_dowodu(conn)
+    dziennik.uzupelnij_dowod(
+        conn, dekret_id, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+    )
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.uzupelnij_dowod(
+            conn, dekret_id, numer_dowodu="FZ/78", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+        )
+    assert blad.value.kod == "ksiegi.dowod_uzupelnienie_juz_jest"
+    assert conn.execute("SELECT numer_dowodu FROM dekret_uzupelnienie_dowodu").fetchone()[0] == "FZ/77"
+
+
+def test_uzupelnienie_roboczego_i_dekretu_z_dokumentem_odmawia(conn, okres):
+    roboczy = dziennik.utworz_dekret_roboczy(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="roboczy", pozycje=_sprzedaz(),
+    )
+    with pytest.raises(KsiegiError) as blad_roboczego:
+        dziennik.uzupelnij_dowod(
+            conn, roboczy, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+        )
+    assert blad_roboczego.value.kod == "ksiegi.dowod_uzupelnienie_roboczy"
+
+    dokument_id = _dokument_fv(conn)
+    dekret_z_dokumentem = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="FV 7/2027", pozycje=_sprzedaz(),
+        dokument_id=dokument_id,
+    )
+    with pytest.raises(KsiegiError) as blad_dokumentu:
+        dziennik.uzupelnij_dowod(
+            conn, dekret_z_dokumentem, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27),
+            typ_dowodu="zewnetrzny_obcy",
+        )
+    assert blad_dokumentu.value.kod == "ksiegi.dowod_numer_z_kartoteki"
+
+
+def test_uzupelnienie_zastepczego_odmawia_bo_nie_niesie_uzasadnienia(conn, okres):
+    dekret_id = _dekret_bez_dowodu(conn)
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.uzupelnij_dowod(
+            conn, dekret_id, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27), typ_dowodu="zastepczy",
+        )
+    assert blad.value.kod == "ksiegi.dowod_uzupelnienie_typ_wymaga_pol"
+    assert conn.execute("SELECT COUNT(*) FROM dekret_uzupelnienie_dowodu").fetchone()[0] == 0
+
+
+def test_baza_odmawia_zmiany_i_usuniecia_uzupelnienia(conn, okres):
+    dekret_id = _dekret_bez_dowodu(conn)
+    dziennik.uzupelnij_dowod(
+        conn, dekret_id, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="nie zmienia się"):
+        conn.execute("UPDATE dekret_uzupelnienie_dowodu SET numer_dowodu = 'FZ/78' WHERE dekret_id = ?", (dekret_id,))
+    with pytest.raises(sqlite3.IntegrityError, match="nie usuwa się"):
+        conn.execute("DELETE FROM dekret_uzupelnienie_dowodu WHERE dekret_id = ?", (dekret_id,))
+
+
+def test_baza_odmawia_uzupelnienia_pola_ktore_dekret_ma(conn, okres):
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA, opis="paragon", pozycje=_sprzedaz(),
+        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="tylko puste pola"):
+        conn.execute(
+            "INSERT INTO dekret_uzupelnienie_dowodu (dekret_id, numer_dowodu, dziennik_zdarzen_id) "
+            "VALUES (?, 'FZ/77', (SELECT MAX(id) FROM dziennik_zdarzen))",
+            (dekret_id,),
+        )
+
+
+def test_storno_dekretu_z_uzupelnionym_dowodem_niesie_uzupelnienie(conn, okres):
+    dekret_id = _dekret_bez_dowodu(conn)
+    dziennik.uzupelnij_dowod(
+        conn, dekret_id, numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27), typ_dowodu="zewnetrzny_obcy",
+    )
+    storno_id = dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=_OPERACJA, opis="storno zakupu",
+    )
+    wiersz = dziennik.dekret(conn, storno_id)
+    assert (wiersz["numer_dowodu"], wiersz["data_dowodu"], wiersz["typ_dowodu"]) == (
+        "FZ/77", "2027-02-27", "zewnetrzny_obcy",
+    )
+
+
 def test_ksiega_konta_csv_niesie_numer_data_i_wykaz_dowodu(conn, okres, tmp_path):
     """Księga konta w CSV ma na końcu te same dowody co wydruk dziennika.
 

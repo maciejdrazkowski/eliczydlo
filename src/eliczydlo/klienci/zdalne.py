@@ -307,6 +307,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
+    "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
@@ -797,6 +798,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Uzupełnienie dowodu zatwierdzonego zapisu zmienia to, co JPK_KR_PD i księgi wykazują za rok, a ślad
+        # zostaje w dzienniku bez możliwości cofnięcia, więc potwierdza się je przed zapisem.
+        "uzupelnij_dowod_dekretu",
         # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
         # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
         "korekta_przeksztalcenia",
