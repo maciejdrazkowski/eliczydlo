@@ -1087,9 +1087,7 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
     4 000,00 i status „oplacone”: test czerwony."""
     zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
         _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="6000"),
-        nip=spolka.cfg.firma_nip,
-        miesiac=4,
-        rok=2026,
+        tytul="",
         termin="2026-05-21",
         odbiorca="Urząd",
         rachunek="0",
@@ -1100,6 +1098,7 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
     assert zobowiazanie.kwota == Decimal("10000")
     assert zobowiazanie.status == "czesciowo"
     assert zobowiazanie.zaplacono == Decimal("6000")
+    assert zobowiazanie.pozostalo == Decimal("4000")
 
 
 def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiace(spolka) -> None:
@@ -1111,9 +1110,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
     należność 10 000,00 i test jest czerwony."""
     zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
         _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="8000"),
-        nip=spolka.cfg.firma_nip,
-        miesiac=4,
-        rok=2026,
+        tytul="",
         termin="2026-05-21",
         odbiorca="Urząd",
         rachunek="0",

@@ -2744,10 +2744,7 @@ class ZobowiazanieDoZaplaty:
     uwaga: str = ""
     #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalnika: płatne tylko po końcu kwartału. Prognoza
     #: szacuje je z ostatniego zamkniętego końca kwartału, a w pozostałych miesiącach nie ma wpłaty.
-    kwartalna: bool = False
-    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
-    #: drugi raz do `pozostalo`.
-    reszta_po_wplatach: bool = False
+    kartoteka: bool = False
 
     @property
     def pozostalo(self) -> Decimal | None:
@@ -2755,8 +2752,6 @@ class ZobowiazanieDoZaplaty:
         `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
         if self.kwota is None:
             return None
-        if self.reszta_po_wplatach:
-            return self.kwota
         if self.zaplacono is None:
             return None
         return max(self.kwota - self.zaplacono, Decimal("0"))
@@ -2992,7 +2987,6 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
-        reszta_po_wplatach=True,
     )
 
 
