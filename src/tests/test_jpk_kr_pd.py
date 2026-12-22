@@ -898,6 +898,65 @@ def test_okres_1_07_2026_do_29_09_2027_bez_likwidacji_odmawia(tmp_path):
     conn.close()
 
 
+def _okres_17_miesiecy_do_15_12_2027(katalog: Path, *, podstawa: str | None):
+    """Pierwszy okres 1.07.2026–15.12.2027 (17 miesięcy i 15 dni) z dekretem, zamknięty. Koniec w połowie miesiąca
+    ustawia zapisana podstawa zamknięcia ksiąg, a nie likwidacja. Zwraca (cfg, conn, okres_id)."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        katalog,
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-15.12.2027",
+    )
+    conn.execute(
+        "UPDATE okres_obrotowy SET data_do = ?, podstawa_zamkniecia = ? WHERE id = ?",
+        (date(2027, 12, 15).isoformat(), podstawa, okres_id),
+    )
+    conn.commit()
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2026, 8, 15),
+        data_zaksiegowania=date(2026, 8, 15),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    return cfg, conn, okres_id
+
+
+def test_okres_17_miesiecy_z_podstawa_przeksztalcenia_przechodzi_jpk_kr_pd(tmp_path):
+    """Pierwszy okres 1.07.2026–15.12.2027 skrócony przekształceniem przechodzi JPK_KR_PD: przyczyna zamknięcia ksiąg
+    zwalnia z równości z końcem roku następnego. Górna granica 31.12.2027 zostaje, więc 31.01.2028 odmawia. Ręcznie:
+    1.07.2026–15.12.2027 to 17 miesięcy i 15 dni, a najdalej wolno do 31.12.2027."""
+    cfg, conn, okres_id = _okres_17_miesiecy_do_15_12_2027(tmp_path / "spolka", podstawa="przeksztalcenie")
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    assert kr_pd.podglad(wynik.xml_bytes).okres_do == "2027-12-15"
+    assert WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes).ok
+    poza_granica = replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2028, 1, 31))
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._sprawdz_okres(conn, poza_granica)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    conn.close()
+
+
+def test_okres_17_miesiecy_bez_podstawy_odmawia_jpk_kr_pd(tmp_path):
+    """Ten sam okres 1.07.2026–15.12.2027 bez podstawy zamknięcia: nic go nie skraca, więc obowiązuje równość
+    z końcem roku następnego (31.12.2027) i JPK_KR_PD odmawia przed zapisem pliku i wpisu w dzienniku."""
+    cfg, conn, okres_id = _okres_17_miesiecy_do_15_12_2027(tmp_path / "spolka", podstawa=None)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
+    conn.close()
+
+
 def _dokument_z_nip(conn, nip: str) -> int:
     """Dokument sprzedaży z NIP-em kontrahenta, wstawiony wprost (jak w `test_ksiegi_dekretacja`)."""
     cur = conn.execute(

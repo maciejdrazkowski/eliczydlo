@@ -14,8 +14,8 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 
 * Okres: zamknięty, bez dekretów roboczych. Rok obrotowy trwa 12 miesięcy;
   pierwszy okres spółki rozpoczętej w drugiej połowie przyjętego roku obrotowego
-  musi kończyć się z końcem roku obrotowego następnego, jeśli trwa dłużej niż 12 miesięcy (chyba że likwidacja
-  skróciła go do dnia przed otwarciem), a pierwszy okres
+  musi kończyć się z końcem roku obrotowego następnego, jeśli trwa dłużej niż 12 miesięcy (chyba że przyczyna
+  zamknięcia ksiąg, czyli likwidacja albo podstawa zamknięcia, skróciła go), a pierwszy okres
   po zmianie roku obrotowego trwa najwyżej 23 miesiące (`_najdalszy_koniec_okresu`).
   Rok obrotowy i
   rok podatkowy są równe okresowi (program tak liczy wszędzie; `profil_cit`
@@ -409,14 +409,15 @@ def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
         )
     # Okres dłuższy niż 12 miesięcy (tylko pierwszy od drugiej połowy roku) musi kończyć się dokładnie z końcem
     # roku następnego. Krótszy koniec, ale też dłuższy niż rok, nie łączy się z rokiem następnym, więc odmawia.
-    # Okres skrócony przez otwarcie likwidacji kończy się dniem przed otwarciem, a nie z końcem roku, więc
-    # równości nie wymaga; górna granica `najdluzej` obowiązuje dalej.
-    skrocony_przez_likwidacje = conn.execute(
+    # Okres skrócony przyczyną zamknięcia ksiąg (otwarcie likwidacji albo podstawa z `PODSTAWY_ZAMKNIECIA`)
+    # kończy się w połowie miesiąca, a nie z końcem roku, więc równości nie wymaga. Górna granica `najdluzej`
+    # obowiązuje dalej.
+    skrocony_zamknieciem_ksiag = okres.podstawa_zamkniecia is not None or conn.execute(
         "SELECT 1 FROM likwidacja WHERE okres_przed_id = ? LIMIT 1", (okres.id,)
     ).fetchone() is not None
     dlugi = (
         not okres.pierwszy_po_zmianie_roku
-        and not skrocony_przez_likwidacje
+        and not skrocony_zamknieciem_ksiag
         and okres.data_do > koniec_okresu_miesiecy(okres.data_od, 12)
     )
     if dlugi and okres.data_do != najdluzej:
