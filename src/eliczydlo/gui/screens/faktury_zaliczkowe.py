@@ -11,7 +11,6 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -21,7 +20,6 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -38,6 +36,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
@@ -103,12 +102,12 @@ class EkranFakturyZaliczkowej(QWidget):
         self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
         self._data_otrzymania = QLineEdit()
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
-        self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
+        self._zalacznik_15 = PoleWyboruZawijane("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
-        self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
-        self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
-        self._usluga_art19a_ust3_4 = QCheckBox("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami (tylko ROZ)")
-        self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
+        self._usluga_budowlana = PoleWyboruZawijane("Usługa budowlana lub budowlano-montażowa")
+        self._usluga_art19a_5pkt4 = PoleWyboruZawijane("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
+        self._usluga_art19a_ust3_4 = PoleWyboruZawijane("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami (tylko ROZ)")
+        self._usluga_okresowa = PoleWyboruZawijane("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
         # Okres usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 na ROZ wpisuje człowiek: program nie wyprowadza go z daty.
         self._okres_od = QLineEdit()
         self._okres_od.setPlaceholderText("RRRR-MM-DD, tylko ROZ z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4")
@@ -116,13 +115,15 @@ class EkranFakturyZaliczkowej(QWidget):
         self._okres_do.setPlaceholderText("RRRR-MM-DD, równy dacie sprzedaży")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
-        self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
+        self._tp = PoleWyboruZawijane("Podmiot powiązany (oznaczenie TP)")
         self._termin = QLineEdit()
         self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a ust. 5 pkt 4 także w JDG)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
         formularz = QFormLayout()
+        # Długa etykieta zawija się w swojej kolumnie, a nie rozpycha formularza; pole wyboru z długim napisem zawija się sam.
+        formularz.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         formularz.addRow("Rodzaj", self._rodzaj)
         formularz.addRow("NIP nabywcy", self._nip)
         formularz.addRow("Nazwa nabywcy", self._nazwa)
@@ -159,14 +160,14 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
-        formularz.addRow("Termin płatności (ROZ; przy art. 19a ust. 5 pkt 4 wymagany też w JDG)", self._termin)
+        formularz.addRow(napis_zawijany("Termin płatności (ROZ; przy art. 19a ust. 5 pkt 4 wymagany też w JDG)"), self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
         self._komunikat = QLabel("")
         self._komunikat.setWordWrap(True)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(formularz)
         uklad.addWidget(self._przycisk_wystaw)
@@ -201,7 +202,8 @@ class EkranFakturyZaliczkowej(QWidget):
         self._komunikat_wykonania.setWordWrap(True)
         sekcja = QGroupBox("Zamówienie wykonane, zaliczka pokryła całość")
         pola = QFormLayout(sekcja)
-        pola.addRow("Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia)", self._wykonanie_zaliczka)
+        pola.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        pola.addRow(napis_zawijany("Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia)"), self._wykonanie_zaliczka)
         pola.addRow("Dzień wykonania zamówienia", self._wykonanie_data)
         pola.addRow(self._przycisk_wykonanie)
         pola.addRow(self._komunikat_wykonania)
