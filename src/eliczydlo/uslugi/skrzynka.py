@@ -114,6 +114,8 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.podatki import ordynacja as podatki_ordynacja
+from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.terminarz import model as terminarz_model
@@ -4903,6 +4905,228 @@ def _pozycje_podatkow_lokalnych(
 # --- salda wyciągów bankowych (migracja 0059) ------------------------------
 
 
+def _pozycje_korespondencji(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Terminy z rejestrów korespondencji z organem (Ordynacja podatkowa): pełnomocnictwo przed końcem,
+    pismo od organu do odebrania albo bez odpowiedzi w terminie, interpretacja milcząca po terminie
+    (art. 14o) i informacja MDR do przekazania. Wpisy liczy `podatki.ordynacja` z dat w bazie."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for p in podatki_ordynacja.lista_pelnomocnictw(conn):
+        if p.data_do is None or p.data_odwolania is not None or p.uniewazniono is not None or p.data_do < dzisiaj:
+            continue
+        if (p.data_do - dzisiaj).days > podatki_ordynacja_terminy.DNI_PRZED_KONCEM_PELNOMOCNICTWA:
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"korespondencja:pelnomocnictwo:{p.id}:koniec",
+                kategoria="Terminy",
+                waga="Średni",
+                tytul="Pełnomocnictwo kończy się",
+                zdanie=(
+                    f"Pełnomocnictwo dla {p.pelnomocnik} ({p.zakres}) działa do {p.data_do.isoformat()}. "
+                    "Po tym dniu pełnomocnik nie może działać za firmę w tej sprawie."
+                ),
+                termin=p.data_do,
+                termin_tekst=_termin_tekst(p.data_do, dzisiaj),
+                zrodlo="Korespondencja",
+                cel_nawigacji="Korespondencja z urzędem",
+                naprawa=(
+                    f"Przedłuż albo zgłoś nowe pełnomocnictwo (`python -m eliczydlo ordynacja pelnomocnictwo dodaj`), "
+                    f"a stare odwołaj (`... pelnomocnictwo odwolaj --id {p.id} --data RRRR-MM-DD`)."
+                ),
+            )
+        )
+    for i in podatki_ordynacja.lista_interpretacji(conn):
+        if i.uniewazniono is not None or i.zamkniecie is not None:
+            continue
+        if i.stan_wydania == podatki_ordynacja_terminy.NIEZNANE:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie-nieznane",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Brak daty wydania interpretacji",
+                    zdanie=(
+                        f"Wniosek {i.znak}: doręczono po terminie {i.termin_wydania.isoformat()}, a daty wydania nie "
+                        "wpisano. Bez niej nie wiadomo, czy interpretację wydano w terminie (art. 14d § 1 i art. 14o "
+                        "§ 1 Ordynacji), więc program o milczeniu nie orzeka."
+                    ),
+                    termin=i.termin_wydania,
+                    termin_tekst=_termin_tekst(i.termin_wydania, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa="Wpisz datę wydania (`... interpretacja wydanie --id N --data RRRR-MM-DD`).",
+                )
+            )
+            continue
+        if i.data_doreczenia is not None or i.stan_wydania == podatki_ordynacja_terminy.WYDANA_W_TERMINIE:
+            continue
+        if i.stan_wydania == podatki_ordynacja_terminy.BRAK_WYDANIA and dzisiaj > i.termin_wydania:
+            # Nie wpisano ani wydania, ani doręczenia: program nie wie, czy organ wydał, więc pyta zamiast zakładać milczenie.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie-brak",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Czy interpretację wydano?",
+                    zdanie=(
+                        f"Wniosek {i.znak}: termin wydania {i.termin_wydania.isoformat()} minął, a nie wpisano ani daty "
+                        "wydania, ani doręczenia. Program nie zakłada ani wydania, ani milczenia. Gdy organ nie wydał "
+                        "interpretacji, od dnia następnego po terminie działa milczenie (art. 14o § 1 Ordynacji)."
+                    ),
+                    termin=i.termin_wydania,
+                    termin_tekst=_termin_tekst(i.termin_wydania, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa=(
+                        "Gdy organ wydał interpretację, wpisz datę wydania (`... interpretacja wydanie --id N --data RRRR-MM-DD`). "
+                        "Gdy nie wydał i przyjmujesz milczenie, zamknij wniosek (`... interpretacja zamknij --id N "
+                        "--zamkniecie przyjeta_milczaca --data RRRR-MM-DD`)."
+                    ),
+                )
+            )
+            continue
+        if i.stan_wydania == podatki_ordynacja_terminy.BRAK_WYDANIA:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:wydanie",
+                    kategoria="Terminy",
+                    waga="Średni",
+                    tytul="Interpretacja indywidualna do wydania",
+                    zdanie=(
+                        f"Wniosek {i.znak} czeka na interpretację. Organ ma czas do {i.termin_wydania.isoformat()} "
+                        "(art. 14d § 1 Ordynacji)."
+                    ),
+                    termin=i.termin_wydania,
+                    termin_tekst=_termin_tekst(i.termin_wydania, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa="Gdy interpretacja przyjdzie, wpisz datę doręczenia (`... interpretacja doreczenie`).",
+                )
+            )
+        else:
+            milczaca = i.milczaca_od
+            # Wydanie po terminie zawsze ma datę wydania i milczenie od dnia następnego.
+            assert milczaca is not None and i.data_wydania is not None
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:interpretacja:{i.id}:milczaca",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Interpretacja wydana po terminie (art. 14o)",
+                    zdanie=(
+                        f"Wniosek {i.znak}: interpretację wydano {i.data_wydania.isoformat()} "
+                        f"po terminie {i.termin_wydania.isoformat()}. Od {milczaca.isoformat()} obowiązuje "
+                        "interpretacja stwierdzająca prawidłowość stanowiska wnioskodawcy w pełnym zakresie "
+                        "(art. 14o § 1 Ordynacji)."
+                    ),
+                    termin=milczaca,
+                    termin_tekst=_termin_tekst(milczaca, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa=(
+                        "Gdy interpretację doręczono, wpisz doręczenie (`... interpretacja doreczenie --id N --data RRRR-MM-DD`)."
+                    ),
+                )
+            )
+    pisma = podatki_ordynacja.lista_pism(conn)
+    for w in pisma:
+        if w.uniewazniono is not None or w.zalatwione is not None:
+            continue
+        if w.kierunek == "od_organu" and w.sposob in ("awizo", "e_doreczenie", "e_us") and w.data_odebrania is None:
+            if w.doreczenie is not None and dzisiaj <= w.doreczenie:
+                pozycje.append(
+                    PozycjaSkrzynki(
+                        identyfikator=f"korespondencja:pismo:{w.id}:odbior",
+                        kategoria="Terminy",
+                        waga="Wysoki" if (w.doreczenie - dzisiaj).days <= 3 else "Średni",
+                        tytul="Pismo z urzędu do odebrania",
+                        zdanie=(
+                            f"Pismo {w.znak} od {w.organ} ({w.sposob}) zostanie uznane za doręczone "
+                            f"{w.doreczenie.isoformat()}, jeśli nie zostanie odebrane wcześniej."
+                        ),
+                        termin=w.doreczenie,
+                        termin_tekst=_termin_tekst(w.doreczenie, dzisiaj),
+                        zrodlo="Korespondencja",
+                        cel_nawigacji="Korespondencja z urzędem",
+                        naprawa="Po odebraniu wpisz datę (`... pismo odbior --id N --data RRRR-MM-DD`).",
+                    )
+                )
+        if w.kierunek != "od_organu" or w.termin_koniec is None:
+            continue
+        odpowiedzi = [o for o in pisma if o.odpowiedz_na == w.id and o.uniewazniono is None]
+        # Zdejmuje pozycję tylko odpowiedź, która zachowała termin (art. 12 § 6). Odpowiedź bez dowodu
+        # otrzymania albo spóźniona nie załatwia wezwania, więc pozycja zostaje z innym opisem.
+        if any(o.zachowany is True for o in odpowiedzi):
+            continue
+        niezachowana = any(o.zachowany is False for o in odpowiedzi)
+        if niezachowana:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"korespondencja:pismo:{w.id}:odpowiedz-niezachowana",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul="Odpowiedź nie zachowała terminu",
+                    zdanie=(
+                        f"Na pismo {w.znak} od {w.organ} wysłano odpowiedź, ale termin do "
+                        f"{w.termin_koniec.isoformat()} nie jest zachowany: brak dowodu otrzymania albo nadanie po terminie."
+                    ),
+                    termin=w.termin_koniec,
+                    termin_tekst=_termin_tekst(w.termin_koniec, dzisiaj),
+                    zrodlo="Korespondencja",
+                    cel_nawigacji="Korespondencja z urzędem",
+                    naprawa=(
+                        f"Dopisz dowód otrzymania (`python -m eliczydlo ordynacja pismo dowod --id N --data RRRR-MM-DD`) "
+                        f"albo wyślij odpowiedź ponownie; gdy sprawa jest załatwiona inaczej, oznacz pismo "
+                        f"(`... pismo zalatw --id {w.id}`)."
+                    ),
+                )
+            )
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"korespondencja:pismo:{w.id}:odpowiedz",
+                kategoria="Do decyzji" if dzisiaj > w.termin_koniec else "Terminy",
+                waga="Wysoki" if (w.termin_koniec - dzisiaj).days <= 7 else "Średni",
+                tytul="Termin na odpowiedź minął" if dzisiaj > w.termin_koniec else "Odpowiedź na pismo organu",
+                zdanie=(
+                    f"Pismo {w.znak} od {w.organ} wymaga odpowiedzi do {w.termin_koniec.isoformat()} "
+                    "(art. 12 Ordynacji). Termin przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy."
+                ),
+                termin=w.termin_koniec,
+                termin_tekst=_termin_tekst(w.termin_koniec, dzisiaj),
+                zrodlo="Korespondencja",
+                cel_nawigacji="Korespondencja z urzędem",
+                naprawa=(
+                    f"Wyślij odpowiedź i wpisz ją (`python -m eliczydlo ordynacja pismo odpowiedz --na {w.id} ...`); "
+                    "termin zachowuje nadanie w placówce, złożenie w urzędzie, konto e-US albo wysłanie elektroniczne "
+                    "z dowodem otrzymania. Gdy sprawa załatwiona bez odpowiedzi, oznacz pismo (`... pismo zalatw`)."
+                ),
+            )
+        )
+    for m in podatki_ordynacja.lista_mdr(conn):
+        if m.przekazano is not None or m.uniewazniono is not None:
+            continue
+        po_terminie = dzisiaj > m.termin
+        rodzaj = "informację o schemacie (MDR-1, art. 86b i 86c)" if m.rodzaj == "schemat" else (
+            "informację o stosowaniu schematu (MDR-3, art. 86j)"
+        )
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"korespondencja:mdr:{m.id}",
+                kategoria="Do decyzji" if po_terminie else "Terminy",
+                waga="Wysoki" if po_terminie or (m.termin - dzisiaj).days <= 7 else "Średni",
+                tytul="Termin informacji MDR minął" if po_terminie else "Informacja MDR do przekazania",
+                zdanie=f"Do przekazania jest {rodzaj} do {m.termin.isoformat()}.",
+                termin=m.termin,
+                termin_tekst=_termin_tekst(m.termin, dzisiaj),
+                zrodlo="Korespondencja",
+                cel_nawigacji="Korespondencja z urzędem",
+                naprawa="Po przekazaniu wpisz datę (`... mdr przekaz --id N --data RRRR-MM-DD`).",
+            )
+        )
+    return tuple(pozycje)
+
+
 def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Rozjazd łańcucha sald (`bank.salda.rozjazdy`, migracje 0059 i 0060):
     saldo otwarcia wyciągu nie zbiega się z saldem zamknięcia poprzednika
@@ -5077,6 +5301,7 @@ def skrzynka_pracy(
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
+        ("Korespondencja z urzędem", lambda: _pozycje_korespondencji(conn, dzisiaj)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
         ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
     )

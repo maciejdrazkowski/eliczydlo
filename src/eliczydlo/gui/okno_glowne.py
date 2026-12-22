@@ -72,6 +72,7 @@ from eliczydlo.gui.screens.lista_plac import EkranListaPlac
 from eliczydlo.gui.screens.oss import EkranOss
 from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
+from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzedu
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import EkranProfileUbezpieczeniowe
 from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
@@ -363,6 +364,7 @@ _GRUPY: tuple[Grupa, ...] = (
         "",
         (
             Pozycja("Kontrahenci", "kartoteki", "kontrahenci"),
+            Pozycja("Korespondencja z urzędem", "kartoteki", "korespondencja_urzedu"),
             Pozycja("Rachunki bankowe", "bank", "rachunki_bankowe"),
             # Wspólnicy i ich zaliczki PIT: ekran tylko dla spółki cywilnej. JDG i spółka z o.o. go nie widzą.
             Pozycja("Wspólnicy spółki cywilnej", "kartoteki", "wspolnicy_spolki", formy=TYLKO_SPOLKA_CYWILNA),
@@ -437,6 +439,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "Korespondencja z urzędem": "korespondencja_urzedu",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -737,6 +740,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_profile_podatkowe = (
             EkranProfilePodatkowe(cfg, watek) if jdg else None
         )
+        self._ekran_korespondencja_urzedu = EkranKorespondencjiUrzedu(cfg, watek)
         self._ekran_profile_ubezpieczeniowe = (
             EkranProfileUbezpieczeniowe(cfg, watek) if jdg else None
         )
@@ -820,6 +824,7 @@ class OknoGlowne(QMainWindow):
             "rachunki_bankowe": self._ekran_rachunki_bankowe,
             "profile_podatkowe": self._ekran_profile_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,
+            "korespondencja_urzedu": self._ekran_korespondencja_urzedu,
             "kartoteka_placowa": self._ekran_kartoteka_placowa,
             "lista_plac": self._ekran_lista_plac,
             "deklaracje_place": self._ekran_deklaracje_place,
