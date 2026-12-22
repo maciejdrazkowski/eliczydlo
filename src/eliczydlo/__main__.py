@@ -3191,7 +3191,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 return 0
             for o in obnizenia:
                 print(
-                    f"Okres {o.okres}: Z {o.zobowiazanie} zł, zapłata {o.data_zaplaty.isoformat()} "
+                    f"Wpis nr {o.id}: okres {o.okres}: Z {o.zobowiazanie} zł, zapłata {o.data_zaplaty.isoformat()} "
                     f"przed terminem {o.termin.isoformat()} (n = {o.dni} dni), r = {o.stopa_procent} %, "
                     f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
                 )
@@ -3317,6 +3317,14 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     if args.rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+        # Składki płatnika nie mają okresu obrotowego CIT, a ta droga go nie zapisuje; ciche pominięcie opcji
+        # zmieniłoby skutek polecenia, więc odmowa idzie przed wpłatą.
+        if args.okres_obrotowy is not None:
+            print(
+                "BŁĄD: Okres obrotowy wskazuje się tylko przy zaliczce CIT, a wpłata to "
+                f"{wplaty.NAZWY_RODZAJOW[args.rodzaj]}."
+            )
+            return 1
         # Zwykły zapis wiersza nie tworzy dekretu spółki ani kol. 15 JDG, więc składki
         # płatnika idą tą samą drogą co ekran DRA. Ta droga nie przyjmuje potwierdzenia
         return _zaplac_skladki_platnika(args, "podatki wpłata dodaj")
