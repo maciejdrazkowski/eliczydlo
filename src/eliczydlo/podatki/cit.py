@@ -480,10 +480,22 @@ class RoznicaPodatkowa:
     charakter: str | None = None
     #: Koszt spoza ksiąg ujęty w księgach lat ubiegłych: rok ujęcia (K_6). None = nieujęty (K_8).
     rok_ujecia_w_ksiegach: int | None = None
+    #: Wiersz sprzed migracji 0336, na którego pytanie o charakter albo rok nikt nie odpowiedział
+    #: (migracja 0484). Odpowiedź wypełnia kolumnę; ten znacznik zostaje.
+    wymaga_odpowiedzi: bool = False
 
     @property
     def kierunek(self) -> Kierunek:
         return RODZAJE_ROZNIC[self.rodzaj].kierunek
+
+    @property
+    def brak_odpowiedzi(self) -> bool:
+        """Czy wiersz czeka na charakter (przychód niepodatkowy) albo rok ujęcia (koszt spoza ksiąg)."""
+        if not self.wymaga_odpowiedzi:
+            return False
+        if self.rodzaj == "przychod_niepodatkowy":
+            return self.charakter is None
+        return self.rodzaj == "koszt_podatkowy_spoza_ksiag" and self.rok_ujecia_w_ksiegach is None
 
 
 def _roznica_z_wiersza(w: sqlite3.Row) -> RoznicaPodatkowa:
@@ -502,6 +514,7 @@ def _roznica_z_wiersza(w: sqlite3.Row) -> RoznicaPodatkowa:
         rok_ujecia_w_ksiegach=(
             None if w["rok_ujecia_w_ksiegach"] is None else int(w["rok_ujecia_w_ksiegach"])
         ),
+        wymaga_odpowiedzi=bool(w["wymaga_odpowiedzi"]),
     )
 
 
@@ -685,6 +698,83 @@ def usun_roznice(conn: sqlite3.Connection, roznica_id: int) -> None:
             encja_id=roznica_id,
             dane_przed={"id": roznica_id},
         )
+
+
+def uzupelnij_roznice(
+    conn: sqlite3.Connection,
+    roznica_id: int,
+    *,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
+) -> None:
+    """Wpisuje brakującą odpowiedź do wiersza sprzed migracji 0336: charakter przychodu niepodatkowego albo
+    rok ujęcia kosztu spoza ksiąg. Zmienia tylko tę jedną kolumnę, więc działa także po zamknięciu okresu:
+    wyzwalacz z migracji 0484 przepuszcza wyłącznie zmianę z NULL na wartość. Odpowiedź, która już jest,
+    nie zmienia się, a drugi zapis to odmowa. Zapis idzie do dziennika zdarzeń."""
+    if (charakter is None) == (rok_ujecia_w_ksiegach is None):
+        raise NieprawidloweDaneError(
+            "Odpowiedź na wpis trzeba podać jedną: charakter przychodu niepodatkowego albo rok ujęcia kosztu, "
+            "nie obie naraz.",
+            kod="podatki.roznica_uzupelnij",
+        )
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres_id, rodzaj, charakter, rok_ujecia_w_ksiegach, wymaga_odpowiedzi "
+            "FROM roznica_podatkowa WHERE id = ?",
+            (roznica_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise PodatkiError(
+                f"Nie ma korekty dochodu o numerze {roznica_id} — nic nie uzupełniono.",
+                kod="podatki.roznica_nieznana",
+            )
+        okres_id = int(wiersz[0])
+        rodzaj = _dozwolona(str(wiersz[1]), tuple(RODZAJE_ROZNIC), "rodzaj")
+        stary_charakter = None if wiersz[2] is None else str(wiersz[2])
+        stary_rok = None if wiersz[3] is None else int(wiersz[3])
+        if not int(wiersz[4]):
+            raise NieprawidloweDaneError(
+                f"Korekta {roznica_id} nie czeka na odpowiedź o charakter ani rok ujęcia, więc nic nie uzupełniono.",
+                kod="podatki.roznica_bez_pytania",
+            )
+        if stary_charakter is not None or stary_rok is not None:
+            raise NieprawidloweDaneError(
+                f"Korekta {roznica_id} ma już odpowiedź (charakter „{stary_charakter}”, rok {stary_rok}). "
+                "Odpowiedzi nie podmienia się, więc nic nie zmieniono.",
+                kod="podatki.roznica_odpowiedziana",
+            )
+        _sprawdz_charakter_i_rok(
+            conn, okres_id=okres_id, rodzaj=rodzaj, charakter=charakter, rok=rok_ujecia_w_ksiegach
+        )
+        if charakter is not None:
+            kursor = conn.execute(
+                "UPDATE roznica_podatkowa SET charakter = ? WHERE id = ? AND charakter IS NULL",
+                (charakter, roznica_id),
+            )
+        else:
+            kursor = conn.execute(
+                "UPDATE roznica_podatkowa SET rok_ujecia_w_ksiegach = ? WHERE id = ? "
+                "AND rok_ujecia_w_ksiegach IS NULL",
+                (rok_ujecia_w_ksiegach, roznica_id),
+            )
+        if kursor.rowcount == 0:
+            raise NieprawidloweDaneError(
+                f"Korekta {roznica_id} została właśnie uzupełniona przez inny zapis, więc nic nie zmieniono.",
+                kod="podatki.roznica_odpowiedziana",
+            )
+        core_dziennik.zapisz(
+            conn,
+            operacja="uzupelnienie_roznicy_podatkowej",
+            encja="roznica_podatkowa",
+            encja_id=roznica_id,
+            dane_przed={"charakter": stary_charakter, "rok_ujecia_w_ksiegach": stary_rok},
+            dane_po={"charakter": charakter, "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach},
+        )
+
+
+def roznice_bez_odpowiedzi(conn: sqlite3.Connection, *, okres_id: int) -> list[RoznicaPodatkowa]:
+    """Wpisy okresu, na które trzeba odpowiedzieć przed plikiem JPK_KR_PD (migracja 0484)."""
+    return [r for r in roznice(conn, okres_id=okres_id) if r.brak_odpowiedzi]
 
 
 def roznice(

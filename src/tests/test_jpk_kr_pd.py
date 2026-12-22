@@ -29,6 +29,7 @@ from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import kr_pd
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
@@ -1409,33 +1410,46 @@ def test_syntetyka_z_wlasnym_ruchem_i_analityka_z_ruchem_nadal_odmawia(monkeypat
     assert blad.value.kod == "ksiegi.jpk_kr_pd_konto_syntetyczne_z_zapisami"
 
 
-def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkeypatch):
-    """C030#6: przychód niepodatkowy idzie do K_2, koszt spoza ksiąg do K_8. Obie pozycje mają
-    ostrzeżenie, bo trwale zwolniony przychód należy do K_1, a koszt ujęty w księgach lat ubiegłych do K_6.
-    Kwoty ręcznie: dywidenda zwolniona 500,00 zł = 50000 gr w K_2; koszt spoza ksiąg 123,00 zł = 12300 gr w K_8."""
+def test_koszt_spoza_ksiag_bez_roku_idzie_do_k_8_z_ostrzezeniem(monkeypatch):
+    """Nowy wpis kosztu bez roku to koszt nieujęty w księgach, więc idzie do K_8 z ostrzeżeniem, bez odmowy.
+    Przychód z charakterem idzie do K_2 bez ostrzeżenia.
+    Kwoty ręcznie: przychód przejściowy 500,00 zł = 50000 gr w K_2; koszt spoza ksiąg 123,00 zł = 12300 gr w K_8."""
     korekty = (
         SimpleNamespace(
             rodzaj="przychod_niepodatkowy", kierunek="zmniejsza", kwota_grosze=50000,
-            charakter=None, rok_ujecia_w_ksiegach=None,
+            charakter="przejsciowy", rok_ujecia_w_ksiegach=None,
         ),
         SimpleNamespace(
             rodzaj="koszt_podatkowy_spoza_ksiag", kierunek="zwieksza", kwota_grosze=12300,
             charakter=None, rok_ujecia_w_ksiegach=None,
         ),
     )
+    monkeypatch.setattr(kr_pd.podatki_cit, "roznice_bez_odpowiedzi", lambda conn, *, okres_id: [])
     monkeypatch.setattr(
         kr_pd.podatki_cit,
         "dochod_podatkowy",
         lambda conn, *, okres, na_dzien: SimpleNamespace(korekty=korekty),
     )
 
-    rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(data_do=date(_ROK, 12, 31)))
+    rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(id=1, nazwa="2026", data_do=date(_ROK, 12, 31)))
 
     assert rpd["K_2"] == 50000 and rpd["K_8"] == 12300
-    assert [o.split(" ")[0] for o in ostrzezenia] == ["K_2", "K_8"]
+    assert [o.split(" ")[0] for o in ostrzezenia] == ["K_8"]
 
 
-def test_rpd_przychod_trwaly_idzie_do_k_1_a_koszt_z_rokiem_do_k_6_bez_ostrzezen():
+def test_wpis_bez_charakteru_zatrzymuje_rpd_zamiast_zgadywac_pola(monkeypatch):
+    """Wpis sprzed migracji 0336 bez charakteru nie idzie do K_2 z ostrzeżeniem: program nie zgaduje pola dla
+    urzędu. `_rpd` odmawia, podaje numer wpisu i polecenie odpowiedzi. Bez poprawki 500,00 zł trafiłoby do K_2."""
+    wpis = SimpleNamespace(id=7, rodzaj="przychod_niepodatkowy")
+    monkeypatch.setattr(kr_pd.podatki_cit, "roznice_bez_odpowiedzi", lambda conn, *, okres_id: [wpis])
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._rpd(None, SimpleNamespace(id=1, nazwa="2026", data_do=date(_ROK, 12, 31)))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_roznica_bez_odpowiedzi"
+    assert "nr 7: przychód niepodatkowy bez charakteru" in str(blad.value)
+    assert "cit roznica uzupelnij --id 7 --charakter trwaly" in str(blad.value)
+
+
+def test_rpd_przychod_trwaly_idzie_do_k_1_a_koszt_z_rokiem_do_k_6_bez_ostrzezen(monkeypatch):
     """C030#6: przychód trwale zwolniony to K_1, koszt ujęty w księgach lat ubiegłych to K_6, a obie pozycje
     mają charakter, więc nie ma ostrzeżeń. Bez poprawki idą do K_2 i K_8 z ostrzeżeniami.
     Kwoty ręcznie: dywidenda 500,00 zł = 50000 gr w K_1; koszt 123,00 zł = 12300 gr w K_6 (rok ujęcia 2025)."""
@@ -1449,12 +1463,11 @@ def test_rpd_przychod_trwaly_idzie_do_k_1_a_koszt_z_rokiem_do_k_6_bez_ostrzezen(
             charakter=None, rok_ujecia_w_ksiegach=2025,
         ),
     )
-    pierwotna = kr_pd.podatki_cit.dochod_podatkowy
-    kr_pd.podatki_cit.dochod_podatkowy = lambda conn, *, okres, na_dzien: SimpleNamespace(korekty=korekty)
-    try:
-        rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(data_do=date(_ROK, 12, 31)))
-    finally:
-        kr_pd.podatki_cit.dochod_podatkowy = pierwotna
+    monkeypatch.setattr(kr_pd.podatki_cit, "roznice_bez_odpowiedzi", lambda conn, *, okres_id: [])
+    monkeypatch.setattr(
+        kr_pd.podatki_cit, "dochod_podatkowy", lambda conn, *, okres, na_dzien: SimpleNamespace(korekty=korekty)
+    )
+    rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(id=1, nazwa="2026", data_do=date(_ROK, 12, 31)))
 
     assert rpd["K_1"] == 50000 and rpd["K_6"] == 12300
     assert rpd["K_2"] == 0 and rpd["K_8"] == 0
@@ -1740,6 +1753,119 @@ def test_zagraniczny_kontrahent_przechodzi_xsd_z_krajem_w_t2():
 
 
 _NUMER_KSEF = "2222222222-20260310-ABCDEF-123456-AB"
+
+
+def _wpis_sprzed_0336(conn, okres_id: int, rodzaj: str, kwota: str, **pola: object) -> int:
+    """Wpis zapisany jak przed migracją 0336: bez odpowiedzi i ze znacznikiem z migracji 0484. Zamknięty okres
+    nie przyjmuje takiej zmiany, więc stan tworzy się w otwartym okresie, zanim się go zamknie."""
+    wpis = podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj=rodzaj, kwota=Decimal(kwota),
+        opis=f"Wpis sprzed 0336: {rodzaj}", podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+        **pola,
+    )
+    conn.execute(
+        "UPDATE roznica_podatkowa SET charakter = NULL, rok_ujecia_w_ksiegach = NULL, wymaga_odpowiedzi = 1 "
+        "WHERE id = ?",
+        (wpis,),
+    )
+    return wpis
+
+
+def test_wpis_bez_odpowiedzi_zatrzymuje_plik_i_nic_nie_zapisuje(spolka_jpk):
+    """Wpis sprzed 0336 bez charakteru zatrzymuje JPK_KR_PD: nic nie idzie do dziennika i nie powstaje plik. Bez
+    poprawki 500,00 zł trafiłoby do K_2 z ostrzeżeniem, czyli do pola, którego program nie zna."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_roznica_bez_odpowiedzi"
+    assert f"nr {wpis}: przychód niepodatkowy bez charakteru" in str(blad.value)
+    assert f"cit roznica uzupelnij --id {wpis} --charakter trwaly" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_odpowiedz_w_zamknietym_okresie_daje_k_1_i_k_6_i_wpis_w_dzienniku(spolka_jpk):
+    """Odpowiedź dopisana po zamknięciu okresu: przychód trwale zwolniony idzie do K_1, koszt z rokiem 2025 do K_6.
+    Kwoty ręcznie: 500,00 zł = 50000 gr w K_1; 123,00 zł = 12300 gr w K_6. K_2 i K_8 zostają zerem."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00", rok_ujecia_w_ksiegach=2025)
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, charakter="trwaly")
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, rok_ujecia_w_ksiegach=2025)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    rpd = _rpd_z_xml(wynik.xml_bytes)
+    assert rpd["K_1"] == "500.00" and rpd["K_6"] == "123.00"
+    assert rpd["K_2"] == "0.00" and rpd["K_8"] == "0.00"
+    assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 2
+
+
+def test_zamkniety_okres_nie_przyjmuje_zmiany_kwoty_przy_uzupelnieniu(spolka_jpk):
+    """Wyzwalacz z migracji 0484 przepuszcza tylko zmianę z NULL na wartość w charakterze albo roku. Zmiana kwoty,
+    także razem z uzupełnieniem, odmawia, a wiersz zostaje z kwotą 500,00 zł i bez charakteru."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE roznica_podatkowa SET kwota_grosze = 99900 WHERE id = ?", (wpis,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE roznica_podatkowa SET charakter = 'trwaly', kwota_grosze = 99900 WHERE id = ?", (wpis,))
+    assert tuple(conn.execute("SELECT kwota_grosze, charakter FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()) == (
+        50000,
+        None,
+    )
+
+
+def test_druga_odpowiedz_nie_podmienia_pierwszej(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    wpis = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=wpis, charakter="trwaly")
+    for charakter in ("przejsciowy", "trwaly"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=wpis, charakter=charakter)
+        assert blad.value.kod == "podatki.roznica_odpowiedziana"
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE roznica_podatkowa SET charakter = 'przejsciowy' WHERE id = ?", (wpis,))
+    assert conn.execute("SELECT charakter FROM roznica_podatkowa WHERE id = ?", (wpis,)).fetchone()[0] == "trwaly"
+    assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 1
+
+
+def test_odpowiedz_pyta_o_pole_rodzaju_i_tylko_o_wpis_z_brakiem(spolka_jpk):
+    """Przychód przyjmuje charakter, koszt rok; odpowiedź nie wchodzi w drugie pole. Wpis, który ma odpowiedź
+    od początku (zapisany po 0336), nie czeka na pytanie i nie da się go uzupełnić."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00", rok_ujecia_w_ksiegach=2025)
+    nowy = podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="przychod_niepodatkowy",
+        kwota=Decimal("10.00"), opis="Nowy wpis", podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+        charakter="przejsciowy",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    with pytest.raises(NieprawidloweDaneError, match="trzeba oznaczyć"):
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, rok_ujecia_w_ksiegach=2025)
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko przychodu"):
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, charakter="trwaly")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=nowy, charakter="trwaly")
+    assert blad.value.kod == "podatki.roznica_bez_pytania"
 
 
 def _faktura_wystawiona(**pola: object) -> kr_pd.DekretKr:

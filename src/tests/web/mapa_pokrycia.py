@@ -502,6 +502,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),
+    "uzupelnij_roznice_cit": Wpis("cit", "5c"),
     "ujmij_koszt_samochodu": Wpis("cit", "5c"),
     "ujmij_zly_dlug": Wpis("cit", "5c"),
     "ustaw_dane_samochodu": Wpis("srodki_trwale", "4"),

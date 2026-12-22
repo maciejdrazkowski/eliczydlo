@@ -421,6 +421,56 @@ def test_usuniecie_roznicy_na_stronie_zapisuje_dziennik(
 
 
 @SPOLKA
+@pokrywa_mutacje("uzupelnij_roznice_cit")
+def test_odpowiedz_na_wpis_sprzed_0336_zapisuje_dziennik_a_druga_nie_podmienia(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST odpowiedzi na wpis bez charakteru zapisuje charakter i wpis w dzienniku, a drugie wysłanie z nowym
+    tokenem nie zmienia odpowiedzi: strona pokazuje odmowę pod formularzem."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_id,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    roznica_id = liczba(baza_ksiegowa, "SELECT id FROM roznica_podatkowa")
+    # Stan wiersza sprzed migracji 0336: bez charakteru, ze znacznikiem z migracji 0484.
+    baza_ksiegowa.execute("UPDATE roznica_podatkowa SET charakter = NULL, wymaga_odpowiedzi = 1")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/cit/roznica/uzupelnij",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "roznica": str(roznica_id), "charakter": "trwaly"},
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE charakter = 'trwaly'") == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_roznicy_podatkowej'",
+    ) == 1
+
+    odp_drugi = klient.post(
+        "/cit/roznica/uzupelnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "roznica": str(roznica_id),
+            "charakter": "przejsciowy",
+        },
+    )
+    assert "ma już odpowiedź" in html.unescape(odp_drugi.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE charakter = 'trwaly'") == 1
+
+
+@SPOLKA
 @pokrywa_mutacje("ustal_profil_cit")
 def test_ustalenie_kartoteki_bez_daty_odmawia_409_i_nie_zapisuje(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna

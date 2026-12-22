@@ -370,6 +370,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0481_nabycie_nota_do_kilku_nabyc",
         "0482_zwolniona_fp_pozycji",
         "0483_zeznanie_zaliczki_platnikow_i_odsetki_wplata",
+        "0484_roznica_uzupelnienie_odpowiedzi",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
