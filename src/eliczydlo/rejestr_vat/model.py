@@ -638,14 +638,16 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
     """(netto, VAT) faktury zakupu w złotych dla wartości środka trwałego i progów (art. 22g ust. 3
     PIT, art. 91 ust. 7a ustawy o VAT). Netto idzie po kursie PIT (`netto_pln`), VAT po kursie VAT
     (`kwoty_zakupu_pln`), tak jak koszt KPiR i rejestr. Faktura KSeF w PLN bez przeliczenia.
-    Import usług spoza KSeF: netto i podatek importu już w złotych. Brak kursu PIT to odmowa."""
+    Import usług spoza KSeF: netto i podatek importu już w złotych, a polski VAT sprzedawcy dolicza się do netto,
+    gdy wybrano go do kosztów. Brak kursu PIT to odmowa."""
     wiersz = conn.execute(
-        "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
+        "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln, vat_obcy_pln, vat_obcy_do_kosztow "
+        "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise VatJpkError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="rejestr_vat.faktura_nieznana")
-    zrodlo, waluta, netto, vat, netto_pln, podatek_importu = wiersz
+    zrodlo, waluta, netto, vat, netto_pln, podatek_importu, vat_obcy, vat_obcy_do_kosztow = wiersz
     if zrodlo == "poza_ksef":
         if netto_pln is None:
             raise VatJpkError(
@@ -653,7 +655,12 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
                 kod="kpir.brak_kursu_nbp",
             )
         podatek = Decimal(str(podatek_importu)) if podatek_importu is not None else Decimal("0")
-        return Decimal(str(netto_pln)), podatek
+        netto_zakupu = Decimal(str(netto_pln))
+        if vat_obcy_do_kosztow:
+            # Polski VAT sprzedawcy wybrany do kosztów jest częścią kwoty należnej zbywcy, czyli ceny nabycia
+            # (art. 22g ust. 3 PIT), tak jak w koszcie KPiR (`kpir.model`).
+            netto_zakupu += Decimal(str(vat_obcy))
+        return netto_zakupu, podatek
     if waluta == "PLN":
         return Decimal(str(netto)), Decimal(str(vat))
     if netto_pln is None:
