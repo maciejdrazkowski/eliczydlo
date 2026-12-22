@@ -434,6 +434,8 @@ def test_degresywna_idzie_do_G_9_jako_D(conn, cfg):
 
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
     korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_7") == "Laptop roboczy"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_8") == "487"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_9") == "D"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
     assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_12") == "6000.00"
