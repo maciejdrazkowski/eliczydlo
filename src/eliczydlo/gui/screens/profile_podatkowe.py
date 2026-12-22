@@ -111,7 +111,7 @@ from eliczydlo.uslugi.podatki import (
     wylaczenia_art113_z_tekstu,
 )
 from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
-from eliczydlo.uslugi.zawieszenie import Zawieszenie
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
@@ -427,17 +427,21 @@ class _ZawieszenieDialog(QDialog):
         self._podstawa.setPlaceholderText("np. numer wniosku CEIDG")
         self._urlopy = QLineEdit()
         self._urlopy.setPlaceholderText("nr umowy=rodzaj urlopu, np. 3=wychowawczy; puste, gdy nikogo nie ma w umowie")
+        # Warunek z art. 22 ust. 2 stoi nad polami: pole urlopów bez niego nie mówi, po co jest.
+        warunek = QLabel(WARUNEK_ART_22)
+        warunek.setWordWrap(True)
         formularz = QFormLayout()
         formularz.addRow("Zawieszenie od", self._od)
         formularz.addRow("Zawieszenie do", self._do)
         formularz.addRow("Podstawa", self._podstawa)
-        formularz.addRow("Urlopy pracowników", self._urlopy)
+        formularz.addRow("Urlopy pracowników (art. 22 ust. 2)", self._urlopy)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         uklad = QVBoxLayout(self)
+        uklad.addWidget(warunek)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
 

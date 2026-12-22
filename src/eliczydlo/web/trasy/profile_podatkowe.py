@@ -195,6 +195,7 @@ def profile_podatkowe(request: Request) -> Response:
             "opcje_zawieszen": opcje_zawieszen,
             "kolumny_zawieszen": KOLUMNY_ZAWIESZEN,
             "token_zawieszenie": operacje.nowy_token(),
+            "warunek_art_22": uslugi_zawieszenie.WARUNEK_ART_22,
             "token_usun_zawieszenie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_podstawa": operacje.nowy_token(),

@@ -65,6 +65,16 @@ URLOPY_ART_22 = {
     "rodzicielski": "urlop rodzicielski, gdy pracownik nie łączy go z pracą u tego pracodawcy",
 }
 
+#: Warunek z art. 22 ust. 2 ustawy Prawo przedsiębiorców w jednym miejscu: pomoc CLI, odmowa, okno i strona
+#: biorą tekst stąd. Rodzaj `rodzicielski` to oświadczenie, a zasiłek 319 z wymiarem pracy powyżej 0 blokuje.
+WARUNEK_ART_22 = (
+    "Przedsiębiorca zatrudniający wyłącznie pracowników na urlopie może zawiesić działalność, gdy żaden z nich "
+    "nie łączy urlopu rodzicielskiego z pracą u tego pracodawcy. Dla każdego pracownika w okresie podaj numer "
+    "umowy i rodzaj urlopu. Rodzaj „rodzicielski” to oświadczenie, że pracownik nie łączy go z pracą u tego "
+    "pracodawcy; program zapisze je w dzienniku. Zasiłek 319 (urlop rodzicielski) z wymiarem pracy powyżej 0, "
+    "nachodzący na okres zawieszenia, blokuje zawieszenie."
+)
+
 
 @dataclass(frozen=True)
 class Zawieszenie:
@@ -244,13 +254,38 @@ def sprawdz(
             for u in bez_potwierdzenia
         )
         raise NieprawidloweDaneError(
-            f"W tym okresie są zatrudnieni pracownicy: {opis}. Przedsiębiorca zatrudniający "
-            "pracowników może zawiesić działalność tylko wtedy, gdy każdy z nich przebywa "
-            "na urlopie z art. 22 ust. 2 ustawy Prawo przedsiębiorców. Dla każdego podaj "
-            "numer umowy i rodzaj urlopu, np. 3=wychowawczy (rodzaje: "
-            f"{', '.join(URLOPY_ART_22)}). Pracownik bez takiego urlopu blokuje zawieszenie: "
+            f"W tym okresie są zatrudnieni pracownicy: {opis}. {WARUNEK_ART_22} Przykład: 3=wychowawczy "
+            f"(rodzaje: {', '.join(URLOPY_ART_22)}). Pracownik bez takiego urlopu blokuje zawieszenie: "
             "wtedy zakończ umowę w kartotece placowej albo wybierz okres bez zatrudnienia."
         )
+    for umowa in umowy:
+        zasilek = _zasilek_319_z_praca(conn, umowa.id, od, do)
+        if zasilek is not None:
+            okres_od, okres_do, wymiar = zasilek
+            raise NieprawidloweDaneError(
+                f"Pracownik nr {umowa.id} {umowa.imie} {umowa.nazwisko} ma zasiłek 319 (urlop rodzicielski) "
+                f"z wymiarem pracy {wymiar} za okres od {okres_od} do {okres_do}, a ten okres nachodzi na "
+                f"zawieszenie. Pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie "
+                "daje podstawy do zawieszenia (art. 22 ust. 2 ustawy Prawo przedsiębiorców). Wybierz okres poza "
+                "tym zasiłkiem albo popraw zasiłek w kartotece (wymiar 0, gdy pracownik nie pracuje)."
+            )
+
+
+def _zasilek_319_z_praca(
+    conn: sqlite3.Connection, umowa_id: int, od: date, do: date | None
+) -> tuple[str, str, str] | None:
+    """Pierwszy zasiłek 319 z wymiarem pracy powyżej 0, który nachodzi na okres od `od` do `do`
+    (`None` = bezterminowo): `(okres_od, okres_do, wymiar)`. Taki zasiłek znaczy, że pracownik łączy
+    urlop rodzicielski z pracą u tego pracodawcy, więc art. 22 ust. 2 nie pozwala zawiesić działalności."""
+    koniec = do.isoformat() if do else "9999-12-31"
+    wiersz = conn.execute(
+        "SELECT okres_od, okres_do, wymiar_pracy FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
+        "AND CAST(COALESCE(wymiar_pracy, '0') AS REAL) > 0 "
+        "AND okres_od <= ? AND okres_do >= ? ORDER BY okres_od LIMIT 1",
+        (umowa_id, koniec, od.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else (wiersz[0], wiersz[1], wiersz[2])
 
 
 def _nazwa_rejestru(rejestr: str) -> str:
@@ -306,6 +341,9 @@ def dodaj(
                 (od.isoformat(), do.isoformat() if do else None, podstawa.strip(), rejestr),
             )
         )
+        # Rodzaj `rodzicielski` to oświadczenie, że pracownik nie łączy urlopu z pracą u tego pracodawcy.
+        # Zapisujemy je osobno, żeby z dziennika widać było, kto je złożył i na jakiej podstawie.
+        nie_laczy = sorted(id_umowy for id_umowy, rodzaj in urlopy.items() if rodzaj == "rodzicielski")
         dziennik.zapisz(
             conn,
             operacja="zawieszenie_zapisane",
@@ -318,6 +356,7 @@ def dodaj(
                 "rejestr": rejestr,
                 # Potwierdzenie z art. 22 ust. 2 zapisane wprost: kto i na jakim urlopie.
                 "urlopy": {str(id_umowy): rodzaj for id_umowy, rodzaj in urlopy.items()},
+                "oswiadczenie_nie_laczy_z_praca": nie_laczy,
             },
         )
     return id_nowy

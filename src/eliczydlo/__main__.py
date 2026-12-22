@@ -18788,15 +18788,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_dodaj.add_argument(
         "--podstawa", required=True, help="skąd wiadomo o zawieszeniu, np. numer wniosku CEIDG"
     )
-    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22
+    from eliczydlo.uslugi.zawieszenie import URLOPY_ART_22, WARUNEK_ART_22
 
     zawieszenie_dodaj.add_argument(
         "--urlopy",
         default="",
         metavar="UMOWA=RODZAJ[,...]",
         help=(
-            "potwierdzenie art. 22 ust. 2: każdy pracownik w okresie na urlopie, np. 3=wychowawczy; "
-            "rodzaje: " + ", ".join(URLOPY_ART_22)
+            WARUNEK_ART_22 + " Podaj każdego pracownika w okresie, np. 3=wychowawczy; rodzaje: "
+            + ", ".join(URLOPY_ART_22)
         ),
     )
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")

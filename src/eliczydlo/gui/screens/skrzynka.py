@@ -110,7 +110,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
-from eliczydlo.uslugi.zawieszenie import Zawieszenie
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
@@ -1205,6 +1205,10 @@ class EkranSkrzynka(QWidget):
         uklad.addWidget(self._tabela_zawieszen)
         uklad.addWidget(self._zawieszenia_puste)
         uklad.addWidget(self._przycisk_usun_zawieszenie)
+        # Warunek z art. 22 ust. 2 stoi nad polami, a nie tylko w odmowie: bez niego pole urlopów nie mówi, po co jest.
+        warunek = QLabel(WARUNEK_ART_22)
+        warunek.setWordWrap(True)
+        uklad.addWidget(warunek)
         formularz = QFormLayout()
         uklad.addLayout(formularz)
         self._zawieszenie_od = QLineEdit()
@@ -1218,7 +1222,7 @@ class EkranSkrzynka(QWidget):
         formularz.addRow("Zawieszenie od", self._zawieszenie_od)
         formularz.addRow("Zawieszenie do", self._zawieszenie_do)
         formularz.addRow("Podstawa", self._zawieszenie_podstawa)
-        formularz.addRow("Urlopy pracowników", self._zawieszenie_urlopy)
+        formularz.addRow("Urlopy pracowników (art. 22 ust. 2)", self._zawieszenie_urlopy)
         self._przycisk_zawieszenie = QPushButton("Zapisz zawieszenie")
         self._przycisk_zawieszenie.clicked.connect(self._zapisz_zawieszenie)
         formularz.addRow(self._przycisk_zawieszenie)

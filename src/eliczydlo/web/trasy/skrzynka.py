@@ -30,6 +30,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22
 from eliczydlo.uslugi.skrzynka import KATEGORIE
 from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji
@@ -340,6 +341,7 @@ def skrzynka(request: Request) -> Response:
             "fraza_usun_zawieszenia": FRAZA_USUNIECIA_ZAWIESZENIA,
             "kalendarz_od": date(kon.teraz.year, 1, 1).isoformat(),
             "kalendarz_do": date(kon.teraz.year, 12, 31).isoformat(),
+            "warunek_art_22": WARUNEK_ART_22,
             "zawieszenie_min_dni": rejestr_regul.liczba_tekst(
                 rejestr_regul.ZAWIESZENIE_MINIMALNY_OKRES_DNI, kon.teraz.date()
             ),

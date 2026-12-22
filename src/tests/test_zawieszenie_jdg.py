@@ -1107,3 +1107,88 @@ def test_kazdy_urlop_z_art_22_ust_2_jest_przyjmowany(rodzaj):
 def test_urlop_spoza_art_22_ust_2_jest_odrzucany(rodzaj):
     with pytest.raises(NieprawidloweDaneError, match="nie jest potwierdzeniem urlopu"):
         uslugi_zawieszenie.parsuj_urlopy(f"7={rodzaj}")
+
+
+def _zasilek_319_w_kartotece(conn, *, okres_od: str, okres_do: str, wymiar: str) -> None:
+    """Zasiłek 319 (urlop rodzicielski) pracownicy nr 1 w tabeli RSA. Umowa nr 1 żyje tylko w monkeypatchowanej
+    kartotece, więc klucz obcy do `umowa_placowa` nie ma wiersza; w tym teście wyłączamy go, a resztę zostawiamy."""
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "wymiar_pracy) VALUES (1, '2027-01', '319', ?, ?, ?)",
+        (okres_od, okres_do, wymiar),
+    )
+
+
+def test_urlop_rodzicielski_z_zasilkiem_319_z_praca_odmawia_zawieszenia(miesieczny, monkeypatch):
+    """Art. 22 ust. 2: pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie daje podstawy.
+    Zasiłek 319 z wymiarem 0,5 obejmuje 15.01-30.04.2027, a zawieszenie 1.02-31.03.2027 leży w jego środku.
+    Odmowa nazywa pracownika i okres zasiłku, a wiersz zawieszenia nie powstaje."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-01-15", okres_do="2027-04-30", wymiar="0.5")
+    with pytest.raises(NieprawidloweDaneError, match="zasiłek 319.*0.5.*2027-01-15.*nachodzi") as blad:
+        uslugi_zawieszenie.dodaj(
+            cfg,
+            conn,
+            kontekst_testowy(),
+            od_tekst="2027-02-01",
+            do_tekst="2027-03-31",
+            podstawa="wniosek testowy",
+            urlopy_tekst="1=rodzicielski",
+        )
+    assert "nr 1" in str(blad.value)
+    assert uslugi_zawieszenie.lista(conn) == []
+
+
+def test_urlop_rodzicielski_bez_pracy_przechodzi_i_oswiadczenie_trafia_do_dziennika(miesieczny, monkeypatch):
+    """Zasiłek 319 z wymiarem 0 nie jest pracą, więc zawieszenie przechodzi. Rodzaj `rodzicielski` to oświadczenie,
+    że pracownik nie łączy urlopu z pracą; dziennik ma je jako osobną listę numerów umów."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-01-15", okres_do="2027-04-30", wymiar="0")
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+        urlopy_tekst="1=rodzicielski",
+    )
+    assert id_nowy == 1
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'zawieszenie_zapisane'"
+    ).fetchall()
+    (dane,) = [json.loads(w[0]) for w in wpisy]
+    assert dane["oswiadczenie_nie_laczy_z_praca"] == [1]
+    assert dane["urlopy"] == {"1": "rodzicielski"}
+
+
+def test_zasilek_319_poza_okresem_zawieszenia_nie_odmawia(miesieczny, monkeypatch):
+    """Zasiłek 319 z wymiarem 0,5 w maju i czerwcu 2027 nie nachodzi na zawieszenie 1.02-31.03.2027."""
+    cfg, conn = miesieczny
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(
+        place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
+    )
+    _zasilek_319_w_kartotece(conn, okres_od="2027-05-01", okres_do="2027-06-30", wymiar="0.5")
+    id_nowy = uslugi_zawieszenie.dodaj(
+        cfg,
+        conn,
+        kontekst_testowy(),
+        od_tekst="2027-02-01",
+        do_tekst="2027-03-31",
+        podstawa="wniosek testowy",
+        urlopy_tekst="1=rodzicielski",
+    )
+    assert id_nowy == 1
