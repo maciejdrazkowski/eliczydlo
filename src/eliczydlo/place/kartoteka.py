@@ -837,7 +837,8 @@ def _ubezpieczeni_roku(
     zgloszone: list[UmowaPlacowa], rok: int, dodatkowe_miesiace: frozenset[int] = frozenset()
 ) -> tuple[int, int]:
     """`(suma ubezpieczonych do wypadkowego z miesięcy, liczba miesięcy ze zgłoszeniem)` jednego roku.
-    `dodatkowe_miesiace` to miesiące, w których płatnik był zgłoszony bez żadnej umowy (właściciel JDG)."""
+    `dodatkowe_miesiace` to miesiące, w których właściciel JDG podlega ubezpieczeniu wypadkowemu. Liczy się tam jako
+    jedna osoba, bo jego składkę wypadkową niesie okres ubezpieczenia (art. 28 ust. 3 ustawy wypadkowej)."""
     miesiace = 0
     ubezpieczonych = 0
     for miesiac in range(1, 13):
@@ -851,12 +852,20 @@ def _ubezpieczeni_roku(
             continue
         miesiace += 1
         ubezpieczonych += len({u.ubezpieczony_id for u in nachodzace if "wypadkowe" in u.zakres})
+        if miesiac in dodatkowe_miesiace:
+            ubezpieczonych += 1
     return ubezpieczonych, miesiace
 
 
 def _miesiace_wlasciciela_roku(conn: sqlite3.Connection, rok: int) -> frozenset[int]:
-    """Miesiące roku, w których właściciel JDG ma okres ubezpieczenia (`okres_ubezpieczenia`)."""
-    okresy = conn.execute("SELECT obowiazuje_od, obowiazuje_do FROM okres_ubezpieczenia").fetchall()
+    """Miesiące roku, w których właściciel JDG podlega ubezpieczeniu wypadkowemu: jego okres ubezpieczenia
+    obejmuje miesiąc i ma składkę wypadkową w zakresie (`zakres_skladek_okresu`). Okres bez wypadkowego (zdrowotna
+    sama, ulga na start, zbieg z etatem) nie daje ani osoby, ani miesiąca w średniej."""
+    okresy = conn.execute(
+        "SELECT o.obowiazuje_od, o.obowiazuje_do FROM okres_ubezpieczenia o "
+        "WHERE EXISTS (SELECT 1 FROM zakres_skladek_okresu z "
+        "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'wypadkowe')"
+    ).fetchall()
     return frozenset(
         m
         for m in range(1, 13)
@@ -877,7 +886,6 @@ def liczba_ubezpieczonych_do_stopy(
     zgłoszenia w tamtym roku ma liczbę z miesiąca, w którym zgłosił się pierwszy raz. Właściciela JDG
     nie ma w umowach, więc `dolicz_wlasciciela` dodaje jedną osobę w każdym miesiącu."""
     zgloszone = [u for u in lista_umow(conn) if u.kod_tytulu is not None]
-    wlasciciel = 1 if dolicz_wlasciciela else 0
     rok = (dzien.year if dzien.month >= 4 else dzien.year - 1) - 1
     miesiace_wlasciciela: frozenset[int] = frozenset()
     poczatki = [u.obowiazuje_od for u in zgloszone]
@@ -887,11 +895,26 @@ def liczba_ubezpieczonych_do_stopy(
         miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok)
     suma, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
     if miesiace:
-        return Fraction(suma, miesiace) + wlasciciel
+        return Fraction(suma, miesiace)
     if not poczatki:
-        return Fraction(wlasciciel)
+        return Fraction(0)
     pierwszy, ostatni = granice_miesiaca(min(poczatki).strftime("%Y-%m"))
-    return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel)
+    wlasciciel_w_pierwszym = 1 if dolicz_wlasciciela and _wlasciciel_wypadkowy_w(conn, pierwszy, ostatni) else 0
+    return Fraction(liczba_zgloszonych_do_wypadkowego(conn, pierwszy, ostatni) + wlasciciel_w_pierwszym)
+
+
+def _wlasciciel_wypadkowy_w(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> bool:
+    """Czy właściciel JDG podlega ubezpieczeniu wypadkowemu w jakimkolwiek dniu z `pierwszy`..`ostatni`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM okres_ubezpieczenia o "
+            "WHERE o.obowiazuje_od <= ? AND COALESCE(o.obowiazuje_do, ?) >= ? "
+            "AND EXISTS (SELECT 1 FROM zakres_skladek_okresu z "
+            "WHERE z.okres_ubezpieczenia_id = o.id AND z.skladka = 'wypadkowe') LIMIT 1",
+            (ostatni.isoformat(), _KONIEC_SWIATA, pierwszy.isoformat()),
+        ).fetchone()
+        is not None
+    )
 
 
 def lata_z_informacja_iwa(
@@ -916,7 +939,6 @@ def lata_z_informacja_iwa(
     for rok in range(min(u.obowiazuje_od.year for u in zgloszone), dzisiaj.year + 1):
         miesiace_wlasciciela = _miesiace_wlasciciela_roku(conn, rok) if dolicz_wlasciciela else frozenset()
         ubezpieczonych, miesiace = _ubezpieczeni_roku(zgloszone, rok, miesiace_wlasciciela)
-        ubezpieczonych += len(miesiace_wlasciciela)
         # Próg z art. 28 ust. 2 ustawy wypadkowej: płatnik zgłaszający co najmniej tylu ubezpieczonych ma stopę ustalaną
         # przez ZUS i przekazuje informację ZUS-IWA (art. 31 ust. 6).
         prog = int(rejestr_regul.wartosc(rejestr_regul.WYPADKOWA_PROG_IWA_UBEZPIECZONYCH, date(rok, 1, 1)))
@@ -1120,6 +1142,36 @@ def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
     """Czy pracodawca wybrał Fundusz na wniosek, mimo że nie ma obowiązku. Brak wiersza to „nie”."""
     wiersz = conn.execute("SELECT dobrowolny FROM zfss_fundusz WHERE id = 1").fetchone()
     return wiersz is not None and int(wiersz[0]) == 1
+
+
+def niepelnosprawni_ze_stopniem_w_okresie(conn: sqlite3.Connection, pierwszy: date, ostatni: date) -> int:
+    """Ile osób ze znacznikiem w stopniu znacznym albo umiarkowanym przypada na jakikolwiek dzień okresu."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT ubezpieczony_id) FROM znacznik_niepelnosprawnosci "
+            "WHERE stopien IN ('znaczny', 'umiarkowany') AND od <= ? AND (do IS NULL OR do >= ?)",
+            (ostatni.isoformat(), pierwszy.isoformat()),
+        ).fetchone()[0]
+    )
+
+
+def fep_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+    """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`, i ma umowę o pracę
+    nakładającą się na tę część wspólną roku i okresu FEP. Były pracownik ze znacznikiem bez końca nie wchodzi do liczby:
+    jego odpis na ZFŚS nie zależy od FEP (art. 5 ust. 3 ustawy o ZFŚS)."""
+    pierwszy_roku = date(rok, 1, 1)
+    ostatni_roku = date(rok, 12, 31)
+    wiersze = conn.execute(
+        "SELECT ubezpieczony_id, od_dnia, do_dnia FROM ubezpieczony_fep WHERE od_dnia <= ? AND (do_dnia IS NULL OR do_dnia >= ?)",
+        (ostatni_roku.isoformat(), pierwszy_roku.isoformat()),
+    ).fetchall()
+    liczba = 0
+    for ubezpieczony_id, od_dnia, do_dnia in wiersze:
+        pierwszy = max(pierwszy_roku, date.fromisoformat(od_dnia))
+        ostatni = ostatni_roku if do_dnia is None else min(ostatni_roku, date.fromisoformat(do_dnia))
+        if any(u.ubezpieczony_id == ubezpieczony_id for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)):
+            liczba += 1
+    return liczba
 
 
 def ustaw_zfss_dobrowolny(conn: sqlite3.Connection, wlaczony: bool) -> None:

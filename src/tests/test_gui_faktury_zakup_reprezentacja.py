@@ -34,7 +34,15 @@ def test_przyciski_reprezentacji_aktywne_dla_niezaksiegowanej(qtbot, watek_gotow
     assert ekran._przycisk_cofnij_reprezentacje.isEnabled() is True
 
 
-def test_oznacz_reprezentacje_wola_usluge_z_faktura_i_flaga(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+@pytest.mark.parametrize(
+    ("przycisk", "oczekiwana_flaga"),
+    [("_przycisk_reprezentacja", True), ("_przycisk_cofnij_reprezentacje", False)],
+)
+def test_oznacz_reprezentacje_wola_usluge_z_faktura_i_flaga(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, przycisk, oczekiwana_flaga
+):
+    """R057#3: „Cofnij reprezentację” wola tę samą usługę z flagą False, a nie True. Bez tego testu zmiana lambdy
+    na `_zmien_reprezentacje(True)` przechodziła przez testy."""
     cfg, watek = watek_gotowy
     _wstaw_fakture_zakupu(watek.conn)
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
@@ -53,9 +61,9 @@ def test_oznacz_reprezentacje_wola_usluge_z_faktura_i_flaga(qtbot, watek_gotowy,
         ekran_modul._POL_LISTA,
         timeout=5000,
     ):
-        ekran._przycisk_reprezentacja.click()
+        getattr(ekran, przycisk).click()
 
-    assert wolania == [(1, True)]
+    assert wolania == [(1, oczekiwana_flaga)]
 
 
 def test_po_zaksiegowaniu_przyciski_reprezentacji_wylaczone(qtbot, watek_gotowy, pomost_zadan):

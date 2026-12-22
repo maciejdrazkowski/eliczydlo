@@ -304,7 +304,7 @@ def _zdrowotna_pozycji(cfg, conn, *, umowa_id: int, brutto: str) -> Decimal:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
     (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
     return Decimal(zdrowotna)
 
@@ -361,7 +361,7 @@ def _zdrowotna_w_liscie(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str)
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
     (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
     return Decimal(zdrowotna)
 
@@ -385,6 +385,27 @@ def test_druga_wyplata_w_miesiacu_liczy_limit_narastajaco_z_zatwierdzonej_listy(
 
     lista_2 = _lista(cfg, conn, numer="12/2027", data_wyplaty="2027-12-20")
     assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_2, umowa_id=umowa_id, brutto="1000") == Decimal("77.66")
+
+
+def test_druga_wyplata_z_limitem_miesiaca_bierze_reszte_miesiaca_nie_wlasne_9_procent(jdg, rejestr_2027):
+    # Osoba po 26 roku życia, PIT-2, etat: 500 zł na zatwierdzonej liście (zaliczka z art. 83 zero, więc zdrowotna 0),
+    # potem 5000 zł. Miesiąc 5500: składki społeczne 13,71 % = 754,05 zł, KUP 250 zł raz. Pełna składka miesiąca
+    # 9 % × (5500 − 754,05) = 427,14 zł; limit z art. 83 (H = 720,56 zł, a Zo = H) też 427,14 zł. Druga pozycja dostaje
+    # resztę miesiąca: 427,14 − 0 = 427,14 zł. Własne 9 % tej pozycji (9 % × (5000 − 685,50) = 388,31 zł) to błąd.
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa_id = _umowa(
+        cfg, conn, pesel=PESEL_MEZCZYZNA, rodzaj="umowa_o_prace", kod_tytulu="011000", kup="podstawowe",
+        wymiar_etatu="1/1", pit2=True,
+    )
+    lista_1 = _lista(cfg, conn, numer="21/2027", data_wyplaty="2027-12-10")
+    assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_1, umowa_id=umowa_id, brutto="500") == Decimal("0")
+    uslugi_place.zatwierdz_liste_plac(
+        cfg, conn, kontekst=kontekst_testowy("zatwierdzenie"), lista_id=lista_1, dzisiaj=date(2027, 12, 15)
+    )
+
+    lista_2 = _lista(cfg, conn, numer="22/2027", data_wyplaty="2027-12-20")
+    assert _zdrowotna_w_liscie(cfg, conn, lista_id=lista_2, umowa_id=umowa_id, brutto="5000") == Decimal("427.14")
 
 
 def test_lista_robocza_nie_wchodzi_do_sumy_miesiaca_art_83(jdg, rejestr_2027):

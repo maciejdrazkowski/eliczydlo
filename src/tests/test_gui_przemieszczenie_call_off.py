@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
+pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
@@ -23,7 +24,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia  # noqa: E402
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN  # noqa: E402
-from tests.conftest import oznacz_podmiot  # noqa: E402
+from tests.conftest import oznacz_podmiot, oznacz_profil_vat  # noqa: E402
 from tests.test_jpk_v7m import _zapisz_config  # noqa: E402
 
 
@@ -41,7 +42,9 @@ def test_dialog_zdarzenia_wysylki_startuje_bez_wartosci_domyslnych(qtbot):
     dialog = dialogi_ksef.CallOffZdarzenieDialog()
     qtbot.addWidget(dialog)
 
-    assert dialog.parametry() == {"rodzaj": "", "id": "", "data": "", "wartosc": "", "powod": ""}
+    assert dialog.parametry() == {
+        "rodzaj": "", "id": "", "data": "", "wartosc": "", "powod": "", "nr_vat_wlasny": "",
+    }
 
 
 @pytest.fixture
@@ -52,6 +55,7 @@ def watek_z_wysylka(qtbot, tmp_path, pomost_zadan):
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
     oznacz_podmiot(conn_setup)
+    oznacz_profil_vat(conn_setup)
     kpir_model.zapisz_remanent_poczatkowy(
         conn_setup, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
@@ -87,9 +91,8 @@ def _z_dysku(sciezka_bazy, odczyt):
         conn.close()
 
 
-def test_zdarzenie_wysylki_z_okna_przekazuje_czesc_wartosci_do_powrotu(
-    qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, zapadka_okien_bledu
-):
+def _zdarzenie_z_okna(qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, *, rodzaj, data, wartosc, powod):
+    """Otwiera ekran, wpisuje zdarzenie w dialogu i czeka na wynik polecenia z okna. Zwraca ścieżkę bazy."""
     cfg, watek, sciezka_bazy = watek_z_wysylka
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
@@ -104,11 +107,12 @@ def test_zdarzenie_wysylki_z_okna_przekazuje_czesc_wartosci_do_powrotu(
         ekran.odswiez()
 
     def _exec(self) -> QDialog.DialogCode:
-        # Okno przekazuje część wartości z pola dialogu; bez niej powrót zamknąłby całe 15 000 zł.
-        self._rodzaj.setCurrentIndex(self._rodzaj.findData("powrot"))
+        # Dialog dostaje dokładnie te pola, które wpisuje użytkownik dla danego rodzaju; pozostałe są puste.
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData(rodzaj))
         self._id.setText("1")
-        self._data.setText("2027-08-15")
-        self._wartosc.setText("4000,00")
+        self._data.setText(data)
+        self._wartosc.setText(wartosc)
+        self._powod.setCurrentIndex(self._powod.findData(powod))
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef.CallOffZdarzenieDialog, "exec", _exec)
@@ -118,9 +122,98 @@ def test_zdarzenie_wysylki_z_okna_przekazuje_czesc_wartosci_do_powrotu(
         check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_CALL_OFF_ZDARZENIE,
     ):
         ekran._przycisk_call_off_zdarzenie.click()
+    return sciezka_bazy
+
+
+@pytest.mark.parametrize(
+    ("rodzaj", "data", "wartosc", "powod", "dzisiaj", "zdarzenia", "przemieszczenia", "dokument"),
+    [
+        # Przejęcie: tylko zdarzenie, bez WDT. 4000 z 15 000 zł; reszta 11 000 zł zostaje w wysyłce.
+        ("przejecie", "2027-08-15", "4000,00", "", date(2027, 9, 1),
+         [("przejecie", "2027-08-15", "4000.00")], [], None),
+        # Powrót: tylko zdarzenie w ewidencji, bez WDT.
+        ("powrot", "2027-08-15", "4000,00", "", date(2027, 9, 1),
+         [("powrot", "2027-08-15", "4000.00")], [], None),
+        # Ustanie przed terminem: WDT z art. 13 ust. 3 dnia zdarzenia za 4000 zł; podstawa niesie powód.
+        ("ustanie", "2027-08-15", "4000,00", "zbycie", date(2027, 9, 1),
+         [], [("wdt", "2027-08-15", "4000.00", "art. 13 ust. 3 (art. 13k ust. 1, art. 13k ust. 2)", "WEW/2027/0001", 1)],
+         "WEW/2027/0001"),
+        # Rozliczenie po terminie: termin 10.01.2028, WDT dnia 11.01.2028 za całe 15 000 zł.
+        ("rozlicz", "2028-01-11", "", "", date(2028, 1, 31),
+         [], [("wdt", "2028-01-11", "15000.00", "art. 13 ust. 3 (art. 13l ust. 1)", "WEW/2028/0001", 1)],
+         "WEW/2028/0001"),
+    ],
+)
+def test_zdarzenie_wysylki_z_okna_wykonuje_wlasciwe_polecenie(
+    qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, zapadka_okien_bledu,
+    rodzaj, data, wartosc, powod, dzisiaj, zdarzenia, przemieszczenia, dokument,
+):
+    if dzisiaj is not None:
+        monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: dzisiaj)
+    sciezka_bazy = _zdarzenie_z_okna(
+        qtbot, watek_z_wysylka, pomost_zadan, monkeypatch,
+        rodzaj=rodzaj, data=data, wartosc=wartosc, powod=powod,
+    )
 
     assert [o.metoda for o in zapadka_okien_bledu.statyczne] == ["information"]
+    tekst = zapadka_okien_bledu.statyczne[0].tekst
+    if dokument is None:
+        assert "Dokument:" not in tekst
+    else:
+        assert f"Dokument: {dokument}." in tekst
     assert _z_dysku(
         sciezka_bazy,
         lambda c: c.execute("SELECT rodzaj, data, wartosc FROM rejestr_vat_call_off_zdarzenie").fetchall(),
-    ) == [("powrot", "2027-08-15", "4000.00")]
+    ) == zdarzenia
+    assert _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT rodzaj, data_przemieszczenia, wartosc, podstawa, dowod_sprzedazy, call_off_id "
+            "FROM rejestr_vat_przemieszczenie"
+        ).fetchall(),
+    ) == przemieszczenia
+
+
+def test_wysylka_call_off_z_okna_zapisuje_adres_opis_i_ilosc(
+    qtbot, watek_z_wysylka, pomost_zadan, monkeypatch,
+):
+    """Dialog zbiera adres magazynu, opis i ilość (art. 109 ust. 11c). Okno ma je przekazać do `polecenia.zapisz_call_off`,
+    a nie tylko zebrać: bez tego każda wysyłka z okna kończy się błędem."""
+    cfg, watek, sciezka_bazy = watek_z_wysylka
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA,
+        ekran_modul._POL_REGULY,
+        ekran_modul._POL_PROPOZYCJE_REGUL,
+        timeout=5000,
+    ):
+        ekran.odswiez()
+
+    def _exec(self) -> QDialog.DialogCode:
+        self._nabywca.setText("Muster GmbH")
+        self._nr_vat_nabywcy.setText("DE987654321")
+        self._nr_vat_wlasny.setText("DE123456789")
+        self._data_wysylki.setText("2027-02-01")
+        self._data_wprowadzenia.setText("2027-02-01")
+        self._wartosc.setText("2000,00")
+        self._adres_magazynu.setText("Hauptstrasse 5, 80331 München")
+        self._opis.setText("zawory kulowe")
+        self._ilosc.setText("40 sztuk")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_ksef.CallOffDialog, "exec", _exec)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_CALL_OFF,
+    ):
+        ekran._przycisk_call_off.click()
+    assert _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT adres_magazynu, opis, ilosc FROM rejestr_vat_call_off WHERE wartosc = '2000.00'"
+        ).fetchall(),
+    ) == [("Hauptstrasse 5, 80331 München", "zawory kulowe", "40 sztuk")]

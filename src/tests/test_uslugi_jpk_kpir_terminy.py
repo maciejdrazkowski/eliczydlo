@@ -183,6 +183,21 @@ def test_bez_profilu_przy_czynnym_vat_nie_ma_terminu_jest_brak(tmp_path, conn):
     assert braki[0].naprawa == "python -m eliczydlo podatki profil pokaz"
 
 
+def test_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(tmp_path, conn):
+    """Status VAT do uzupełnienia i brak profilu: program nie zgaduje miesięcznego JPK_V7. Zamiast
+    terminu jest jeden brak z naprawą profilu, za okres 2026-10 (najbliższy termin to 25.11)."""
+    cfg = _cfg(tmp_path, status_vat="")
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZIS).pozycje
+    assert not any("JPK_V7" in t.opis for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, DZIS))
+    assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-10"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].kategoria == "Zablokowane"
+    assert braki[0].termin is None
+    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
+
+
 def test_cli_skrzynka_pokazuje_termin_jpk_za_2027_dla_kwartalnej(tmp_path, capsys):
     from eliczydlo.__main__ import main
     from eliczydlo.uslugi import inicjacja

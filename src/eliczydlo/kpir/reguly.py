@@ -427,7 +427,7 @@ def _odrzucone(conn: sqlite3.Connection) -> set[tuple[str, Decyzja]]:
 def propozycje(conn: sqlite3.Connection, prog: int | None) -> tuple[PropozycjaReguly, ...]:
     """Sprzedawcy, których decyzje księgowania osiągnęły `prog`
     identycznych decyzji bez zapisanej reguły, posortowani malejąco po
-    liczbie decyzji. `prog is None` (config bez `[kpir] prog_reguly_
+    liczbie decyzji, najwyżej jeden na NIP (patrz komentarz przy wyniku). `prog is None` (config bez `[kpir] prog_reguly_
     zakupu`) daje BRAK propozycji — licznik bez progu nigdy niczego nie
     proponuje. Odrzucona propozycja nie wraca, dopóki decyzje wyglądają
     tak samo; zmiana układu decyzji (inna kolumna, inne odliczenie) jest
@@ -466,6 +466,19 @@ def propozycje(conn: sqlite3.Connection, prog: int | None) -> tuple[PropozycjaRe
                 liczba_decyzji=ile,
             )
         )
+    # Jedna propozycja na NIP. Odrzucenie (CLI, okno, strona) wskazuje tylko NIP, więc dwie propozycje
+    # dla jednego sprzedawcy odrzuciłyby zawsze tę pierwszą, a nie tę, którą właściciel widział.
+    # Wygrywa najczęstsza decyzja; remis program zostawia bez propozycji, bo wybór byłby zgadywaniem.
+    # Po odrzuceniu zwycięzcy druga decyzja staje się propozycją (odrzucone pary są już wykluczone).
+    kandydaci: dict[str, list[PropozycjaReguly]] = {}
+    for p in wynik:
+        kandydaci.setdefault(p.sprzedawca_nip, []).append(p)
+    wynik = []
+    for grupa in kandydaci.values():
+        najwiecej = max(p.liczba_decyzji for p in grupa)
+        zwyciezcy = [p for p in grupa if p.liczba_decyzji == najwiecej]
+        if len(zwyciezcy) == 1:
+            wynik.append(zwyciezcy[0])
     wynik.sort(key=lambda p: (-p.liczba_decyzji, p.sprzedawca_nip))
     return tuple(wynik)
 

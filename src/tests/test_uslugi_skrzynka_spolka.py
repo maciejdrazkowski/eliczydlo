@@ -377,9 +377,8 @@ def test_termin_sprawozdania_nie_przesuwa_sie_na_dzien_roboczy() -> None:
     (czwartek), a dla roku kończącego się 30.11.2025 — 28.02.2026, czyli
     SOBOTA. Bierzemy ten drugi.
 
-    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_
-    jednorazowe_nieprzesuwane` do `terminy_jednorazowe` czerwieni ten
-    test — data wskoczyłaby na poniedziałek 02.03.2026."""
+    Ten test pilnuje samej reguły `najblizsze`: sprawozdanie bez przesunięcia zostaje w sobocie. Pozycję
+    w `_terminy_spolki` pilnuje `test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu` na końcu pliku."""
     ustawowa = uslugi_skrzynka._termin_sprawozdania(date(2025, 11, 30))
     assert ustawowa == date(2026, 2, 28)
     assert ustawowa.weekday() == 5, "pomiar stracił sens — to już nie sobota"
@@ -454,6 +453,21 @@ def test_miesiecznik_dostaje_termin_zaliczki_za_lipiec(spolka: Podmiot) -> None:
     assert len(terminy) == 1, [t.opis for t in terminy]
     assert terminy[0].data == date(2026, 8, 20), terminy[0]
     assert "2026-07" in terminy[0].opis, terminy[0].opis
+
+
+def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
+    spolka_bez_kartoteki: Podmiot,
+) -> None:
+    """Status VAT w configu pusty, profilu brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
+    brak z naprawą profilu. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
+    assert not any("JPK_V7" in t.opis for t in _terminy(spolka_bez_kartoteki, _DZISIAJ))
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+    assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].kategoria == "Zablokowane"
+    assert braki[0].termin is None
+    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
 
 
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
@@ -1118,3 +1132,35 @@ def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> 
 
     uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
     assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2
+
+
+@pytest.fixture
+def spolka_z_okresem_do_listopada(tmp_path: Path):
+    """Spółka z zakończonym okresem 01.12.2024–30.11.2025, bez kartoteki i bez zamknięcia okresu. Sprawozdanie
+    za ten okres ma ustawowy termin 28.02.2026, czyli sobotę."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-listopadowa", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn, kontekst=kontekst, nazwa="2025", data_od=date(2024, 12, 1), data_do=date(2025, 11, 30)
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2024, 12, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2024, 12, 1))
+    yield podmiot
+    podmiot.conn.close()
+
+
+def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okresem_do_listopada: Podmiot) -> None:
+    """Termin sprawozdania za okres 2025 (dzień bilansowy 30.11.2025) podaje `terminy_podmiotu`, czyli
+    `_terminy_spolki`, a nie sam `terminarz.najblizsze`. 28.02.2026 to sobota i zostaje na tym dniu: sprawozdanie
+    to obowiązek z ustawy o rachunkowości, a nie termin podatkowy z art. 12 Ordynacji podatkowej.
+
+    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_jednorazowe_nieprzesuwane` do `terminy_jednorazowe`
+    w `_terminy_spolki` czerwieni ten test, bo data wskoczy na poniedziałek 02.03.2026."""
+    sprawozdanie = [
+        t
+        for t in _terminy(spolka_z_okresem_do_listopada, date(2026, 1, 10))
+        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy 2025")
+    ]
+
+    assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie
+    assert sprawozdanie[0].data.weekday() == 5, "pomiar stracił sens: termin nie wypada w sobotę"

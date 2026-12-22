@@ -469,6 +469,9 @@ def zapisz_remanent_poczatkowy(
             raise ValueError(f"Remanent początkowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Kwota idzie do JPK_PKPiR, którego schemat dopuszcza tylko pełne grosze.
+        if wartosc != wartosc.quantize(Decimal("0.01")):
+            raise ValueError(f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku.")
         # Spis z natury na 31.12 roku poprzedniego jest spisem początkowym roku (§ 20 ust. 2
         # rozporządzenia o KPiR, Dz.U. 2025 poz. 1299). Poza tą datą spis spoza roku wpadłby
         # do cudzego roku KPiR, więc takie daty są odmawiane.

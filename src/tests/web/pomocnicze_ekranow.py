@@ -29,15 +29,26 @@ def liczba_dziennika(ustawienia: Any, operacja: str) -> int:
 
 
 def token_formularza(html: str, akcja: str) -> str:
-    """Token operacji z formularza o danym `action` na stronie."""
+    """Token operacji z formularza o danym `action`. Szukanie kończy się na jego `</form>`: token
+    z następnego formularza na stronie nie należy do tego przycisku, a bez tego domknięcia test
+    przechodzi mimo usuniętego pola."""
     poczatek = html.index(f'action="{akcja}"')
-    trafienie = re.search(r'name="token_operacji" value="([^"]+)"', html[poczatek:])
+    koniec = html.index("</form>", poczatek)
+    trafienie = re.search(r'name="token_operacji" value="([^"]+)"', html[poczatek:koniec])
     assert trafienie, f"formularz {akcja} bez token_operacji"
     return trafienie.group(1)
 
 
 def tekst_widoczny(html: str) -> str:
     return re.sub(r"[^\S\u202f]+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
+def odnowiony_token(html: str, id_pola: str) -> str:
+    """Nowy token z pola, które odpowiedź wstawia przez `hx-swap-oob` (`odnow_token`). Bez niego formularz
+    zostaje ze starym tokenem i kolejne wysłanie z innymi danymi wraca jako powtórka wyniku pierwszego."""
+    znacznik = f'id="{id_pola}" name="token_operacji" value="'
+    assert znacznik in html and 'hx-swap-oob="true"' in html, html
+    return html.split(znacznik, 1)[1].split('"', 1)[0]
 
 
 def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:

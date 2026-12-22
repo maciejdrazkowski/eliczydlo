@@ -260,7 +260,10 @@ def test_zbycie_odplatne_bez_kwoty_i_bez_faktury_nic_nie_zapisuje(klient, konto,
         przychod="0,00",
         potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
     )
-    klient.post("/srodki-trwale/zbycie", data=dane)
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    # Odmowa domeny to 409 z treścią, a nie cisza: trasa istnieje i odrzuciła żądanie tym powodem.
+    assert odp.status_code == 409, odp.text
+    assert "Odpłatne zbycie bez przychodu" in odp.text
     assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM wylaczenie_ze_skladki") == 0
 
@@ -293,6 +296,44 @@ def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, ze
     odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), wydatki_nabycia="0,00"))
     assert odp.status_code == 200, odp.text
     assert wiersze(ustawienia, "SELECT wydatki_nabycia FROM srodek_trwaly") == [("0.00",)]
+
+
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_potwierdzenie_placowki_ze_strony_zdejmuje_odmowe_odpisu_starego_wiersza(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Wiersz KST 110 bez potwierdzenia (sprzed migracji 0351): odpis dostaje odmowę z podaniem, jak potwierdzić.
+    # Ta sama strona składa potwierdzenie, po nim odpis wchodzi do KPiR.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, kst="491", wartosc="500000,00", stawka="2,5")
+    _remanent_poczatkowy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek,))
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert odmowa.status_code == 409, odmowa.text
+    assert "--potwierdzam-placowke" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+    odp = klient.post(
+        "/srodki-trwale/jpk-st-dane",
+        data=_dane(csrf, token=TOKEN + "p", id=str(srodek), potwierdzam_placowke="1"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT potwierdzenie_placowki FROM srodek_trwaly") == [(1,)]
+
+    ok = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, token=TOKEN + "o", id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert ok.status_code == 200, ok.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+    # Ręcznie: 500 000 zł × 2,5 % / 12 = 1 041,67 zł.
+    kwoty = wiersze(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'")
+    assert [Decimal(kwota) for (kwota,) in kwoty] == [Decimal("1041.67")]
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -718,3 +759,33 @@ def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, k
         "SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek,)
     ).fetchone()
     assert (Decimal(wylaczony_przychod), Decimal(wylaczony_koszt)) == (Decimal("1500.00"), Decimal("5900.00"))
+
+
+@pokrywa_mutacje("stornuj_odpis")
+def test_storno_odpisu_zdejmuje_wiersz_zapisuje_wpis_ujemny_i_dziennik(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Skutek w bazie: storno odpisu za luty usuwa wiersz `odpis_amortyzacyjny`, KPiR dostaje wpis ujemny na
+    kwotę odpisu (100,00 zł) obok pierwotnego, a dziennik zapisuje `odpis_amortyzacyjny_storno`. Storno za miesiąc
+    bez odpisu to odmowa (400) i nic się nie zmienia."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpis_amortyzacyjny_storno'")
+    dane = _dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"STORNO {ROK}-02")
+
+    odp = klient.post("/srodki-trwale/odpis-storno", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+    kwoty = baza_ksiegowa.execute(
+        "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny' ORDER BY id"
+    ).fetchall()
+    assert [Decimal(k[0]) for k in kwoty] == [Decimal("100.00"), Decimal("-100.00")]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpis_amortyzacyjny_storno'") == przed + 1
+
+    odmowa = klient.post(
+        "/srodki-trwale/odpis-storno",
+        data=_dane(csrf, token=TOKEN + "x", id=str(srodek), miesiac=f"{ROK}-03", potwierdzenie=f"STORNO {ROK}-03"),
+    )
+    assert odmowa.status_code == 400, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'") == 2

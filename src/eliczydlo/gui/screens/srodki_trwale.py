@@ -132,9 +132,9 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     4: 90,   # Metoda
     5: 75,   # Stawka roczna
     6: 105,  # Odpis miesięczny
-    7: 115,  # Dotychczasowe odpisy
-    8: 115,  # Wartość netto
-    9: 115,  # Zbycie
+    7: 105,  # Dotychczasowe odpisy
+    8: 105,  # Wartość netto
+    9: 105,  # Zbycie
 }
 
 
@@ -296,6 +296,7 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_NIE_SRODEK, self._blad)
         router.zarejestruj(_POL_LISTA_WPISOW_ZBYCIA, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
+        router.zarejestruj(_POL_STORNUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
         router.zarejestruj(_POL_EKSPORT, self._blad)
@@ -417,6 +418,10 @@ class EkranSrodkiTrwale(QWidget):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Zaksięgowano odpis", _slad_odpisu(wynik))
             self.odswiez()
+        elif id_polecenia == _POL_STORNUJ_ODPIS:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Storno odpisu zapisane", f"Storno zapisane. {_slad_odpisu(wynik)}")
+            self.odswiez()
         elif id_polecenia == _POL_LISTA_WPISOW_ZBYCIA:
             self._pokaz_dialog_zbycia(wynik)
         elif id_polecenia == _POL_ZBADZ:
@@ -473,6 +478,7 @@ class EkranSrodkiTrwale(QWidget):
             _POL_PLAN,
             _POL_PRZYJMIJ,
             _POL_ZAKSIEGUJ_ODPIS,
+            _POL_STORNUJ_ODPIS,
             _POL_LISTA_FAKTUR,
             _POL_NIE_SRODEK,
             _POL_LISTA_DO_NIE_SRODEK,
@@ -589,6 +595,7 @@ class EkranSrodkiTrwale(QWidget):
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
             potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
+            potwierdzam_placowke=dialog.potwierdzam_placowke(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -785,7 +792,8 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None:
+        placowka = dialog.potwierdzam_placowke()
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None and not placowka:
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -803,5 +811,6 @@ class EkranSrodkiTrwale(QWidget):
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
             wydatki_nabycia=wydatki,
+            potwierdzam_placowke=placowka,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

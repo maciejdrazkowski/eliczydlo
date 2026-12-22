@@ -150,9 +150,12 @@ def test_swiezy_web_db_i_wal_zapisywalne_dla_grupy(tmp_path):
         os.umask(poprzednia)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="prawa POSIX: serwer, nie laptop")
 def test_otworz_nie_zmienia_praw_istniejacego_pliku(tmp_path):
+    # Ustawiam 0600 po pierwszym otwarciu, a drugie otwarcie ma to zostawić. Gdyby `otworz` robiło chmod
+    # na 0660 przy każdym wejściu, konto-zaloz (inny użytkownik) dostałoby PermissionError na cudzym pliku.
     sciezka = tmp_path / "web.db"
     magazyn.otworz(sciezka).close()
-    przed = sciezka.stat().st_mode
+    sciezka.chmod(0o600)
     magazyn.otworz(sciezka).close()
-    assert sciezka.stat().st_mode == przed
+    assert stat.S_IMODE(sciezka.stat().st_mode) == 0o600

@@ -1154,7 +1154,11 @@ def _dochod_po_stracie(
 
 
 def _dochod_z_ksiegi(
-    conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...], forma: str
+    conn: sqlite3.Connection,
+    rok: int,
+    zamkniete: tuple[str, ...],
+    forma: str,
+    data_zakonczenia: date | None = None,
 ) -> tuple[Decimal | None, str | None]:
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
@@ -1188,7 +1192,9 @@ def _dochod_z_ksiegi(
         przychod += przychod_m
         koszty += koszty_m
         try:
-            skladki += podatki_skladki.odliczenie_miesiaca(conn, okres).odliczenie_pit
+            skladki += podatki_skladki.odliczenie_miesiaca(
+                conn, okres, data_zakonczenia=data_zakonczenia
+            ).odliczenie_pit
         except PodatkiError as blad:
             return None, str(blad)
     dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
@@ -1215,7 +1221,7 @@ def os_podatkow(
     zamkniete = _miesiace_zamkniete(conn, rok, dzisiaj)
     miesiace = len(zamkniete)
     ostatni = _ostatni_numer(zamkniete)
-    dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma)
+    dochod, powod_dochodu = _dochod_z_ksiegi(conn, rok, zamkniete, forma, cfg.data_zakonczenia)
     dochod_po_stracie, powod_po_stracie = _dochod_po_stracie(conn, rok, dochod, powod_dochodu)
     # Danina od 2027 odlicza stratę z art. 9 (art. 30h ust. 2 pkt 1 lit. a w brzmieniu Dz.U. 2026 poz. 1585),
     # za 2026 podstawa jest przed stratą, tak jak w `danina_solidarnosciowa.wylicz`.

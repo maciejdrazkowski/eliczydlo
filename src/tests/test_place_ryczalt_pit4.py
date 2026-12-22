@@ -144,6 +144,83 @@ def test_pit4r_wiersz_zlecen_grudnia_bez_ryczaltu(lista_z_ryczaltem):
     assert pola["P_81"] == "291"
 
 
+def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_path, kontekst):
+    """Zlecenie 1–15 listopada 2026 na 200 zł idzie ryczałtem 12 %: 200 × 12 % = 24 zł, zatwierdzone przed
+    umową o pracę. Od 16 listopada ta sama osoba ma umowę o pracę obejmującą cały miesiąc należności, więc
+    bieżąca kartoteka mówi już „pracownik płatnika”. Ryczałt zostaje przy pozycji: 24 zł idzie do PIT-8AR (wiersz 6),
+    a zaliczki PIT-4 go nie zawierają. Bez zapisu flagi przy liczeniu PIT-8AR traci 24 zł, a PIT-4 dostaje je jako zaliczkę."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    wspolne = {
+        "imie": "Anna",
+        "nazwisko": "Testowa",
+        "obowiazuje_od_tekst": "2026-01-01",
+        "obowiazuje_do_tekst": None,
+        "wynagradzany": True,
+        "ppk": "nie_uczestniczy",
+        "dobrowolne_chorobowe": False,
+        "zarzad_inny_platnik": None,
+    }
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        wymiar_etatu=None,
+        **{**wspolne, "obowiazuje_do_tekst": "2026-11-15"},
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="200,00", godziny_tekst="5",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert conn.execute(
+        "SELECT ryczalt_zlecenia FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (zlecenie,)
+    ).fetchone()[0] == 1
+
+    uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_o_prace",
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=True,
+        wymiar_etatu="1/1",
+        **{**wspolne, "obowiazuje_od_tekst": "2026-11-16"},
+    )
+
+    assert place_lista.ryczalt_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("200")}
+    assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
+    assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {}
+    _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    assert "razem: podatek 24.00 zł" in wydruk
+    conn.close()
+
+
 # Osoba do 26. roku życia bez etatu u płatnika (ur. 2005-06-15, PESEL z poprawną sumą kontrolną, jak w
 # test_place_lista.py). Zlecenie 200 zł idzie ryczałtem, więc art. 30 ust. 10 ustawy o PIT wyłącza pkt 148.
 PESEL_MLODY_ZLECENIOBIORCA = "05261500209"

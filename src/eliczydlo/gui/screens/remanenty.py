@@ -111,8 +111,10 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QGroupBox,
+    QLineEdit,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -139,6 +141,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia, SekcjaZakonczenia
 
 _POL_LISTA = "remanenty_lista"
@@ -146,6 +149,8 @@ _POL_POZYCJE = "remanenty_pozycje"
 _POL_EKSPORT = "remanenty_eksport"
 _POL_ZAPISZ_POCZATKOWY = "remanenty_zapisz_poczatkowy"
 _POL_ZAPISZ_KONCOWY = "remanenty_zapisz_koncowy"
+_POL_ZAPISZ_MIESIECZNY = "remanenty_zapisz_miesieczny"
+_POL_WYCOFAJ_MIESIECZNY = "remanenty_wycofaj_miesieczny"
 
 #: Bez `Status` i bez `Wpływ na dochód` — patrz docstring modułu.
 _KOLUMNY = ("Data", "Typ", "Liczba pozycji", "Wartość")
@@ -289,6 +294,33 @@ class EkranRemanenty(QWidget):
         self._etykieta_blokad = QLabel()
         self._etykieta_blokad.setWordWrap(True)
 
+        # --- remanent na koniec miesiąca (art. 44 ust. 2 PIT): ta sama usługa co CLI i strona ---
+        self._pole_miesiac = QLineEdit()
+        self._pole_miesiac.setPlaceholderText("RRRR-MM")
+        self._pole_wartosc_miesieczna = QLineEdit()
+        self._pole_wartosc_miesieczna.setPlaceholderText("wartość spisu w zł")
+        self._przycisk_zapisz_miesieczny = QPushButton("Zapisz remanent miesięczny…")
+        self._przycisk_zapisz_miesieczny.setEnabled(False)
+        self._przycisk_zapisz_miesieczny.clicked.connect(self._zapisz_miesieczny)
+        self._wybor_miesieczny = QComboBox()
+        self._przycisk_wycofaj_miesieczny = QPushButton("Wycofaj wybrany remanent miesięczny…")
+        self._przycisk_wycofaj_miesieczny.setEnabled(False)
+        self._przycisk_wycofaj_miesieczny.clicked.connect(self._wycofaj_miesieczny)
+
+        pasek_miesieczny = QHBoxLayout()
+        pasek_miesieczny.addWidget(QLabel("Miesiąc:"))
+        pasek_miesieczny.addWidget(self._pole_miesiac)
+        pasek_miesieczny.addWidget(QLabel("Wartość (zł):"))
+        pasek_miesieczny.addWidget(self._pole_wartosc_miesieczna)
+        pasek_miesieczny.addWidget(self._przycisk_zapisz_miesieczny)
+        pasek_wycofania_miesiecznego = QHBoxLayout()
+        pasek_wycofania_miesiecznego.addWidget(self._wybor_miesieczny)
+        pasek_wycofania_miesiecznego.addWidget(self._przycisk_wycofaj_miesieczny)
+        ramka_miesieczny = QGroupBox("Remanent na koniec miesiąca")
+        uklad_miesieczny = QVBoxLayout(ramka_miesieczny)
+        uklad_miesieczny.addLayout(pasek_miesieczny)
+        uklad_miesieczny.addLayout(pasek_wycofania_miesiecznego)
+
         # --- przyciski ---
         self._przycisk_nowy_poczatkowy = QPushButton("+ Nowy remanent — początkowy…")
         self._przycisk_nowy_poczatkowy.setEnabled(False)
@@ -409,6 +441,7 @@ class EkranRemanenty(QWidget):
         kolumna_lewa.addWidget(self._stos, 1)
         kolumna_lewa.addWidget(self._komunikat)
         kolumna_lewa.addWidget(self._etykieta_blokad)
+        kolumna_lewa.addWidget(ramka_miesieczny)
         kolumna_lewa.addLayout(pasek_przyciskow)
 
         podzial = QHBoxLayout()
@@ -442,6 +475,8 @@ class EkranRemanenty(QWidget):
         router.zarejestruj(_POL_EKSPORT, self._blad)
         router.zarejestruj(_POL_ZAPISZ_POCZATKOWY, self._blad)
         router.zarejestruj(_POL_ZAPISZ_KONCOWY, self._blad)
+        router.zarejestruj(_POL_ZAPISZ_MIESIECZNY, self._blad)
+        router.zarejestruj(_POL_WYCOFAJ_MIESIECZNY, self._blad)
 
     # --- pobieranie danych ---
 
@@ -492,6 +527,7 @@ class EkranRemanenty(QWidget):
 
     def _wyczysc_widok(self) -> None:
         self._dane = None
+        self._wybor_miesieczny.clear()
         self._tabela.setRowCount(0)
         self._wyczysc_panel()
         self._kafel_poczatkowy.setText(_tekst_kafla("", 0))
@@ -550,6 +586,11 @@ class EkranRemanenty(QWidget):
             )
             self._ostrzez_o_niezgodnosci(wynik.ciaglosc)  # type: ignore[attr-defined]
             self._pokaz()
+        elif id_polecenia in (_POL_ZAPISZ_MIESIECZNY, _POL_WYCOFAJ_MIESIECZNY):
+            self._ustaw_zajety(False)
+            self._pole_miesiac.clear()
+            self._pole_wartosc_miesieczna.clear()
+            self._pokaz()
 
     def _ostrzez_o_niezgodnosci(self, ciaglosc) -> None:
         """Remanent jest już w księdze, więc ostrzeżenie idzie po zapisie. Gdy początkowy roku nie zgadza się
@@ -567,6 +608,9 @@ class EkranRemanenty(QWidget):
     def _pokaz_dane(self, dane: polecenia.RemanentyRoku) -> None:
         self._dane = dane
         self._wyczysc_panel()
+        self._wybor_miesieczny.clear()
+        for miesiac, wartosc in dane.miesieczne:
+            self._wybor_miesieczny.addItem(f"{miesiac}: {wartosc} zł", userData=miesiac)
 
         self._tabela.blockSignals(True)
         self._tabela.setRowCount(len(dane.wiersze))
@@ -676,6 +720,10 @@ class EkranRemanenty(QWidget):
         self._przycisk_nowy_koncowy.setToolTip(powod_koncowy)
         self._przycisk_eksportuj.setEnabled(gotowe and not powod_eksportu)
         self._przycisk_eksportuj.setToolTip(powod_eksportu)
+        # Remanent miesięczny: rok zamknięty blokuje oba przyciski, bo domena odmawia zapisu i wycofania.
+        miesieczny_wolny = gotowe and dane is not None and not dane.rok_zamkniety
+        self._przycisk_zapisz_miesieczny.setEnabled(bool(miesieczny_wolny))
+        self._przycisk_wycofaj_miesieczny.setEnabled(bool(miesieczny_wolny) and self._wybor_miesieczny.count() > 0)
 
         self._przycisk_pokaz.setEnabled(not zajety)
 
@@ -795,6 +843,55 @@ class EkranRemanenty(QWidget):
             wartosc,
             pozycje=pozycje,
             opis=f"Remanent końcowy roku {dane.rok}.",
+        )
+
+    def _zapisz_miesieczny(self) -> None:
+        dane = self._dane
+        if dane is None:
+            return
+        miesiac = self._pole_miesiac.text().strip()
+        wartosc = self._pole_wartosc_miesieczna.text().strip()
+        if not miesiac or not wartosc:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM) i wartość spisu w zł.")
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapis remanentu miesięcznego",
+            f"Zapisać remanent na koniec {miesiac} na {wartosc} zł? Różnica z remanentem początkowym roku "
+            "wejdzie do dochodu narastającego tylko za ten miesiąc; bez spisu na koniec miesiąca wynosi zero.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPISZ_MIESIECZNY,
+            polecenia.zapisz_remanent_miesieczny,
+            miesiac,
+            wartosc,
+            opis=f"Remanent na koniec {miesiac}.",
+        )
+
+    def _wycofaj_miesieczny(self) -> None:
+        numer = self._wybor_miesieczny.currentData()
+        if numer is None:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Wycofanie remanentu miesięcznego",
+            f"Wycofać remanent na koniec {numer}? Stan znika z łańcucha różnic roku, ślad zostaje w dzienniku.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFAJ_MIESIECZNY,
+            potwierdzone_w_dialogu(self._watek, polecenia.wycofaj_remanent_miesieczny),
+            numer,
+            opis=f"Wycofanie remanentu na koniec {numer}.",
         )
 
 

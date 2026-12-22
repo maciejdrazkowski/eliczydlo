@@ -94,7 +94,12 @@ from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
-from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST, WynikWysylkiIZapisu, srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import (
+    NAZWA_NALICZONEGO_MIESIACA,
+    UWAGA_SRODOWISKO_TEST,
+    WynikWysylkiIZapisu,
+    srodowisko_wysylki_jpk,
+)
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
@@ -110,6 +115,7 @@ _POL_ZAKUPY = "vat_jpk_zakupy_przed_utrata"
 _POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
 _POL_WYSLIJ = "vat_jpk_wyslij"
 _POL_ZAMKNIJ_PROBE = "vat_jpk_zamknij_probe"
+_POL_DOPYTAJ_STATUS = "vat_jpk_dopytaj_status"
 _POL_NADWYZKA_OTWARCIA = "vat_jpk_nadwyzka_otwarcia"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
@@ -300,6 +306,8 @@ class EkranVatJpk(QWidget):
         self._okres_metody: str | None = None
         #: Okres, za który poszło ostatnie pytanie o nierozstrzygnięte próby wysyłki, i okres wiszącej próby na ekranie.
         self._okres_zapytania_stanu: str | None = None
+        # Rodzaje JPK z nierozstrzygniętą próbą za pokazany okres (odpowiedź bazy, nie pole ekranu).
+        self._otwarte_rodzaje: tuple[str, ...] = ()
         self._okres_stanu: str | None = None
         #: Błąd wysyłki, którego skutek (czy próba wisi) czyta się z bazy; pokazany dopiero po odpowiedzi o stan.
         self._blad_wysylki_oczekujacy: BaseException | None = None
@@ -411,6 +419,12 @@ class EkranVatJpk(QWidget):
         self._przycisk_zamknij_probe.setVisible(False)
         self._przycisk_zamknij_probe.clicked.connect(self._zamknij_probe)
         self._watek.router_bledow.zarejestruj(_POL_ZAMKNIJ_PROBE, self._blad_zamkniecia_probe)
+        # Dopytanie bramki o status wysyłki przerwanej po otwarciu sesji (numer referencyjny z próby).
+        self._przycisk_dopytaj_status = QPushButton("Dopytaj bramkę o status wysyłki")
+        self._przycisk_dopytaj_status.setObjectName("vat_jpk_dopytaj_status_przycisk")
+        self._przycisk_dopytaj_status.setVisible(False)
+        self._przycisk_dopytaj_status.clicked.connect(self._dopytaj_status)
+        self._watek.router_bledow.zarejestruj(_POL_DOPYTAJ_STATUS, self._blad_dopytania_status)
 
         # Nadwyżka z poprzedniej deklaracji (P_39) z deklaracji złożonej poza programem. Bez niej JPK za miesiąc,
         # którego poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
@@ -454,6 +468,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_nadwyzki)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._przycisk_zamknij_probe)
+        uklad_grupy_okres.addWidget(self._przycisk_dopytaj_status)
         uklad_grupy_okres.addWidget(self._etykieta_sumy)
         # Pliki zapisane przez serwer (tryb zdalny): pobranie do katalogu podręcznego i otwarcie.
         self._panel_v7m = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_V7M")
@@ -1159,6 +1174,7 @@ class EkranVatJpk(QWidget):
         self._dodatek_metody = ""
         self._okres_stanu = None
         self._okres_zapytania_stanu = None
+        self._otwarte_rodzaje = ()
         self._wyczysc_stan_wysylki()
         self._ustaw_metode(None)
         self._etykieta_pkpir.setText("")
@@ -1333,16 +1349,28 @@ class EkranVatJpk(QWidget):
             self._przycisk_zamknij_probe.setEnabled(True)
             self._wyczysc_stan_wysylki()
             QMessageBox.information(self, "Zamknięto", f"Próba wysyłki zamknięta (id {wynik}).")
+        elif id_polecenia == _POL_DOPYTAJ_STATUS:
+            self._przycisk_dopytaj_status.setEnabled(True)
+            if not isinstance(wynik, WynikWysylkiIZapisu):
+                return
+            self._wyczysc_stan_wysylki()
+            self._zablokuj_przyjety_plik()
+            tekst = (
+                f"Bramka odpowiedziała za {wynik.okres}: status {wynik.status}, numer referencyjny: "
+                f"{wynik.wynik.numer_referencyjny}"
+            )
+            if wynik.sciezka_upo:
+                tekst += f"\nUPO: {self._opis_pliku(wynik.sciezka_upo)}"
+                self._panel_upo.ustaw_pliki([wynik.sciezka_upo])
+            if wynik.srodowisko == "test":
+                tekst += f"\n{UWAGA_SRODOWISKO_TEST}"
+            QMessageBox.information(self, "Status wysyłki", tekst)
         elif id_polecenia == _POL_WYSLIJ:
             self._wyczysc_stan_wysylki()
             if not isinstance(wynik, WynikWysylkiIZapisu):
                 self._przycisk_wyslij.setEnabled(True)
                 return
-            # Bramka przyjęła plik: drugi klik wysłałby ten sam plik ponownie (C098#8).
-            self._przycisk_wyslij.setEnabled(False)
-            self._przycisk_wyslij.setToolTip(
-                "Ten plik został już przyjęty przez bramkę. Ponowna wysyłka wymaga nowej generacji."
-            )
+            self._zablokuj_przyjety_plik()
             tekst = (
                 f"Wysłano {self._rodzaj_zlecenia} za {wynik.okres} — numer referencyjny: "
                 f"{wynik.wynik.numer_referencyjny}, status: {wynik.status}"
@@ -1382,6 +1410,14 @@ class EkranVatJpk(QWidget):
                 "składników w ewidencji."
             )
 
+    def _zablokuj_przyjety_plik(self) -> None:
+        """Bramka przyjęła plik (przy wysyłce albo po dopytaniu o status): drugi klik wysłałby ten sam plik
+        ponownie (C098#8)."""
+        self._przycisk_wyslij.setEnabled(False)
+        self._przycisk_wyslij.setToolTip(
+            "Ten plik został już przyjęty przez bramkę. Ponowna wysyłka wymaga nowej generacji."
+        )
+
     def _opis_pliku(self, sciezka: str | Path) -> str:
         return opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
 
@@ -1399,22 +1435,30 @@ class EkranVatJpk(QWidget):
         if dane is None:
             self._etykieta_sumy.setText("")
             return
+        # Podatnik kwartalny: ewidencja miesiąca bez P_39 (nadwyżka z poprzedniego kwartału należy do deklaracji).
         if self._kwartalna:
             self._etykieta_sumy.setText(
                 "Ewidencja miesiąca (metoda kwartalna, nie deklaracja): "
                 f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
                 f"P_38 (należny) za miesiąc: {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-                f"P_48 (naliczony) za miesiąc: {formatuj_kwote(dane.p_48_podatek_naliczony)} zł. "
+                f"{NAZWA_NALICZONEGO_MIESIACA}: {formatuj_kwote(dane.podatek_naliczony_okresu)} zł. "
                 "Kwota do zapłaty dotyczy całego kwartału i jest w JPK_V7K za ostatni miesiąc kwartału."
             )
             return
+        # P_48 i dalsze idą z P_39. Gdy P_39 nie jest znane, okno pokazuje powód zamiast kwot: zero byłoby zgadywaniem.
+        if dane.p_39_powod:
+            zalezne = f"P_48, P_51, P_53 i P_62 nieznane: {dane.p_39_powod}"
+        else:
+            zalezne = (
+                f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
+                f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
+                f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
+                f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            )
         self._etykieta_sumy.setText(
             f"P_37 (podstawa): {formatuj_kwote(dane.p_37_suma_podstaw)} zł — "
             f"P_38 (należny): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł — "
-            f"P_48 (naliczony): {formatuj_kwote(dane.p_48_podatek_naliczony)} zł — "
-            f"P_51 (do zapłaty): {formatuj_kwote(dane.p_51_do_zaplaty)} zł — "
-            f"P_53 (nadwyżka naliczonego): {formatuj_kwote(dane.p_53_nadwyzka_naliczonego)} zł — "
-            f"P_62 (do przeniesienia): {formatuj_kwote(dane.p_62_do_przeniesienia)} zł"
+            f"{zalezne}"
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1505,6 +1549,8 @@ class EkranVatJpk(QWidget):
         self._etykieta_stan_wysylki.setVisible(True)
         self._przycisk_zamknij_probe.setVisible(True)
         self._przycisk_zamknij_probe.setEnabled(True)
+        self._przycisk_dopytaj_status.setVisible(True)
+        self._przycisk_dopytaj_status.setEnabled(True)
         self._przycisk_wyslij.setEnabled(False)
         self._przycisk_wyslij.setToolTip(
             "Zablokowane: poprzednia wysyłka za ten okres nie ma rozstrzygnięcia "
@@ -1515,7 +1561,9 @@ class EkranVatJpk(QWidget):
     def _zapisz_nadwyzke_otwarcia(self) -> None:
         """P_39 za pokazany okres z deklaracji złożonej poza programem: ta sama funkcja co `jpk nadwyzka-otwarcia`
         i strona. Pusta albo zła kwota odmawia po stronie usługi, z komunikatem."""
-        okres = self._okres_stanu or self._okres()
+        # Okres z formularza, tak jak w stronie i w CLI. `_okres_stanu` zostaje z nierozstrzygniętej próby
+        # i po jej zamknięciu wskazywałby inny miesiąc niż ten, który użytkownik właśnie wpisał.
+        okres = self._okres()
         if okres is None:
             return
         self._przycisk_nadwyzki.setEnabled(False)
@@ -1541,6 +1589,20 @@ class EkranVatJpk(QWidget):
         okres = self._okres_stanu
         if okres is None:
             return
+        rodzaj: str | None = None
+        if len(self._otwarte_rodzaje) > 1:
+            # Dwie otwarte próby za okres: program nie zgaduje, którą zamknąć. Wybiera operator, tak jak CLI.
+            wybor, ok_rodzaj = QInputDialog.getItem(
+                self,
+                "Rodzaj próby wysyłki",
+                f"Za {okres} są dwie nierozstrzygnięte próby. Którą zamykasz?",
+                list(self._otwarte_rodzaje),
+                0,
+                False,
+            )
+            if not ok_rodzaj:
+                return
+            rodzaj = wybor
         numer, ok = QInputDialog.getText(
             self,
             "Zamknąć próbę wysyłki",
@@ -1579,7 +1641,8 @@ class EkranVatJpk(QWidget):
             okres=okres,
             srodowisko=srodowisko_wysylki_jpk(self._cfg),
             numer_referencyjny=numer,
-            opis=f"Zamknięcie próby wysyłki JPK za {okres} ({'przyjętej' if numer else 'odrzuconej'})",
+            rodzaj=rodzaj,
+            opis=f"Zamknięcie próby wysyłki {rodzaj or 'JPK'} za {okres} ({'przyjętej' if numer else 'odrzuconej'})",
         )
 
     def _blad_zamkniecia_probe(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -1587,6 +1650,37 @@ class EkranVatJpk(QWidget):
             return
         self._przycisk_zamknij_probe.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _dopytaj_status(self) -> None:
+        """Dopytanie bramki o status wysyłki za okres wiszącej próby na ekranie (także odczytanej z bazy
+        po ponownym uruchomieniu). Ta sama funkcja co CLI `jpk dopytaj-status`: zapisuje wynik i UPO,
+        a gdy bramka wciąż przetwarza, próba zostaje otwarta."""
+        okres = self._okres_stanu
+        if okres is None:
+            return
+        self._przycisk_dopytaj_status.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOPYTAJ_STATUS,
+            polecenia.dopytaj_status_jpk,
+            okres=okres,
+            srodowisko=srodowisko_wysylki_jpk(self._cfg),
+            client=self._http_klient_testowy,
+            opis=f"Dopytanie bramki o status wysyłki JPK za {okres}",
+        )
+
+    def _blad_dopytania_status(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_dopytaj_status.setEnabled(True)
+        # Odrzucenie przy dopytaniu zamyka próbę w bazie, więc sam wyjątek nie mówi, czy próba wisi. Stan
+        # czytamy z bazy tak jak po błędzie wysyłki, a wyjątek idzie na ekran razem z tym stanem.
+        okres = self._okres_stanu
+        if okres is None:
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+        self._blad_wysylki_oczekujacy = wyjatek
+        self._zapytaj_o_stan_prob(okres)
 
     def _zapytaj_o_stan_prob(self, okres: str | None = None) -> None:
         """Pytanie o wiszące próby za okres: ten, który poszł do bramki, albo pokazany w polu."""
@@ -1616,6 +1710,7 @@ class EkranVatJpk(QWidget):
             if blad is not None:
                 pokaz_blad_domenowy(self, blad)
             return
+        self._otwarte_rodzaje = rodzaje
         if rodzaje:
             self._pokaz_wysylke_nierozstrzygnieta(blad, okres=okres, rodzaj=" i ".join(rodzaje))
             return
@@ -1633,9 +1728,11 @@ class EkranVatJpk(QWidget):
         pokaz_blad_domenowy(self, wyjatek)
 
     def _wyczysc_stan_wysylki(self) -> None:
+        self._otwarte_rodzaje = ()
         self._etykieta_stan_wysylki.setVisible(False)
         self._etykieta_stan_wysylki.setText("")
         self._przycisk_zamknij_probe.setVisible(False)
+        self._przycisk_dopytaj_status.setVisible(False)
         rodzaj = "JPK" if self._kwartalna is None else ("JPK_V7K" if self._kwartalna else "JPK_V7M")
         self._przycisk_wyslij.setToolTip(
             f"Wymaga najpierw wygenerowania {rodzaj} dla tego samego okresu."
