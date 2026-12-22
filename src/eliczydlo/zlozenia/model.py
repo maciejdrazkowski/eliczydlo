@@ -129,6 +129,34 @@ def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
         )
 
 
+def _okres_ift_ma_ksztalt(rodzaj: str, okres: str | None) -> bool:
+    """Kształt okresu IFT: IFT-1R za rok wypłat (`RRRR`), IFT-2R za miesiąc końca okresu obrotowego spółki (`RRRR-MM`).
+    Inne rodzaje tej reguły nie mają."""
+    klucz = klucz_rodzaju(rodzaj)
+    if klucz == "IFT1R":
+        return okres is not None and _OKRES_ROK.fullmatch(okres) is not None
+    if klucz == "IFT2R":
+        return okres is not None and _OKRES_MIESIAC.fullmatch(okres) is not None
+    return True
+
+
+def _sprawdz_okres_ift(rodzaj: str, okres: str | None) -> None:
+    """IFT-2R z samym rokiem albo bez okresu wskazywałby dwa okresy obrotowe naraz (oba zaczynające się w tym roku),
+    a IFT-1R bez roku nie wskazuje, za który rok wypłat jest informacja. Skrzynka czyta ten sam kształt."""
+    if _okres_ift_ma_ksztalt(rodzaj, okres):
+        return
+    if klucz_rodzaju(rodzaj) == "IFT1R":
+        raise NieprawidloweDaneError(
+            f"IFT-1R wymaga okresu RRRR, czyli roku wypłat (podano {okres!r}).\n"
+            "CO ZROBIĆ: wpisz rok, którego dotyczy informacja, np. '2026'.", kod="zlozenia.zle_dane"
+        )
+    raise NieprawidloweDaneError(
+        f"IFT-2R wymaga okresu RRRR-MM, czyli miesiąca końca okresu obrotowego (podano {okres!r}).\n"
+        "CO ZROBIĆ: wpisz miesiąc końca okresu, np. '2027-06' dla okresu 01.07.2026–30.06.2027.",
+        kod="zlozenia.zle_dane",
+    )
+
+
 def _sprawdz_okres_dra(kanal: str, rodzaj: str, okres: str | None) -> None:
     """DRA składa się za miesiąc należności. Okres roczny przy DRA wpisałby złożenie, którego rozliczenie
     z umowami nie umie wskazać miesiąca, więc rejestr odmawia go od razu."""
@@ -186,6 +214,7 @@ def zapisz(
     _sprawdz_ze_zbioru("zrodlo", zrodlo, ZRODLA)
     _sprawdz_okres(okres)
     _sprawdz_okres_roczny(rodzaj, okres)
+    _sprawdz_okres_ift(rodzaj, okres)
     _sprawdz_okres_dra(kanal, rodzaj, okres)
     _sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
@@ -381,8 +410,8 @@ WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
 #: IFT-1R za rok (art. 42 ust. 2 pkt 2 PIT): złożenie z okresem `RRRR`, czyli rokiem wypłat, których dotyczy.
 WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
-#: IFT-2R za rok podatkowy spółki (art. 26 ust. 3 pkt 2 i ust. 3a CIT): złożenie z okresem `RRRR`, czyli rokiem,
-#: w którym ten okres obrotowy się zaczął (jak CIT-8 i TPR).
+#: IFT-2R za okres obrotowy spółki (art. 26 ust. 3 pkt 2 i ust. 3a CIT): złożenie z okresem `RRRR-MM`, czyli miesiącem
+#: końca tego okresu. Rok początku nie wystarcza: dwa okresy zaczynające się w tym samym roku mają różne końce.
 WARUNEK_IFT2R = f"{_KLUCZ_RODZAJU} = 'IFT2R'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
@@ -479,6 +508,16 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
         (klucz_rodzaju(rodzaj), od.isoformat()),
     ).fetchone()
     return wiersz is not None
+
+
+def wpisy_ift_zlego_okresu(conn: sqlite3.Connection) -> int:
+    """Liczba nieodrzuconych wpisów IFT-1R i IFT-2R, których okres nie ma kształtu z `_okres_ift_ma_ksztalt`
+    (zapisane przed tą regułą: IFT-2R z rokiem, IFT-1R albo IFT bez okresu). Predykaty ich nie dopasowują, więc nie
+    zamykają pozycji; skrzynka to pokazuje, zamiast pomijać je po cichu."""
+    wiersze = conn.execute(
+        f"SELECT rodzaj, okres FROM v_zlozenie WHERE status <> 'odrzucone' AND (({WARUNEK_IFT1R}) OR ({WARUNEK_IFT2R}))"
+    ).fetchall()
+    return sum(1 for rodzaj, okres in wiersze if not _okres_ift_ma_ksztalt(rodzaj, okres))
 
 
 def sha256_zlozonych(conn: sqlite3.Connection, warunek: str, okres: str) -> frozenset[str]:
