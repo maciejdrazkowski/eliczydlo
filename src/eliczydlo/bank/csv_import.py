@@ -218,6 +218,20 @@ def parsuj(
     pozycje: list[PozycjaWyciagu] = []
     for nr_wiersza, wiersz in enumerate(czytnik, start=2):  # wiersz 1 = nagłówek
         surowy = ",".join(f"{k}={v}" for k, v in wiersz.items())
+        # DictReader wkłada pola ponad nagłówek pod kluczem None, a brakujące
+        # pola ustawia na None. Oba przypadki to wiersz, którego kolumn nie da
+        # się pewnie przypisać (np. niezacytowany średnik w opisie), więc odmowa
+        # z numerem wiersza, a nie AttributeError ani cicho zgubione pole.
+        if None in wiersz:
+            raise NieprawidloweDaneError(
+                f"Wiersz {nr_wiersza}: więcej pól niż kolumn w nagłówku (niezacytowany separator?). "
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+            )
+        if any(v is None for v in wiersz.values()):
+            raise NieprawidloweDaneError(
+                f"Wiersz {nr_wiersza}: mniej pól niż kolumn w nagłówku (wiersz podsumowania albo ucięty eksport?). "
+                f"Treść wiersza: {surowy!r}", kod="bank.csv_zly_wiersz"
+            )
 
         if profil.kolumna_kwota:
             kwota = _parsuj_kwote(wiersz[profil.kolumna_kwota], profil.format_kwoty_przecinek, nr_wiersza, surowy)

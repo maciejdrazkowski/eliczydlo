@@ -173,3 +173,23 @@ def test_kwota_prostego_formatu_przecinkowego_bez_separatora_tysiecy_nadal_dzial
     pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
     assert pozycje[0].kwota == Decimal("1230.00")
     assert pozycje[1].kwota == Decimal("-500.00")
+
+
+def test_wiersz_podsumowania_krotszy_niz_naglowek_jest_odmowa_z_numerem_wiersza():
+    # Wiersz "Saldo końcowe;1000,00" to 2 pola przy 8 kolumnach nagłówka, czyli wiersz 4
+    # (nagłówek = 1, dwa wiersze danych = 2 i 3). Dawniej kończyło się AttributeError.
+    tresc = CSV_DOMYSLNY + "Saldo końcowe;1000,00\n"
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert exc_info.value.kod == "bank.csv_zly_wiersz"
+    assert "Wiersz 4" in str(exc_info.value)
+
+
+def test_wiersz_z_nadmiarowym_polem_jest_odmowa_a_nie_cicho_ignorowany():
+    # Niezacytowany średnik w opisie daje 9 pól przy 8 kolumnach: program ma odmówić,
+    # a nie zgubić pole pod kluczem None.
+    tresc = CSV_DOMYSLNY.replace("REF001\n", "REF001;NADMIAR\n")
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert exc_info.value.kod == "bank.csv_zly_wiersz"
+    assert "Wiersz 2" in str(exc_info.value)
