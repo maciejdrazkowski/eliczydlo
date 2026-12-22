@@ -1043,6 +1043,19 @@ def _wlasciwosci_instalacji_bramki() -> dict[str, str]:
     return {klucz: wartosc for klucz, wartosc in pary}
 
 
+def test_sprawdzenie_pyside6_i_znacznik_gotowe_nie_biegna_jako_root():
+    """Venv należy do eliczydlo, a backend budowania z commita może do niego pisać. Root więc nie uruchamia z niego
+    pythona (sprawdzenie PySide6) ani nie tworzy znacznika `.gotowe` w tym katalogu: obie czynności idą przez `instalacja`
+    (jako eliczydlo) albo przez `runuser -u eliczydlo`. Tablica `instalacja` jest zdefiniowana przed `if` z budową venv,
+    bo sprawdzenie działa także wtedy, gdy venv już istnieje."""
+    tekst = (DEPLOY / "bramka_serwer.sh").read_text(encoding="utf-8")
+    assert tekst.index("instalacja=(") < tekst.index('if [ ! -f "$venv/.gotowe" ]')
+    assert '"${instalacja[@]}" "$venv/bin/python" -c \'import PySide6\'' in tekst
+    assert 'runuser -u eliczydlo -- touch "$venv/.gotowe"' in tekst
+    for wiersz in tekst.splitlines():
+        assert not (wiersz.lstrip().startswith("touch") or "\"$venv/bin/python\" -c 'import PySide6'" in wiersz and "instalacja" not in wiersz), wiersz
+
+
 def test_instalacja_venv_bramki_biegnie_jako_eliczydlo_w_izolacji():
     """`pip install -e` uruchamia backend budowania z commita, więc ten krok idzie jak bieg: jako
     eliczydlo, z tymi samymi ukryciami (`InaccessiblePaths`), nie jako root. Sieć zostaje tylko na czas

@@ -66,17 +66,19 @@ runuser -u eliczydlo -- git -C "$repo" checkout --quiet --detach "$sha"
 #    bez -e (instaluj.sh). Root tylko przygotowuje katalogi i oddaje repo; każde polecenie uv idzie przez
 #    systemd-run jako eliczydlo, bo `pip install -e` uruchamia backend budowania z commita. uv i interpreter
 #    venv muszą leżeć poza /root, bo jednostka ukrywa /root tak jak bieg.
+# Każdy python z venv (także sprawdzenie PySide6 poniżej) idzie przez tę jednostkę jako eliczydlo, nie jako root:
+# backend budowania z commita mógłby zmienić pliki venv, a root wykonałby je z uprawnieniami.
+instalacja=(systemd-run --quiet --wait --pipe --collect --service-type=exec --expand-environment=no
+	-p User=eliczydlo -p Group=eliczydlo
+	-p ProtectSystem=strict -p "ReadWritePaths=$katalog $venv /dev/shm" -p PrivateTmp=yes -p ProtectHome=yes
+	-p "InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo -/etc/eliczydlo"
+	-p NoNewPrivileges=yes -p "WorkingDirectory=$katalog"
+	-E "HOME=$katalog" -E "UV_CACHE_DIR=$katalog/uv-cache" -E UV_NO_PROGRESS=1 -E UV_PYTHON_DOWNLOADS=never)
 if [ ! -f "$venv/.gotowe" ]; then
 	rm -rf "$venv"
 	install -d -o eliczydlo -g eliczydlo -m 0750 "$venv"
 	locki=(-r "$repo/src/requirements-web.lock")
 	[ "$tryb" = gui ] && locki+=(-r "$repo/src/requirements-gui.lock")
-	instalacja=(systemd-run --quiet --wait --pipe --collect --service-type=exec --expand-environment=no
-		-p User=eliczydlo -p Group=eliczydlo
-		-p ProtectSystem=strict -p "ReadWritePaths=$katalog $venv /dev/shm" -p PrivateTmp=yes -p ProtectHome=yes
-		-p "InaccessiblePaths=/opt /srv /root -/var/lib/eliczydlo -/etc/eliczydlo"
-		-p NoNewPrivileges=yes -p "WorkingDirectory=$katalog"
-		-E "HOME=$katalog" -E "UV_CACHE_DIR=$katalog/uv-cache" -E UV_NO_PROGRESS=1 -E UV_PYTHON_DOWNLOADS=never)
 	"${instalacja[@]}" "$UV" venv --quiet --python "$PY" "$venv"
 	"${instalacja[@]}" "$UV" pip install --quiet --python "$venv/bin/python" "${locki[@]}"
 	# mypy sprawdza eliczydlo/mcp, a pakietu mcp nie niesie żaden lock. Ta sama wersja co w tests.yml.
@@ -84,9 +86,9 @@ if [ ! -f "$venv/.gotowe" ]; then
 	"${instalacja[@]}" "$UV" pip install --quiet --python "$venv/bin/python" --no-deps -e "$repo/src"
 	chown -R eliczydlo:eliczydlo "$repo"
 	chmod -R u=rwX,go=rX "$venv"
-	touch "$venv/.gotowe"
+	runuser -u eliczydlo -- touch "$venv/.gotowe"
 fi
-if [ "$tryb" = bez-gui ] && "$venv/bin/python" -c 'import PySide6' 2>/dev/null; then
+if [ "$tryb" = bez-gui ] && "${instalacja[@]}" "$venv/bin/python" -c 'import PySide6' 2>/dev/null; then
 	blad "venv bez-gui ma PySide6"
 fi
 
