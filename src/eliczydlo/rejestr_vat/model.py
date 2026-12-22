@@ -920,6 +920,51 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     return dzien_i_okres_wplywu(_faktura_zakupu(conn, faktura_zakupu_id))[1]
 
 
+#: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja
+#: pochodzi z art. 90, więc wiersz bez źródła idzie do wyjaśnień, a nie do kwoty.
+PODSTAWY_CZESCIOWEGO: tuple[str, ...] = ("art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a")
+
+
+def _waliduj_podstawe(prawo_do_odliczenia: str, podstawa: str | None) -> None:
+    if podstawa is None:
+        return
+    if prawo_do_odliczenia != "czesciowe" or podstawa not in PODSTAWY_CZESCIOWEGO:
+        raise VatJpkError(
+            f"Podstawa {podstawa!r} dotyczy wyłącznie częściowego prawa do odliczenia i jest jedną z: "
+            f"{', '.join(PODSTAWY_CZESCIOWEGO)}.",
+            kod="rejestr_vat.podstawa_zla",
+        )
+
+
+def uzupelnij_podstawe_czesciowego(conn: sqlite3.Connection, faktura_zakupu_id: int, podstawa: str) -> None:
+    """Dopisuje źródło proporcji wierszowi z częściowym prawem do odliczenia, który go nie ma (wiersze sprzed
+    migracji 0407). Zmienia tylko pole podstawy: proporcja i kwoty zostają. Wiersz z podstawą to odmowa, bo
+    źródła nie wolno nadpisać po cichu."""
+    _waliduj_podstawe("czesciowe", podstawa)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT prawo_do_odliczenia, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise VatJpkError(
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma wpisu w rejestrze VAT.", kod="rejestr_vat.brak_wiersza"
+            )
+        if wiersz[0] != "czesciowe":
+            raise VatJpkError(
+                "Podstawa dotyczy wyłącznie częściowego prawa do odliczenia.", kod="rejestr_vat.podstawa_zla"
+            )
+        if wiersz[1] is not None:
+            raise VatJpkError(
+                f"Wiersz ma już podstawę {wiersz[1]!r}; nie nadpisuje się jej po cichu.",
+                kod="rejestr_vat.podstawa_juz_jest",
+            )
+        conn.execute(
+            "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = ? WHERE faktura_zakupu_id = ?",
+            (podstawa, faktura_zakupu_id),
+        )
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -931,6 +976,7 @@ def zasilanie_zakup(
     imp: bool = False,
     kwoty_pln: tuple[Decimal, Decimal] | None = None,
     po_stornie: bool = False,
+    podstawa_czesciowego: str | None = None,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` z jednej faktury zakupu.
 
@@ -970,6 +1016,7 @@ def zasilanie_zakup(
     dotyka — sprawdzenie idempotencji, odczyt faktury i zapis — jest w
     jednej transakcji."""
     _waliduj_odliczenie(prawo_do_odliczenia, proporcja)
+    _waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
@@ -1033,9 +1080,9 @@ def zasilanie_zakup(
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
                 data_zakupu, data_wplywu, nr_ksef, off, dokument_zakupu, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kasowa,
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kasowa,
                 {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -1051,6 +1098,7 @@ def zasilanie_zakup(
                 1 if imp else 0,
                 prawo_do_odliczenia,
                 str(proporcja) if proporcja is not None else None,
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 1 if kasowy else 0,
                 str(k_netto) if k_netto is not None else None,
