@@ -3425,6 +3425,35 @@ def zaplac_zakup_kasowo(
     )
 
 
+def lista_zaplat_kasowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_vat_kasowy.ZaplataReczna, ...]:
+    """Zapłaty spoza wyciągu wpisane ręcznie, sprzedaż i zakup: ta sama lista co `podatki vat-kasowy lista`,
+    okno i strona. Czysty odczyt."""
+    return uslugi_vat_kasowy.lista_zaplat(conn)
+
+
+def cofnij_zaplate_kasowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    zaplata_id: int,
+) -> uslugi_vat_kasowy.ZaplataReczna:
+    """Usuwa błędnie wpisaną zapłatę spoza wyciągu: ta sama usługa co `podatki vat-kasowy cofnij`, okno i strona.
+    Rodzaj to `sprzedaz` albo `zakup`; inny napis to odmowa przed szukaniem zapłaty."""
+    if rodzaj == "sprzedaz":
+        return uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=kontekst, rodzaj="sprzedaz", zaplata_id=zaplata_id
+        )
+    if rodzaj == "zakup":
+        return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj="zakup", zaplata_id=zaplata_id)
+    raise NieprawidloweDaneError(
+        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz albo zakup.", kod="podatki.vat_kasowy_rodzaj"
+    )
+
+
 def ustaw_metode_kasowa_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
