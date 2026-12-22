@@ -275,6 +275,11 @@ _KPIR_EKSPORTUJ_POZA_BRAMA: frozenset[str] = frozenset({"srodki-trwale"})
 #:   utraty zwolnienia z VAT. Okno skrzynki i ekran VAT i JPK wołają dla spółki te same
 #:   usługi (`uslugi.decyzje_organu`, `uslugi.zwolnienie_vat`), które nie mają bramy KPiR.
 #:
+#: * `rachunek-vat`: wnioski o przekazanie środków i zapłaty z rachunku VAT (art. 108b i 108d
+#:   ustawy o VAT) dotyczą VAT, który płacą obie formy prawne. `uslugi.rachunek_vat` nie ma
+#:   bramy formy, a skrzynka pokazuje tę sekcję spółce. Brama KPiR odmawiałaby spółce
+#:   czynności, które jej ekran już wykonuje.
+#:
 #: * `profil status`: jedyne podpolecenie `profil` poza bramą, status VAT na dzień
 #:   (`uslugi.zwolnienie_vat.status_vat_na_dzien`). Reszta `profil` (zapis, pokaz, historia,
 #:   metoda kasowa) ma bramę KPiR w usłudze i zostaje pod bramą.
@@ -291,6 +296,7 @@ _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
     {
         "reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie",
         "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie", "decyzja", "zwiazek-zakupu",
+        "rachunek-vat",
     }
 )
 
@@ -4577,23 +4583,7 @@ def _wystaw_fakture_w_ksiegach(
         cfg, args, opis="faktury wystaw — jednorazowe środowisko", conn=conn
     )
 
-    wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
-    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
-        print(f"  OSTRZEŻENIE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
-        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
-        print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_terminu:
-        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
-    for ostrzezenie in ostrzezenia_limitu:
-        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
+    _wypisz_naglowek_wystawienia(wynik.wystawienie, conn, ostrzezenia_limitu)
 
     print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if wynik.dekret_id is not None:
@@ -25869,6 +25859,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "dodaj":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":
+            return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "anuluj-zakonczenie":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "doreczenie":
             return _polecenie_podatki_postepowanie(args)
