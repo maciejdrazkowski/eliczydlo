@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
@@ -86,7 +87,7 @@ class PrzychodRyczaltu:
     punkt: str
     #: Stawka w procentach jako napis (`17`, `8.5`), zapisana w chwili wpisu.
     stawka_procent: str
-    #: Id wpisu pierwotnego, gdy ten wiersz jest korektą.
+    #: Id wpisu, który korekta koryguje (przy podziale punktu 4 wszystkie wiersze korekty wskazują ten sam wpis).
     korygowany_id: int | None
     #: Przychód od podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b i pkt 4 od 2027 r.).
     podmiot_powiazany: bool
@@ -260,6 +261,7 @@ def _wstaw_wiersz(
     punkt: str,
     stawka_procent: str,
     korygowany_id: int | None,
+    zdjeto_z_id: int | None,
     podmiot_powiazany: bool,
     najem_prywatny: bool | None,
     dane_kontrahenta: DaneKontrahenta,
@@ -267,9 +269,9 @@ def _wstaw_wiersz(
     cur = conn.execute(
         """
         INSERT INTO ryczalt_przychod
-            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id,
+            (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, zdjeto_z_id,
              podmiot_powiazany, najem_prywatny, nr_ksef, kontrahent_kraj, kontrahent_id, bez_kontrahenta)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data_wpisu.isoformat(),
@@ -279,6 +281,7 @@ def _wstaw_wiersz(
             punkt,
             stawka_procent,
             korygowany_id,
+            zdjeto_z_id,
             int(podmiot_powiazany),
             None if najem_prywatny is None else int(najem_prywatny),
             dane_kontrahenta.nr_ksef,
@@ -383,6 +386,7 @@ def dodaj_przychod(
                 punkt=punkt_znormalny,
                 stawka_procent=stawka_tekst,
                 korygowany_id=None,
+                zdjeto_z_id=None,
                 podmiot_powiazany=podmiot_powiazany,
                 najem_prywatny=najem_prywatny,
                 dane_kontrahenta=DaneKontrahenta(None, None, None, None),
@@ -419,9 +423,16 @@ def _wpis_o_id(conn: sqlite3.Connection, id_wpisu: int) -> PrzychodRyczaltu | No
     return None if r is None else _z_wiersza(r)
 
 
-def _suma_korekt(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
-    """Suma (ujemna albo zero) korekt już zapisanych do wpisu `id_wpisu`."""
+def _suma_korekt_wpisu(conn: sqlite3.Connection, id_wpisu: int) -> Decimal:
+    """Suma (ujemna albo zero) korekt zapisanych pod wpisem `id_wpisu`: od niej liczy się limit kwoty wpisu."""
     rows = conn.execute("SELECT kwota FROM ryczalt_przychod WHERE korygowany_id = ?", (id_wpisu,)).fetchall()
+    return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
+
+
+def _suma_zdjec_z_wiersza(conn: sqlite3.Connection, id_wiersza: int) -> Decimal:
+    """Suma (ujemna albo zero) kwot zdjętych z wiersza `id_wiersza`: ile jego stawki już zeszło. Wiersze podziału
+    wskazują wpis korygowany, a nie wiersz źródłowy, więc limit wiersza liczy się z `zdjeto_z_id`."""
+    rows = conn.execute("SELECT kwota FROM ryczalt_przychod WHERE zdjeto_z_id = ?", (id_wiersza,)).fetchall()
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
 
@@ -435,8 +446,7 @@ def _podzial_korekty_pkt_4(
     (wpis pierwotny, kwota dodatnia do zdjęcia)."""
     rok = data_uzyskania.year
     prog = podatki_ryczalt.prog_pkt_4(data_uzyskania)
-    # Stawka z rejestru to ułamek (0,085), a `stawka_procent` wiersza to procent ("8.5"): porównujemy w procentach.
-    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania) * 100
+    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania)
     suma = _suma_pkt_4_roku(conn, rok, date(rok, 12, 31))
     ponad_przed = max(suma - prog, Decimal("0"))
     ponad_po = max(suma - kwota - prog, Decimal("0"))
@@ -456,7 +466,7 @@ def _podzial_korekty_pkt_4(
     for w in pierwotne:
         if do_zdjecia <= 0:
             break
-        czesc = min(w.kwota + _suma_korekt(conn, w.id), do_zdjecia)
+        czesc = min(w.kwota + _suma_zdjec_z_wiersza(conn, w.id), do_zdjecia)
         if czesc > 0:
             podzial.append((w, czesc))
             do_zdjecia -= czesc
@@ -488,9 +498,10 @@ def skoryguj_przychod(
     data_uzyskania: date,
     data_wpisu: date,
     dzisiaj: date,
-) -> PrzychodRyczaltu:
+) -> tuple[PrzychodRyczaltu, ...]:
     """Wpis korygujący `id_wpisu`. Kwotę podaje się dodatnią, a program zapisuje ją ze
-    znakiem minus, z punktem i stawką wpisu korygowanego. Korekta może mieć datę uzyskania
+    znakiem minus, z punktem i stawką wpisu korygowanego. Przy podziale punktu 4 zwraca wiersz na każdą stawkę,
+    z której zeszła kwota. Korekta może mieć datę uzyskania
     w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
     wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
     jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
@@ -518,7 +529,7 @@ def skoryguj_przychod(
                     f"({wpis.data_uzyskania.isoformat()}).",
                     kod="ryczalt.korekta_przed_wpisem",
                 )
-            dostepne = wpis.kwota + _suma_korekt(conn, id_wpisu)
+            dostepne = wpis.kwota + _suma_korekt_wpisu(conn, id_wpisu)
             if kwota > dostepne:
                 raise NieprawidloweDaneError(
                     f"Korekta {kwota} zł przekracza to, co zostało z wpisu nr {id_wpisu}: {dostepne} zł. "
@@ -530,6 +541,11 @@ def skoryguj_przychod(
             # połknąć wyjątek), więc wpis czytamy tu, gdzie jest pewny.
             if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY:
                 _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
+            # Próg liczy się w roku, na który przypada korekta. Podział między stawki ma sens tylko w roku wpisu,
+            # bo tam leży nadwyżka, z której schodzi kwota. Korekta w późniejszym roku zmniejsza przychód roku,
+            # w którym wystawiono fakturę korygującą (art. 14 ust. 1m ustawy o PIT), a stawka wiersza wynika z rodzaju
+            # przychodu, czyli ze stawki wpisu korygowanego.
+            if wpis.punkt == podatki_ryczalt.PUNKT_PROGOWY and data_uzyskania.year == wpis.data_uzyskania.year:
                 czesci = _podzial_korekty_pkt_4(conn, wpis=wpis, kwota=kwota, data_uzyskania=data_uzyskania)
             else:
                 czesci = [(wpis, kwota)]
@@ -553,7 +569,8 @@ def skoryguj_przychod(
                     kwota=-czesc,
                     punkt=pierwotny.punkt,
                     stawka_procent=pierwotny.stawka_procent,
-                    korygowany_id=pierwotny.id,
+                    korygowany_id=wpis.id,
+                    zdjeto_z_id=pierwotny.id,
                     podmiot_powiazany=pierwotny.podmiot_powiazany,
                     najem_prywatny=wpis.najem_prywatny,
                     dane_kontrahenta=dane_wpisu,
@@ -564,7 +581,8 @@ def skoryguj_przychod(
                     encja="ryczalt_przychod",
                     encja_id=id_korekty,
                     dane_po={
-                        "korygowany_id": pierwotny.id,
+                        "korygowany_id": wpis.id,
+                        "zdjeto_z_id": pierwotny.id,
                         "data_uzyskania": data_uzyskania.isoformat(),
                         "kwota": format(-czesc, "f"),
                         "stawka_procent": pierwotny.stawka_procent,
@@ -579,7 +597,7 @@ def skoryguj_przychod(
                         kwota=-czesc,
                         punkt=pierwotny.punkt,
                         stawka_procent=pierwotny.stawka_procent,
-                        korygowany_id=pierwotny.id,
+                        korygowany_id=wpis.id,
                         podmiot_powiazany=pierwotny.podmiot_powiazany,
                         najem_prywatny=wpis.najem_prywatny,
                         nr_ksef=dane_wpisu.nr_ksef,
@@ -588,9 +606,25 @@ def skoryguj_przychod(
                         bez_kontrahenta=dane_wpisu.bez_kontrahenta,
                     )
                 )
-    # Zwraca wiersz korygujący wpis wskazany przez użytkownika, a gdy korekta cała przypadła
-    # na wiersze wyższej stawki, pierwszy wiersz podziału. Pozostałe są w ewidencji i w dzienniku.
-    return next((w for w in zapisane if w.korygowany_id == id_wpisu), zapisane[0])
+    return tuple(zapisane)
+
+
+def tekst_korekty(zapisane: tuple[PrzychodRyczaltu, ...]) -> str:
+    """Komunikat po korekcie, ten sam w CLI, oknie i na stronie. Korekta punktu 4 rozkłada się na wiersze stawek
+    (art. 12 ust. 1 pkt 4), więc komunikat podaje łączną kwotę i rozbicie na stawki, a nie pojedynczy wiersz."""
+    wpis = zapisane[0].korygowany_id
+    razem = -_suma_kwot(zapisane)
+    if len(zapisane) == 1:
+        return f"Zapisano korektę nr {zapisane[0].id} wpisu nr {wpis} na kwotę {formatuj_kwote(razem)}."
+    po_stawkach: dict[str, Decimal] = {}
+    for w in zapisane:
+        po_stawkach[w.stawka_procent] = po_stawkach.get(w.stawka_procent, Decimal("0")) - w.kwota
+    rozbicie = "; ".join(f"{stawka.replace('.', ',')} % z {formatuj_kwote(kwota)}" for stawka, kwota in po_stawkach.items())
+    numery = ", ".join(str(w.id) for w in zapisane)
+    return (
+        f"Zapisano korektę wpisu nr {wpis} na kwotę {formatuj_kwote(razem)}, podzieloną między stawki punktu 4: "
+        f"{rozbicie} (wiersze korekty nr {numery})."
+    )
 
 
 def _dane_kontrahenta(
@@ -1160,6 +1194,13 @@ def _do_zlotych(kwota: Decimal) -> Decimal:
     return kwota.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
 
 
+def wplaty_kwartalne(conn: sqlite3.Connection, *, miesiac: str) -> bool:
+    """Czy ryczałt za `miesiac` (RRRR-MM) płaci się kwartalnie (art. 21 ust. 1a), wg profilu obowiązującego tego dnia.
+    Wymaga formy ryczałtu na ten dzień, więc wołać tylko dla okresów, które nią są."""
+    rok, nr = _rok_i_miesiac(miesiac)
+    return _sposob_wplat(conn, rok, nr) == "kwartalna"
+
+
 def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRyczaltu:
     """Ryczałt za `miesiac` (RRRR-MM) z ewidencji (art. 21 ust. 1) po odliczeniu 50 % składek
     zdrowotnych zapłaconych do końca miesiąca (art. 11 ust. 1a). Wymaga formy ryczałtu na
@@ -1260,17 +1301,23 @@ def _podstawa_wplat_kwartalnych(
 ) -> str:
     """Prawo do wpłat kwartalnych (art. 21 ust. 1b): rozpoczęcie działalności w roku (art. 7) albo
     przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z pierwszego dnia roboczego
-    października roku poprzedniego (art. 4 ust. 2 ustawy), który podaje człowiek: program nie pobiera go sam
-    i nie zgaduje. Przychodu roku poprzedniego nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
+    października roku poprzedniego (art. 4 ust. 2 ustawy). Kurs podaje człowiek: `kurs_euro` z `--kurs-euro`
+    albo kurs potwierdzony na rok (`maly-podatnik kurs zapisz`), ten sam dzień kursu co w
+    `podatki.maly_podatnik.dzien_kursu`. Program nie pobiera kursu sam i nie zgaduje go. Przychodu roku poprzedniego
+    nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
     if cfg.data_rozpoczecia.year == rok:
         return f"rozpoczęcie działalności w {rok} r. (art. 21 ust. 1b w zw. z art. 7)"
     if kurs_euro is None:
-        raise NieprawidloweDaneError(
-            f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
-            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
-            f"października {rok - 1} r. (`--kurs-euro`).",
-            kod="ryczalt.kurs_wymagany",
-        )
+        potwierdzony = podatki_maly.kurs_potwierdzony(conn, rok)
+        if potwierdzony is None:
+            raise NieprawidloweDaneError(
+                f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
+                f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
+                f"października {rok - 1} r. (`--kurs-euro`) albo potwierdź go poleceniem "
+                f"`maly-podatnik kurs zapisz --rok {rok}`.",
+                kod="ryczalt.kurs_wymagany",
+            )
+        kurs_euro = potwierdzony.kurs
     if not _przychod_roku_znany(conn, rok - 1):
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
@@ -1324,7 +1371,17 @@ def zaliczka_kwartalna(
     if kurs_euro is not None and kurs_euro <= 0:
         raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
     ostatni_miesiac = 3 * kwartal
-    for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
+    # Miesiące przed rozpoczęciem działalności nie mają profilu ani sposobu wpłat, więc nie wchodzą do sprawdzenia
+    # i do zaliczki.
+    miesiace_kwartalu = [
+        nr for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1) if not _przed_startem(conn, rok, nr)
+    ]
+    if not miesiace_kwartalu:
+        raise PodatkiError(
+            f"Kwartał {kwartal} {rok} r. kończy się przed rozpoczęciem działalności: za ten kwartał nie ma zaliczki.",
+            kod="ryczalt.kwartal_przed_startem",
+        )
+    for nr in miesiace_kwartalu:
         if _sposob_wplat(conn, rok, nr) != "kwartalna":
             raise PodatkiError(
                 f"Profil na {rok}-{nr:02d} ma wpłaty ryczałtu miesięczne. Zaliczkę za kwartał wpłaca się "
@@ -1332,7 +1389,9 @@ def zaliczka_kwartalna(
                 kod="ryczalt.wplaty_miesieczne",
             )
     podstawa = _podstawa_wplat_kwartalnych(cfg, conn, rok, kurs_euro)
-    miesiace = tuple(_zaliczki_roku_do(conn, rok, ostatni_miesiac)[-3:])
+    miesiace = tuple(
+        m for m in _zaliczki_roku_do(conn, rok, ostatni_miesiac)[-3:] if int(m.miesiac[5:7]) in miesiace_kwartalu
+    )
     return ZaliczkaKwartalnaRyczaltu(
         rok=rok,
         kwartal=kwartal,
@@ -1455,7 +1514,7 @@ def _zaliczki_pit_na_ryczalcie(conn: sqlite3.Connection, rok: int) -> tuple[str,
     for okres in sorted(pit):
         if pit[okres] == 0:
             continue
-        profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, int(okres[5:7]), 1))
+        profil = podatki_profil.na_dzien_albo_brak(conn, _dzien_formy(conn, okres))
         if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
             okresy.append(okres)
     return tuple(okresy)
@@ -1483,14 +1542,16 @@ def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal
     return tuple(wplacone.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(1, 13))
 
 
-def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
+def pit28_roczny(
+    conn: sqlite3.Connection, *, rok: int, data_zakonczenia: date | None = None
+) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
     składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
     ryczałtu od 1 stycznia roku albo od startu działalności. Odmawia, gdy składka społeczna za miesiąc na ryczałcie nie
     jest zapłacona w całości, tak jak PIT-36L: inaczej poz. 98 byłaby zaniżona bez ostrzeżenia."""
     _wymaga_formy_ryczalt(conn, _pierwszy_dzien_roku(conn, rok))
     podatki_skladki_spoleczne.sprawdz_zaplacone_za_miesiace(
-        conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok)
+        conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok), data_zakonczenia=data_zakonczenia
     )
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
     wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
@@ -1610,7 +1671,7 @@ def _zeznanie_pit28_xml_zapisz(
             "Brak wzoru dla tego roku, program nie zgaduje struktury.",
             kod=pit28_xml.KOD_BRAK_WZORU,
         )
-    dane = pit28_roczny(conn, rok=rok)
+    dane = pit28_roczny(conn, rok=rok, data_zakonczenia=cfg.data_zakonczenia)
     if dane.przychod_pkt_4 != Decimal("0"):
         raise PodatkiError(
             "W roku są przychody najmu prywatnego (art. 6 ust. 1a, punkt 4 z cechą najmu). Zeznanie XML "

@@ -93,6 +93,18 @@ def _dodaj_fakture_zakupu(
     conn.commit()
     return db.wymagany_lastrowid(cur)
 
+def zasiej_obrot_roku_poprzedniego(conn: sqlite3.Connection, rok: int) -> None:
+    """Sprzedaż opodatkowana 100 000 zł netto z datą w roku `rok - 1`, zapisana w rejestrze. Proporcja art. 90
+    roku `rok` wynosi wtedy 100 %. Gdy rejestr ma już sprzedaż za `rok - 1`, nic nie dokłada."""
+    if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is not None:
+        return
+    # Numer w formacie FV/RRRR/NR (schemat: UNIQUE (seria, rok, nr_w_roku)); NR 900 jest poza numerami,
+    # które testy nadają ręcznie (1-3), więc nie zderza się z żadną fakturą testu.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn, numer=f"FV/{rok - 1}/900", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, sprzedaz)
+
 # --- sprzedaż ---
 
 def test_zasilanie_sprzedaz_jedna_stawka(conn):
@@ -258,10 +270,19 @@ def test_zasilanie_zakup_z_innym_prawem_niz_wiersz_odmawia_i_nie_rusza_wiersza(c
 def test_zasilanie_zakup_z_ta_sama_proporcja_zwraca_istniejacy_wiersz(conn):
     """Ta sama proporcja zapisana jako 0,5 i 0.50 to ten sam wiersz; inna proporcja to odmowa."""
     faktura_id = _dodaj_fakture_zakupu(conn)
-    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
-    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50")) == rv_id
+    rv_id = rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    assert (
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50"), podstawa_czesciowego="art90"
+        )
+        == rv_id
+    )
     with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
-        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"))
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"), podstawa_czesciowego="art90"
+        )
 
 
 # Przykładowa faktura z KSeF: KSeF zapisał chwilę
@@ -298,7 +319,7 @@ def test_zasilanie_zakup_srodek_trwaly_uzywa_k40_k41(conn):
 def test_zasilanie_zakup_czesciowe_odliczenie_mnozy_tylko_vat(conn):
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
     rv_id = rv.zasilanie_zakup(
-        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5")
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
     )
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
@@ -320,6 +341,23 @@ def test_zasilanie_zakup_czesciowe_bez_proporcji_odrzucone(conn):
     faktura_id = _dodaj_fakture_zakupu(conn)
     with pytest.raises(ValueError, match="proporcja"):
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe")
+
+
+def test_zasilanie_zakup_czesciowe_bez_podstawy_odrzucone_przed_zapisem(conn):
+    # Proporcja bez źródła nie idzie do korekty rocznej: program nie zgaduje, skąd wzięła się liczba.
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
+    assert blad.value.kod == "rejestr_vat.podstawa_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zasilanie_zakup_podstawa_przy_pelnym_prawie_odrzucona(conn):
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", podstawa_czesciowego="art90")
+    assert blad.value.kod == "rejestr_vat.podstawa_zla"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 def test_zasilanie_zakup_proporcja_poza_zakresem_odrzucona(conn):
     faktura_id = _dodaj_fakture_zakupu(conn)

@@ -114,7 +114,11 @@ class DaneRoczneP36L:
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> DaneRoczneP36L:
     """Liczy komplet danych do PIT-36L za `rok`. Wymaga zapisanych obu
     remanentów (poczatkowy, koncowy) dla `rok` I każdego miesiąca roku
@@ -197,6 +201,7 @@ def wylicz(
         rok=rok,
         od_dzialalnosci=od_dzialalnosci,
         koniec_przebiegu=True,
+        data_zakonczenia=data_zakonczenia,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -216,7 +221,11 @@ def wylicz(
     # Składki społeczne zapłacone w roku odejmują się od dochodu przed składką
     # zdrowotną i przed stratą (art. 26 ust. 1 pkt 2 lit. a, art. 30c ust. 2 pkt 1).
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy, miesiac_koncowy=miesiac_koncowy
+        conn,
+        rok=rok,
+        miesiac_startowy=miesiac_startowy,
+        miesiac_koncowy=miesiac_koncowy,
+        data_zakonczenia=data_zakonczenia,
     )
     dochod_po_skladkach = dochod_roczny - odliczenie_skladek_spolecznych
 

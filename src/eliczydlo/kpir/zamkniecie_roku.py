@@ -196,6 +196,23 @@ def zapisz_remanent_koncowy(
             raise ValueError(f"Remanent końcowy dla roku {rok} już istnieje.")
         if wartosc < 0:
             raise ValueError("Wartość remanentu nie może być ujemna.")
+        # Kwota idzie do JPK_PKPiR, którego schemat dopuszcza tylko pełne grosze.
+        if wartosc != wartosc.quantize(Decimal("0.01")):
+            raise ValueError(f"Kwota remanentu {wartosc} ma więcej niż dwa miejsca po przecinku.")
+
+        # Stan miesięczny późniejszy niż ten remanent byłby w łańcuchu stanów roku ponad remanentem końcowym:
+        # odmowa przed zapisem, zamiast wiersza, którego każde wyliczenie roku potem odrzuca. Ten sam miesiąc zastępuje stan.
+        pozniejszy = conn.execute(
+            "SELECT miesiac FROM remanent_miesieczny WHERE miesiac > ? AND miesiac LIKE ? ORDER BY miesiac LIMIT 1",
+            (data_spisu.isoformat()[:7], f"{rok:04d}-%"),
+        ).fetchone()
+        if pozniejszy is not None:
+            raise KpirError(
+                f"Jest zapisany remanent na koniec {pozniejszy[0]}, czyli po dacie remanentu końcowego "
+                f"({data_spisu.isoformat()}). Najpierw go wycofaj: `kpir remanent-miesieczny-wycofaj "
+                f"--miesiac {pozniejszy[0]} --potwierdzam`.",
+                kod="kpir.remanent_miesieczny_pozniejszy",
+            )
 
         cur = conn.execute(
             """

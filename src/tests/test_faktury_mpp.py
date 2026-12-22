@@ -43,6 +43,14 @@ _NABYWCA = Podmiot(
     adres_l1="ul. Urzędowa 5",
     adres_l2="00-002 Testowo",
 )
+#: Konsument bez NIP (`BrakID`): nie jest podatnikiem, więc P_18A nie dotyczy jego zakupu.
+_KONSUMENT = Podmiot(
+    nip="",
+    nazwa="Jan Nowak",
+    adres_l1="ul. Testowa 2",
+    adres_l2="00-001 Warszawa",
+    rodzaj_id="brak_id",
+)
 
 
 @pytest.fixture(scope="module")
@@ -50,14 +58,14 @@ def walidator() -> WalidatorXSD:
     return WalidatorXSD(_XSD_SCIEZKA)
 
 
-def _faktura(cena_netto: Decimal, zalacznik_15: bool) -> DaneFaktury:
+def _faktura(cena_netto: Decimal, zalacznik_15: bool, nabywca: Podmiot = _NABYWCA) -> DaneFaktury:
     return DaneFaktury(
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
-        nabywca=_NABYWCA,
+        nabywca=nabywca,
         tryb_vat="vat",
         pozycje=(
             PozycjaFaktury(
@@ -152,3 +160,18 @@ def test_brak_adnotacji_mpp_w_pdf_gdy_nieobowiazkowy(tmp_path, monkeypatch):
     )
 
     assert "mechanizm podzielonej płatności" not in teksty
+
+
+def test_konsument_bez_nip_zalacznik_15_powyzej_progu_p18a_nie(walidator):
+    # Konsument bez NIP (`brak_id`) kupuje laptopa z załącznika 15 za 20000 zł netto:
+    # 20000 * 1.23 = 24600.00 brutto > 15000, ale dostawa nie jest na rzecz podatnika
+    # (art. 106e ust. 1 pkt 18a ustawy o VAT), więc P_18A = "2" i brak adnotacji MPP.
+    dane = _faktura(Decimal("20000.00"), zalacznik_15=True, nabywca=_KONSUMENT)
+    assert dane.brutto == Decimal("24600.00")
+    assert dane.brutto > PROG_MPP_OBOWIAZKOWY_BRUTTO
+    assert dane.czy_mpp_obowiazkowy is False
+
+    xml = buduj_fa3(dane, data_wytworzenia=datetime(2026, 8, 25, 12, 0, 0))
+    assert walidator.waliduj(xml).ok is True
+    assert b"<BrakID>1</BrakID>" in xml
+    assert b"<P_18A>2</P_18A>" in xml

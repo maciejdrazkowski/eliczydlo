@@ -385,6 +385,36 @@ def test_przyciski_panelu_wysylaja_wlasciwe_polecenia(qtbot, tmp_path, pomost_za
     assert wyslane == [polecenia.zapisz_xml_pit36, polecenia.zapisz_wydruk_pit36, polecenia.pola_danych_pit36]
 
 
+def test_usuniecie_malzonka_osobno_wysyla_pola_puste_a_odznaczenie_przywraca_zapisane(qtbot):
+    """Zapisany dochód i składki małżonka osobno wracają do formularza. Zaznaczone „Usuń” wysyła je puste, bo usługa
+    odmawia, gdy usunięcie idzie razem z wartościami. Odznaczenie przywraca zapisane wartości."""
+    zapisane = {"malzonek_osobno_dochod": "50000.00", "malzonek_osobno_skladki_spoleczne": "5000.00"}
+    dialog = DialogDanePit36(ROK, zapisane=zapisane)
+    qtbot.addWidget(dialog)
+    assert dialog.wartosci()["malzonek_osobno_dochod"] == "50000.00"
+
+    dialog._usun_osobno.setChecked(True)
+    wartosci = dialog.wartosci()
+    assert wartosci["usun_malzonka_osobno"] == "tak"
+    assert wartosci["malzonek_osobno_dochod"] == ""
+    assert wartosci["malzonek_osobno_skladki_spoleczne"] == ""
+
+    dialog._usun_osobno.setChecked(False)
+    assert dialog.wartosci()["malzonek_osobno_dochod"] == "50000.00"
+    assert dialog.wartosci()["malzonek_osobno_skladki_spoleczne"] == "5000.00"
+
+
+def test_stan_cywilny_ma_trzy_stany_i_zapisany_slub_wraca_jako_wybrany(qtbot):
+    """Okno pokazuje „bez zmiany” i trzy stany; zapisany `slub_w_trakcie_roku` wraca jako wybrany i idzie do usługi."""
+    dialog = DialogDanePit36(ROK, zapisane={"stan_cywilny": "slub_w_trakcie_roku"})
+    qtbot.addWidget(dialog)
+
+    wartosci_pozycji = [dialog._stan.itemData(i) for i in range(dialog._stan.count())]
+    assert wartosci_pozycji == ["", "malzenstwo_caly_rok", "slub_w_trakcie_roku", "inny"]
+    assert dialog._stan.currentData() == "slub_w_trakcie_roku"
+    assert dialog.wartosci()["stan_cywilny"] == "slub_w_trakcie_roku"
+
+
 def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):

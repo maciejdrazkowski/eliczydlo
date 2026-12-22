@@ -180,13 +180,13 @@ def _cfg_koniec_w_maju(tmp_path) -> Konfiguracja:
     )
 
 
-def test_zaliczka_za_niepelny_kwartal_w_miesiacu_konca_wynosi_950_zl(tmp_path, conn):
+def test_zaliczka_za_niepelny_kwartal_jest_w_miesiacu_3_kwartalu_i_wynosi_950_zl(tmp_path, conn):
     """Liniowy, zaliczki kwartalne, koniec działalności 31.05.2026 (art. 44 ust. 3g pkt 3 i ust. 6 ustawy o PIT).
 
     Rachunek ręczny: przychód netto kwiecień 2 500 zł + maj 2 500 zł = 5 000 zł dochodu narastająco.
     Pierwszy kwartał bez przychodu, więc zaliczki za poprzednie kwartały są zerem. 19 % × 5 000 zł = 950 zł.
-    Zaliczka za kwartał kwiecień–maj, należna za maj: 950 zł − 0 zł = 950 zł. Odliczenie składki
-    zdrowotnej to 0 zł, bo ewidencja wpłat jest pusta."""
+    Zaliczka za II kwartał (kwiecień–maj): 950 zł − 0 zł = 950 zł, okres 2026-06 (miesiąc 3 kwartału), jak
+    przy pełnym kwartale; maj nie ma wpłaty. Odliczenie składki zdrowotnej to 0 zł, bo ewidencja wpłat jest pusta."""
     from eliczydlo.podatki import profil as podatki_profil
 
     podatki_profil.zapisz(
@@ -216,6 +216,7 @@ def test_zaliczka_za_niepelny_kwartal_w_miesiacu_konca_wynosi_950_zl(tmp_path, c
             nip_pracodawcow=[],
         )
 
-    dane = uslugi_podatki.dane_zaliczki(_cfg_koniec_w_maju(tmp_path), conn, "2026-05")
+    cfg = _cfg_koniec_w_maju(tmp_path)
 
-    assert dane.wynik.zaliczka_biezaca == Decimal("950")
+    assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-05").wynik.zaliczka_biezaca == Decimal("0")
+    assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-06").wynik.zaliczka_biezaca == Decimal("950")

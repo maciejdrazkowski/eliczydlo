@@ -1113,6 +1113,33 @@ def test_internet_tylko_w_roku_pierwszym_i_kolejnym_do_760_zl():
     assert pit36_ulgi.ulga_internetowa(ulgi(2024), ROK) == Decimal("0")
 
 
+def test_internet_2027_tylko_gdy_pierwsze_odliczenie_w_2026():
+    # Ulga uchylona od 1.01.2027 (art. 4 ust. 1 ustawy z 22.10.2026, Dz.U. 2026 poz. 1541). Art. 5 ust. 1 zostawia
+    # ją w zeznaniu za 2027 tylko temu, kto po raz pierwszy skorzystał w zeznaniu za 2026. Wydatki 1000,00 zł:
+    # za 2027 przy pierwszym odliczeniu w 2026 r. to limit 760,00 zł, przy pierwszym w 2027 r. zero, a za 2028 r. zero.
+    def ulgi(pierwszy: int) -> pit36_ulgi.UlgiZeznania:
+        return pit36_ulgi.UlgiZeznania(
+            dzieci=(),
+            ikze=(),
+            darowizny=(),
+            internet=pit36_ulgi.UlgaInternet(wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=pierwszy),
+        )
+
+    assert pit36_ulgi.ulga_internetowa(ulgi(2026), 2027) == Decimal("760")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2027), 2027) == Decimal("0")
+    assert pit36_ulgi.ulga_internetowa(ulgi(2026), 2028) == Decimal("0")
+
+
+def test_internet_2027_z_pierwszym_odliczeniem_w_2027_odmawia_zapisu(conn):
+    # Zapis za 2027 r. z rokiem pierwszego odliczenia 2027 jest odmową, nie zerem: program nie zgaduje.
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ustaw_internet(conn, 2027, wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=2027)
+    assert blad.value.kod == "podatki.pit36_ulgi_dane"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 0
+    pit36_ulgi.ustaw_internet(conn, 2027, wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=2026)
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_internet").fetchone()[0] == 1
+
+
 def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
     # Limit 2026 z obwieszczenia MRPiPS (M.P. 2025 poz. 1156, pkt 2): 16 956 zł.
     ulgi = _ulgi(
@@ -1441,6 +1468,117 @@ def test_malzonek_osobno_ponad_112000_nie_daje_ulgi(conn: sqlite3.Connection):
     )
     assert _pozycja(xml, "P_306") == "2400"
     assert etree.fromstring(xml).find(f".//{NS_PIT_O}P_50") is None
+
+
+def test_dziecko_odliczane_przez_malzonka_osobno_nie_wchodzi_do_ulgi_podatnika(conn: sqlite3.Connection):
+    # Dwoje dzieci po 12 miesięcy, ulgę na drugie odlicza małżonek rozliczający się osobno. Ulga na dwoje dzieci nie ma
+    # progu (art. 27f ust. 2 pkt 2), a przy rozliczeniu osobnym ulga małżonka jest w jego zeznaniu, nie w tym.
+    # Podatek 50 000 × 12 % − 3 600 = 2 400 zł; ulga podatnika 92,67 × 12 = 1 112,04 zł; 2 400 − 1 112,04 = 1 287,96 → 1 288 zł.
+    _rok_z_przychodem(conn, "50000.00")
+    xml = _xml_z_rozliczeniem(
+        conn,
+        stan=pit36_xml.STAN_MALZENSTWO,
+        malzonek_osobno=_osobno("62000.00"),
+        ulgi=_ulgi(
+            dzieci=(
+                _dziecko(id=1, miesiace=12),
+                _dziecko(id=2, miesiace=12, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
+            )
+        ),
+    )
+    assert _pozycja(xml, "P_306") == "1288"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+
+def _xml_z_stanem(
+    conn: sqlite3.Connection,
+    *,
+    stan: str | None,
+    malzonek: pit36_xml.DaneMalzonkaP36 | None,
+    malzonek_osobno: pit36_xml.DochodMalzonkaOsobnoP36 | None,
+    ulgi: pit36_ulgi.UlgiZeznania,
+) -> bytes:
+    """XML ze stanem podanym wprost, z małżonkiem wspólnym albo bez, tak jak robi usługa."""
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    obl = pit36_xml.wylicz(
+        conn, ROK, zaliczki, malzonek=malzonek, ulgi=ulgi, stan_cywilny=stan, malzonek_osobno=malzonek_osobno
+    )
+    return pit36_xml.buduj_xml(obl, _podatnik(), malzonek, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+
+@pytest.mark.parametrize("dochod_malzonka_osobno", [None, "90000.00"])
+def test_slub_w_trakcie_roku_daje_ulge_przy_rozliczeniu_osobnym(conn: sqlite3.Connection, dochod_malzonka_osobno):
+    # Ślub 10 czerwca, jedno dziecko przez 12 miesięcy, dochód podatnika 55 000 zł: lit. b (56 000 zł) spełniony,
+    # ulga 92,67 × 12 = 1 112,04 zł. Podatek 55 000 × 12 % − 3 600 = 3 000 zł, po uldze 3 000 − 1 112,04 = 1 887,96 → 1 888 zł.
+    # Dochód małżonka (90 000 zł albo brak) do progu nie wchodzi: razem 145 000 zł przekroczyłoby lit. a.
+    _rok_z_przychodem(conn, "55000.00")
+    malzonek_osobno = None if dochod_malzonka_osobno is None else _osobno(dochod_malzonka_osobno)
+    xml = _xml_z_stanem(
+        conn,
+        stan=pit36_xml.STAN_SLUB_W_TRAKCIE_ROKU,
+        malzonek=None,
+        malzonek_osobno=malzonek_osobno,
+        ulgi=_ulgi(dzieci=(_dziecko(),)),
+    )
+    assert _pozycja(xml, "P_306") == "1888"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+
+def test_slub_w_trakcie_roku_powyzej_56000_nie_daje_ulgi(conn: sqlite3.Connection):
+    # Dochód podatnika 57 000 zł przekracza 56 000 zł (lit. b), dochód małżonka 90 000 zł do progu nie wchodzi.
+    # Dziecko bez samotnego wychowywania i bez orzeczenia (`ma_orzeczenie=False`, bez progu z art. 27f ust. 2e).
+    # Podatek 57 000 × 12 % − 3 600 = 3 240 zł, bez ulgi.
+    _rok_z_przychodem(conn, "57000.00")
+    xml = _xml_z_stanem(
+        conn,
+        stan=pit36_xml.STAN_SLUB_W_TRAKCIE_ROKU,
+        malzonek=None,
+        malzonek_osobno=_osobno("90000.00"),
+        ulgi=_ulgi(dzieci=(_dziecko(samotnie_wychowuje=False, ma_orzeczenie=False),)),
+    )
+    assert _pozycja(xml, "P_306") == "3240"
+    assert etree.fromstring(xml).find(f".//{NS_PIT_O}P_50") is None
+
+
+def test_slub_w_trakcie_roku_wspolne_zeznanie_liczy_prog_tylko_z_dochodu_podatnika(conn: sqlite3.Connection):
+    # Wspólne rozliczenie (art. 6 ust. 2 pkt 2) z małżonkiem 90 000 zł. Dochód podatnika 50 000 zł mieści się w 56 000 zł,
+    # więc ulga 1 112,04 zł wchodzi. Podstawa wspólna (50 000 + 90 000) / 2 = 70 000 zł, podatek 2 × (0,12 × 70 000 −
+    # 3 600) = 9 600 zł, po uldze 9 600 − 1 112,04 = 8 487,96 → 8 488 zł. Przy małżeństwie przez cały rok ta sama ulga
+    # przepada, bo łącznie 140 000 zł > 112 000 zł: to pokazuje, że w ślubie małżonek do progu nie wchodzi.
+    _rok_z_przychodem(conn, "50000.00")
+    malzonek = _malzonek(przychod="90000.00", koszty="0", skladki="0")
+    xml = _xml_z_stanem(
+        conn,
+        stan=pit36_xml.STAN_SLUB_W_TRAKCIE_ROKU,
+        malzonek=malzonek,
+        malzonek_osobno=None,
+        ulgi=_ulgi(dzieci=(_dziecko(),)),
+    )
+    assert _pozycja(xml, "P_306") == "8488"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+    xml_malzenstwo = _xml_z_stanem(
+        conn,
+        stan=pit36_xml.STAN_MALZENSTWO,
+        malzonek=malzonek,
+        malzonek_osobno=None,
+        ulgi=_ulgi(dzieci=(_dziecko(),)),
+    )
+    assert _pozycja(xml_malzenstwo, "P_306") == "9600"
+    assert etree.fromstring(xml_malzenstwo).find(f".//{NS_PIT_O}P_50") is None
+
+
+def test_slub_w_trakcie_roku_wspolne_bez_skladek_malzonka_odmawia(conn: sqlite3.Connection):
+    # Wspólne zeznanie wymaga pełnych danych małżonka: bez składek nie ma dochodu do podstawy (poz. 209 i 211).
+    _rok_z_przychodem(conn, "50000.00")
+    with pytest.raises(PodatkiError, match="Brak składek na ubezpieczenia społeczne małżonka"):
+        _xml_z_stanem(
+            conn,
+            stan=pit36_xml.STAN_SLUB_W_TRAKCIE_ROKU,
+            malzonek=_malzonek(przychod="90000.00", koszty="0", skladki=None),
+            malzonek_osobno=None,
+            ulgi=_ulgi(),
+        )
 
 
 def test_malzonek_osobno_ponad_112000_bez_orzeczenia_pyta_zamiast_zgadywac(conn: sqlite3.Connection):

@@ -154,7 +154,11 @@ class PozycjeZeznania:
 
 
 def zaliczki_miesieczne(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> tuple[ZaliczkaMiesiaca, ...]:
     """Zaliczka należna i zapłacona za każdy miesiąc roku od pierwszego
     miesiąca z wpisami KPiR (ten sam start co `pit36l_roczny.wylicz`).
@@ -180,15 +184,15 @@ def zaliczki_miesieczne(
         if miesiac > koniec:
             nalezna = _ZERO
         else:
-            w = deklaracja.wylicz_narastajaco(
+            nalezna = deklaracja.wylicz_narastajaco(
                 conn,
                 start,
                 miesiac,
                 rok=rok,
                 od_dzialalnosci=od_dzialalnosci,
                 koniec_przebiegu=miesiac == koniec,
-            )
-            nalezna = w.zaliczka_biezaca
+                data_zakonczenia=data_zakonczenia,
+            ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )
@@ -214,7 +218,6 @@ def sposob_zaliczek_roku(
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
-    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     sposoby = {
         zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
         for m in miesiace

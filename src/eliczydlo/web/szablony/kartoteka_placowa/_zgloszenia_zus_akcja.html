@@ -14,7 +14,7 @@
     <label>Osoba
       <select name="osoba">
         <option value="wlasciciel">Właściciel</option>
-        <option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA albo ZWUA, kod 05 43 00)</option>
+        <option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA przy tytule wspólnika, ZZA przy tytule jdg, ZWUA, kod 05 43 00)</option>
         {% for umowa in zgloszenia_zus.umowy %}<option value="{{ umowa.id }}">{{ umowa.opis }}</option>{% endfor %}
       </select>
     </label>
@@ -23,6 +23,9 @@
         <option value="">wybierz kod przyczyny</option>
         {% for kod in zgloszenia_zus.przyczyny %}<option value="{{ kod }}">kod {{ kod }}</option>{% endfor %}
       </select>
+    </label>
+    <label>Numer okresu właściciela (tylko ZWUA; puste to najnowszy zakończony tytuł)
+      <input type="number" name="okres" min="1" step="1">
     </label>
     <button type="submit">Zapisz plik zgłoszenia</button>
   </form>

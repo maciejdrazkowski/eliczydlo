@@ -173,10 +173,15 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     return wynik
 
 
-def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
-    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
-    wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
-    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+def _okresy_dra_umowy(
+    conn: sqlite3.Connection, przedzial: tuple[date, date | None], umowa_id: int
+) -> tuple[list[str], bool]:
+    """Złożone DRA płatnika, które mają potwierdzić wymiar etatu tej umowy, i znak, czy niosą jej pozycję.
+    Najpierw te, które niosą zatwierdzoną listę
+    z jej pozycją: plik DRA za `RRRR-MM` niesie listy wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca
+    poprzedniego, więc III.B p3 osoby leży w pliku miesiąca wypłaty. DRA z samą listą innej osoby się nie liczy, bo tej
+    umowy nie wykazuje. Gdy żadna złożona DRA nie niesie pozycji tej umowy, wchodzą złożone DRA za miesiące umowy ze
+    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy."""
     okresy_dra = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
@@ -189,10 +194,16 @@ def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date 
         wyplata = lista.data_wyplaty.strftime("%Y-%m")
         if wyplata not in okresy_dra:
             continue
+        if not any(pozycja.umowa_id == umowa_id for pozycja in pozycje_listy_plac(conn, lista.id)):
+            continue
         pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
         if _nachodzi(*przedzial, pierwszy, ostatni):
             wynik.add(wyplata)
-    return sorted(wynik)
+    if wynik:
+        return sorted(wynik), True
+    return sorted(
+        okres for okres in okresy_dra if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
+    ), False
 
 
 
@@ -567,6 +578,34 @@ def _sprawdz_dzielo_u_pracodawcy(
         )
 
 
+def _naleznosc_z_wejscia(rodzaj: str, tekst: str | None, nieokreslona: bool) -> tuple[Decimal | None, bool]:
+    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju innego niż
+    zlecenie i dzieło każda odpowiedź to odmowa, bo ryczałt 12 % dotyczy tylko tych dwóch rodzajów. Brak odpowiedzi
+    przy zapisie nie jest odmową: odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
+    podana = tekst is not None and tekst.strip() != ""
+    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+        if podana or nieokreslona:
+            raise NieprawidloweDaneError(
+                "Należność z umowy dotyczy wyłącznie umowy zlecenia i umowy o dzieło.",
+                kod="place.naleznosc",
+            )
+        return None, False
+    if podana and nieokreslona:
+        raise NieprawidloweDaneError(
+            "Podaj albo kwotę należności z umowy, albo odpowiedź, że nie jest określona. Oba naraz się wykluczają.",
+            kod="place.naleznosc",
+        )
+    if tekst is None or not tekst.strip():
+        return None, nieokreslona
+    kwota = parsuj_kwote(tekst)
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Należność z umowy musi być dodatnią kwotą w złotych i groszach, podano {tekst}.",
+            kod="place.naleznosc",
+        )
+    return kwota, False
+
+
 def _slownik_umowy(
     *,
     ubezpieczony_id: int,
@@ -587,8 +626,11 @@ def _slownik_umowy(
     zakres: tuple[str, ...],
     pit2_platnikow: int,
     wniosek_31c: bool,
+    naleznosc_umowy: Decimal | None,
+    naleznosc_nieokreslona: bool,
 ) -> dict[str, object]:
-    """Stan umowy do dziennika. PESEL tu nie trafia."""
+    """Stan umowy do dziennika. PESEL tu nie trafia. Zakres to zbiór: baza zwraca go posortowany,
+    a program w kolejności `kartoteka.SKLADKI`, więc porównanie przed i po musi iść po posortowanej postaci."""
     return {
         "ubezpieczony_id": ubezpieczony_id,
         "rodzaj": rodzaj,
@@ -605,15 +647,26 @@ def _slownik_umowy(
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "dzielo_na_rzecz_pracodawcy": dzielo_na_rzecz_pracodawcy,
         "wymiar_etatu": wymiar_etatu,
-        "zakres": list(zakres),
+        "zakres": sorted(zakres),
         "pit2_platnikow": pit2_platnikow,
         "wniosek_31c": wniosek_31c,
+        "naleznosc_umowy": None if naleznosc_umowy is None else str(naleznosc_umowy),
+        "naleznosc_nieokreslona": naleznosc_nieokreslona,
     }
 
 
+#: Pola, których zmiana nie rusza złożonej DRA: daty obowiązywania (osobna zmiana okresu), uczestnictwo w PPK
+#: oraz należność z umowy. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob.
+#: zus/kedu_platnika.py), a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie
+#: przelicza. Kwota należności i odpowiedź „nieokreślona” nie wchodzą do DRA ani do tytułu ubezpieczenia.
+_POLA_POZA_DRA: frozenset[str] = frozenset(
+    {"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja", "naleznosc_umowy", "naleznosc_nieokreslona"}
+)
+
+
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
-    """Stan umowy bez dat obowiązywania: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
-    return {k: v for k, v in dane.items() if k not in ("obowiazuje_od", "obowiazuje_do")}
+    """Stan umowy bez pól, które nie wchodzą do DRA: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
 
 
 def _uzupelnia_wymiar_1_1(
@@ -685,12 +738,18 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     przedzial: tuple[date, date | None],
     pesel: str,
     kod: str | None,
+    umowa_id: int,
 ) -> None:
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
-    zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_z_listami(conn, przedzial):
+    zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem).
+    DRA bez listy tej umowy i bez bloku osoby niczego o wymiarze nie mówi, więc nie blokuje: inaczej osoba
+    zostałaby bez wymiaru na stałe, bo bez niego nie powstanie żadna DRA z jej listą."""
+    okresy, niosa_pozycje = _okresy_dra_umowy(conn, przedzial, umowa_id)
+    for okres in okresy:
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
+        if not wymiary and not niosa_pozycje:
+            continue
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
             raise NieprawidloweDaneError(
@@ -742,6 +801,8 @@ def zapisz_umowe_placowa(
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -768,6 +829,7 @@ def zapisz_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
         _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
@@ -810,6 +872,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -837,6 +901,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             ),
         )
         return id_nowy
@@ -865,6 +931,8 @@ def skoryguj_umowe_placowa(
     wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -890,6 +958,13 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
+    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+        # Brak wartości w korekcie, także pusty tekst, zostawia zapisaną należność. Wyczyścić ją można
+        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
+        naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
+        naleznosc_nieokreslona = stara.naleznosc_nieokreslona
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
@@ -912,6 +987,8 @@ def skoryguj_umowe_placowa(
         zakres=stara.zakres,
         pit2_platnikow=stara.pit2_platnikow,
         wniosek_31c=stara.wniosek_31c,
+        naleznosc_umowy=stara.naleznosc_umowy,
+        naleznosc_nieokreslona=stara.naleznosc_nieokreslona,
     )
     dane_po = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
@@ -932,6 +1009,8 @@ def skoryguj_umowe_placowa(
         zakres=pola.zakres,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        naleznosc_umowy=naleznosc,
+        naleznosc_nieokreslona=nieokreslona,
     )
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
@@ -940,6 +1019,7 @@ def skoryguj_umowe_placowa(
             przedzial=(stara.obowiazuje_od, stara.obowiazuje_do),
             pesel=pesel,
             kod=pola.kod,
+            umowa_id=stara.id,
         )
     else:
         _sprawdz_dra(
@@ -973,6 +1053,8 @@ def skoryguj_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -1245,85 +1327,96 @@ def zapisz_dane_zgloszenia_osoby(
     *,
     kontekst: Kontekst,
     pesel_tekst: str,
-    nazwisko_rodowe: str,
-    obywatelstwo: str,
-    kod_zawodu: str,
-    kod_oddzialu_nfz: str,
-    zameldowanie_kod: str,
-    zameldowanie_miejscowosc: str,
-    zameldowanie_gmina: str,
-    zameldowanie_ulica: str,
-    zameldowanie_dom: str,
-    zameldowanie_lokal: str,
-    zameldowanie_telefon: str,
-    zamieszkanie_kod: str,
-    zamieszkanie_miejscowosc: str,
-    zamieszkanie_gmina: str,
-    zamieszkanie_ulica: str,
-    zamieszkanie_dom: str,
-    zamieszkanie_lokal: str,
-    zamieszkanie_telefon: str,
-    korespondencja_kod: str,
-    korespondencja_miejscowosc: str,
-    korespondencja_ulica: str,
-    korespondencja_dom: str,
-    korespondencja_lokal: str,
-    korespondencja_telefon: str,
+    nazwisko_rodowe: str | None = None,
+    obywatelstwo: str | None = None,
+    kod_zawodu: str | None = None,
+    kod_oddzialu_nfz: str | None = None,
+    zameldowanie_kod: str | None = None,
+    zameldowanie_miejscowosc: str | None = None,
+    zameldowanie_gmina: str | None = None,
+    zameldowanie_ulica: str | None = None,
+    zameldowanie_dom: str | None = None,
+    zameldowanie_lokal: str | None = None,
+    zameldowanie_telefon: str | None = None,
+    zamieszkanie_kod: str | None = None,
+    zamieszkanie_miejscowosc: str | None = None,
+    zamieszkanie_gmina: str | None = None,
+    zamieszkanie_ulica: str | None = None,
+    zamieszkanie_dom: str | None = None,
+    zamieszkanie_lokal: str | None = None,
+    zamieszkanie_telefon: str | None = None,
+    korespondencja_kod: str | None = None,
+    korespondencja_miejscowosc: str | None = None,
+    korespondencja_ulica: str | None = None,
+    korespondencja_dom: str | None = None,
+    korespondencja_lokal: str | None = None,
+    korespondencja_telefon: str | None = None,
 ) -> None:
     """Karta osoby: dane do bloków zgłoszenia ZUA i ZZA (art. 36 ust. 10 u.s.u.s.): nazwisko rodowe i obywatelstwo
     (blok IV), kod wykonywanego zawodu, kod oddziału NFZ i adresy. Program ich nie zgaduje i nie podstawia z innego
     pola: wpisuje je człowiek, a osoba musi już być w kartotece. Płeć do bloku IV program czyta z PESEL-u.
-    Zapis zastępuje wszystkie kolumny naraz: puste adresy zamieszkania i korespondencji zapisują się jako puste."""
+    Pole podane zastępuje zapisaną wartość, pole pominięte (None) zostaje z kartoteki, a pusty tekst jest jawnym
+    wyczyszczeniem. Okno i strona wczytują zapisane dane przed zmianą (`dane_zgloszenia_osoby_stan`), więc ich
+    pusty formularz nie kasuje danych, a CLI zostawia pola, których nie poda."""
     pesel = kartoteka.sprawdz_pesel(pesel_tekst)
-    nazwisko_rodowe = nazwisko_rodowe.strip()
-    obywatelstwo = obywatelstwo.strip()
-    if not 1 <= len(nazwisko_rodowe) <= 31:
-        raise NieprawidloweDaneError("Nazwisko rodowe: od 1 do 31 znaków.", kod="place.dane_osoby")
-    if not 1 <= len(obywatelstwo) <= 22:
-        raise NieprawidloweDaneError("Obywatelstwo: od 1 do 22 znaków.", kod="place.dane_osoby")
-    kolumny: dict[str, str | None] = {
-        "nazwisko_rodowe": nazwisko_rodowe,
-        "obywatelstwo": obywatelstwo,
-        "kod_zawodu": _cyfry("Kod wykonywanego zawodu", kod_zawodu, 6),
-        "kod_oddzialu_nfz": _kod_oddzialu_nfz(kod_oddzialu_nfz),
-    }
-    kolumny |= _adres_do_kolumn(
-        "adres zameldowania", "zameldowanie",
-        {
-            "kod": zameldowanie_kod, "miejscowosc": zameldowanie_miejscowosc, "gmina": zameldowanie_gmina,
-            "ulica": zameldowanie_ulica, "dom": zameldowanie_dom, "lokal": zameldowanie_lokal,
-            "telefon": zameldowanie_telefon,
-        },
-        wymagany=True,
-    )
-    kolumny |= _adres_do_kolumn(
-        "adres zamieszkania", "zamieszkanie",
-        {
-            "kod": zamieszkanie_kod, "miejscowosc": zamieszkanie_miejscowosc, "gmina": zamieszkanie_gmina,
-            "ulica": zamieszkanie_ulica, "dom": zamieszkanie_dom, "lokal": zamieszkanie_lokal,
-            "telefon": zamieszkanie_telefon,
-        },
-        wymagany=False,
-    )
-    kolumny |= _adres_do_kolumn(
-        "adres do korespondencji", "korespondencja",
-        {
-            "kod": korespondencja_kod, "miejscowosc": korespondencja_miejscowosc,
-            "ulica": korespondencja_ulica, "dom": korespondencja_dom, "lokal": korespondencja_lokal,
-            "telefon": korespondencja_telefon,
-        },
-        wymagany=False,
-    )
     osoba = kartoteka.znajdz_osobe(conn, pesel)
     if osoba is None:
         raise NieprawidloweDaneError(
-            "Nie ma takiej osoby w kartotece. Najpierw dodaj ją: umowę płacową albo okres właściciela "
+            "Nie ma takiej osoby w kartotece. Najpierw dodaj ją: umowę płacą albo okres właściciela "
             "w profilu ubezpieczonego.",
             kod="place.osoba",
         )
     ubezpieczony_id, imie, nazwisko, _ = osoba
+    przed = kartoteka.dane_zgloszenia_osoby(conn, ubezpieczony_id)
+
+    def zadane(wartosc: str | None, kolumna: str) -> str:
+        if wartosc is None:
+            return przed[kolumna] or ""
+        return wartosc.strip()
+
+    def pola_adresu(prefiks: str, podane: dict[str, str | None]) -> dict[str, str]:
+        return {klucz: zadane(wartosc, f"{prefiks}_{klucz}") for klucz, wartosc in podane.items()}
+
+    nazwisko_rodowe_w = zadane(nazwisko_rodowe, "nazwisko_rodowe")
+    obywatelstwo_w = zadane(obywatelstwo, "obywatelstwo")
+    if not 1 <= len(nazwisko_rodowe_w) <= 31:
+        raise NieprawidloweDaneError("Nazwisko rodowe: od 1 do 31 znaków.", kod="place.dane_osoby")
+    if not 1 <= len(obywatelstwo_w) <= 22:
+        raise NieprawidloweDaneError("Obywatelstwo: od 1 do 22 znaków.", kod="place.dane_osoby")
+    kolumny: dict[str, str | None] = {
+        "nazwisko_rodowe": nazwisko_rodowe_w,
+        "obywatelstwo": obywatelstwo_w,
+        "kod_zawodu": _cyfry("Kod wykonywanego zawodu", zadane(kod_zawodu, "kod_zawodu"), 6),
+        "kod_oddzialu_nfz": _kod_oddzialu_nfz(zadane(kod_oddzialu_nfz, "kod_oddzialu_nfz")),
+    }
+    kolumny |= _adres_do_kolumn(
+        "adres zameldowania", "zameldowanie",
+        pola_adresu("zameldowanie", {
+            "kod": zameldowanie_kod, "miejscowosc": zameldowanie_miejscowosc, "gmina": zameldowanie_gmina,
+            "ulica": zameldowanie_ulica, "dom": zameldowanie_dom, "lokal": zameldowanie_lokal,
+            "telefon": zameldowanie_telefon,
+        }),
+        wymagany=True,
+    )
+    kolumny |= _adres_do_kolumn(
+        "adres zamieszkania", "zamieszkanie",
+        pola_adresu("zamieszkanie", {
+            "kod": zamieszkanie_kod, "miejscowosc": zamieszkanie_miejscowosc, "gmina": zamieszkanie_gmina,
+            "ulica": zamieszkanie_ulica, "dom": zamieszkanie_dom, "lokal": zamieszkanie_lokal,
+            "telefon": zamieszkanie_telefon,
+        }),
+        wymagany=False,
+    )
+    kolumny |= _adres_do_kolumn(
+        "adres do korespondencji", "korespondencja",
+        pola_adresu("korespondencja", {
+            "kod": korespondencja_kod, "miejscowosc": korespondencja_miejscowosc,
+            "ulica": korespondencja_ulica, "dom": korespondencja_dom, "lokal": korespondencja_lokal,
+            "telefon": korespondencja_telefon,
+        }),
+        wymagany=False,
+    )
     with operacja(conn, kontekst), transakcja(conn):
-        przed = kartoteka.dane_zgloszenia_osoby(conn, ubezpieczony_id)
         kartoteka.ustaw_dane_zgloszenia_osoby(conn, ubezpieczony_id, kolumny)
         dziennik.zapisz(
             conn,
@@ -1333,6 +1426,17 @@ def zapisz_dane_zgloszenia_osoby(
             dane_przed={k: przed[k] for k in _KOLUMNY_W_DZIENNIKU},
             dane_po={"osoba": f"{imie} {nazwisko}", **{k: kolumny[k] for k in _KOLUMNY_W_DZIENNIKU}},
         )
+
+
+def dane_zgloszenia_osoby_stan(conn: sqlite3.Connection, *, pesel_tekst: str) -> dict[str, str]:
+    """Zapisane dane do zgłoszenia osoby jako teksty do formularza (kolumny bez PESEL-u). Brak wartości to pusty tekst.
+    Okno i strona wczytują je przed zmianą, żeby pusty formularz nie skasował zapisanych adresów."""
+    pesel = kartoteka.sprawdz_pesel(pesel_tekst)
+    osoba = kartoteka.znajdz_osobe(conn, pesel)
+    if osoba is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return {klucz: "" if wartosc is None else str(wartosc)
+            for klucz, wartosc in kartoteka.dane_zgloszenia_osoby(conn, osoba[0]).items()}
 
 
 def _liczba_calkowita(tekst: str | None, pole: str) -> int | None:
@@ -1900,7 +2004,7 @@ def _sprawdz_progi(*, podstawa_er: Decimal, ograniczenie_roczne: Decimal, rok: i
 
 def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
     """Suma kwot zasiłków wypłaconych przez płatnika za miesiąc (RSA III.B p6). Zasiłek bez kwoty,
-    wypłacany przez ZUS, nie wchodzi do listy."""
+    wypłacany przez ZUS, nie wchodzi do listy. Wyrównanie do 100 % (art. 31 ust. 4) idzie na listę miesiąca wniosku."""
     return sum(
         (
             z.kwota
@@ -1908,12 +2012,13 @@ def _zasilek_platnika_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_nal
             if z.kwota is not None
         ),
         Decimal(0),
-    )
+    ) + place_zasilek_zus.wyrownanie_do_wyplaty_w_miesiacu(conn, umowa_id, miesiac_naleznosci)
 
 
 def _zasilek_macierzynski_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
     """Część zasiłku płatnika, która jest zasiłkiem macierzyńskim (kody 311, 319, 327). Tylko ona wchodzi
-    do zwolnienia z art. 21 ust. 1 pkt 148 i 152–154; zasiłek chorobowy i pozostałe są opodatkowane."""
+    do zwolnienia z art. 21 ust. 1 pkt 148 i 152–154; zasiłek chorobowy i pozostałe są opodatkowane. Wyrównanie
+    do 100 % jest zasiłkiem macierzyńskim, więc idzie tu też."""
     return sum(
         (
             z.kwota
@@ -1921,7 +2026,7 @@ def _zasilek_macierzynski_umowy(conn: sqlite3.Connection, umowa_id: int, miesiac
             if z.kwota is not None and z.kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO
         ),
         Decimal(0),
-    )
+    ) + place_zasilek_zus.wyrownanie_do_wyplaty_w_miesiacu(conn, umowa_id, miesiac_naleznosci)
 
 
 def _kwota_grosze(tekst: str, pole: str) -> Decimal:
@@ -2097,19 +2202,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
-def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> bool:
-    """Czy ta lista niesie wpłaty PPK za umowę. Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia
-    roku cyklu (art. 23 ust. 6 ustawy o PPK), chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat
-    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie wymaga wniosku złożonego do końca lutego
-    (ust. 9), a program wniosku nie zapisuje, więc nie zgaduje i odmawia."""
+def _ppk_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> tuple[bool, str | None]:
+    """Czy ta lista niesie wpłaty PPK za umowę i uwaga dla wołającego, gdy zero wynika z wieku.
+    Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia roku cyklu (art. 23 ust. 6 ustawy o PPK),
+    chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat
+    w tym oknie daje wpłaty tylko na wniosek złożony do końca lutego (ust. 9). Wniosek wpisuje się zmianą
+    umowy na uczestnictwo (`ppk` uczestniczy); bez tego lista nie niesie wpłat, a uwaga to mówi wprost."""
     if umowa.ppk == "uczestniczy":
-        return True
+        return True, None
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
-        return False
+        return False, None
     rezygnacja = umowa.ppk_rezygnacja
     wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
     if data_wyplaty < wznowienie:
-        return False
+        return False, None
     koniec_okna = wznowienie - timedelta(days=1)
 
     def ukonczyl_w_oknie(lata: int) -> bool:
@@ -2118,17 +2224,16 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
         )
 
     if ukonczyl_w_oknie(70):
-        return False
+        return False, None
     if ukonczyl_w_oknie(55):
-        raise NieprawidloweDaneError(
-            f"Umowa nr {umowa.id}: uczestnik PPK ukończył 55 lat po rezygnacji z {umowa.ppk_rezygnacja:%d.%m.%Y}, "
-            f"a wpłaty wracają od {wznowienie:%d.%m.%Y}. Przy takim wieku wpłaty idą tylko na wniosek złożony "
-            "do końca lutego (art. 23 ust. 9 ustawy o PPK), a program nie zapisuje wniosku. Gdy wniosek jest, "
-            "zmień umowę na uczestnictwo PPK (skoryguj, ppk uczestniczy, bez daty rezygnacji). Gdy wniosku nie "
-            "ma, nie dopisuj tej umowy do listy z wypłatą od tego miesiąca.",
-            kod="place.ppk",
+        uwaga = (
+            f"Uczestnik PPK skończył 55 lat po rezygnacji z {rezygnacja:%d.%m.%Y}, a wpłaty wracają od "
+            f"{wznowienie:%d.%m.%Y} tylko na wniosek złożony do końca lutego (art. 23 ust. 9 ustawy o PPK). "
+            "Bez wniosku ta lista nie niesie wpłat PPK. Wniosek wpisuje się zmianą umowy na uczestnictwo "
+            "(skoryguj, ppk uczestniczy, bez daty rezygnacji); od tej zmiany pozycje niosą wpłaty."
         )
-    return True
+        return False, uwaga
+    return True, None
 
 
 def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
@@ -2167,9 +2272,10 @@ def _licz_pozycje(
     dni_przepracowane: int | None = None,
     samochod_odplatnosc: Decimal = Decimal("0"),
     ppk_przychod: Decimal | None = None,
-) -> obliczenia.WynikPozycji:
+    potwierdz_naleznosc_ppk: bool = False,
+) -> tuple[obliczenia.WynikPozycji, str | None]:
     """Wszystkie odmowy związane z liczeniem jednej pozycji, potem czyste
-    wyliczenie. Zwraca kwoty po zaokrągleniach.
+    wyliczenie. Zwraca kwoty po zaokrągleniach i uwagę o wpłatach PPK (None, gdy jej nie ma).
 
     `brutto` to wynagrodzenie w gotówce. Świadczenie w naturze (`natura_kwota` i samochód
     służbowy) dochodzi do przychodu, ale nie do netto. `autorskie` to część gotówki z praw
@@ -2239,14 +2345,17 @@ def _licz_pozycje(
     )
     if dni_przepracowane is not None:
         # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
-        # wymiaru etatu. Próg FP wyżej tego wymiaru nie zależy, więc zostaje bez mnożenia.
-        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
-        if brutto < minimum_odmowy:
+        # wymiaru etatu. Za każdy dzień zwolnienia lekarskiego stawka miesięczna maleje o 1/30 (§ 11 ust. 1 i 2
+        # rozporządzenia MPiPS z 29.05.1996 r., Dz.U. 2017 poz. 927), a chorobowe z art. 92 Kodeksu pracy jest
+        # osobną kwotą. Z minimum za przepracowaną część porównuje się więc brutto bez chorobowego.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, prog_fp)
+        placa_za_prace = brutto - wynagrodzenie_chorobowe
+        if placa_za_prace < minimum_odmowy:
             raise NieprawidloweDaneError(
-                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
-                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
-                "Pozycja nie zostanie zapisana.",
+                f"Wynagrodzenie {_kwota_tekst(placa_za_prace)} zł za {dni_przepracowane} dni przepracowanych "
+                f"(bez wynagrodzenia chorobowego) jest poniżej minimalnego wynagrodzenia proporcjonalnego "
+                f"{_kwota_tekst(minimum_odmowy)} zł (minimum za okres pomniejszone o {dni_choroby} dni choroby "
+                f"razy wymiar etatu {umowa.wymiar_etatu}). Pozycja nie zostanie zapisana.",
                 kod="place.minimalne",
             )
 
@@ -2285,6 +2394,10 @@ def _licz_pozycje(
     kup_bazowe = umowa.kup
     if umowa.kup == "tworca":
         kup_bazowe = "podstawowe" if umowa.rodzaj == "umowa_o_prace" else "procent20"
+    # Art. 31a ust. 7 ustawy o PIT: po ustaniu stosunku prawnego płatnik pomija oświadczenie z art. 32 ust. 7
+    # (KUP podwyższony, 300 zł), więc zostaje KUP podstawowy 250 zł. Wniosek z art. 32 ust. 6 (KUP brak) działa dalej.
+    if przychod_ppk_po_ustaniu and kup_bazowe == "podwyzszone":
+        kup_bazowe = "podstawowe"
 
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
     # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
@@ -2293,7 +2406,7 @@ def _licz_pozycje(
     podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
-    ppk_uczestniczy = _ppk_uczestniczy_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
+    ppk_uczestniczy, uwaga_ppk = _ppk_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
@@ -2301,8 +2414,7 @@ def _licz_pozycje(
     nierezydent = _ryczalt_nierezydenta(conn, umowa)
     ryczalt = not nierezydent and kartoteka.pozycja_idzie_ryczaltem(
         conn,
-        ubezpieczony_id=umowa.ubezpieczony_id,
-        rodzaj=umowa.rodzaj,
+        umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
         przychod=przychod,
     )
@@ -2358,9 +2470,11 @@ def _licz_pozycje(
             wykorzystane=wykorzystane,
         )
     )
+    # Po ustaniu umowy płatnik pomija też oświadczenie o zwolnieniu z art. 21 ust. 1 pkt 152–154 (art. 31a ust. 7 i 8
+    # ustawy o PIT), tak jak PIT-2 i wniosek z art. 31c. Pkt 148 zostaje.
     zwolniony_152 = (
         Decimal("0")
-        if ryczalt or nierezydent
+        if ryczalt or nierezydent or przychod_ppk_po_ustaniu
         else _zwolnienie_152_154(
             umowa,
             brutto=przychod_zwolnienia - zwolniony,
@@ -2381,7 +2495,7 @@ def _licz_pozycje(
         stawki=stawki,
         wykorzystane=wykorzystane + zwolniony + zwolniony_152,
     )
-    zasilek_zw_152 = _zwolnienie_152_154(
+    zasilek_zw_152 = Decimal("0") if przychod_ppk_po_ustaniu else _zwolnienie_152_154(
         umowa,
         brutto=zasilek_macierzynski - zasilek_zw_148,
         data_wyplaty=data_wyplaty,
@@ -2492,10 +2606,13 @@ def _licz_pozycje(
             miesiac_przed=przed_miesiaca,
         )
 
-    wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)
+    # Art. 31a ust. 7 ustawy o PIT: po ustaniu stosunku prawnego płatnik przy obliczaniu zaliczki pomija wnioski
+    # i oświadczenia złożone wcześniej (wniosek z art. 31c, PIT-2). Pozycja z samym przychodem PPK po ustaniu
+    # umowy liczy się więc bez nich: zaliczka 12 % z przychodu, bez pomniejszenia.
+    wynik = wylicz(pit2=umowa.pit2 and not przychod_ppk_po_ustaniu, bez_zaliczki=False)
     # Wniosek z art. 31c: dopóki dochód u tego płatnika w roku (łącznie z tą pozycją) nie przekroczy
     # progu, zaliczki się nie pobiera. Po przekroczeniu zaliczki liczy się bez pomniejszenia z art. 31b.
-    if umowa.wniosek_31c and not (ryczalt or nierezydent):
+    if umowa.wniosek_31c and not (ryczalt or nierezydent or przychod_ppk_po_ustaniu):
         przed = lista_plac.suma_roku_wyplaty_osoby(
             conn, umowa.ubezpieczony_id, rok=data_wyplaty.year, kolumna="podstawa_pit"
         )
@@ -2504,23 +2621,31 @@ def _licz_pozycje(
         else:
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
-    if wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
-        if brutto == 0 and umowa.obowiazuje_do is not None and umowa.obowiazuje_do < pierwszy:
+    if wynik.netto < Decimal("0") and przychod_ppk_po_ustaniu and umowa.obowiazuje_do is not None:
+        # Płatnik wpłaca zaliczkę z własnych środków, a ujemne netto staje się należnością od uczestnika.
+        # Bez wyraźnego potwierdzenia pozycji nie zapisuje się, bo program nie zgaduje, kto ma tę kwotę zapłacić.
+        if not potwierdz_naleznosc_ppk:
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
-                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
-                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje. Jeśli "
-                "uczestnik złożył wniosek z art. 31c PIT (niepobieranie zaliczek), zaznacz go w kartotece umowy: "
-                "przy dochodzie u tego płatnika w roku nie większym niż próg pozycja przejdzie bez zaliczki.",
+                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). "
+                f"Stały KUP {wynik.kup_staly} zł zostawia podstawę zaliczki {wynik.podstawa_pit} zł, a zaliczka "
+                f"({wynik.zaliczka} zł) nie ma z czego być pobrana, bo wynagrodzenia w tym miesiącu nie ma. "
+                "Pozycja zapisze się tylko z potwierdzeniem: płatnik wpłaci zaliczkę z własnych środków, a "
+                f"{-wynik.netto} zł stanie się należnością od uczestnika, nie wypłatą. Potwierdź: w CLI opcją "
+                "--potwierdz-naleznosc-ppk, w oknie polem „Płatnik wpłaca zaliczkę z własnych środków”, na stronie "
+                "tym samym polem. Drugą drogą jest nie dopisywać tej pozycji: wtedy lista nie przejdzie kontroli "
+                "przychodu PPK. Wniosek z art. 31c ani PIT-2 nie zmieniają tej zaliczki: po ustaniu stosunku "
+                "prawnego płatnik pomija wnioski i oświadczenia złożone wcześniej (art. 31a ust. 7 ustawy o PIT).",
                 kod="place.ppk",
             )
+    elif wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na zaliczkę od przychodu PPK z przekazania "
             f"({przychod_ppk} zł). Zaliczka idzie z wynagrodzenia w tym miesiącu, więc wpisz wynagrodzenie "
             "w gotówce tej umowy.",
             kod="place.ppk",
         )
-    if wynik.netto < Decimal("0"):
+    elif wynik.netto < Decimal("0"):
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na składki i zaliczkę od świadczeń "
             f"w naturze ({natura} zł). Natura nie jest wypłacana, więc składki i zaliczka idą z gotówki: "
@@ -2533,7 +2658,7 @@ def _licz_pozycje(
         ograniczenie_roczne=ograniczenie_roczne,
         rok=data_wyplaty.year,
     )
-    return wynik
+    return wynik, uwaga_ppk
 
 
 def utworz_liste_plac(
@@ -2576,6 +2701,15 @@ def utworz_liste_plac(
         return id_nowy
 
 
+@dataclass(frozen=True)
+class WynikPozycjiListy:
+    """Dopisana pozycja i uwagi, które nie są odmową, a zmieniają skutek pozycji (np. zero wpłat PPK z wieku).
+    Uwagi wracają w wyniku, więc okno, strona i CLI pokazują je tak samo."""
+
+    id: int
+    uwagi: tuple[str, ...]
+
+
 def dodaj_pozycje_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2592,8 +2726,10 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
-) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
+    potwierdz_naleznosc_ppk: bool = False,
+) -> WynikPozycjiListy:
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Wynik niesie `id` pozycji i uwagi bez odmowy
+    (np. zero wpłat PPK z wieku 55+ bez wniosku). `brutto_tekst` to wynagrodzenie
     w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
@@ -2602,8 +2738,10 @@ def dodaj_pozycje_listy_plac(
     Pusta kwota to zero. Odmowy: lista
     zatwierdzona, umowa nieistniejąca albo nieobejmująca miesiąca, brak stopy, brak
     reguły na rok, 30-krotność narastająco, data rachunku przy wynagrodzeniu pracownika,
-    zasiłek w pozycji ryczałtowej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
-    i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy."""
+    zasiłek w pozycji ryczałtowanej. Data rachunku (opcjonalna) jest dowodem kosztu zlecenia
+    i zarządu w KPiR; pusta to dowód dzień zatwierdzenia listy.
+    `potwierdz_naleznosc_ppk` przyjmuje pozycję z przychodem PPK po ustaniu umowy, której zaliczkę płatnik
+    wpłaci z własnych środków: ujemne netto idzie wtedy do należności od uczestnika, a wypłata to 0."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(
@@ -2624,8 +2762,8 @@ def dodaj_pozycje_listy_plac(
     _sprawdz_dzielo_na_rzecz_pracodawcy(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
     zasilek_macierzynski = _zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci)
-    if lista_plac.zasilek_w_innej_liscie(conn, umowa_id, lista.miesiac_naleznosci, lista_id=lista_id):
-        # Zasiłek za miesiąc wypłaca się raz: niesie go pierwsza pozycja tej umowy, a druga lista za ten miesiąc już nie.
+    if lista_plac.zasilek_w_zatwierdzonej_liscie(conn, umowa_id, lista.miesiac_naleznosci, lista_id=lista_id) is not None:
+        # Zasiłek za miesiąc wypłaca się raz: zatwierdzona lista tej umowy go już niesie, więc ta pozycja liczy się bez niego.
         zasilek_platnika = zasilek_macierzynski = Decimal(0)
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
     # Przychód PPK z wpłat przekazanych w miesiącu wypłaty (art. 11 ust. 1 ustawy o PIT) dopisuje się do
@@ -2633,10 +2771,10 @@ def dodaj_pozycje_listy_plac(
     ppk_przychod: Decimal | None = None
     if lista.ppk_od_nastepnego:
         ppk_przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty).get(umowa_id, Decimal(0))
-        if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_innej_liscie(
+        if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_zatwierdzonej_liscie(
             conn, umowa_id, okres_wyplaty, lista_id=lista_id
-        ):
-            # Przychód z tej wpłaty już stoi w innej liście z wypłatą w tym miesiącu. Przychód z jednej
+        ) is not None:
+            # Przychód z tej wpłaty już wchodzi do zatwierdzonej listy z wypłatą w tym miesiącu. Przychód z jednej
             # wpłaty wchodzi do jednej listy, więc ta pozycja liczy się z przychodem PPK równym 0.
             ppk_przychod = Decimal(0)
     ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
@@ -2700,7 +2838,7 @@ def dodaj_pozycje_listy_plac(
                 kod="place.natura",
             )
         samochod_odplatnosc = _kwota(samochod_odplatnosc_tekst, "Odpłatność za samochód")
-    wynik = _licz_pozycje(
+    wynik, uwaga_ppk = _licz_pozycje(
         conn,
         umowa=umowa,
         lista_id=lista_id,
@@ -2721,10 +2859,16 @@ def dodaj_pozycje_listy_plac(
         dni_przepracowane=dni_przepracowane,
         samochod_odplatnosc=samochod_odplatnosc,
         ppk_przychod=ppk_przychod,
+        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
     )
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
+    # Ujemne netto nie mieści się w kolumnie wypłaty (CHECK tylko na cyfry): wypłata to 0, a kwota
+    # ujemnego netto idzie do należności od uczestnika. Dodatnie netto zostaje bez zmian.
+    naleznosc = max(Decimal(0), -wynik.netto)
+    kwoty["netto"] = max(Decimal(0), wynik.netto)
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
+    uwagi: tuple[str, ...] = () if uwaga_ppk is None else (uwaga_ppk,)
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2739,6 +2883,9 @@ def dodaj_pozycje_listy_plac(
                 stan_zatwierdzonych=stan,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
+                # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
+                ryczalt_zlecenia=wynik.ryczalt_zlecenia,
+                naleznosc_od_uczestnika=naleznosc,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2755,13 +2902,16 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "ryczalt_zlecenia": str(int(wynik.ryczalt_zlecenia)),
+                "naleznosc_od_uczestnika": str(naleznosc),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
                 "samochod_odplatnosc": str(samochod_odplatnosc),
+                "uwaga_ppk": uwaga_ppk,
             },
         )
-        return id_nowy
+        return WynikPozycjiListy(id=id_nowy, uwagi=uwagi)
 
 
 #: Rodzaje nieobecności z listy, które program liczy i zgłasza w RSA: nazwa z CLI
@@ -3033,13 +3183,17 @@ def _przeniesiona_podstawa(
     (wpis sprzed migracji 0267 albo zasiłek wypłacany przez ZUS) bierze podstawę podaną przez płatnika; bez niej to
     odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą. Podana podstawa bez
     kontynuacji (brak poprzedniej niezdolności albo przerwa dłuższa niż miesiąc) to odmowa, a nie ciche pominięcie."""
+    # Kontynuacja idzie przez te same umowy, co wynagrodzenie w podstawie: nowa umowa bez przerwy to ten sam zasiłek
+    # (art. 43 nie różnicuje tytułów), więc jej podstawa nie jest ustalana na nowo.
+    umowy = sorted(_umowy_bez_przerwy(conn, umowa_id))
+    marki = ", ".join("?" * len(umowy))
     wiersz = conn.execute(
         "SELECT okres_do, podstawa FROM ("
-        "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
+        f"SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id IN ({marki}) "
         "UNION ALL "
-        "SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id = ?"
+        f"SELECT okres_do, podstawa_wymiaru FROM nieobecnosc_zus_rsa WHERE umowa_placowa_id IN ({marki}) "
         ") WHERE okres_do < ? ORDER BY okres_do DESC LIMIT 1",
-        (umowa_id, umowa_id, okres_od.isoformat()),
+        (*umowy, *umowy, okres_od.isoformat()),
     ).fetchone()
     if wiersz is None:
         if podstawa_przejeta is not None:
@@ -3226,6 +3380,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     _sprawdz_pola_kodu(
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
+    if kod_swiadczenia == "319":
+        _sprawdz_brak_wniosku_przy_319(conn, umowa_id, okres_od)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
@@ -3242,17 +3398,25 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
     )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
+    if kod_swiadczenia == "311":
+        _sprawdz_wniosek_przy_311(conn, umowa_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
+    wyrownanie_kandydaci: list[tuple[int, Decimal, int]] = []
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
-        _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
+        wyrownanie_kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
         _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
+    if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100 and not platnik_wyplaca:
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % wypłaca płatnik, a ten zasiłek wypłaca ZUS: wniosku nie ma gdzie wpisać. "
+            "Usuń wniosek o wyrównanie.",
+            kod="place.nieobecnosci",
+        )
     liczba_dni: int | None = None
     kwota: Decimal | None = None
     podwyzszenie_art_31: Decimal | None = None
-    wyrownanie_kwota: Decimal | None = None
     podstawa: Decimal | None = None
     podstawa_przejeta = _podstawa_przejeta(podstawa_przejeta_tekst)
     if not platnik_wyplaca and podstawa_przejeta is not None:
@@ -3272,8 +3436,6 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             )
         else:
             kwota = place_zasilki.kwota_zasilku(podstawa, liczba_dni, stopa, na_dzien=okres_od)
-        if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
-            wyrownanie_kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, liczba_dni, na_dzien=okres_od)
         if kod_swiadczenia in place_zasilki.KODY_ZASILKU_MACIERZYNSKIEGO:
             # Art. 31 ust. 3a i 3c: miesięczna kwota zasiłku poniżej świadczenia rodzicielskiego podwyższana do tej kwoty,
             # za część miesiąca proporcjonalnie. Kwota zasiłku, która idzie do DRA, zawiera podwyższenie (RSA: kod 311).
@@ -3370,8 +3532,20 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             wymiar_pracy=pola_macierzynskiego.wymiar_pracy,
             nie_wykorzystano_urlopu_rodzicielskiego=pola_macierzynskiego.nie_wykorzystano_urlopu_rodzicielskiego,
             wyrownanie_do_100=pola_macierzynskiego.wyrownanie_do_100,
-            wyrownanie_macierzynskiego=wyrownanie_kwota,
+            wyrownanie_macierzynskiego=None,
         )
+        # Wniosek z art. 31 ust. 4 wpisany z tym zasiłkiem wyrównuje zasiłki 311 pierwszego roku tej umowy: kwota
+        # idzie na listę miesiąca tego zasiłku, jak zasiłek, którego dotyczy.
+        if wyrownanie_kandydaci and porod is not None:
+            _zapisz_wyrownanie(
+                conn,
+                umowa_id=umowa_id,
+                data_porodu=porod,
+                miesiac_naleznosci=miesiac_naleznosci,
+                kandydaci=wyrownanie_kandydaci,
+                zasilek_id=id_nowy,
+                na_dzien=okres_od,
+            )
         dziennik.zapisz(
             conn,
             operacja="nieobecnosc_zus_rsa_dodana",
@@ -3409,6 +3583,97 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
+
+
+def zloz_wniosek_wyrownania_macierzynskiego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    data_porodu_tekst: str,
+) -> WynikWnioskuWyrownania:
+    """Wniosek o jednorazowe wyrównanie do 100 % (art. 31 ust. 4) w miesiącu bez nowego zasiłku 311: ta sama funkcja
+    co CLI `place zasilek-zus wniosek-wyrownania`, okno, strona i tryb zdalny. Wyrównuje zasiłki 311 pierwszego roku
+    życia dziecka tej umowy, które go jeszcze nie mają, a kwota idzie na listę za `miesiac_naleznosci`. Odmowa bez
+    zapisu, gdy nie ma czego wyrównać, wniosek za ten poród już jest, umowa ma pozycję w tym miesiącu, DRA za ten
+    miesiąc jest złożona albo wypłaca ZUS. Zwraca numer wniosku i komunikat, którego DRA za ten miesiąc nie zbuduje."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
+    if umowa.rodzaj != "umowa_o_prace":
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % dotyczy pracownika z umową o pracę. Zleceniobiorca i członek zarządu nie mają tej ścieżki.",
+            kod="place.nieobecnosci",
+        )
+    pierwszy, _ = kartoteka.granice_miesiaca(miesiac_naleznosci)
+    porod = _data(data_porodu_tekst, "Data porodu")
+    zgloszonych, _ = _liczba_do_art_61_ust_2(conn, pierwszy.year)
+    if not place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=pierwszy):
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % wypłaca płatnik, a zasiłki za ten rok wypłaca ZUS: wniosku nie ma gdzie wpisać.",
+            kod="place.nieobecnosci",
+        )
+    kandydaci = _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, pierwszy)
+    if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez wyrównania. "
+            "Wyrównanie wchodzi do pozycji, więc wniosek składa się przed nią.",
+            kod="place.nieobecnosci",
+        )
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    if okres_zlozony is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
+            "Wyrównanie nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
+            kod="place.zasilek",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_wniosku = _zapisz_wyrownanie(
+            conn,
+            umowa_id=umowa_id,
+            data_porodu=porod,
+            miesiac_naleznosci=miesiac_naleznosci,
+            kandydaci=kandydaci,
+            zasilek_id=None,
+            na_dzien=pierwszy,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wyrownanie_macierzynskiego_zlozone",
+            encja="wniosek_wyrownania_macierzynskiego",
+            encja_id=id_wniosku,
+            dane_po={
+                "umowa_placowa_id": umowa_id,
+                "miesiac_naleznosci": miesiac_naleznosci,
+                "data_porodu": porod.isoformat(),
+                "zasilek_id": None,
+                "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _ in kandydaci],
+            },
+        )
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
+    return WynikWnioskuWyrownania(id=id_wniosku, komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci))
+
+
+@dataclass(frozen=True)
+class WynikWnioskuWyrownania:
+    """Złożony wniosek o wyrównanie: numer i komunikat dla okna, strony i CLI."""
+
+    id: int
+    komunikat: str
+
+
+def _komunikat_wniosku(id_wniosku: int, miesiac_naleznosci: str) -> str:
+    """Tekst po złożeniu wniosku. Mówi od razu, czego DRA nie zbuduje, bo wiersza RSA dla wyrównania program nie
+    zapisuje: źródła nie podają jego okresu ani liczby dni."""
+    return (
+        f"Złożono wniosek o wyrównanie do 100 % nr {id_wniosku} na listę za {miesiac_naleznosci}. "
+        "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje: wiersza RSA dla wyrównania nie zapisuje, "
+        "bo źródła nie podają jego okresu i liczby dni. Złóż DRA w ePłatniku z kwotami z listy płac albo, gdy lista "
+        "nie ma jeszcze pozycji tej umowy, cofnij wniosek."
+    )
 
 
 #: Rodzaje, przy których wyjątek z art. 34 zdanie drugie dotyczy chorego dziecka w wieku do 2 lat: pkt 2 (chore
@@ -3677,11 +3942,82 @@ def _kwota_zasilku_bezrobotnego(pobiera: bool | None, wpisana: str) -> Decimal |
     return place_zasilki.zasilek_bezrobotny_po_zaliczce(parsuj_kwote(wpisana))
 
 
+def _zapisz_wyrownanie(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    data_porodu: date,
+    miesiac_naleznosci: str,
+    kandydaci: list[tuple[int, Decimal, int]],
+    zasilek_id: int | None,
+    na_dzien: date,
+) -> int:
+    """Zapisuje wniosek i wyrównanie na zasiłkach 311 pierwszego roku, które wniosek obejmuje. Kwota każdego wiersza
+    to 18,5 % jego podstawy za jego dni; cały wniosek idzie na listę `miesiac_naleznosci`. Wołający ma transakcję."""
+    id_wniosku = place_zasilek_zus.wstaw_wniosek(
+        conn,
+        umowa_id=umowa_id,
+        data_porodu=data_porodu,
+        miesiac_naleznosci=miesiac_naleznosci,
+        zasilek_id=zasilek_id,
+    )
+    for id_wyrownywanego, podstawa, dni in kandydaci:
+        kwota = place_zasilki.kwota_wyrownania_macierzynskiego(podstawa, dni, na_dzien=na_dzien)
+        conn.execute(
+            "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = ?, "
+            "wyrownanie_miesiac_naleznosci = ? WHERE id = ?",
+            (str(kwota), miesiac_naleznosci, id_wyrownywanego),
+        )
+    return id_wniosku
+
+
+def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> None:
+    """Art. 31 ust. 4: wyrównanie przysługuje, gdy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia
+    zasiłku za urlop rodzicielski. Zasiłek 319 w tym roku po złożonym wniosku wyklucza wyrównanie, więc odmawia."""
+    for wniosek in place_zasilek_zus.wnioski_umowy(conn, umowa_id):
+        koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(wniosek.data_porodu)
+        if wniosek.data_porodu <= okres_od < koniec_roku:
+            raise NieprawidloweDaneError(
+                "Wniosek o wyrównanie do 100 % za ten poród jest już złożony. Wyrównanie nie przysługuje, gdy w "
+                "pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319, art. 31 ust. 4), "
+                "więc 319 w tym roku odmawia.",
+                kod="place.nieobecnosci",
+            )
+
+
+def _sprawdz_wniosek_przy_311(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date, wyrownanie_do_100: bool | None
+) -> None:
+    """Zasiłek 311 z pierwszego roku życia dodany po wniosku o wyrównanie za ten poród nie dostaje wyrównania: wniosek
+    wyrównuje tylko zasiłki, które były w programie w chwili złożenia. Odmawia przed zapisem, z drogą. Wpis z flagą
+    wniosku ma własną odmowę (`_sprawdz_wyrownanie_macierzynskiego`), a zasiłek po pierwszym roku nie należy do wniosku."""
+    if data_porodu is None or wyrownanie_do_100:
+        return
+    wniosek = place_zasilek_zus.wniosek_dla_porodu(conn, umowa_id, data_porodu)
+    if wniosek is None or not data_porodu <= okres_od < place_zasilki.koniec_pierwszego_roku_zycia(data_porodu):
+        return
+    if wniosek.zasilek_id is None:
+        droga = f"cofnij wniosek nr {wniosek.id} (`place zasilek-zus wniosek-wyrownania-usun --id {wniosek.id}`)"
+    else:
+        droga = (
+            f"cofnij wniosek przez usunięcie wpisu 311 nr {wniosek.zasilek_id}, z którym go złożono "
+            f"(`place zasilek-zus usun --id {wniosek.zasilek_id}`)"
+        )
+    raise NieprawidloweDaneError(
+        f"Wniosek o wyrównanie do 100 % za poród {data_porodu.isoformat()} jest już złożony i nie obejmie tego zasiłku 311: "
+        "wyrównuje tylko zasiłki z pierwszego roku, które były w programie w chwili złożenia. "
+        f"Droga: {droga}, dodaj zasiłek, złóż wniosek ponownie.",
+        kod="place.nieobecnosci",
+    )
+
+
 def _sprawdz_wyrownanie_macierzynskiego(
     conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date
-) -> None:
+) -> list[tuple[int, Decimal, int]]:
     """Art. 31 ust. 4: wyrównanie do 100 % płaci się na wniosek po pierwszym roku życia dziecka, gdy w tym roku nie
-    wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry."""
+    wykorzystano ani jednego dnia zasiłku za urlop rodzicielski (319). Wcześniej program odmawia, nie wypłaca z góry.
+    Wniosek wpisany z zasiłkiem `okres_od` wyrównuje zasiłki 311 w wariancie 81,5 % z pierwszego roku tej umowy, które
+    nie mają jeszcze wyrównania. Zwraca je jako (id, podstawa, dni): kwotę liczy wołający po zapisie wpisu."""
     if data_porodu is None:
         raise NieprawidloweDaneError("Wyrównanie do 100 % wymaga daty porodu.", kod="place.nieobecnosci")
     koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(data_porodu)
@@ -3689,6 +4025,12 @@ def _sprawdz_wyrownanie_macierzynskiego(
         raise NieprawidloweDaneError(
             f"Wyrównanie do 100 % (art. 31 ust. 4) płaci się po pierwszym roku życia dziecka, czyli od "
             f"{koniec_roku.isoformat()}. Wcześniej program odmawia.",
+            kod="place.nieobecnosci",
+        )
+    if place_zasilek_zus.wniosek_dla_porodu(conn, umowa_id, data_porodu) is not None:
+        raise NieprawidloweDaneError(
+            "Wniosek o wyrównanie do 100 % za ten poród jest już złożony. Drugi wniosek wyrównałby te same zasiłki "
+            "po raz drugi.",
             kod="place.nieobecnosci",
         )
     wziete = conn.execute(
@@ -3702,6 +4044,25 @@ def _sprawdz_wyrownanie_macierzynskiego(
             "nie przysługuje (art. 31 ust. 4).",
             kod="place.nieobecnosci",
         )
+    wiersze = conn.execute(
+        "SELECT id, podstawa_wymiaru, liczba_dni FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '311' AND wariant_wniosku = 'art_30a' "
+        "AND data_porodu = ? AND okres_od >= ? AND okres_od < ? AND wyrownanie_macierzynskiego IS NULL ORDER BY id",
+        (umowa_id, data_porodu.isoformat(), data_porodu.isoformat(), koniec_roku.isoformat()),
+    ).fetchall()
+    if not wiersze:
+        raise NieprawidloweDaneError(
+            "Wyrównanie do 100 % (art. 31 ust. 4) nie ma czego wyrównywać: w pierwszym roku życia dziecka nie ma "
+            "zasiłku macierzyńskiego 311 w wariancie 81,5 % tej umowy, który nie był wyrównany.",
+            kod="place.nieobecnosci",
+        )
+    for _, podstawa, dni in wiersze:
+        if podstawa is None or dni is None:
+            raise NieprawidloweDaneError(
+                "Zasiłek 311 z pierwszego roku nie ma zapisanej podstawy albo liczby dni, więc wyrównania nie da się policzyć.",
+                kod="place.nieobecnosci",
+            )
+    return [(int(w[0]), Decimal(w[1]), int(w[2])) for w in wiersze]
 
 
 def _sprawdz_wniosek_30a(
@@ -3742,14 +4103,30 @@ def _sprawdz_wniosek_30a(
     return wniosek, porod
 
 
+#: Art. 9 ust. 4 ustawy zasiłkowej (wejście w życie z 1.01.2027): niezależnie od liczby tytułów ubezpieczenia
+#: chorobowego ustala się jeden okres zasiłkowy. Przed tą datą okres liczy się w ramach jednej umowy.
+_JEDEN_OKRES_ZASILKOWY_OD = date(2027, 1, 1)
+
+
+def _umowy_okresu_zasilkowego(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> frozenset[int]:
+    """Umowy, z których niezdolności wchodzą do okresu zasiłkowego nowej niezdolności z dnia `okres_od`: od
+    1.01.2027 wszystkie tytuły tej osoby (art. 9 ust. 4), wcześniej sama ta umowa."""
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if okres_od < _JEDEN_OKRES_ZASILKOWY_OD or umowa is None:
+        return frozenset({umowa_id})
+    return frozenset(u.id for u in kartoteka.lista_umow(conn) if u.ubezpieczony_id == umowa.ubezpieczony_id)
+
+
 def _sprawdz_okres_zasilkowy(
     conn: sqlite3.Connection, umowa_id: int, okres_od: date, okres_do: date, przyczyna_100: str | None
 ) -> None:
-    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy tej umowy z dnia `okres_od` nie przekracza limitu okresu
-    zasiłkowego. Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed
-    wdrożenia programu w bazie nie ma."""
-    wczesniej = [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, umowa_id)]
-    wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, umowa_id)]
+    """Art. 8 i 9 ustawy zasiłkowej: zasiłek chorobowy z dnia `okres_od` nie przekracza limitu okresu zasiłkowego.
+    Wchodzą zasiłki 313 i dni wynagrodzenia za chorobę (331) zapisane w programie; niezdolności sprzed wdrożenia
+    programu w bazie nie ma. Od 1.01.2027 liczone są ze wszystkich umów tej osoby."""
+    wczesniej: list[tuple[date, date, str | None]] = []
+    for id_umowy in sorted(_umowy_okresu_zasilkowego(conn, umowa_id, okres_od)):
+        wczesniej += [(z.okres_od, z.okres_do, z.przyczyna_100) for z in place_zasilek_zus.chorobowe_umowy(conn, id_umowy)]
+        wczesniej += [(od, do, None) for od, do in lista_plac.okresy_choroby_wynagrodzenia_umowy(conn, id_umowy)]
     place_zasilki.sprawdz_okres_zasilkowy(wczesniej, okres_od, okres_do, przyczyna_100)
 
 
@@ -3800,14 +4177,48 @@ def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
 
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
-    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
+    zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu. Wyrównanie do 100 % na zasiłku
+    (tym, który wyrównuje, albo wpisanym z wnioskiem) zdejmuje się tylko, gdy jego lista nie ma pozycji umowy."""
     okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
-    if okres is None:
-        return ""
-    return (
-        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-    )
+    if okres is not None:
+        return (
+            f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+            f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+        )
+    if zasilek.wyrownanie_miesiac_naleznosci is not None:
+        powod = _powod_zmiany_wyrownania(conn, zasilek.umowa_id, zasilek.wyrownanie_miesiac_naleznosci)
+        if powod:
+            return powod
+    wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, zasilek.id)
+    if wniosek is not None:
+        return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
+    return ""
+
+
+def _powod_zmiany_wyrownania(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> str:
+    """Pusty napis, gdy wyrównanie za `miesiac` wolno zdjąć. Umowa z pozycją na liście tego miesiąca ma wyrównanie
+    wliczone w pozycję, więc zdjęcie byłoby rozbieżne z listą, zatwierdzoną czy roboczną (wyrównanie z zatwierdzonej
+    listy nie znika). Złożona DRA za ten miesiąc też blokuje zmianę, bo niesie wyrównanie."""
+    if lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac):
+        return (
+            f"Wyrównanie do 100 % (art. 31 ust. 4) za {miesiac} jest już na liście umowy nr {umowa_id}, "
+            "wliczone w jej pozycję. Zatwierdzona lista je niesie i nie znika. Najpierw usuń pozycję tej umowy z listy."
+        )
+    okres = _zlozona_dra_niosaca(conn, miesiac)
+    if okres is not None:
+        return f"DRA za {okres} jest już złożona i niesie wyrównanie za {miesiac}. Złożona deklaracja zostaje bez zmian."
+    return ""
+
+
+def _powod_usuniecia_wniosku(conn: sqlite3.Connection, wniosek: place_zasilek_zus.WniosekWyrownania) -> str:
+    """Pusty napis, gdy wniosek bez wpisu wolno cofnąć. Wniosek z wpisem 311 cofa się usunięciem tego wpisu
+    (`usun_nieobecnosc_zus_rsa`), więc tu odmawia. Wniosek bez wpisu zdejmuje wyrównanie tak jak zmiana wyrównania."""
+    if wniosek.zasilek_id is not None:
+        return (
+            f"Wniosek nr {wniosek.id} jest złożony z zasiłkiem 311 nr {wniosek.zasilek_id}: cofa się usunięciem "
+            f"tego wpisu (`place zasilek-zus usun --id {wniosek.zasilek_id}`)."
+        )
+    return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
 
 
 def _powod_usuniecia_nieobecnosci_listy(
@@ -3889,6 +4300,26 @@ def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[Wpi
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
                 opis=f"zasiłek ZUS za należności {miesiac}",
+                usuwalny=powod == "",
+                powod=powod,
+            )
+        )
+    for wniosek in place_zasilek_zus.wnioski_bez_wpisu_miesiaca(conn, miesiac):
+        powod = _powod_usuniecia_wniosku(conn, wniosek)
+        od, do = kartoteka.granice_miesiaca(wniosek.miesiac_naleznosci)
+        kwota = place_zasilek_zus.kwota_wniosku(conn, wniosek)
+        wpisy.append(
+            WpisNieobecnosci(
+                zrodlo="wniosek",
+                id=wniosek.id,
+                osoba=_osoba_umowy(conn, wniosek.umowa_id),
+                kod="wyrównanie",
+                okres_od=od,
+                okres_do=do,
+                opis=(
+                    f"wniosek nr {wniosek.id}, umowa nr {wniosek.umowa_id}, poród {wniosek.data_porodu.isoformat()}, "
+                    f"wyrównanie {_kwota_tekst(kwota)} zł"
+                ),
                 usuwalny=powod == "",
                 powod=powod,
             )
@@ -4046,7 +4477,17 @@ def usun_nieobecnosc_zus_rsa(
     powod = _powod_usuniecia_zasilku(conn, zasilek)
     if powod:
         raise NieprawidloweDaneError(powod, kod="place.zasilek")
+    wniosek = place_zasilek_zus.wniosek_z_wpisu(conn, nieobecnosc_id)
     with operacja(conn, kontekst), transakcja(conn):
+        if wniosek is not None:
+            # Wpis, z którym zapisano wniosek, cofa wyrównanie: zdejmuje je z zasiłków, które wniosek objął.
+            place_zasilek_zus.wyczysc_wyrownanie(
+                conn,
+                umowa_id=wniosek.umowa_id,
+                miesiac_naleznosci=wniosek.miesiac_naleznosci,
+                data_porodu=wniosek.data_porodu,
+            )
+            place_zasilek_zus.usun_wniosek(conn, wniosek.id)
         place_zasilek_zus.usun(conn, nieobecnosc_id)
         dziennik.zapisz(
             conn,
@@ -4059,9 +4500,57 @@ def usun_nieobecnosc_zus_rsa(
                 "kod_swiadczenia": zasilek.kod_swiadczenia,
                 "okres_od": zasilek.okres_od.isoformat(),
                 "okres_do": zasilek.okres_do.isoformat(),
+                "wniosek_wyrownania_cofniety": None if wniosek is None else wniosek.id,
             },
         )
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
+    miesiace_dra = {zasilek.miesiac_naleznosci}
+    if wniosek is not None:
+        miesiace_dra.add(wniosek.miesiac_naleznosci)
+    okresy_dra: set[str] = set()
+    for miesiac in miesiace_dra:
+        okresy_dra |= _okresy_dra_niosace_zasilek(conn, miesiac)
+    for okres in sorted(okresy_dra):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
+
+
+def usun_wniosek_wyrownania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wniosek_id: int,
+) -> None:
+    """Cofa wniosek o wyrównanie do 100 % złożony bez wpisu 311: zdejmuje wyrównanie z zasiłków 311, które wniosek
+    objął, i usuwa wniosek. Ta sama funkcja co CLI `place zasilek-zus wniosek-wyrownania-usun`, okno i strona. Odmowa bez
+    zapisu, gdy umowa ma pozycję na liście tego miesiąca albo DRA za ten miesiąc jest złożona, a wniosek z wpisem 311
+    cofa się usunięciem tego wpisu. Plik DRA miesiąca, który niesie wyrównanie, dostaje nazwę `.nieaktualny`."""
+    wniosek = place_zasilek_zus.odczytaj_wniosek(conn, wniosek_id)
+    if wniosek is None:
+        raise NieprawidloweDaneError(f"Nie ma wniosku o wyrównanie nr {wniosek_id}.", kod="place.nieobecnosci")
+    powod = _powod_usuniecia_wniosku(conn, wniosek)
+    if powod:
+        raise NieprawidloweDaneError(powod, kod="place.zasilek")
+    with operacja(conn, kontekst), transakcja(conn):
+        place_zasilek_zus.wyczysc_wyrownanie(
+            conn,
+            umowa_id=wniosek.umowa_id,
+            miesiac_naleznosci=wniosek.miesiac_naleznosci,
+            data_porodu=wniosek.data_porodu,
+        )
+        place_zasilek_zus.usun_wniosek(conn, wniosek.id)
+        dziennik.zapisz(
+            conn,
+            operacja="wniosek_wyrownania_macierzynskiego_cofniety",
+            encja="wniosek_wyrownania_macierzynskiego",
+            encja_id=wniosek.id,
+            dane_przed={
+                "umowa_placowa_id": wniosek.umowa_id,
+                "miesiac_naleznosci": wniosek.miesiac_naleznosci,
+                "data_porodu": wniosek.data_porodu.isoformat(),
+                "zasilek_id": None,
+            },
+        )
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, wniosek.miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 
@@ -4576,6 +5065,37 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             )
 
 
+def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zapis ryczałtu 12 % na pozycji powstał przy dodaniu z kwotą z umowy. Gdy umowa potem zmieniła kwotę albo
+    rodzaj, zapis i bieżący predykat mogą się rozjechać: wtedy odmowa, bo pozycja przeniosłaby się między PIT-8AR
+    a PIT-4. Pozycja bez kwoty w umowie (sprzed 0333, bez odpowiedzi „nieokreślona”) nie ma czego porównać:
+    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy."""
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        if pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+            oczekiwany: bool | None = False
+        else:
+            oczekiwany = kartoteka.ryczalt_wedlug_umowy(
+                conn,
+                umowa_id=umowa.id,
+                miesiac_naleznosci=lista.miesiac_naleznosci,
+                przychod=pozycja.brutto,
+            )
+        if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
+            continue
+        zapisane = "ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "skalą"
+        teraz = "skalą" if pozycja.ryczalt_zlecenia else "ryczałtem 12 %"
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zapisane, że idzie {zapisane}, a umowa daje "
+            f"teraz: {teraz}. Usuń pozycję (`place lista pozycja-usun`) i dodaj ją ponownie.",
+            kod="place.ryczalt",
+        )
+
+
 def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
 ) -> None:
@@ -4688,18 +5208,68 @@ def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.
         )
 
 
+def _sprawdz_fep_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Składka FEP pozycji liczy się ze znacznika z chwili jej dodania. Gdy znacznik od tej chwili się zmienił (wpisano go,
+    albo zakończono), pozycja ma starą składkę, a zatwierdzenie jej nie przelicza. Zatwierdzona lista nie jest już
+    poprawiana, więc odmowa z drogą przeliczenia: usunąć pozycję z roboczej listy i dodać ją ponownie."""
+    pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        skladka_powinna_byc = _fep_za_miesiac(
+            place_fep.odczytaj(conn, umowa.ubezpieczony_id), umowa, pierwszy, ostatni, pozycja.podstawa_er
+        )
+        # Składka zero przy podstawie zero nie jest błędem: wtedy `_fep_za_miesiac` i pozycja zgadzają się bez kwoty.
+        skladka_jest = pozycja.fep != 0
+        if skladka_jest == skladka_powinna_byc or (skladka_powinna_byc and pozycja.podstawa_er == 0):
+            continue
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składkę FEP policzoną przed zmianą znacznika FEP tej osoby, "
+            f"a obecny znacznik ją {'wymaga' if skladka_powinna_byc else 'wyklucza'}. Zatwierdzenie nie przelicza pozycji, "
+            "więc lista się nie zatwierdzi. Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), dodaj ją ponownie "
+            "i zatwierdź listę.",
+            kod="place.fep",
+        )
+
+
+def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zasiłek za miesiąc należności wypłaca jedna pozycja. Pozycja z zasiłkiem, którą policzono, gdy druga lista tej
+    umowy była jeszcze robocza, a zatwierdzona lista tej umowy za ten miesiąc już go niesie, wypłaciłaby go drugi raz.
+    Taka lista ma inny miesiąc wypłaty niż zatwierdzona, więc `_sprawdz_inna_robocza_tej_osoby` jej nie wyłapie. Pozycji
+    program nie przelicza: odmowa z drogą wyjścia."""
+    for pozycja in pozycje:
+        if pozycja.zasilek_platnika <= 0:
+            continue
+        inna = lista_plac.zasilek_w_zatwierdzonej_liscie(
+            conn, pozycja.umowa_id, lista.miesiac_naleznosci, lista_id=lista.id
+        )
+        if inna is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} niesie zasiłek za {lista.miesiac_naleznosci}, a zatwierdzona lista nr {inna} "
+                "tej umowy niesie go już. Zasiłek wypłaciłby się drugi raz. Usuń tę pozycję "
+                "(`place lista pozycja-usun`) i dodaj ją ponownie: policzy się bez zasiłku.",
+                kod="place.zasilek",
+            )
+
+
 def _sprawdz_dwie_umowy_przez_prog(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy], prog_skali: Decimal
 ) -> None:
-    """Dwie umowy jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
+    """Dwie umowy o pracę jednej osoby na tej samej liście: każda pozycja liczy próg skali z dochodu ZATWIERDZONYCH
     list, więc druga umowa nie widzi dochodu pierwszej. Gdy dopiero suma obu pozycji przekracza próg, obie mają
     złą zaliczkę, a zatwierdzenie jej nie przelicza. Gdy próg już był przekroczony albo nie jest przekroczony, błędu nie ma.
+    Zlecenie, dzieło i powołanie idą 12 % bez progu (art. 41 ust. 1), więc do sumy i do liczby umów nie wchodzą.
     Odmowa z drogą wyjścia: druga umowa idzie na następną listę po zatwierdzeniu pierwszej."""
     umowy: dict[int, set[int]] = {}
     podstawy: dict[int, Decimal] = {}
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
-        if umowa is None:
+        if umowa is None or umowa.rodzaj != "umowa_o_prace":
             continue
         umowy.setdefault(umowa.ubezpieczony_id, set()).add(umowa.id)
         podstawy[umowa.ubezpieczony_id] = podstawy.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_pit
@@ -4782,9 +5352,12 @@ def zatwierdz_liste_plac(
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
+    _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(conn, lista, pozycje)
+    _sprawdz_fep_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
@@ -5075,7 +5648,7 @@ def _pozycje_dekretu(
     pozycje: list[PozycjaListy], konto_emerytalne: str | None = None
 ) -> list[PozycjaDekretu]:
     """Dekret listy: Wn 404 brutto, Wn 405 składki płatnika i wpłaty PPK pracodawcy, Ma 230 netto,
-    Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
+    Wn 230 należności od uczestnika (zaliczka z własnych środków płatnika), Ma 225 składki ubezpieczonych, zdrowotna i płatnika, Ma 224 zaliczki, Ma 240 wpłaty PPK do
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
     # Składka emerytalna płatnika idzie na analitykę z polityki (wiersz „w tym: emerytalne”); bez niej
@@ -5096,6 +5669,12 @@ def _pozycje_dekretu(
         (KONTO_SKLADKI_PLATNIKA, "Wn", platnik - emerytalne, "składki płatnika bez emerytalnej"),
         (KONTO_SKLADKI_PLATNIKA, "Wn", ppk_pracodawcy, "wpłaty PPK pracodawcy"),
         (KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI, "Ma", _suma(pozycje, lambda p: p.netto), "netto do wypłaty"),
+        (
+            KONTO_ROZRACHUNKI_Z_PRACOWNIKAMI,
+            "Wn",
+            _suma(pozycje, lambda p: p.naleznosc_od_uczestnika),
+            "należności od uczestnika (zaliczka z własnych środków płatnika)",
+        ),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Ma", zus, "składki ZUS i zdrowotna"),
         (KONTO_ROZRACHUNKI_Z_ZUS, "Wn", _suma(pozycje, lambda p: p.zasilek_platnika), "zasiłki wypłacone z należności ZUS"),
         (KONTO_ROZRACHUNKI_PIT, "Ma", _suma(pozycje, lambda p: p.zaliczka), "zaliczki PIT"),
@@ -5116,6 +5695,31 @@ def czy_zaksiegowana(lista: ListaPlac) -> bool:
         or lista.kpir_wpis_zlecenia_id is not None
         or lista.dekret_id is not None
     )
+
+
+#: Stany księgowania listy, których tekst pokazują okno, strona i `place lista spis`.
+STAN_NIE_ZAKSIEGOWANA = "nie zaksięgowana"
+STAN_NIE_MA_CZEGO_KSIEGOWAC = "nie ma czego księgować"
+
+
+def stan_ksiegowania(cfg: Konfiguracja, conn: sqlite3.Connection, lista: ListaPlac) -> str:
+    """Stan księgowania listy. Zatwierdzona lista spółki, której żadna kwota pozycji nie trafia do dekretu,
+    to „nie ma czego księgować”: `zaksieguj_liste_plac` odmawia jej przed zapisem, a dekret bez zapisów
+    nie wchodzi do dziennika. W JDG wpis KPiR idzie także z zerową kwotą, więc taki stan tam nie występuje."""
+    if czy_zaksiegowana(lista):
+        return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
+    if lista.status != STATUS_ZATWIERDZONA:
+        return "—"
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) and not _pozycje_dekretu(
+        lista_plac.pozycje_listy(conn, lista.id)
+    ):
+        return STAN_NIE_MA_CZEGO_KSIEGOWAC
+    return STAN_NIE_ZAKSIEGOWANA
+
+
+def listy_ze_stanem_ksiegowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[ListaPlac, str]]:
+    """Listy płac od najnowszej, każda z tekstem stanu księgowania. Czysty odczyt dla okna, strony i CLI."""
+    return [(lista, stan_ksiegowania(cfg, conn, lista)) for lista in lista_list_plac(conn)]
 
 
 #: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
@@ -5171,6 +5775,13 @@ def _ujmij_pozna_wyplate(
             opis=f"{opis}: {tresc}",
             podstawa_prawna=PODSTAWA_POZNEJ_WYPLATY,
             dekret_id=dekret_id,
+            # Koszt ujęty w księgach w roku dekretu, a wypłacony w późniejszym okresie, to koszt lat ubiegłych (K_6).
+            # Rok ujęcia podaje się tylko wtedy, gdy jest wcześniejszy niż początek okresu (`podatki.cit`).
+            rok_ujecia_w_ksiegach=(
+                ostatni.year
+                if rodzaj == "koszt_podatkowy_spoza_ksiag" and ostatni.year < okres.data_od.year
+                else None
+            ),
         )
 
 
@@ -5219,6 +5830,11 @@ def zaksieguj_liste_plac(
         dekret = _pozycje_dekretu(
             pozycje, konto_emerytalne=None if polityka_dnia is None else polityka_dnia.konto_emerytalne
         )
+        if not dekret:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} nie ma czego księgować: żadna kwota pozycji nie trafia do dekretu.",
+                kod="place.ksiegowanie",
+            )
         with operacja(conn, kontekst), transakcja(conn):
             dekret_id = ksiegi_dziennik.zaksieguj(
                 conn,
@@ -5507,6 +6123,13 @@ def _zapisz_odwrocenie_nkup(
             f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
         ),
         podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
+        # Składki za miesiąc należności były ujęte w księgach w tym roku; zapłacone w późniejszym roku to koszt lat
+        # ubiegłych (K_6). Rok podaje się tylko wcześniejszy niż początek okresu, jak przy zwykłej korekcie.
+        rok_ujecia_w_ksiegach=(
+            int(listy[0].miesiac_naleznosci[:4])
+            if int(listy[0].miesiac_naleznosci[:4]) < okres_obrotowy.data_od.year
+            else None
+        ),
     )
     conn.execute(
         "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
@@ -5627,7 +6250,31 @@ def _zaplac_skladki_jdg(
             "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
         )
 
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
+    wynik = _zaplac_skladki_jdg_z_listami(
+        cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik,
+        listy=listy, nalezne=naleznosc.kwota,
+    )
+    # Dopłata roczna (ryczałt bez rocznego rozliczenia) nie wchodzi do należności: komunikat wpisuje to jawnie.
+    if not naleznosc.uwaga:
+        return wynik
+    return dataclasses.replace(wynik, komunikat=f"{wynik.komunikat} {naleznosc.uwaga}")
+
+
+def _zaplac_skladki_jdg_z_listami(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    data: date,
+    kwota: Decimal,
+    uwagi: str | None,
+    plik: Path | None,
+    listy: list[ListaPlac],
+    nalezne: Decimal,
+) -> WynikWplatyPlatnika:
+    """Zapis wpłaty płatnika-JDG przy zatwierdzonych listach. `nalezne` to należność miesięczna z `naleznosc_dra`."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     wplaty = _wplaty_skladek(conn, okres)
     if any(kpir is not None for _, _, kpir in wplaty):
@@ -6010,14 +6657,9 @@ def zbuduj_pit4r(
                 # na pozycji, więc późniejsza zmiana rezydencji nie przenosi tej kwoty do PIT-4R.
                 continue
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
-                if kartoteka.pozycja_idzie_ryczaltem(
-                    conn,
-                    ubezpieczony_id=umowa.ubezpieczony_id,
-                    rodzaj=umowa.rodzaj,
-                    miesiac_naleznosci=lista.miesiac_naleznosci,
-                    przychod=pozycja.brutto,
-                ):
-                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
+                if pozycja.ryczalt_zlecenia:
+                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R. Flaga jest
+                    # zapisana przy liczeniu, więc umowa o pracę dopisana później nie przenosi tej kwoty.
                     continue
                 zlecenia[miesiac] += pozycja.zaliczka
             else:
@@ -6154,6 +6796,11 @@ def wydruk_listy_plac(
             linie.append(
                 f"  przychód opodatkowany "
                 f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
+            )
+        if pozycja.naleznosc_od_uczestnika:
+            linie.append(
+                f"  należność od uczestnika {_kwota_tekst(pozycja.naleznosc_od_uczestnika)} (zaliczka "
+                "z własnych środków płatnika, nie wypłata)"
             )
         linie.append(
             f"  netto {_kwota_tekst(pozycja.netto)} | składki płatnika: emerytalne "
@@ -6581,9 +7228,9 @@ def zapisz_wniosek_pit11(
     czego wykazać), informacja za ten rok już wyszła albo wniosek za ten rok jest. Program
     nie sprawdza, czy pobór zaliczek rzeczywiście ustał w ciągu roku: to ocenia płatnik.
 
-    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś) albo po końcu `rok`:
-    art. 39 ust. 2 dotyczy ustania poboru w ciągu roku, a informację za rok po jego końcu wydaje się
-    w terminach z art. 42g ust. 1."""
+    Odmowa też, gdy data wniosku jest z przyszłości (`dzisiaj`, domyślnie dziś). Wniosek z roku następnego po `rok`
+    jest przyjęty: 14 dni liczy się od jego daty. Terminy z art. 42g ust. 1 (koniec stycznia i lutego) pozostają osobno
+    w skrzynce, więc wcześniejszy z nich jest widoczny."""
     osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
     if osoba is None:
         raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
@@ -6609,14 +7256,6 @@ def zapisz_wniosek_pit11(
         raise NieprawidloweDaneError(
             f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} jest z przyszłości. Wpisz datę, w której podatnik go złożył.",
             kod="place.pit11_data",
-        )
-    if data_wniosku.year > rok:
-        raise NieprawidloweDaneError(
-            f"Wniosek z {data_wniosku.strftime('%d.%m.%Y')} przychodzi po końcu {rok} r. Termin 14 dni z art. 39 ust. 2 "
-            "ustawy o PIT dotyczy ustania poboru zaliczek w ciągu roku, więc nie wyznacza terminu za ten rok. "
-            f"Informację za {rok} r. wydaje się w terminach z art. 42g ust. 1: urzędowi do końca stycznia "
-            f"{rok + 1} r., podatnikowi do końca lutego {rok + 1} r.",
-            kod="place.pit11_po_roku",
         )
     with operacja(conn, kontekst), transakcja(conn):
         place_pit11.zapisz_wniosek(conn, rok, ubezpieczony_id, data_wniosku)
@@ -6709,20 +7348,13 @@ def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str
 
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
-    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`,
-    według miesiąca wypłaty. Pozycja idzie ryczałtem według tej samej reguły co przy liczeniu listy,
-    a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
+    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`, według
+    miesiąca wypłaty. Pozycja idzie ryczałtem według flagi zapisanej przy liczeniu listy, a nie według bieżącej
+    kartoteki: późniejsza umowa o pracę nie przenosi wtedy pobranego podatku do PIT-4R."""
     sumy: dict[int, Decimal] = {}
-    for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        if kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=poz.ubezpieczony_id,
-            rodzaj=poz.rodzaj,
-            miesiac_naleznosci=poz.miesiac_naleznosci,
-            przychod=poz.brutto,
-        ):
-            miesiac = poz.data_wyplaty.month
-            sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
+    for poz in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, rok):
+        miesiac = poz.data_wyplaty.month
+        sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy
 
 

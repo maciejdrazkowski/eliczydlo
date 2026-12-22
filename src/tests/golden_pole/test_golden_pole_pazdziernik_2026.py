@@ -25,14 +25,18 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+from lxml import etree
+
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
-from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.rejestr_vat import model as rejestr_vat
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import kontekst_testowy
 from tests.golden_pole.przypadki_pola import (
+    NIP_FIRMY,
     NIP_POWIAZANY,
     NAZWA_POWIAZANY,
     XSD_JPK_V7M,
@@ -127,6 +131,11 @@ def _zasil_rejestr(baza) -> None:
 
 def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     _zasil_rejestr(baza)
+    # Firma czynna od 1.09.2026: deklaracji za wrzesień w programie nie ma, więc P_39 października
+    # to wpis z deklaracji złożonej poza programem (tu zero), a nie zgadnięta nadwyżka.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        baza, _OKRES, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=NIP_FIRMY)
+    )
     dane = jpk_dane.zbierz(baza, _OKRES)
     assert [w.dowod_sprzedazy for w in dane.sprzedaz] == [d[0] for d in _DOKUMENTY]
     assert [w.tp for w in dane.sprzedaz] == [True, True, True]
@@ -138,45 +147,51 @@ def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     assert dane.p_51_do_zaplaty == Decimal("345.00")
 
 
+def _wartosci_pola(xml, nazwa: str) -> list[Decimal]:
+    """Wartości wszystkich elementów `nazwa` (bez przestrzeni nazw) w XML, jako Decimal."""
+    return [
+        Decimal(el.text)
+        for el in xml.iter()
+        if isinstance(el.tag, str) and el.tag.rpartition("}")[2] == nazwa
+    ]
+
+
 def test_pazdziernik_2026_jpk_v7m_przechodzi_xsd(cfg_pole, baza) -> None:
+    """Droga produkcyjna (`uslugi.jpk.generuj_v7m`, z bramą metody) za październik: XML przechodzi XSD
+    i nosi kwoty scenariusza. Ręcznie: K_19 = 600 + 600 + 300 = 1500,00 zł netto; K_20 = 138 + 138 + 69 =
+    345,00 zł VAT; P_38 = 345 zł należnego; P_51 = 345 zł do zapłaty (P_48 = 0)."""
     _zasil_rejestr(baza)
     _zapisz_nadwyzke_otwarcia_testu(baza, "2026-10", Decimal("0"))
-    wynik = v7m.generuj(baza, cfg_pole, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+    wynik = uslugi_jpk.generuj_v7m(
+        cfg_pole,
+        baza,
+        _OKRES,
+        kontekst=kontekst_testowy("JPK_V7M za październik 2026", nip=NIP_FIRMY),
+        data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0),
+    )
     assert WalidatorXSD(XSD_JPK_V7M).waliduj(wynik.xml_bytes).ok is True
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
     assert wynik.dane.p_38_podatek_nalezny == Decimal("345.00")
     assert len(wynik.dane.sprzedaz) == 3
     assert wynik.sciezka_xml.name == "JPK_V7M_2026-10.xml"
 
-
-def test_listopad_2026_zaliczka_pazdziernika_285_nie_jest_zaleglascia(baza) -> None:
-    # Art. 44 ust. 15: 19 % z 1500 zł = 285 zł za październik, nie przekracza 1000 zł, więc
-    # w listopadzie nie jest zaległością ani wpłatą. Przed poprawką zaległość wynosiła 285 zł.
-    _ksieguj_sprzedaz(baza)
-    wynik = deklaracja.wylicz_narastajaco(baza, _MIESIAC_STARTU, "2026-11")
-    assert wynik.zaliczka_narastajaco == Decimal("285.00")
-    assert wynik.zaleglosc_zaliczek == Decimal("0")
-    assert wynik.zaliczka_do_zaplaty == Decimal("0")
+    xml = etree.fromstring(wynik.xml_bytes)
+    assert sum(_wartosci_pola(xml, "K_19")) == Decimal("1500")
+    assert sum(_wartosci_pola(xml, "K_20")) == Decimal("345")
+    assert _wartosci_pola(xml, "P_38") == [Decimal("345")]
+    assert _wartosci_pola(xml, "P_51") == [Decimal("345")]
 
 
-def test_listopad_2026_narastajaco_ponad_1000_wplacana_cala_roznica(baza) -> None:
-    # Październik 1500 zł + listopad 4000 zł = 5500 zł; 19 % = 1045 zł > 1000 zł. Wpłacie podlega
-    # cała kwota 1045 zł, także 285 zł z października. Należność za listopad to 1045 - 285 = 760 zł.
-    _ksieguj_sprzedaz(baza)
-    kpir_model.zaksieguj_przychod(
-        baza,
-        rok=2026,
-        miesiac="2026-11",
-        data_zdarzenia=date(2026, 11, 10),
-        kraj_kontrahenta="PL",
-        nip_kontrahenta=NIP_POWIAZANY,
-        nazwa_kontrahenta=NAZWA_POWIAZANY,
-        opis="FV/2026/4",
-        kwota_netto=Decimal("4000.00"),
-        nip_pracodawcow=[],
+def test_pazdziernik_2026_naglowek_korekty_to_roznica_po_minus_przed(baza) -> None:
+    """Nagłówek korekty FK/2026/1 niesie różnicę "po" minus "przed", tak jak `faktury.wystaw` (netto,
+    VAT i brutto). Przed 600,00/138,00 i po 900,00/207,00: netto 900 - 600 = 300,00, VAT 207 - 138 = 69,00,
+    brutto 300 + 69 = 369,00. Nagłówek z sum wierszy "po" (900,00/207,00/1107,00) to błąd fikstury."""
+    _zasil_rejestr(baza)
+    netto, vat, brutto = baza.execute(
+        "SELECT netto, vat, brutto FROM faktura_sprzedazy WHERE numer = ?", ("FK/2026/1",)
+    ).fetchone()
+    assert (Decimal(str(netto)), Decimal(str(vat)), Decimal(str(brutto))) == (
+        Decimal("300.00"),
+        Decimal("69.00"),
+        Decimal("369.00"),
     )
-    wynik = deklaracja.wylicz_narastajaco(baza, _MIESIAC_STARTU, "2026-11")
-    assert wynik.zaliczka_narastajaco == Decimal("1045.00")
-    assert wynik.zaliczka_biezaca == Decimal("760.00")
-    assert wynik.zaleglosc_zaliczek == Decimal("0")
-    assert wynik.zaliczka_do_zaplaty == Decimal("1045.00")

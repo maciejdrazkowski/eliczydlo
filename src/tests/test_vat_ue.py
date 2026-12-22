@@ -185,8 +185,8 @@ def test_pozycja_zaokraglona_do_zera_jest_pominieta_z_ostrzezeniem(cfg_i_baza):
     assert len(stan.ostrzezenia) == 1
 
 
-def test_wdt_bez_dowodu_wywozu_wypada_z_ostrzezeniem_i_odmowa(cfg_i_baza):
-    # 1000 zł WDT bez dowodu wywozu: poza pozycjami, ale z treścią w wykluczone (ostrzeżenia też) i z odmową.
+def test_wdt_bez_dowodu_bez_innych_pozycji_odmawia(cfg_i_baza):
+    # Jedyna transakcja za okres to 1000 zł WDT bez dowodu wywozu: plik nie ma pozycji, więc odmowa, a w niej ta dostawa.
     cfg, conn = cfg_i_baza
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False)
 
@@ -202,6 +202,66 @@ def test_wdt_bez_dowodu_wywozu_wypada_z_ostrzezeniem_i_odmowa(cfg_i_baza):
         uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
     assert blad.value.kod == "vat_ue.wdt_bez_dowodu"
     assert "FV/2026/1" in str(blad.value)
+
+
+def test_wdt_bez_dowodu_nie_blokuje_informacji_z_dowodem(cfg_i_baza):
+    # WDT 20 000 zł z dowodem i 5 000 zł bez dowodu, ten sam nabywca z DE. Plik niesie 20 000 zł (pozycja 20000),
+    # a 5 000 zł wypada do ostrzeżenia z zapowiedzią korekty VAT-UEK. Suma 25 000 zł nie trafia do pliku.
+    cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),), z_dowodem=False)
+
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+
+    assert wynik.stan == ((("WDT", "DE", "123456789", 1), 20000),)
+    assert len(wynik.ostrzezenia) == 2
+    zapowiedz, wdt_bez_dowodu = wynik.ostrzezenia
+    assert "VAT-UEK" in zapowiedz and "2026-09" in zapowiedz
+    assert "FV/2026/2" in wdt_bez_dowodu
+    assert "5000" in wdt_bez_dowodu
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"20000" in xml
+    assert b"25000" not in xml
+
+
+def test_po_dowodzie_vat_uek_niesie_wdt_za_okres_powstania(cfg_i_baza):
+    # VAT-UE za wrzesień złożona bez WDT 5 000 zł (brak dowodu). Dowód przychodzi 20.11.2026, po terminie
+    # deklaracji za wrzesień (25.10), więc art. 42 ust. 12a: korekta VAT-UEK za wrzesień, a nie za listopad.
+    # Liczby: BYŁO 20000 (sama dostawa z dowodem), JEST 20000 + 5000 = 25000.
+    cfg, conn = cfg_i_baza
+    _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    bez_dowodu = _faktura(
+        conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),), z_dowodem=False
+    )
+    wynik = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-24"
+    )
+    assert not uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+
+    nabycie.zapisz_dowod(
+        conn,
+        faktura_sprzedazy_id=bez_dowodu,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 11, 20),
+        dokument="CMR 2/2026",
+        dzisiaj=date(2026, 12, 1),
+    )
+
+    assert uslugi_vat_ue.korekta_wymagana(conn, _OKRES)
+    assert vat_dane.zbierz(conn, "2026-11").pozycje == {}
+    korekta = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    assert korekta.zmiany == ((("WDT", "DE", "123456789", 1), 20000, 25000),)
+    assert korekta.ostrzezenia == ()
+    xml = korekta.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UEK).waliduj(xml).ok
 
 
 def test_posrednik_trojstronnej_wchodzi_bez_dowodu_wywozu(cfg_i_baza):
@@ -548,6 +608,31 @@ def test_odrzucona_korekta_nie_jest_bylo_dla_nastepnej_vat_uek(cfg_i_baza):
 
     wynik_c = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
     assert wynik_c.zmiany == wynik_b.zmiany
+
+
+def test_druga_vat_uek_bierze_byl_z_pierwszej_zlozonej_korekty(cfg_i_baza):
+    """BYŁO to ostatnia złożona informacja, czyli VAT-UEK nr 1, a nie VAT-UE pierwotna. Po VAT-UE DE flaga 1 = 3500
+    (1000,00 + 2500,40 = 3500,40 zł). Faktura 1000,00 zł, VAT-UEK nr 1: BYŁO 3500, JEST 4500 (4500,40 zł), ta korekta zostaje złożona.
+    Faktura 250,00 zł, VAT-UEK nr 2: BYŁO 4500 (z nr 1), JEST 4750 (4750,40 zł). Gdyby BYŁO wzięło VAT-UE, byłoby 3500."""
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_a = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_a.sha256, zlozono="2026-10-10")
+
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    wynik_b = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_b.zmiany == ((("WDT", "DE", "123456789", 1), 3500, 4500),)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_b.sha256, zlozono="2026-10-12")
+
+    _faktura(conn, 8, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    wynik_c = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_c.zmiany == ((("WDT", "DE", "123456789", 1), 4500, 4750),)
+    xml = wynik_c.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UEK).waliduj(xml).ok
+    root = etree.fromstring(xml)
+    pary = [(_tekst(g, _TNS_VAT_UEK, "P_DBc"), _tekst(g, _TNS_VAT_UEK, "P_DJc"))
+            for g in _grupy(root, _TNS_VAT_UEK, "Grupa1")]
+    assert pary == [("4500", "4750")]
 
 
 def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(cfg_i_baza):

@@ -56,7 +56,6 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
@@ -236,12 +235,16 @@ class DaneDRA:
     wersja: str
     #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej podmiotu.
     termin_przesylania: str
+    #: Podstawa emerytalna i rentowa po limicie rocznej podstawy (art. 19 ust. 3 u.s.u.s.). Idzie do X.02.
+    #: Zero, gdy roczny limit jest wyczerpany: wtedy składki E i R są zerowe, a to nie jest brak danych.
+    podstawa_er: Decimal
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
     #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
     #: składki ze środków ubezpieczonego (art. 16 ust. 4 pkt 1 u.s.u.s.),
     #: więc kolumny „finansowana przez ubezpieczonych” dostają należne minus
-    #: część z budżetu, a kolumny płatnika zostają zerowe.
+    #: część z budżetu, a kolumny płatnika zostają zerowe. `podstawa_spol` to pełna
+    #: podstawa bez limitu: od niej liczy się wypadkowa (X.04), a chorobowa od `podstawa_chorobowej_spol`.
     podstawa_spol: Decimal = Decimal("0.00")
     podstawa_chorobowej_spol: Decimal = Decimal("0.00")
     emerytalne: Decimal = Decimal("0.00")
@@ -275,6 +278,9 @@ class DaneDRA:
     #: Blok ZUSDRA2 w tym samym KEDU: tylko w DRA za styczeń albo za pierwszy miesiąc Małego
     #: ZUS Plus w roku (art. 18c ust. 9 pkt 2 u.s.u.s.); `None` poza tymi miesiącami.
     dra_cz2: DaneDraCz2 | None = None
+    #: JDG zawieszona w całym miesiącu (art. 36a ust. 3 u.s.u.s.): nie płaci składki za siebie, więc `skladka`, `podstawa`
+    #: i `dochod_podstawy` są zerowe, a blok XI JDG się nie wypełnia. Zostaje składka zdrowotna wspólnika, jeśli jest.
+    jdg_zawieszona: bool = False
 
 
 def _kwota(nazwa: str, wartosc: Decimal) -> str:
@@ -469,6 +475,11 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             ".tryb_skladek_w_miesiacu`; to samo sprawdzenie tu, gdyby dane "
             "przyszły z boku.", kod="zus.dra_kedu"
         )
+    if dane.podstawa_er < _ZERO or dane.podstawa_er > dane.podstawa_spol:
+        raise NieprawidloweDaneError(
+            f"Podstawa emerytalno-rentowa {dane.podstawa_er} zł musi mieścić się w podstawie składek "
+            f"{dane.podstawa_spol} zł i nie może być ujemna.", kod="zus.dra_kedu"
+        )
     ze_skladkami = any(
         w != _ZERO
         for w in (
@@ -493,34 +504,48 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
                 "Kod 0540 (ulga na start) oznacza zerowe składki społeczne "
                 "z działalności, a podano niezerowe.", kod="zus.dra_kedu"
             )
+        # Po wyczerpaniu rocznego limitu podstawa E/R i składki E i R są zerowe (art. 19 ust. 3 u.s.u.s.),
+        # więc zero tam przy niezerowej wypadkowej to wynik limitu, a nie brak danych.
         brakuje = [
             n
-            for n, w in (
-                ("podstawa_spol", dane.podstawa_spol),
-                ("emerytalne", dane.emerytalne),
-                ("rentowe", dane.rentowe),
-                ("wypadkowe", dane.wypadkowe),
-            )
+            for n, w in (("podstawa_spol", dane.podstawa_spol), ("wypadkowe", dane.wypadkowe))
             if w <= _ZERO
         ]
+        if dane.podstawa_er > _ZERO:
+            brakuje += [
+                n
+                for n, w in (("emerytalne", dane.emerytalne), ("rentowe", dane.rentowe))
+                if w <= _ZERO
+            ]
+        elif dane.emerytalne != _ZERO or dane.rentowe != _ZERO:
+            raise NieprawidloweDaneError(
+                "Składki emerytalna i rentowa są niezerowe, a podstawa emerytalno-rentowa wynosi zero.",
+                kod="zus.dra_kedu",
+            )
         if brakuje:
             raise NieprawidloweDaneError(
                 "Niezerowe składki społeczne wymagają pełnego zestawu "
-                "(podstawa, emerytalna, rentowa, wypadkowa), a podano zero "
-                f"albo ujemną: {', '.join(brakuje)}.", kod="zus.dra_kedu"
+                "(podstawa, wypadkowa, a przy niezerowej podstawie emerytalno-rentowej także "
+                f"emerytalna i rentowa), a podano zero albo ujemną: {', '.join(brakuje)}.", kod="zus.dra_kedu"
             )
     elif kod not in KODY_MOZNA_ZERO:
         raise NieprawidloweDaneError(
             f"Kod {kod} (preferencyjna podstawa albo Mały ZUS Plus) wymaga "
             "niezerowych składek społecznych.", kod="zus.dra_kedu"
         )
-    if dane.forma not in ("liniowy", "skala", "ryczalt"):
-        raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
-    if (dane.forma == "ryczalt") != (dane.przychod_roku is not None):
+    if dane.jdg_zawieszona and (dane.skladka != _ZERO or dane.podstawa != _ZERO):
         raise NieprawidloweDaneError(
-            "Przychód narastająco w roku (blok XI p13) jest wymagany przy ryczalełcie i tylko przy nim.",
+            "JDG zawieszona w całym miesiącu nie ma składki zdrowotnej z działalności, a podano niezerową.",
             kod="zus.dra_kedu",
         )
+    if not dane.jdg_zawieszona:
+        if dane.forma not in ("liniowy", "skala", "ryczalt"):
+            raise NieprawidloweDaneError(f"Forma opodatkowania {dane.forma!r} nie jest obsługiwana.", kod="zus.dra_kedu")
+        if (dane.forma == "ryczalt") != (dane.przychod_roku is not None):
+            raise NieprawidloweDaneError(
+                "Przychód narastająco w roku (blok XI p13) jest wymagany przy ryczałcie i tylko przy nim.",
+                kod="zus.dra_kedu",
+            )
 
     skladka = _kwota("Składka zdrowotna", dane.skladka)
     podstawa = _kwota("Podstawa składki zdrowotnej", dane.podstawa)
@@ -692,7 +717,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         # p4 wypadkowa — podstawa składek społecznych (art. 18 ust. 8,
         # 18a albo 18c u.s.u.s.); p5 (zdrowotna) już wpisana wyżej.
         blok_x.find(f"{{{ns}}}p2").text = _kwota(
-            "Podstawa emerytalno-rentowa (X.02)", dane.podstawa_spol
+            "Podstawa emerytalno-rentowa (X.02)", dane.podstawa_er
         )
         blok_x.find(f"{{{ns}}}p3").text = _kwota(
             "Podstawa chorobowa (X.03)", dane.podstawa_chorobowej_spol
@@ -705,20 +730,22 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     # Przy ryczałcie p14 „false”: podstawa liczy się z przychodów bieżącego roku, nie poprzedniego.
     # Zaznaczona tylko forma miesiąca.
     blok_xi = el(dra, "XI")
-    if dane.forma == "ryczalt" and dane.przychod_roku is not None:
-        el(blok_xi, "p12", "true")
-        el(blok_xi, "p13", _kwota("Przychód narastająco w roku", dane.przychod_roku))
-        el(blok_xi, "p14", "false")
-        el(blok_xi, "p16", podstawa)
-        el(blok_xi, "p17", skladka)
-        pole_skladki = "p17"
-    else:
-        pierwsze = 1 if dane.forma == "skala" else 5
-        el(blok_xi, f"p{pierwsze}", "true")
-        el(blok_xi, f"p{pierwsze + 1}", dochod)
-        el(blok_xi, f"p{pierwsze + 2}", podstawa)
-        el(blok_xi, f"p{pierwsze + 3}", skladka)
-        pole_skladki = f"p{pierwsze + 3}"
+    pole_skladki: str | None = None
+    if not dane.jdg_zawieszona:
+        if dane.forma == "ryczalt" and dane.przychod_roku is not None:
+            el(blok_xi, "p12", "true")
+            el(blok_xi, "p13", _kwota("Przychód narastająco w roku", dane.przychod_roku))
+            el(blok_xi, "p14", "false")
+            el(blok_xi, "p16", podstawa)
+            el(blok_xi, "p17", skladka)
+            pole_skladki = "p17"
+        else:
+            pierwsze = 1 if dane.forma == "skala" else 5
+            el(blok_xi, f"p{pierwsze}", "true")
+            el(blok_xi, f"p{pierwsze + 1}", dochod)
+            el(blok_xi, f"p{pierwsze + 2}", podstawa)
+            el(blok_xi, f"p{pierwsze + 3}", skladka)
+            pole_skladki = f"p{pierwsze + 3}"
     if dane.zdrowotna_wspolnika is not None:
         # Składka wspólnika nie ma formy opodatkowania (art. 81 ust. 2za): p18 zaznacza formę „bez formy”,
         # p19 to podstawa, p20 składka. Stoi obok formy JDG, bo płatnik-osoba niesie jeden blok XI.
@@ -738,7 +765,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     oczekiwana_wspolnika = dane.zdrowotna_wspolnika.skladka if dane.zdrowotna_wspolnika is not None else _ZERO
     if (
         zdrowotna_w_ix != zdrowotna_razem
-        or _suma(blok_xi, pole_skladki) != dane.skladka
+        or (pole_skladki is not None and _suma(blok_xi, pole_skladki) != dane.skladka)
         or skladka_wspolnika_w_xi != oczekiwana_wspolnika
     ):
         raise NieprawidloweDaneError(
@@ -790,7 +817,8 @@ _RUD_BRAK_WZORU = (
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
 #: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
-#: (art. 57 § 4 KPA).
+#: (art. 57 § 4 KPA). Tu jest termin ustawowy; przesunięcie robi wołający (`terminarz.przesun_na_dzien_roboczy`
+#: albo `terminarz.najblizsze`), bo Skrzynka i zaległości zachowują obie daty.
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
 #: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
@@ -859,24 +887,40 @@ class DaneZgloszenia:
     adres_korespondencyjny: AdresKorespondencyjny | None
 
 
-def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
-    albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
+#: Kody Małego ZUS Plus (art. 18c u.s.u.s.), pierwsze cztery cyfry sześciocyfrowego kodu tytułu: 05 90 i 05 92.
+KODY_MALY_ZUS_PLUS_ZGLOSZENIE = ("0590", "0592")
 
-    Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
-    jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+
+def termin_zgloszenia(data_powstania: date, opis: str, *, kod_tytulu: str | None = None) -> tuple[date, str]:
+    """Ustawowy termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia. Bez przesunięcia.
+
+    Mały ZUS Plus, który zaczął się w styczniu, ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania
+    obowiązku (art. 36 ust. 4b u.s.u.s.: gdy koniec miesiąca jest bliżej niż 7 dni, zgłoszenie idzie w 7 dni). Podaje się
+    `kod_tytulu`, żeby reguła dotyczyła tylko tych kodów; bez niego liczy się zwykłe 7 dni.
+
+    Zwraca parę `(data_ustawowa, opis)`. Wołający podaje ją jako termin przesuwalny (`terminy_jednorazowe`) albo
+    przesuwa sam przez `terminarz.przesun_na_dzien_roboczy`, żeby mieć datę efektywną: z soboty albo dnia wolnego
+    na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Opis podaje wołający, bo tu wiadomo tylko,
+    jaki to termin, a nie kogo dotyczy w skrzynce.
     """
-    return przesun_na_dzien_roboczy(data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)), opis
+    termin = data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)
+    if (
+        kod_tytulu is not None
+        and kod_tytulu.replace(" ", "")[:4] in KODY_MALY_ZUS_PLUS_ZGLOSZENIE
+        and data_powstania.month == 1
+    ):
+        termin = max(date(data_powstania.year, 1, 31), termin)
+    return termin, opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń.
+    """Ustawowy termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń. Bez przesunięcia.
 
     Ustawa liczy od zaistnienia faktu wygaśnięcia tytułu, nie podaje dnia, w którym ten fakt ma być
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
-    bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
+    bezpieczne. Zwraca parę `(data_ustawowa, opis)` jak `termin_zgloszenia`; przesunięcie robi wołający.
     """
-    return przesun_na_dzien_roboczy(ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE)), opis
+    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:
@@ -1116,7 +1160,7 @@ def buduj_zgloszenie_xml(
     powstania obowiązku przy zgłoszeniu w terminie, a dzień złożenia po terminie. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
     dobrowolnie. Adresy, kod zawodu i kod NFZ idą z `dane_osobowe`; bloku bez tych danych w pliku nie ma.
 
-    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.
+    Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`. Zgłoszenia płatnika (ZPA) nie ma: spółka z KRS zgłasza dane do US.
     Dla RUD funkcja odmawia z kanałem według zus.pl. Wynik przechodzi walidację XSD przed zwróceniem;
     niezgodny plik nie powstaje.
     """
@@ -1128,6 +1172,18 @@ def buduj_zgloszenie_xml(
     if rodzaj != "ZUA" and dobrowolne_chorobowe_od is not None:
         raise NieprawidloweDaneError(
             "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"
+        )
+    # ZUA bez żadnego ubezpieczenia społecznego to pomyłka rodzaju: sama zdrowotna idzie ZZA, którego blok VI nie niesie
+    # znaczników składek.
+    if (
+        rodzaj == "ZUA"
+        and dobrowolne_chorobowe_od is None
+        and not any(s in podlega for s in ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
+    ):
+        raise NieprawidloweDaneError(
+            "ZUA niesie co najmniej jedno ubezpieczenie społeczne albo wniosek o dobrowolne chorobowe. "
+            "Osobę zgłasza się samym ubezpieczeniem zdrowotnym na ZZA.",
+            kod="zus.zgloszenie_dane",
         )
     _sprawdz_braki_danych(dane_osobowe, rodzaj=rodzaj, zdrowotne="zdrowotne" in podlega)
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)

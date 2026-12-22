@@ -221,7 +221,10 @@ def test_ryczalt_kwartalny_od_2027_zdejmuje_miesieczne_i_daje_kwartalna(tmp_path
     po_terminie = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2027, 1, 21))
     wplaty = [(t.data, t.opis) for t in po_terminie if t.opis.startswith("Ryczałt od przychodów")]
     assert wplaty == [(date(2027, 4, 20), "Ryczałt od przychodów ewidencjonowanych za I kwartał 2027")]
-    assert date(2027, 2, 20) not in {t.data_ustawowa for t in po_terminie}
+    # 20.02.2027 niesie tylko termin ZUS (DRA za styczeń), a nie miesięczny ryczałt: ten termin jest poprawny.
+    assert [t.opis for t in po_terminie if t.data_ustawowa == date(2027, 2, 20)] == [
+        "ZUS DRA i składka zdrowotna za poprzedni miesiąc"
+    ]
 
 
 def test_brak_profilu_na_1_stycznia_zeznania_daje_brak_a_nie_pit_36l(tmp_path, conn):
@@ -399,10 +402,9 @@ def _cfg_koniec_w_maju(tmp_path: Path) -> Konfiguracja:
 
 def test_koniec_w_maju_zaliczka_za_niepelny_kwartal_ma_termin_20_lipca(tmp_path, conn):
     """Koniec działalności 31.05.2026, zaliczki kwartalne (art. 44 ust. 3g pkt 3 i ust. 6 ustawy o PIT).
-    Kwartał kwiecień–czerwiec kończy się wraz z działalnością, więc zaliczka za niepełny kwartał (za maj)
-    płatna jest 20. dnia miesiąca po kwartale: 20.07.2026 (poniedziałek). Bez tej zmiany terminy nie mają
-    żadnej zaliczki PIT, bo wpłata kwartalna wypada wyłącznie za czerwiec, którego działalność nie dotyczy.
-    Kwota 950 zł (19 % z 5 000 zł) jest w widoku miesiąca, termin jej nie niesie."""
+    Zaliczka za niepełny II kwartał ma okres 2026-06 (miesiąc 3 kwartału, choć po końcu działalności) i jest płatna
+    20. dnia miesiąca po kwartale: 20.07.2026 (poniedziałek). Kwota 950 zł (19 % z 5 000 zł) jest w widoku
+    czerwca, termin jej nie niesie."""
     cfg = _cfg_koniec_w_maju(tmp_path)
     _profil(conn, od=date(2026, 1, 1), forma="liniowy", zaliczki="kwartalne")
 
