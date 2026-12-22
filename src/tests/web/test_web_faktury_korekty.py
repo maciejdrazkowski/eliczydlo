@@ -90,3 +90,11 @@ def test_typ_korekty_spoza_fa3_nie_zleca_zadania(klient, csrf_sesji, ustawienia,
 
     assert odp.status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@DWA_TORY
+def test_formularz_nie_ma_domyslnego_typu_korekty(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Przeglądarka wysyła pierwszą opcję listy, więc bez pustej pozycji typ 1 wybierałby się sam (reguła 5)."""
+    html = klient.get("/faktury-korekty").text
+
+    assert re.search(r'<select id="typ_korekty"[^>]*>\s*<option value="" selected disabled>', html)

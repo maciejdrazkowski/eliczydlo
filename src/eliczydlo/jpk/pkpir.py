@@ -341,7 +341,12 @@ def _zakup_poza_ksef(
     ).fetchone()
     if rekord is None or rekord[0] != "poza_ksef" or rekord[1] == "PL":
         return None
-    dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
+    # Usługodawca zapisany z wpisem BRAK nie ma numeru: kol. 5 to sam kod kraju, więc K_4A/K_4B się nie wypisują.
+    if rekord[2] == "BRAK":
+        kol5 = rekord[1]
+    else:
+        dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
+        kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
     if not rekord[4]:
         raise VatJpkError(
             f"Wiersz lp={lp} (rok {rok}): faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B). "
@@ -349,7 +354,6 @@ def _zakup_poza_ksef(
             f"{zrodlo_id} --adres ADRES`. Generowanie JPK_PKPiR PRZERWANE.",
             kod="jpk.brak_adresu_kontrahenta",
         )
-    kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
     return kol5, rekord[3] or "", rekord[4]
 
 
@@ -369,8 +373,11 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
         kol6_nazwa, kol7_adres = rolnik
     elif zakup is not None:
         _, kol6_nazwa, kol7_adres = zakup
-    elif kraj is not None and (kraj != "PL" or not nr):
-        # Kol. 5 z samym kodem kraju to nabywca bez identyfikatora (BrakID), także krajowy: nazwę i adres bierze się z faktury.
+    elif (kraj is not None and (kraj != "PL" or not nr)) or (
+        not kol5 and w["zrodlo_typ"] == "faktura_sprzedazy" and w["zrodlo_id"] is not None
+    ):
+        # Nabywca bez identyfikatora (BrakID), także krajowy, ma pustą kol. 5 (starsze wpisy: sam kod kraju):
+        # nazwę i adres bierze się z faktury, a nie z danych firmy.
         kol6_nazwa, kol7_adres = _kontrahent_z_faktury(
             conn,
             lp=w["lp"],
