@@ -824,23 +824,34 @@ def _rozepnij_zaplaty(
     return pozycje, tuple(daty_storn)
 
 
-def _opis_zaplat_bez_rachunku(pozycje: tuple[tuple[int, str, str], ...]) -> str:
-    """Zapłaty, które po rozpięciu wracają do nierozliczonych, z datą i kwotą. Przy ponownym wpisie dostawy
-    użytkownik przypisuje je do nowej faktury, więc komunikat musi podać, które to są. Kwota z wyciągu
-    jest ujemna dla wydatku, stąd `abs`."""
-    wpisy = "; ".join(
-        f"{data}, {formatuj_kwote(abs(Decimal(kwota)))} zł (pozycja wyciągu id {pozycja_id})"
-        for pozycja_id, data, kwota in pozycje
-    )
-    if len(pozycje) == 1:
-        return (
-            f" Zapłata bez rachunku wraca do nierozliczonych: {wpisy}. Zapisz ją przy nowej fakturze: "
+def _opis_rozpietych_zaplat(
+    pozycje: tuple[tuple[int, str, str], ...], gotowka: tuple[tuple[int, str, str], ...]
+) -> str:
+    """Zdania o zapłatach dostawy, które po wycofaniu trzeba zapisać od nowa, z datą i kwotą. Pozycje wyciągu wracają
+    do nierozliczonych i przypisuje się je do nowej faktury w banku. Zapłaty gotówkowe bez rachunku
+    (`zaplata_bez_rachunku`) zostają przy wycofanej fakturze, więc zapisuje się je przy nowej. Kwota z wyciągu jest
+    ujemna dla wydatku, stąd `abs`; kwota gotówkowa jest dodatnia."""
+    zdania: list[str] = []
+    if pozycje:
+        wpisy = "; ".join(
+            f"{data}, {formatuj_kwote(abs(Decimal(kwota)))} zł (pozycja wyciągu id {pozycja_id})"
+            for pozycja_id, data, kwota in pozycje
+        )
+        zdania.append(
+            f"Pozycje wyciągu wracają do nierozliczonych: {wpisy}. Przypisz je do nowej faktury: "
             "`bank rozstrzygnij --pozycja ID --faktura-zakup ID`."
         )
-    return (
-        f" Zapłaty bez rachunku wracają do nierozliczonych: {wpisy}. Zapisz je przy nowej fakturze: "
-        "`bank rozstrzygnij --pozycja ID --faktura-zakup ID`."
-    )
+    if gotowka:
+        wpisy = "; ".join(
+            f"{data}, {formatuj_kwote(Decimal(kwota))} zł (zapłata bez rachunku id {zaplata_id})"
+            for zaplata_id, data, kwota in gotowka
+        )
+        zdania.append(
+            f"Zapłaty gotówkowe bez rachunku zostają przy wycofanej fakturze: {wpisy}. "
+            "Zapisz je przy nowej fakturze: "
+            "`kontrahenci zaplata-bez-rachunku --faktura ID --kwota KWOTA --data RRRR-MM-DD`."
+        )
+    return "".join(f" {zdanie}" for zdanie in zdania)
 
 
 def wycofaj_dostawe_art17(
@@ -920,6 +931,13 @@ def wycofaj_dostawe_art17(
             pozycje, daty_storn = _rozepnij_zaplaty(
                 cfg, conn, faktura_zakupu_id=faktura_zakupu_id, numer=numer, dzien=dzien
             )
+            gotowka = tuple(
+                (r[0], r[1], r[2])
+                for r in conn.execute(
+                    "SELECT id, data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? ORDER BY id",
+                    (faktura_zakupu_id,),
+                ).fetchall()
+            )
             kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien)
             towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
             okres_vat = obowiazek[:7]
@@ -932,7 +950,7 @@ def wycofaj_dostawe_art17(
         # `wyciagi-{rok}.csv`. Każda mutacja `wyciag_pozycja` kończy się regeneracją tego pliku.
         if pozycje:
             uslugi_bank.eksportuj_wyciagi(cfg, conn)
-    zaplaty = _opis_zaplat_bez_rachunku(pozycje) if pozycje else ""
+    zaplaty = _opis_rozpietych_zaplat(pozycje, gotowka)
     if daty_storn:
         zaplaty += f" Różnica kursowa z zapłaty stornowana w KPiR: {len(daty_storn)} wpis(y)."
     return _komunikat_anulowania(

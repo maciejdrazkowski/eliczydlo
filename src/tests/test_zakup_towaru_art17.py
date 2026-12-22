@@ -479,9 +479,28 @@ def test_wycofanie_dostawy_z_zaplata_rozpina_pozycje_wyciagu(cfg, conn):
 
     assert _rzad(conn, "SELECT id, faktura_zakupu_id, pewnosc_dopasowania FROM wyciag_pozycja") == [(pozycja, None, None)]
     assert (
-        f"Zapłata bez rachunku wraca do nierozliczonych: 2026-10-20, 12300,00 zł (pozycja wyciągu id {pozycja})"
+        f"Pozycje wyciągu wracają do nierozliczonych: 2026-10-20, 12300,00 zł (pozycja wyciągu id {pozycja})"
         in komunikat
     )
+    assert "Zapłaty gotówkowe" not in komunikat
+
+
+def test_wycofanie_podaje_zaplate_gotowka_bez_wyciagu_z_data_i_kwota(cfg, conn):
+    """Zapłata gotówką bez rachunku nie przechodzi przez wyciąg, więc nie ma pozycji wyciągu do rozpięcia. Wiersz zostaje
+    przy wycofanej fakturze, a komunikat wymienia go z datą i kwotą i mówi, jak zapisać go przy nowej fakturze.
+    Ręcznie: zapłata 5 000,00 zł 21.10.2026."""
+    wynik = _dodaj(cfg, conn)
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (wynik.faktura_zakupu_id, "2026-10-21", "5000.00"),
+    )
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert "Zapłaty gotówkowe bez rachunku zostają przy wycofanej fakturze: 2026-10-21, 5000,00 zł" in komunikat
+    assert "kontrahenci zaplata-bez-rachunku --faktura ID --kwota KWOTA --data RRRR-MM-DD" in komunikat
+    assert "Pozycje wyciągu" not in komunikat
+    assert _rzad(conn, "SELECT data, kwota FROM zaplata_bez_rachunku") == [("2026-10-21", "5000.00")]
 
 
 def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
