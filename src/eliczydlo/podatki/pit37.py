@@ -49,12 +49,16 @@ RODZAJE_INFORMACJI = ("PIT-11", "PIT-11A", "PIT-40A")
 #: 1–2 ustawy o PIT). Program o tym nie rozstrzyga sam — źródło wybiera
 #: człowiek z dokumentu, tak jak kwoty.
 ZRODLO_STOSUNEK_PRACY = "stosunek_pracy"
+#: Działalność wykonywana osobiście: umowa zlecenia, dzieło (art. 10 ust. 1 pkt 2 ustawy o PIT).
+#: To nie jest stosunek pracy, więc PIT-11 z tej umowy nie spełnia warunku zbiegu tytułów 05 10.
+ZRODLO_DZIALALNOSC_OSOBISTA = "dzialalnosc_osobista"
 ZRODLO_EMERYTURA_RENTA = "emerytura_renta"
 ZRODLO_INNE = "inne_zrodla"
-ZRODLA = (ZRODLO_STOSUNEK_PRACY, ZRODLO_EMERYTURA_RENTA, ZRODLO_INNE)
+ZRODLA = (ZRODLO_STOSUNEK_PRACY, ZRODLO_DZIALALNOSC_OSOBISTA, ZRODLO_EMERYTURA_RENTA, ZRODLO_INNE)
 
 NAZWY_ZRODEL = {
     ZRODLO_STOSUNEK_PRACY: "stosunek pracy",
+    ZRODLO_DZIALALNOSC_OSOBISTA: "działalność wykonywana osobiście (zlecenie, dzieło)",
     ZRODLO_EMERYTURA_RENTA: "emerytury i renty",
     ZRODLO_INNE: "inne źródła (np. zasiłek z ZUS)",
 }

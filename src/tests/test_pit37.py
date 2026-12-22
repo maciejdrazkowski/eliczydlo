@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from pathlib import Path
 
 import pytest
@@ -21,7 +21,7 @@ from eliczydlo.podatki import pit37
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _NIP_PRACODAWCY = "1111111111"
 _NIP_ZUS = "5210000001"
@@ -109,7 +109,12 @@ def test_zestawienie_sumuje_per_zrodlo(cfg, conn):
 
     wynik = uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS)
 
-    assert [p.zrodlo for p in wynik.pozycje] == list(pit37.ZRODLA)
+    # Lista źródeł z zestawienia jest jawna: nowe źródło nie zmienia tego testu, dopóki nie ma go w danych.
+    assert [p.zrodlo for p in wynik.pozycje] == [
+        pit37.ZRODLO_STOSUNEK_PRACY,
+        pit37.ZRODLO_EMERYTURA_RENTA,
+        pit37.ZRODLO_INNE,
+    ]
     praca, emerytura, inne = wynik.pozycje
     assert praca.liczba_informacji == 2
     assert praca.przychod == Decimal("61000.00")
@@ -173,20 +178,23 @@ def test_dochod_z_kpir_liniowego_nie_wchodzi_do_zestawienia(cfg, conn):
 
 
 def test_modul_domenowy_nie_siega_do_kpir():
-    """Druga połowa kryterium, w kodzie: moduł nie importuje KPiR ani
-    profilu podatkowego i nie czyta żadnej tabeli poza `informacja_pit`."""
+    """Druga połowa kryterium, w kodzie: moduł nie importuje KPiR ani profilu podatkowego.
+    Jego własny SQL czyta wyłącznie `informacja_pit`. Zbieg tytułów czyta `okres_ubezpieczenia`,
+    ale przez moduł `ubezpieczenie`, więc ta tabela nie pojawia się w tym pliku."""
     import ast
     import re
 
     zrodlo = Path(pit37.__file__).read_text(encoding="utf-8")
-    importy = [
-        (w.module or "") if isinstance(w, ast.ImportFrom) else a.name
-        for w in ast.walk(ast.parse(zrodlo))
-        if isinstance(w, (ast.Import, ast.ImportFrom))
-        for a in w.names
-    ]
+    importy: list[str] = []
+    for w in ast.walk(ast.parse(zrodlo)):
+        if isinstance(w, ast.ImportFrom):
+            # `from X import Y` może importować podmoduł Y, więc sprawdzamy X i X.Y.
+            importy.append(w.module or "")
+            importy += [f"{w.module or ''}.{a.name}" for a in w.names]
+        elif isinstance(w, ast.Import):
+            importy += [a.name for a in w.names]
     assert not [m for m in importy if "kpir" in m or "profil" in m]
-    tabele = set(re.findall(r"(?:FROM|INTO)\s+(\w+)", zrodlo))
+    tabele = set(re.findall(r"\b(?:FROM|INTO|JOIN|UPDATE)\s+(\w+)", zrodlo))
     assert tabele == {"informacja_pit"}
 
 
@@ -236,6 +244,33 @@ def test_biezacy_rok_i_rok_zakonczony_przechodza(cfg, conn):
 def test_zestawienie_przyszlego_roku_to_odmowa(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="późniejszy niż bieżący"):
         uslugi_pit37.zestawienie(cfg, conn, _DZIS.year + 1, dzisiaj=_DZIS)
+
+
+def test_zlecenie_ma_zrodlo_osobno_i_nie_spelnia_warunku_pit11_z_etatu(cfg, conn):
+    # Ręcznie: zlecenie 10 000,00 zł, koszty 0, dochod 10 000,00 zł, zaliczka 1 000,00 zł, bez składek.
+    # Zestawienie ma to w źródle „działalność wykonywana osobiście” i nie dolicza do etatu. Przy zbiegu 05 10
+    # sam PIT-11 ze zlecenia nie wystarcza: brakuje PIT-11 z umowy o pracę, więc skladnik_skali odmawia.
+    zasiej_zbieg_tytulow(conn)
+    _dodaj(
+        cfg,
+        conn,
+        zrodlo=pit37.ZRODLO_DZIALALNOSC_OSOBISTA,
+        platnik_nazwa="Zleceniodawca",
+        platnik_nip="3333333333",
+        przychod_tekst="10 000,00",
+        koszty_tekst="0",
+        dochod_tekst="10 000,00",
+        zaliczka_tekst="1 000,00",
+        skladki_tekst="0",
+    )
+
+    wynik = uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS)
+    assert [p.zrodlo for p in wynik.pozycje] == [pit37.ZRODLO_DZIALALNOSC_OSOBISTA]
+    assert wynik.razem_dochody == Decimal("10000.00")
+
+    with pytest.raises(PodatkiError) as blad:
+        pit37.skladnik_skali(conn, 2026)
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
 
 
 @pytest.mark.parametrize(
