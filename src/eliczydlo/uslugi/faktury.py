@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 import httpx
+from lxml import etree
 
 from eliczydlo.bledy import FakturyError, KpirError, KonfiguracjaError, NieprawidloweDaneError, SekretyError
 from eliczydlo.core import dziennik
@@ -486,6 +487,25 @@ class WynikDokonczenia:
     #: Pełny tekst odmowy wpisu KPiR, gdy faktura jest już w KSeF. Rejestr VAT i PDF zapisano mimo odmowy;
     #: `None`, gdy KPiR przyjął wpis.
     odmowa_kpir: str | None = None
+    #: Zdanie o zapisie po wysyłce, który nie został dokończony (błąd eksportu). KPiR i rejestr VAT są wtedy
+    #: zapisane; `None`, gdy eksport przeszedł.
+    nie_dokonczono: str | None = None
+
+
+def _data_wystawienia_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date | None:
+    """Data wystawienia z dokumentu faktury (FA(3), P_1), gdy wiersz jej nie ma. `None`, gdy faktura nie ma
+    zapisanego pliku XML albo element nie jest datą: wtedy program nie zgaduje daty."""
+    wiersz = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    if wiersz is None or not wiersz[0] or not Path(wiersz[0]).is_file():
+        return None
+    try:
+        korzen = etree.fromstring(Path(wiersz[0]).read_bytes())
+    except etree.XMLSyntaxError:
+        return None
+    try:
+        return date.fromisoformat(korzen.xpath("string(//*[local-name()='P_1'])").strip())
+    except ValueError:
+        return None
 
 
 def dokoncz_ksiegowanie(
@@ -530,14 +550,23 @@ def dokoncz_ksiegowanie(
         # ta druga w dwóch różnych miejscach, zależnie od tego, czy
         # `data_sprzedazy` też jest pusta. Odmowa z nazwanym powodem
         # zamiast `TypeError` spod losowego numeru linii.
+        # Data wystawienia bywa pusta po awarii bazy, a dokument wysłany do KSeF już ją niesie (P_1). Program czyta ją
+        # z XML-u i zapisuje w wierszu, a bez XML-u nie zgaduje daty.
         data_wystawienia = faktura.data_wystawienia
+        data_z_xml: date | None = None
         if data_wystawienia is None:
-            raise FakturyError(
-                f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty "
-                "wystawienia. Bez niej nie ma ani miesiąca wpisu w KPiR, ani "
-                "okresu rejestru VAT, więc księgowanie nie ruszy.\n"
-                "    Uzupełnij datę wystawienia tej faktury, potem powtórz:\n"
-                f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}", kod="faktury.bez_daty_wystawienia")
+            data_z_xml = _data_wystawienia_z_xml(conn, faktura_id)
+            if data_z_xml is None:
+                raise FakturyError(
+                    f"Faktura {faktura.numer} (id={faktura.faktura_id}) nie ma daty wystawienia, a w bazie ani w "
+                    "pliku XML faktury jej nie ma. Bez niej nie ma miesiąca wpisu w KPiR ani okresu rejestru VAT, "
+                    "więc księgowanie nie ruszy. Program nie zgaduje daty: przywróć plik XML tej faktury "
+                    "(z kopii zapasowej) i powtórz:\n"
+                    f"    python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {faktura.faktura_id}",
+                    kod="faktury.bez_daty_wystawienia",
+                )
+            data_wystawienia = data_z_xml
+            faktura = replace(faktura, data_wystawienia=data_z_xml)
 
         # Dzień przychodu liczy się z dat faktury tą samą funkcją co przy
         # zwykłym wystawieniu (art. 14 ust. 1c PIT), nie z daty wystawienia:
@@ -581,6 +610,20 @@ def dokoncz_ksiegowanie(
                     "brak_rejestru_vat": faktura.brak_rejestru_vat,
                 },
             )
+
+            if data_z_xml is not None:
+                conn.execute(
+                    "UPDATE faktura_sprzedazy SET data_wystawienia = ? WHERE id = ?",
+                    (data_z_xml.isoformat(), faktura_id),
+                )
+                dziennik.zapisz(
+                    conn,
+                    operacja="faktura_uzupelnienie_daty_wystawienia",
+                    encja="faktura_sprzedazy",
+                    dane_przed={"faktura_id": faktura_id, "data_wystawienia": None},
+                    dane_po={"data_wystawienia": data_z_xml.isoformat()},
+                    encja_id=faktura_id,
+                )
 
             if faktura.brak_kpir or faktura.brak_rejestru_vat:
                 _wycofaj_ujecie_odrzuconej(cfg, conn, faktura.faktura_id)
@@ -644,9 +687,23 @@ def dokoncz_ksiegowanie(
                 encja_id=faktura.faktura_id,
             )
 
+        # Zapis jest zatwierdzony wyżej: błąd eksportu nie cofa KPiR ani rejestru VAT, wraca w `nie_dokonczono`
+        # (AGENTS, reguła 8). PDF odświeża się mimo to, bo eksport go nie blokuje.
         # Wpis KPiR idzie w roku dnia przychodu, a numer faktury niesie rok wystawienia: eksport obu lat.
         lata = sorted({faktura.rok, dzien_przychodu.year})
-        eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
+        eksport: list[Path] = []
+        nie_dokonczono: str | None = None
+        try:
+            eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
+        except Exception as blad_eksportu:
+            nie_dokonczono = nie_dokonczono_po_wysylce(
+                conn,
+                faktura_id=faktura.faktura_id,
+                numer=faktura.numer,
+                nr_ksef=faktura.nr_ksef,
+                slad="faktura_dokonczenie_ksiegowania",
+                blad=blad_eksportu,
+            )
 
         return WynikDokonczenia(
             faktura=faktura,
@@ -655,6 +712,7 @@ def dokoncz_ksiegowanie(
             eksport=eksport,
             wizualizacja=odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id),
             odmowa_kpir=odmowa_kpir,
+            nie_dokonczono=nie_dokonczono,
         )
 
 
@@ -690,9 +748,11 @@ def _srodowisko_faktury(conn: sqlite3.Connection, faktura_id: int) -> str | None
         (faktura_id,),
     ).fetchone()
     if proba is not None:
-        return proba[0]
+        return str(proba[0])
     wiersz = conn.execute("SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-    return wiersz[0] if wiersz is not None else None
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return str(wiersz[0])
 
 
 def odswiez_wizualizacje(
@@ -1630,6 +1690,16 @@ def _przygotuj_korekte(
         raise FakturyError(
             f"Treści faktury {numer_korygowanej} nie odtworzono pewnie z jej XML, więc "
             f"nie ma od czego liczyć korekty: {blad}", kod="faktury.korekta_niedozwolona") from blad
+    # Usługa z art. 19a ust. 5 pkt 4 ma obowiązek VAT zależny od terminu płatności, a korekta dziedziczy
+    # znacznik z korygowanej. Termin w JDG nie wynika z faktury korygowanej, więc bez tej odmowy `DaneFaktury`
+    # zgłasza ValueError dopiero przy budowie treści w `wystaw`, czyli w CLI jako ślad stosu. Spółka dostaje
+    # tę odmowę wcześniej (`uslugi.ksiegi_dokumenty`, `ksiegi.termin_niewskazany`), więc tutaj tylko KPiR.
+    if kpir and f["seria"] != "ZAL" and korygowana.usluga_art19a_5pkt4 and termin_platnosci is None:
+        raise FakturyError(
+            f"Korekta faktury {numer_korygowanej} jest usługą z art. 19a ust. 5 pkt 4: obowiązek VAT zależy od "
+            "terminu płatności, a termin nie wynika z faktury korygowanej i program go nie przenosi. Podaj termin "
+            "korekty: w CLI `faktury koryguj --termin RRRR-MM-DD`, w oknie i na stronie pole „Termin płatności”.",
+            kod="faktury.korekta_niedozwolona")
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.

@@ -32,6 +32,7 @@ import pytest  # noqa: E402
 
 from eliczydlo.podatki import rejestr_regul, stawki  # noqa: E402
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow  # noqa: E402
+from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie  # noqa: E402
 
 # Fikstury i zapadki Qt (pomost sygnałów, zapadka okien, QSettings pod
 # katalogiem tymczasowym, krój pisma, domknięcie obiektów Qt) leżą w
@@ -72,21 +73,22 @@ def oznacz_profil_vat(
     kod_urzedu_skarbowego: str = "1471",
     nazwa_urzedu: str = "Urząd Skarbowy Testowy",
     adres_urzedu: str = "ul. Testowa 1, 00-001 Warszawa",
+    obowiazuje_od: date = date(2026, 1, 1),
+    obowiazuje_do: date | None = None,
 ) -> None:
-    """Zapisuje profil podatkowy obowiązujący od 1.01.2026.
+    """Zapisuje profil podatkowy obowiązujący od `obowiazuje_od` (domyślnie 1.01.2026) do `obowiazuje_do`.
 
     Firma bez wiersza profilu ma metodę JPK "nieznana" (reguła 5), więc testy
     okna, które zakładają konkretną metodę, muszą ten wiersz zasiać jawnie.
     Domyślnie firma czynna i miesięczna, jak w `_zaloz_podmiot`."""
-    from datetime import date
-
     from eliczydlo.core.transakcja import transakcja
     from eliczydlo.podatki import profil as podatki_profil
 
     with transakcja(conn):
         podatki_profil.zapisz(
             conn,
-            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
             forma_opodatkowania="liniowy",
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
@@ -616,6 +618,13 @@ def _podmiot_zakladany_jak_na_laptopie(monkeypatch: pytest.MonkeyPatch) -> None:
     proces testowy nie ma. Układ Linuksa sprawdza test szablonu wprost, z
     `zbuduj_config(platforma="linux")`."""
     monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
+
+
+@pytest.fixture(autouse=True)
+def _zegar_przeksztalcenia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Data wpisu przekształcenia nie może być późniejsza niż dziś. Testy pisane na daty 2027 dostają
+    dzisiaj z 2030 roku, żeby nie zależeć od zegara maszyny; test odmowy podmienia zegar sam."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2030, 1, 1))
 
 
 @pytest.fixture

@@ -11,6 +11,7 @@ przełącznik to `tryb_vat="vat"`, bez zmiany kodu.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -62,6 +63,9 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
+#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu w trybie `vat` z inną
+#: stawką nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum deklaracji, więc kwota by zginęła.
+STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5")
 
 #: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
 #: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
@@ -231,6 +235,8 @@ class PodgladZaliczki:
     vat: Decimal
     brutto: Decimal
     mpp_obowiazkowy_opis: str
+    #: Treść ostrzeżenia art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma. Okno pyta o zgodę przed zleceniem.
+    ostrzezenie_9a: str | None
 
 
 def podsumuj_pozycje(
@@ -648,6 +654,26 @@ def sprawdz_tryb_stawek(tryb_vat: str, stawki: list[str]) -> None:
         )
 
 
+def sprawdz_fakture_do_paragonu(faktura_do_paragonu: bool, tryb_vat: str, stawki: Iterable[str]) -> None:
+    """Faktura do paragonu w trybie `vat` niesie tylko stawki raportu kasy (23, 8 i 5 %).
+
+    Wiersz FP nie wchodzi do sum deklaracji (`jpk.dane`), a kwotę niesie raport kasy RO, który przyjmuje
+    `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach. W zwolnieniu (`zwolniony_113`) FP
+    niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie w deklaracji. Regułę wywołuje przygotowanie
+    danych z formularza przed numerem, a nie `DaneFaktury`: faktura zapisana wcześniej musi się dać odtworzyć
+    i skorygować."""
+    if not faktura_do_paragonu or tryb_vat == "zwolniony_113":
+        return
+    zle = sorted(set(stawki) - set(STAWKI_RAPORTU_KASY))
+    if zle:
+        raise ValueError(
+            f"Faktura do paragonu ze stawką {', '.join(zle)}: raport kasy nie niesie takiej sprzedaży "
+            f"(przyjmuje stawki {', '.join(STAWKI_RAPORTU_KASY)} %), więc jej kwota nie trafi do deklaracji "
+            "JPK_V7M. Odznacz fakturę do paragonu (FP) i wystaw zwykłą fakturę. Sprzedaży z tej faktury nie "
+            "wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)."
+        )
+
+
 @dataclass(frozen=True)
 class DaneFaktury:
     numer: str
@@ -750,7 +776,10 @@ class DaneFaktury:
     #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
-    #: więc faktura nie zwiększa sum deklaracji. Firma dostaje ją tylko z NIP na paragonie, konsument bez.
+    #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
+    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza. W trybie `vat` stawka tylko z
+    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
+    #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:
@@ -760,6 +789,17 @@ class DaneFaktury:
             raise ValueError(
                 "Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 to różne rodzaje: wybierz jeden znacznik."
             )
+        if self.zaliczka is not None and self.usluga_art19a_5pkt4:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje znacznika art. 19a ust. 5 pkt 4: zaliczka nie rodzi obowiązku "
+                "dla tych usług (art. 19a ust. 8 pkt 2), a ZAL nie ma terminu płatności, od którego program liczy "
+                "obowiązek przy wystawieniu faktury. Znacznik ustawia się na fakturze podstawowej albo ROZ."
+            )
+        if self.zaliczka is not None and self.usluga_okresowa:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje usługi rozliczanej w okresach (art. 14 ust. 1e PIT): zaliczka nie "
+                "jest przychodem w KPiR (art. 14 ust. 3 pkt 1). Znacznik ustawia się na fakturze rozliczeniowej ROZ."
+            )
         if self.usluga_art19a_5pkt4 and self.termin_platnosci is None:
             raise ValueError(
                 "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "
@@ -767,7 +807,6 @@ class DaneFaktury:
             )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
-        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -1035,15 +1074,6 @@ class DaneFaktury:
             raise ValueError(
                 "Załącznik nr 15 w fakturze w walucie obcej nie jest obsługiwany "
                 "(próg MPP liczy się w złotych)."
-            )
-
-    def _sprawdz_fakture_do_paragonu(self) -> None:
-        # Konsument (nabywca bez identyfikatora) dostaje fakturę do każdego paragonu, a art. 109 ust. 3d ustawy
-        # o VAT nie pozwala jej zwiększyć sprzedaży z raportu kasy. Art. 106b ust. 5 dotyczy tylko podatników.
-        if self.faktura_do_paragonu and self.nabywca.rodzaj_id not in ("nip", "brak_id"):
-            raise ValueError(
-                "Fakturę do paragonu wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez "
-                "identyfikatora (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
             )
 
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:

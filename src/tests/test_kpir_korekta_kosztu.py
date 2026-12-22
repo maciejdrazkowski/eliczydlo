@@ -79,9 +79,9 @@ def _wstaw_fakture(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd
         ) VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017',
-                  ?, ?, ?, ?, ?, '0.00', ?, 'PLN', 'x.xml', ?)
+                  ?, ?, ?, ?, ?, '0.00', ?, 'PLN', 'x.xml', ?, 'ok')
         """,
         (
             nr_ksef,
@@ -297,7 +297,7 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "pelne"]
     )
 
     assert kod == 1

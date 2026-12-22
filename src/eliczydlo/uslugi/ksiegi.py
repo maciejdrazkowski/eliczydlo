@@ -38,7 +38,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
-from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
@@ -1943,7 +1942,7 @@ def sprawozdanie_xml(
     # Rok, który trwa, ma księgi do bieżącego dnia, nie sprawozdanie: ten sam plik za niedokonczony rok byłby zgadywaniem.
     if _dzis() <= okres.data_do:
         raise KsiegiError(
-            f"Rok obrotowy „{okres.nazwa}” kończy się {okres.data_do.isoformat()}, a e-Sprawozdanie "
+            f"Rok obrotowy „{okres.nazwa}” kończy się {okres.data_do.strftime('%d.%m.%Y')}, a e-Sprawozdanie "
             "sporządza się po dniu bilansowym. Bieżący rok ma bilans próbny (ekran sprawozdania, "
             "`ksiegi sprawozdanie`), nie e-Sprawozdanie.",
             kod="ksiegi.xml_rok_niezakonczony",

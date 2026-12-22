@@ -42,6 +42,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_wizualizacja import _przechwyc_teksty
+from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR z remanentem i rachunkiem)
 
 _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 _XSD_FA3 = Path(db.__file__).parent / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
@@ -205,6 +206,33 @@ def fv2(cfg, conn, ksef):
     assert wynik.wystawienie.numer == "FV/2026/2"
     assert wynik.wystawienie.nr_ksef == _KSEF_FV2
     return wynik
+
+def _wystaw_fv_art19a(cfg, conn, client):
+    """FV/2026/1 dla kontrahenta spoza powiązań: 600,00 zł netto, usługa z art. 19a ust. 5 pkt 4, termin 2026-10-17.
+    Wysyłka idzie przez `client` (mock KSeF), więc numer KSeF to pierwszy numer z listy mocka."""
+    nabywca = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    return uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=nabywca, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_art19a_5pkt4=True,
+        ),
+        kontekst=kontekst_testowy("FV z art. 19a"),
+        rok=2026,
+        nabywca_nip=nabywca.nip,
+        srodowisko="test",
+        tp=False,
+        http=client,
+    )
+
+@pytest.fixture
+def fv_art19a(cfg, conn):
+    """Przyjęta w KSeF FV/2026/1 z usługą z art. 19a ust. 5 pkt 4 (patrz `_wystaw_fv_art19a`)."""
+    with httpx.Client(transport=httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))) as client:
+        wynik = _wystaw_fv_art19a(cfg, conn, client)
+        assert wynik.wystawienie.numer == "FV/2026/1"
+        yield client
 
 def _koryguj(cfg, conn, client, **zmiany):
     argumenty = dict(
@@ -1015,3 +1043,141 @@ def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ks
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
+    """Faktura BrakID z flagą usługi budowlanej zapisana przed kontrolą odmowy: ta kontrola odmawia tylko zwykłej
+    fakturze, nie jej korekcie, bo korekta dziedziczy flagę z korygowanej (art. 106j ust. 1 ustawy o VAT).
+    Ręcznie: FV/2026/1 na 600,00 zł netto, VAT 23 % = 138,00 zł, brutto 738,00 zł. Korekta do 900,00 zł netto
+    to +300,00 zł netto, +69,00 zł VAT, +369,00 zł brutto."""
+    konsument = Podmiot(
+        nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id",
+    )
+    # Faktura zapisana przed kontrolą odmowy: wystawiona z jej ominięciem.
+    monkeypatch.setattr(faktury_wystaw, "_sprawdz_budowlana_nabywca", lambda _dane: None)
+    pierwotna = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=konsument, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_budowlana=True,
+        ),
+        kontekst=kontekst_testowy("korekta"),
+        rok=2026,
+        nabywca_nip="",
+        srodowisko="test",
+        tp=False,
+        http=ksef,
+    )
+    monkeypatch.undo()
+    assert pierwotna.wystawienie.status == "przyjeta"
+
+    wynik = _koryguj(cfg, conn, ksef, numer_korygowanej="FV/2026/1", nowe_netto={1: Decimal("900.00")})
+
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status) == ("FK/2026/1", "przyjeta")
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+    flaga = conn.execute(
+        "SELECT usluga_budowlana FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0]
+    assert flaga == 1
+    assert b"<BrakID>1</BrakID>" in wynik.wystawienie.sciezka_xml.read_bytes()
+
+
+# --- Korekta FV z usługą z art. 19a ust. 5 pkt 4 bez terminu (KPiR) ------
+
+def test_korekta_fv_art19a_bez_terminu_odmawia_przed_numerem(cfg, conn, fv_art19a):
+    """Korekta FV/2026/1 (usługa z art. 19a ust. 5 pkt 4) bez terminu na KPiR: odmowa `FakturyError` przed numerem,
+    a nie `ValueError` z treści faktury. Okno i strona wołają tę samą funkcję co CLI (`koryguj_fakture_z_formularza`)."""
+    from eliczydlo.klienci import polecenia
+
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match="Termin płatności") as blad:
+        polecenia.koryguj_fakture_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta art. 19a bez terminu"),
+            numer_korygowanej="FV/2026/1",
+            pozycje=["1:900,00"],
+            przyczyna=_PRZYCZYNA,
+            typ_korekty=1,
+            data_wystawienia="2026-10-19",
+            termin="",
+            srodowisko="test",
+            http=fv_art19a,
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "--termin" in str(blad.value)
+    assert _liczba_faktur(conn) == przed
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL").fetchone()[0] == 0
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_korekta_fv_art19a_z_terminem_przechodzi(cfg, conn, fv_art19a):
+    """Ta sama korekta z terminem 2026-10-23 idzie do KSeF. Ręcznie: 900,00 − 600,00 = 300,00 zł netto,
+    VAT 23 %: 207,00 − 138,00 = 69,00 zł, brutto 1107,00 − 738,00 = 369,00 zł."""
+    from eliczydlo.klienci import polecenia
+
+    wynik = polecenia.koryguj_fakture_z_formularza(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta art. 19a z terminem"),
+        numer_korygowanej="FV/2026/1",
+        pozycje=["1:900,00"],
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=1,
+        data_wystawienia="2026-10-19",
+        termin="2026-10-23",
+        srodowisko="test",
+        http=fv_art19a,
+    )
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status, wynik.wystawienie.nr_ksef) == (
+        "FK/2026/1", "przyjeta", _KSEF_FK1
+    )
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+
+
+def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, monkeypatch, capsys):
+    """`faktury koryguj` na KPiR (JDG) dla FV/2026/1 z usługą z art. 19a ust. 5 pkt 4: bez `--termin` CLI odmawia
+    komunikatem o terminie (kod 1, bez śladu stosu) i nie rezerwuje numeru FK. Z `--termin 2026-10-23` korekta przechodzi."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.core import config as core_config
+
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        with httpx.Client(transport=transport) as client:
+            _wystaw_fv_art19a(cfg, conn, client)
+    finally:
+        conn.close()
+
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    argv = [
+        "--config", str(jdg), "faktury", "koryguj", "--faktura", "FV/2026/1", "--pozycja", "1:900.00",
+        "--przyczyna", _PRZYCZYNA, "--typ-korekty", "1", "--data", "2026-10-19",
+    ]
+    assert main(argv) == 1
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "--termin" in wyjscie
+
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        assert conn.execute(
+            "SELECT count(*) FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL"
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    assert main([*argv, "--termin", "2026-10-23"]) == 0
+    assert "Wystawiono fakturę korygującą FK/2026/1 do FV/2026/1" in capsys.readouterr().out

@@ -675,14 +675,14 @@ class EkranCit(QWidget):
             wiersz_dane.addWidget(pole, 1)
 
         wiersz_opis = QHBoxLayout()
-        for etykieta, pole in (
+        for etykieta, kontrolka in (
             ("Opis:", self._pole_roznica_opis),
             ("Podstawa prawna:", self._pole_roznica_podstawa),
             ("Charakter przychodu niepodatkowego:", self._wybor_charakteru),
             ("Rok ujęcia w księgach (K_6):", self._pole_rok_ujecia),
         ):
             wiersz_opis.addWidget(QLabel(etykieta))
-            wiersz_opis.addWidget(pole, 1)
+            wiersz_opis.addWidget(kontrolka, 1)
 
         self._przycisk_dodaj_roznice = QPushButton("Ujmij korektę")
         self._przycisk_dodaj_roznice.setEnabled(False)
@@ -1167,6 +1167,9 @@ class EkranCit(QWidget):
         self._ustaw_stan_przyciskow_zaliczki()
 
     def _policz_zaliczke(self) -> None:
+        # Wynik poprzedniego miesiąca znika przed zleceniem, także gdy program odmówi:
+        # inaczej zostaje pod polem nowego miesiąca jako liczba, której nikt nie policzył.
+        self._panel_zaliczka.wyczysc()
         miesiac = self._pole_miesiac.text().strip()
         if not miesiac:
             return

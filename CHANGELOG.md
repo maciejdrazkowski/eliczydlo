@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
+- Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
+- Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
@@ -12,6 +15,18 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
+- JPK: zamknięcie nierozstrzygniętej próby numerem referencyjnym zapisuje przyjętą wysyłkę w rejestrze złożeń. Kolejny plik za ten okres idzie jako korekta (CelZlozenia 2), a ponowna wysyłka tego samego pliku odmawia. Próba sprzed tej zmiany nie ma zapisanego skrótu pliku, więc wpis w rejestrze też go nie ma.
+- JPK: `jpk przenies-upo` przenosi testowe UPO z wysyłki V7K tak samo jak z V7M.
+- JPK_KR_PD: korekta zapisuje się obok złożonego pliku (`_korekta`, `_korekta2`) i nie nadpisuje go. Flaga nadpisania dotyczy tylko pliku złożenia.
+- JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
+- Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
+- Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
+- JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
+- JPK_KR_PD: konto, którego zapisy w roku znoszą się storno czerwonym, wchodzi do zestawienia obrotów i sald (ZOiS). Wcześniej plik miał zapis dziennika na konto, którego nie było w ZOiS.
+- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
+- JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
+- Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
+- Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
 
 ## 0.2.0 (2026-12-XX)
 

@@ -20,6 +20,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from eliczydlo.podatki import rejestr_regul
 
 _GROSZ = Decimal("0.01")
+#: Od tej liczby etatów na 1 stycznia fundusz można utworzyć na wniosek zakładowej organizacji związkowej
+#: (art. 3 ust. 1c ustawy o ZFŚS). Wtedy terminy rat z art. 6 ust. 2 wiążą tak jak przy funduszu obowiązkowym.
+_PROG_NA_WNIOSEK_ZWIAZKU = Decimal("20")
+_ZASTRZEZENIE_ZWIAZEK = (
+    "Fundusz na wniosek pracodawcy przy 20 i więcej etatach może powstać też na wniosek zakładowej organizacji "
+    "związkowej (art. 3 ust. 1c). Wtedy terminy z art. 6 ust. 2 wiążą. Program nie zapisuje, kto złożył wniosek, "
+    "więc terminów nie pokazuje: sprawdź, czy związek złożył wniosek."
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,11 @@ class Odpis:
     pierwsza_rata: Decimal
     druga_rata: Decimal
     powod_braku: str
+    #: Czy raty z art. 6 ust. 2 są obowiązkiem. Fundusz z mocy prawa tak; fundusz na wniosek pracodawcy poniżej
+    #: 50 etatów nie (art. 6 ust. 2a), więc raty wtedy są tylko podziałem informacyjnym i nie tworzą pozycji terminowych.
+    terminy_ustawowe: bool
+    #: Zastrzeżenie, gdy program nie wie, czy terminy wiążą (art. 3 ust. 1c). Pusty, gdy wiedza jest pełna.
+    zastrzezenie: str
 
 
 def obowiazek(etaty_na_1_stycznia: Decimal, *, dzien: date) -> bool:
@@ -66,6 +79,8 @@ def bez_odpisu(rok: int, etaty_przecietne: Decimal, powod: str) -> Odpis:
         pierwsza_rata=zero,
         druga_rata=zero,
         powod_braku=powod,
+        terminy_ustawowe=False,
+        zastrzezenie="",
     )
 
 
@@ -73,11 +88,13 @@ def odpis(
     *,
     rok: int,
     etaty_przecietne: Decimal,
+    etaty_na_1_stycznia: Decimal,
     obowiazkowy: bool,
     dobrowolny: bool,
 ) -> Odpis:
     """Odpis za `rok` przy przeciętnej liczbie etatów `etaty_przecietne`. Bez obowiązku i bez
-    wyboru pracodawcy odpisu nie ma i nie ma też wyliczenia podstawy (nie ma czego zgadywać)."""
+    wyboru pracodawcy odpisu nie ma i nie ma też wyliczenia podstawy (nie ma czego zgadywać).
+    `etaty_na_1_stycznia` decyduje o progu art. 3 ust. 1c; terminy rat wiążą tylko fundusz obowiązkowy."""
     if not obowiazkowy and not dobrowolny:
         return bez_odpisu(
             rok,
@@ -91,6 +108,7 @@ def odpis(
     if kwota == 0:
         return bez_odpisu(rok, etaty_przecietne, "przeciętna liczba etatów wynosi zero, odpis nie powstaje")
     pierwsza = (kwota * procent_raty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    zwiazek = not obowiazkowy and etaty_na_1_stycznia >= _PROG_NA_WNIOSEK_ZWIAZKU
     return Odpis(
         rok=rok,
         obowiazek=obowiazkowy,
@@ -100,4 +118,6 @@ def odpis(
         pierwsza_rata=pierwsza,
         druga_rata=kwota - pierwsza,
         powod_braku="",
+        terminy_ustawowe=obowiazkowy,
+        zastrzezenie=_ZASTRZEZENIE_ZWIAZEK if zwiazek else "",
     )

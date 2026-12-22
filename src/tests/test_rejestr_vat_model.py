@@ -84,8 +84,8 @@ def _dodaj_fakture_zakupu(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
-        ) VALUES (?, 'F/1', '1112223344', ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml')
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, 'F/1', '1112223344', ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         (nr_ksef, sprzedawca_nazwa, data, przyjecie, przyjecie, przyjecie, netto, vat,
          str(Decimal(netto) + Decimal(vat))),

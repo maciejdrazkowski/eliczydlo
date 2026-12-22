@@ -242,6 +242,26 @@ def test_raport_kasy_zgodny_z_przychodem_bez_faktury_w_kpir(conn):
     assert any("zgodny z raportami kasy" in linia for linia in raport.wyjasnienia)
 
 
+def test_faktura_do_paragonu_nie_liczy_sie_drugi_raz_obok_raportu_kasy(conn):
+    # Ręcznie: RO netto 1000,00 zł (brutto 1230,00 przy 23 %) i faktura do paragonu FV/2026/20 netto 100,00 zł.
+    # JPK ma sumę 1000,00 zł (sama RO), KPiR 1000,00 zł przychodu bez faktury: zgodne, a FP jest tylko wyjaśnieniem.
+    _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")
+    _przychod_bez_faktury(conn, miesiac=_OKRES, kwota="1000.00")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/20", data="2026-10-14", pozycje=(("23", "100.00", "23.00"),)
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("FV/2026/20" in linia for linia in raport.wyjasnienia)
+
+
 def test_raport_kasy_bez_wpisu_w_kpir_zostaje_niewyjasniony(conn):
     # Ręcznie: RO netto 1000,00 zł, KPiR 0 zł. JPK ma 1000,00 zł sprzedaży, KPiR 0 zł: różnica -1000,00 zł.
     _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")

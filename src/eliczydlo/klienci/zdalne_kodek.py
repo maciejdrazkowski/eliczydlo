@@ -322,6 +322,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.estonski:Zawiadomienie",
     "eliczydlo.uslugi.ksiegi_dokumenty:RuchZaliczkiZWyciagu",
     "eliczydlo.uslugi.przeksztalcenie:StanPrzeksztalcenia",
+    "eliczydlo.uslugi.przeksztalcenie:WynikKorekty",
     "eliczydlo.uslugi.przeksztalcenie:WynikPrzeksztalcenia",
     "eliczydlo.uslugi.rachunek_vat:ObnizenieVat",
     "eliczydlo.uslugi.rachunek_vat:WniosekRachunekVat",
