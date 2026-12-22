@@ -7158,9 +7158,11 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str,
     kwota: Decimal,
     data_wyplaty: date | None,
+    druga_wyplata: bool = False,
 ) -> uslugi_dywidenda.WynikOdsetek:
     """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
-    wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
+    wypłacie (PIT art. 30a ust. 1 pkt 1). `druga_wyplata` potwierdza drugą, odrębną wypłatę tego samego
+    dnia i kwoty. `cfg` jak przy dywidendzie."""
     return uslugi_dywidenda.zapisz_odsetki_wspolnika(
         cfg,
         conn,
@@ -7168,6 +7170,7 @@ def zapisz_odsetki_wspolnika(
         wspolnik=wspolnik,
         kwota=kwota,
         data_wyplaty=data_wyplaty,
+        druga_wyplata=druga_wyplata,
     )
 
 

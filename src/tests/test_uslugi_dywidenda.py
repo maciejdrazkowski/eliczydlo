@@ -29,6 +29,7 @@ from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import zamkniecie_okresu
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, ryczalt_z_podzialem_2027
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
 
@@ -517,3 +518,90 @@ def test_wyplata_dywidendy_nie_wywraca_skrzynki_i_pokazuje_wplate(spolka):
     assert len(pozycje) == 1
     assert pozycje[0].termin == date(2027, 8, 20)
     assert "1900.00 zł" in pozycje[0].zdanie
+
+
+def test_dwie_wyplaty_dywidendy_tego_samego_dnia_i_kwoty_z_roznych_lat_obrotowych_przechodza(spolka):
+    """Duplikat dywidendy to ta sama wypłata: wspólnik, dzień, kwota, uchwała, rok obrotowy i podział. Dwie
+    wypłaty 10 000 zł tego samego dnia za różne lata obrotowe to dwie legalne wypłaty: po 1 900 zł PIT każda."""
+    cfg, conn = spolka
+    _dywidenda(cfg, conn)
+
+    _dywidenda(cfg, conn, rok_obrotowy=2025)
+
+    wiersze = sorted((w["rok_obrotowy"], w["pit_grosze"]) for w in _wiersze(conn, "dywidenda"))
+    assert wiersze == [(2025, 190000), (2026, 190000)]
+
+
+def test_druga_wyplata_odsetek_potwierdzona_przechodzi_a_bez_potwierdzenia_odmawia(spolka):
+    """Odsetki 5 000 zł, wypłata 10.03.2027, PIT 950 zł. Druga taka sama wypłata bez potwierdzenia to odmowa bez
+    wiersza. Z potwierdzeniem `druga_wyplata=True` idzie, i wtedy są dwa wiersze po 950 zł."""
+    cfg, conn = spolka
+    _odsetki(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _odsetki(cfg, conn)
+    assert blad.value.kod == "dywidenda.duplikat"
+    assert len(_wiersze(conn, "odsetki_wspolnika")) == 1
+
+    _odsetki(cfg, conn, druga_wyplata=True)
+
+    assert [w["pit_grosze"] for w in _wiersze(conn, "odsetki_wspolnika")] == [95000, 95000]
+
+
+def test_potwierdzenie_drugiej_wyplaty_odsetek_bez_pierwszej_odmawia(spolka):
+    """Potwierdzenie drugiej wypłaty bez wcześniejszej tej samej wypłaty to pomyłka wpisu (inna data albo kwota),
+    nie zgoda na zapis: odmowa i zero wierszy."""
+    cfg, conn = spolka
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _odsetki(cfg, conn, druga_wyplata=True)
+
+    assert blad.value.kod == "dywidenda.druga_bez_pierwszej"
+    assert _wiersze(conn, "odsetki_wspolnika") == []
+
+
+def _wyjscie_z_ryczaltu(conn, *, od=date(2027, 8, 1)):
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("wyjście z ryczałtu"),
+        obowiazuje_od=od,
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="Testowa podstawa: spółka wyszła z ryczałtu",
+    )
+
+
+@pytest.fixture
+def spolka_po_ryczalcie(tmp_path):
+    plik_konfiguracji(tmp_path)
+    conn = otworz_baze(tmp_path)
+    yield konfiguracja(tmp_path), conn
+    conn.close()
+
+
+def test_zaliczka_po_wyjsciu_z_ryczaltu_zapisuje_sie_z_pit_19_procent(spolka_po_ryczalcie):
+    """Spółka wyszła z ryczałtu 1.08.2027, a w bazie jest podział zysku z ryczałtu z 2026 r. Zaliczka nie ma
+    podziału, więc odmowa o źródło zysku jej nie dotyczy. Ręcznie: zaliczka 10 000 zł przy podstawie 20 000 zł,
+    PIT 19 % = 1 900 zł, bez pomniejszenia z art. 30a ust. 19 PIT."""
+    cfg, conn = spolka_po_ryczalcie
+    ryczalt_z_podzialem_2027(conn)
+    _wyjscie_z_ryczaltu(conn)
+
+    wynik = uslugi_dywidenda.zapisz_dywidende(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka"),
+        rodzaj="zaliczka",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026,
+        uchwala=date(2027, 6, 30),
+        dzien_dywidendy=None,
+        kwota=Decimal("10000"),
+        data_wyplaty=date(2027, 9, 15),
+        podstawa_zaliczki=Decimal("20000"),
+    )
+
+    assert wynik.pit == Decimal("1900")
+    assert wynik.pomniejszenie == Decimal("0")
+    wiersz = _wiersze(conn, "dywidenda")[0]
+    assert (wiersz["rodzaj"], wiersz["pit_grosze"], wiersz["podzial_id"]) == ("zaliczka", 190000, None)

@@ -82,11 +82,11 @@ def _data_wymagana(tekst: str, nazwa: str) -> date:
     return data
 
 
-def _zysk_spoza_ryczaltu(tekst: str) -> bool:
-    """Pole „Zysk spoza ryczałtu”: „tak” albo pusto (nie). Inny napis to odmowa, nie zgadywanie."""
+def _tak_albo_pusto(tekst: str, nazwa: str) -> bool:
+    """Pole tak/nie: „tak” potwierdza, „nie” albo pusto to nie. Inny napis to odmowa, nie zgadywanie."""
     wartosc = tekst.strip().lower()
     if wartosc not in ("", "tak", "nie"):
-        raise ValueError("Pole „Zysk spoza ryczałtu”: wpisz tak albo zostaw puste.")
+        raise ValueError(f"Pole „{nazwa}”: wpisz tak albo zostaw puste.")
     return wartosc == "tak"
 
 
@@ -618,7 +618,7 @@ def zapisz_dywidende(
             podstawa_zaliczki=None if not podstawa_zaliczki.strip() else parsuj_kwote(podstawa_zaliczki),
             podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
             udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
-            zysk_spoza_ryczaltu=_zysk_spoza_ryczaltu(zysk_spoza_ryczaltu),
+            zysk_spoza_ryczaltu=_tak_albo_pusto(zysk_spoza_ryczaltu, "Zysk spoza ryczałtu"),
         )
         # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
         stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
@@ -637,6 +637,7 @@ def zapisz_dywidende(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -669,6 +670,7 @@ def usun_wyplate_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -754,6 +756,7 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str = Form(""),
     kwota: str = Form(""),
     wyplata: str = Form(""),
+    druga_wyplata: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"wspólnik": wspolnik, "kwota": kwota})
@@ -764,6 +767,7 @@ def zapisz_odsetki_wspolnika(
             wspolnik=wspolnik,
             kwota=parsuj_kwote(kwota),
             data_wyplaty=_data_albo_brak(wyplata, "wypłata"),
+            druga_wyplata=_tak_albo_pusto(druga_wyplata, "Druga wypłata tego samego dnia i kwoty"),
         )
         stawka = rejestr_regul.procent_tekst(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
@@ -780,4 +784,5 @@ def zapisz_odsetki_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )

@@ -14922,6 +14922,7 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
             wspolnik=args.wspolnik,
             kwota=args.kwota,
             data_wyplaty=args.wyplata,
+            druga_wyplata=args.druga_wyplata,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -23322,6 +23323,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_odsetki.add_argument(
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
+    )
+    place_odsetki.add_argument(
+        "--druga-wyplata", action="store_true",
+        help="potwierdza drugą, odrębną wypłatę odsetek tego samego wspólnika, dnia i kwoty; bez tej flagi "
+        "taka wypłata to odmowa jako powtórka",
     )
     place_wyplaty = place_sub.add_parser(
         "wyplaty-lista",

@@ -148,6 +148,7 @@
     {{ pole("wspolnik", "Wspólnik", prefiks="odsetki-") }}
     {{ pole("kwota", "Kwota odsetek", podpowiedz="zł", prefiks="odsetki-") }}
     {{ pole("wyplata", "Dzień wypłaty", podpowiedz="RRRR-MM-DD, bez niego odmowa", wymagane=False, prefiks="odsetki-") }}
+    {{ pole("druga_wyplata", "Druga wypłata tego samego dnia i kwoty", podpowiedz="wpisz tak, tylko gdy to druga, odrębna wypłata; pusty = nie", wymagane=False, prefiks="odsetki-") }}
   {% endcall %}
 
   <h3>Rezydencja odbiorcy i IFT</h3>

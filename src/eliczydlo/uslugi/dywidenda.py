@@ -129,26 +129,56 @@ def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, ws
         )
 
 
-def _wymagaj_bez_duplikatu(
-    conn: sqlite3.Connection, *, wspolnik: str, data_wyplaty: date, kwota_grosze: int, rodzaj: str | None
+def _wymagaj_bez_duplikatu_dywidendy(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    wspolnik: str,
+    data_wyplaty: date,
+    kwota_grosze: int,
+    uchwala: date,
+    rok_obrotowy: int,
+    podzial_id: int | None,
 ) -> None:
-    """Ta sama wypłata, czyli ten sam wspólnik, dzień wypłaty i kwota (a dla dywidendy i zaliczki także rodzaj),
-    już jest w rejestrze. Drugi wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału. Odmowa, zanim
-    zostanie wiersz."""
-    if rodzaj is None:
-        wiersz = conn.execute(
-            "SELECT id FROM odsetki_wspolnika WHERE wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
-            (wspolnik, data_wyplaty.isoformat(), kwota_grosze),
-        ).fetchone()
-    else:
-        wiersz = conn.execute(
-            "SELECT id FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
-            (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze),
-        ).fetchone()
+    """Ta sama wypłata dywidendy albo zaliczki: ten sam rodzaj, wspólnik, dzień wypłaty i kwota, z tej samej
+    uchwały, za ten sam rok obrotowy i z tego samego podziału (`IS ?`, bo brak podziału to NULL). Drugi taki
+    wpis podwoiłby podatek, a w ryczałcie zjadłby limit podziału. Dwie legalne wypłaty tego samego dnia i kwoty
+    z różnych uchwał albo podziałów przechodzą. Odmowa, zanim zostanie wiersz."""
+    wiersz = conn.execute(
+        "SELECT id FROM dywidenda WHERE rodzaj = ? AND wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ? "
+        "AND uchwala_data = ? AND rok_obrotowy = ? AND podzial_id IS ?",
+        (rodzaj, wspolnik, data_wyplaty.isoformat(), kwota_grosze, uchwala.isoformat(), rok_obrotowy, podzial_id),
+    ).fetchone()
     if wiersz is not None:
         raise NieprawidloweDaneError(
-            f"Taka wypłata już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty i kwota. "
-            f"Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`) i zapisz wypłatę ponownie.",
+            f"Taka wypłata już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty, kwota, uchwała, "
+            f"rok obrotowy i podział. Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`) i zapisz wypłatę "
+            "ponownie.",
+            kod="dywidenda.duplikat",
+        )
+
+
+def _sprawdz_duplikat_odsetek(
+    conn: sqlite3.Connection, *, wspolnik: str, data_wyplaty: date, kwota_grosze: int, druga_wyplata: bool
+) -> None:
+    """Odsetki z tym samym wspólnikiem, dniem wypłaty i kwotą już są w rejestrze. Druga taka wypłata jest legalna,
+    ale tylko gdy wpisujący ją jawnie potwierdzi (`druga_wyplata=True`); bez potwierdzenia odmowa, zanim zostanie
+    wiersz. Potwierdzenie bez wcześniejszej wypłaty odmawia: nie ma wtedy czego potwierdzać, więc to pomyłka wpisu."""
+    wiersz = conn.execute(
+        "SELECT id FROM odsetki_wspolnika WHERE wspolnik = ? AND data_wyplaty = ? AND kwota_grosze = ?",
+        (wspolnik, data_wyplaty.isoformat(), kwota_grosze),
+    ).fetchone()
+    if wiersz is None and druga_wyplata:
+        raise NieprawidloweDaneError(
+            "Potwierdzono drugą wypłatę odsetek, ale taka wypłata (ten sam wspólnik, dzień i kwota) nie jest w rejestrze. "
+            "Zdejmij potwierdzenie albo popraw datę lub kwotę.",
+            kod="dywidenda.druga_bez_pierwszej",
+        )
+    if wiersz is not None and not druga_wyplata:
+        raise NieprawidloweDaneError(
+            f"Taka wypłata odsetek już jest w rejestrze (wpis {wiersz[0]}): ten sam wspólnik, dzień wypłaty i kwota. "
+            "Jeśli to druga, odrębna wypłata tego samego dnia i kwoty, potwierdź ją jawnie (`--druga-wyplata`). "
+            f"Jeśli to błąd, usuń wpis {wiersz[0]} (`place wyplata-usun`).",
             kod="dywidenda.duplikat",
         )
 
@@ -216,7 +246,8 @@ def _pomniejszenie_estonskie(
                 "Gdy wypłata idzie z zysku sprzed ryczałtu, oznacz ją jako zysk spoza ryczałtu.",
                 kod="dywidenda.ryczalt_brak_podzialu",
             )
-        if _sa_podzialy_ryczaltu(conn):
+        # Zaliczka nie ma podziału, więc pytanie o źródło zysku dotyczy tylko dywidendy.
+        if rodzaj == podatki_dywidenda.RODZAJ_DYWIDENDA and _sa_podzialy_ryczaltu(conn):
             raise NieprawidloweDaneError(
                 "Spółka ma podziały zysku z okresu ryczałtu, więc program nie wie, czy ta wypłata idzie z takiego zysku. "
                 "Podaj podział i udział wspólnika w zysku (art. 30a ust. 19 PIT), albo oznacz wypłatę jako zysk "
@@ -375,8 +406,15 @@ def zapisz_dywidende(
         data_wyplaty=data_wyplaty,
         zaliczki_roku_grosze=zaliczki_roku_g,
     )
-    _wymagaj_bez_duplikatu(
-        conn, wspolnik=wspolnik_n, data_wyplaty=dzien_wyplaty, kwota_grosze=kwota_g, rodzaj=rodzaj
+    _wymagaj_bez_duplikatu_dywidendy(
+        conn,
+        rodzaj=rodzaj,
+        wspolnik=wspolnik_n,
+        data_wyplaty=dzien_wyplaty,
+        kwota_grosze=kwota_g,
+        uchwala=uchwala,
+        rok_obrotowy=rok_obrotowy,
+        podzial_id=podzial_id,
     )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
     limit_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
@@ -475,10 +513,12 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str,
     kwota: Decimal,
     data_wyplaty: date | None,
+    druga_wyplata: bool = False,
 ) -> WynikOdsetek:
     """Wpis odsetek, które spółka wypłaca wspólnikowi od jego pożyczki: 19 % przy wypłacie
     (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., gdy odbiorca jest osobą prawną
-    (jego odsetki idą z CIT, nie z PIT) i bez daty wypłaty, bo od niej liczy się termin wpłaty."""
+    (jego odsetki idą z CIT, nie z PIT) i bez daty wypłaty, bo od niej liczy się termin wpłaty. Taka sama wypłata
+    jak zapisana wcześniej odmawia, chyba że `druga_wyplata=True` potwierdza drugą, odrębną wypłatę."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
@@ -490,7 +530,9 @@ def zapisz_odsetki_wspolnika(
             kod="dywidenda.brak_daty_wyplaty",
         )
 
-    _wymagaj_bez_duplikatu(conn, wspolnik=wspolnik_n, data_wyplaty=data_wyplaty, kwota_grosze=kwota_g, rodzaj=None)
+    _sprawdz_duplikat_odsetek(
+        conn, wspolnik=wspolnik_n, data_wyplaty=data_wyplaty, kwota_grosze=kwota_g, druga_wyplata=druga_wyplata
+    )
     rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
     if rezydencja is not None and rezydencja.osoba == "prawna":
         raise NieprawidloweDaneError(

@@ -798,7 +798,9 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _pokaz_ryczalt_dywidendy(self, stan: StanRyczaltu) -> None:
-        if not stan.pola_podzialu:
+        # Zaliczka nie ma podziału zysku, więc pytanie o źródło zysku dotyczy tylko dywidendy.
+        zaliczka = self._wpis_dywidendy is not None and self._wpis_dywidendy["rodzaj"] == "zaliczka"
+        if not stan.pola_podzialu or zaliczka:
             self._zapisz_dywidende(podzial_id=None, udzial=None)
             return
         # Lista: bez wyboru, potem podziały z ryczałtu, na końcu zysk sprzed ryczałtu. Program nie zgaduje źródła zysku.
@@ -860,6 +862,7 @@ class EkranDeklaracjePlace(QWidget):
             ("Wspólnik:", "wspolnik"),
             ("Kwota odsetek (zł):", "kwota"),
             ("Dzień wypłaty odsetek (RRRR-MM-DD; pusty = odmowa):", "wyplata"),
+            ("Druga wypłata tego samego dnia i kwoty (wpisz tak; pusty = nie):", "druga"),
         )
         wpisane: dict[str, str] = {}
         for etykieta, klucz in pola:
@@ -867,6 +870,12 @@ class EkranDeklaracjePlace(QWidget):
             if not ok:
                 return
             wpisane[klucz] = tekst
+        druga = wpisane["druga"].strip().lower()
+        if druga not in ("", "tak", "nie"):
+            QMessageBox.warning(
+                self, "Odsetki od pożyczki wspólnika", "Popraw pole: w „Druga wypłata” wpisz tak albo zostaw puste."
+            )
+            return
         try:
             wyplata = None if not wpisane["wyplata"].strip() else date.fromisoformat(wpisane["wyplata"].strip())
             kwota = parsuj_kwote(wpisane["kwota"])
@@ -882,6 +891,7 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             kwota=kwota,
             data_wyplaty=wyplata,
+            druga_wyplata=druga == "tak",
         )
 
     def _lista_wyplat(self) -> None:
