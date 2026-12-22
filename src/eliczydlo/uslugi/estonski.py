@@ -462,7 +462,7 @@ def zloz_zawiadomienie(
 def _wymagaj_roku_uchwaly_kalendarzowego(conn: sqlite3.Connection, zaw: Zawiadomienie, data: date) -> None:
     """Termin podziału liczy się od końca roku podatkowego uchwały (art. 28t ust. 1 pkt 1), a `termin_podzialu`
     zna tylko 31 grudnia. Koniec roku bierze się z okresu ksiąg obejmującego dzień uchwały, a nie z dnia startu
-    ryczałtu: społka rozpoczynająca w połowie roku ma pierwszy rok do 31 grudnia, a późniejsze lata są kalendarzowe.
+    ryczałtu: spółka rozpoczynająca w połowie roku ma pierwszy rok do 31 grudnia, a późniejsze lata są kalendarzowe.
     Okres kończący się w innym dniu to rok niekalendarzowy: odmowa. Bez okresu program zna koniec roku tylko, gdy
     ryczałt zaczyna się 1 stycznia (art. 8 ust. 1 CIT); w pozostałych przypadkach nie zgaduje."""
     okres = ksiegi_model.okres_dla_daty(conn, data)
@@ -613,10 +613,8 @@ def dodaj_podstawe(
         # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
         # Ukryte zyski i wydatki nie mają uchwały: dwa różne zdarzenia tego samego dnia i w tej samej kwocie
         # rozróżnia opis, więc o duplikacie decyduje też opis.
-        if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
-            warunek_opisu, parametry_opisu = "", ()
-        else:
-            warunek_opisu, parametry_opisu = " AND opis = ?", (opis_czysty,)
+        z_uchwala = rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA
+        warunek_opisu, parametry_opisu = ("", ()) if z_uchwala else (" AND opis = ?", (opis_czysty,))
         duplikat = conn.execute(
             "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?"
             + warunek_opisu,
@@ -624,7 +622,7 @@ def dodaj_podstawe(
         ).fetchone()
         if duplikat is not None:
             raise PodatkiError(
-                f"Pozycja {rodzaj} z datą {_data_iso(data)}, tą kwotą i tym opisem już jest w ryczałcie (nr {duplikat[0]}). "
+                f"Pozycja {rodzaj} z datą {_data_iso(data)} i tą kwotą{'' if z_uchwala else ' i tym opisem'} już jest w ryczałcie (nr {duplikat[0]}). "
                 "Drugi taki wpis podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
                 kod="podatki.estonski_duplikat",
             )
