@@ -28,10 +28,10 @@ from decimal import Decimal
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
-from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja
 from eliczydlo.rejestr_vat import model as rejestr_vat
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.golden_pole.przypadki_pola import (
     NIP_POWIAZANY,
     NAZWA_POWIAZANY,
@@ -138,15 +138,32 @@ def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     assert dane.p_51_do_zaplaty == Decimal("345.00")
 
 
-def test_pazdziernik_2026_jpk_v7m_przechodzi_xsd(cfg_pole, baza) -> None:
+def test_pazdziernik_2026_jpk_v7m_przechodzi_xsd(cfg_pole, baza, kontekst) -> None:
     _zasil_rejestr(baza)
     _zapisz_nadwyzke_otwarcia_testu(baza, "2026-10", Decimal("0"))
-    wynik = v7m.generuj(baza, cfg_pole, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
+    wynik = uslugi_jpk.generuj_v7m(
+        cfg_pole, baza, _OKRES, kontekst=kontekst, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0)
+    )
     assert WalidatorXSD(XSD_JPK_V7M).waliduj(wynik.xml_bytes).ok is True
     assert wynik.xml_bytes.startswith(b'<?xml version="1.0" encoding="UTF-8"?>')
     assert wynik.dane.p_38_podatek_nalezny == Decimal("345.00")
     assert len(wynik.dane.sprzedaz) == 3
     assert wynik.sciezka_xml.name == "JPK_V7M_2026-10.xml"
+
+
+def test_pazdziernik_2026_naglowek_korekty_to_roznica_po_minus_przed(baza) -> None:
+    """Nagłówek korekty FK/2026/1 niesie różnicę "po" minus "przed", tak jak `faktury.wystaw` (netto,
+    VAT i brutto). Przed 600,00/138,00 i po 900,00/207,00: netto 900 - 600 = 300,00, VAT 207 - 138 = 69,00,
+    brutto 300 + 69 = 369,00. Nagłówek z sum wierszy "po" (900,00/207,00/1107,00) to błąd fikstury."""
+    _zasil_rejestr(baza)
+    netto, vat, brutto = baza.execute(
+        "SELECT netto, vat, brutto FROM faktura_sprzedazy WHERE numer = ?", ("FK/2026/1",)
+    ).fetchone()
+    assert (Decimal(str(netto)), Decimal(str(vat)), Decimal(str(brutto))) == (
+        Decimal("300.00"),
+        Decimal("69.00"),
+        Decimal("369.00"),
+    )
 
 
 def test_listopad_2026_zaliczka_pazdziernika_285_nie_jest_zaleglascia(baza) -> None:

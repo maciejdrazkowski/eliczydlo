@@ -244,6 +244,50 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
+def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac(conn, cfg, kontekst):
+    """FP w stawce 0 powstała, zanim przygotowanie formularza zaczęło odmawiać. Reguła stawek FP nie siedzi
+    w `DaneFaktury`, więc taka faktura odtwarza się z bazy, korekta ją przyjmuje i dziedziczy flagę FP."""
+    def zbuduj(numer: str) -> DaneFaktury:
+        baza = _zbuduj_dane(numer)
+        return replace(
+            baza,
+            faktura_do_paragonu=True,
+            tryb_vat="vat",
+            pozycje=tuple(replace(p, stawka_vat="0") for p in baza.pozycje),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        fp = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            zbuduj,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+        odtworzona = faktury_odtworz.odtworz_z_bazy(conn, fp.wystawienie.faktura_id)
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=fp.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie sprzedaży",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert (odtworzona.faktura_do_paragonu, odtworzona.pozycje[0].stawka_vat) == (True, "0")
+    assert kor.kpir_wpis_id is None
+    assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
+    assert kor.dane.pozycje[0].stawka_vat == "0"
+
+
 def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kontekst):
     """Korekta TypKorekty=2 z datą 2027-01-02 bez remanentu 2027: odmowa przed rezerwacją numeru FK i przed
     wysyłką, a nie po wysłaniu do KSeF."""

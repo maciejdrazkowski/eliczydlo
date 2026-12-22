@@ -323,7 +323,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_fp = QCheckBox("Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO")
         self._checkbox_fp.setToolTip(
             "Faktura do paragonu nie wchodzi do sum deklaracji, bo kwota jest już w raporcie kasy.\n"
-            "Dla firmy wymaga jej NIP-u na paragonie (art. 106b ust. 5 ustawy o VAT), konsument go nie podaje."
+            "Dla firmy paragon musi nieść numer nabywcy: NIP, numer VAT UE albo identyfikator spoza UE "
+            "(art. 106b ust. 5 ustawy o VAT). Konsument go nie podaje."
         )
         formularz_kontrahent.addRow("", self._checkbox_fp)
         # GTU i TP idą do rejestru VAT i do JPK_V7M, tak jak w CLI (`--gtu`, `--tp`) i na stronie.
