@@ -2756,7 +2756,7 @@ class ZobowiazanieDoZaplaty:
     uwaga: str = ""
     #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalnika: płatne tylko po końcu kwartału. Prognoza
     #: szacuje je z ostatniego zamkniętego końca kwartału, a w pozostałych miesiącach nie ma wpłaty.
-    kartoteka: bool = False
+    kwartalna: bool = False
 
     @property
     def pozostalo(self) -> Decimal | None:

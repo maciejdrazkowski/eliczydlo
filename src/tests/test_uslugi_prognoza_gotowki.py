@@ -585,12 +585,12 @@ def test_prognoza_spolki_nie_niesie_skladki_zdrowotnej_wlasciciela(tmp_path):
     assert dane.okno_30.wydatki == Decimal("0")
 
 
-def _zaloz_spolke(tmp_path):
+def _zaloz_spolke(tmp_path, czestotliwosc_zaliczek: str = "miesieczna"):
     """Spółka z o.o. założona procedurą startu, jak fixture `spolka` w
     `test_uslugi_rozliczenie_spolka.py`: okres obrotowy 2026, zasiany zestaw
-    kont i kartoteka CIT podatnika „mały” z zaliczkami miesięcznymi, czyli
-    stawka 9%. Zwraca konfigurację i połączenie; zamknięcie połączenia należy
-    do wołającego."""
+    kont i kartoteka CIT podatnika „mały” z zaliczkami `czestotliwosc_zaliczek`
+    (domyślnie miesięcznymi), czyli stawka 9%. Zwraca konfigurację i połączenie;
+    zamknięcie połączenia należy do wołającego."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -616,7 +616,7 @@ def _zaloz_spolke(tmp_path):
         kontekst=kontekst,
         obowiazuje_od=_START_SPOLKI,
         status_podatnika="maly",
-        czestotliwosc_zaliczek="miesieczna",
+        czestotliwosc_zaliczek=czestotliwosc_zaliczek,
         podstawa="przychód poniżej limitu dla podatnika mały",
     )
     potwierdz_stawke_cit_testowo(conn)
@@ -1537,3 +1537,31 @@ def test_zaliczka_cit_powyzej_progu_wchodzi_do_wplat_i_wydatkow_okna_30(tmp_path
         ("VAT", "30", Decimal("4600.00")),
     ]
     assert dane.okno_30.wydatki == Decimal("6400.00")
+
+
+def test_zaliczka_cit_kwartalna_wchodzi_do_okna_przez_platnosci_miesiaca(tmp_path):
+    """W49 uwaga 1: kwartalna zaliczka CIT przechodzi przez prawdziwe `platnosci_miesiaca` i prognozę, bez atrapy.
+    Spółka na kwartalnych zaliczkach CIT: sprzedaż września 20 000,00 zł netto, VAT 4 600,00 zł. Dochód
+    narastająco 20 000,00 zł, podatek 9 % = 1 800,00 zł, powyżej progu 1000 zł. Wrzesień to koniec III
+    kwartału, zaliczka płatna 20.10.2026. Prognoza z 5.10.2026 niesie ją w oknie 30 w kwocie 1 800,00 zł.
+    Przed poprawką pole `kartoteka` zamiast `kwartalna` rzucało TypeError przy składaniu pozycji VAT, więc
+    `platnosci_miesiaca` nie zwracało nic."""
+    cfg, conn = _zaloz_spolke(tmp_path, czestotliwosc_zaliczek="kwartalna")
+    oznacz_profil_vat(conn)
+    try:
+        faktura_id = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/9", data="2026-09-10", netto="20000.00", vat="4600.00", brutto="24600.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy("dekretacja września"), termin=date(2026, 10, 10)
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-09", kontekst=kontekst_testowy("domknięcie września")
+        )
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 10, 5))
+    finally:
+        conn.close()
+
+    wrzesien = [(w.nazwa, w.okno, w.pozostalo) for w in dane.wplaty if w.okres == "2026-09"]
+    assert ("Zaliczka CIT", "30", Decimal("1800.00")) in wrzesien
