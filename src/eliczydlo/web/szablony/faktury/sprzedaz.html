@@ -21,7 +21,7 @@
   <p>Dosyła do KSeF wszystkie faktury wystawione offline, które czekają na dosyłkę, w środowisku {{ srodowisko }}. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_dosylki }}</strong>.</p>
   <form method="post" action="/faktury-sprzedaz/dosylka" hx-post="/faktury-sprzedaz/dosylka" hx-target="#wynik-dosylki">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_dosylka }}">
+    <input type="hidden" id="tok-dosylka" name="token_operacji" value="{{ token_dosylka }}">
     <label for="potwierdzenie-dosylki">Potwierdzenie</label>
     <input type="text" id="potwierdzenie-dosylki" name="potwierdzenie" autocomplete="off" required>
     <button type="submit">Doślij do KSeF</button>
