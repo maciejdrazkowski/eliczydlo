@@ -200,11 +200,19 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
 
 - `pelne`: cały VAT do K_43.
-- `pojazd-50`: połowa VAT, bo pojazd przy użyciu mieszanym (art. 86a ust. 1). Stawka 0,5.
+- `pojazd-50`: połowa VAT, bo pojazd przy użyciu mieszanym (art. 86a ust. 1). Udział to 0,5 razy
+  proporcja z art. 90 ust. 3 i 4 z obrotu roku poprzedniego, gdy program ją zna: proporcja 40 %
+  daje 0,2, proporcja 0 % daje brak. Gdy proporcji nie ma (obrót zerowy albo poniżej 30 000 zł),
+  zostaje sama połowa, 0,5. Proporcji szacunkowej `pojazd-50` nie przyjmuje: `--proporcja-szacunkowa`
+  działa tylko z `proporcja-art90`.
 - `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł, prewspółczynnik szacunkowy podaje podatnik
-  (art. 90 ust. 8), więc program odmawia i wskazuje pozostałe wybory. Profil podatkowy nie
-  przechowuje proporcji, więc jedyne źródło to ten obrót.
+  obrotu nie ma albo jest poniżej 30 000 zł, proporcję szacunkową (art. 90 ust. 8) podaje
+  podatnik w `--proporcja-szacunkowa`, np. 0,6; bez niej program odmawia. Gdy program zna
+  proporcję, szacunkowa jest odmową: art. 90 ust. 9 (obrót niereprezentatywny) program nie
+  obsługuje. Profil podatkowy nie przechowuje proporcji, więc jedyne źródło to ten obrót.
+- Sprzedaż roku poprzedniego z „np I” obok zwolnionej: program nie zna proporcji i odmawia
+  (`korekty.np_bez_wskazania`) z podpowiedzią, co poprawić na fakturach sprzedaży (np II).
+  Dotyczy to obu wyborów z proporcją.
 - `brak`: nic do K_43 (art. 88).
 
 Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak

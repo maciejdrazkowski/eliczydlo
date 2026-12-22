@@ -21850,8 +21850,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
-        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT z art. 86a, razy proporcja z art. 90, "
+        "gdy program ją zna, inaczej 0,5); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
+        "gdy program jej nie zna, szacunkowa z --proporcja-szacunkowa); brak (art. 88)",
     )
     nabycie_wnt_parser.add_argument(
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
@@ -21877,8 +21878,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
-        "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT z art. 86a, razy proporcja z art. 90, "
+        "gdy program ją zna, inaczej 0,5); proporcja-art90 (proporcja z obrotu roku poprzedniego, art. 90; "
+        "gdy program jej nie zna, szacunkowa z --proporcja-szacunkowa); brak (art. 88)",
     )
     _dodaj_proporcje_szacunkowa(nabycie_import_parser)
     nabycie_import_parser.add_argument(
