@@ -83,10 +83,12 @@ from __future__ import annotations
 
 from datetime import date
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QDateEdit,
     QDialog,
@@ -99,7 +101,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -107,6 +108,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.dokumenty.umowy import RODZAJE as RODZAJE_UMOW
 from eliczydlo.gui import polecenia
@@ -123,7 +125,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
+from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, PorownanieDuplikatu
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_STAN = "dokumenty_stan"
@@ -131,6 +133,7 @@ _POL_LEZACE = "dokumenty_lezace"
 _POL_DUPLIKATY = "dokumenty_duplikaty"
 _POL_USTAW_DATE = "dokumenty_ustaw_date"
 _POL_POWIAZ = "dokumenty_powiaz"
+_POL_ENCJE = "dokumenty_encje_do_powiazania"
 _POL_POROWNAJ = "dokumenty_porownaj"
 _POL_OZNACZ_DUP = "dokumenty_oznacz_duplikat"
 _POL_OZNACZ_NIE_DUP = "dokumenty_oznacz_nie_duplikat"
@@ -227,47 +230,120 @@ class _UstawDateDialog(QDialog):
 
 
 class _PowiazDialog(QDialog):
-    """Okno akcji „Powiąż…" — dokument MA już datę,
-    ale nie jest zaksięgowany (`dokument_niepowiazany`). Cztery wartości
-    `encja_typ` w rozwijanej liście, w tej samej kolejności co CHECK
-    migracji 0026, plus id encji we WŁASNEJ tabeli — nie ma tu
-    walidacji istnienia tej encji (`uslugi.dokumenty.powiaz_z_encja` nie
-    sprawdza tego dziś ani po stronie usług, klucz obcy w schemacie też
-    go nie pilnuje — literówka w id kończy się cichym powiązaniem z
-    niewłaściwym wierszem, nie błędem; to jest luka odnotowana, nie
-    ukryta, nie naprawiana tutaj drugą walidacją w GUI, bo powtórzyłaby
-    regułę, której warstwa usług dziś nie ma)."""
+    """Okno akcji „Powiąż…" — dokument MA już datę, ale nie jest zaksięgowany
+    (`dokument_niepowiazany`).
 
-    def __init__(self, dokument: Dokument, parent=None) -> None:
+    Najpierw rodzaj encji (bez wartości z góry), potem jedna encja z listy: numer, kontrahent,
+    data i kwota z jej własnej tabeli. Id nie wpisuje się z ręki, więc literówka nie wiąże cicho
+    innego wiersza. Nic nie jest zaznaczone na start, a „Powiąż…” działa dopiero po zaznaczeniu.
+    Przed zapisem pytanie, bo tego powiązania w oknie nie cofa się. Listę ładuje okno przez
+    `zadaj_liste(encja_typ, rodzaj_dokumentu)`, a wynik wraca przez `ustaw_encje`."""
+
+    def __init__(
+        self, dokument: Dokument, zadaj_liste: Callable[[str, str], None], parent=None
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Powiąż — {_opis_dokumentu(dokument)}")
+        self._dokument = dokument
+        self._zadaj_liste = zadaj_liste
+        self._encje: tuple[EncjaDoPowiazania, ...] = ()
 
         self._typ = QComboBox()
+        self._typ.addItem("— wybierz rodzaj encji —", userData="")
         for wartosc, etykieta in _TYPY_ENCJI:
             self._typ.addItem(etykieta, userData=wartosc)
+        self._typ.currentIndexChanged.connect(self._zmieniono_typ)
 
-        self._id = QSpinBox()
-        self._id.setRange(1, 2_000_000_000)
+        self._stan = QLabel("Wybierz rodzaj encji, żeby zobaczyć listę.")
+        self._stan.setWordWrap(True)
 
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Rodzaj encji:", self._typ)
-        uklad_formularza.addRow("Id encji:", self._id)
+        self._tabela = QTableWidget(0, 5)
+        self._tabela.setHorizontalHeaderLabels(["Id", "Numer", "Kontrahent", "Data", "Kwota (zł)"])
+        self._tabela.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._tabela.itemSelectionChanged.connect(self._zmieniono_wybor)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Powiąż…")
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        przyciski.accepted.connect(self._potwierdz)
         przyciski.rejected.connect(self.reject)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Rodzaj encji:", self._typ)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
+        uklad.addWidget(self._stan)
+        uklad.addWidget(self._tabela)
         uklad.addWidget(przyciski)
 
     def encja_typ(self) -> str:
         return str(self._typ.currentData())
 
     def encja_id(self) -> int:
-        return self._id.value()
+        wybrana = self._wybrana()
+        assert wybrana is not None, "encja_id przy braku zaznaczenia: okno nie powinno się zamknąć z Powiąż…"
+        return wybrana.encja_id
+
+    def ustaw_encje(self, encje: tuple[EncjaDoPowiazania, ...]) -> None:
+        """Wypełnia tabelę wynikiem odczytu. Zaznaczenia nie ustawia: wybór zawsze robi człowiek."""
+        self._encje = tuple(encje)
+        self._tabela.setRowCount(len(self._encje))
+        for wiersz, encja in enumerate(self._encje):
+            kwota = "" if encja.kwota is None else formatuj_kwote(encja.kwota)
+            for kolumna, tekst in enumerate((str(encja.encja_id), encja.numer, encja.kontrahent, encja.data, kwota)):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+        self._tabela.clearSelection()
+        self._ok.setEnabled(False)
+        if self._encje:
+            self._stan.setText(f"Wybierz encję z listy ({len(self._encje)}).")
+        else:
+            self._stan.setText(
+                "Brak encji tego rodzaju do wyboru. Rodzaj musi pasować do dokumentu, a encja musi istnieć."
+            )
+
+    def _zmieniono_typ(self) -> None:
+        self._encje = ()
+        self._tabela.setRowCount(0)
+        self._ok.setEnabled(False)
+        typ = self.encja_typ()
+        if not typ:
+            self._stan.setText("Wybierz rodzaj encji, żeby zobaczyć listę.")
+            return
+        self._stan.setText("Ładowanie listy…")
+        self._zadaj_liste(typ, self._dokument.rodzaj)
+
+    def _zmieniono_wybor(self) -> None:
+        self._ok.setEnabled(self._wybrana() is not None)
+
+    def _wybrana(self) -> EncjaDoPowiazania | None:
+        wiersze = self._tabela.selectionModel().selectedRows()
+        if not wiersze or wiersze[0].row() >= len(self._encje):
+            return None
+        return self._encje[wiersze[0].row()]
+
+    def _potwierdz(self) -> None:
+        wybrana = self._wybrana()
+        if wybrana is None:
+            return
+        pytanie = QMessageBox(
+            QMessageBox.Icon.Question,
+            "Powiązać dokument?",
+            f"{_opis_dokumentu(self._dokument)} zostanie powiązany z encją "
+            f"{self.encja_typ()} #{wybrana.encja_id} ({wybrana.numer}, {wybrana.kontrahent}, "
+            f"{wybrana.data}). W tym oknie nie ma cofnięcia tego powiązania.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self,
+        )
+        pytanie.setDefaultButton(QMessageBox.StandardButton.No)
+        if pytanie.exec() != QMessageBox.StandardButton.Yes:
+            return
+        self.accept()
 
 
 class _PotwierdzDuplikatDialog(QDialog):
@@ -339,6 +415,9 @@ class _DodajUmoweDialog(FormularzZapisu):
 
 
 class EkranDokumenty(QWidget):
+    #: Okno akcji "Powiąż", otwarte w czasie `exec()`; wynik listy encji wraca do niego przez `_wynik_gotowy`.
+    _dialog_powiazania: _PowiazDialog | None = None
+
     def __init__(self, cfg: Konfiguracja, watek: WatekBazy, parent=None) -> None:
         super().__init__(parent)
         self._cfg = cfg
@@ -618,6 +697,9 @@ class EkranDokumenty(QWidget):
         elif id_polecenia == _POL_DUPLIKATY:
             self._ustaw_zajety(False)
             self._pokaz_duplikaty(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ENCJE:
+            if self._dialog_powiazania is not None:
+                self._dialog_powiazania.ustaw_encje(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (_POL_USTAW_DATE, _POL_POWIAZ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -841,12 +923,27 @@ class EkranDokumenty(QWidget):
             opis=f"Ustawienie daty dokumentu #{dokument.id} na {dialog.data_dokumentu()}.",
         )
 
+    def _zadaj_encje_do_powiazania(self, encja_typ: str, rodzaj_dokumentu: str) -> None:
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ENCJE,
+            polecenia.pobierz_encje_do_powiazania,
+            rodzaj_dokumentu=rodzaj_dokumentu,
+            encja_typ=encja_typ,
+            opis=f"Lista encji typu {encja_typ} do powiązania.",
+        )
+
     def _powiaz(self) -> None:
         dokument = self._zaznaczony_dokument_lezacy()
         if dokument is None:
             return
-        dialog = _PowiazDialog(dokument, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        dialog = _PowiazDialog(dokument, zadaj_liste=self._zadaj_encje_do_powiazania, parent=self)
+        self._dialog_powiazania = dialog
+        try:
+            wybrano = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._dialog_powiazania = None
+        if not wybrano:
             return
         encja_typ = dialog.encja_typ()
         encja_id = dialog.encja_id()

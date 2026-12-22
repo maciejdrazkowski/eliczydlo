@@ -8,6 +8,7 @@ dokumentu odmawia encji innego rodzaju, zanim zapisze cokolwiek."""
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -97,3 +98,36 @@ def test_dokument_zakupu_nie_wiaze_sie_z_faktura_sprzedazy(conn, tmp_path, konte
     assert blad.value.kod == "dokumenty.rodzaj_nie_pasuje"
     assert _pole(conn, dokument_id, "encja_typ") is None
     assert _pole(conn, dokument_id, "encja_id") is None
+
+
+def test_lista_encji_do_powiazania_pokazuje_tylko_rodzaj_pasujacy_do_dokumentu(conn, tmp_path, kontekst):
+    """Okno pokazuje do wyboru tylko encje, które `powiaz_z_encja` przyjmie. Dla dokumentu zakupu: faktura zakupu
+    z numerem, kontrahentem, datą i kwotą z jej tabeli (1 000,00 + 230,00 = 1 230,00 zł). Faktura sprzedaży na liście nie
+    pojawia się nawet wtedy, gdy istnieje. Wybrana z listy encja przechodzi zapis."""
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    plik = tmp_path / "zakup-do-listy.pdf"
+    plik.write_bytes(b"zakup-do-listy")
+    dokument_id = _rejestruj(conn, plik, kontekst)
+    faktura_zakupu = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-10")
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+
+    zakupy = uslugi_dokumenty.encje_do_powiazania(
+        conn, rodzaj_dokumentu="faktura_zakupu", encja_typ="faktura_zakupu"
+    )
+
+    assert [(e.encja_id, e.numer, e.kontrahent, e.data, e.kwota) for e in zakupy] == [
+        (faktura_zakupu, "F/1", "Dostawca Sp. z o.o.", "2026-09-10", Decimal("1230.00"))
+    ]
+    assert (
+        uslugi_dokumenty.encje_do_powiazania(
+            conn, rodzaj_dokumentu="faktura_zakupu", encja_typ="faktura_sprzedazy"
+        )
+        == ()
+    )
+
+    uslugi_dokumenty.powiaz_z_encja(
+        conn, dokument_id, encja_typ="faktura_zakupu", encja_id=zakupy[0].encja_id, kontekst=kontekst
+    )
+    assert _pole(conn, dokument_id, "encja_id") == faktura_zakupu

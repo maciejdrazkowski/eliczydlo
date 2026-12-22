@@ -231,6 +231,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_strone_historii",
         "pobierz_szkic_do_wznowienia",
         "pobierz_wiersze_kontrahentow",
+        "pobierz_encje_do_powiazania",
         "pobierz_wiersze_ksiegi",
         "pobierz_zrodla_wyliczen",
         "pobierz_wiersze_rachunkow",

@@ -680,6 +680,40 @@ def test_powiazanie_z_ekranu_mutuje_i_odswieza(
         watek.wait()
 
 
+def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
+    """Okno „Powiąż…": na starcie nie ma rodzaju encji ani zaznaczonego wiersza, więc przycisk jest wyłączony.
+    Wybór rodzaju zleca listę dla rodzaju dokumentu, a zaznaczenie wiersza ją włącza. Id nie wpisuje się z ręki."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    zlecenia: list[tuple[str, str]] = []
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: zlecenia.append((typ, rodzaj)))
+    qtbot.addWidget(dialog)
+
+    assert dialog.encja_typ() == ""
+    assert not dialog._ok.isEnabled()
+    assert zlecenia == []
+
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    assert zlecenia == [("faktura_zakupu", "faktura_zakupu")]
+
+    dialog.ustaw_encje(
+        (
+            EncjaDoPowiazania(
+                encja_id=7, numer="FZ/7", kontrahent="Dostawca", data="2026-09-01", kwota=Decimal("1230.00")
+            ),
+        )
+    )
+    assert dialog._tabela.rowCount() == 1
+    assert not dialog._ok.isEnabled()
+
+    dialog._tabela.selectRow(0)
+    assert dialog._ok.isEnabled()
+    assert dialog.encja_id() == 7
+
+
 def test_teka_dla_ksiegowej_buduje_zip_przez_adapter_okna(
     qtbot, watek_gotowy, monkeypatch
 ):

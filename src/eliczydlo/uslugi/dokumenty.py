@@ -457,6 +457,65 @@ def _encja_istnieje(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) 
     return wiersz is not None
 
 
+@dataclass(frozen=True)
+class EncjaDoPowiazania:
+    """Jedna encja do wyboru w oknie „Powiąż…": id i pola z jej własnej tabeli (numer, kontrahent, data, kwota)."""
+
+    encja_id: int
+    numer: str
+    kontrahent: str
+    data: str
+    kwota: Decimal | None
+
+
+#: Zapytania listy encji: id, numer, kontrahent, data, kwota — w tej kolejności, jak `EncjaDoPowiazania`.
+_ZAPYTANIA_ENCJI: dict[str, str] = {
+    "faktura_sprzedazy": (
+        "SELECT id, numer, COALESCE(nabywca_nazwa, ''), COALESCE(data_wystawienia, ''), brutto "
+        "FROM faktura_sprzedazy ORDER BY COALESCE(data_wystawienia, '') DESC, id DESC"
+    ),
+    "faktura_zakupu": (
+        "SELECT id, COALESCE(numer_faktury, 'id ' || id), COALESCE(sprzedawca_nazwa, ''), "
+        "data_wystawienia, brutto FROM faktura_zakupu ORDER BY data_wystawienia DESC, id DESC"
+    ),
+    "wyciag_bankowy": (
+        "SELECT id, 'poz. ' || id, COALESCE(opis, ''), data_waluty, kwota "
+        "FROM wyciag_pozycja ORDER BY data_waluty DESC, id DESC"
+    ),
+    "srodek_trwaly": (
+        "SELECT id, nazwa, '', data_przyjecia, wartosc_poczatkowa "
+        "FROM srodek_trwaly ORDER BY data_przyjecia DESC, id DESC"
+    ),
+}
+
+_LIMIT_ENCJI_DO_POWIAZANIA = 500
+
+
+def encje_do_powiazania(
+    conn: sqlite3.Connection, *, rodzaj_dokumentu: str, encja_typ: str
+) -> tuple[EncjaDoPowiazania, ...]:
+    """Encje danego typu, które wolno wskazać dla dokumentu rodzaju `rodzaj_dokumentu`: ten sam warunek co
+    `powiaz_z_encja`. Typ spoza rodzaju dokumentu daje pustą listę, a nie błąd, bo okno ma wtedy tylko
+    wyjaśnić, że nic nie pasuje. Najnowsze najpierw, najwyżej 500 wierszy."""
+    rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
+    if rodzaj_encji is not None and rodzaj_encji != rodzaj_dokumentu:
+        return ()
+    zapytanie = _ZAPYTANIA_ENCJI.get(encja_typ)
+    if zapytanie is None:
+        raise ValueError(f"Nie wiąże się dokumentu z encją {encja_typ!r} z listy wyboru.")
+    wiersze = conn.execute(f"{zapytanie} LIMIT {_LIMIT_ENCJI_DO_POWIAZANIA}").fetchall()
+    return tuple(
+        EncjaDoPowiazania(
+            encja_id=int(w[0]),
+            numer=str(w[1]),
+            kontrahent=str(w[2]),
+            data=str(w[3] or ""),
+            kwota=None if w[4] is None else Decimal(str(w[4])),
+        )
+        for w in wiersze
+    )
+
+
 def powiaz_z_encja(
     conn: sqlite3.Connection,
     dokument_id: int,
