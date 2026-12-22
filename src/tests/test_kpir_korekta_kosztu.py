@@ -908,14 +908,20 @@ def _pierwotna_w_kpir_z_limitem(conn: sqlite3.Connection, cfg: Konfiguracja, kon
     return zakup
 
 
+def _pierwotna_bez_rodzaju_samochodu(conn: sqlite3.Connection, cfg: Konfiguracja, kontekst) -> int:
+    """Zakup 1000 zł netto w 12.2026 z wpisem sprzed migracji 0473: rodzaj samochodu nie jest zapisany."""
+    zakup = _pierwotna_w_kpir(conn, cfg, kontekst)
+    conn.execute("UPDATE kpir_wpis SET samochod_rodzaj = NULL WHERE zrodlo_typ = 'faktura_zakupu'")
+    conn.commit()
+    return zakup
+
+
 def test_korekta_z_limitem_bez_zapisanego_rodzaju_pierwotnej_odmawia_zamiast_100_procent(
     conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
 ):
-    # Wpis pierwotny sprzed migracji 0473 nie ma rodzaju samochodu. Program nie wie, czy limit go dotyczył, więc odmawia
-    # z nazwą pola, a nie księguje 1000 zł.
-    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
-    conn_uslugi.execute("UPDATE kpir_wpis SET samochod_rodzaj = NULL WHERE zrodlo_typ = 'faktura_zakupu'")
-    conn_uslugi.commit()
+    # Wpis pierwotny sprzed migracji 0473 nie ma rodzaju samochodu, a przy korekcie nie podano wyboru. Program nie wie,
+    # czy limit go dotyczył, więc odmawia i mówi, co podać (`--samochod`), a nie księguje 500 zł w pełnej kwocie.
+    _pierwotna_bez_rodzaju_samochodu(conn_uslugi, cfg, kontekst)
     korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-LEG", korygowana="ZAK-PIER", netto="500.00")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -924,7 +930,48 @@ def test_korekta_z_limitem_bez_zapisanego_rodzaju_pierwotnej_odmawia_zamiast_100
             przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
         )
     assert blad.value.kod == "kpir.samochod_pierwotnej_nie_zapisany"
-    assert "samochod_rodzaj" in str(blad.value)
+    assert "--samochod" in str(blad.value)
+    assert conn_uslugi.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("wybor", "kolumna_kwota"),
+    [("bez_limitu", "500.00"), ("poza_majatkiem", "100.00")],
+)
+def test_korekta_bez_zapisanego_rodzaju_przyjmuje_wybor_przy_korekcie(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path, wybor, kolumna_kwota
+):
+    # Pierwotna 1000 zł bez zapisanego rodzaju (sprzed 0473). Wybór przy korekcie stosuje się na miesiąc pierwotny:
+    # `bez_limitu` daje całe 500 zł (bez ograniczenia), a `poza_majatkiem` 20 % z 500 zł = 100 zł. Rodzaj zapisuje się
+    # w nowym wpisie korekty.
+    _pierwotna_bez_rodzaju_samochodu(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-WYB", korygowana="ZAK-PIER", netto="500.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        samochod=uslugi_kpir.samochod_zakupu_z_pol(wybor, None),
+    )
+
+    assert Decimal(_kolumny(conn_uslugi, wynik.wpis_id)["kol15_pozostale_wydatki"]) == Decimal(kolumna_kwota)
+    assert conn_uslugi.execute("SELECT samochod_rodzaj FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0] == wybor
+
+
+def test_korekta_z_wyborem_przy_pierwotnej_z_rodzajem_odmawia(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Pierwotna ma zapisany rodzaj (poza_majatkiem, 20 %). Wybór przy korekcie to drugi limit, więc odmowa kodem
+    # `kpir.samochod_korekta_z_pierwotnej`, a wpis nie powstaje.
+    _pierwotna_w_kpir_z_limitem(conn_uslugi, cfg, kontekst, "poza_majatkiem")
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-DWA", korygowana="ZAK-PIER", netto="500.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+            samochod=uslugi_kpir.samochod_zakupu_z_pol("bez_limitu", None),
+        )
+    assert blad.value.kod == "kpir.samochod_korekta_z_pierwotnej"
 
 
 def test_opis_korekty_bledu_z_reprezentacja_i_vat_nieodliczonym_miesci_sie_w_limicie(conn_uslugi):
