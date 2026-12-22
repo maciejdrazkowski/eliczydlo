@@ -684,6 +684,25 @@ def test_konto_wlasne_821_bez_wskazania_odmawia_a_ze_wskazaniem_jest_w_a_vii(tmp
     conn.close()
 
 
+def test_pozabilansowe_konto_o_numerze_wzorcowym_nie_blokuje_sprawozdania(tmp_path: Path) -> None:
+    """Konto 246 „Gwarancje otrzymane” jest pozabilansowe, a plik mapuje numer 246 na należe wpłaty na kapitał (C).
+    Pozabilansowe nie wchodzi do bilansu ani RZiS, więc nie ma czego wskazywać i sprawozdanie się wydaje.
+    Ręcznie: kapitał 130 Wn 5 000 = 800 Ma 5 000 (A.I 5 000, B.III 5 000). Gwarancja 246 Wn 50 000 = 091 Ma 50 000,
+    oba pozabilansowe, więc aktywa 5 000 = pasywa 5 000. Przed poprawką odmowa `ksiegi.numer_zajety`."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "246", "Gwarancje otrzymane")
+    conn.execute("UPDATE konto SET rodzaj = 'pozabilansowe' WHERE numer = '246'")
+    conn.commit()
+    _dekret(conn, kontekst, date(2026, 3, 1), "Gwarancja otrzymana", [
+        ("246", "Wn", "50000.00"), ("091", "Ma", "50000.00"),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert spr.suma_aktywow == Decimal("5000.00")
+    assert spr.suma_pasywow == Decimal("5000.00")
+    spr.sprawdz()
+    conn.close()
+
+
 def test_wzorcowe_konto_nie_przenosi_sie_na_inna_pozycje(tmp_path: Path) -> None:
     """Konto 246 z planu wzorcowego (ta sama nazwa) ma już pozycję C. Wskazanie go na B.II odmawia."""
     conn, _kontekst, _okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")

@@ -97,16 +97,26 @@ def _dywidenda(cfg, conn, **zmiany):
     return uslugi_dywidenda.zapisz_dywidende(cfg, conn, **dane)
 
 
-def _wiersz_osoby_prawnej_sprzed_odmowy(conn, *, data_wyplaty, kwota_zl, rok_obrotowy=2025):
+def _wiersz_osoby_prawnej_sprzed_odmowy(
+    conn, *, data_wyplaty, kwota_zl, rok_obrotowy=2025, uchwala=date(2026, 6, 30), dzien_dywidendy=date(2026, 7, 1)
+):
     """Wiersz dywidendy spółki z DE w bazie, tak jak zapisał go program przed odmową dla osoby prawnej (art. 22 CIT).
     Program takiego wpisu już nie tworzy; te testy sprawdzają tylko, jak IFT-2R czyta wiersz. Podatek 19 % z kwoty,
-    uchwała 30.06.2026 r., dzień dywidendy 1.07.2026 r., termin 20. dnia następnego miesiąca."""
+    domyślnie uchwała 30.06.2026 r., dzień dywidendy 1.07.2026 r., termin 20. dnia następnego miesiąca."""
     termin = date(data_wyplaty.year + (data_wyplaty.month == 12), data_wyplaty.month % 12 + 1, 20)
     conn.execute(
         "INSERT INTO dywidenda (rodzaj, rok_obrotowy, wspolnik, uchwala_data, dzien_dywidendy, kwota_grosze, "
         "data_wyplaty, pit_grosze, termin_wplaty, pomniejszenie_grosze, rezydencja_osoba, rezydencja_kraj) "
-        "VALUES ('dywidenda', ?, 'Spółka Niemiecka', '2026-06-30', '2026-07-01', ?, ?, ?, ?, 0, 'prawna', 'DE')",
-        (rok_obrotowy, kwota_zl * 100, data_wyplaty.isoformat(), kwota_zl * 19, termin.isoformat()),
+        "VALUES ('dywidenda', ?, 'Spółka Niemiecka', ?, ?, ?, ?, ?, ?, 0, 'prawna', 'DE')",
+        (
+            rok_obrotowy,
+            uchwala.isoformat(),
+            dzien_dywidendy.isoformat(),
+            kwota_zl * 100,
+            data_wyplaty.isoformat(),
+            kwota_zl * 19,
+            termin.isoformat(),
+        ),
     )
 
 
@@ -929,7 +939,7 @@ def test_ift2r_po_terminie_zostaje_do_zlozenia(spolka):
     Przed poprawką po 31.03 znikała bez wzmianki, a obowiązek przepadał po cichu, tak jak przy IFT-1R."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
-    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2026, 7, 15), kwota_zl=50000)
 
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 4, 2))
 
@@ -944,7 +954,7 @@ def test_ift2r_znika_po_zlozeniu_w_rejestrze(spolka):
     """Złożony IFT-2R za 2026 (odnotowany w rejestrze złożeń) zamyka pozycję przed terminem i po nim."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
-    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2026, 7, 15), kwota_zl=50000)
     assert len(uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 20))) == 1
 
     uslugi_zlozenia.odnotuj(
@@ -1188,7 +1198,7 @@ def test_ift2r_z_2026_zostaje_do_zlozenia_w_2028(spolka):
     dopóki nie ma złożenia za okres z miesiącem końca 2026-12."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
-    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2026, 7, 15), kwota_zl=50000)
 
     pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2028, 1, 2))
 
@@ -1202,13 +1212,13 @@ def test_dwa_okresy_zaczynajace_sie_w_jednym_roku_maja_osobne_wpisy(spolka_dwa_o
     30.06.2027. Wpis IFT-2R za 2026-06 zamyka tylko pierwszy okres, drugi zostaje. Wpis za sam rok (2026) odmawia."""
     cfg, conn = spolka_dwa_okresy_z_2026
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
-    _dywidenda(
-        cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"),
-        uchwala=date(2026, 3, 1), dzien_dywidendy=date(2026, 3, 2), data_wyplaty=date(2026, 3, 15),
+    _wiersz_osoby_prawnej_sprzed_odmowy(
+        conn, data_wyplaty=date(2026, 3, 15), kwota_zl=50000,
+        uchwala=date(2026, 3, 1), dzien_dywidendy=date(2026, 3, 2),
     )
-    _dywidenda(
-        cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"),
-        uchwala=date(2026, 9, 1), dzien_dywidendy=date(2026, 9, 2), data_wyplaty=date(2026, 9, 15),
+    _wiersz_osoby_prawnej_sprzed_odmowy(
+        conn, data_wyplaty=date(2026, 9, 15), kwota_zl=50000,
+        uchwala=date(2026, 9, 1), dzien_dywidendy=date(2026, 9, 2),
     )
     dzien = date(2027, 8, 1)
     pierwszy = "placowe:ift2r:2026-01-01:2026-06-30:nierezydent"
@@ -1241,7 +1251,7 @@ def test_wpis_ift2r_w_starym_ksztalcie_nie_zamyka_pozycji_i_jest_widoczny(spolka
     sprawą do decyzji zamiast pominąć go po cichu."""
     cfg, conn = spolka
     _ustaw(cfg, conn, odbiorca="Spółka Niemiecka", osoba="prawna", kraj="DE")
-    _dywidenda(cfg, conn, wspolnik="Spółka Niemiecka", kwota=Decimal("50000"))
+    _wiersz_osoby_prawnej_sprzed_odmowy(conn, data_wyplaty=date(2026, 7, 15), kwota_zl=50000)
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
         "VALUES ('inny', 'IFT-2R', '2026', '2027-03-19', 'przyjete', 'recznie')"

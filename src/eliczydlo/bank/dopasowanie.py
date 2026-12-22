@@ -120,6 +120,8 @@ class WierszDoPrzejrzenia:
 class RaportDopasowania:
     dopasowane_automatycznie: tuple[int, ...]  # id pozycji wyciag_pozycja
     do_przejrzenia: tuple[WierszDoPrzejrzenia, ...]
+    #: Ostrzeżenia o wypłatach z rachunku walutowego przypisanych automatycznie (ta sama treść co przy ręcznym zatwierdzeniu).
+    ostrzezenia: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -976,6 +978,7 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
     conn.row_factory = sqlite3.Row
     dopasowane: list[int] = []
     do_przejrzenia: list[WierszDoPrzejrzenia] = []
+    ostrzezenia: list[str] = []
 
     with transakcja(conn):
         pozycje = _wiersze_nierozliczone(conn)
@@ -1012,6 +1015,17 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                 # Zapis bez różnicy kursowej zostawiałby w KPiR brak wpisu art. 24c na zawsze, bo pozycja
                 # przypisana automatycznie nie wraca do ręcznego rozstrzygnięcia. Kurs podaje człowiek.
                 kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_POWOD_KURSU_KPIR}")
+            if (
+                kandydat is not None
+                and kandydat.pewnosc == "pewne"
+                and _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id) == _PLN
+            ):
+                # Ta sama reguła co przy ręcznym przypisaniu: faktura bez reszty albo płatność ponad nią nie jest pewna.
+                zostalo = _reszta_przed_platnoscia(
+                    conn, kandydat.typ, kandydat.faktura_id, date.fromisoformat(p["data_waluty"])
+                )
+                if zostalo is None or zostalo <= 0 or abs(kwota) > zostalo:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {_powod_reszty(kwota, zostalo)}")
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
                 przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
@@ -1051,6 +1065,9 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     dane_po={"id": p["id"], "typ": kandydat.typ, "faktura_id": kandydat.faktura_id, "powod": kandydat.powod},
                 )
                 dopasowane.append(p["id"])
+                ostrzezenie = _ostrzezenie_wyplaty_walutowej(conn, p["rachunek_wlasny"], kwota, roznica_w_kpir)
+                if ostrzezenie is not None:
+                    ostrzezenia.append(ostrzezenie)
             else:
                 if kandydat is not None:
                     conn.execute(
@@ -1068,7 +1085,11 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     )
                 )
 
-    return RaportDopasowania(dopasowane_automatycznie=tuple(dopasowane), do_przejrzenia=tuple(do_przejrzenia))
+    return RaportDopasowania(
+        dopasowane_automatycznie=tuple(dopasowane),
+        do_przejrzenia=tuple(do_przejrzenia),
+        ostrzezenia=tuple(ostrzezenia),
+    )
 
 
 def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
@@ -1280,6 +1301,8 @@ def _sprawdz_fakture_dopasowania(
     kwota: Decimal,
     pozycja_id: int,
     waluta_rachunku: str | None,
+    *,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
     Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
@@ -1355,18 +1378,30 @@ def _sprawdz_fakture_dopasowania(
         data_waluty = date.fromisoformat(
             str(conn.execute("SELECT data_waluty FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0])
         )
-        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
-        if reszta is None and (oplacona is not None or typ == "zakup"):
-            pozycja_platnosci = "" if oplacona is None else f" (pozycja wyciągu id={oplacona[0]})"
+        zostalo = _reszta_przed_platnoscia(conn, typ, faktura_id, data_waluty)
+        if zostalo is None:
             raise BankError(
-                f"Faktura {faktura['numer']} w złotych jest już opłacona{pozycja_platnosci}. "
-                "Przypisanie nie zostało zapisane.",
+                f"Nie wiadomo, ile pokryły wcześniejsze zapłaty faktury {faktura['numer']} w złotych, więc przypisanie "
+                "nie zostało zapisane.",
+                kod="bank.brak_danych_o_zaplacie",
+            )
+        # Zero to nic nie zostało, niezależnie od tego, czym faktura została zapłacona albo wyzerowana.
+        if zostalo <= 0:
+            opis = (
+                f"jest już opłacona (pozycja wyciągu id={oplacona[0]})"
+                if oplacona is not None
+                else "nie ma już czego zapłacić: zapłacono ją gotówką, korektą albo wcześniejszą nadpłatą"
+            )
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych {opis}. Przypisanie nie zostało zapisane.",
                 kod="bank.faktura_juz_oplacona",
             )
-        if reszta is not None and abs(kwota) > abs(reszta):
+        if abs(kwota) > zostalo and not zgoda_na_nadplate:
             raise BankError(
-                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {abs(reszta)} zł za fakturę {faktura['numer']}. "
-                "Przypisanie nie zostało zapisane.",
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {zostalo} zł za fakturę {faktura['numer']}. "
+                "Przypisanie nie zostało zapisane. Jeśli nadpłata jest zamierzona, potwierdź zgodę na nadpłatę "
+                "(`--zgoda-na-nadplate` w `bank rozstrzygnij` albo `bank rozdziel`, na stronie i w oknie pole zgody): "
+                "program przypisze płatność i pokaże kwotę do zwrotu w raporcie rozrachunków.",
                 kod="bank.nadplata_faktury",
             )
 
@@ -1377,27 +1412,60 @@ def _suma_kwot(conn: sqlite3.Connection, sql: str, faktura_id: int) -> Decimal:
 
 
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int, data_waluty: date) -> Decimal | None:
-    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Pomniejszają ją wszystkie wcześniejsze zapłaty: wpłaty z wyciągu, przydziały rozdzielonej wpłaty i rozdzielonej
-    zapłaty zakupu oraz zapłaty ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż
-    liczy `rozrachunki.reszta_do_zaplaty` (z korektami), zakup `rozrachunki.reszta_zakupu_do_zaplaty`."""
+    """Ile zostaje do zapłaty za fakturę w złotych przed nową płatnością, w wielkości ze znakiem kierunku faktury.
+    Dodatnie: tyle jeszcze nie zapłacono. Zero: nic nie zostało (gotówką, korektą, w księgach albo przydziałem).
+    Ujemne: nadpłata zapisana wcześniej. `None`: brak danych, bo program nie wie, ile pokryła zapłata z innej waluty.
+    Wszystkie wcześniejsze zapłaty pomniejszają resztę: wpłaty z wyciągu, przydziały rozdziału (wpłaty i wydatki),
+    zapłaty ręczne (ewidencja VAT kasowego, a przy zakupie także zapłata bez rachunku). Sprzedaż liczy
+    `rozrachunki.saldo_faktury_sprzedazy` (z korektami), zakup `rozrachunki.saldo_zakupu_do_zaplaty`."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
-        reszta_sprzedazy, _uwaga = rozrachunki.reszta_do_zaplaty(conn, wiersz, korekty_do=data_waluty)
-        if reszta_sprzedazy is None:
+        saldo, _uwaga = rozrachunki.saldo_faktury_sprzedazy(conn, wiersz, korekty_do=data_waluty)
+        if saldo is None:
             return None
         reczne = _suma_kwot(conn, "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", faktura_id)
-        # Korekta zmniejszająca ma ujemną należność, więc jej reszta też jest ujemna: zerem jest tylko zapłacona.
-        reszta = reszta_sprzedazy - reczne
-        return reszta if reszta != 0 else None
+        # Korekta zmniejszająca ma należność ujemną, więc jej zostało liczy się w kierunku zwrotu. Ręczna zapłata
+        # to zawsze wielkość dodatnia, więc odejmuje się ją od zostało w tym samym kierunku.
+        kierunek = Decimal("1") if _dec(wiersz["brutto"]) > 0 else Decimal("-1")
+        return kierunek * saldo - reczne
     from eliczydlo.bank import rozrachunki  # lokalnie: tak samo jak przy sprzedaży
 
     # Kwota wiersza, a nie stan bieżący: korekta RR po zapłacie zmienia resztę dopiero przez wiersz VATRRK.
     # Korekta zakupu ma brutto ujemne, więc wielkości porównuje się bez znaku, tak jak przy sprzedaży.
     brutto = abs(rv_model.kwota_wiersza_zakupu(conn, faktura_id))
-    return rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura_id, brutto, _PLN)
+    saldo, _uwaga = rozrachunki.saldo_zakupu_do_zaplaty(conn, faktura_id, brutto, _PLN)
+    return saldo
+
+
+def _powod_reszty(kwota: Decimal, zostalo: Decimal | None) -> str:
+    """Dlaczego automat nie bierze płatności na tę fakturę w złotych jako pewnej. Nadpłatę przypisuje tylko człowiek."""
+    if zostalo is None:
+        return "nie wiadomo, ile pokryły wcześniejsze zapłaty tej faktury"
+    if zostalo <= 0:
+        return "faktura nie ma już czego zapłacić (zapłacona gotówką, korektą albo wcześniejszą płatnością)"
+    return f"płatność {abs(kwota)} zł przekracza resztę {zostalo} zł; nadpłatę przypisuje człowiek"
+
+
+def _ostrzezenie_wyplaty_walutowej(
+    conn: sqlite3.Connection, rachunek_wlasny: str, kwota: Decimal, roznica_w_kpir: bool
+) -> str | None:
+    """Ostrzeżenie, gdy wypłata idzie z rachunku w walucie obcej: zmniejsza środki własne w tej walucie, a różnicy
+    kursowej od nich program nie liczy. Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT."""
+    waluta = waluta_wyciagu(conn, rachunek_wlasny)
+    if kwota >= 0 or waluta in (None, _PLN):
+        return None
+    podstawa = (
+        "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
+        if roznica_w_kpir
+        else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
+    )
+    return (
+        f"Wypłata z rachunku w walucie {waluta} zmniejsza środki własne w tej walucie. "
+        f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
+        "tę różnicę rozlicz poza programem."
+    )
 
 
 def zatwierdz_dopasowanie(
@@ -1411,6 +1479,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
     data_zlecenia: date | None = None,
+    zgoda_na_nadplate: bool = False,
     bramka_daty_kpir: Callable[[date], None] | None = None,
 ) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
@@ -1468,19 +1537,11 @@ def zatwierdz_dopasowanie(
             raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         # Wypłata z rachunku walutowego zjada środki własne w tej walucie, a ich różnicy program nie liczy (C038#9).
         ostrzezenia: list[str] = []
-        waluta_rachunku_pozycji = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
-        if _dec(pozycja["kwota"]) < 0 and waluta_rachunku_pozycji not in (None, "PLN"):
-            # Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT (art. 15a), jak w `roznica_w_kpir`.
-            podstawa = (
-                "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
-                if roznica_w_kpir
-                else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
-            )
-            ostrzezenia.append(
-                f"Wypłata z rachunku w walucie {waluta_rachunku_pozycji} zmniejsza środki własne w tej walucie. "
-                f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
-                "tę różnicę rozlicz poza programem."
-            )
+        ostrzezenie = _ostrzezenie_wyplaty_walutowej(
+            conn, pozycja["rachunek_wlasny"], _dec(pozycja["kwota"]), roznica_w_kpir
+        )
+        if ostrzezenie is not None:
+            ostrzezenia.append(ostrzezenie)
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
@@ -1488,6 +1549,7 @@ def zatwierdz_dopasowanie(
             _dec(pozycja["kwota"]),
             pozycja_id,
             waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+            zgoda_na_nadplate=zgoda_na_nadplate,
         )
         przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
         if przekroczenie is not None:
@@ -1605,7 +1667,9 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 kod="bank.rozdzial_juz_rozdzielona",
             )
         ma_przydzialy = (
-            conn.execute("SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)).fetchone()
+            conn.execute(
+                "SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
+            ).fetchone()
             is not None
         )
         if pozycja["faktura_sprzedazy_id"] is None and pozycja["faktura_zakupu_id"] is None and not ma_przydzialy:
@@ -1695,23 +1759,57 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
         )
 
 
+def _odmow_rozdzialu_zaksiegowanej_platnosci(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Płatność już zaksięgowana w księgach (rozliczenie rozrachunku albo czynny dekret wpłaty) nie idzie drugi raz
+    przez rozdział: zapis rozdziału nie zdjąłby długu w księgach, a domknięcie zaksięgowałoby ją ponownie."""
+    rozliczenie = conn.execute(
+        "SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+    ).fetchone()
+    if rozliczenie is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozliczenie id={rozliczenie[0]}). "
+            "Rozdział zaksięgowałby tę płatność drugi raz, więc nie został zapisany. Najpierw cofnij rozliczenie "
+            f"poleceniem `ksiegi rozrachunki cofnij --rozliczenie {rozliczenie[0]}` i storno wpłaty w księgach.",
+            kod="bank.rozdzial_rozliczona",
+        )
+    dekret = conn.execute(
+        "SELECT d.id AS id FROM wyciag_pozycja_dekret_wplaty AS l "
+        "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+        "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+        "ORDER BY d.id LIMIT 1",
+        (pozycja_id,),
+    ).fetchone()
+    if dekret is not None:
+        raise BankError(
+            f"Pozycja wyciągu id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą "
+            "płatnością. Najpierw storno dekretu "
+            f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]} --data-ksiegowania RRRR-MM-DD`), potem rozdział.",
+            kod="bank.rozdzial_dekret_czynny",
+        )
+
+
 def rozdziel_wplate(
     conn: sqlite3.Connection,
     pozycja_id: int,
     *,
     przydzialy: list[tuple[int, Decimal]],
+    zgoda_na_nadplate: bool = False,
 ) -> None:
-    """Rozdziela JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży, każdą z własną kwotą (C002#5).
+    """Rozdziela JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych, każdą z własną kwotą (C002#5).
+    Wydatek z wyciągu rozdziela `rozdziel_zaplate_zakupu` (C001#9), ta funkcja go odrzuca.
 
     Suma przydziałów musi być równa kwocie wpłaty: resztę program nie przypisuje sam, bo nie wie, do której faktury
     należy. Rozdział działa tylko dla wpłaty z rachunku w złotych na faktury w złotych. Różnica kursowa liczy się dla
     pary pozycja–faktura w `zatwierdz_dopasowanie`, a przy rozdziale jednej pary nie ma. Każda faktura przechodzi te
-    same sprawdzenia co pojedyncze przypisanie (status, kierunek, już opłacona, nadpłata), a VAT kasowy sprawdza
+    same sprawdzenia co pojedyncze przypisanie (status, kierunek, reszta i zgoda na nadpłatę), a VAT kasowy sprawdza
     przekroczenie brutto i ręczną zapłatę o tej samej kwocie i dniu.
 
+    Płatność już rozliczona w księgach (rozliczenie rozrachunku albo czynny dekret wpłaty) jest odmową: rozdział
+    zaksięgowałby ją drugi raz.
+
     Zapis to wiersze `wyciag_pozycja_przypisanie`. FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu
-    ani do listy nierozliczonych; odczyt należności i VAT kasowy czyta te wiersze. Zmiana nie wpływa na eksport CSV
-    (kolumny `faktura_*_id` zostają puste), więc wyciągów nie regeneruje."""
+    ani do listy nierozliczonych. Zmiana nie wpływa na eksport CSV (kolumny `faktura_*_id` zostają puste), więc
+    wyciągów nie regeneruje."""
     if not przydzialy:
         raise BankError("Rozdział wpłaty wymaga przynajmniej jednej faktury.", kod="bank.rozdzial_pusty")
     identyfikatory = [faktura_id for faktura_id, _ in przydzialy]
@@ -1725,9 +1823,11 @@ def rozdziel_wplate(
         kwota = _dec(pozycja["kwota"])
         if kwota <= 0:
             raise BankError(
-                f"Pozycja wyciągu na {kwota} to wypłata. Rozdzielić można tylko wpłatę (wpływ).",
+                f"Pozycja wyciągu na {kwota} to wypłata. Rozdzielić można tylko wpłatę (wpływ); wypłatę rozdziela "
+                "`bank rozdziel-zakupu`.",
                 kod="bank.rozdzial_nie_wplata",
             )
+        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
         if waluta_rachunku != "PLN":
             # Brak waluty w kartotece to nie waluta obca: odmowa mówi, co uzupełnić, zamiast zgadywać PLN.
@@ -1754,7 +1854,9 @@ def rozdziel_wplate(
             )
         data_wplywu = date.fromisoformat(pozycja["data_waluty"])
         for faktura_id, kwota_przydzialu in przydzialy:
-            _sprawdz_fakture_dopasowania(conn, "sprzedaz", faktura_id, kwota_przydzialu, pozycja_id, "PLN")
+            _sprawdz_fakture_dopasowania(
+                conn, "sprzedaz", faktura_id, kwota_przydzialu, pozycja_id, "PLN", zgoda_na_nadplate=zgoda_na_nadplate
+            )
             waluta = conn.execute("SELECT waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
             if waluta != "PLN":
                 raise BankError(
@@ -2198,6 +2300,7 @@ def rozdziel_zaplate_zakupu(
     *,
     przydzialy: list[tuple[int, Decimal]],
     zaplata_mpp: bool | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
 
@@ -2206,8 +2309,9 @@ def rozdziel_zaplate_zakupu(
     waluta, przekroczenie brutto), a VAT kasowy czyta przydziały jako zapłaty tej faktury z datą wyciągu. Zapis to
     wiersze `wyciag_pozycja_przypisanie_zakup`; FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu.
 
-    `zaplata_mpp` to jedna odpowiedź na cały przelew. Stosuje się ją tylko do faktur, które jej wymagają
-    (`_odpowiedz_mpp_dla_przydzialu`). Znacznik każdego przydziału ustala ta sama funkcja co przy pojedynczym
+    `zaplata_mpp` to jedna odpowiedź na cały przelew (`_odpowiedz_mpp_dla_przydzialu`): „tak” zapisuje się przy każdej
+    fakturze przelewu, „nie” tylko przy fakturach, które wymagają odpowiedzi (przy pozostałych znacznik zostaje pusty).
+    Znacznik każdego przydziału ustala ta sama funkcja co przy pojedynczym
     przypisaniu, z tą samą odmową `bank.mpp_brak_odpowiedzi`, gdy brakuje odpowiedzi. Gdy /VAT/ w opisie to suma VAT
     wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura dostaje 1 (także bez odpowiedzi), a "nie"
     odmawia kodem `bank.mpp_sprzeczne` przed zapisem (`_przelew_mpp_rozdzialu`)."""
@@ -2235,6 +2339,7 @@ def rozdziel_zaplate_zakupu(
                 f"Pozycja id={pozycja_id} nie jest wydatkiem, więc nie rozdziela się jej na faktury zakupu.",
                 kod="bank.rozdzial_nie_wydatek",
             )
+        _odmow_rozdzialu_zaksiegowanej_platnosci(conn, pozycja_id)
         # Rozdział działa tylko w złotych. Brak rachunku albo waluty w kartotece to odmowa z podpowiedzią, a nie PLN.
         waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
         if waluta_rachunku != _PLN:
@@ -2274,7 +2379,9 @@ def rozdziel_zaplate_zakupu(
             if duplikat is not None:
                 raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
             # Wydatek z wyciągu jest ujemny, a `_sprawdz_fakture_dopasowania` pyta o kierunek kwoty z wyciągu.
-            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, waluta_rachunku)
+            _sprawdz_fakture_dopasowania(
+                conn, "zakup", faktura_id, -kwota_przydzialu, pozycja_id, waluta_rachunku, zgoda_na_nadplate=zgoda_na_nadplate
+            )
             przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
             if przekroczenie is not None:
                 raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
@@ -2331,7 +2438,7 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
             raise BankError(
                 f"Zapłata id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą wpłatą "
                 "i rozdziału nie cofa się. Najpierw storno dekretu "
-                f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]}`), potem cofnij rozdział.",
+                f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]} --data-ksiegowania RRRR-MM-DD`), potem cofnij rozdział.",
                 kod="bank.cofniecie_dekret_czynny",
             )
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))

@@ -154,7 +154,7 @@ def test_kwartalna_zaliczka_pit_niesie_tytul_za_kwartal_w_kroku_6_i_w_kodzie(tmp
     miesięczny `26M09`. Krok 6 i kod QR biorą tytuł z jednej funkcji (`uslugi.podatki.tytul_zaliczki_pit`)."""
     cfg, conn = _config(tmp_path)
     try:
-        _zasiej_forme(conn, forma, zaliczki_sposob="kwartalne")
+        _zasiej_forme(conn, forma, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
         _podmien_wynik_zaliczki(monkeypatch)
         pit = next(
             p

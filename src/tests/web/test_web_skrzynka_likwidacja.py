@@ -29,8 +29,11 @@ def _token_likwidacji(klient) -> str:
     return token_formularza(strona.text, _AKCJA_LIKWIDACJA)
 
 
-def _zaloz_okres_i_polityke(baza_ksiegowa: Any, nazwa: str, data_od: date, data_do: date) -> Any:
-    """Okres obrotowy i polityka rachunkowości od 1.01.2026: zamknięcie okresu wymaga obu."""
+def _zaloz_okres_i_polityke(
+    baza_ksiegowa: Any, nazwa: str, data_od: date, data_do: date, *, polityka_od: date = date(2026, 1, 1)
+) -> Any:
+    """Okres obrotowy i polityka rachunkowości od `polityka_od` (domyślnie 1.01.2026): zamknięcie okresu wymaga obu.
+    Polityka może zacząć się tylko pierwszego dnia okresu, więc okres bez 1.01 dostaje `polityka_od` równe `data_od`."""
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do
@@ -38,7 +41,7 @@ def _zaloz_okres_i_polityke(baza_ksiegowa: Any, nazwa: str, data_od: date, data_
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         baza_ksiegowa,
         kontekst=kontekst,
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=polityka_od,
         uchwala_data=date(2025, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
@@ -61,7 +64,9 @@ def spolka_z_okresem(baza_ksiegowa: Any) -> Any:
 @pytest.fixture
 def spolka_z_okresem_od_kwietnia(baza_ksiegowa: Any) -> Any:
     """Okres 1.04 do 30.09.2026: nie zaczyna się 1 stycznia i nie trwa dwanaście miesięcy, więc nie wskazuje końca roku."""
-    return _zaloz_okres_i_polityke(baza_ksiegowa, "2026/II", date(2026, 4, 1), date(2026, 9, 30))
+    return _zaloz_okres_i_polityke(
+        baza_ksiegowa, "2026/II", date(2026, 4, 1), date(2026, 9, 30), polityka_od=date(2026, 4, 1)
+    )
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

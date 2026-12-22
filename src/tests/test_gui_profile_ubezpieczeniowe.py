@@ -1346,7 +1346,7 @@ def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot
         lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-05",)],
         timeout=5000,
     )
-    qtbot.waitUntil(lambda: komunikaty, timeout=5000)
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
     assert "Za miesiące 2026-06 trzeba złożyć korektę DRA" in komunikaty[0], komunikaty[0]
 
 
@@ -1369,7 +1369,7 @@ def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot,
 
     ekran._dezaktywuj_osobe()
 
-    qtbot.waitUntil(lambda: bledy, timeout=5000)
+    qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
     assert "nie ma daty końca" in str(bledy[0]), str(bledy[0])
     assert ekran._zaslona.isHidden(), "po odmowie zasłona wisi"
     assert ekran._przycisk_dezaktywuj.isEnabled()

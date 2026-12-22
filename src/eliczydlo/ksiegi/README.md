@@ -67,8 +67,10 @@ Różnicę liczy `uslugi.ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu`, czyli 
 sama droga co zwykłe domknięcie z wyciągu. Warunki, przy których pozycja zostaje
 pominięta z komunikatem zamiast zapisu:
 
-- rachunek, z którego przyszła zapłata, nie jest w złotych (waluta z kartoteki
-  `rachunek_bankowy`); program nie zna kursu zapłaty w walucie obcej;
+- rachunek, z którego przyszła zapłata, jest w walucie innej niż PLN (waluta z kartoteki
+  `rachunek_bankowy`); dotyczy to każdej faktury, także złotowej. Program nie przelicza kursu,
+  więc kwota z wyciągu nie idzie do dekretu. Zapłatę dekretuje się ręcznie i rozlicza
+  `ksiegi rozrachunki rozlicz --pozycja`. Rachunek bez waluty w kartotece nie jest odmawiany z tego powodu;
 - zobowiązanie było już częściowo zapłacone (`rozliczono` różne od zera);
 - kwota z wyciągu jest mniejsza od zobowiązania po kursie z dnia powstania.
 
@@ -133,6 +135,9 @@ Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z ni
 90 dni dla ulgi na złe długi (art. 18f CIT, opisana w `podatki/README.md`) i
 pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
 przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).
+
+Zapis dekretu storna nie wchodzi na listę zapisów do rozliczenia i ręczne rozliczenie nim odmawia (`ksiegi.zapis_storna`).
+Dług zdejmuje go tylko domknięcie w `stornuj_dekret`, które robi się razem ze stornem dekretu faktury.
 
 Rozdzielona wpłata (`wyciag_pozycja_przypisanie`) jest robotą osobno dla każdej faktury: jej przydział
 zdejmuje rozrachunek tej faktury. Domknięcie zapamiętuje dekret wpłaty w `wyciag_pozycja_dekret_wplaty`,

@@ -293,6 +293,16 @@ def termin_wplat_ppk(okres: str) -> Termin:
     )
 
 
+def termin_zaliczki_za_okres(okres: str) -> Termin:
+    """Termin wpłaty zaliczki PIT albo ryczałtu za `okres` (RRRR-MM): dzień z rejestru reguły
+    `REGULA_ZALICZKA_PIT` w miesiącu następującym po okresie, po przesunięciu na dzień roboczy, tak jak
+    w `wystapienia`. Zaliczka kwartalna ma okres ostatniego miesiąca kwartału, więc termin przypada po kwartale."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    rok_t, miesiac_t = _nastepny_miesiac(rok, miesiac)
+    ustawowa = date(rok_t, miesiac_t, _liczba_z_rejestru(REGULA_ZALICZKA_PIT[0], date(rok, miesiac, 1)))
+    return Termin(data=przesun_na_dzien_roboczy(ustawowa), opis=REGULA_ZALICZKA_PIT[1], data_ustawowa=ustawowa)
+
+
 def termin_zryczaltowanego_podatku(data_pobrania: date) -> Termin:
     """Wpłata zryczałtowanego podatku pobranego przy wypłacie dywidendy, zaliczki albo odsetek
     od pożyczki wspólnika (PIT art. 42 ust. 1): 20. dnia miesiąca następującego po miesiącu

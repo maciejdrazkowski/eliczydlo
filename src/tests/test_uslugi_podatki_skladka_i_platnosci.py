@@ -329,6 +329,7 @@ def test_tytul_kwartalnej_zaliczki_za_miesiac_startu_w_miesiacu_kwartalnym(tmp_p
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
         zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=False,
     )
 
     tytul = uslugi_podatki.tytul_zaliczki_pit(cfg, conn, "2026-09", "1122003017")

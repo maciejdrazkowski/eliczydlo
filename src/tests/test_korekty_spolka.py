@@ -612,6 +612,51 @@ def test_zwrot_nadplaty_zaliczki_z_wyciagu_po_korekcie(spolka, ksef) -> None:
     assert _saldo(conn, "130") == Decimal("615.00")
 
 
+def test_doplata_z_wyciagu_nie_jest_wplata_bez_faktury_po_zaksiegowaniu(spolka, ksef) -> None:
+    """Dopłata 615,00 zł z wyciągu (12.04.2027), zaksięgowana ruchem zaliczki, nie zostaje na liście wpłat bez faktury
+    ani wśród pozycji bez faktury dla propozycji. Przed zaksięgowaniem obie listy ją pokazują, więc asercja nie jest pusta."""
+    from eliczydlo.bank import reguly, rozrachunki
+
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("1230.00"),
+        przyczyna="podwyższenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=_DATA_KOREKTY,
+        http=ksef,
+    )
+    dzien = date(2027, 4, 12)
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="615.00", data=dzien, hash_pozycji="doplata-lista-615")
+
+    def wplaty_bez_faktury_raportu() -> set[int]:
+        return {w.pozycja_id for w in rozrachunki.zbuduj_raport(conn, dzien).wplaty_bez_faktury}
+
+    def pozycje_bez_faktury_propozycji() -> set[int]:
+        return {int(w["id"]) for w in reguly._pozycje_bez_faktury(conn, okres=None)}
+
+    assert pozycja_id in wplaty_bez_faktury_raportu()
+    assert pozycja_id in pozycje_bez_faktury_propozycji()
+
+    ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dopłata zaliczki"),
+        pozycja_id=pozycja_id,
+        faktura_id=korekta.wystawienie.faktura_id,
+    )
+
+    assert pozycja_id not in wplaty_bez_faktury_raportu()
+    assert pozycja_id not in pozycje_bez_faktury_propozycji()
+
+
 def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> None:
     """ZAL 615,00 zł (wpłata 615, 201 = -500, 221 = -115). Korekta podwyższa zaliczkę do 1230,00 zł
     (VAT 230,00): storno 221 115 i nowe 221 230, 201 = -385 (wpłata 615 minus VAT 230), 130 = +615.
