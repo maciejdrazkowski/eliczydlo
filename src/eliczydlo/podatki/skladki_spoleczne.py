@@ -447,7 +447,7 @@ def wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn: sqlite3.Connection, poczatek: 
     ubezpieczeniom tylko z tytułu stosunku pracy, a z innych może być objęty dobrowolnie, na swój wniosek.
     Art. 9 ust. 1a przywraca obowiązek z innych tytułów dopiero, gdy podstawa z etatu jest niższa od minimalnego
     wynagrodzenia (art. 18 ust. 4 pkt 5a). Brak podstawy z etatu za miesiąc oznacza brak etatu: wtedy wspólnik
-    podlega obowiązkowo (art. 6 ust. 1 pkt 4), więc odmowy nie ma. Program nie zgaduje etatu: odmowa idzie
+    podlega obowiązkowo (art. 6 ust. 1 pkt 5), więc odmowy nie ma. Program nie zgaduje etatu: odmowa idzie
     tylko z zapisanej podstawy."""
     miesiac = poczatek.strftime("%Y-%m")
     etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
