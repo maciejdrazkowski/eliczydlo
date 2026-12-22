@@ -178,6 +178,16 @@
                     <button type="submit" class="drugorzedny">Usuń</button>
                   </form>
                   <div id="wynik-usuniecia-{{ w.id }}" aria-live="polite"></div>
+                  {% if w.przeklasyfikowalna %}
+                  <form method="post" action="/podatki/wplata/przeklasyfikuj" hx-post="/podatki/wplata/przeklasyfikuj" hx-target="#wynik-przeklasyfikowania-{{ w.id }}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="token_operacji" value="{{ w.token }}">
+                    <input type="hidden" name="id_wplaty" value="{{ w.id }}">
+                    <label><input type="checkbox" name="potwierdzam" value="on" required> Wpłata była zaliczką ryczałtu za ten miesiąc</label>
+                    <button type="submit" class="drugorzedny">Zmień na zaliczkę ryczałtu</button>
+                  </form>
+                  <div id="wynik-przeklasyfikowania-{{ w.id }}" aria-live="polite"></div>
+                  {% endif %}
                 </td>
               </tr>
             {% endfor %}
@@ -196,7 +206,7 @@
         <fieldset class="pole wybor-segmenty">
           <legend>Rodzaj</legend>
           <div class="segmenty-radio">
-            {% for kod, nazwa in wplaty.rodzaje %}<label><input type="radio" name="rodzaj" value="{{ kod }}"{% if loop.first %} checked{% endif %} required><span>{{ nazwa }}</span></label>{% endfor %}
+            {% for kod, nazwa in wplaty.rodzaje %}<label><input type="radio" name="rodzaj" value="{{ kod }}" required><span>{{ nazwa }}</span></label>{% endfor %}
           </div>
         </fieldset>
         <div class="pola-wplaty">

@@ -1192,10 +1192,14 @@ def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal
     PIT-36L za miesiąc na ryczałcie odmawia: program nie zgaduje, czy to błąd rodzaju, czy inna forma."""
     na_ryczalcie = _zaliczki_pit_na_ryczalcie(conn, rok)
     if na_ryczalcie:
+        # Wpłaty szuka się po okresie, nie po roku przelewu: zaliczka za grudzień zapłacona w styczniu też blokuje.
+        numery = [w.id for w in podatki_wplaty.lista(conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT) if w.okres in na_ryczalcie]
+        polecenia = "; ".join(f"`podatki wplata przeklasyfikuj --id {n} --potwierdzam`" for n in numery)
         raise PodatkiError(
             f"Wpłaty zaliczki PIT-36L za miesiące na ryczałcie w {rok} r.: {', '.join(na_ryczalcie)}. "
             "PIT-28 bierze tylko wpłaty zaliczki ryczałtu, więc te kwoty byłyby pominięte. "
-            "CO ZROBIĆ: usuń te wpłaty w oknie Podatki (ewidencja wpłat) i zapisz je jako zaliczkę ryczałtu.",
+            f"CO ZROBIĆ: po potwierdzeniu, że wpłata była zaliczką ryczałtu za ten miesiąc, przeklasyfikuj każdą z nich: {polecenia}. "
+            "W oknie Podatki zaznacz wpłatę i wybierz „Zmień na zaliczkę ryczałtu”; na stronie Podatki jest ten sam przycisk przy wpłacie.",
             kod="ryczalt.wplata_pit_na_ryczalcie",
         )
     wplacone = podatki_wplaty.sumy_po_okresach(

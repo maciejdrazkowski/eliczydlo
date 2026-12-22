@@ -2903,6 +2903,27 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_wplata_przeklasyfikuj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, "podatki wpłata przeklasyfikuj"),
+            potwierdzono=args.potwierdzam,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(wynik.zdanie)
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     from decimal import Decimal
 
@@ -15584,6 +15605,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_usun = wplata_sub.add_parser("usun", help="usuń błędnie wpisaną wpłatę")
     wplata_usun.add_argument("--id", type=int, required=True)
 
+    wplata_przeklasyfikuj = wplata_sub.add_parser(
+        "przeklasyfikuj",
+        help="zmień zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu (wymaga --potwierdzam)",
+    )
+    wplata_przeklasyfikuj.add_argument("--id", type=int, required=True)
+    wplata_przeklasyfikuj.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="potwierdzam, że wpłata była zaliczką ryczałtu za ten miesiąc (program nie zgaduje rodzaju)",
+    )
+
     wplata_lista = wplata_sub.add_parser("lista", help="pokaż ewidencję wpłat")
     wplata_lista.add_argument(
         # Ten sam zbiór co `podatki.wplaty.RODZAJE` (przez stałą, nie przez
@@ -19962,6 +19994,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_dodaj(args)
             if args.wplata_polecenie == "usun":
                 return _polecenie_podatki_wplata_usun(args)
+            if args.wplata_polecenie == "przeklasyfikuj":
+                return _polecenie_podatki_wplata_przeklasyfikuj(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
         if args.podatki_polecenie == "decyzja":

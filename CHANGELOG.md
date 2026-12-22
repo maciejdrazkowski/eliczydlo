@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Zaliczka PIT wpisana za miesiąc na ryczałcie może być przeklasyfikowana na zaliczkę ryczałtu (`podatki wplata przeklasyfikuj --id N --potwierdzam`, okno Podatki, strona Podatki): po potwierdzeniu użytkownika zmienia się tylko rodzaj wpłaty; kwota, data, okres i przelew zostają, a dziennik ma stary i nowy rodzaj. Zdanie po zmianie przypomina, że wpłatę na zły symbol trzeba wyjaśnić w urzędzie. Odmowa PIT-28 (`ryczalt.wplata_pit_na_ryczalcie`) podaje to polecenie z numerami wpłat.
 - Przekształcenie w spółkę na Skrzynce pracy, w bazie spółki: wpis daty do KRS w oknie (sekcja „Przekształcenie w spółkę”) i na stronie, ta sama usługa co `przeksztalcenie zapisz`. Na stronie zapis wymaga pisemnego potwierdzenia `ZAPISZ WPIS PRZEKSZTAŁCENIA`. Wariant JDG zostaje na Remanentach.
 - Lista okresów zawieszenia na Skrzynce pracy, dla CEIDG i KRS, z usuwaniem wybranego okresu. W oknie usunięcie idzie po pytaniu tak/nie, na stronie po pisemnym potwierdzeniu `USUŃ ZAWIESZENIE`. Ta sama usługa co `podatki zawieszenie usun`.
 - Procedura OSS dla sprzedaży na odległość do konsumentów w innych państwach UE (art. 22a, 28k, 130a-130c ustawy o VAT): próg 10 000 euro i 42 000 zł w rejestrze reguł, stawka państwa przy pozycji faktury ze źródłem (odmowa bez niej), zgłoszenie OSS, kurs EBC, deklaracja VIU-DO za kwartał z kwotami w euro i terminem, pozycje w skrzynce, polecenia `oss` (migracja 0245). Konsument z UE bez numeru VAT UE może mieć BrakID; spoza UE nadal wymaga identyfikatora.
@@ -149,6 +150,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 
+- Symbol PPE z okresem miesięcznym (zaliczka ryczałtu) w tytule przelewu daje propozycję z rodzajem `zaliczka_ryczaltu`, a zatwierdzenie propozycji zna ten rodzaj w CLI, oknie i na stronie. Wcześniej tytuł PPE nie wskazywał rodzaju, więc propozycja wymagała ręcznego wyboru.
+- Krok 6 rozliczenia miesiąca na ryczałcie czeka na zaliczkę ryczałtu, a nie na zaliczkę PIT: zaliczka PIT za ten miesiąc nie zamykała kroku, a PIT-28 ją odrzucał.
+- Lista rodzajów wpłaty w oknie i na stronie nie ma wyboru domyślnego: zapis bez wskazanego rodzaju odmawia i mówi, co wybrać.
+- Migracja 0252 dodaje kolumnę `najem_prywatny` w transakcji razem z wpisem migracji; awaria w środku nie zostawia już kolumny bez wpisu.
+- Odmowa przy najmie nieustalonym (`ryczalt.najem_nieustalony`) podaje także okno i stronę, gdzie cecha najmu wpisu jest ustawiana.
 - Składka zdrowotna ryczałtu (miesięczna, roczna i w DRA) liczy się od podstawy progu: przychodu z działalności bez najmu prywatnego, pomniejszonego o składki społeczne zapłacone za okresy na ryczałcie (art. 81 ust. 2e-2g ustawy o świadczeniach). Wcześniej próg liczono z całej ewidencji, bez odjęcia składek społecznych, co zawyżało składkę także w DRA. Gdy składki społeczne przewyższają przychód, próg wynosi 0 zł, a nie kwotę ujemną: DRA (blok XI p13) i KEDU nie przyjmują minusa, więc program nie odmawia pliku.
 - Składka zdrowotna prowadzącego JDG na skali i liniowym liczy się od dochodu narastająco od początku roku (art. 81 ust. 2c pkt 2-4), a nie od dochodu jednego poprzedniego miesiąca. Miesiąc ze stratą wnosi zero, a składki społeczne są odjęte raz. Dotyczy składki miesięcznej, rocznej i DRA.
 - Roczne rozliczenie składki zdrowotnej ryczałtu liczy wpłaty za okresy roku (art. 81 ust. 2j), a nie według dnia przelewu.

@@ -222,6 +222,8 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     # rocznym, ale wpłacane z tego samego ekranu, więc są na liście toru PIT.
     # Piąta: dopłata z zeznania, okres roczny, poza podsumowaniem miesiąca.
     assert ekran._wybor_rodzaju_wplaty.count() == 5
+    # Lista nie ma wyboru domyślnego: zatwierdzenie bez wskazania rodzaju nie może przejść cicho.
+    assert ekran._wybor_rodzaju_wplaty.currentIndex() == -1
     kody_wyboru = {ekran._wybor_rodzaju_wplaty.itemData(i) for i in range(ekran._wybor_rodzaju_wplaty.count())}
     assert kody_wyboru == {
         "skladka_zdrowotna",
@@ -231,6 +233,7 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
         "doplata_z_zeznania",
     }
 
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(ekran._wybor_rodzaju_wplaty.findData("skladka_zdrowotna"))
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
     # Zapis polski, z przecinkiem — dokładnie tak, jak człowiek przepisuje
@@ -332,6 +335,7 @@ def test_zapis_wplaty_uniewaznia_pokazane_kwoty_zamiast_zostawiac_nieaktualne(
         ekran._przycisk_przelicz.click()
     assert ekran._etykieta_zaliczka_do_zaplaty.text() != "—"
 
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(ekran._wybor_rodzaju_wplaty.findData("skladka_zdrowotna"))
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
     ekran._pole_kwota_wplaty.setText("432,54")
@@ -362,6 +366,7 @@ def test_bledna_kwota_wplaty_daje_okno_komunikatu_a_nie_wywala_ekranu(
         lambda rodzic, wyjatek: pokazane.append(str(wyjatek)),
     )
 
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(ekran._wybor_rodzaju_wplaty.findData("skladka_zdrowotna"))
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
     ekran._pole_kwota_wplaty.setText("czterysta")
@@ -580,6 +585,7 @@ def test_zapis_wplaty_mowi_ze_platnosci_sa_nieaktualne_nie_ze_ich_nie_ma(
     assert ekran._tabela_platnosci.rowCount() == 3
     assert ekran._etykieta_platnosci_puste.text() == ""
 
+    ekran._wybor_rodzaju_wplaty.setCurrentIndex(ekran._wybor_rodzaju_wplaty.findData("skladka_zdrowotna"))
     ekran._pole_data_wplaty.setText("2026-08-20")
     ekran._pole_okres_wplaty.setText("2026-07")
     ekran._pole_kwota_wplaty.setText("432,54")

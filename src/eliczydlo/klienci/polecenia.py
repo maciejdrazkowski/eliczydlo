@@ -2859,6 +2859,16 @@ def usun_wplate(
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 
+def przeklasyfikuj_zaliczke_na_ryczalt(
+    cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst, potwierdzono: bool
+) -> str:
+    """Okno i strona zmieniają zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu. Zwraca zdanie po
+    zmianie, to samo co CLI `podatki wplata przeklasyfikuj`."""
+    return uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+        cfg, conn, id_wplaty, kontekst=kontekst, potwierdzono=potwierdzono
+    ).zdanie
+
+
 def zapisz_wydruk_zaliczki(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> Path:

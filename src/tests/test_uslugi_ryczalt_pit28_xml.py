@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit28_xml
@@ -20,7 +20,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.podatki.pit36_xml import AdresPolski
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
-from tests.conftest import XSD_DIR, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _cfg, _dodaj, _przychod_2026, _skladki_2026
 
 ROK = 2026
@@ -228,6 +228,58 @@ def test_poz_236_z_pliku_to_wplaty_ryczaltu_a_nie_wyliczone_zaliczki(tmp_path):
         assert Decimal(poz["P_236"]) == Decimal("10000")
         assert Decimal(poz["P_238"]) == Decimal("575")
         assert "P_237" not in poz
+    finally:
+        conn.close()
+
+
+def test_zaliczka_pit_na_ryczalcie_przeklasyfikowana_wchodzi_do_poz_236(tmp_path):
+    # Zaliczka wpisana jako PIT-36L za marzec (miesiąc na ryczałcie) blokuje PIT-28, a odmowa podaje polecenie.
+    # Bez potwierdzenia zmiana nie idzie. Po potwierdzeniu rodzaj to zaliczka ryczałtu, a kwota 1 000 zł, data
+    # 20.04 i okres 2026-03 zostają. Poz. 236 pokazuje tę wpłatę, a dziennik ma stary i nowy rodzaj.
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        id_wplaty = wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+            data_wplaty=date(2026, 4, 20),
+            okres="2026-03",
+            kwota=Decimal("1000"),
+        )
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+        assert f"--id {id_wplaty} --potwierdzam" in str(blad.value)
+
+        with pytest.raises(NieprawidloweDaneError) as bez_potwierdzenia:
+            uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+                cfg, conn, id_wplaty, kontekst=kontekst_testowy("przeklasyfikowanie"), potwierdzono=False
+            )
+        assert bez_potwierdzenia.value.kod == "podatki.przeklasyfikowanie_bez_potwierdzenia"
+        assert [w.rodzaj for w in wplaty.lista(conn)] == [wplaty.RODZAJ_ZALICZKA_PIT]
+
+        wynik = uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+            cfg, conn, id_wplaty, kontekst=kontekst_testowy("przeklasyfikowanie"), potwierdzono=True
+        )
+        assert "urzędzie" in wynik.zdanie
+        (wiersz,) = wplaty.lista(conn)
+        assert (wiersz.id, wiersz.rodzaj, wiersz.kwota, wiersz.data_wplaty, wiersz.okres) == (
+            id_wplaty,
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            Decimal("1000"),
+            date(2026, 4, 20),
+            "2026-03",
+        )
+        przed, po = conn.execute(
+            "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+            "WHERE operacja = 'wplata_przeklasyfikowana' AND encja_id = ?",
+            (id_wplaty,),
+        ).fetchone()
+        assert '"zaliczka_pit"' in przed and '"zaliczka_ryczaltu"' in po
+
+        uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+        poz = _pozycje(_plik(cfg))
+        assert Decimal(poz["P_236"]) == Decimal("1000")
     finally:
         conn.close()
 

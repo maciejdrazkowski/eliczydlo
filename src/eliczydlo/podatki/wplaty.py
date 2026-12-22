@@ -178,6 +178,11 @@ class Wplata:
 
 
 def _sprawdz_rodzaj(rodzaj: str) -> None:
+    if not rodzaj:
+        raise NieprawidloweDaneError(
+            "Nie wybrano rodzaju wpłaty. Wybierz jeden z: " + ", ".join(RODZAJE) + ".",
+            kod="podatki.wplata_bez_rodzaju",
+        )
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
             f"Nieznany rodzaj wpłaty „{rodzaj}”. Dopuszczalne: "
@@ -291,6 +296,18 @@ def usun(conn: sqlite3.Connection, id_wplaty: int) -> None:
         if kursor.rowcount == 0:
             raise NieprawidloweDaneError(
                 f"Nie ma wpłaty o numerze {id_wplaty} — nic nie usunięto.", kod="podatki.wplata"
+            )
+
+
+def zmien_rodzaj(conn: sqlite3.Connection, id_wplaty: int, rodzaj: str) -> None:
+    """Zmienia tylko rodzaj wpisu (przeklasyfikowanie). Kwota, data, okres i dokument zostają.
+    Brak wiersza to błąd, jak przy `usun`."""
+    _sprawdz_rodzaj(rodzaj)
+    with transakcja(conn):
+        kursor = conn.execute("UPDATE wplata SET rodzaj = ? WHERE id = ?", (rodzaj, id_wplaty))
+        if kursor.rowcount == 0:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpłaty o numerze {id_wplaty} — nic nie zmieniono.", kod="podatki.wplata"
             )
 
 
