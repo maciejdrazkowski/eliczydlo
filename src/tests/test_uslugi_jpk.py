@@ -1242,20 +1242,16 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
 # --- UPO i błędy bramki: JPK_V7K jak JPK_V7M (C205#1, C205#2, C205#4) ---
 
 
-def _upo_z_bramki(upo: bytes):
-    """Transport: wysyłka przechodzi, a UPO z odpowiedzi statusu to `upo`."""
+def _upo_z_bramki(upo: bytes | None):
+    """Transport: wysyłka przechodzi, a UPO z odpowiedzi statusu to `upo`. `None` to przyjęcie bez UPO:
+    status 200 bez pola `Upo`, więc wiersz rejestru dostaje status `wyslane`, a nie `przetworzone`."""
 
     def obsluz(request: httpx.Request) -> httpx.Response:
         if request.url.path.startswith("/api/Storage/Status/"):
-            return httpx.Response(
-                200,
-                json={
-                    "Code": 200,
-                    "Description": "Przyjęto",
-                    "Details": "",
-                    "Upo": upo.decode(),
-                },
-            )
+            odpowiedz: dict[str, object] = {"Code": 200, "Description": "Przyjęto", "Details": ""}
+            if upo is not None:
+                odpowiedz["Upo"] = upo.decode()
+            return httpx.Response(200, json=odpowiedz)
         return _mock_handler_sukces(request)
 
     return obsluz
@@ -2065,29 +2061,17 @@ def _wyslij_na_prod(rodzaj: str, cfg, conn, kontekst, client):
     )
 
 
-def _wysylka_bez_upo(conn, tabela_wysylki: str, okres: str) -> None:
-    """Przyjęta wysyłka, której UPO nie ma ani na dysku, ani w wierszu: bramka go nie zwróciła
-    albo zapis przepadł. Straż UPO nie widzi wtedy kolizji, więc o odmowie decyduje reguła przyjęcia."""
-    wiersz = conn.execute(
-        f"SELECT id, sciezka_upo FROM {tabela_wysylki} WHERE okres = ? AND sciezka_upo IS NOT NULL "
-        "ORDER BY id DESC LIMIT 1",
-        (okres,),
-    ).fetchone()
-    Path(wiersz[1]).unlink()
-    conn.execute(f"UPDATE {tabela_wysylki} SET sciezka_upo = NULL WHERE id = ?", (wiersz[0],))
-    conn.commit()
-
-
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
 def test_prod_nie_wysyla_drugi_raz_przyjetego_zlozenia_bez_upo(tmp_path, conn, kontekst, rodzaj):
-    """C205#9: złożenie przyjęte przez bramkę prod, którego UPO nie ma, nie idzie drugi raz. Odmawia
+    """C205#9: złożenie przyjęte przez bramkę prod bez UPO (wiersz `wyslane`) nie idzie drugi raz. Odmawia
     reguła przyjęcia przed wierszem próby i bez żądania do bramki. Bez niej druga wysyłka przeszłaby
     i w rejestrze złożeń powstałby drugi wiersz za ten sam okres."""
     okres, tabela_proby, tabela_wysylki, _ = _DROGI_DOPYTANIA[rodzaj]
     cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
-    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(None))) as client:
         _wyslij_na_prod(rodzaj, cfg, conn, kontekst, client)
-    _wysylka_bez_upo(conn, tabela_wysylki, okres)
+    assert conn.execute(f"SELECT wynik FROM {tabela_proby}").fetchone()[0] == "wyslane"
+    assert conn.execute(f"SELECT status FROM {tabela_wysylki}").fetchone()[0] == "wyslane"
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(VatJpkError) as blad:
@@ -2099,17 +2083,18 @@ def test_prod_nie_wysyla_drugi_raz_przyjetego_zlozenia_bez_upo(tmp_path, conn, k
 
 
 def test_prod_nie_wysyla_ponownie_tej_samej_korekty(tmp_path, conn, kontekst):
-    """C205#9: korekta przyjęta przez prod, której UPO zginęćo, nie idzie drugi raz tym samym plikiem.
-    Złożenie pierwotne ma UPO, więc reguła złożenia pierwotnego tu nie działa (plik ma sufiks
-    `_korekta`). Odmawia skrót pliku zapisany w próbie."""
+    """C205#9: korekta przyjęta przez prod, której wiersz rejestru zginął, nie idzie drugi raz tym samym plikiem.
+    Przyjęcie zna tylko próba (`wynik='wyslane'` i `sha256_pliku`), bo wiersza `jpk_v7m_wysylka` nie ma. Odmawia
+    skrót z próby, zanim cokolwiek wyjdzie. Rejestr złożeń nie może być jedynym źródłem skrótów."""
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
         _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
-    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(None))) as client:
         _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
-    _wysylka_bez_upo(conn, "jpk_v7m_wysylka", "2026-08")
+    conn.execute("DELETE FROM jpk_v7m_wysylka WHERE id = (SELECT MAX(id) FROM jpk_v7m_wysylka)")
+    conn.commit()
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
         with pytest.raises(VatJpkError) as blad:
@@ -2117,4 +2102,195 @@ def test_prod_nie_wysyla_ponownie_tej_samej_korekty(tmp_path, conn, kontekst):
 
     assert blad.value.kod == "jpk.plik_juz_wyslany"
     assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
+
+
+# --- dane próby, przyjęcie bez UPO, zamknięcie z rodzajem, dopytanie z próby (C205#2, #3, #9, #11, #12) ---
+
+
+def _ksieguj_i_zasil_sprzedaz(conn, numer: str, data: date, netto: str, vat: str, nr_ksef: str | None) -> None:
+    faktura = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=data.isoformat(), pozycje=(("23", netto, vat),), nr_ksef=nr_ksef
+    )
+    _ksieguj_sprzedaz(conn, faktura, data=data, netto=netto)
+    rv.zasilanie_sprzedaz(conn, faktura)
+
+
+def test_po_przyjeciu_bez_upo_generator_daje_korekte_i_wysylka_ja_przepuszcza(tmp_path, conn, kontekst):
+    """C205#3: przyj\u0119cie bez UPO (status 200, wiersz `wyslane`) to przyj\u0119cie. Nast\u0119pne generowanie daje
+    plik `_korekta` z CelZlozenia 2, a wysy\u0142ka go przepuszcza. Dawniej generator widzia\u0142 `wyslane` jako brak
+    z\u0142o\u017cenia, wi\u0119c plik szed\u0142 jako CelZlozenia 1, a odmowa `juz_przyjeta` kaza\u0142a wygenerowa\u0107 korekt\u0119,
+    kt\u00f3rej generator nie tworzy\u0142."""
+    from lxml import etree
+
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(None))) as client:
+        _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    sciezka = Path(conn.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja").fetchone()[0])
+    assert sciezka.name == "JPK_V7M_2026-08_korekta.xml"
+    cel = etree.fromstring(sciezka.read_bytes()).xpath("//*[local-name()='CelZlozenia']/text()")
+    assert cel == ["2"]
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
+        wysylka = _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+    assert wysylka.status == "przetworzone"
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 2
+
+
+def test_po_zamknieciu_probe_z_numerem_generator_daje_korekte_i_wysylka_ja_przepuszcza(
+    tmp_path, conn, kontekst, monkeypatch
+):
+    """C205#3: próba przerwana po otwarciu sesji zamknięta `zamknij_probe` z numerem jest przyjęciem. Następne
+    generowanie daje `_korekta` z CelZlozenia 2, a wysyłka ją przyjmuje. Bez tego generator wybierał złożenie
+    pierwotne i odmowa `juz_przyjeta` nie miała pliku, który by ją spełnił."""
+    _bez_czekania_na_bramke(monkeypatch)
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_magazyn_bez_wyniku)) as client:
+        with pytest.raises(TimeoutError):
+            uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-PROD-1", kontekst=kontekst)
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    sciezka = Path(conn.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja").fetchone()[0])
+    assert sciezka.name == "JPK_V7M_2026-08_korekta.xml"
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
+        wysylka = _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+    assert wysylka.status == "przetworzone"
+
+
+def test_zamkniecie_dwoch_otwartych_prob_wymaga_rodzaju(tmp_path, conn, kontekst):
+    """C205#12: za okres i bramkę są dwie nierozstrzygnięte próby (V7M i V7K). Zamknięcie bez rodzaju odmawia
+    i nic nie zamyka. Z rodzajem zamyka tylko wskazaną próbę, druga zostaje otwarta."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-08', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
+    assert blad.value.kod == "jpk.dwie_nierozstrzygniete_proby"
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ("JPK_V7M", "JPK_V7K")
+
+    uslugi_jpk.zamknij_probe(
+        conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst, rodzaj="JPK_V7K"
+    )
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ("JPK_V7M",)
+    assert conn.execute("SELECT wynik FROM proba_wysylki_jpk_v7k").fetchone()[0] == "odrzucone"
+
+
+def test_rownolegle_zamkniecia_daja_jeden_wiersz_rejestru(tmp_path, conn, kontekst, monkeypatch):
+    """C205#9: dwa zamknięcia tej samej próby z numerem nie dają dwóch wierszy rejestru złożeń. Drugie czyta próbę
+    sprzed zamknięcia pierwszego (stan z drugiego procesu), więc jego UPDATE z warunkiem `zakonczono_ts IS NULL`
+    nie trafia i odmawia, zanim doda wiersz. Bez warunku drugi wiersz powstałby za ten sam plik."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, sha256_pliku, p_51_do_zaplaty, "
+        "sufiks_korekty, numer_referencyjny) VALUES ('2026-08', 'prod', 'dane_autoryzujace', 'skrot', '0', '', 'NR-1')"
+    )
+    conn.commit()
+    odczyt_przed_zamknieciem = uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "prod")
+
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-1", kontekst=kontekst)
+
+    def odczyt_stary(conn_, okres, srodowisko, *, tabela="proba_wysylki_jpk"):
+        return odczyt_przed_zamknieciem if tabela == "proba_wysylki_jpk" else None
+
+    monkeypatch.setattr(uslugi_jpk, "nierozstrzygnieta_proba", odczyt_stary)
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-1", kontekst=kontekst)
+
+    assert blad.value.kod == "jpk.proba_juz_zamknieta"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
+
+
+def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_path, conn, kontekst, monkeypatch):
+    """C205#2: między przerwaną wysyłką a dopytaniem deklaracja została wygenerowana od nowa z większą kwotą.
+    Sprzedaż 1000,00 zł netto i 230,00 zł VAT daje P_51 = 230,00 (bez zakupów, P_48 = 0). Po dopisaniu sprzedaży
+    100,00 zł netto i 23,00 zł VAT bieżące P_51 to 253,00. Dopytanie zapisuje 230,00 z wysłanego pliku i nazwę UPO
+    wysłanego pliku, a nie 253,00 z bieżącego wiersza."""
+    _ksieguj_i_zasil_sprzedaz(conn, "FV/2026/1", date(2026, 8, 5), "1000.00", "230.00", "NR-KSEF-1")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wyslij_przerwana("v7m", _cfg(tmp_path), conn, kontekst, monkeypatch)
+
+    _ksieguj_i_zasil_sprzedaz(conn, "FV/2026/2", date(2026, 8, 20), "100.00", "23.00", "NR-KSEF-2")
+    cfg = _cfg(tmp_path)
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+    biezace = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja").fetchone()[0]
+    assert Decimal(biezace) == Decimal("253.00")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        wynik = uslugi_jpk.dopytaj_status_wysylki(
+            cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=client
+        )
+
+    assert wynik.sciezka_upo.name == "JPK_V7M_2026-08-TEST-UPO.xml"
+    wysylka_p51 = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_wysylka").fetchone()[0]
+    assert Decimal(wysylka_p51) == Decimal("230.00")
+
+
+def test_dopytanie_kilka_dni_po_wysylce_daje_date_wysylki(tmp_path, conn, kontekst, monkeypatch):
+    """C205#11: wiersz rejestru złożeń dostaje moment wysyłki (rozpoczęcie próby), a nie chwilę dopytania.
+    Od tej daty liczy się termin złożenia i korekty. Dopytanie kilka dni po wysyłce zapisuje datę wysyłki."""
+    cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
+    _wyslij_przerwana("v7m", cfg, conn, kontekst, monkeypatch)
+    conn.execute("UPDATE proba_wysylki_jpk SET rozpoczeto_ts = '2026-08-20T08:00:00.000Z'")
+    conn.commit()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=client)
+
+    assert conn.execute("SELECT wyslano_ts FROM jpk_v7m_wysylka").fetchone()[0] == "2026-08-20T08:00:00.000Z"
+
+
+def test_dopytanie_odrzucenia_zapisuje_dziennik_z_kontekstem_polecenia(tmp_path, conn, kontekst, monkeypatch):
+    """C205#5: odrzucenie przy dopytaniu zapisuje się w dzienniku w tym samym bloku operacji co wynik, więc
+    wpis niesie `command_id` i `source` polecenia. Bez bloku wpis miał puste pola."""
+    cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
+    _wyslij_przerwana("v7m", cfg, conn, kontekst, monkeypatch)
+
+    with httpx.Client(transport=httpx.MockTransport(_magazyn_odrzuca_przy_statusie)) as client:
+        with pytest.raises(VatJpkError):
+            uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=client)
+
+    command_id, source = conn.execute(
+        "SELECT command_id, source FROM dziennik_zdarzen WHERE operacja = 'wysylka_jpk_v7m.odrzucona'"
+    ).fetchone()
+    assert command_id == kontekst.command_id
+    assert source == "test"
+
+
+def test_dopytanie_proby_bez_zapisanego_sufiksu_odmawia_bez_zgadywania(tmp_path, conn, kontekst):
+    """C205#2: próba sprzed migracji 0331 nie ma zapisanego sufiksu pliku, więc nazwa UPO nie jest znana. Dopytanie
+    odmawia przed siecią i nie zgaduje nazwy z bieżącej deklaracji. Wiersz próby zostaje otwarty."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, numer_referencyjny) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'REF-STARA')"
+    )
+    conn.commit()
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.dopytaj_status_wysylki(
+                _cfg(tmp_path), conn, "2026-08", kontekst=kontekst, srodowisko="test", client=client
+            )
+
+    assert blad.value.kod == "jpk.proba_bez_danych_pliku"
+    assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0] is None
