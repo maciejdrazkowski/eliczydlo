@@ -65,6 +65,8 @@ def test_korekta_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia
     # `srodowisko_ksef` zwraca wartość z SRODOWISKA ("test"/"prod"); strona pokazuje ją wielkimi literami
     assert parametry["srodowisko"] == "test"
     assert parametry["kwota_zaplaty"] is None
+    # pusta data przyczyny to null, tak jak trasa (`data_przyczyny.strip() or None`)
+    assert parametry["data_przyczyny"] is None
     # strona niczego nie wysłała: numer korekty rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
