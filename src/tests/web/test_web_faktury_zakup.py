@@ -1649,7 +1649,6 @@ def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
-@pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_szczegoly_pokazuja_nie_dla_reguly_bez_srodka_trwalego(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
@@ -1675,6 +1674,7 @@ def test_szczegoly_pokazuja_nie_dla_reguly_bez_srodka_trwalego(
     assert not re.search(r'name="srodek_trwaly" value="tak"[^>]*checked', html)
 
 
+@pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
