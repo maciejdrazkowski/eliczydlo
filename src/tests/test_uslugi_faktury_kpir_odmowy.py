@@ -1054,6 +1054,59 @@ def test_blad_po_zatwierdzeniu_domyka_dokoncz_ksiegowanie_bez_dubla(conn, cfg, m
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
 
+def test_odmowa_pdf_wynikiem_po_dokonczeniu_zostawia_slad_i_domyka_sie_po_poprawce(conn, cfg, monkeypatch, kontekst):
+    """Zapis po wysyłce jest pełny, a PDF nie powstał (wyjątek przy wystawieniu). Pierwsze `dokoncz-ksiegowanie`
+    trafia na złą sekcję [faktura] w configu: PDF odmawia WYNIKIEM, bez wyjątku. Taka odmowa musi zostawić ślad
+    `nie_dokonczono` w dzienniku i w wyniku (kod wyjścia 1), inaczej kolejne dokończenie nie ma czego domknąć.
+    Po poprawie configu drugie dokończenie domyka PDF bez drugiego wpisu KPiR i rejestru VAT."""
+    from eliczydlo.bledy import KonfiguracjaError
+
+    def wybuch(*a, **k):
+        raise OSError("symulacja: PDF nie powstal")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    assert wynik.nie_dokonczono is not None
+    monkeypatch.undo()
+
+    def zla_sekcja(cfg):
+        raise KonfiguracjaError("symulacja: zła sekcja [faktura] w config.toml")
+
+    monkeypatch.setattr(uslugi_faktury.wizualizacja, "marka_z_konfiguracji", zla_sekcja)
+    pierwsze = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert pierwsze.wizualizacja.zapisano is False
+    assert "zła sekcja [faktura]" in pierwsze.wizualizacja.powod_odmowy
+    assert pierwsze.nie_dokonczono is not None and "zła sekcja [faktura]" in pierwsze.nie_dokonczono
+    assert _liczba(
+        conn,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dokonczenie_ksiegowania.nie_dokonczono' "
+        "AND encja_id = " + str(faktura_id),
+    ) >= 1
+    monkeypatch.undo()
+
+    drugie = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert drugie.wizualizacja.powod_odmowy is None
+    assert drugie.wizualizacja.zapisano is True
+    assert drugie.nie_dokonczono is None
+    assert drugie.kpir_wpis_id is None and drugie.rejestr_vat_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz") == 1
+
+
 def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch, kontekst):
     """Plan zostaje `wystawiana`, gdy zapis po zatwierdzeniu nie jest pełny (błąd PDF-u). `faktury plan wznow`
     domyka wtedy PDF bez ponownej wysyłki i bez drugiego wpisu KPiR, a plan przechodzi do `wystawiona`."""

@@ -232,9 +232,30 @@ def nie_dokonczono_po_wysylce(
     PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości albo zapis został zatwierdzony
     i brakuje tylko PDF-u albo eksportu. `polecenie` podaje wołający, bo spółka potrzebuje `--termin`.
     Ślad idzie do dziennika."""
+    return _zdanie_nie_dokonczono(
+        conn,
+        faktura_id=faktura_id,
+        numer=numer,
+        nr_ksef=nr_ksef,
+        slad=slad,
+        powod=f"{type(blad).__name__}: {blad}",
+        polecenie=polecenie,
+    )
+
+
+def _zdanie_nie_dokonczono(
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    numer: str,
+    nr_ksef: str | None,
+    slad: str,
+    powod: str,
+    polecenie: str | None,
+) -> str:
+    """Ślad w dzienniku i zdanie dla właściciela po błędzie zapisu po wysyłce: wyjątkiem albo odmową PDF-u wynikiem."""
     if polecenie is None:
         polecenie = f"faktury dokoncz-ksiegowanie --faktura {faktura_id}"
-    powod = f"{type(blad).__name__}: {blad}"
     # Ślad to zapis do bazy, a przyczyną błędu może być sama baza (pełny dysk, zablokowana tabela). Wtedy
     # zapis też pada: wyjątek wyszedłby bez numeru KSeF i bez zakazu ponownego wystawienia, więc zdanie
     # wraca zawsze, a brak śladu jest w nim powiedziany wprost.
@@ -724,11 +745,12 @@ def dokoncz_ksiegowanie(
         # Wpis KPiR idzie w roku dnia przychodu, a numer faktury niesie rok wystawienia: eksport obu lat.
         lata = sorted({faktura.rok, dzien_przychodu.year})
         eksport: list[Path] = []
-        nie_dokonczono: str | None = None
+        # Odmowa PDF-u wynikiem to niedokończony zapis, tak jak wyjątek: kod wyjścia dokończenia to odnotowuje.
+        nie_dokonczono: str | None = wizualizacja.powod_odmowy
         try:
             eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
         except Exception as blad_eksportu:
-            nie_dokonczono = nie_dokonczono_po_wysylce(
+            zdanie_eksportu = nie_dokonczono_po_wysylce(
                 conn,
                 faktura_id=faktura.faktura_id,
                 numer=faktura.numer,
@@ -736,6 +758,7 @@ def dokoncz_ksiegowanie(
                 slad="faktura_dokonczenie_ksiegowania",
                 blad=blad_eksportu,
             )
+            nie_dokonczono = zdanie_eksportu if nie_dokonczono is None else f"{nie_dokonczono}\n{zdanie_eksportu}"
 
         return WynikDokonczenia(
             faktura=faktura,
@@ -916,10 +939,11 @@ def odswiez_pdf_po_zatwierdzeniu(
     """`odswiez_wizualizacje` dla domykania ksiąg: zapis jest już zatwierdzony, więc błąd PDF-u nie
     cofa KPiR ani rejestru VAT. Błąd idzie do dziennika jako `nie_dokonczono` (`nie_dokonczono_po_wysylce`),
     żeby `_zostalo_po_zatwierdzeniu` widziało do domknięcia PDF i kolejne `dokoncz-ksiegowanie` go odtworzyło.
-    Wraca jako powód odmowy, tak jak `nie_dokonczono` przy wystawieniu. Odmowa PDF-u bez wyjątku (brak certyfikatu
-    dla faktury offline) nie jest błędem zapisu i nie idzie do dziennika."""
+    Odmowa PDF-u wynikiem (brak certyfikatu KOD II, zła sekcja [faktura]) też idzie do dziennika, bo bez śladu
+    `_zostalo_po_zatwierdzeniu` nie widzi PDF-u do domknięcia. Wraca jako powód odmowy, tak jak `nie_dokonczono`
+    przy wystawieniu."""
     try:
-        return odswiez_wizualizacje(cfg, conn, faktura_id)
+        wynik = odswiez_wizualizacje(cfg, conn, faktura_id)
     except Exception as blad:
         numer, nr_ksef = conn.execute(
             "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -935,6 +959,26 @@ def odswiez_pdf_po_zatwierdzeniu(
                 polecenie=polecenie,
             )
         )
+    if wynik.powod_odmowy is None:
+        return wynik
+    # Odmowa wynikiem zostawia ten sam ślad co wyjątek: bez niego `_zostalo_po_zatwierdzeniu` nie widzi PDF-u
+    # do domknięcia, a po poprawie configu nie ma czego dokończyć.
+    numer, nr_ksef = conn.execute(
+        "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    return OdswiezenieWizualizacji(
+        sciezka=wynik.sciezka,
+        zapisano=wynik.zapisano,
+        powod_odmowy=_zdanie_nie_dokonczono(
+            conn,
+            faktura_id=faktura_id,
+            numer=str(numer),
+            nr_ksef=nr_ksef,
+            slad=slad,
+            powod=wynik.powod_odmowy,
+            polecenie=polecenie,
+        ),
+    )
 
 
 def _zostalo_po_zatwierdzeniu(conn: sqlite3.Connection, faktura_id: int) -> bool:
