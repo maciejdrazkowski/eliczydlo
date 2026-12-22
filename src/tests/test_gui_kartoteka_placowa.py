@@ -195,25 +195,28 @@ _DANE_POWOLANIA = {
 }
 
 
-_DANE_UMOWY_Z_REZYGNACJA = {
-    "imie": "Anna",
-    "nazwisko": "Testowa",
-    "pesel": PESEL_PRACOWNIKA,
-    "rodzaj": "umowa_o_prace",
-    "obowiazuje_od_tekst": "2026-01-01",
-    "obowiazuje_do_tekst": None,
-    "wynagradzany": True,
-    "kod_tytulu": "011000",
-    "kup": "podstawowe",
-    "pit2": True,
-    "zarzad_inny_platnik": None,
-    "ppk": "nie_uczestniczy",
-    "ppk_rezygnacja_tekst": "2026-06-30",
-    "dobrowolne_chorobowe": False,
-    "oswiadczenie": None,
-    "oswiadczenie_data_tekst": None,
-    "wymiar_etatu": "1/1",
-}
+def _wypelnij_umowe_w_oknie(monkeypatch) -> None:
+    """Formularz „Dodaj umowę” z wpisanymi widżetami i „Ok”: `exec` zastępuje klik, a `dane()` zbiera to,
+    co wpisano, w tym datę rezygnacji z PPK, tak jak przy prawdziwym zatwierdzeniu."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._imie.setText("Anna")
+        self._nazwisko.setText("Testowa")
+        self._pesel.setText(PESEL_PRACOWNIKA)
+        self._od.setText("2026-01-01")
+        self._rodzaj.setCurrentIndex(self._rodzaj.findData("umowa_o_prace"))
+        self._odplatnosc.setCurrentIndex(self._odplatnosc.findData("tak"))
+        self._kod.setCurrentIndex(self._kod.findData("011000"))
+        self._kup.setCurrentIndex(self._kup.findData("podstawowe"))
+        self._wymiar.setText("1/1")
+        self._pit2.setCurrentIndex(self._pit2.findData("tak"))
+        self._pit2_platnikow.setCurrentIndex(self._pit2_platnikow.findData("1"))
+        self._wniosek_31c.setCurrentIndex(self._wniosek_31c.findData("nie"))
+        self._ppk.setCurrentIndex(self._ppk.findData("nie_uczestniczy"))
+        self._ppk_rezygnacja.setText("2026-06-30")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DodajUmoweDialog, "exec", wypelnij_i_zatwierdz)
 
 
 def test_dialog_umowy_przekazuje_odpowiedz_o_dziele_tak_nie_i_brak(qtbot):
@@ -315,12 +318,7 @@ def test_formularz_zapisuje_date_rezygnacji_z_ppk(qtbot, tmp_path, pomost_zadan,
         ekran = EkranKartotekaPlacowa(cfg, watek)
         qtbot.addWidget(ekran)
         _czekaj_na_odczyt(qtbot, ekran)
-        _monkeypatch_dialog(
-            monkeypatch,
-            modul_ekranu._DodajUmoweDialog,
-            wynik=QDialog.DialogCode.Accepted,
-            dane=_DANE_UMOWY_Z_REZYGNACJA,
-        )
+        _wypelnij_umowe_w_oknie(monkeypatch)
 
         ekran._dodaj_umowe()
 
@@ -659,14 +657,21 @@ def test_dane_osoby_z_okna_zapisuja_karte(qtbot, watek_z_umowa, monkeypatch):
 
     ekran._dane_osoby()
 
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    kolumny = place_kartoteka.KOLUMNY_DANYCH_ZGLOSZENIA
+    # Usługa zapisuje puste pola jako NULL i kod pocztowy bez myślnika; reszta to wpisane wartości.
+    oczekiwane = {k: (v or None) for k, v in DANE_OSOBY.items()}
+    oczekiwane |= {"nazwisko_rodowe": "Nowak", "zameldowanie_kod": "00001"}
+
     def karta() -> list[tuple[object, ...]]:
         baza = db.polacz(sciezka_bazy)
         try:
-            return baza.execute("SELECT nazwisko_rodowe, obywatelstwo FROM ubezpieczony").fetchall()
+            return baza.execute(f"SELECT {', '.join(kolumny)} FROM ubezpieczony").fetchall()
         finally:
             baza.close()
 
-    qtbot.waitUntil(lambda: karta() == [("Nowak", "polskie")], timeout=5000)
+    qtbot.waitUntil(lambda: karta() == [tuple(oczekiwane[k] for k in kolumny)], timeout=5000)
 
 
 def _znacznik_w_oknie(monkeypatch, *, pesel: str, stopien: str, od: str, do: str, podstawa: str) -> None:
@@ -1005,3 +1010,106 @@ def test_dodanie_stopy_z_okna_zapisuje_okres_bez_konca(qtbot, watek_z_umowa, mon
     finally:
         baza.close()
     assert okresy == [("2026-01-01", None)]
+
+
+def _stopy_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
+    """Stopy jako (stopa liczbowo, początek, koniec). Stopa wraca jako liczba, bo zapis może dać `1.9` albo `1.90`."""
+    from decimal import Decimal
+
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return [
+            (Decimal(s.replace(",", ".")), od, do)
+            for s, od, do in baza.execute(
+                "SELECT stopa, obowiazuje_od, obowiazuje_do FROM stopa_wypadkowa_platnika ORDER BY id"
+            ).fetchall()
+        ]
+    finally:
+        baza.close()
+
+
+def _dodaj_stope_w_oknie(qtbot, ekran, monkeypatch, sciezka_bazy) -> None:
+    """Stopa 1,67 % od 2026-01-01 bez końca dodana z okna; czeka na zapis i na tabelę stóp, potem ją zaznacza."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._od.setText("2026-01-01")
+        self._do.setText("")
+        self._stopa.setText("1,67")
+        self._podstawa.setText("informacja ZUS, wpis testowy")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DodajStopeDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._dodaj_stope()
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "stopa_wypadkowa_zapisana") == 1, timeout=5000)
+    qtbot.waitUntil(lambda: ekran._tabela_stop.rowCount() == 1, timeout=5000)
+    ekran._tabela_stop.selectRow(0)
+
+
+def test_korekta_stopy_z_okna_zmienia_te_sama_stope(qtbot, watek_z_umowa, monkeypatch):
+    """Korekta stopy z okna: 1,67 % zmienia się na 1,90 % w tym samym wierszu, okres zostaje bez zmian."""
+    from decimal import Decimal
+
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _dodaj_stope_w_oknie(qtbot, ekran, monkeypatch, sciezka_bazy)
+    assert _stopy_w_bazie(sciezka_bazy) == [(Decimal("1.67"), "2026-01-01", None)]
+
+    def wypelnij_i_zatwierdz(self):
+        self._stopa.setText("1,90")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DodajStopeDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._skoryguj_stope()
+
+    qtbot.waitUntil(
+        lambda: _stopy_w_bazie(sciezka_bazy) == [(Decimal("1.90"), "2026-01-01", None)], timeout=5000
+    )
+
+
+def test_zakonczenie_stopy_z_okna_ustawia_ostatni_dzien(qtbot, watek_z_umowa, monkeypatch):
+    """Zakończenie stopy z okna: ostatni dzień 2026-12-31 w wierszu stopy od 2026-01-01, bez drugiego wiersza."""
+    from decimal import Decimal
+
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _dodaj_stope_w_oknie(qtbot, ekran, monkeypatch, sciezka_bazy)
+
+    def wypelnij_i_zatwierdz(self):
+        self._do.setText("2026-12-31")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZakonczStopeDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._zakoncz_stope()
+
+    qtbot.waitUntil(
+        lambda: _stopy_w_bazie(sciezka_bazy) == [(Decimal("1.67"), "2026-01-01", "2026-12-31")], timeout=5000
+    )
+
+
+def test_zfss_na_wniosek_z_okna_zapisuje_fundusz(qtbot, watek_z_umowa, monkeypatch):
+    """Wybór ZFŚS na wniosek z okna: fundusz dostaje dobrowolny = 1 i jeden wpis dziennika, tak jak w CLI."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    def wypelnij_i_zatwierdz(self):
+        self._wlaczony.setChecked(True)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZfssDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._zfss_dobrowolny()
+
+    def fundusz() -> list[tuple[object, ...]]:
+        baza = db.polacz(sciezka_bazy)
+        try:
+            return baza.execute("SELECT dobrowolny FROM zfss_fundusz").fetchall()
+        finally:
+            baza.close()
+
+    qtbot.waitUntil(lambda: fundusz() == [(1,)], timeout=5000)
+    assert _wpisy_dziennika(sciezka_bazy, "zfss_dobrowolny_ustawiony") == 1
