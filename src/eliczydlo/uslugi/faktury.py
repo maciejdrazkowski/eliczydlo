@@ -419,7 +419,7 @@ def _faktury_z_wierszy(
         )
         miesiac = okres_miesieczny(dzien_przychodu) if dzien_przychodu is not None else None
         # Podatnik na ryczałcie nie prowadzi KPiR: jego faktura nie ma wpisu do domknięcia, więc to nie jest brak KPiR.
-        ryczalt = dzien_przychodu is not None and _forma_ryczalt_dnia(conn, dzien_przychodu)
+        ryczalt = dzien_przychodu is not None and podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu)
         wynik.append(
             FakturaNiezaksiegowana(
                 faktura_id=w["faktura_id"],
@@ -1204,18 +1204,10 @@ def _zdejmij_ujecie(
     rv_model.wycofaj_sprzedaz(conn, odrzucona["id"])
 
 
-def _forma_ryczalt_dnia(conn: sqlite3.Connection, dzien: date) -> bool:
-    """Czy podatnik płaci ryczałt w dniu `dzien`. Ryczałt nie prowadzi KPiR: przychód jego faktury nie idzie do KPiR,
-    tylko do ewidencji przychodów ryczałtu, którą podatnik prowadzi sam. Punkt art. 12 ustawy o ryczałcie wybiera
-    podatnik, więc program go nie zgaduje i wpisu za niego nie robi."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
-    return profil is not None and profil.forma_opodatkowania == "ryczalt"
-
-
 def _wymagaj_nie_ryczalt(conn: sqlite3.Connection, dzien: date) -> None:
     """Wykonanie zaliczki księguje przychód w KPiR, którego ryczałt nie prowadzi. Odmowa przed zapisem; przychód
     zaliczki podatnik wpisuje w ewidencji ryczałtu sam."""
-    if _forma_ryczalt_dnia(conn, dzien):
+    if podatki_profil.forma_ryczalt_dnia(conn, dzien):
         raise FakturyError(
             f"Podatnik na ryczałcie ({dzien.isoformat()}) nie prowadzi KPiR, a wykonanie zaliczki wpisuje przychód "
             "do KPiR. Nic nie zostało zapisane.\n"
@@ -1228,12 +1220,9 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
     przychodu, brak remanentu początkowego roku przychodu i data po końcu działalności. Ten sam predykat
     co plan (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`) i ten sam dzień przychodu co przy
     zapisie (`zaksieguj_przychod_z_faktury`), więc odmowa tu jest pewna, a sieci nie ma czego cofać.
-    Podatnik na ryczałcie nie ma KPiR, więc tych odmów dla niego nie ma: przychód idzie do ewidencji ryczałtu."""
+    Forma podatnika (ryczałt nie prowadzi KPiR) rozstrzyga w tym samym predykacie co plan, nie tutaj."""
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
-    dzien = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa)
-    if _forma_ryczalt_dnia(conn, dzien):
-        return
     uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
         cfg,
         conn,
@@ -1378,7 +1367,7 @@ def wystaw_i_zaksieguj(
                     dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa
                 )
                 # Ryczałt nie prowadzi KPiR: jego przychód idzie do ewidencji, którą podatnik wpisuje sam.
-                ryczalt = przychod_do_kpir and _forma_ryczalt_dnia(conn, dzien_przychodu_wyst)
+                ryczalt = przychod_do_kpir and podatki_profil.forma_ryczalt_dnia(conn, dzien_przychodu_wyst)
                 if przychod_do_kpir and not ryczalt:
                     try:
                         kpir_wpis_id = zaksieguj_przychod_z_faktury(
@@ -1794,7 +1783,7 @@ def _przygotuj_korekte(
         )
 
     # Ryczałt nie prowadzi KPiR: korekta jego faktury nie ma wpisu do odtworzenia ani miesiąca do sprawdzenia.
-    ryczalt = kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and _forma_ryczalt_dnia(conn, data_wystawienia)
+    ryczalt = kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and podatki_profil.forma_ryczalt_dnia(conn, data_wystawienia)
     if not kpir or f["seria"] == "ZAL" or f["faktura_do_paragonu"] or ryczalt:
         # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
         # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.

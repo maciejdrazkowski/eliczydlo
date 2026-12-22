@@ -17,7 +17,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Rok w całości na ryczałcie bez wpisów KPiR nie jest już pokazywany jako pusty księgowo; lista kontrolna wskazuje PIT-28.
 - Zaliczka ryczałtu za rok po złożeniu PIT-28 nie da się usunąć ani dopisać, a miesiąc startu w połowie miesiąca dostaje formę i sposób zaliczek z dnia startu, jak składka i krok 6.
 - Składka zdrowotna za miesiąc po zakończeniu działalności kończyła się błędem strony; teraz program odmawia czytelnie, a zaliczka PIT za taki miesiąc też nie jest liczona.
-- Faktura podatnika na ryczałcie (FV, ROZ, korekta) nie jest już odmawiana: idzie do KSeF i rejestru VAT, a przychód wpisuje się w ewidencji ryczałtu, nie w KPiR; wynik wystawienia o tym przypomina.
+- Faktura podatnika na ryczałcie (FV, ROZ, korekta, faktura z planu) nie jest już odmawiana: idzie do KSeF i rejestru VAT, a przychód wpisuje się w ewidencji ryczałtu, nie w KPiR; wynik wystawienia o tym przypomina. Bramka końca działalności nadal obowiązuje ryczałtowca.
 - Zdjęcie ujęcia odrzuconej faktury nie omija JPK: wiersz rejestru, którego okres niesie złożony albo wysłany bez wyniku JPK, blokuje zastępczą i dokończenie przed zapisem.
 - Wykonanie zaliczki: kilka zaliczek jednego zamówienia pokrywa je razem, gdy suma brutto równa się brutto zamówienia; w CLI podajesz je jako `--zaliczka ID [ID ...]`, w oknie i na stronie zaznaczasz je na liście. Zaliczka z otwartą wysyłką korekty albo ROZ jest odmawiana.
 - Dokończenie księgowania: błąd eksportu albo PDF-u zostaje w dzienniku, więc kolejne `faktury dokoncz-ksiegowanie` go domyka; okno i strona pokazują błąd PDF-u i eksportu, a nie tylko odmowę KPiR.
