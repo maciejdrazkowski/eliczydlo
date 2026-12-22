@@ -8060,8 +8060,8 @@ def _polecenie_dzialalnosc_wykaz(args: argparse.Namespace) -> int:
 
 
 def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
-    """`przeksztalcenie zapisz|stan|spis|wykaz`: te same funkcje co okno i strona
-    (`uslugi.przeksztalcenie`). Wpis działa w obu bazach; spis i wykaz tylko w bazie JDG."""
+    """`przeksztalcenie zapisz|korekta|stan|spis|wykaz`: te same funkcje co okno i strona
+    (`uslugi.przeksztalcenie`). Wpis i jego korekta działają w obu bazach; spis i wykaz tylko w bazie JDG."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
@@ -24651,6 +24651,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     if args.polecenie == "przeksztalcenie" and args.przeksztalcenie_polecenie is not None:
         if args.przeksztalcenie_polecenie == "zapisz":
+            return _polecenie_przeksztalcenie(args)
+        if args.przeksztalcenie_polecenie == "korekta":
             return _polecenie_przeksztalcenie(args)
         if args.przeksztalcenie_polecenie == "spis":
             return _polecenie_przeksztalcenie(args)
