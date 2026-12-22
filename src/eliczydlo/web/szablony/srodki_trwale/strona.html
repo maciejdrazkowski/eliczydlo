@@ -100,6 +100,12 @@
       <option value="">nie dotyczy</option>
       {% for p in powody_innego %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
     </select>
+    <label for="ubezpieczony-dobrowolnie">Ubezpieczenie (samochód przy likwidacji: odpowiedź wymagana)</label>
+    <select id="ubezpieczony-dobrowolnie" name="ubezpieczony_dobrowolnie">
+      <option value="">nie dotyczy (nie likwidacja samochodu)</option>
+      <option value="tak">samochód był objęty ubezpieczeniem dobrowolnym</option>
+      <option value="nie">samochód nie był objęty ubezpieczeniem dobrowolnym</option>
+    </select>
     <label for="dokument">Dokument zbycia</label>
     <input type="text" id="dokument" name="dokument" placeholder="np. Faktura sprzedaży nr 12/2026" required autocomplete="off">
     <label for="wpis-kpir">Faktura z KPiR</label>
