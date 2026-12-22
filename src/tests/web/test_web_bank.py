@@ -1249,11 +1249,11 @@ def test_rozdzial_wplaty_na_strone_zapisuje_przydzialy_w_groszach_i_odmawia_zlej
     )
     assert dobra.status_code == 200, dobra.text
     assert "wpłata rozdzielona na 2 faktur" in dobra.text
-    assert baza_ksiegowa.execute(
+    assert [tuple(w) for w in baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie "
         "WHERE pozycja_id = ? ORDER BY faktura_sprzedazy_id",
         (wplata,),
-    ).fetchall() == [(fv1, 123000), (fv2, 12300)]
+    ).fetchall()] == [(fv1, 123000), (fv2, 12300)]
 
 
 @pokrywa_mutacje("cofnij_przypisanie")
