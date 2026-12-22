@@ -285,6 +285,8 @@ def test_spolka_bez_okresu_na_biezacy_rok_nie_liczy_luk(spolka_bez_okresu) -> No
     assert dane.powod_nieliczenia == uslugi_pulpit.POWOD_BRAK_OKRESU.format(rok=2026)
     assert "Brak okresu obrotowego na 2026 rok" in dane.powod_nieliczenia
     assert "ksiegi okres otworz" in dane.powod_nieliczenia
+    # Stopka liczy to jako rzecz do sprawdzenia: „nic nie wymaga uwagi” przy nieznanej kompletności byłoby nieprawdą.
+    assert dane.do_sprawdzenia >= 1
 
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn,

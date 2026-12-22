@@ -116,6 +116,7 @@ class DanePulpitu:
             + len(self.miesiace_bez_wpisow)
             + (1 if self.automat_pobierania else 0)
             + (1 if self.terminy_uwaga else 0)
+            + (1 if self.powod_nieliczenia else 0)
             + (len(self.zaleglosci.pozycje) if self.zaleglosci is not None else 0)
             + len(self.zaleglosci_nie_ustalono)
         )
