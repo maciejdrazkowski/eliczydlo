@@ -89,6 +89,16 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
 
 
 @pytest.fixture
+def zamknij_watek():
+    """Zatrzymuje wątki, które test uruchomił sam: żywy wątek przy końcu procesu przerywa Pythona kodem 134."""
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+@pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     yield cfg, watek, sciezka_bazy
@@ -1016,7 +1026,7 @@ def test_dialog_okresu_z_podstawa_z_przecinkiem_zapisuje_okres(qtbot, watek_goto
     conn.close()
 
 
-def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_zadan, monkeypatch):
+def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     """„Usuń ulgę…" na ekranie bierze numer ulgi z widoku (`UlgaSkladkowa.id`) i kasuje wiersz
     `ulga_skladkowa`. Bez numeru w widoku slot rzuca AttributeError i ulga zostaje w bazie."""
 
@@ -1034,6 +1044,7 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         )
 
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    zamknij_watek.append(watek)
     ekran = EkranProfileUbezpieczeniowe(cfg, watek)
     qtbot.addWidget(ekran)
     _pokaz_i_czekaj(qtbot, ekran)
@@ -1058,7 +1069,7 @@ def test_usuniecie_ulgi_z_ekranu_kasuje_wiersz_w_bazie(qtbot, tmp_path, pomost_z
         conn.close()
 
 
-def test_usun_ulge_aktywny_tylko_przy_zaznaczonej_uldze(qtbot, tmp_path, pomost_zadan):
+def test_usun_ulge_aktywny_tylko_przy_zaznaczonej_uldze(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """„Usuń ulgę…” jest aktywny dopiero po zaznaczeniu wiersza ulgi. Zaznaczony okres bez zaznaczonej ulgi
     dawał przycisk, który po kliknięciu nic nie robił.
 
@@ -1079,6 +1090,7 @@ def test_usun_ulge_aktywny_tylko_przy_zaznaczonej_uldze(qtbot, tmp_path, pomost_
         )
 
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    zamknij_watek.append(watek)
     ekran = EkranProfileUbezpieczeniowe(cfg, watek)
     qtbot.addWidget(ekran)
     _pokaz_i_czekaj(qtbot, ekran)
@@ -1197,7 +1209,7 @@ def test_przycisk_popraw_podstawe_okresu_zapisuje_po_potwierdzeniu_korekty(qtbot
     )
 
 
-def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     """Dialog „Popraw podstawę okresu” pokazuje zadeklarowane 5652,00 zł, zanim właściciel cokolwiek wpisze.
     Przed poprawką pole startowało puste, a OK bez wpisu kasowało deklarację.
 
@@ -1208,6 +1220,7 @@ def test_popraw_podstawe_otwiera_sie_z_obecna_kwota_okresu(qtbot, tmp_path, pomo
         _zapisz_okres_wprost(conn, ubezpieczony_id=osoba, podstawa_deklarowana="5652.00")
 
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    zamknij_watek.append(watek)
     ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
     otwarte: list[str] = []
 
