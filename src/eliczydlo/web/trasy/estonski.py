@@ -132,6 +132,7 @@ def zawiadomienie(
     od: str = Form(""),
     data_zlozenia: str = Form(""),
     stawka: str = Form(""),
+    zaliczki: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres_od = _data(od, "od")
@@ -139,6 +140,7 @@ def zawiadomienie(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, ZAW-RD"),
             okres_od=okres_od, data_zlozenia=_data(data_zlozenia, "data złożenia"),
             status_stawki=stawka.strip(), dzisiaj=kon.teraz.date(),
+            czestotliwosc_zaliczek=zaliczki.strip() or None,
         )
         return Wynik((f"Zawiadomienie ZAW-RD zapisane: ryczałt od {zaw.okres_od.isoformat()}.",))
 

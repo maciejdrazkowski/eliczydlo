@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+from decimal import Decimal
 from dataclasses import dataclass, replace
 from typing import Literal
 from datetime import datetime
@@ -27,6 +28,7 @@ import httpx
 
 from eliczydlo.bledy import PodatkiError, VatJpkError, nazwa_bledu
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -34,6 +36,7 @@ from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
 from eliczydlo.jpk import pkpir as jpk_pkpir
 from eliczydlo.jpk import v7k as jpk_v7k
@@ -292,6 +295,28 @@ def zamknij_probe(
                 dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
             )
     return proba_id
+
+
+def ustaw_nadwyzke_otwarcia(
+    conn: sqlite3.Connection, okres: str, kwota: str, *, kontekst: Kontekst
+) -> Decimal | None:
+    """Serwis: zapisuje P_39 za `okres` wpisane przez człowieka z deklaracji złożonej poza programem (także zero).
+    Ta sama funkcja co okno, strona i `jpk nadwyzka-otwarcia`. `jpk.dane` czyta wpis tylko wtedy, gdy w programie
+    nie ma deklaracji za miesiąc przed `okres`; wtedy program nie zgaduje nadwyżki. Zwraca poprzednio wpisaną kwotę
+    albo None."""
+    wartosc = parsuj_kwote(kwota)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            poprzednia = jpk_dane.nadwyzka_otwarcia(conn, okres)
+            jpk_dane.zapisz_nadwyzke_otwarcia(conn, okres, wartosc)
+            dziennik.zapisz(
+                conn,
+                operacja="jpk_nadwyzka_otwarcia_ustawiona",
+                encja="jpk_nadwyzka_otwarcia",
+                dane_przed={"okres": okres, "kwota": None if poprzednia is None else str(poprzednia)},
+                dane_po={"okres": okres, "kwota": str(wartosc)},
+            )
+    return poprzednia
 
 
 def _wymagaj_metody_kasowej_jpk(
