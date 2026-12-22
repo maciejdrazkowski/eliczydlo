@@ -830,21 +830,19 @@ def test_zmiana_samego_urzedu_przy_starej_mieszanej_formie_roku_przechodzi(conn)
     ]
 
 
-def test_popraw_formy_dzialalnosci_rozpoczetej_w_roku_nie_podaje_daty_sprzed_rozpoczecia(conn):
-    # Działalność od 15.04.2026: dla niej rok 2026 zaczyna się 15.04, więc odmowa nie może wskazywać 1.01.
+def test_popraw_formy_dzialalnosci_rozpoczetej_w_roku_zmienia_forme_w_obu_profilach_roku(conn):
+    # Działalność od 15.04.2026: rok 2026 zaczyna się dla niej 15.04, więc zmiany formy od 1.01 nie ma. Forma jest
+    # jedna na cały rok, więc poprawka pierwszego profilu zmienia ją też w drugim, a daty profili zostają.
     pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 4, 15), obowiazuje_do=date(2026, 7, 31))
     drugi = _zapisz(conn, obowiazuje_od=date(2026, 8, 1))
 
-    with pytest.raises(NieprawidloweDaneError, match="zaczyna się od rozpoczęcia działalności") as blad:
-        profil.popraw(
-            conn, profil_id=pierwszy, forma_opodatkowania="skala", od_dzialalnosci=date(2026, 4, 15), **_KOREKTA
-        )
+    profil.popraw(
+        conn, profil_id=pierwszy, forma_opodatkowania="skala", od_dzialalnosci=date(2026, 4, 15), **_KOREKTA
+    )
 
-    assert "2026-04-15" in str(blad.value)
-    assert "2026-01-01" not in str(blad.value)
     assert _wiersze(conn) == [
-        (pierwszy, "2026-04-15", "2026-07-31", "liniowy", "1435"),
-        (drugi, "2026-08-01", None, "liniowy", "1435"),
+        (pierwszy, "2026-04-15", "2026-07-31", "skala", "1435"),
+        (drugi, "2026-08-01", None, "skala", "1435"),
     ]
 
 

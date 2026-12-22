@@ -43,6 +43,15 @@ def conn(tmp_path: Path):
     polaczenie.close()
 
 
+@pytest.fixture(autouse=True)
+def _trasa_bezposrednia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`_polacz` wybiera trasę z `HTTPS_PROXY` w `os.environ`, a testy tego pliku mierzą połączenie
+    bezpośrednie z atrapą. Zmienna zostawiona przez inny test nie może tu przekierować połączenia, więc
+    jest usuwana. Test proxy ustawia ją sam, już po tym fixturze, i jego wartość zwycięża."""
+    monkeypatch.setenv("HTTPS_PROXY", "-")
+    monkeypatch.delenv("HTTPS_PROXY")
+
+
 def _cfg(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
