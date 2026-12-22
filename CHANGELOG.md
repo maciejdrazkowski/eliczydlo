@@ -5,6 +5,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Anulowanie wysyłki call-off albo powrotu z call-off mówi o korekcie informacji VAT-UE poza programem (art. 101 ustawy o VAT), a nie o korekcie JPK, do którego te pozycje nie wchodzą. Anulowanie wyłączenia z art. 13 ust. 4 nie wspomina o JPK. Przy WDT i WNT zdanie o JPK i osobno zdanie o VAT-UE, każde tylko wtedy, gdy dany plik jest złożony.
+- Eksport CSV rejestru sprzedaży i zakupu, roczny i miesięczny, obejmuje nieanulowane WDT i WNT z przemieszczeń z kwotami jak w JPK (K_21, K_23, K_24, K_42, K_43); rok z samymi przemieszczeniami dostaje plik. Teka księgowej nie podaje WDT, WNT ani dokumentów wewnętrznych jako braków CSV. Do eksportu sprzedaży dopisano kolumny K_23 i K_24.
+- Zapis i anulowanie dokumentu wewnętrznego (WEW) oraz przemieszczenia w zamkniętym miesiącu są odmawiane z podaną drogą wyjścia, tak jak raport kasy, i nic nie zostaje zapisane. W otwartym miesiącu, za który JPK jest złożony, wynik niesie zdanie o korekcie ewidencji.
+- Przyjęty JPK_V7K wysłany przez program obejmuje tylko swój miesiąc; plik za ostatni miesiąc kwartału obejmuje cały kwartał. Wcześniej złożenie za kwiecień oznaczało też maj.
 - Składki za miesiąc, którego wynik rocznego limitu 30-krotności zależy od miesięcy z nieznaną podstawą, można wpisać sumą (`podatki skladka-reczna`, okno, strona): zaliczka PIT i karta liczy się z tej sumy, zamiast odmawiać do końca roku. Program nie wyznacza z sumy podstawy, bo różne podstawy dają po zaokrągleniu tę samą sumę.
 - DRA za miesiąc po wyczerpaniu rocznego limitu 30-krotności podstawy liczy emerytalne i rentowe od przyciętej podstawy, czyli zero, i nie odmawia zerowych składek; X.02 niesie tę podstawę, a wypadkowa i X.04 idą od pełnej podstawy.
 - Ryczałt: cofnięcie błędnie zapisanej wpłaty z pozycji, z której wypłacono dywidendę, nie jest odmawiane, bo dywidenda liczy się z ryczałtu pozycji, a nie z wpłat. Komunikat przy usuwaniu takiej pozycji nie odsyła już do cofnięcia dywidendy, którego program nie ma.
