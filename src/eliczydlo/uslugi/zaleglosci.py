@@ -1638,10 +1638,10 @@ def zaleglosci(
                 # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
                 continue
             nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
-        except KpirError:
-            # Rozjazd daty końca ma jeden powód w `nie_sprawdzono` (`rozjazd_konca_podmiotu`), bez powtórki za każdy miesiąc.
-            continue
-        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
+            if isinstance(blad, KpirError) and rozjazd is not None:
+                # Rozjazd daty końca ma jeden powód w `nie_sprawdzono` (`rozjazd_konca_podmiotu`), bez powtórki za każdy miesiąc.
+                continue
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
             continue
