@@ -1102,13 +1102,14 @@ def cofnij_decyzje_propozycji(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.cofnij_decyzje_propozycji_bankowa(
+            zdanie = polecenia.cofnij_decyzje_propozycji_bankowa(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie decyzji o propozycji, pozycja wyciągu #{pozycja}"),
             )
-            return {"tekst": f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."}
+            tekst = f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

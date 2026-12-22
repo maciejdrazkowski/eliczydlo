@@ -207,6 +207,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
             _umowa(
                 cfg, conn, kontekst, imie="Piotr", nazwisko="Zarzad",
                 pesel=PESEL_ZARZAD, rodzaj="powolanie", zarzad_inny_platnik=False, kod_tytulu="225000",
+                naleznosc_nieokreslona=True,
             ),
             "2000.00",
         ),

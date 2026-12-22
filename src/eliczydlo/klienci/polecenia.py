@@ -3675,7 +3675,8 @@ def ustal_okres_wplaty_cit(
 
 def usun_wplate(
     cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
+    """Usunięcie wpłaty: CLI, okno i strona wołają tę samą funkcję. Zwraca zdanie o nkup, jeśli usunięcie je ma."""
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 
@@ -3749,9 +3750,12 @@ def ustal_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
     """„Zapisz status VAT spółki” z okna i strony: ta sama usługa co CLI
-    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza."""
+    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza, a odpowiedzi
+    o częstotliwość i metodę kasową jako wartości (`None` to brak odpowiedzi)."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3766,6 +3770,8 @@ def ustal_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -3777,6 +3783,8 @@ def popraw_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
     powod: str,
     nowy_od_tekst: str = "",
 ) -> int:
@@ -3805,6 +3813,8 @@ def popraw_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
         powod=powod,
         nowy_od=nowy_od,
     )
@@ -8580,11 +8590,11 @@ def odrzuc_propozycje_bankowa(
 
 def cofnij_decyzje_propozycji_bankowa(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Mutacja — `uslugi.bank.cofnij_decyzje_propozycji`: cofa zatwierdzenie
     albo odrzucenie. Wpłatę utworzoną przez zatwierdzenie usuwa, wpłatę tylko
-    dowiązaną odpina; pozycja wraca do nierozliczonych."""
-    uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
+    dowiązaną odpina; pozycja wraca do nierozliczonych. Zwraca zdanie o nkup, jeśli usunięcie wpłat je ma."""
+    return uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=kontekst)
 
 
 def rozstrzygnij_rozjazd_salda_bankowy(
