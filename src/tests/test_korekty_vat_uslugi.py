@@ -2152,6 +2152,31 @@ def test_zwolnienie_po_zakupie_w_tym_samym_roku_daje_korekte_roczna(conn):
     assert korekty_vat.korekty_roczne(conn, 2027).zakup == {faktura: Decimal("-23.00")}
 
 
+def test_odmowa_proporcja_art90_nie_radzi_opcji_ktora_tez_odmawia(conn):
+    # Sprzedaż zwolniona w 2026 przy obrocie poniżej 30 000 zł: proporcja na 2027 jest szacunkowa (ust. 8). Komunikat
+    # nie może radzić „pojazd-50” ani „pelne”: pierwsze też odmawia, drugie byłoby błędne przy zwolnieniach.
+    _sprzedaz_roku(conn, 2026, netto="10000.00", vat="2300.00", zwolnione="10000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(conn, "proporcja-art90", 2027)
+    komunikat = str(blad.value)
+    assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
+    assert "pojazd-50" not in komunikat
+    assert "pelne" not in komunikat
+    assert "szacunkowo (art. 90 ust. 8)" in komunikat
+    assert "prewspółczynnik" not in komunikat
+
+
+def test_odmowa_pojazdu_bez_proporcji_mowi_o_zakupie_nie_o_pojezdzie(conn):
+    # Ten sam komunikat idzie z WNT i importu usług, więc nie może mówić, że „pojazd” nie zostanie wpisany.
+    _sprzedaz_roku(conn, 2026, netto="10000.00", vat="2300.00", zwolnione="10000.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027)
+    komunikat = str(blad.value)
+    assert "pojazd z tego roku" not in komunikat
+    assert "zakup nie zostanie zapisany" in komunikat
+    assert "prewspółczynnik" not in komunikat
+
+
 def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
     # Pojazd 100 % (ewidencja) od 01.2026, VAT 23 000 zł. Od 07.2026 użytek mieszany z udziałem 30 % z rejestru:
     # korekta w dół to 23 000 × (1 − 0,3) × 54/60 = 14 490,00 zł w 2026-07 (art. 90b ust. 1 pkt 1 i ust. 4).

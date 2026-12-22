@@ -181,8 +181,9 @@ def odliczenie_pojazdu(
     if proporcja_art90 is None:
         raise NieprawidloweDaneError(
             f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
-            "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
-            "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
+            "nie ma, a z danych nie wynika proporcja 100 % (jest sprzedaż zwolniona albo brak sprzedaży w "
+            f"{rok}). Proporcję wylicza się wtedy szacunkowo (art. 90 ust. 8). Program jej nie zgaduje: zakup nie "
+            "zostanie zapisany z tym prawem, dopóki proporcja nie jest znana.",
             kod=kod,
         )
     odliczany = udzial * proporcja_art90

@@ -52,8 +52,9 @@ def prawo_do_odliczenia(conn: sqlite3.Connection, wybor: str | None, rok: int) -
         if proporcja is None:
             raise NieprawidloweDaneError(
                 f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest zerowy albo poniżej "
-                "30 000 zł, a wtedy proporcję wylicza się szacunkowo (art. 90 ust. 8). "
-                "Wybierz pelne, pojazd-50 albo brak.",
+                "30 000 zł, a z danych nie wynika proporcja 100 % (jest sprzedaż zwolniona albo brak sprzedaży "
+                f"w {rok}). Proporcję wylicza się wtedy szacunkowo (art. 90 ust. 8), a program jej nie zgaduje. "
+                "Wybierz brak, dopóki proporcja nie jest znana.",
                 kod="rejestr_vat.nabycie_proporcja",
             )
         if proporcja == 1:
