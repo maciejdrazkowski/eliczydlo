@@ -19,8 +19,12 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton  # noqa: E402
 
+from eliczydlo.core import config as core_config  # noqa: E402
 from eliczydlo.core import db  # noqa: E402
 from eliczydlo.core.config import Konfiguracja  # noqa: E402
+from eliczydlo.gui import okno_glowne as okno_glowne_modul  # noqa: E402
+from eliczydlo.gui.okno_glowne import OknoGlowne  # noqa: E402
+from eliczydlo.gui.stan_aplikacji import StanAplikacji  # noqa: E402
 from eliczydlo.gui import zakonczenie_dzialalnosci as ekran_zakonczenia  # noqa: E402
 from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
@@ -260,3 +264,28 @@ def test_spolka_cywilna_z_data_zapisuje_spis_a_wykaz_jest_wylaczony(
         conn.close()
     assert remanent[0] == KONIEC.isoformat()
     assert Decimal(remanent[1]) == Decimal("1300")
+
+
+def test_okno_wczytuje_zakonczenie_na_remanentach_bez_recznego_odswiez(
+    qtbot, pomost_zadan, dwa_podmioty_jdg_i_spolka
+):
+    """C120#3: konstruktor okna woła `_odswiez_dane`, a ten ma odświeżyć ekran Remanenty. Sekcja
+    zakończenia sama czyta stan z configu i bazy, więc bez ręcznego `odswiez` ma dojść do `_stan`.
+    Przed poprawką `_stan` zostawał `None` (napis „Wczytywanie stanu…”), a test dostawał timeout."""
+    cfg = core_config.wczytaj(sciezka_config=dwa_podmioty_jdg_i_spolka.jdg.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        with pomost_zadan.czekaj_na(qtbot, okno_glowne_modul._POL_PULPIT):
+            okno = OknoGlowne(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+            qtbot.addWidget(okno)
+
+        ekran_remanentow = okno._ekran_remanenty
+        assert ekran_remanentow is not None
+        qtbot.waitUntil(lambda: ekran_remanentow._zakonczenie._stan is not None, timeout=5000)
+        assert ekran_remanentow._zakonczenie._opis.text() != "Wczytywanie stanu zakończenia…"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

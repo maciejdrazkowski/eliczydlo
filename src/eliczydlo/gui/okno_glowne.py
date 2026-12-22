@@ -1129,6 +1129,10 @@ class OknoGlowne(QMainWindow):
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:
             self._ekran_ryczalt.odswiez()
+        # Sekcja zakończenia działalności czyta stan z configu i bazy. Bez tego odświeżenia zostaje z napisem
+        # „Wczytywanie stanu…” i wyszarzonymi przyciskami, aż właściciel ręcznie naciśnie „Pokaż” (C120#3).
+        if self._ekran_remanenty is not None:
+            self._ekran_remanenty.odswiez()
         # Ekrany ksiąg handlowych — istnieją wyłącznie na spółce, więc na
         # KPiR nie kosztują ani jednego zlecenia. Trzy osobne warunki, a
         # nie pętla po krotce: `odswiez` jest tu metodą trzech NIEZWIĄZANYCH
