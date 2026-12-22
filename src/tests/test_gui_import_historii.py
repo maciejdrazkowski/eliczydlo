@@ -198,16 +198,30 @@ def test_zmiana_podmiotu_czysci_podglad_i_partie(qtbot, watek_gotowy, pomost_zad
     assert not ekran._przycisk_zatwierdz.isEnabled()
 
 
-def test_zatwierdzenie_bez_partii_nie_zleca_niczego(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """Zapadka odpowiada „Tak" nawet bez partii — ekran ma odmówić ZANIM
-    cokolwiek poleciałoby do wątku bazy (walidacja przed krokiem
-    nieodwracalnym)."""
+def test_zatwierdzenie_bez_partii_nie_zleca_niczego(qtbot, watek_gotowy, monkeypatch):
+    """Bez partii ekran ma odmówić ZANIM zapyta o zatwierdzenie i ZANIM cokolwiek poleci do
+    wątku bazy (walidacja przed krokiem nieodwracalnym). Zapadka odpowiada „Tak", więc bez
+    strażnika pytanie i zlecenie zostałyby zauważone przez te atrapy."""
     cfg, watek, sciezka_bazy = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
-    _zatwierdzajacy(monkeypatch)
+    pytania: list = []
+    informacje: list = []
+    zlecenia: list = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.import_historii.QMessageBox.question",
+        lambda *a, **k: pytania.append(a) or QMessageBox.StandardButton.Yes,
+    )
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.import_historii.QMessageBox.information",
+        lambda *a, **k: informacje.append(a),
+    )
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(a))
 
     ekran._zatwierdz()
 
+    assert pytania == []
+    assert [a[1] for a in informacje] == ["Nie ma partii"]
+    assert zlecenia == []
     assert ekran._partia == []
     assert _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT count(*) FROM faktura_import").fetchone()[0]) == 0
 
