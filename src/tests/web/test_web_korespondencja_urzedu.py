@@ -5,6 +5,8 @@ Skutek sprawdzany w bazie. Terminy w odpowiedzi liczone ręcznie z przepisu (kom
 
 from __future__ import annotations
 
+import re
+
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
@@ -235,6 +237,40 @@ def test_mdr_otrzymano_uzupelnia_wpis_bez_daty(klient, konto, csrf_sesji, ustawi
     assert odp.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 1." in odp.text
     assert wiersze(ustawienia, "SELECT otrzymano FROM mdr_informacja") == [("2027-05-10",)]
     assert '<td data-label="Termin">2027-05-24</td>' in klient.get(EKRAN).text
+
+
+@pokrywa_mutacje("zapisz_mdr_otrzymano")
+def test_mdr_otrzymano_dwa_kolejne_zapisy_z_innymi_danymi(klient, konto, csrf_sesji, ustawienia):
+    # Dwa wpisy sprzed migracji 0428, obu brak daty otrzymania. Pierwszy zapis zużywa token formularza. Odpowiedź
+    # niesie nowy token w ukrytym polu tok-wynik-mdr-otrzymano (hx-swap-oob), więc drugi zapis z innymi danymi
+    # to nowa operacja, a nie powtórka pierwszego wyniku.
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        for _ in range(2):
+            conn.execute(
+                "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia) "
+                "VALUES ('schemat', 'korzystajacy', 'poinformowany_o_obowiazku', '2026-10-01')"
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    token_1 = operacje.nowy_token()
+    odp_1 = klient.post(
+        f"{EKRAN}/mdr/otrzymano",
+        data={"csrf": csrf_sesji, "token_operacji": token_1, "wpis_id": "1", "data_otrzymania": "2027-05-10"},
+    )
+    assert odp_1.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 1." in odp_1.text
+    nowy = re.search(r'id="tok-wynik-mdr-otrzymano" name="token_operacji" value="([^"]+)"', odp_1.text)
+    assert nowy is not None and nowy.group(1) != token_1
+    odp_2 = klient.post(
+        f"{EKRAN}/mdr/otrzymano",
+        data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "wpis_id": "2", "data_otrzymania": "2027-05-12"},
+    )
+    assert odp_2.status_code == 200 and "Zapisano datę otrzymania informacji MDR nr 2." in odp_2.text
+    assert "wcześniejszego wysyłania" not in odp_2.text
+    assert wiersze(ustawienia, "SELECT id, otrzymano FROM mdr_informacja ORDER BY id") == [
+        (1, "2027-05-10"), (2, "2027-05-12"),
+    ]
 
 
 @pokrywa_mutacje("zapisz_mdr_stosowanie")
