@@ -3739,6 +3739,22 @@ def zapisz_okres_ubezpieczenia(
     )
 
 
+def dezaktywuj_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """Dezaktywacja osoby ubezpieczonej (CLI `podatki osoba-dezaktywuj`, okno, strona). Zwraca komunikat."""
+    return uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        ubezpieczony_id=ubezpieczony_id,
+    )
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

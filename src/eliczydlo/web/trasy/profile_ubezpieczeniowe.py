@@ -168,6 +168,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "rodzaje_ulg": RODZAJE_ULG,
             "odpowiedzi_pracodawca": ODPOWIEDZI_PRACODAWCA,
             "token_osoba": operacje.nowy_token(),
+            "token_osoba_dezaktywuj": operacje.nowy_token(),
             "token_okres": operacje.nowy_token(),
             "token_ulga": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
@@ -221,6 +222,31 @@ def dodaj_osobe(
         EKRAN,
         operacja="ubezpieczony_dodaj",
         tytul="Dodanie profilu ubezpieczonego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/osoba-dezaktywuj")
+def dezaktywuj_osobe(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.dezaktywuj_osobe_ubezpieczenia(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: dezaktywacja osoby ubezpieczonej nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ubezpieczony_dezaktywuj",
+        tytul="Dezaktywacja osoby ubezpieczonej",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

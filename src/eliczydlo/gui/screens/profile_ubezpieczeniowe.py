@@ -105,6 +105,7 @@ _POL_POPRAW_PODSTAWE = "profile_ubezpieczeniowe_popraw_podstawe_okresu"
 _POL_MZP = "profile_ubezpieczeniowe_podstawa_mzp"
 _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
+_POL_DEZAKTYWUJ_OSOBE = "profile_ubezpieczeniowe_dezaktywuj_osobe"
 
 _KOLUMNY_OSOBY = ("Imię", "Nazwisko", "PESEL", "Rola", "Aktywny")
 _KOLUMNY_OKRESY = (
@@ -689,12 +690,16 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_historia = QPushButton("Pokaż pełną historię…")
         self._przycisk_historia.setEnabled(False)
         self._przycisk_historia.clicked.connect(self._pokaz_historie)
+        self._przycisk_dezaktywuj = QPushButton("Dezaktywuj osobę…")
+        self._przycisk_dezaktywuj.setEnabled(False)
+        self._przycisk_dezaktywuj.clicked.connect(self._dezaktywuj_osobe)
 
         karta_osoby = Karta("Ubezpieczeni")
         karta_osoby.dodaj(self._stos_osoby)
         pasek_osoby = QHBoxLayout()
         pasek_osoby.addWidget(self._przycisk_dodaj_profil)
         pasek_osoby.addWidget(self._przycisk_historia)
+        pasek_osoby.addWidget(self._przycisk_dezaktywuj)
         pasek_osoby.addStretch()
         karta_osoby.dodaj(_owin(pasek_osoby))
 
@@ -886,7 +891,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_ZAMKNIJ_OKRES, _POL_POPRAW_PODSTAWE, _POL_MZP):
+        elif id_polecenia in (_POL_ZAMKNIJ_OKRES, _POL_POPRAW_PODSTAWE, _POL_MZP, _POL_DEZAKTYWUJ_OSOBE):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
             self._ustaw_zajety(False)
             self._pokaz()
@@ -1188,6 +1193,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dodaj_profil.setEnabled(not zajety)
         if zajety:
             self._przycisk_historia.setEnabled(False)
+            self._przycisk_dezaktywuj.setEnabled(False)
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
             self._przycisk_skladka_reczna.setEnabled(False)
@@ -1198,6 +1204,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
+            self._przycisk_dezaktywuj.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
@@ -1364,6 +1371,30 @@ class EkranProfileUbezpieczeniowe(QWidget):
             rok=dialog.rok(),
             kwota_tekst=dialog.kwota(),
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _dezaktywuj_osobe(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        # Dezaktywacja wyłącza osobę z wyliczeń, więc domyślny wybór to „Nie”.
+        odpowiedz = QMessageBox.question(
+            self,
+            "Dezaktywuj osobę",
+            f"Dezaktywować {osoba.imie} {osoba.nazwisko}? Osoba przestanie liczyć się w wyliczeniach. "
+            "Program odmówi, gdy jej okres albo podstawa z etatu trwa albo ma rozliczone miesiące.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DEZAKTYWUJ_OSOBE,
+            polecenia.dezaktywuj_osobe_ubezpieczenia,
+            opis=f"Dezaktywacja osoby {osoba.imie} {osoba.nazwisko}.",
+            ubezpieczony_id=osoba.id,
         )
 
     def _pokaz_historie(self) -> None:

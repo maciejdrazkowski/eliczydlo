@@ -121,6 +121,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
         "zamknij_okres_ubezpieczenia",
+        "dezaktywuj_osobe_ubezpieczenia",
         "popraw_podstawe_okresu",
         "zapisz_podstawe_mzp",
         "zapisz_profil_podatkowy",

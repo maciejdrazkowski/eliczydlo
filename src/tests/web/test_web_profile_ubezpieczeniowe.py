@@ -400,6 +400,35 @@ def test_rola_osoby_bez_wyboru_nie_jest_zaznaczona_z_gory(klient, konto, csrf_se
     assert not any(" checked" in radio for radio in radia)
 
 
+@pokrywa_mutacje("dezaktywuj_osobe_ubezpieczenia")
+def test_dezaktywuj_osobe_bez_okresu_zapisuje_aktywny_zero(klient, konto, csrf_sesji, ustawienia):
+    """C252#2: osoba bez okresu przestaje być aktywna; formularz jest na stronie, a drugie wysłanie odmawia."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    assert "/profile-ubezpieczeniowe/osoba-dezaktywuj" in klient.get(URL).text
+    odp = klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d1", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Dezaktywowano osobę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(0,)]
+    assert liczba_dziennika(ustawienia, "ubezpieczony_dezaktywowany") == 1
+
+
+@pokrywa_mutacje("dezaktywuj_osobe_ubezpieczenia")
+def test_dezaktywuj_osobe_z_trwajacym_okresem_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    """C252#2: okres bez daty końca trwa, więc dezaktywacja odmawia z komunikatem i osoba zostaje aktywna."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _okres(klient, csrf_sesji, osoba)
+    odp = klient.post(
+        f"{URL}/osoba-dezaktywuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "d2", "ubezpieczony_id": str(osoba)},
+    )
+    assert "Najpierw" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT aktywny FROM ubezpieczony") == [(1,)]
+
+
 @pokrywa_mutacje("zamknij_okres_ubezpieczenia")
 def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """C067#1: okres, który trwa, da się zamknąć (ustanie obowiązku), a drugie zamknięcie to odmowa."""

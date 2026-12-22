@@ -11335,6 +11335,27 @@ def _polecenie_podatki_okres_zamknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_osoba_dezaktywuj(args: argparse.Namespace) -> int:
+    """`podatki osoba-dezaktywuj` — osoba przestaje liczyć się w wyliczeniach. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki osoba-dezaktywuj nr {args.ubezpieczony}"),
+            ubezpieczony_id=args.ubezpieczony,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_okres_podstawa(args: argparse.Namespace) -> int:
     """`podatki okres-podstawa` — poprawa zadeklarowanej podstawy okresu. Bez `--kwota` to brak
     deklaracji, a tryb składek wtedy odmawia."""
@@ -20876,6 +20897,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam-korekte-dra", action="store_true",
         help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza; bez flagi taka zmiana odmawia",
     )
+    osoba_dezaktywuj_parser = podatki_sub.add_parser(
+        "osoba-dezaktywuj",
+        help="dezaktywuj osobę ubezpieczoną (np. błędnie dodany profil): odmawia, gdy kartoteka trwa albo ma rozliczone miesiące",
+    )
+    osoba_dezaktywuj_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
     okres_podstawa_parser = podatki_sub.add_parser(
         "okres-podstawa", help="popraw zadeklarowaną podstawę okresu (nie Małego ZUS Plus, tam jest mzp-zapisz)"
     )
@@ -23292,6 +23318,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_okres_ubezpieczenia(args)
         if args.podatki_polecenie == "okres-zamknij":
             return _polecenie_podatki_okres_zamknij(args)
+        if args.podatki_polecenie == "osoba-dezaktywuj":
+            return _polecenie_podatki_osoba_dezaktywuj(args)
         if args.podatki_polecenie == "okres-podstawa":
             return _polecenie_podatki_okres_podstawa(args)
         if args.podatki_polecenie == "mzp-zapisz":

@@ -58,6 +58,15 @@
   </details>
   {% if osoby_do_wyboru %}
   <details class="sekcja">
+    <summary>Dezaktywuj osobę</summary>
+    <p class="przytlumiony">Osoba przestaje liczyć się w wyliczeniach, np. przy błędnie dodanym profilu. Program odmawia, gdy jej okres albo podstawa z etatu trwa (najpierw zamknij je) albo ma rozliczone miesiące.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-dezaktywuj", "wynik-osoba-dezaktywuj", token_osoba_dezaktywuj, "Dezaktywuj osobę") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="dezaktywuj-", pusta="wybierz") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
     <summary>Dodaj okres ubezpieczenia</summary>
     <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}

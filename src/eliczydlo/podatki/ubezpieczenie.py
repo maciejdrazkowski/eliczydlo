@@ -421,6 +421,45 @@ def zamknij_okres(
     return przed, okres_o_id(conn, okres_id)
 
 
+def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> None:
+    """Ustawia `aktywny = 0`: osoba przestaje liczyć się jako aktywny właściciel i znika z wyliczeń, np. przy
+    błędnie dodanym profilu. Odmawia, gdy kartoteka jeszcze trwa albo ma rozliczone miesiące:
+    - okres ubezpieczenia albo podstawa z etatu bez daty końca: najpierw je zamknij, bo program nie zgaduje daty końca;
+    - miesiąc rozliczony (wpłata składek albo złożona DRA): dezaktywacja nie cofa rozliczenia, a zmiana za taki
+      miesiąc to korekta DRA, której program nie składa. Rozliczone miesiące liczy `miesiace_rozliczone`, jak zamknięcie okresu."""
+    wiersz = conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma osoby nr {ubezpieczony_id}.", kod="podatki.ubezpieczony")
+    if not wiersz[0]:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} jest już nieaktywna.", kod="podatki.ubezpieczony"
+        )
+    trwa = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? AND obowiazuje_do IS NULL) "
+        "+ (SELECT COUNT(*) FROM podstawa_etatu WHERE ubezpieczony_id = ? AND miesiac_do IS NULL)",
+        (ubezpieczony_id, ubezpieczony_id),
+    ).fetchone()[0]
+    if trwa:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} ma okres ubezpieczenia albo podstawę z etatu, które trwają. Najpierw "
+            "je zamknij (`podatki okres-zamknij`), bo program nie zgaduje daty końca.",
+            kod="podatki.ubezpieczony_trwa",
+        )
+    for (okres_id,) in conn.execute(
+        "SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? ORDER BY obowiazuje_od", (ubezpieczony_id,)
+    ).fetchall():
+        rozliczone = miesiace_rozliczone(conn, okres=okres_o_id(conn, okres_id))
+        if rozliczone:
+            raise NieprawidloweDaneError(
+                f"Okres ubezpieczenia nr {okres_id} ma miesiąc rozliczony {rozliczone[0]} (wpłacona składka albo "
+                "złożona DRA). Osoby z rozliczonymi miesiącami nie dezaktywuje się: zmiana za te miesiące to korekta "
+                "DRA, której program nie składa.",
+                kod="podatki.ubezpieczony_rozliczony",
+            )
+    with transakcja(conn):
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (ubezpieczony_id,))
+
+
 #: Wpłaty za miesiąc okresu: składka społeczna właściciela, zdrowotna i składki płatnika z DRA (właściciel
 #: JDG wchodzi do tych sum jako osoba za siebie). Każda z nich oznacza rozliczony miesiąc.
 _RODZAJE_WPLAT_SKLADEK: tuple[str, ...] = (

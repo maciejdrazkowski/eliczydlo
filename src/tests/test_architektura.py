@@ -958,6 +958,9 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         obowiazuje_do_tekst="2026-12-31",
         potwierdzam_korekte_dra=False,
     ),
+    "dezaktywuj_osobe_ubezpieczenia": lambda cfg, conn: uslugi_podatki.dezaktywuj_osobe_ubezpieczenia(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8"), ubezpieczony_id=1
+    ),
     "popraw_podstawe_okresu": lambda cfg, conn: uslugi_podatki.popraw_podstawe_okresu(
         cfg,
         conn,

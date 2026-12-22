@@ -2857,6 +2857,30 @@ def _komunikat_korekty(tekst: str, miesiace: tuple[str, ...]) -> str:
     return f"{tekst} Za miesiące {', '.join(miesiace)} trzeba złożyć korektę DRA; program jej nie składa."
 
 
+def dezaktywuj_osobe_ubezpieczenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+) -> str:
+    """`Dezaktywuj osobę` (CLI `podatki osoba-dezaktywuj`, okno, strona): osoba przestaje liczyć się w wyliczeniach,
+    np. przy błędnie dodanym profilu. Odmawia, gdy kartoteka trwa albo ma rozliczone miesiące
+    (`podatki.ubezpieczenie.dezaktywuj_osobe`). Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        podatki_ubezpieczenie.dezaktywuj_osobe(conn, ubezpieczony_id=ubezpieczony_id)
+        dziennik.zapisz(
+            conn,
+            operacja="ubezpieczony_dezaktywowany",
+            encja="ubezpieczony",
+            encja_id=ubezpieczony_id,
+            dane_przed={"aktywny": True},
+            dane_po={"aktywny": False},
+        )
+    return f"Dezaktywowano osobę nr {ubezpieczony_id}. Nie liczy się już w wyliczeniach."
+
+
 def zamknij_okres_ubezpieczenia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

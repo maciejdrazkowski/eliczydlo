@@ -470,3 +470,33 @@ def test_jdg_0510_ze_zbiegiem_bez_pit11_odmawia_w_skladniku_skali(conn):
         pit37.skladnik_skali(conn, 2026)
     assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
 
+
+
+def test_dezaktywacja_osoby_bez_okresow_ustawia_aktywny_zero(conn):
+    """C252#2: osoba bez okresów i podstaw przestaje być aktywna (błędnie dodany profil). Drugie wywołanie to odmowa."""
+    uid = ub.zapisz_ubezpieczonego(conn, imie="Anna", nazwisko="Testowa", pesel="90010100016", rola="pracownik")
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 0
+    with pytest.raises(NieprawidloweDaneError, match="już nieaktywna"):
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+
+
+def test_dezaktywacja_odmawia_gdy_okres_albo_podstawa_trwa(conn):
+    """Okres 05 10 bez daty końca trwa: program nie zgaduje daty końca, więc odmawia i zostawia osobę aktywną.
+    Podstawa z etatu bez końca to ta sama odmowa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None, podstawa_er_z_etatu="4806.00")
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="Najpierw"):
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
+
+
+def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
+    """Okres zamknięty, ale za lipiec 2026 jest wpłata składek albo złożona DRA (tu podstawiona przez
+    `miesiace_rozliczone`): dezaktywacja nie cofa rozliczenia, więc odmawia z miesiącem i nie zmienia osoby."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 9, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    monkeypatch.setattr(ub, "miesiace_rozliczone", lambda conn_, *, okres: ("2026-07",))
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony 2026-07"):
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
