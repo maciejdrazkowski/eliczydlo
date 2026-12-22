@@ -83,7 +83,7 @@ def test_dodaj_osobe_wiersz_dziennik_i_pesel_poza_wynikiem(klient, konto, csrf_s
     assert PESEL not in strona.text
     #
     powtorka = _osoba(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 1
 
 
@@ -419,7 +419,7 @@ def test_skladka_reczna_za_pierwszy_miesiac_zapisuje_wiersz(
     assert liczba_dziennika(ustawienia, "skladka_reczna_zapisana") == 1
 
     powtorka = klient.post(f"{URL}/skladka-reczna", data=dane)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, "SELECT id FROM skladka_reczna_miesiaca")) == 1
 
 
@@ -598,36 +598,35 @@ def test_okres_bez_podstawy_deklarowanej_pokazuje_bez_deklaracji(klient, konto, 
     assert '<td data-label="Podstawa deklarowana">bez deklaracji</td>' in klient.get(URL).text
 
 
-def test_odmowa_daje_nowy_token_i_poprawione_wysylanie_sie_wykonuje(klient, konto, csrf_sesji, ustawienia):
-    """C245#9 i C252#4: brak daty końca to odmowa bez zapisu. Odpowiedź podmienia token formularza, więc
-    poprawione wysłanie (bez końca) zapisuje okres, a nie zwraca starą odmowę. Ręcznie: jeden okres od
-    2026-01-01 bez końca, `obowiazuje_do` IS NULL."""
+def test_odmowa_nie_odnawia_tokenu_i_poprawione_wysylanie_sie_wykonuje(klient, konto, csrf_sesji, ustawienia):
+    """C245#9 i C252#4: brak daty końca to odmowa bez zapisu. Odmowa domeny zwalnia token (`odmowa_zwalnia_token`),
+    więc poprawione wysłanie tym samym tokenem (bez końca) zapisuje okres. Odpowiedź nie oddaje nowego tokenu.
+    Ręcznie: jeden okres od 2026-01-01 bez końca, `obowiazuje_do` IS NULL."""
     _osoba(klient, csrf_sesji)
     osoba = _id_osoby(ustawienia)
     odmowa = _okres(klient, csrf_sesji, osoba, bez_konca="", obowiazuje_do="")
     assert "Podaj datę końca" in odmowa.text, odmowa.text
     assert wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia") == []
-    nowy = _token_oob(odmowa.text, "tok-wynik-okres")
-    assert nowy is not None and nowy != TOKEN + "o"
-    poprawka = _okres(klient, csrf_sesji, osoba, token=nowy, bez_konca="1", obowiazuje_do="")
+    assert _token_oob(odmowa.text, "tok-wynik-okres") is None
+    poprawka = _okres(klient, csrf_sesji, osoba, token=TOKEN + "o", bez_konca="1", obowiazuje_do="")
     assert "Zapisano okres ubezpieczenia" in poprawka.text, poprawka.text
     assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [(None,)]
 
 
-def test_po_zapisie_formularz_dostaje_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """C252#4: po udanym zapisie formularz dostaje nowy token, więc drugie wysłanie z innymi danymi zapisuje
-    drugą osobę, a nie zwraca wynik pierwszego (Ewa Druga ma inny PESEL, ten sam formularz)."""
+def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_osoba_sie_zapisuje(klient, konto, csrf_sesji, ustawienia):
+    """C252#4: po udanym zapisie odpowiedź nie oddaje nowego tokenu. Ten sam formularz z innymi danymi (Ewa Druga,
+    inny PESEL) to nowy zapis, a nie wynik pierwszego (skrót danych w kluczu operacji)."""
     odpowiedz = _osoba(klient, csrf_sesji)
-    nowy = _token_oob(odpowiedz.text, "tok-wynik-osoba")
-    assert nowy is not None and nowy != TOKEN
-    druga = _osoba(klient, csrf_sesji, token=nowy, imie="Ewa", nazwisko="Druga", pesel="87010112349")
+    assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
+    druga = _osoba(klient, csrf_sesji, imie="Ewa", nazwisko="Druga", pesel="87010112349")
     assert "Zapisano profil ubezpieczonego" in druga.text, druga.text
     assert len(wiersze(ustawienia, "SELECT id FROM ubezpieczony")) == 2
 
 
 def test_w_toku_nie_odnawia_tokenu(klient, konto, csrf_sesji, ustawienia, web_db):
     """Trwająca operacja (`w_toku`) nie dostaje nowego tokenu: wysłanie z nowym tokenem wykonałoby ją drugi raz."""
-    magazyn.zarezerwuj_token(web_db, f"ubezpieczony_dodaj:{TOKEN}w")
+    klucz = f"ubezpieczony_dodaj:{TOKEN}w"
+    magazyn.zarezerwuj_token(web_db, klucz, klucz)
     odpowiedz = _osoba(klient, csrf_sesji, token=TOKEN + "w")
     assert odpowiedz.status_code == 409, odpowiedz.text
     assert _token_oob(odpowiedz.text, "tok-wynik-osoba") is None
@@ -675,6 +674,35 @@ def test_historia_osoby_pokazuje_okresy_ulgi_i_podstawy(klient, konto, csrf_sesj
     assert historia.count("ulga_skladkowa_usunieta") == 1
     assert historia.count("podstawa_etatu_zapisana") == 1
     assert historia.count("podstawa_mzp_zapisana") == 1
+
+
+def test_sekcja_usuwania_ulgi_pojawia_sie_dopiero_gdy_ulga_istnieje(klient, konto, csrf_sesji, ustawienia):
+    """Bez ulg formularz „Usuń ulgę” nie ma czego wybrać, więc sekcji nie ma w ogóle (wybór z samą pustą
+    opcją przy kliknięciu wysyłał formularz bez `ulga_id` i kończył się błędem 422). Po dodaniu ulgi sekcja jest."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    strona_bez_ulg = klient.get(URL)
+    assert strona_bez_ulg.status_code == 200
+    assert "Usuń błędnie zapisaną ulgę" not in strona_bez_ulg.text
+    assert 'name="ulga_id"' not in strona_bez_ulg.text
+    dodanie = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
+        },
+    )
+    assert "Zapisano ulgę składkową" in dodanie.text, dodanie.text
+    strona_z_ulga = klient.get(URL).text
+    assert "Usuń błędnie zapisaną ulgę" in strona_z_ulga
+    assert 'name="ulga_id"' in strona_z_ulga
 
 
 def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustawienia):
@@ -817,3 +845,24 @@ def test_przywroc_osobe_wraca_do_aktywnych_i_zapisuje_dziennik(klient, konto, cs
     )
     assert "jest już aktywna" in drugi.text, drugi.text
     assert liczba_dziennika(ustawienia, "ubezpieczony_przywrocony") == 1
+
+
+@pokrywa_mutacje("zapisz_okres_ubezpieczenia")
+def test_skrot_danych_pole_wielokrotne_zmienia_klucz_a_csrf_i_token_nie(klient, konto, csrf_sesji, ustawienia):
+    """Skrót danych w kluczu operacji: zmiana jednej wartości pola wielokrotnego (`zakres_skladek`) to nowy zapis,
+    a ten sam zestaw z innym tokenem CSRF (i tym samym tokenem operacji) to powtórka wyniku. Ręcznie: pierwszy okres
+    ma dwa rodzaje składek, drugi (inny zestaw) jeden; w bazie ma być 2 okresy, a nie 3. Trzecie wysłanie to te same
+    dane co drugie z tym samym tokenem: powtórka wyniku drugiego zapisu, nie trzeci wiersz."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    pierwsze = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk")
+    assert "Zapisano okres ubezpieczenia" in pierwsze.text, pierwsze.text
+
+    drugie = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk", zakres_skladek=["emerytalne"])
+    assert "Zapisano okres ubezpieczenia" in drugie.text, drugie.text
+    assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2
+
+    powtorka = _okres(klient, csrf_sesji, osoba, token=TOKEN + "sk", zakres_skladek=["emerytalne"])
+    assert powtorka.status_code == 200
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia")) == 2

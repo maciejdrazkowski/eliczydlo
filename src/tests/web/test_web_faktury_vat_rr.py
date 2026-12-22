@@ -16,7 +16,7 @@ from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import odnowiony_token
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 
 
 def _podstawa(csrf: str, token: str = TOKEN) -> dict[str, str]:
@@ -93,9 +93,10 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
         },
     )
     assert odpowiedz.status_code == 200
-    # Strona się nie przeładowuje, więc formularz dostaje nowy token: drugie wystawienie to nowa faktura, nie powtórka.
+    # Strona się nie przeładowuje i formularz zostaje przy tym samym tokenie. Drugie wystawienie z innymi danymi to nowa
+    # faktura, nie powtórka (skrót danych w kluczu operacji).
     assert odpowiedz.headers.get("HX-Refresh") is None
-    assert odnowiony_token(odpowiedz.text, "tok-rr-wystaw") != TOKEN
+    bez_nowego_tokenu(odpowiedz.text)
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_rr WHERE numer = 'RR/2027/0001'") == 1
     assert liczba(
         ustawienia,
@@ -385,7 +386,7 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
     assert 'name="oczywista_omylka" required' in tekst_przed
     # Korekta przed zapłatą nie ma zwrotu do rozliczenia, więc formularz nie pyta o dzień przepływu.
     assert 'name="data_przeplywu"' not in tekst_przed
-    assert 'id="tok-rr-korekta-1"' in tekst_przed
+    assert 'id="tok-rr-korekta-1"' not in tekst_przed
 
     odpowiedz = klient.post(
         "/faktury-zakup/rr/korekta",
@@ -399,8 +400,8 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
         },
     )
     assert odpowiedz.status_code == 200
-    # Formularz wiersza dostaje nowy token, więc kolejna korekta z tej samej strony nie jest powtórką pierwszej.
-    assert odnowiony_token(odpowiedz.text, "tok-rr-korekta-1") != TOKEN + "k"
+    # Formularz zostaje przy tym samym tokenie: kolejna korekta z innymi danymi to nowy zapis (skrót danych).
+    bez_nowego_tokenu(odpowiedz.text)
     assert wiersz(ustawienia, "SELECT numer, rodzaj, korygowana_id FROM faktura_rr WHERE numer = 'RR/2027/0002'") == (
         "RR/2027/0002",
         "korekta",

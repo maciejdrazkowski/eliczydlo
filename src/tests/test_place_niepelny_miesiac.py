@@ -87,7 +87,7 @@ def _stopa(cfg, conn, kontekst) -> None:
     )
 
 
-def _lista(cfg, conn, kontekst) -> int:
+def _lista(cfg, conn, kontekst, *, nieobecnosci: str = "brak") -> int:
     return uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -95,6 +95,7 @@ def _lista(cfg, conn, kontekst) -> int:
         miesiac_tekst="2026-11",
         data_wyplaty_tekst="2026-12-10",
         numer_tekst="11/2026",
+        nieobecnosci=nieobecnosci,
     )
 
 
@@ -289,7 +290,8 @@ def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
     _stopa(cfg, conn, kontekst)
-    lista_id = _lista(cfg, conn, kontekst)
+    # Nieobecności wchodzą tylko na listę z „wystepuja”; domyślne „brak” odmawia.
+    lista_id = _lista(cfg, conn, kontekst, nieobecnosci="wystepuja")
     uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,

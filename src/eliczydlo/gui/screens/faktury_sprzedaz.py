@@ -63,6 +63,7 @@ from eliczydlo.uslugi.wezwania import opis_wyniku
 
 _POL_LISTA = "faktury_sprzedazy_lista"
 _POL_DOKONCZ = "faktury_sprzedazy_dokoncz_ksiegowanie"
+_POL_KURS = "faktury_sprzedazy_uzupelnij_kurs"
 _POL_PROBY_KSEF = "faktury_sprzedazy_otwarte_proby_ksef"
 _POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
 _POL_EMAIL = "faktury_sprzedazy_email"
@@ -232,6 +233,12 @@ class EkranFakturySprzedazy(QWidget):
                 "faktura już tam jest. Zapyta o termin płatności, bo dekret "
                 "zakłada rozrachunek z odbiorcą."
             )
+        self._przycisk_kurs = QPushButton("Uzupełnij kurs")
+        self._przycisk_kurs.setEnabled(False)
+        self._przycisk_kurs.setToolTip(
+            "Pobiera z NBP kurs KPiR usługi okresowej w walucie wystawionej przed końcem okresu. "
+            "Potem „Dokończ księgowanie” dopisuje wpis do KPiR."
+        )
         self._przycisk_zadekretuj = QPushButton("Zadekretuj")
         self._przycisk_raport_kasy = QPushButton("Raport kasy (RO)…")
         self._przycisk_raport_kasy.setToolTip(
@@ -253,6 +260,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_pdf)
         pasek.addWidget(self._przycisk_email)
         pasek.addWidget(self._przycisk_wezwanie)
+        pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_dokoncz)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
@@ -312,6 +320,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_email.clicked.connect(self._wyslij_email)
         self._przycisk_wezwanie.clicked.connect(self._wyslij_wezwanie)
         self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
+        self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
@@ -336,6 +345,7 @@ class EkranFakturySprzedazy(QWidget):
         # jawnego właściciela dla KAŻDEGO id, stąd rejestracja tutaj.
         self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKONCZ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_KURS, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
@@ -419,6 +429,9 @@ class EkranFakturySprzedazy(QWidget):
             ]
             if powody:
                 QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
+        if id_polecenia == _POL_KURS:
+            self._pokaz_wynik_kursu(wynik)
+            self.odswiez()
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
@@ -847,6 +860,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_dokoncz.setEnabled(
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
         )
+        self._przycisk_kurs.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.potrzebuje_kursu
+        )
         self._przycisk_zadekretuj.setEnabled(not self._zajety and wiersz is not None)
         # Plików XML/PDF okno nie sprawdza (model ich nie niesie) — braki
         # i szkic odmawiają z usługi, która to wie (`uslugi.mail`).
@@ -974,6 +990,32 @@ class EkranFakturySprzedazy(QWidget):
             f"Faktura {wynik.numer} poszła do: {', '.join(wynik.odbiorcy)}\n"
             f"Załączniki: {', '.join(wynik.zalaczniki)}\n"
             "Dowód: wpis faktura_email_wyslana w dzienniku zdarzeń.",
+        )
+
+    def _uzupelnij_kurs(self) -> None:
+        """Kurs KPiR z NBP faktury sprzedaży w walucie bez kursu: ta sama funkcja co CLI
+        `kurs uzupelnij --sprzedaz` i strona. Odmowy (brak tabeli, kurs już jest) wpadają w `_blad`."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.potrzebuje_kursu:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.uzupelnij_kurs_sprzedazy,
+            wiersz.id,
+            opis=f"Uzupełnienie kursu faktury sprzedaży {wiersz.numer}",
+            z_nbp=True,
+        )
+
+    def _pokaz_wynik_kursu(self, wynik) -> None:
+        QMessageBox.information(
+            self,
+            "Kurs uzupełniony",
+            f"Uzupełniono kurs KPiR faktury sprzedaży {wynik.numer_faktury}: {wynik.kurs} "
+            f"(z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}).\n"
+            f"Netto w złotych dla KPiR: {wynik.netto_pln_kpir} zł.\n"
+            "Wpis do KPiR dopisuje „Dokończ księgowanie”.",
         )
 
     def _dokoncz_ksiegowanie(self) -> None:

@@ -19,6 +19,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError, KpirError, NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -211,7 +212,7 @@ def test_zakonczenie_zapisuje_dziennik_i_zwraca_blok_do_configu(tmp_path, conn: 
     wynik = uslugi_zakonczenie.zapisz_zakonczenie(cfg, conn, KONIEC, kontekst=kontekst)
 
     # Data w configu to data TOML bez cudzysłowu: `Konfiguracja.data_zakonczenia` odrzuca napis.
-    assert wynik.do_recznego_wklejenia == "[dzialalnosc]\ndata_zakonczenia = 2027-09-30"
+    assert wynik.do_recznego_wklejenia == "data_zakonczenia = 2027-09-30"
     wpisy = dziennik.wpisy(conn, encja="dzialalnosc")
     assert [w["operacja"] for w in wpisy] == ["dzialalnosc_zakonczenie"]
     assert any("ZWUA" in z and "2027-10-07" in z for z in wynik.konsekwencje)
@@ -303,7 +304,7 @@ def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connectio
         (wpis_id,),
     )
 
-    wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    wiersze = uslugi_zakonczenie.wykaz_skladnikow(cfg, conn).skladniki
 
     assert [(w.lp, w.nazwa) for w in wiersze] == [(1, "Samochód")]
     assert wiersze[0].wartosc_poczatkowa == Decimal("50000")
@@ -440,26 +441,105 @@ def test_liczba_niejednoznaczna_w_spisie_podaje_powod_odmowy():
     assert "(„1500”)" in str(blad.value)
 
 
-def test_stan_zakonczenia_bez_daty_to_dzialalnosc_trwa(tmp_path):
-    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path))
+def test_stan_zakonczenia_bez_daty_to_dzialalnosc_trwa(tmp_path, conn: sqlite3.Connection):
+    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path), conn)
 
     assert stan.data_zakonczenia is None
     assert stan.konsekwencje == ()
 
 
-def test_stan_zakonczenia_z_data_podaje_skutki(tmp_path):
-    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC))
+def test_stan_zakonczenia_z_data_podaje_skutki(tmp_path, conn: sqlite3.Connection):
+    stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC), conn)
 
     assert stan.data_zakonczenia == KONIEC
     assert any("2027-10-07" in zdanie for zdanie in stan.konsekwencje)
 
 
-def test_konsekwencje_2026_to_vat_z_bez_terminu_i_informacja_o_spisie():
-    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(date(2026, 12, 31))
+def _profil_formy(conn: sqlite3.Connection, forma: str, zaliczki_sposob: str | None = None) -> None:
+    """Profil z formą i sposobem zaliczek. Bez formy program nie nazywa zeznania ani wpłaty zaliczkowej."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        status_vat="czynny",
+        forma_opodatkowania=forma,
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob=zaliczki_sposob,
+    )
+
+
+def test_konsekwencje_2026_to_vat_z_bez_terminu_i_informacja_o_spisie(tmp_path, conn: sqlite3.Connection):
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path), conn, date(2026, 12, 31))
 
     assert any("VAT-Z (art. 96 ust. 6 ustawy o VAT)" in z and "nie podaje terminu" in z for z in zdania)
     assert any("Informacja o spisie" in z for z in zdania)
     assert not any("zastępuje VAT-Z" in z for z in zdania)
+
+
+def test_wklejona_linia_daje_config_ktory_sie_wczytuje(tmp_path, conn: sqlite3.Connection, kontekst):
+    """Właściciel wkleja linię pod istniejącą tabelą [dzialalnosc] repo config.toml. Config ma się nadal wczytać.
+    Stary blok z drugim nagłówkiem [dzialalnosc] daje błąd tomllib ("Cannot declare twice")."""
+    wynik = uslugi_zakonczenie.zapisz_zakonczenie(_cfg(tmp_path), conn, KONIEC, kontekst=kontekst)
+    tekst = (REPO_ROOT / "config.toml").read_text(encoding="utf-8")
+    assert tekst.count("[dzialalnosc]\n") == 1
+    sciezka = tmp_path / "config.toml"
+    sciezka.write_text(
+        tekst.replace("[dzialalnosc]\n", "[dzialalnosc]\n" + wynik.do_recznego_wklejenia + "\n", 1), encoding="utf-8"
+    )
+
+    assert core_config.wczytaj(sciezka_config=sciezka).data_zakonczenia == KONIEC
+
+
+def test_zeznanie_nazywa_forme_z_profilu_skala_nie_liniowy(tmp_path, conn: sqlite3.Connection):
+    """Skala: PIT-36, nie PIT-36L. Termin 30.04.2028 to niedziela, 1.05 święto, więc 2.05.2028 (wtorek)."""
+    _profil_formy(conn, "skala")
+
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC), conn, KONIEC)
+
+    assert "PIT-36 i JPK_PKPiR za rok zakończenia do 2028-05-02 (ustawowo 30 kwietnia)." in zdania
+    assert not any("PIT-36L" in z for z in zdania)
+
+
+def test_zeznanie_ryczaltowe_to_pit28_i_jpk_ewp(tmp_path, conn: sqlite3.Connection):
+    _profil_formy(conn, "ryczalt")
+
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC), conn, KONIEC)
+
+    assert "PIT-28 i JPK_EWP za rok zakończenia do 2028-05-02 (ustawowo 30 kwietnia)." in zdania
+
+
+def test_bez_profilu_skutki_mowia_forma_nieznana(tmp_path, conn: sqlite3.Connection):
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=KONIEC), conn, KONIEC)
+
+    assert any("forma opodatkowania nieznana (brak profilu na 1.01.2027)" in z for z in zdania)
+    assert any("forma i sposób wpłat nieznane" in z for z in zdania)
+    assert not any("PIT-36L" in z for z in zdania)
+
+
+def test_kwartalny_platnik_konczy_zaliczka_za_kwartal_zakonczenia(tmp_path, conn: sqlite3.Connection):
+    """Zaliczki kwartalne, koniec 15.07.2027: ostatnia zaliczka to III kwartał 2027, płatna do 20.10.2027
+    (środa, art. 44 ust. 6 ustawy o PIT). Zaliczki miesięczne za lipiec nie ma."""
+    koniec = date(2027, 7, 15)
+    _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=koniec), conn, koniec)
+
+    assert "Zaliczka PIT-36L za III kwartał 2027 do 2027-10-20 zostaje; za kolejne kwartały zaliczki nie ma." in zdania
+    assert not any("2027-07" in z and "Zaliczka" in z for z in zdania)
+
+
+def test_skrzynka_zostawia_zaliczke_kwartalna_po_zakonczeniu_w_lipcu(tmp_path, conn: sqlite3.Connection):
+    """Kwartalny płatnik kończy 15.07.2027. Skrzynka nie przerywa na lipcu: zaliczka za III kwartał (wrzesień
+    zamyka kwartał) płatna do 20.10.2027 (środa) zostaje, a za IV kwartał już nie ma żadnej."""
+    koniec = date(2027, 7, 15)
+    _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(_cfg(tmp_path, zakonczenie=koniec), conn, date(2027, 8, 1))
+
+    zaliczki = [(t.data, t.opis) for t in terminy if t.opis.startswith("Zaliczka PIT-36L")]
+    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za III kwartał 2027")]
 
 
 def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Connection):
@@ -656,6 +736,19 @@ def test_kpir_remanent_nie_przyjmuje_stawki_vat_w_pozycji():
         _parsuj_pozycje_remanentu(["Towar:1:szt:4000:23"])
     pozycje = _parsuj_pozycje_remanentu(["Towar:1:szt:4000"])
     assert [(p.zbior, p.stawka_vat) for p in pozycje] == [("remanent", None)]
+
+
+def test_parsowanie_pozycji_remanentu_ma_ten_sam_parser_co_okno():
+    """CLI czyta ilość i cenę tak samo jak okno: „12,50” to 12,50, a „1.500” to odmowa (tysiące albo ułamek),
+    nie 1,5. Bez poprawki CLI przyjmował „1.500” jako 1,5 zł."""
+    from decimal import Decimal
+
+    from eliczydlo.__main__ import _parsuj_pozycje_remanentu
+
+    pozycje = _parsuj_pozycje_remanentu(["Towar:2:szt:12,50"])
+    assert (pozycje[0].ilosc, pozycje[0].cena_jednostkowa) == (Decimal("2"), Decimal("12.50"))
+    with pytest.raises(ValueError, match="można czytać na dwa sposoby"):
+        _parsuj_pozycje_remanentu(["Towar:1:szt:1.500"])
 
 
 def test_zbior_pozycji_spisu_odmawia_sprzecznej_stawki():

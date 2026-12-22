@@ -60,6 +60,8 @@ MAPA: dict[str, Wpis] = {
     "sprawdz_integralnosc_bazy": Wpis("pulpit", "1e"),
     # --- etap: KSeF i faktury ---
     "dokoncz_ksiegowanie": Wpis("faktury_sprzedaz", "2"),
+    # Kurs KPiR faktury sprzedaży bez kursu: strona zleca przez kolejkę (`faktura_sprzedazy_kurs_uzupelnij`).
+    "uzupelnij_kurs_sprzedazy": Wpis("faktury_sprzedaz", "2"),
     "wystaw_fakture": Wpis("faktury_sprzedaz", "2"),
     # Odpowiednik z napisami formularza (rodzaj kolejki `faktura_wystaw`): woła `wystaw_fakture`.
     "wystaw_fakture_z_formularza": Wpis("faktury_sprzedaz", "2"),
@@ -105,6 +107,8 @@ MAPA: dict[str, Wpis] = {
     # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
     "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Zdjęcie wskazania zastępowanej faktury ze szkicu: kreator na stronie, okno i `faktury odepnij-zastepowana`.
+    "odepnij_zastepowana_od_szkicu": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
@@ -258,6 +262,8 @@ MAPA: dict[str, Wpis] = {
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
+    "wycen_zobowiazania_walutowe": Wpis("zamkniecia", "4"),
+    "cofnij_wycene_zobowiazania": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
@@ -476,6 +482,7 @@ MAPA: dict[str, Wpis] = {
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
+    "ustaw_status_roku_poprzedniego": Wpis("sprawozdanie", "5"),
     "zapisz_podpis": Wpis("sprawozdanie", "5"),
     "zapisz_teksty_sprawozdania": Wpis("sprawozdanie", "5"),
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),
@@ -555,6 +562,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_kurs_euro_sme": Wpis("sme", "5"),
     "zapisz_kurs_waluty_sme": Wpis("sme", "5"),
     "popraw_kurs_waluty_sme": Wpis("sme", "5"),
+    "popraw_kurs_euro_sme": Wpis("sme", "5"),
+    "ustaw_uprzednie_powiadomienie_sme": Wpis("sme", "5"),
+    "dezaktywuj_numer_ex_sme": Wpis("sme", "5"),
     "wydruk_informacji_sme": Wpis("sme", "5"),
     "zapisz_zlozenie_informacji_sme": Wpis("sme", "5"),
 }

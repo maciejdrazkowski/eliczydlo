@@ -381,7 +381,7 @@ def przygotuj_dane_faktury(
     pola: PolaFaktury,
     pozycje: tuple[PozycjaFaktury, ...],
     *,
-    rok_rozpoczecia_dzialalnosci: int,
+    rok_rozpoczecia_dzialalnosci: Callable[[], int],
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
     którego oczekuje `klienci.polecenia.wystaw_fakture`.
@@ -504,7 +504,9 @@ def przygotuj_dane_faktury(
             vat_ue_posrednik=bool(posrednik),
             vat_ue_ostatni=ostatni,
             # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.
-            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci,
+            # Rok startu czyta się dopiero przy zwolnieniu: tylko art. 113 ust. 9 go potrzebuje, a faktura
+            # bez zwolnienia nie musi wymagać daty rozpoczęcia w configu.
+            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci(),
         )
 
     try:

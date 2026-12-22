@@ -258,7 +258,7 @@ def zapisz_pit4r(request: Request, token_operacji: str = Form(""), rok: str = Fo
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-pit4r-zapisz",
+        skrot_danych=True,
     )
 
 
@@ -376,7 +376,7 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-pit8ar-zapisz",
+        skrot_danych=True,
     )
 
 
@@ -531,7 +531,7 @@ def zapisz_wniosek_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-pit11-wniosek",
+        skrot_danych=True,
     )
 
 
@@ -580,7 +580,7 @@ def wystaw_pit11(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-pit11-wystaw",
+        skrot_danych=True,
     )
 
 
@@ -672,7 +672,7 @@ def zapisz_dywidende(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-dywidenda",
+        skrot_danych=True,
     )
 
 
@@ -757,7 +757,7 @@ def zapisz_pozyczke_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-pozyczka",
+        skrot_danych=True,
     )
 
 
@@ -828,7 +828,7 @@ def zapisz_rezydencje_odbiorcy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-rezydencja",
+        skrot_danych=True,
     )
 
 
@@ -868,5 +868,5 @@ def zapisz_odsetki_wspolnika(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-odsetki",
+        skrot_danych=True,
     )

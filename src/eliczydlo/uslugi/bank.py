@@ -38,7 +38,7 @@ from decimal import Decimal
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
-from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.reguly import PominietaPozycja, PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bledy import BankError, BladProgramuError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -134,7 +134,8 @@ def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") ->
         raise NieprawidloweDaneError(
             f"Wyciąg w walucie {wyciag.waluta} dla rachunku {wyciag.rachunek_wlasny}, "
             f"a w kartotece rachunek ma walutę {znana}. Plik nie został zaimportowany: "
-            "popraw walutę rachunku w kartotece albo wybierz właściwy wyciąg.",
+            "popraw walutę rachunku w kartotece (zmiana jest możliwa, gdy rachunek nie ma jeszcze pozycji ani wyciągu) "
+            "albo wybierz właściwy wyciąg.",
             kod="bank.waluta_rachunku",
         )
 
@@ -470,9 +471,9 @@ def dodaj_rachunek(
 def ustaw_walute_rachunku(
     conn: sqlite3.Connection, rachunek_id: int, waluta: str, *, kontekst: Kontekst
 ) -> None:
-    """Ustawia walutę rachunku własnego, który jej nie ma. Waluta NULL to odmowa dopasowania,
-    a nie zgadywany PLN (migracja 0026), więc użytkownik podaje ją jawnie. Znanej waluty nie
-    zmienia się w miejscu: dopasowania już policzono w tej walucie."""
+    """Ustawia walutę rachunku własnego. Waluta NULL to odmowa dopasowania, a nie zgadywany PLN (migracja 0026),
+    więc użytkownik podaje ją jawnie. Znaną walutę zmienia się tylko przy rachunku bez pozycji i wyciągu, bo
+    dopasowania liczy się w tej walucie (`bank.rachunki.ustaw_walute_rachunku`)."""
     from eliczydlo.bank import rachunki as bank_rachunki
 
     with operacja(conn, kontekst):
@@ -707,6 +708,16 @@ def propozycje_wpisow(
     from eliczydlo.bank import reguly as bank_reguly
 
     return bank_reguly.propozycje(cfg, conn, okres=okres)
+
+
+def pominiete_propozycje_wpisow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str | None = None
+) -> tuple[PominietaPozycja, ...]:
+    """Pozycje, których propozycja odpadła, bo rachunek własny nie daje złotych, z powodem. Czysty ODCZYT, także
+    dla okna i strony: każdy klient pokazuje ten sam powód, a nie pustą listę."""
+    from eliczydlo.bank import reguly as bank_reguly
+
+    return bank_reguly.pominiete(cfg, conn, okres=okres)
 
 
 def rozjazdy_sald(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:

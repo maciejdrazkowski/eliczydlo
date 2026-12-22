@@ -19,6 +19,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import harmonogram
 from tests.conftest import oznacz_podmiot
 
 
@@ -1225,6 +1226,79 @@ def test_eksport_csv_dziala_przy_wzglednym_katalogu_glownym(tmp_path, monkeypatc
 
 
 KSEF_ZAKUPU = "1111111111-20260801-010080615740-A1"
+
+
+def test_udane_pobranie_zapisuje_nazwy_ktore_czyta_pulpit(cfg):
+    """Kontrakt nazw między pobraniem a pulpitem: `uslugi.harmonogram` czyta z dziennika
+    `ksef_pull_start` i `ksef_pull_koniec`, które zapisuje prawdziwe `pull`. Zmiana nazwy po stronie
+    pobrania nie może przejść przy zielonych testach: wtedy pulpit milczy o świeżym pobraniu
+    albo mówi NIGDY, mimo że faktury wpadły do bazy."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta("1111111111-20260801-010080615740-A1", "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": "2026-08-02T00:00:00+00:00", "invoices": [meta]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta['ksefNumber']}"):
+            hash_b64 = base64.b64encode(hashlib.sha256(xml_bytes).digest()).decode()
+            return httpx.Response(
+                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": hash_b64}
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    # Dziennik ma czas z bazy (`strftime('now')`), więc pulpit pyta o prawdziwy zegar.
+    teraz = datetime.now(timezone.utc)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        stan = harmonogram.stan_automatu(
+            conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+        )
+        assert stan.ostatni_start_pulla is not None
+        assert stan.ostatni_udany_pull is not None
+        assert stan.przerwany is False
+        assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz) is None
+    finally:
+        conn.close()
+
+
+def test_pobranie_padniete_po_starcie_pokazuje_sie_na_pulpicie_jako_przerwane(cfg):
+    """Metadane padają po `ksef_pull_start`: pobranie kończy się wyjątkiem i nie zapisuje `ksef_pull_koniec`.
+    Pulpit ma to nazwać przerwaniem w trakcie, a nie NIGDY ani brakiem pobrań od progu."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(500, text="awaria KSeF")
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    with pytest.raises(KsefError):
+        _pull(cfg, srodowisko="test", client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    teraz = datetime.now(timezone.utc)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        stan = harmonogram.stan_automatu(
+            conn, teraz=teraz, nazwa_zadania_podmiotu="", zapytaj_system=lambda: None
+        )
+        assert stan.ostatni_start_pulla is not None
+        assert stan.ostatni_udany_pull is None
+        assert stan.przerwany is True
+        assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=teraz) == (
+            "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
+            "`ksef pull` i sprawdź, na czym staje."
+        )
+    finally:
+        conn.close()
 
 
 def _klient_z_faktura(xml_bytes: bytes, meta: dict, hwm: str) -> httpx.Client:

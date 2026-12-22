@@ -176,6 +176,11 @@ def _strona(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: propozycje wpisów")
         )
     )
+    pominiete, odmowa_pominietych = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_pominiete_propozycje_bankowe(
+            kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: pominięte propozycje wpisów")
+        )
+    )
     decyzje, odmowa_decyzji = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_decyzje_propozycji_bankowe(
             kon.cfg, kon.conn, okres, kontekst=kon.kontekst("bank: rozstrzygnięte propozycje wpisów")
@@ -209,6 +214,7 @@ def _strona(
         "odmowy": {
             "pozycje": odmowa_pozycji,
             "propozycje": odmowa_propozycji,
+            "pominiete": odmowa_pominietych,
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
@@ -221,6 +227,7 @@ def _strona(
         "pozycje": None,
         "liczba_pozycji": "0",
         "propozycje": None,
+        "pominiete": None,
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
@@ -259,6 +266,17 @@ def _strona(
         kontekst["liczba_pozycji"] = str(len(pozycje))
     if propozycje is not None:
         kontekst["propozycje"] = [_wiersz_propozycji(p) for p in propozycje]
+    if pominiete is not None:
+        kontekst["pominiete"] = [
+            {
+                "id": str(m.pozycja_id),
+                "data": m.data_waluty,
+                "kwota": kwota(m.kwota),
+                "opis": m.opis,
+                "powod": m.powod,
+            }
+            for m in pominiete
+        ]
     if decyzje is not None:
         kontekst["decyzje"] = [_wiersz_decyzji(d) for d in decyzje]
     if rozjazdy is not None:

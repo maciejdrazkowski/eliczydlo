@@ -28,6 +28,10 @@ widok widzi JPK wysłane przez program (`jpk_v7m_wysylka`), a
 `zlozenia.model.czy_zlozono` czyta samą tabelę. Status `odrzucone` nie
 jest złożeniem — dokument wrócił i obowiązek trwa.
 
+Miesiąc po końcu działalności (`[dzialalnosc] data_zakonczenia`) nie ma składki zdrowotnej, składek społecznych
+właściciela ani zaliczki, poza kwartalną zaliczką PIT za 3. miesiąc kwartału zakończenia. DRA zostaje tylko za
+osobę z trwającą umową albo z tytułu wspólnika. Zaległa zaliczka z wcześniejszych miesięcy zostaje w liście.
+
 Wpłata liczy się kwotą: zaległość jest wtedy, gdy suma wpłat ZA okres
 (`podatki.wplaty.sumy_po_okresach`) jest mniejsza od kwoty należnej.
 Kwota należna zero (zaliczka przy stracie, VAT przy nadwyżce naliczonego)
@@ -920,8 +924,12 @@ def zaleglosci(
                 koniec_dzialalnosci = None
             # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości albo za miesiąc po końcu działalności (nie ma
             # wtedy składek) właściciel za siebie DRA nie składa. Płatnik z osobami zgłoszonymi składa DRA za te osoby,
-            # więc ani zawieszenie, ani koniec działalności go nie zwalnia.
-            wlasciciel_bez_dra = zawieszony_miesiac or koniec_dzialalnosci is not None
+            # więc ani zawieszenie, ani koniec działalności go nie zwalnia. Po końcu działalności zostaje też DRA z tytułu
+            # wspólnika, który od działalności jednoosobowej nie zależy (art. 8 ust. 6 pkt 4 u.s.u.s.).
+            wlasciciel_bez_dra = zawieszony_miesiac or (
+                koniec_dzialalnosci is not None
+                and not uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres)
+            )
             if (
                 not wlasciciel_bez_dra or place_kartoteka.czy_platnik_skladek(conn, okres)
             ) and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
@@ -1275,8 +1283,11 @@ def zaleglosci(
         try:
             if not uslugi_rozliczenie.skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
                 continue
-            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
-        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+            if uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres) is not None:
+                # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
+                continue
+            nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
             continue

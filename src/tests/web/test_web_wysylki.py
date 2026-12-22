@@ -124,7 +124,7 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     rejestr = wiersze(
         baza_ksiegowa,
         "SELECT kanal, rodzaj, okres, status, zrodlo, identyfikator, kwota, zlozono FROM zlozenie",
@@ -133,6 +133,31 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_odnotowane") == przed + 1
     # Wpis jest widoczny na ekranie w rejestrze miesiąca.
     assert "DRA-2026-09-001" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+
+
+def test_formularz_odnotowania_nie_zaznacza_kanalu_ani_statusu(klient, csrf_sesji, baza_ksiegowa):
+    # Złożenie wybiera człowiek: żaden kanał ani status nie jest z góry zaznaczony (C245#7).
+    tekst = klient.get(f"/wysylki?okres={OKRES}").text
+    assert 'name="kanal" value="zus_dra"' in tekst
+    assert not re.search(r'name="kanal" value="[^"]*"[^>]*checked', tekst)
+    assert not re.search(r'name="status" value="[^"]*"[^>]*checked', tekst)
+
+
+def test_odnotowanie_vat_z_z_okresem_wraca_jako_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="inny", rodzaj="VAT-Z", okres=OKRES))
+    assert odp.status_code == 200 and "VAT-Z jest dokumentem bezokresowym" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def test_odmowa_400_przy_odnotowaniu_ma_cel_z_aria_live(klient, csrf_sesji, baza_ksiegowa):
+    # C245#8: odmowa 400 wraca jako JSON z `detail`. `ui.js` wstawia ja do celu z `aria-live`, wiec cel
+    # musi byc w formularzu. Sam atrybut `data-pokaz-odmowe` juz nie jest mechanizmem.
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="", rodzaj="VAT-Z", okres=OKRES))
+    assert odp.status_code == 400
+    assert "Zły kanał" in odp.json()["detail"]
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+    tekst = klient.get(f"/wysylki?okres={OKRES}").text
+    assert 'id="wynik-odnotowania" aria-live="polite"' in tekst
 
 
 def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(klient, csrf_sesji, baza_ksiegowa):
@@ -172,7 +197,7 @@ def test_zmiana_statusu_zostawia_wiersz_zapisuje_dziennik_i_jest_jednorazowa(kli
     drugi = klient.post("/wysylki/status", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert f"Zmieniono status złożenia #{zlozenie_id} na odrzucone" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     # Wiersz zostaje w rejestrze, zmienia się tylko stan; zmiana idzie do dziennika raz.
     assert wiersze(baza_ksiegowa, "SELECT count(*), max(status) FROM zlozenie") == [(1, "odrzucone")]
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

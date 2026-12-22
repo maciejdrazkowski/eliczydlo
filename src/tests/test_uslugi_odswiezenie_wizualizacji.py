@@ -830,3 +830,35 @@ def test_odswiezenie_odmawia_gdy_nie_wiadomo_w_jakim_srodowisku(cfg, conn, monke
     assert odswiezenie.zapisano is False
     assert "w którym środowisku" in odswiezenie.powod_odmowy
     assert len(wywolania) == liczba_przed
+
+
+def test_odswiezenie_faktury_wyslanej_online_nie_odsyla_do_srodowiska_offline(cfg, conn, monkeypatch, kontekst):
+    """Faktura wysłana online bez zapisanego środowiska nie ma w programie drogi przez `ksef srodowisko-offline`,
+    bo to polecenie przyjmuje tylko faktury w statusie 'offline'. Odmowa ma powiedzieć to wprost, a nie kazać je
+    uruchomić."""
+    wywolania = _podmien_generuj_pdf_spy(monkeypatch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_bl,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', tryb_wystawienia = 'online', srodowisko_offline = NULL "
+        "WHERE id = ?",
+        (faktura_id,),
+    )
+
+    liczba_przed = len(wywolania)
+    odswiezenie = uslugi_faktury.odswiez_wizualizacje(cfg, conn, faktura_id)
+
+    assert odswiezenie.zapisano is False
+    assert "Ustal je poleceniem" not in odswiezenie.powod_odmowy
+    assert "przyjmuje tylko faktury w statusie 'offline'" in odswiezenie.powod_odmowy
+    assert len(wywolania) == liczba_przed

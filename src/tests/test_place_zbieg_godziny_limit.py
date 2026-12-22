@@ -468,7 +468,8 @@ def test_stawka_godzinowa_2025_granica_30_50(tmp_path, conn, kontekst, brutto, z
     # 100 godz. x 30,50 zł = 3050,00 zł: równa stawka przechodzi, a emerytalne 9,76 % x 3050 = 297,68 zł.
     # 3049,99 zł to 30,49 zł za godzinę (ROUND_DOWN), poniżej 30,50 zł, odmowa.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    # Zlecenie musi mieć kwotę należności (art. 30 ust. 1 pkt 5a: od niej zależy ryczałt), inaczej pozycja odmawia wcześniej.
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01", naleznosc_umowy_tekst="3050,00")
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,
         conn,
@@ -501,16 +502,20 @@ def test_iwa_liczy_wlasciciela_jdg_w_miesiacach_z_okresem_ubezpieczenia(tmp_path
     # (9 * 12 + 1 * 12) / 12 = 10 >= 10 (art. 28 ust. 2 i 3 ustawy wypadkowej), więc ZUS-IWA za 2027 r.
     # się należy. Bez właściciela średnia to 9 (test wyżej) i informacji nie ma.
     _umowy_wypadkowe(_cfg(tmp_path), conn, kontekst, 9)
-    kursor = conn.execute(
-        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Jan', 'Wlasciciel', ?, 'wlasciciel')",
-        (_pesel_z_numerem(99),),
+    # Okres właściciela idzie przez usługę z zakresem JDG (wypadkowe w zakresie). Okres bez składki wypadkowej
+    # nie daje ani osoby, ani miesiąca w średniej, więc surowy wiersz bez zakresu go pomijałby.
+    wlasciciel = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Wlasciciel", pesel=_pesel_z_numerem(99), rola="wlasciciel"
     )
-    conn.execute(
-        "INSERT INTO okres_ubezpieczenia "
-        "(ubezpieczony_id, kod_tytulu, obowiazuje_od, obowiazuje_do, podstawa_zdrowotnej) "
-        "VALUES (?, '051100', '2027-01-01', NULL, 'dochod')",
-        (int(kursor.lastrowid or 0),),
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=wlasciciel,
+        kod_tytulu="051100",
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne"),
     )
-    conn.commit()
     assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=False) == ()
     assert place_kartoteka.lata_z_informacja_iwa(conn, date(2028, 1, 10), dolicz_wlasciciela=True) == (2027,)
