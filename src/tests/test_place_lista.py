@@ -1639,6 +1639,7 @@ def test_zlecenie_obok_etatu_nie_wchodzi_do_progu_umow_o_prace(tmp_path, conn, k
 def test_ryczalt_prog_mierzy_wynagrodzenie_a_podstawa_obejmuje_nature(tmp_path, conn, kontekst):
     # Art. 30 ust. 1 pkt 5a PIT: próg 200 zł to kwota należności z umowy, a 12 % liczy się od przychodu pozycji.
     # Umowa 200 zł, wynagrodzenie 200 zł i natura 30 zł: przychód 230 zł, 12 % to 27,60 zł, czyli 28 zł do pełnych złotych.
+    # Zatwierdzenie mierzy tak samo jak dodanie: 200 zł gotówki nie przekracza kwoty z umowy, więc lista przechodzi.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
                       kwota_naleznosci_tekst="200,00")
@@ -1653,6 +1654,8 @@ def test_ryczalt_prog_mierzy_wynagrodzenie_a_podstawa_obejmuje_nature(tmp_path, 
     ).fetchone()
     assert ryczalt == 1
     assert Decimal(str(zaliczka)) == Decimal("28")
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
 
 
 def test_zlecenie_wynagrodzenie_powyzej_kwoty_z_umowy_w_progu_odmawia(tmp_path, conn, kontekst):

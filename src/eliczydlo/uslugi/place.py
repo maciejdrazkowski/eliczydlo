@@ -628,38 +628,17 @@ def _slownik_umowy(
 
 #: Pola, których zmiana nie rusza złożonej DRA: daty obowiązywania (osobna zmiana okresu) oraz uczestnictwo
 #: w PPK. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob. zus/kedu_platnika.py),
-#: a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie przelicza.
-_POLA_POZA_DRA: frozenset[str] = frozenset({"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja"})
+#: a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie przelicza. Tak samo kwota
+#: należności i „umowa nie określa kwoty”: decydują o ryczałcie 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), a flaga
+#: ryczałtu jest zapisana na pozycji, więc aneks zmieniający kwotę nie rusza ani składek, ani zapisanych list.
+_POLA_POZA_DRA: frozenset[str] = frozenset(
+    {"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja", "kwota_naleznosci", "nie_okresla_kwoty"}
+)
 
 
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
     """Stan umowy bez pól, które nie wchodzą do DRA: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
     return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
-
-
-#: Odpowiedzi o kwotę należności (art. 30 ust. 1 pkt 5a ustawy o PIT). Dotyczą ryczałtu, nie składek DRA.
-_POLA_KWOTY: frozenset[str] = frozenset({"kwota_naleznosci", "nie_okresla_kwoty"})
-
-
-def _zmiana_pol_dla_dra(
-    stara: kartoteka.UmowaPlacowa,
-    dane_przed: dict[str, object],
-    dane_po: dict[str, object],
-    *,
-    kwota: str | None,
-    nie_okresla: bool,
-) -> bool:
-    """Czy korekta rusza pola z DRA (`_zmienione_czesci`). Uzupełnienie braku odpowiedzi o kwotę (z braku na kwotę
-    albo na „umowa nie określa kwoty”) nie jest zmianą dla DRA: przy braku odpowiedzi program odmawia każdej pozycji
-    w progu, a pozycja powyżej progu nie idzie ryczałtem przy żadnej kwocie, więc uzupełnienie nie zmienia flagi
-    żadnej zapisanej pozycji. Zmiana odpowiedzi już podanej (kwota na inną kwotę albo na „nie określa”) zostaje zmianą."""
-    uzupelnia = stara.kwota_naleznosci is None and not stara.nie_okresla_kwoty and (kwota is not None or nie_okresla)
-    przed = _bez_okresu(dane_przed)
-    po = _bez_okresu(dane_po)
-    if uzupelnia:
-        przed = {k: v for k, v in przed.items() if k not in _POLA_KWOTY}
-        po = {k: v for k, v in po.items() if k not in _POLA_KWOTY}
-    return przed != po
 
 
 def _uzupelnia_wymiar_1_1(
@@ -1037,7 +1016,7 @@ def skoryguj_umowe_placowa(
             _zmienione_czesci(
                 (stara.obowiazuje_od, stara.obowiazuje_do),
                 (pola.od, pola.do),
-                zmiana_pol=_zmiana_pol_dla_dra(stara, dane_przed, dane_po, kwota=kwota, nie_okresla=nie_okresla),
+                zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
             ),
         )
 
@@ -4740,13 +4719,17 @@ def _sprawdz_ryczalt_zlecenia_przed_zatwierdzeniem(
 ) -> None:
     """Ryczałt 12 % zlecenia albo dzieła liczy się przy dodaniu z kwoty należności umowy, a pozycja zapisuje flagę.
     Gdy umowa potem się zmieniła (kwota, rodzaj, rezydencja), zapisana flaga nie pasuje do niej: odmowa, jak przy
-    podstawie zaliczki."""
+    podstawie zaliczki. Próg mierzy wynagrodzenie w gotówce, a `pozycja.brutto` to cały przychód z naturą, więc
+    natura odchodzi, tak jak przy dodaniu pozycji."""
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa is None:
             continue
         biezacy = not _ryczalt_nierezydenta(conn, umowa) and kartoteka.ryczalt_przy_liczeniu(
-            conn, umowa=umowa, miesiac_naleznosci=lista.miesiac_naleznosci, brutto=pozycja.brutto
+            conn,
+            umowa=umowa,
+            miesiac_naleznosci=lista.miesiac_naleznosci,
+            brutto=pozycja.brutto - pozycja.natura,
         )
         if biezacy != pozycja.ryczalt_zlecenia:
             zapisany = "z ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "bez ryczałtu 12 %"

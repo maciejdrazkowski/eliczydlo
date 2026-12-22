@@ -516,7 +516,7 @@ def ryczalt_przy_liczeniu(
             "od którego zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT). Program nie zgaduje: uzupełnij "
             f"kwotę należności z umowy albo zaznacz, że umowa jej nie określa (`place umowa skoryguj --id {umowa.id} "
             "--kwota-naleznosci KWOTA` albo `--umowa-nie-okresla-kwoty`, w oknie Kartoteki płacowej albo na stronie), "
-            "i dopiero potem dodaj pozycję.",
+            "i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie.",
             kod="place.kwota_naleznosci",
         )
     if (
@@ -530,7 +530,7 @@ def ryczalt_przy_liczeniu(
             f"({umowa.kwota_naleznosci} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 %. "
             "Kwota z umowy jest nieaktualna: program nie wybiera między nią a pozycją. Popraw kwotę należności "
             f"(`place umowa skoryguj --id {umowa.id} --kwota-naleznosci KWOTA`, w oknie albo na stronie) "
-            "i dopiero potem dodaj pozycję.",
+            "i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie.",
             kod="place.kwota_naleznosci",
         )
     return obliczenia.czy_ryczalt_zlecenia(

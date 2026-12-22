@@ -529,6 +529,27 @@ def test_uzupelnienie_kwoty_zlecenia_przy_zlozonej_dra_przechodzi_i_pozycja_w_pr
     assert Decimal(str(zaliczka)) == Decimal("18")
 
 
+def test_zmiana_podanej_kwoty_zlecenia_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    """Aneks podnosi kwotę należności z 200,00 na 250,00, a DRA za listopad 2026 z tą umową jest złożona. Kwota decyduje
+    o ryczałcie PIT, nie o składkach, więc korekta przechodzi. Bez tego odmowa „kwota nieaktualna” odsyłała do polecenia,
+    które samo odmawiało z powodu DRA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, kwota_naleznosci_tekst="200,00")
+    _skoryguj(
+        cfg,
+        conn,
+        kontekst,
+        umowa_id,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        wymiar_etatu=None,
+        obowiazuje_od_tekst="2026-01-01",
+        kwota_naleznosci_tekst="250,00",
+    )
+    assert Decimal(str(conn.execute("SELECT kwota_naleznosci FROM umowa_placowa").fetchone()[0])) == Decimal("250")
+
+
 def test_zmiana_kup_zlecenia_przy_zlozonej_dra_nadal_odmawia(tmp_path, conn, kontekst):
     """Kwota 200,00 jest już w umowie, więc zmiana KUP to zmiana pól, a nie uzupełnienie odpowiedzi o kwotę.
     Złożona DRA za listopad 2026 obejmuje tę umowę, więc korekta jest odmową, a KUP zostaje bez zmian."""
