@@ -106,7 +106,6 @@ osoba_odpowiedzialna = ""
 {opis_daty_rozpoczecia}
 data_rozpoczecia = {data_rozpoczecia}
 pierwsza_sprzedaz_wystawiona = false
-model_sprzedazy = "B2B_B2G"
 # Status VAT NA DZIŚ, nie docelowy. Zmień na "czynny" dopiero PO
 # faktycznym złożeniu i przyjęciu VAT-R przez urząd.
 status_vat = "niezarejestrowany"  # "niezarejestrowany" | "czynny"

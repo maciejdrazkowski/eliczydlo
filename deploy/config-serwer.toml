@@ -46,8 +46,8 @@ adres_zamieszkania = ""
 
 [dzialalnosc]
 data_rozpoczecia = 2026-07-14
+# Gdy true, program odmawia wystawiania faktury, bo nie zna ostatniego numeru z poprzedniego programu (patrz src/eliczydlo/faktury/README.md).
 pierwsza_sprzedaz_wystawiona = false
-model_sprzedazy = "B2B_B2G"
 status_vat = "czynny"  # "niezarejestrowany" | "czynny"
 
 [sciezki]
