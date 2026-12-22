@@ -1949,6 +1949,29 @@ def test_poprawiona_data_wplaty_z_innego_roku_trafia_do_wiersza(cfg, conn):
     assert wiersz.okres == "2026-11"
 
 
+# Pozycja pasująca do mikrorachunku, ale z rachunku własnego spoza kartoteki, nie daje propozycji i wraca z powodem.
+# Pozycja bez żadnej reguly (zakup biurowy) nie trafia na listę pominiętych: nie ma czego wyjaśniać.
+def test_pominiete_pozycje_podaja_brak_rachunku_w_kartotece(cfg, conn):
+    pozycja_id = _dodaj_pozycje(
+        conn, rachunek_wlasny="PL99", kwota=Decimal("-250.00"), opis="PPL 26M11", kontrahent_rachunek=MIKRO
+    )
+    _dodaj_pozycje(conn, rachunek_wlasny="PL99", kwota=Decimal("-40.00"), opis="Zakup biurowy")
+
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    pominiete = bank_reguly.pominiete(cfg, conn)
+    assert [(m.pozycja_id, m.kwota) for m in pominiete] == [(pozycja_id, Decimal("-250.00"))]
+    assert "nie ma w kartotece" in pominiete[0].powod
+
+
+def test_pominiete_pozycje_z_rachunku_w_eur_podaja_walute(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR'")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+
+    pominiete = bank_reguly.pominiete(cfg, conn)
+    assert [m.pozycja_id for m in pominiete] == [pozycja_id]
+    assert "walutę EUR" in pominiete[0].powod
+
+
 def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
     conn.execute("UPDATE rachunek_bankowy SET waluta = NULL")
     pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)

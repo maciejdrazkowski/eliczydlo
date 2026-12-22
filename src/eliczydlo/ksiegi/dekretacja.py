@@ -347,23 +347,16 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
             ),
         ),
     ),
-    # Rozliczenie zaliczki dostawcy w fakturze końcowej: zdejmuje zobowiązanie wobec dostawcy (brutto zaliczki,
-    # rozrachunek „rozlicza”), zdejmuje zaliczkę z konta zaliczek (netto) i odwraca VAT odliczony z zaliczki z 222,
-    # bo faktura końcowa niesie cały VAT. Dekret pomocniczy do faktury końcowej, bez numeru dokumentu.
+    # Rozliczenie zaliczki dostawcy w fakturze końcowej: koszt dostaje netto zaliczki (z VAT nieodliczonym), a konto
+    # zaliczek się zamyka. Faktura końcowa niesie resztę po zaliczce (art. 106f ust. 3 ustawy o VAT), więc rozrachunku
+    # dostawcy ten dekret nie rusza: zaliczka zostaje na nim otwarta, dopóki jej nie zapłacono. VAT odliczony z
+    # zaliczki zostaje na 222, bo faktura końcowa nie niesie jego kwoty. Dekret pomocniczy, bez numeru dokumentu.
     "rozliczenie_zaliczki_zakupu": SchematDekretu(
         nazwa="rozliczenie_zaliczki_zakupu",
         opis="Rozliczenie zaliczki dostawcy w fakturze końcowej",
         wiersze=(
-            WierszSchematu(
-                rola="zobowiazanie",
-                strona="Wn",
-                zrodlo="brutto",
-                konto=rozrachunki.KONTO_DOSTAWCY,
-                analityka_nip=True,
-                rozrachunek="rozlicza",
-            ),
+            WierszSchematu(rola="koszt", strona="Wn", zrodlo="netto", konto=None),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="netto", konto=None),
-            WierszSchematu(rola="vat_naliczony", strona="Ma", zrodlo="vat", konto="222"),
         ),
     ),
     "amortyzacja_miesieczna": SchematDekretu(
@@ -808,6 +801,8 @@ def stornuj_dekret(
 
     * rozliczenia, których zapisem jest zapis tego dekretu (wpłata), zdejmuje
       się — wpłata przestaje istnieć, więc faktura wraca do otwartych;
+    * różnicę kursową zapłaty w walucie (dekret z `dekret_roznicy_zaplaty`) stornuje razem z zapłatą w tej
+      samej transakcji, bo bez niej ponowne domknięcie wyciągu księgowałoby ją drugi raz;
     * rozrachunki, które ten dekret OTWORZYŁ, domyka zapis storna — bez tego
       zostają otwarte na kwotę, której na koncie już nie ma, a
       `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę.
@@ -838,6 +833,18 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+        # Różnica kursowa zapłaty idzie razem z nią. Jej storno przechodzi dopiero po stornie zapłaty, bo
+        # `dziennik.stornuj_czerwonym` odmawia storna różnicy, której zapłata stoi jeszcze w księgach.
+        roznica = conn.execute(
+            "SELECT dekret_roznicy_id FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (dekret_id,)
+        ).fetchone()
+        if roznica is not None:
+            dziennik.stornuj_czerwonym(
+                conn,
+                dekret_id=int(roznica[0]),
+                data_zaksiegowania=data_zaksiegowania,
+                opis=opis,
+            )
 
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)

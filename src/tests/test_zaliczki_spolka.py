@@ -264,6 +264,70 @@ def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
 
 
+def test_reczne_dokonczenie_zal_daje_te_same_konta_co_wystawienie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret ZAL zdjęty po wystawieniu (stan „brak dekretu”) i zadekretowany ręcznie ma te same pozycje co
+    wystawienie. Ręcznie: K_P = 1230 × 23 / 123 = 230,00; Wn 201 230,00 / Ma 221 230,00; wpłata Wn 130 1230,00 /
+    Ma 201 1230,00. Bez formy zapłaty ręczny dekret odmawia, bo konta wpłaty faktura nie niesie. Gdy czynna została
+    sama wpłata, ponowny dekret odmawia, żeby nie zaksięgować jej drugi raz. Bez poprawki dokonczenie księgowało
+    sprzedaż krajową (Wn 200 1230,00, Ma 700 1000,00, Ma 221 230,00), więc test jest czerwony."""
+    cfg, conn = spolka
+    zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
+    )
+    assert _pozycje(conn, zal.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+
+    def stornuj(dekret_id: int) -> None:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("zdjęcie dekretu ZAL przed dokonczeniem"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=_ZAPLATA,
+            opis="test: dekret ZAL zdjęty przed dokonczeniem",
+        )
+
+    def zadekretuj(forma: str | None) -> ksiegi_dokumenty.WynikDekretacjiFaktury:
+        return ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ręczne Zadekretuj ZAL"),
+            faktura_id=zal.wystawienie.faktura_id,
+            termin=_TERMIN,
+            forma_zaplaty=forma,
+        )
+
+    stornuj(zal.dekret_id)
+    with pytest.raises(KsiegiError) as blad_wplaty:
+        zadekretuj("rachunek")
+    assert blad_wplaty.value.kod == "ksiegi.dekret_pomocniczy_czynny"
+
+    stornuj(zal.dekrety_dodatkowe[0])
+    with pytest.raises(FakturyError) as blad_formy:
+        zadekretuj(None)
+    assert blad_formy.value.kod == "faktury.forma_zaplaty_brak"
+
+    reczny = zadekretuj("rachunek")
+    assert _pozycje(conn, reczny.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+    assert _obroty(conn, "130") == (Decimal("1230.00"), Decimal("0"))
+
+
 def test_rozliczenie_zdejmuje_zaliczke_i_zostawia_dopłate_w_rozrachunku(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

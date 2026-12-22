@@ -308,12 +308,14 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0338_podstawa_zamkniecia_ksiag",
         "0339_stan_zatwierdzonych_pozycji",
         "0340_faktura_sprzedazy_znaczniki_art19a",
+        "0344_pit36_stan_cywilny_malzonek_osobno",
         "0345_zakup_poza_ksef_adres_dostawcy",
         "0351_srodek_potwierdzenie_placowki",
         "0352_raport_kasy_storno",
         "0354_waluta_wyciagu_skladki_wspolnika",
         "0356_korekty_strat_i_wpisow_vat",
         "0357_ulga_liczona_od",
+        "0358_dokument_zaplaty_rr",
         "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
@@ -339,7 +341,11 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0424_dowod_wywozu_przemieszczenia",
         "0427_zerowa_sprzedaz_vat",
         "0428_mdr_data_otrzymania_informacji",
+        "0432_zwolnienie_sme_historia",
+        "0433_regula_sum_faktury",
         "0434_konta_kredytow_i_kapitalow_rezerwowych",
+        "0436_ubezpieczenie_przy_likwidacji_samochodu",
+        "0437_roznica_kursowa_zaplaty_dekret",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
     ]
@@ -1106,6 +1112,45 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):
+    """Uwaga 3 (recenzja W44): przebudowa `informacja_pit` w 0344 gubiła licznik AUTOINCREMENT, bo `DROP TABLE`
+    kasuje wiersz `sqlite_sequence`. Id usuniętej informacji wracało do obiegu, a jak w 0047 licznik ma przejść
+    na nową tabelę przed `DROP`. Test: migracje do 0343, dwie informacje (id 1 i 2), usunięcie id 2, potem 0344.
+    Następne id musi być 3, nie 2."""
+    katalog = tmp_path / "migracje_do_0343"
+    katalog.mkdir()
+    for plik in db.MIGRACJE_DIR.glob("*.sql"):
+        if plik.name < "0344":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "informacje.db")
+    try:
+        db.migruj(conn, katalog)
+        for _ in range(2):
+            conn.execute(
+                "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, platnik_nip, zrodlo, "
+                "przychod, koszty_uzyskania, dochod, zaliczka, skladki_spoleczne) "
+                "VALUES (2026, 'PIT-11', 'Pracodawca testowy', '5252248481', 'stosunek_pracy', "
+                "'1000.00', '0.00', '1000.00', '0.00', '0.00')"
+            )
+        conn.execute("DELETE FROM informacja_pit WHERE id = 2")
+        conn.commit()
+
+        plik_0344 = db.MIGRACJE_DIR / "0344_pit36_stan_cywilny_malzonek_osobno.sql"
+        shutil.copy(plik_0344, katalog / plik_0344.name)
+        db.migruj(conn, katalog)
+        conn.execute(
+            "INSERT INTO informacja_pit (rok, rodzaj_informacji, platnik_nazwa, platnik_nip, zrodlo, "
+            "przychod, koszty_uzyskania, dochod, zaliczka, skladki_spoleczne) "
+            "VALUES (2026, 'PIT-11', 'Pracodawca testowy', '5252248481', 'stosunek_pracy', "
+            "'1000.00', '0.00', '1000.00', '0.00', '0.00')"
+        )
+        nowe_id = conn.execute("SELECT MAX(id) FROM informacja_pit").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert nowe_id == 3
 
 
 def test_remanent_miesieczny_i_nadwyzka_otwarcia_maja_znacznik_podmiotu(conn: sqlite3.Connection):

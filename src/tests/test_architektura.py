@@ -63,6 +63,7 @@ domenowy staje się zakazany automatycznie."""
 from __future__ import annotations
 
 import ast
+import dataclasses
 import functools
 import hashlib
 import inspect
@@ -83,6 +84,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import pcc, pit36_xml, rejestr_regul
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
+from eliczydlo.podatki.deklaracja import WynikMiesiaca
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
@@ -1326,6 +1328,21 @@ _R8_ADRES_PIT36 = AdresPolski(
     kod_pocztowy="00-001", nr_domu="1",
 )
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Kwartalna zaliczka PIT osoby fizycznej: brama `wymagaj_kpir` przed odczytem terminu.
+    "pit_kwartal_po_zakonczeniu": lambda cfg, conn: uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, _R8_OKRES),
+    # Okresy wspólnika właściciela JDG: odczyt, poprawka i usunięcie stoją pod `wymagaj_kpir`, jak zapis.
+    "lista_okresow_wspolnika": lambda cfg, conn: uslugi_podatki.lista_okresow_wspolnika(cfg, conn),
+    "popraw_okres_wspolnika": lambda cfg, conn: uslugi_podatki.popraw_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 wspólnik"),
+        okres_id=1,
+        obowiazuje_od_tekst=_R8_START.isoformat(),
+        obowiazuje_do_tekst="",
+    ),
+    "usun_okres_wspolnika": lambda cfg, conn: uslugi_podatki.usun_okres_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8 wspólnik"), okres_id=1
+    ),
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
     "symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.symbol_zaliczki_pit(cfg, conn, _R8_OKRES),
     # Zmienia zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu: rodzaj PIT przedsiębiorcy, więc brama JDG.
@@ -1599,6 +1616,19 @@ def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
     )
 
 
+def _wynik_miesiaca_zerowy() -> WynikMiesiaca:
+    """Wynik miesiąca z zerami tam, gdzie pole jest kwotą, i napisami tam, gdzie pole jest tekstem.
+    Funkcja jawnie wspólna czyta tylko kwoty narastająco, więc zera wystarczą."""
+    napisy = {"miesiac": _R8_OKRES, "miesiac_podstawy_skladki": _R8_OKRES, "kod_tytulu_skladek": "051000"}
+    return WynikMiesiaca(
+        **{
+            pole.name: napisy.get(pole.name, Decimal("0"))
+            for pole in dataclasses.fields(WynikMiesiaca)
+            if pole.default is dataclasses.MISSING
+        }
+    )
+
+
 #: Lista B z założeń: funkcje `uslugi.podatki` JAWNIE WSPÓLNE dla obu form.
 #: Bramy nie dostają i dostać nie mogą — ewidencja wpłat jest jedna dla
 #: obu form (od migracji 0037 przyjmuje `zaliczka_cit`), almanach
@@ -1606,6 +1636,10 @@ def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
 #: skarbowego` dotyczy PIT-36L **i VAT** i woła ją krok 6 obu form
 #: (`uslugi.rozliczenie`).
 _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    # Kwota zaliczki za kwartał z gotowego wyniku miesiąca (narastająco minus należne wcześniej): arytmetyka, bez bazy.
+    "zaliczka_kwartalu_po_zakonczeniu": lambda cfg, conn: uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(
+        _wynik_miesiaca_zerowy()
+    ),
     # Tekst wyniku składki wspólnika z gotowego wyniku domenowego; nie czyta bazy ani formy prawnej.
     "opis_skladki_zdrowotnej_wspolnika": lambda cfg, conn: uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(
         podatki_wspolnik.SkladkaWspolnika(
@@ -1956,8 +1990,11 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 47 and len(_R8_JAWNIE_WSPOLNE) == 19, (
-        "Zestawienie wylicza 47 funkcji pod bramą i 19 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 51 and len(_R8_JAWNIE_WSPOLNE) == 20, (
+        "Zestawienie wylicza 51 funkcji pod bramą i 20 jawnie wspólnych; "
+        "dochodzą pod bramę: `pit_kwartal_po_zakonczeniu` (kwartalna zaliczka PIT osoby fizycznej) "
+        "oraz `lista_okresow_wspolnika`, `popraw_okres_wspolnika`, `usun_okres_wspolnika` (okresy wspólnika JDG); "
+        "jawnie wspólna `zaliczka_kwartalu_po_zakonczeniu` (arytmetyka na gotowym wyniku miesiąca); "
         "zamknięcie okna podstawy z etatu `zamknij_podstawe_etatu` jest wspólne jak jej zapis; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
@@ -2019,6 +2056,13 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
 #: dochodzi — a gdyby przestała, test wywali się na tym, że zamiast
 #: odmowy przyszedł inny wyjątek.
 _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
+    "zapisz_remanent_miesieczny": lambda cfg, conn: uslugi_kpir.zapisz_remanent_miesieczny(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES, wartosc=Decimal("0.00")
+    ),
+    "wycofaj_remanent_miesieczny": lambda cfg, conn: uslugi_kpir.wycofaj_remanent_miesieczny(
+        cfg, conn, kontekst=kontekst_testowy("reguła 8 KPiR"), miesiac=_R8_OKRES
+    ),
+    "zapisane_remanenty_miesieczne": lambda cfg, conn: uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, 2027),
     "zaksieguj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_odpis_i_eksportuj(
         cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
@@ -2107,6 +2151,8 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "wymagaj_kpir": "to JEST brama, nie funkcja pod nią",
     "wymagaj_ksiege_podatkowej": "to JEST brama KPiR, nie funkcja pod nią",
     "placi_pit_osoby_fizycznej": "predykat formy prawnej dla nawigacji: nic nie czyta z bazy ani nie zapisuje",
+    "wykaz_zakonczenia_dotyczy": "predykat formy prawnej dla wykazu z art. 24 ust. 3a: nic nie czyta z bazy ani nie zapisuje",
+    "wykaz_wymaga_kwoty_wspolnikom": "predykat formy prawnej dla kwoty wspólnikom: nic nie czyta z bazy ani nie zapisuje",
     "wymagaj_przed_zakonczeniem": (
         "brama daty zakończenia: odmawia wpisowi z datą po dniu zakończenia i sama niczego nie "
         "zapisuje; wołający sprawdzają ją przed zapisem KPiR, a `wymagaj_kpir` stoi obok"
@@ -2185,6 +2231,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         przyczyna="reguła 8",
         typ_korekty=1,
         data_wystawienia=date(2027, 1, 31),
+        dzisiaj=date(2027, 1, 31),
     ),
     "sprawdz_przed_numerem": lambda cfg, conn: uslugi_faktury.sprawdz_przed_numerem(
         cfg, conn, rok=2027, nabywca_nip=NIP_TESTOWY, potwierdzono_9a=False, tryb="online", srodowisko=None
@@ -4370,6 +4417,19 @@ _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], obje
 }
 
 
+#: Funkcje `uslugi.dywidenda` BEZ bramy, z powodem. `lata_z_pit` przyjmuje tylko połączenie: czyta lata z pobranym
+#: PIT, które skrzynka wlicza do PIT-8AR każdego płatnika, także zleceniodawcy JDG. Tabele dywidend i odsetek
+#: są puste dla JDG, bo zapisy odmawiają jej bramą, więc odmowa nie miałaby czego chronić, a zepsułaby skrzynkę.
+_WSPOLNIK_BEZ_BRAMY: dict[str, str] = {
+    "dywidenda.lata_z_pit": "odczyt lat PIT-8AR z tabel wspólnika; skrzynka czyta go dla każdego płatnika",
+}
+
+
+def test_wspolnik_bez_bramy_nie_odmawia_jdg(jdg_r8):
+    _, conn = jdg_r8
+    assert uslugi_dywidenda.lata_z_pit(conn) == frozenset()
+
+
 @pytest.mark.parametrize("nazwa", sorted(_WSPOLNIK_POD_BRAMA))
 def test_wspolnik_odmawia_jdg_przed_wyliczeniem_i_zapisem(nazwa, jdg_r8):
     cfg, conn = jdg_r8
@@ -4388,9 +4448,10 @@ def test_wspolnik_listy_wyczerpuja_publiczne_funkcje():
     publiczne = {f"dywidenda.{n}" for n in _publiczne(uslugi_dywidenda)} | {
         f"pozyczka_wspolnika.{n}" for n in _publiczne(uslugi_pozyczka)
     }
-    assert publiczne == set(_WSPOLNIK_POD_BRAMA), (
+    opisane = set(_WSPOLNIK_POD_BRAMA) | set(_WSPOLNIK_BEZ_BRAMY)
+    assert publiczne == opisane, (
         "Nowa publiczna funkcja `uslugi.dywidenda` albo `uslugi.pozyczka_wspolnika` musi trafić "
-        f"do listy pod bramą wspólnika (różnica: {sorted(publiczne ^ set(_WSPOLNIK_POD_BRAMA))})."
+        f"do listy pod bramą albo do listy bez bramy wspólnika (różnica: {sorted(publiczne ^ opisane)})."
     )
 
 

@@ -1403,7 +1403,7 @@ class EkranZamkniecia(QWidget):
             0 if okres.podstawa_zamkniecia is None else self._combo_podstawa_zamkniecia.findData(okres.podstawa_zamkniecia)
         )
         if okres.poczatek_roku_obrotowego is None:
-            self._pole_poczatek_roku.wyczysc()
+            self._pole_poczatek_roku.wyczysc_wybor()
         else:
             poczatek = okres.poczatek_roku_obrotowego
             self._pole_poczatek_roku.setDate(QDate(poczatek.year, poczatek.month, poczatek.day))
@@ -1413,15 +1413,15 @@ class EkranZamkniecia(QWidget):
         flagę i początek roku. Wołane przy zmianie podmiotu, po udanej poprawie i gdy lista wraca na „— wybierz okres —”,
         żeby dane jednej spółki nie zostały w polach drugiej."""
         self._pole_nazwa_okresu.clear()
-        self._pole_od.wyczysc()
-        self._pole_do.wyczysc()
+        self._pole_od.wyczysc_wybor()
+        self._pole_do.wyczysc_wybor()
         self._pole_podstawa_okresu.clear()
         self._combo_podstawa_zamkniecia.setCurrentIndex(0)
         self._pole_pierwszy_po_zmianie.setChecked(False)
-        self._pole_poczatek_roku.wyczysc()
+        self._pole_poczatek_roku.wyczysc_wybor()
 
     def _wyczysc_poczatek_roku(self) -> None:
-        self._pole_poczatek_roku.wyczysc()
+        self._pole_poczatek_roku.wyczysc_wybor()
 
     def _pokaz_otwarcie_okresu(self, okres_id: int) -> None:
         QMessageBox.information(

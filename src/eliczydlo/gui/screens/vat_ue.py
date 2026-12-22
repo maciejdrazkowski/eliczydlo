@@ -89,6 +89,12 @@ class _Formularz:
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
+    def tekst_proporcji(self) -> str | None:
+        """Wpisana proporcja szacunkowa; `None`, gdy pole jest puste albo formularz go nie ma."""
+        if self.proporcja_szacunkowa is None:
+            return None
+        return self.proporcja_szacunkowa.text().strip() or None
+
 
 def _formularz(
     pola: tuple[tuple[str, str], ...],
@@ -429,7 +435,7 @@ class EkranVatUe(QWidget):
             f["kurs"].text().strip() or None,
             f["tabela"].text().strip() or None,
             self._wnt.odliczenie.currentData(),
-            proporcja_szacunkowa=self._wnt.proporcja_szacunkowa.text().strip() or None,
+            proporcja_szacunkowa=self._wnt.tekst_proporcji(),
             srodek_trwaly=self._wnt.srodek.currentData(),
             opis="Nabycie WNT",
         )
@@ -447,7 +453,7 @@ class EkranVatUe(QWidget):
             f["kwota"].text().strip(),
             self._import.stawka.currentText(),
             self._import.odliczenie.currentData(),
-            proporcja_szacunkowa=self._import.proporcja_szacunkowa.text().strip() or None,
+            proporcja_szacunkowa=self._import.tekst_proporcji(),
             srodek_trwaly=self._import.srodek.currentData(),
             opis="Import towarów",
         )
@@ -567,7 +573,7 @@ class EkranVatUe(QWidget):
             polecenia.ustaw_odliczenie_nabycia_ue,
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
-            proporcja_szacunkowa=self._odliczenie_nabycia.proporcja_szacunkowa.text().strip() or None,
+            proporcja_szacunkowa=self._odliczenie_nabycia.tekst_proporcji(),
             srodek_trwaly=self._odliczenie_nabycia.srodek.currentData(),
             opis="Prawo do odliczenia nabycia",
         )

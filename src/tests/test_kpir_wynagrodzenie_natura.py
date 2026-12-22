@@ -22,8 +22,9 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.jpk import pkpir
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import widok as kpir_widok
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import skladka_roczna
+from eliczydlo.podatki import deklaracja, skladka_roczna
 from eliczydlo.uslugi import os_podatkow
 from tests.conftest import oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_pkpir import _zapisz_config_pkpir
@@ -207,6 +208,18 @@ def test_generuj_odmawia_gdy_grudzien_otwarty(conn: sqlite3.Connection, cfg):
     with pytest.raises(KpirError) as wyjatek:
         pkpir.generuj(conn, cfg, _ROK)
     assert wyjatek.value.kod == "kpir.rok_niekompletny"
+
+
+def test_koszty_bez_natury_w_kol14_w_zaliczce_i_w_widoku_ksiegi(conn: sqlite3.Connection):
+    """Wynagrodzenie w naturze 4 826,00 zł jest w kol. 16, a jego koszt już w kol. 12 albo 13, więc
+    koszt do dochodu marca liczy się bez tej kwoty: 289 288,56 + 10 320,40 + 73 502,09 = 373 111,05 zł.
+    Zaliczka (`deklaracja`) i narastające koszty widoku księgi muszą dać tę samą kwotę. Bez odjęcia
+    natury wychodzi 377 937,05 zł (dodane 4 826,00 zł)."""
+    wynagrodzenie = _rok_jak_w_objasnieniu_24(conn)
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("4826.00"))
+
+    assert deklaracja._suma_kosztow_miesiaca(conn, "2026-03") == Decimal("373111.05")
+    assert kpir_widok.wiersze_roku(conn, _ROK)[-1].koszty_narastajaco == Decimal("373111.05")
 
 
 def test_cli_kpir_natura_zapisuje_i_odmawia(tmp_path: Path, capsys):

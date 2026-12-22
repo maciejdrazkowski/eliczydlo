@@ -409,8 +409,18 @@ def test_korekta_bez_wymiaru_z_inna_zmiana_przy_zlozonej_dra_odmawia(tmp_path, c
     assert conn.execute("SELECT wymiar_etatu, pit2 FROM umowa_placowa").fetchone() == (None, 0)
 
 
-def _lista_z_wyplata(cfg, conn, kontekst, miesiac: str, data_wyplaty: str, pozycje: list[tuple[int, str]]) -> None:
-    """Lista za `miesiac` z jawnym dniem wypłaty (inaczej niż `_lista_zatwierdzona`, która wylicza termin z art. 85 KP)."""
+def _lista_z_wyplata(
+    cfg,
+    conn,
+    kontekst,
+    miesiac: str,
+    data_wyplaty: str,
+    pozycje: list[tuple[int, str]],
+    *,
+    dni_przepracowane_tekst: str | None = None,
+) -> None:
+    """Lista za `miesiac` z jawnym dniem wypłaty (inaczej niż `_lista_zatwierdzona`, która wylicza termin z art. 85 KP).
+    `dni_przepracowane_tekst` idzie do każdej pozycji listy: umowa od środka miesiąca bez tej liczby dni odmawia."""
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -421,7 +431,13 @@ def _lista_z_wyplata(cfg, conn, kontekst, miesiac: str, data_wyplaty: str, pozyc
     )
     for umowa_id, brutto in pozycje:
         uslugi_place.dodaj_pozycje_listy_plac(
-            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst=brutto
+            cfg,
+            conn,
+            kontekst=kontekst,
+            lista_id=lista_id,
+            umowa_id=umowa_id,
+            brutto_tekst=brutto,
+            dni_przepracowane_tekst=dni_przepracowane_tekst,
         )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 
@@ -436,7 +452,8 @@ def test_uzupelnienie_wymiaru_nie_sprawdza_dra_z_lista_innej_osoby(tmp_path, con
     umowa_a = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-03-15", wymiar_etatu="1/1")
     umowa_b = _osoba(cfg, conn, kontekst, 2, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/1")
     _lista_z_wyplata(cfg, conn, kontekst, "2026-03", "2026-03-31", [(umowa_b, "5000.00")])
-    _lista_z_wyplata(cfg, conn, kontekst, "2026-03", "2026-04-10", [(umowa_a, "5000.00")])
+    # Od 15.03 w marcu obowiązuje 17 dni (15.–31.03): bez dni pozycja za część miesiąca jest odmową.
+    _lista_z_wyplata(cfg, conn, kontekst, "2026-03", "2026-04-10", [(umowa_a, "5000.00")], dni_przepracowane_tekst="17")
     for miesiac, zlozono in (("2026-03", "2026-04-15"), ("2026-04", "2026-05-15")):
         wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, miesiac, dzis=DZIS)
         uslugi_zlozenia.odnotuj(

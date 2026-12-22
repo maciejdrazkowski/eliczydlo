@@ -70,8 +70,15 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
     conn.close()
 
 
-def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
-    """Faktura 1000,00 EUR netto i 230,00 EUR VAT z kursem NBP 4,3100 z dnia poprzedzającego."""
+def _faktura_zakupu_eur(
+    conn: sqlite3.Connection,
+    *,
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    brutto: str = "1230.00",
+    kurs: str = "4,3100",
+) -> int:
+    """Domyślnie faktura 1000,00 EUR netto i 230,00 EUR VAT z kursem NBP 4,3100 z dnia poprzedzającego."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -80,11 +87,11 @@ def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
             kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-EUR', 'FZ EUR/2027', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, '1000.00', '230.00', '1230.00', 'EUR', 'zakup.xml', 'hash-eur',
-                  '4,3100', '173/A/NBP/2027', 'ok')
+                  ?, ?, ?, ?, ?, ?, ?, 'EUR', 'zakup.xml', 'hash-eur',
+                  ?, '173/A/NBP/2027', 'ok')
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
-         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat()),
+         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), netto, vat, brutto, kurs),
     )
     faktura_id = int(cur.lastrowid or 0)
     conn.execute(
@@ -98,9 +105,9 @@ def _faktura_zakupu_eur(conn: sqlite3.Connection) -> int:
     return faktura_id
 
 
-def _zadekretuj(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int]:
-    """Dekret zakupu w EUR; zwraca (id faktury, id rozrachunku)."""
-    faktura_id = _faktura_zakupu_eur(conn)
+def _zadekretuj(cfg: Konfiguracja, conn: sqlite3.Connection, **faktura: str) -> tuple[int, int]:
+    """Dekret zakupu w EUR; zwraca (id faktury, id rozrachunku). `faktura` nadpisuje kwoty i kurs faktury."""
+    faktura_id = _faktura_zakupu_eur(conn, **faktura)
     wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         cfg,
         conn,
@@ -297,3 +304,112 @@ def test_czesciowo_rozliczone_zobowiazanie_w_walucie_zostaje_pominiete(spolka) -
     rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
     assert rozrachunek.rozliczono == Decimal("1000.00")
     assert not rozrachunek.rozliczony
+
+
+def _obrot_konta(conn: sqlite3.Connection, konto: str, strona: str) -> Decimal:
+    """Suma zapisów konta po stronie w złotych, razem ze storna (ujemne kwoty)."""
+    suma = conn.execute(
+        "SELECT COALESCE(SUM(kwota_grosze), 0) FROM zapis WHERE konto_numer = ? AND strona = ?",
+        (konto, strona),
+    ).fetchone()[0]
+    return Decimal(int(suma)) / Decimal(100)
+
+
+def _roznica_zaplaty(conn: sqlite3.Connection, zaplata_id: int) -> int:
+    """Id dekretu różnicy kursowej powiązanej z tą zapłatą (migracja 0437)."""
+    return int(
+        conn.execute(
+            "SELECT dekret_roznicy_id FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (zaplata_id,)
+        ).fetchone()[0]
+    )
+
+
+def test_storno_zaplaty_razem_z_roznica_i_ponowna_zaplata_daje_130_i_755_raz(spolka) -> None:
+    """Faktura 1000,00 EUR netto, bez VAT, po kursie NBP 4,2000: zobowiązanie 4200,00 zł. Zapłata z rachunku
+    4300,00 zł daje dekret zapłaty 4200,00 zł i różnicę 100,00 zł (755 Wn, 130 Ma). Storno zapłaty zdejmuje oba
+    dekrety w jednej transakcji, a ponowne domknięcie tej samej pozycji wyciągu księguje to samo.
+    Ręcznie: na 130 Ma 4200 + 100 - (4200 + 100) + (4200 + 100) = 4300; na 755 Wn 100 - 100 + 100 = 100.
+    Bez wiązania różnica zostaje po stornie: na 130 Ma wychodzi 4400, a na 755 Wn 200. Test czerwony bez poprawki."""
+    cfg, conn = spolka
+    faktura_id, rozrachunek_id = _zadekretuj(cfg, conn, netto="1000.00", vat="0.00", brutto="1000.00", kurs="4,2000")
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-4300.00")
+    zaplata_id = wynik.domkniete[0].dekret_id
+    roznica_id = _roznica_zaplaty(conn, zaplata_id)
+    assert _obrot_konta(conn, "130", "Ma") == Decimal("4300.00")
+    assert _obrot_konta(conn, "755", "Wn") == Decimal("100.00")
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zapłaty w EUR"),
+        dekret_id=zaplata_id,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Storno zapłaty FZ EUR/2027",
+    )
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (roznica_id,)).fetchone()[0] == "stornowany"
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == Decimal("4200.00")
+    assert _obrot_konta(conn, "130", "Ma") == Decimal("0.00")
+    assert _obrot_konta(conn, "755", "Wn") == Decimal("0.00")
+
+    ponownie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie zapłaty w EUR")
+    )
+    assert [d.faktura_id for d in ponownie.domkniete] == [faktura_id]
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony
+    assert _obrot_konta(conn, "130", "Ma") == Decimal("4300.00")
+    assert _obrot_konta(conn, "755", "Wn") == Decimal("100.00")
+
+
+def test_storno_samej_roznicy_kursowej_odmawia_ze_wskazaniem_zaplaty(spolka) -> None:
+    """Różnica 48,70 zł przy zapłacie 5350,00 zł (jak w pierwszym teście). Storno samej różnicy odmawia kodem
+    `ksiegi.roznica_kursowa_osobno`, wskazuje dekret zapłaty i nie zapisuje nic: różnica zostaje zatwierdzona."""
+    cfg, conn = spolka
+    faktura_id, _ = _zadekretuj(cfg, conn)
+    wynik = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00")
+    zaplata_id = wynik.domkniete[0].dekret_id
+    roznica_id = _roznica_zaplaty(conn, zaplata_id)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno samej różnicy"),
+            dekret_id=roznica_id,
+            data_zaksiegowania=_ZAPLATA,
+            opis="Storno różnicy osobno",
+        )
+    assert blad.value.kod == "ksiegi.roznica_kursowa_osobno"
+    assert f"dekretem {zaplata_id}" in str(blad.value)
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (roznica_id,)).fetchone()[0] == "zatwierdzony"
+
+
+def test_zaplata_sprzed_migracji_bez_wiazania_mowi_ze_roznice_stornuje_sie_osobno(spolka) -> None:
+    """Zapłata sprzed migracji 0437 nie ma wiersza `dekret_roznicy_zaplaty`; w teście wiersz usuwam, żeby to
+    zasymulować. Storno zapłaty przechodzi (program nie blokuje tego, na co prawo pozwala), a opis storna mówi, że
+    dekret różnicy trzeba stornować osobno. Różnica zostaje zatwierdzona, a osobne storno już przechodzi, bo nie
+    ma wiązania. Kwota nie jest dopasowywana: program nie zgaduje dekretu po kwocie."""
+    cfg, conn = spolka
+    faktura_id, _ = _zadekretuj(cfg, conn)
+    zaplata_id = _zaplac_z_wyciagu(cfg, conn, faktura_id, "-5350.00").domkniete[0].dekret_id
+    roznica_id = _roznica_zaplaty(conn, zaplata_id)
+    conn.execute("DELETE FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (zaplata_id,))
+    conn.commit()
+
+    storno_id = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zapłaty sprzed migracji"),
+        dekret_id=zaplata_id,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Storno zapłaty",
+    )
+    opis_storna = conn.execute("SELECT opis FROM dekret WHERE id = ?", (storno_id,)).fetchone()[0]
+    assert "nie ma zapisanego dekretu różnicy kursowej" in opis_storna
+    assert "trzeba stornować osobno" in opis_storna
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (roznica_id,)).fetchone()[0] == "zatwierdzony"
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno różnicy osobno"),
+        dekret_id=roznica_id,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Storno różnicy osobno",
+    )
+    assert conn.execute("SELECT status FROM dekret WHERE id = ?", (roznica_id,)).fetchone()[0] == "stornowany"

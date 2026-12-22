@@ -159,6 +159,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.kpir.model:CiaglaoscRemanentow",
     "eliczydlo.kpir.model:PozycjaRemanentu",
     "eliczydlo.kpir.srodki_trwale:WierszWykazu",
+    "eliczydlo.uslugi.zakonczenie:WykazZakonczenia",
     "eliczydlo.kpir.srodki_trwale:WynikZbycia",
     "eliczydlo.kpir.reguly:PropozycjaReguly",
     "eliczydlo.kpir.reguly:RegulaZakupu",
@@ -225,6 +226,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.kalendarz:KalendarzIcs",
     "eliczydlo.uslugi.kartoteka:WynikPlanow",
     "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursu",
+    "eliczydlo.uslugi.kursy:WynikUzupelnieniaKursuSprzedazy",
     "eliczydlo.klienci.polecenia:WynikWznowienia",
     "eliczydlo.klienci.polecenia:WynikXmlSprawozdania",
     "eliczydlo.uslugi.kpir:WynikKorektyVatPoUtracie",
@@ -295,7 +297,10 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.ustawienia:ZmianaUstawienia",
     "eliczydlo.uslugi.vat_rr:WierszRR",
     "eliczydlo.uslugi.vat_rr:WierszRolnika",
+    "eliczydlo.uslugi.vat_rr:WynikCofnieciaZaplatyRR",
+    "eliczydlo.uslugi.vat_rr:WynikKorektyRR",
     "eliczydlo.uslugi.vat_rr:WynikRR",
+    "eliczydlo.uslugi.vat_rr:WynikRozliczeniaKorektyRR",
     "eliczydlo.uslugi.vat_rr:WynikZaplatyRR",
     "eliczydlo.uslugi.vat_ue:WynikInformacji",
     "eliczydlo.uslugi.zakupy_zagraniczne:WynikZakupuZagranicznego",
@@ -445,7 +450,7 @@ def _opisy_adapterow() -> tuple[str, ...]:
 
 
 def _opis_parametru(parametr: inspect.Parameter) -> str:
-    domyslna = "" if parametr.default is inspect.Parameter.empty else "=" + _opis_wartosci(parametr.default)
+    domyslna = "" if parametr.default is inspect.Parameter.empty else f"={_opis_wartosci(parametr.default)}"
     return f"{parametr.kind.name}:{parametr.name}:{parametr.annotation!r}{domyslna}"
 
 

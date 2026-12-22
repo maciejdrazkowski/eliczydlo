@@ -31,7 +31,7 @@ from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy
 from tests.web.dane_faktur import TOKEN, liczba, wiersz, wiersze, wstaw_fakture_zakupu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import odnowiony_token
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 
@@ -458,11 +458,11 @@ def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_
 
 @pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
 @DWA_TORY
-def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
+def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_bez_nowego_tokenu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz dostaje nowy token,
-    # bo bez niego kolejny zapis z innym wyborem faktury wróciłby jako powtórka.
+    # Komunikat kosztu jest tylko w tej odpowiedzi, więc widok się nie przeładuje. Formularz zostaje przy tym
+    # samym tokenie: kolejny zapis z innym wyborem faktury to nowy zapis (skrót danych).
     _zasiej(baza_ksiegowa)
 
     odp = klient.post(
@@ -479,7 +479,7 @@ def test_zaplata_bez_rachunku_bez_przeladowania_daje_komunikat_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert _KOMUNIKAT_ZAPLATY in odp.text
-    assert odnowiony_token(odp.text, "tok-zaplata-bez-rachunku") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 def test_komunikat_kosztu_bez_przeladowania_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):

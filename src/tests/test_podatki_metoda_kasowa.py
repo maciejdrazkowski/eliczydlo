@@ -345,7 +345,7 @@ def test_zmiana_adresu_w_tym_samym_kwartalnym_rezimie_nie_rodzi_drugiego_zawiado
     pętla emitowała drugi termin za 1.07.2027, czyli 25.08.2027.
 
     MUTACJA-DOWOD: usunięcie warunku na poprzedni profil w `_terminy_zawiadomienia_kwartalnego` daje dwa terminy."""
-    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 1, 1))
+    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 1, 1), do=date(2027, 6, 30))
     _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 7, 1))
     terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
     assert [t.data for t in terminy] == [date(2027, 2, 25)]

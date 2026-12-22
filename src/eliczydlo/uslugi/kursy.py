@@ -24,6 +24,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury.model import KursNbp, dzien_kursu_pit, przelicz_na_pln
 from eliczydlo.kursy import nbp
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
@@ -292,4 +293,147 @@ def uzupelnij_kurs_zakupu(
         kurs_vat=kurs_vat,
         tabela_vat=tabela_vat,
         data_publikacji_vat=publikacja_vat,
+    )
+
+
+@dataclass(frozen=True)
+class WynikUzupelnieniaKursuSprzedazy:
+    faktura_id: int
+    numer_faktury: str
+    waluta: str
+    kurs: Decimal
+    tabela: str
+    data_publikacji: date
+    netto_pln_kpir: Decimal
+
+
+def uzupelnij_kurs_sprzedazy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    z_nbp: bool = False,
+    client: httpx.Client | None = None,
+) -> WynikUzupelnieniaKursuSprzedazy:
+    """Uzupełnia kurs KPiR faktury sprzedaży w walucie obcej, wystawionej bez niego: usługi okresowej wystawionej
+    przed końcem okresu (art. 14 ust. 1e PIT). Kurs to średni kurs NBP z dnia przed dniem uzyskania przychodu
+    (art. 11a ust. 1 PIT), czyli tabeli, której przed końcem okresu jeszcze nie było. Program bierze ją z NBP
+    i sprawdza jej dzień publikacji. Wpis ręczny nie niesie daty publikacji, więc bez `z_nbp` nie ma kursu, który
+    program może sprawdzić, i polecenie odmawia.
+
+    Zapisuje kurs, tabelę, datę publikacji i netto w złotych dla KPiR. Wpis do KPiR dopisuje
+    `faktury dokoncz-ksiegowanie`. Kurs VAT zapisany przy wystawieniu zostaje bez zmian."""
+    if not z_nbp:
+        raise NieprawidloweDaneError(
+            "Kurs faktury sprzedaży bierze się z tabeli NBP: podaj --z-nbp. Wpis ręczny nie niesie daty publikacji, "
+            "a faktura bez niej nie ma kursu, który program sprawdzi.",
+            kod="kurs.tryb",
+        )
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersz = conn.execute(
+            "SELECT numer, waluta, data_wystawienia, data_sprzedazy, usluga_okresowa, kurs_pit_nbp, status "
+            "FROM faktura_sprzedazy WHERE id = ?",
+            (faktura_id,),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma faktury sprzedaży o id={faktura_id}.", kod="kurs.brak_faktury")
+    if wiersz["waluta"] == "PLN":
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer']} jest w złotych, kurs jej nie dotyczy.", kod="kurs.faktura_pln"
+        )
+    if wiersz["kurs_pit_nbp"] is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer']} ma już kurs KPiR; program nie nadpisuje zapisanego kursu.",
+            kod="kurs.juz_jest",
+        )
+    if not wiersz["usluga_okresowa"]:
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer']} nie jest usługą okresową, więc kurs KPiR zapisuje się przy wystawieniu. "
+            "Kursu nie uzupełnia się później.",
+            kod="kurs.nie_okresowa",
+        )
+    if wiersz["status"] not in ("wyslana", "przyjeta", "offline"):
+        raise NieprawidloweDaneError(
+            f"Faktura {wiersz['numer']} nie jest wysłana do KSeF (status {wiersz['status']!r}), więc nie ma "
+            "czego księgować.",
+            kod="kurs.zla_faktura",
+        )
+    data_wystawienia = date.fromisoformat(wiersz["data_wystawienia"])
+    data_sprzedazy = date.fromisoformat(wiersz["data_sprzedazy"])
+    # Tabela ma dzień z przepisu (ostatni dzień roboczy przed dniem uzyskania przychodu, art. 11a ust. 1 PIT).
+    # `kurs_dnia` nie schodzi wstecz, więc brak tej tabeli to odmowa, a nie kurs z innego dnia.
+    oczekiwana_tabela = dzien_kursu_pit(data_sprzedazy, data_wystawienia, okresowa=True)
+
+    # Sieć przed transakcją: blokada zapisu nie czeka na NBP (jak w `uzupelnij_kurs_zakupu`).
+    with operacja(conn, kontekst):
+        wynik = nbp.kurs_dnia(wiersz["waluta"], oczekiwana_tabela, client=client)
+        if wynik.blad is not None or wynik.kurs is None or wynik.tabela is None or wynik.data_publikacji is None:
+            raise NieprawidloweDaneError(
+                f"NIE POBRANO kursu {wiersz['waluta']} z NBP: {wynik.blad}. Nic nie zapisano; ponów polecenie.",
+                kod="kurs.nbp_niedostepny",
+            )
+        if wynik.data_publikacji != oczekiwana_tabela:
+            raise NieprawidloweDaneError(
+                f"NBP dał tabelę z dnia {wynik.data_publikacji.isoformat()}, a kurs KPiR tej faktury pochodzi z tabeli z "
+                f"dnia {oczekiwana_tabela.isoformat()} (ostatni dzień roboczy przed uzyskaniem przychodu, art. 11a ust. 1 "
+                "ustawy o PIT). Nic nie zapisano: tabela z właściwego dnia nie jest jeszcze opublikowana.",
+                kod="kurs.zla_tabela",
+            )
+        try:
+            kurs = KursNbp(
+                waluta=wiersz["waluta"],
+                kurs=wynik.kurs,
+                tabela=wynik.tabela,
+                data_publikacji=wynik.data_publikacji,
+            )
+        except ValueError as blad:
+            raise NieprawidloweDaneError(str(blad), kod="kurs.zle_dane") from blad
+
+        # Netto w złotych liczy się jak w `DaneFaktury._netto_w_zlotych`: per stawka, z zaokrągleniem do grosza.
+        per_stawka: dict[str, Decimal] = {}
+        for stawka, netto in conn.execute(
+            "SELECT stawka_vat, wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+        ).fetchall():
+            per_stawka[stawka] = per_stawka.get(stawka, Decimal("0.00")) + Decimal(str(netto))
+        netto_pln = sum((przelicz_na_pln(suma, kurs.kurs) for suma in per_stawka.values()), Decimal("0.00"))
+
+        with transakcja(conn):
+            zapisano = conn.execute(
+                "UPDATE faktura_sprzedazy SET kurs_pit_nbp = ?, tabela_pit_nbp = ?, data_publikacji_pit_kursu = ?, "
+                "netto_pln_kpir = ? WHERE id = ? AND kurs_pit_nbp IS NULL",
+                (str(kurs.kurs), kurs.tabela, kurs.data_publikacji.isoformat(), str(netto_pln), faktura_id),
+            ).rowcount
+            # Sieć trwa poza transakcją, więc drugie uzupełnienie mogło zapisać kurs w międzyczasie.
+            if zapisano != 1:
+                raise NieprawidloweDaneError(
+                    f"Faktura {wiersz['numer']} dostała kurs KPiR w czasie tego uzupełniania, więc nic nie zapisano. "
+                    "Program nie nadpisuje zapisanego kursu.",
+                    kod="kurs.juz_jest",
+                )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_sprzedazy_kurs_pit_uzupelniony",
+                encja="faktura_sprzedazy",
+                encja_id=faktura_id,
+                dane_po={
+                    "kurs_pit_nbp": str(kurs.kurs),
+                    "tabela_pit_nbp": kurs.tabela,
+                    "data_publikacji_pit_kursu": kurs.data_publikacji.isoformat(),
+                    "netto_pln_kpir": str(netto_pln),
+                },
+            )
+
+    return WynikUzupelnieniaKursuSprzedazy(
+        faktura_id=faktura_id,
+        numer_faktury=wiersz["numer"],
+        waluta=wiersz["waluta"],
+        kurs=kurs.kurs,
+        tabela=kurs.tabela,
+        data_publikacji=kurs.data_publikacji,
+        netto_pln_kpir=netto_pln,
     )

@@ -1057,8 +1057,10 @@ def test_po_stornie_wplaty_i_faktury_zostaje_jedna_naleznosc_z_nowej_faktury(
     _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_wplaty))
     _storno_z_klienta(conn, _dekret_zapisu(conn, zapis_stary))
 
+    # Nowa faktura z 26.03 nie może mieć terminu 15.03 (wcześniej niż jej data operacji): trigger 0034 odmawia.
+    # Termin ustawiamy na dzień operacji, tak jak program przy zapłacie z góry.
     zapis_nowy = _sprzedaz(conn, data=date(2027, 3, 26))
-    rid_nowy = rozr.otworz_rozrachunek(conn, zapis_id=zapis_nowy, termin=_TERMIN)
+    rid_nowy = rozr.otworz_rozrachunek(conn, zapis_id=zapis_nowy, termin=date(2027, 3, 26))
     assert [(r.id, r.pozostalo) for r in rozr.rozrachunki(conn, tylko_otwarte=True)] == [
         (rid_nowy, Decimal("1230.00"))
     ]

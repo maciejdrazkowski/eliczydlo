@@ -357,8 +357,8 @@ def korekta_vat(
             )
             return {
                 "tekst": (
-                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {kwota(wynik.kwota_vat)} zł, "
-                    f"koszty zmniejszone o {kwota(wynik.redukcja)} zł, przychód {kwota(wynik.przychod)} zł."
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {kwota(wynik.kwota_vat)}, "
+                    f"koszty zmniejszone o {kwota(wynik.redukcja)}, przychód {kwota(wynik.przychod)}."
                 )
             }
 

@@ -35,12 +35,11 @@ Pola pomijane i dlaczego:
   VI.p6, stopka — Załącznik 1: „Nie wypełniać”;
 * II.p4 i II.p5 (dokument tożsamości) — płatnik ma PESEL; wzorcowy
   `DRA.xml` ZUS też ich nie ma przy PESEL-u;
-* II.p6 (nazwa skrócona) — program nie ma jej w konfiguracji, a pole jest
-  opcjonalne; nie zgadujemy brzmienia z rejestru ZUS;
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
-  działalność gospodarczą jednoosobowo”); bez nich DRA za kwiecień powstaje bez bloku XII, co jest poprawne, gdy rocznego rozliczenia nie ma (art. 81 ust. 2).
+  działalność gospodarczą jednoosobowo”); bez nich DRA za kwiecień powstaje bez bloku XII, co jest poprawne,
+  gdy rocznego rozliczenia nie ma (art. 81 ust. 2; wołający podaje wtedy `roczna=None`).
 """
 
 from __future__ import annotations
@@ -79,15 +78,15 @@ KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
 #: Tytuły, przy których składki społeczne z działalności bywają ZEROWE:
 #: 05 10/05 12 — zbieg tytułów (idzie wtedy tylko zdrowotna), 05 40 —
 #: ulga na start (art. 18 ust. 1 ustawy o przedsiębiorcach; od składki
-#: zdrowotnej przedsiębiorca nie jest zwolniony). Przy 05 10/05 12 bez
-#: zbiegu składki są pełne (art. 18 ust. 8 u.s.u.s.), więc generator
+#: zdrowotnej przedsiębiorca nie jest zwolniony), 05 43 — wspólnik przy etacie co najmniej
+#: minimalnym (składki społeczne dobrowolne, art. 9 ust. 1 u.s.u.s.; zdrowotna wspólnika idzie do DRA).
+#: Przy 05 10/05 12 bez zbiegu składki są pełne (art. 18 ust. 8 u.s.u.s.), więc generator
 #: przyjmuje tam zarówno zera, jak i pełne kwoty.
-KODY_MOZNA_ZERO = ("0510", "0512", "0540")
+KODY_MOZNA_ZERO = ("0510", "0512", "0540", "0543")
 #: Tytuły z NIEZEROWYMI składkami społecznymi z definicji, wykazywanymi
-#: w bloku IV i podstawami w bloku X: 05 43 (wspólnik jednoosobowej spółki z o.o. przy wybranym tytule
-#: wspólnika, składki od najniższej podstawy pełnego ZUS), 05 70/05 72 (preferencyjna podstawa, art. 18a
+#: w bloku IV i podstawami w bloku X: 05 70/05 72 (preferencyjna podstawa, art. 18a
 #: u.s.u.s.), 05 90/05 92 (Mały ZUS Plus, art. 18c u.s.u.s.).
-KODY_Z_SKLADNEKAMI = ("0543", "0570", "0572", "0590", "0592")
+KODY_Z_SKLADNEKAMI = ("0570", "0572", "0590", "0592")
 #: Jedyne czterocyfrowe początki kodu, dla których generator buduje DRA.
 KODY_DRA = KODY_MOZNA_ZERO + KODY_Z_SKLADNEKAMI
 
@@ -235,6 +234,8 @@ class DaneDRA:
     wersja: str
     #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej podmiotu.
     termin_przesylania: str
+    #: II.p6 płatnika: nazwa skrócona z `[zus] nazwa_skrocona_platnika`. Poradnik ZUS DRA wpisuje ją także dla JDG.
+    nazwa_skrocona: str
     #: Podstawa emerytalna i rentowa po limicie rocznej podstawy (art. 19 ust. 3 u.s.u.s.). Idzie do X.02.
     #: Zero, gdy roczny limit jest wyczerpany: wtedy składki E i R są zerowe, a to nie jest brak danych.
     podstawa_er: Decimal
@@ -408,7 +409,9 @@ def zapisz_blok_cz2(
     blok_iii = _el(dokument, "III")
     _el(blok_iii, "p1", _kwota("Przychód za rok poprzedni (III.1)", cz2.przychod))
     _el(blok_iii, "p2", _kwota("Podstawa na rok (III.2)", cz2.podstawa))
-    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", cz2.dochod))
+    # Strata za rok poprzedni idzie jako 0,00, tak jak w bloku XI (`dochod_do_bloku_xi`): pole dochodu
+    # zasad ogólnych nie przyjmuje kwoty ujemnej.
+    _el(blok_iii, "p3", _kwota("Dochód za rok poprzedni (III.3)", dochod_do_bloku_xi(cz2.dochod)))
 
     # Karta i ryczałt (p1-p4) nie dotyczą zasad ogólnych: zera, jak w pozostałych blokach DRA.
     blok_iv = _el(dokument, "IV")
@@ -416,7 +419,7 @@ def zapisz_blok_cz2(
     for nr in range(1, 5):
         _el(blok_iv, f"p{nr}", zero)
     _el(blok_iv, "p5", _kwota("Przychód zasady ogólne (IV.5)", cz2.przychod))
-    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", cz2.dochod))
+    _el(blok_iv, "p6", _kwota("Dochód zasady ogólne (IV.6)", dochod_do_bloku_xi(cz2.dochod)))
 
     _el(_el(dokument, "V"), "p1", data_wypelnienia.isoformat())
 
@@ -427,6 +430,7 @@ def _zapisz_ii_dra(blok_ii: etree._Element, dane: DaneDRA) -> None:
     if dane.regon:
         _el(blok_ii, "p2", dane.regon)
     _el(blok_ii, "p3", dane.pesel)
+    _el(blok_ii, "p6", dane.nazwa_skrocona)
     _el(blok_ii, "p7", dane.nazwisko.upper())
     _el(blok_ii, "p8", dane.imie.upper())
     _el(blok_ii, "p9", dane.data_urodzenia.isoformat())
@@ -458,7 +462,9 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
         )
     sprawdz_format_okresu(dane.okres)
-    # Brak `roczna` w kwietniu to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta): DRA idzie bez bloku XII.
+    # Brak `roczna` w kwietniu to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta):
+    # DRA idzie bez bloku XII. Decyzję podejmuje wołający (`uslugi.zus._roczne_rozliczenie_wlasciciela`),
+    # a nie ten generator.
     if not dane.okres.endswith("-04") and dane.roczna is not None:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "
@@ -591,6 +597,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     if dane.regon:
         el(blok_ii, "p2", dane.regon)
     el(blok_ii, "p3", dane.pesel)
+    el(blok_ii, "p6", dane.nazwa_skrocona)
     el(blok_ii, "p7", dane.nazwisko.upper())
     el(blok_ii, "p8", dane.imie.upper())
     el(blok_ii, "p9", dane.data_urodzenia.isoformat())
@@ -959,6 +966,28 @@ def _el(parent: etree._Element, nazwa: str, tekst: str | None = None) -> etree._
     return e
 
 
+#: Składki społeczne, których zakres osoby czyni ją objętą ubezpieczeniami społecznymi (ZUA, nie ZZA).
+_SKLADKI_SPOLECZNE = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def _sprawdz_rodzaj_do_zakresu(rodzaj: str, podlega: tuple[str, ...], dobrowolne_chorobowe: bool) -> None:
+    """ZUA zgłasza do ubezpieczeń społecznych i zdrowotnego, ZZA tylko do zdrowotnego. Zakres składek osoby
+    z kartoteki rozstrzyga więc rodzaj: ZUA bez żadnej składki społecznej i bez wniosku o chorobowe (zbieg z etatem,
+    ulga na start, wspólnik z tytułem jdg) to odmowa, bo pusty blok VI byłby złym formularzem, a ZZA przy składce
+    społecznej albo z wnioskiem o chorobowe też. Komunikat bez wartości: to dane osobowe."""
+    spoleczne = dobrowolne_chorobowe or any(s in _SKLADKI_SPOLECZNE for s in podlega)
+    if rodzaj == "ZUA" and not spoleczne:
+        raise NieprawidloweDaneError(
+            "Osoba ma tylko składkę zdrowotną (zbieg z etatem albo ulga na start), więc nie zgłasza się ZUA. "
+            "Złóż ZZA, czyli zgłoszenie do ubezpieczenia zdrowotnego.", kod="zus.zgloszenie_dane"
+        )
+    if rodzaj == "ZZA" and spoleczne:
+        raise NieprawidloweDaneError(
+            "Osoba ma składki społeczne z tego tytułu, a ZZA zgłasza tylko do ubezpieczenia zdrowotnego. "
+            "Złóż ZUA, czyli zgłoszenie do ubezpieczeń społecznych i zdrowotnego.", kod="zus.zgloszenie_dane"
+        )
+
+
 def _koperta_kedu(rodzaj: str, *, producent: str, symbol: str, wersja: str) -> tuple[etree._Element, etree._Element]:
     """Korzeń KEDU z nagłówkiem programu i pusty blok `ZUS<rodzaj>`. Zwraca (korzeń, dokument)."""
     root = etree.Element(f"{{{PRZESTRZEN_NAZW}}}KEDU", nsmap={None: PRZESTRZEN_NAZW}, wersja_schematu=WERSJA_SCHEMATU)
@@ -1169,22 +1198,7 @@ def buduj_zgloszenie_xml(
     if rodzaj not in RODZAJE_ZGLOSZEN:
         raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
-    if rodzaj != "ZUA" and dobrowolne_chorobowe_od is not None:
-        raise NieprawidloweDaneError(
-            "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"
-        )
-    # ZUA bez żadnego ubezpieczenia społecznego to pomyłka rodzaju: sama zdrowotna idzie ZZA, którego blok VI nie niesie
-    # znaczników składek.
-    if (
-        rodzaj == "ZUA"
-        and dobrowolne_chorobowe_od is None
-        and not any(s in podlega for s in ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
-    ):
-        raise NieprawidloweDaneError(
-            "ZUA niesie co najmniej jedno ubezpieczenie społeczne albo wniosek o dobrowolne chorobowe. "
-            "Osobę zgłasza się samym ubezpieczeniem zdrowotnym na ZZA.",
-            kod="zus.zgloszenie_dane",
-        )
+    _sprawdz_rodzaj_do_zakresu(rodzaj, podlega, dobrowolne_chorobowe_od is not None)
     _sprawdz_braki_danych(dane_osobowe, rodzaj=rodzaj, zdrowotne="zdrowotne" in podlega)
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
     _el(_el(dokument, "I"), "p1", "true")

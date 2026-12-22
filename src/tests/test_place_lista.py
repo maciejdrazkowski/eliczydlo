@@ -1158,7 +1158,7 @@ def test_limit_30_krotnosci_2026_zatrzymuje_er_w_11_a_grudzien_wyplacony_w_2027_
         )
         pozycje.append(uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
-        ))
+        ).id)
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     jedenasta = _kwoty(conn, pozycje[10])
     dwunasta = _kwoty(conn, pozycje[11])
@@ -1232,7 +1232,7 @@ def test_limit_30_krotnosci_2027_300990_zatrzymuje_er_a_reszta_biegnie(tmp_path,
         )
         pozycje.append(uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="28000",
-        ))
+        ).id)
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
     jedenasta = _kwoty(conn, pozycje[10])
     dwunasta = _kwoty(conn, pozycje[11])
@@ -1693,15 +1693,19 @@ def test_dwie_umowy_jednej_osoby_na_liscie_przekraczaja_prog_odmawia(tmp_path, c
 
 
 def test_zlecenie_obok_etatu_nie_wchodzi_do_progu_umow_o_prace(tmp_path, conn, kontekst):
-    """Ta sama osoba ma umowę o pracę (cały listopad, brutto 72000 zł) i zlecenie (cały listopad, brutto 100000 zł).
-    Podstawa PIT etatu ręcznie: 72000 − 13,71 % składek (9871,20) − 250 zł KUP = 61878,80 zł, czyli sam etat jest pod
-    progiem 120000 zł. Zlecenie idzie 12 % bez progu (art. 41 ust. 1), a jego podstawa to około 70 000 zł
-    (100000 − 11,26 % składek emerytalnej i rentowej − 20 % KUP). Suma obu podstaw przekracza 120000 zł, więc stara
-    kontrola, która liczyła wszystkie umowy, odmawiała. Etat sam tego progu nie przekracza: zatwierdzenie przechodzi."""
+    """Osoba A ma umowę o pracę (cały listopad, brutto 72000 zł), osoba B zlecenie (cały listopad, brutto 100000 zł,
+    należność 100000 zł). Ta sama osoba z etatem i zleceniem to odmowa (art. 8 ust. 2a, `test_place_fep_uslugi.py`),
+    więc zlecenie idzie na inną osobę. Podstawa PIT etatu ręcznie: 72000 − 13,71 % składek (9871,20) − 250 zł KUP =
+    61878,80 zł, czyli sam etat jest pod progiem 120000 zł. Próg skali liczy się per osoba i tylko z umów o pracę.
+    Zlecenie idzie 12 % bez progu (art. 41 ust. 1), a jego podstawa to około 70 000 zł (100000 − 11,26 % składek
+    emerytalnej i rentowej − 20 % KUP). Kontrola, która liczyłaby wszystkie umowy na liście, zsumowałaby obie podstawy
+    (około 132 000 zł) i odmówiła; poprawna zatwierdza, bo etat sam tego progu nie przekracza."""
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     etat = _umowa(cfg, conn, kontekst)
-    zlecenie = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia")
+    zlecenie = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="100000,00",
+    )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=etat, brutto_tekst="72000",

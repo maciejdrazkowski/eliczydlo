@@ -66,7 +66,7 @@
       <option value="pojazd_86a"{% if regula and regula.podstawa == "pojazd_86a" %} selected{% endif %}>pojazd, połowa VAT (art. 86a)</option>
       <option value="prewspolczynnik_86_2a"{% if regula and regula.podstawa == "prewspolczynnik_86_2a" %} selected{% endif %}>prewspółczynnik z art. 86 ust. 2a</option>
     </select>
-    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), ("tak" if regula.srodek_trwaly else "nie") if regula else "") }}
+    {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "") }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
     <label for="leasing_wartosc">Wartość samochodu (zł)</label>
@@ -96,6 +96,8 @@
     <input type="text" id="konto_zaliczek" name="konto_zaliczek" placeholder="np. 221">
     <label for="zaliczki">Zaliczki tego dostawcy rozliczone tą fakturą (id, po przecinku; tylko faktura końcowa)</label>
     <input type="text" id="zaliczki" name="zaliczki" placeholder="np. 12, 15">
+    <label><input type="checkbox" id="nie_rozlicza_zaliczek" name="nie_rozlicza_zaliczek" value="tak"> Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)</label>
+    <label><input type="checkbox" id="w_biezacym_okresie" name="w_biezacym_okresie" value="tak"> Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym (tylko faktura w złotych)</label>
     <label for="termin">Termin płatności</label>
     <input type="date" id="termin" name="termin" required>
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}
