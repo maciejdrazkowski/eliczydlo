@@ -51,17 +51,11 @@ def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
 
 
 def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
-    """Lata eksportu sprzedazy: faktury, raporty kasy (RO), dokumenty WEW i przemieszczenia, tak jak w JPK.
-    Rok z samymi przemieszczeniami musi mieć plik, inaczej jego WDT nie trafi do eksportu."""
+    """Lata eksportu sprzedazy: faktury, raporty kasy (RO) i dokumenty WEW, tak jak w JPK."""
     return sorted(
         {
             rok
-            for tabela in (
-                "rejestr_vat_sprzedaz",
-                "rejestr_vat_raport_kasy",
-                "rejestr_vat_wewnetrzny",
-                "rejestr_vat_przemieszczenie",
-            )
+            for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
             for rok in _lata_w_rejestrze(conn, tabela)
         }
     )
@@ -82,20 +76,14 @@ def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path
 
 def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-zakup-{rok}.csv` dla
-    każdego roku obecnego w `rejestr_vat_zakup` albo w przemieszczeniach (WNT). Nic nie drukuje —
+    każdego roku obecnego w `rejestr_vat_zakup`. Nic nie drukuje —
     wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
         rv_eksport.eksportuj_zakup(conn, rok, eksport_dir / f"rejestr-vat-zakup-{rok}.csv")
-        for rok in sorted(
-            {
-                rok
-                for tabela in ("rejestr_vat_zakup", "rejestr_vat_przemieszczenie")
-                for rok in _lata_w_rejestrze(conn, tabela)
-            }
-        )
+        for rok in _lata_w_rejestrze(conn, "rejestr_vat_zakup")
     ]
 
 
