@@ -259,3 +259,17 @@ def test_zaleglosci_z_miesiaca_konca_dzialalnosci_pokazuje_skrzynka(tmp_path, co
     zwua = [p for p in pozycje if p.tytul == "Po terminie: ZUS ZWUA właściciela za 2027-09"]
     assert [p.termin for p in zua] == [date(2027, 10, 5)]
     assert [p.termin for p in zwua] == [date(2027, 10, 7)]
+
+
+def test_przejdz_dla_zaleglosci_zus_wiedzie_do_osoby_i_umowy(tmp_path, conn, kontekst):
+    """„Przejdź” przy zaległości ZUA z umowy i ZWUA właściciela prowadzi do „Osoby i umowy”, jak przy terminie.
+    Zaległość DRA zostaje przy podatkach."""
+    cfg = _jdg_z_okresem(tmp_path, conn, koniec=date(2027, 9, 30))
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-09-28")
+    tytuly = {f"Po terminie: ZUS ZUA, umowa nr {umowa_id} za 2027-09", "Po terminie: ZUS ZWUA właściciela za 2027-09"}
+
+    pozycje = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 10, 8)).pozycje
+
+    zalegle = [p for p in pozycje if p.tytul in tytuly]
+    assert {p.tytul for p in zalegle} == tytuly
+    assert all(p.cel_nawigacji == "Osoby i umowy" for p in zalegle)

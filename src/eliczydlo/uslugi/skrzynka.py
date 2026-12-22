@@ -2938,7 +2938,9 @@ def _pozycje_zaleglosci(
             termin=z.termin,
             termin_tekst=_termin_tekst(z.termin, dzisiaj),
             zrodlo="Terminarz",
-            cel_nawigacji="Podatki i deklaracje",
+            cel_nawigacji=(
+                "Osoby i umowy" if z.obowiazek.startswith(_PREFIKSY_TERMINOW_ZUS) else "Podatki i deklaracje"
+            ),
             naprawa=z.naprawa,
         )
         for z in wynik.pozycje
