@@ -11734,6 +11734,8 @@ def _polecenie_bank_propozycje_zatwierdz(args: argparse.Namespace) -> int:
                 f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
                 f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
             )
+            if w.zdanie is not None:
+                print(w.zdanie)
     else:
         print(f"pozycja #{wynik.pozycja_id}: zapisano klasyfikację „{wynik.rodzaj}”.")
     conn.close()

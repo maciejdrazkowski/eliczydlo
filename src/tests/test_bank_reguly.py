@@ -780,6 +780,27 @@ def test_przelew_dra_idzie_przez_usluge_skladek_platnika(cfg, conn):
     assert [w["wplata_id"] for w in bank_reguly.wplaty_decyzji(conn, pozycja_id)] == [wiersze[0].id]
 
 
+def test_zdanie_z_wplaty_skladek_platnika_wraca_w_zatwierdzeniu(cfg, conn, monkeypatch):
+    """Komunikat zapisu wpłaty składek płatnika (nkup, korekta CIT-8) wraca w `WplataZatwierdzenia.zdanie`, a nie tylko
+    jako `wplata_id`. Zdanie podstawiam, bo nkup wymaga pełnej DRA; wpłatę zapisuje prawdziwa usługa."""
+    from dataclasses import replace
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    pozycja_id = _pozycja(conn, kwota=Decimal("-2000.00"), opis="ZUS DRA 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("DRA ze zdaniem"), okres="2026-11",
+        podzial={"skladki_zus_platnika": "2000,00"},
+    )
+    assert [(w.rodzaj, w.zdanie) for w in wynik.wplaty] == [("skladki_zus_platnika", zdanie)]
+    assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)) == 1
+
+
 def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
     with pytest.raises(BankError):

@@ -44,7 +44,7 @@ from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _Impor
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
-from eliczydlo.uslugi.bank import DecyzjaPropozycji
+from eliczydlo.uslugi.bank import DecyzjaPropozycji, WplataZatwierdzenia, WynikZatwierdzeniaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
 from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
@@ -1283,6 +1283,30 @@ def test_rozstrzygniecie_z_kursem_z_ekranu_przekazuje_kurs_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_okno_po_zatwierdzeniu_skladek_platnika_pokazuje_zdanie(qtbot, watek_gotowy, monkeypatch):
+    """Okno po zatwierdzeniu pokazuje zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8), a nie tylko id wpłaty."""
+    cfg, watek, _sciezka = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, _tytul, tresc: komunikaty.append(tresc))
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    wynik = WynikZatwierdzeniaPropozycji(
+        pozycja_id=3,
+        rodzaj="zus",
+        okres="2026-11",
+        wplaty=(
+            WplataZatwierdzenia(
+                wplata_id=7, rodzaj="skladki_zus_platnika", kwota=Decimal("2000.00"), dowiazana=False, zdanie=zdanie
+            ),
+        ),
+    )
+
+    ekran._po_decyzji_propozycji(wynik)
+
+    assert len(komunikaty) == 1 and "id=7" in komunikaty[0] and zdanie in komunikaty[0]
 
 
 def test_rozstrzygniecie_z_kwota_waluty_z_ekranu_przekazuje_kwote_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):

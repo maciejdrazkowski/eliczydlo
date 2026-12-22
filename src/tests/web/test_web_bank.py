@@ -1022,6 +1022,42 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
 
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
+def test_zatwierdzenie_skladek_platnika_pokazuje_zdanie_i_zostaje_na_ekranie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Zdanie z zapisu wpłaty składek płatnika (nkup, korekta CIT-8) jest na stronie i nie przeładowuje widoku, bo
+    `HX-Refresh` zgubiłby je. Zapis wpłaty idzie prawdziwą usługą, zdanie podstawiam, bo nkup wymaga pełnej DRA."""
+    from dataclasses import replace
+
+    from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.uslugi import place as uslugi_place
+
+    prawdziwa = uslugi_place.zaplac_skladki_platnika
+    zdanie = "Nkup za DRA 2026-11 nie został ujęty: test."
+    monkeypatch.setattr(
+        uslugi_place, "zaplac_skladki_platnika", lambda *args, **kwargs: replace(prawdziwa(*args, **kwargs), komunikat=zdanie)
+    )
+    bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="dra 11.2026", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-2000.00"), opis="dra 11.2026 składki płatnika", data_waluty="2026-12-07"
+    )
+    odp = klient.post(
+        "/bank/propozycja-zatwierdz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "okres": "2026-11",
+            "data_wplaty": "",
+            "kwota_skladki_zus_platnika": "2000,00",
+        },
+    )
+    assert odp.status_code == 200 and zdanie in odp.text
+    assert "HX-Refresh" not in odp.headers
+
+
+@pokrywa_mutacje("zatwierdz_propozycje_bankowa")
 def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Przelew 200,00 zł na ZUS bez podziału składek to odmowa bez zapisu; z podziałem, którego suma jest
     równa przelewowi, wpłata ma tę kwotę dla wskazanego rodzaju. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma

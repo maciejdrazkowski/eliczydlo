@@ -1752,6 +1752,7 @@ class EkranBank(QWidget):
                     f"pozycja #{wynik.pozycja_id}: "
                     f"{'dowiązano istniejącą wpłatę' if w.dowiazana else 'wpłata'} id={w.wplata_id} "
                     f"({w.rodzaj}, {formatuj_kwote(w.kwota)} zł, okres {wynik.okres})."
+                    + ("" if w.zdanie is None else f" {w.zdanie}")
                     for w in wynik.wplaty
                 )
             else:
