@@ -38,11 +38,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import OssError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
+from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -102,6 +104,8 @@ class PlanyFakturDialog(QDialog):
         self._plany: list = []
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
+        # Argumenty ostatniego zlecenia wystawienia: ponowienie po modalu progu OSS idzie tymi samymi danymi.
+        self._zlecenie_wystawienia: dict[str, Any] | None = None
         self._oczekujace_cykliczne: date | None = None
         # Wysyłka albo wznowienie czeka na odpowiedź wątku: wtedy okno nie może się zamknąć.
         self._zajety = False
@@ -439,17 +443,38 @@ class PlanyFakturDialog(QDialog):
         ):
             return
         self._ustaw_zajety(True, f"Wystawianie faktury z planu nr {plan.id}…")
+        self._zlecenie_wystawienia = {
+            "opis": f"Zatwierdzenie planu nr {plan.id}",
+            "plan_id": plan.id,
+            "srodowisko": self._stan.ksef_srodowisko,
+            "potwierdzono_9a": potwierdzono_9a,
+            "data_wystawienia_nadpisana": nadpisana,
+            "data_sprzedazy_nadpisana": nadpisana_sprzedazy,
+        }
+        self._wyslij_wystawienie()
+
+    def _wyslij_wystawienie(self, *, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+        """Zleca wystawienie tymi argumentami, które właściciel widział w potwierdzeniu. Ponowienie po modalu progu OSS
+        idzie tym samym zleceniem z flagą: odmowa pada przed rezerwacją numeru, więc nic się nie dubluje."""
+        zlecenie = self._zlecenie_wystawienia
+        assert zlecenie is not None
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_planu),
-            opis=f"Zatwierdzenie planu nr {plan.id}",
-            plan_id=plan.id,
-            srodowisko=self._stan.ksef_srodowisko,
-            potwierdzono_9a=potwierdzono_9a,
-            data_wystawienia_nadpisana=nadpisana,
-            data_sprzedazy_nadpisana=nadpisana_sprzedazy,
+            **zlecenie,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         )
+
+    def _potwierdz_prog_oss(self, wyjatek: OssError) -> None:
+        """Odmowa progu: pokazuje treść odmowy w `ModalProguOssDialog`. Po zaznaczeniu zleca to samo wystawienie
+        z flagą. Anulowanie zostawia plan w stanie czekającym."""
+        self._ustaw_zajety(False)
+        modal = ModalProguOssDialog(str(wyjatek), parent=self)
+        if modal.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True, "Wystawianie faktury z planu po potwierdzeniu progu OSS…")
+        self._wyslij_wystawienie(potwierdzono_przesuniecie_progu_oss=True)
 
     def _pokaz_wznowienie(self, wynik) -> None:
         QMessageBox.information(self, "Wznowienie planu", wynik.opis)
@@ -691,6 +716,11 @@ class PlanyFakturDialog(QDialog):
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
+        # Odmowa progu OSS pada przed numerem, więc plan został czeka: zamiast błędu pytamy o potwierdzenie
+        # i ponawiamy zlecenie tymi samymi danymi z flagą. Lista i sygnał nie są potrzebne, plan nie zmienił stanu.
+        if id_polecenia == _POL_WYSTAW and isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            self._potwierdz_prog_oss(wyjatek)
+            return
         # Przy wystawianiu i wznawianiu plan może zostać w stanie `wystawiana`, więc lista ma
         # pokazać stan z bazy, a ekran sygnalizuje rozstrzygnięcie tak samo jak po sukcesie.
         if id_polecenia in (_POL_WYSTAW, _POL_WZNOW):

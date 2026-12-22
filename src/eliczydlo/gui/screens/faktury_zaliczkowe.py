@@ -30,12 +30,12 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
+from eliczydlo.bledy import NieprawidloweDaneError, OssError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_faktury import PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_faktury import ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -458,12 +458,20 @@ class EkranFakturyZaliczkowej(QWidget):
                 self._przycisk_wystaw.setEnabled(True)
                 return
             potwierdzono_9a = True
+        self._wyslij_wystawienie(potwierdzono_9a=potwierdzono_9a)
+
+    def _wyslij_wystawienie(self, *, potwierdzono_9a: bool, potwierdzono_przesuniecie_progu_oss: bool = False) -> None:
+        """Zleca wystawienie ZAL/ROZ tymi argumentami z formularza, które właściciel widział w potwierdzeniu. Ponowienie
+        po modalu progu OSS idzie tym samym zleceniem z flagą: odmowa pada przed numerem, więc nic się nie dubluje."""
+        zlecenie = self._zlecenie
+        assert zlecenie is not None
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
             **zlecenie,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             opis=f"Wystawienie {zlecenie['rodzaj']}.",
         )
 
@@ -471,6 +479,13 @@ class EkranFakturyZaliczkowej(QWidget):
         # Przycisk wystawienia wraca tylko po błędzie podglądu albo samego wystawienia. Błąd innego polecenia tego
         # ekranu go nie włącza, bo wysyłka może już być w KSeF. Wynik nierozstrzygnięty zostawia przycisk wyłączony:
         # zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        if id_polecenia == _POL_WYSTAW and isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            # Odmowa przed numerem: formularz zostaje, a potwierdzenie idzie tym samym zleceniem z flagą.
+            self._przycisk_wystaw.setEnabled(True)
+            modal = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal.exec() == QDialog.DialogCode.Accepted:
+                self._wyslij_wystawienie(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
+            return
         nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
         if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
             self._przycisk_wystaw.setEnabled(False)
