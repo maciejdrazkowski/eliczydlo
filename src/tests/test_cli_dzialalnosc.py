@@ -6,6 +6,8 @@ i to, co program wypisuje. Remanent początkowy roku zakończenia wpisuje test w
 
 from __future__ import annotations
 
+import csv
+import io
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -99,7 +101,9 @@ def test_spis_z_pozycjami_liczy_wartosc_i_vat(repo, capsys):
     # 4 000 zł × 23 % = 920 zł; 1 000 zł × 8 % = 80 zł; razem 5 000 zł i 1 000 zł VAT.
     assert kod == 0, capsys.readouterr().out
     wyjscie = capsys.readouterr().out
-    assert "2026-12-31" in wyjscie and "5000,00 zł" in wyjscie and "1000,00 zł" in wyjscie
+    # Ręcznie: 4 000 zł + 1 000 zł to wartość 5 000 zł; VAT 920 zł + 80 zł to 1 000 zł. Sama kwota „1000,00 zł”
+    # pasuje też do wiersza „Towar B”, więc sprawdzane jest całe zdanie podsumowania.
+    assert "Spis z natury na 2026-12-31 zapisany: wartość 5000,00 zł, podatek należny VAT 1000,00 zł." in wyjscie
 
 
 def test_spis_bez_pozycji_i_bez_zgody_to_kod_1(repo, capsys):
@@ -213,3 +217,24 @@ def test_spolka_cywilna_bez_daty_w_configu_wskazuje_wpis_reczny(tmp_path, capsys
     wyjscie = capsys.readouterr().out
     assert "wpisuje datę zakończenia do configu ręcznie" in wyjscie
     assert "dzialalnosc zakonczenie" not in wyjscie
+
+
+def test_wykaz_wiersz_z_srednikiem_w_nazwie_zostaje_jednym_polem(repo, capsys):
+    """Średnik w nazwie składnika nie rozsuwa kolumn wykazu: CLI pisze CSV modułem `csv`, więc pole jest
+    cytowane. Ręcznie: środek przyjęty 2026-07-14 (nabycie 2026-07-10) za 6 000 zł, stawka 30 %, bez wpisów
+    odpisów w 2026, więc suma odpisów 0 i koszt w KPiR 0; metoda domyślna liniowa."""
+    _zasiej_remanent_poczatkowy(repo, 2026)
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna) "
+        "VALUES ('Maszyna; duża', '491', '2026-07-10', '2026-07-14', '6000', '0.30')"
+    )
+    conn.close()
+    assert _uruchom(repo, "dzialalnosc", "zakonczenie", "--data", KONIEC_2026) == 0
+    _wklej_zakonczenie(repo, KONIEC_2026)
+    capsys.readouterr()
+
+    assert _uruchom(repo, "dzialalnosc", "wykaz") == 0
+    wiersze = list(csv.reader(io.StringIO(capsys.readouterr().out), delimiter=";"))
+
+    assert wiersze[1] == ["1", "Maszyna; duża", "2026-07-10", "6000", "0", "6000", "liniowa", "0"]

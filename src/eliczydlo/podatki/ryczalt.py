@@ -154,7 +154,8 @@ def prog_pkt_4(na_dzien: date) -> Decimal:
 
 
 def stawka_niska_pkt_4(na_dzien: date) -> Decimal:
-    """Stawka punktu 4 do progu (w procentach, jak w `stawka_procent` wiersza)."""
+    """Stawka punktu 4 do progu jako ułamek (0,085 = 8,5 %), tak jak w podatku; `stawka_procent` wiersza to ten sam
+    ułamek × 100 (`stawka_procent_tekst`)."""
     return rr.wartosc(rr.RYCZALT_STAWKA_PKT_4_NISKA, na_dzien)
 
 

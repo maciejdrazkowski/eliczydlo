@@ -259,6 +259,63 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
         watek.wait()
 
 
+def test_zaliczka_odmowa_po_udanym_miesiacu_czysci_panel(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Styczeń 2027 mieści się w okresie obrotowym i liczy się (usługa podmieniona na stałą),
+    maj 2030 jest poza każdym okresem i odmawia. Po odmowie panel zaliczki nie może pokazywać
+    wierszy stycznia pod polem maja."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+
+        falszywy_dochod = SimpleNamespace(
+            wynik_rachunkowy=Decimal("0.00"),
+            suma_korekt=Decimal("0.00"),
+            dochod=Decimal("0.00"),
+        )
+        falszywa_zaliczka = SimpleNamespace(
+            miesiac="2027-01",
+            dochod=falszywy_dochod,
+            stawka=Decimal("0.19"),
+            status_podatnika="pozostaly",
+            podatek_narastajaco=Decimal("0.00"),
+            zaplacono=Decimal("0.00"),
+            do_zaplaty=Decimal("0.00"),
+            podstawa=Decimal("0.00"),
+            wersja_regul="v-test",
+            miesiace_do_zaksiegowania=(),
+        )
+        monkeypatch.setattr(
+            polecenia.uslugi_cit, "zaliczka", lambda *_a, **_k: falszywa_zaliczka
+        )
+
+        ekran._pole_miesiac.setText("2027-01")
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ZALICZKA, timeout=10000):
+            ekran._przycisk_zaliczka.click()
+        assert ekran._panel_zaliczka.liczba_wierszy() > 0
+
+        ekran._pole_miesiac.setText("2030-05")
+        ekran._policz_zaliczke()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert "2030-05" in bledy[0]
+        assert ekran._panel_zaliczka.liczba_wierszy() == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- okres obrotowy: rozwiązywany Z MIESIĄCA, nie „ostatni otwarty" ----
 #
 

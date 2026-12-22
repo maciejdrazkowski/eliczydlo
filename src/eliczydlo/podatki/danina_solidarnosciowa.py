@@ -138,7 +138,7 @@ def wylicz(
     stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
-    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
     podstawa_skali: Decimal | None = None
     if formy == {"skala"}:
