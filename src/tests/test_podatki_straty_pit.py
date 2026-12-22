@@ -109,7 +109,8 @@ def test_danina_2027_odlicza_straty_podstawa_po_odliczeniu(conn):
 def test_wydruk_pit36_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
     rok = 2026
     _rok_z_dochodem(conn, rok, "skala", "80000.00")
-    assert "bez odliczenia straty z lat ubiegłych" not in pit36_roczny.formatuj_wydruk(
+    # Przed odliczeniem wydruk nie ma zastrzeżenia o zaliczkach liczonych od dochodu po stracie.
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE not in pit36_roczny.formatuj_wydruk(
         pit36_roczny.wylicz(conn, rok)
     )
 
@@ -118,7 +119,7 @@ def test_wydruk_pit36_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
 
     wydruk = pit36_roczny.formatuj_wydruk(pit36_roczny.wylicz(conn, rok))
     assert "| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | 50000.00 zł |" in wydruk
-    assert "bez odliczenia straty" not in wydruk
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE in wydruk
     assert "narastająco od dochodu pomniejszonego o odliczoną stratę" in wydruk
 
 
@@ -126,13 +127,17 @@ def test_wydruk_pit36l_przy_odliczeniu_straty_mowi_o_zaliczkach(conn):
     rok = 2026
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
     _wplac_zdrowotna(conn, rok, "1500.00")
+    # Przed odliczeniem wydruk nie ma zastrzeżenia o zaliczkach liczonych od dochodu po stracie.
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE not in pit36l_roczny.formatuj_wydruk(
+        pit36l_roczny.wylicz(conn, rok)
+    )
 
     strata = _strata_2025(conn)
     straty.wstaw_odliczenie(conn, strata_id=strata, rok=rok, kwota=D("50000"), jednorazowe=False)
 
     wydruk = pit36l_roczny.formatuj_wydruk(pit36l_roczny.wylicz(conn, rok))
     assert "| Strata z lat ubiegłych odliczona (art. 9 ust. 3) | 50000.00 zł |" in wydruk
-    assert "bez odliczenia straty" not in wydruk
+    assert straty.ZASTRZEZENIE_ZALICZKI_PRZY_STRACIE in wydruk
     assert "narastająco od dochodu pomniejszonego o odliczoną stratę" in wydruk
 
 
