@@ -55,9 +55,6 @@ Certyfikat offline czyta się z `ksef-offline-{środowisko}.p12` w katalogu sekr
 ale faktura offline bez numeru KSeF nie dostaje PDF-u (`faktury.wizualizacja.pdf_bez_kodu_ii`).
 Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje. Przed dosyłką nie da się o ten PDF poprosić.
 Przyczynę odmowy PDF-u pokazuje wynik `ksef dosylka` (`wizualizacja.powod_odmowy`).
-Ta ochrona nie działa w księgach spółki: `uslugi/ksiegi_dokumenty.py` nie przekazuje do PDF-u trybu offline ani
-certyfikatu, więc faktura wystawiona tam offline dostaje PDF bez KOD II i bez numeru KSeF. Takiego PDF-u nie
-wydawaj nabywcy.
 
 ## Dosyłka faktur offline24
 
@@ -313,8 +310,8 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   a skrót wiersza i dokumentu w rejestrze dostaje wartość z nowych bajtów (`naprawione`). Zaksięgowany wiersz
   zostaje bez zmian i jest zgłoszony na liście `skrot_niezgodny`. Naprawa nie wymaga migracji.
   Naprawa przelicza też `data_wykonania` z nowych bajtów. Błąd jednego wiersza (sieć, odpowiedź KSeF 4xx/5xx,
-  odczyt pliku) nie przerywa naprawy ani pobierania nowych faktur: powód idzie do `naprawa_bledy` (CLI, strona,
-  dziennik `ksef_pull_naprawa_blad`; okno tych powodów nie pokazuje), a wiersz zostaje bez zmian do następnego pobrania.
+  odczyt pliku) nie przerywa naprawy ani pobierania nowych faktur: powód idzie do `naprawa_bledy` (CLI, okno,
+  strona, dziennik `ksef_pull_naprawa_blad`), a wiersz zostaje bez zmian do następnego pobrania.
 - **Kurs i okres**: faktura w walucie obcej dostaje przy odbiorze kurs średni NBP z ostatniego dnia
   roboczego przed wystawieniem (`kurs_nbp`, `tabela_nbp`, `netto_pln`, art. 11a ust. 2 PIT). Brak
   kursu (NBP nie odpowiedział) nie wycofuje odbioru; KPiR odmówi księgowania tej faktury, dopóki

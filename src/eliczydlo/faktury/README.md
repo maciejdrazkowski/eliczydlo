@@ -146,7 +146,6 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 
 - Faktura offline bez numeru KSeF i bez certyfikatu offline: PDF nie powstaje (`faktury.pdf_bez_kodu_ii`,
   przy wystawieniu pole `sciezka_pdf` puste). PDF powstaje po dosłaniu, przy odtworzeniu z numerem KSeF.
-  W księgach spółki ta blokada nie działa: PDF faktury offline powstaje bez KOD II (`ksef/README.md`).
 
 ## Plany faktur (kartoteka)
 

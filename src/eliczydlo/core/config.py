@@ -213,7 +213,7 @@ class Konfiguracja:
 
     @property
     def forma_prawna(self) -> str:
-        """Forma prawna podmiotu — `"jdg"`, `"sp_zoo"` albo `"sp_cywilna"` (`FORMY_PRAWNE`).
+        """Forma prawna podmiotu — jedna z `FORMY_PRAWNE`: `"jdg"`, `"sp_zoo"` albo `"sp_cywilna"`.
 
         BEZ WARTOŚCI DOMYŚLNEJ, i to jest cała treść tej właściwości.
         Forma prawna nie jest ustawieniem, które się zmienia — jest

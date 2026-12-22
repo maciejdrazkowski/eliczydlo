@@ -886,10 +886,14 @@ def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegac
             else ""
         )
         return (
-            "oba dokumenty mają wpis w księdze — jeden z nich trzeba zdjąć: najpierw storno dekretu "
+            "oba dokumenty mają wpis w księdze. Jeżeli to dwie różne faktury, nic nie trzeba stornować: oznacz parę jako różne dokumenty "
+            f"`python -m eliczydlo dokumenty nie-duplikat --dokument {pierwszy.id} --porownany-z {drugi.id}`. "
+            "Jeżeli to ta sama faktura, jeden wpis trzeba zdjąć: najpierw storno dekretu "
             "`python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> --data-ksiegowania RRRR-MM-DD "
             "--opis \"...\"`"
-            f"{wycofanie}. Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
+            f"{wycofanie}. Potem oznacz parę jako duplikat, żeby blokada zeszła: "
+            f"`python -m eliczydlo dokumenty duplikat --dokument <id zdjętego> --duplikat-z <id zostawionego>` "
+            f"(id {pierwszy.id} i {drugi.id}). Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
             "KPiR nie ma storna zakupu, więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
             "i `--uzasadnienie`"
         )
@@ -2577,7 +2581,7 @@ def _koniec_przed_okresem_albo_brak(cfg: Konfiguracja, conn: sqlite3.Connection,
         return None
 
 
-def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
+def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu na ryczałcie z wpłatami kwartalnymi."""
     if zakonczenie_przed_okresem(cfg, conn, okres) is None or not _forma_ryczalt_okresu(cfg, conn, okres):
         return None
@@ -2596,7 +2600,7 @@ def _pozycje_kwartalne_po_zakonczeniu(
         return ()
     if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_pit_kwartalny_wyliczenie(cfg, conn, koniec),)
-    if _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
+    if kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) is not None:
         return (_ryczalt_kwartalny_wyliczenie(cfg, conn, okres),)
     return ()
 
@@ -4509,7 +4513,7 @@ def _platnosci_miesiaca_jdg(
         uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_ryczalt = (
-        _kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
+        kwartal_ryczaltu_po_zakonczeniu(cfg, conn, okres) if koniec_dzialalnosci is not None else None
     )
     kwartal_zaliczki = kwartal_pit is not None or kwartal_ryczalt is not None
     if koniec_dzialalnosci is None:

@@ -151,7 +151,6 @@ from eliczydlo.faktury.widok import (
     szkic_do_wznowienia,
 )
 from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
-from eliczydlo.faktury.wystaw import ponow_wysylke_zapisanej as _ponow_wysylke_zapisanej
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -763,8 +762,7 @@ def ponow_wysylke_zapisanej(
     """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
     (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
     z formularza, więc nic po stronie wołającego nie zmienia treści."""
-    del kontekst  # Wysyłka zapisuje dziennik sama; kontekst operatora nie wpływa na treść ani na składanie.
-    return _ponow_wysylke_zapisanej(cfg, conn, faktura_id, http=http)
+    return uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst, http=http)
 
 
 def wystaw_fakture(
@@ -2130,6 +2128,20 @@ def wznow_plan_faktury(
     data_wystawienia = (
         date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
     )
+    if status == "robocza" and ksef_proba.ma_probe(conn, faktura_id):
+        # Próba wysyłki była (i jest zamknięta jako „nie doszła”), więc plan nie wraca do `czeka`: powrót
+        # czyściłby powiązanie z fakturą, a jej treść wolno wysłać ponownie. Plan zostaje `wystawiana`,
+        # domyka go ponowienie, a potem to wznowienie bez wysyłki.
+        return WynikWznowienia(
+            plan_id,
+            "wystawiana",
+            faktura_id,
+            numer,
+            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
+            f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
+            f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",
+        )
     if status == "robocza":
         # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
         # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
@@ -4120,6 +4132,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -4144,6 +4157,7 @@ def zapisz_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -4167,6 +4181,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
@@ -4194,6 +4209,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 
@@ -4265,6 +4281,28 @@ def podstawa_zaliczek_uproszczonych(
 ) -> PodstawaUproszczona | None:
     """Wpisana podstawa zaliczek uproszczonych roku `rok` albo `None`. Czysty odczyt."""
     return uslugi_zaliczki_sposob.podstawa_uproszczona(conn, rok=rok)
+
+
+def zapisz_przychod_roku_malego_podatnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    kwota: str | None,
+) -> Decimal:
+    """Przychód roku `rok` wraz z należnym VAT, wpisany przez podatnika, gdy program nie zna go z ewidencji
+    (art. 5a pkt 20 PIT). Ten sam zapis co `maly-podatnik przychod zapisz` w CLI. `cfg` jest pierwszy, jak u każdego
+    adaptera: okno, strona i CLI wołają go tak samo."""
+    return uslugi_maly_podatnik.zapisz_przychod(conn, kontekst=kontekst, rok=rok, kwota=kwota)
+
+
+def przychod_malego_podatnika_zdaniem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> str:
+    """Przychód roku `rok` do limitu zdaniem: kwota, jej źródło i obie wartości. Ten sam odczyt co
+    `maly-podatnik przychod pokaz` w CLI, okno i strona. Czysty odczyt."""
+    return uslugi_maly_podatnik.przychod_zdaniem(conn, rok=rok)
 
 
 def zaplac_fakture_kasowo(
@@ -4383,6 +4421,7 @@ def popraw_profil_podatkowy(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
     podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu. Osobna czynność od
@@ -4407,6 +4446,7 @@ def popraw_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         podstawa_przejscia=podstawa_przejscia,
     )
 
@@ -6793,6 +6833,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6818,6 +6859,7 @@ def zatwierdz_dopasowanie(
         zaplata_mpp=zaplata_mpp,
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 
@@ -6924,6 +6966,7 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
@@ -6935,6 +6978,7 @@ def rozdziel_zaplate_zakupu(
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
         zaplata_mpp=zaplata_mpp,
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 
@@ -6988,6 +7032,7 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
@@ -6997,6 +7042,7 @@ def rozdziel_wplate(
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
+        zgoda_na_nadplate=zgoda_na_nadplate,
     )
 
 

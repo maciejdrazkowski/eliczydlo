@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from tests.test_gui_vat_ue import watek_gotowy
 
 
 def _kreator(qtbot, pomost_zadan, cfg, watek) -> KreatorFakturyDialog:

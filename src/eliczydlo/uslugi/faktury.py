@@ -609,6 +609,138 @@ def _data_wystawienia_z_xml(conn: sqlite3.Connection, faktura_id: int) -> date |
         return None
 
 
+def _wymagaj_ponowienia_korekty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    szkic_id: int,
+    numer: str,
+    dane: DaneFaktury,
+) -> None:
+    """Korekta FK po nieudanej próbie. W spółce ponowienie odmawia: dekretacja nie księguje FK, a wysyłka
+    zostawiłaby korektę w KSeF bez storna. W JDG ponowienie zostaje, z kontrolami KPiR tej korekty."""
+    wiersz = conn.execute(
+        "SELECT k.id, k.numer, s.typ_korekty FROM faktura_sprzedazy AS s "
+        "JOIN faktura_sprzedazy AS k ON k.id = s.koryguje_fakture_id WHERE s.id = ?",
+        (szkic_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise FakturyError(
+            f"Korekta {numer} nie wskazuje faktury korygowanej, więc nie ma czego sprawdzić. Nic nie wysłano.",
+            kod="faktury.ponow_bez_korygowanej",
+        )
+    korygowana_id, korygowana_numer, typ_korekty = int(wiersz[0]), str(wiersz[1]), wiersz[2]
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            f"Korekta {numer} (id={szkic_id}) po nieudanej próbie nie jest wysyłana ponownie: w spółce ponowienie "
+            "nie księguje korekty (dekretacja odmawia FK), więc zostawiłoby ją w KSeF bez storna. Nic nie wysłano.\n"
+            "CO ZROBIĆ: (1) ta sama korekta tego samego dnia: `python -m eliczydlo faktury koryguj --faktura "
+            f"{korygowana_numer} ...` z tymi samymi danymi wznówi ten szkic; zmieniona treść odmówi przed wysyłką. "
+            f"(2) szkic nie do wznowienia: `python -m eliczydlo faktury zamknij-szkic --id {szkic_id} --uzasadnienie "
+            "\"...\" --potwierdzam`.",
+            kod="faktury.ponow_fk_w_spolce",
+        )
+    druga = conn.execute(
+        "SELECT numer, status FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? AND id <> ? "
+        "AND status IN ('wyslana', 'przyjeta', 'offline') LIMIT 1",
+        (korygowana_id, szkic_id),
+    ).fetchone()
+    if druga is not None:
+        raise FakturyError(
+            f"Fakturę {korygowana_numer} już koryguje {druga[0]} (status {druga[1]!r}). Ponowienie {numer} dałoby "
+            "drugą korektę tej samej sprzedaży. Nic nie wysłano.",
+            kod="faktury.ponow_druga_korekta",
+        )
+    rok, _miesiac, data_zdarzenia = _okres_kpir_korekty(
+        conn,
+        korygowana_id=korygowana_id,
+        numer_korygowanej=korygowana_numer,
+        typ_korekty=typ_korekty,
+        data_wystawienia=dane.data_wystawienia,
+    )
+    kpir_model.wymagaj_remanent(conn, rok)
+    _wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    from eliczydlo.uslugi import zamkniecie_okresu
+
+    if zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres_miesieczny(data_zdarzenia)):
+        raise FakturyError(
+            f"Miesiąc {okres_miesieczny(data_zdarzenia)} w KPiR jest zamknięty, a korekta {numer} zapisałaby wpis "
+            "w tym miesiącu. Nic nie wysłano.",
+            kod="faktury.ponow_zamkniety_miesiac",
+        )
+
+
+def _wymagaj_ponowienia_ksiegowego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    przygotowane: faktury_wystaw.PrzygotowanePonowienie,
+) -> None:
+    """Kontrole księgowe zwykłego wystawienia i wznowienia szkicu, na danych z zapisanego XML i bazy: te same funkcje,
+    nie drugie kopie. Od pierwszej próby mogły minąć tygodnie, więc zamknięty miesiąc KPiR, remanent,
+    koniec działalności, okres ksiąg i JPK, dekret spółki oraz zaliczki ROZ sprawdza się tu PRZED wysyłką i logowaniem."""
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    szkic_id = przygotowane.szkic.id
+    seria = przygotowane.seria
+    dane = faktury_odtworz.odtworz_z_bazy(conn, szkic_id)
+
+    okres_vat = rv_model.okres_sprzedazy(conn, szkic_id)
+    if rv_model.okres_zamkniety_jpk(conn, okres_vat):
+        raise FakturyError(
+            f"JPK za {okres_vat} jest złożony albo wysłany bez znanego wyniku, a faktura {przygotowane.szkic.numer} "
+            "trafiłaby do rejestru tego okresu. Nic nie wysłano.",
+            kod="faktury.ponow_zamkniety_jpk",
+        )
+
+    if seria == "FK":
+        _wymagaj_ponowienia_korekty(cfg, conn, szkic_id, przygotowane.szkic.numer, dane)
+        return
+
+    spolka = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
+    if seria != "ZAL" and not dane.faktura_do_paragonu and not spolka:
+        _sprawdz_przychod_kpir_przed_numerem(cfg, conn, dane)
+    termin = faktury_odtworz.termin_platnosci_z_xml(conn, szkic_id)
+    if spolka:
+        if seria == "ROZ":
+            uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(seria, termin)
+        uslugi_ksiegi_dokumenty._sprawdz_dekret_przed_numerem(
+            conn, seria=seria, dane=dane, termin=termin, konta=None
+        )
+    if seria == "ROZ":
+        zaliczki_ids = faktury_odtworz.zaliczki_rozliczenia_ids(conn, szkic_id)
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(
+            conn, seria, zaliczki_ids, nabywca_nip=dane.nabywca.nip or ""
+        )
+        faktury_wystaw.sprawdz_tozsamosc_zaliczek(
+            conn,
+            zaliczki_ids,
+            rodzaj_id=dane.nabywca.rodzaj_id or "",
+            kod_kraju=dane.nabywca.kod_kraju or "",
+            waluta=dane.waluta,
+        )
+
+
+def ponow_wysylke_zapisanej(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    http: httpx.Client | None = None,
+) -> faktury_wystaw.WynikPonowienia:
+    """Ponowienie wysyłki szkicu po próbie bez wyniku: jedna usługa dla CLI, okna, strony i kolejki. Kontrole
+    księgowe stoją przed wysyłką i logowaniem, a kontekst operatora niesie `operacja` do dziennika."""
+    with operacja(conn, kontekst):
+        return faktury_wystaw.ponow_wysylke_zapisanej(
+            cfg,
+            conn,
+            faktura_id,
+            http=http,
+            sprawdz_przed_wysylka=lambda przygotowane: _wymagaj_ponowienia_ksiegowego(cfg, conn, przygotowane),
+        )
+
+
 def dokoncz_ksiegowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -835,12 +967,12 @@ def _certyfikat_kod_ii(cfg: Konfiguracja, srodowisko: str, *, offline: bool) -> 
     return wczytaj_certyfikat_offline_ksef(cfg, srodowisko)
 
 
-def _certyfikat_kod_ii_przy_wystawieniu(
+def certyfikat_kod_ii_przy_wystawieniu(
     cfg: Konfiguracja, srodowisko: str, *, offline: bool
 ) -> CertyfikatOffline | None:
     """Przy wystawieniu brak albo błąd certyfikatu nie zatrzymuje faktury: PDF
-    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje oddążenie
-    PDF-u przed dosyłką (`odswiez_wizualizacje`)."""
+    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje odświeżenie
+    PDF-u przed dosyłką (`odswiez_wizualizacje`). Wołają ją oba tory ksiąg, JDG i spółka."""
     try:
         return _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError):
@@ -1519,7 +1651,7 @@ def wystaw_i_zaksieguj(
             )
 
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-            kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
+            kod_ii = certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
             bez_pdf = wizualizacja.pdf_bez_kodu_ii(
                 offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii

@@ -227,6 +227,7 @@ class WynikDopasowania:
     dopasowane_automatycznie: tuple[int, ...]  # id dopasowanych pozycji wyciągu
     do_przejrzenia: list[WierszDoPrzejrzenia]
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # wypłaty z rachunku walutowego przypisane automatycznie, patrz `RaportDopasowania`
 
 
 def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["PozycjaNierozliczona", ...]:
@@ -270,6 +271,7 @@ def dopasuj_i_eksportuj(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
             eksport=eksportuj_wyciagi(cfg, conn),
+            ostrzezenia=raport.ostrzezenia,
         )
 
 
@@ -305,6 +307,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     data_zlecenia: date | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -337,6 +340,7 @@ def zatwierdz_dopasowanie(
             # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
             data_zlecenia=data_zlecenia,
+            zgoda_na_nadplate=zgoda_na_nadplate,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -383,13 +387,14 @@ def rozdziel_wplate(
     *,
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
     i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy)
+        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
 
 
 def ustaw_date_zlecenia(
@@ -481,14 +486,18 @@ def rozdziel_zaplate_zakupu(
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
     zaplata_mpp: bool | None = None,
+    zgoda_na_nadplate: bool = False,
 ) -> None:
     """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
     Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
-    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`)."""
+    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`).
+    `zgoda_na_nadplate` pozwala przypisać przydział większy niż reszta faktury; raport rozrachunków pokaże kwotę do zwrotu."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp)
+        bank_dopasowanie.rozdziel_zaplate_zakupu(
+            conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp, zgoda_na_nadplate=zgoda_na_nadplate
+        )
 
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:

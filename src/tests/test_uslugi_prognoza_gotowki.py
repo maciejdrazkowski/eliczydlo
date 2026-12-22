@@ -400,6 +400,30 @@ def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     assert not any("JPK_V7M" in u for u in bez_vat.uwagi)
 
 
+def test_odmowa_bramki_kwartalnej_zaliczki_w_miesiacu_1_i_2_zostaje_bez_kwoty_z_powodem(tmp_path, conn):
+    """Start 1.01.2026, zaliczki kwartalne, bez odpowiedzi o wcześniejszej działalności: bramka art. 22k odmawia PIT.
+    Zaliczka za styczeń (termin 20.02.2026) i za luty (termin 20.03.2026) nie ma kwoty, więc obie stoją w „bez kwoty”
+    z powodem odmowy. Wcześniej filtr kwartalny gubił je w miesiącach 1 i 2, a powód znika z prognozy."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 1, 5))
+
+    pit = [p.opis for p in dane.bez_kwoty if p.opis.startswith("PIT-36L za 2026-0")]
+    assert any(o.startswith("PIT-36L za 2026-01: ") and "odpowiedzi" in o for o in pit), pit
+    assert any(o.startswith("PIT-36L za 2026-02: ") and "odpowiedzi" in o for o in pit), pit
+
+
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
     """Rok bez zakodowanych stawek: silnik kwot odmawia przy PIT-36L i składce
     zdrowotnej. Każda z tych pozycji ma własny powód przy pozycji bez kwoty,
@@ -1175,6 +1199,35 @@ def test_korekta_czesciowa_zakupu_bez_terminu_pomniejsza_fakture_w_oknie(tmp_pat
     assert dane.okno_30.wydatki - bez.okno_30.wydatki == Decimal("1107.00")
 
 
+# Faktura 100,00 zł, korekta -30,00 zł bez terminu, zapłata gotówką. Należność po korekcie to 70,00 zł.
+# Ręcznie: 70 - 70 = 0 (nic do zapłaty), 70 - 60 = 10 (do zapłaty), 70 - 80 = -10 (nadpłata).
+@pytest.mark.parametrize(
+    ("numer", "zaplata", "oczekiwane"),
+    [
+        ("FZ/2026/SALDO-70", "70.00", ()),
+        ("FZ/2026/SALDO-60", "60.00", (("FZ/2026/SALDO-60", Decimal("10.00")),)),
+        ("FZ/2026/SALDO-80", "80.00", (("FZ/2026/SALDO-80", Decimal("-10.00")),)),
+    ],
+)
+def test_zaplata_rowna_naleznosci_po_korekcie_zeruje_pozycje(tmp_path, conn, numer, zaplata, oczekiwane):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer=numer, data="2026-11-20", brutto="100.00")
+    _dopisz_xml_zakupu(conn, tmp_path, numer, "2026-12-20")
+    _faktura_zakupu(conn, numer=f"{numer}-K", data="2026-12-01", brutto="-30.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, f"{numer}-K", f"KSEF-{numer}")
+    id_faktury = conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", (numer,)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2026-12-01', ?)",
+        (id_faktury, zaplata),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert tuple((z.numer, z.brutto) for z in dane.zakupy) == oczekiwane
+
+
 @dataclass(frozen=True)
 class _PozycjaPlatnosci:
     """Pozycja `platnosci_miesiaca` w kształcie, którego czyta prognoza (bez silnika kwot)."""
@@ -1423,6 +1476,85 @@ def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
 
     assert len(salda) == 1
     assert razem == Decimal("520.00")
+
+
+def test_pozycja_samych_odsetek_jest_odsetkami_a_nie_wplata_zero_zl(monkeypatch):
+    # Odsetki od zaliczek do dnia złożenia zeznania (`brakuje` 0) są płatne odsetkami: 238 zł, a nie wiersz 0 zł.
+    # Odmowa odsetek (`odsetki` None) zostaje z powodem w `bez_kwoty`, bez kwoty. Lista zaległości jest tu zastąpiona,
+    # bo test sprawdza tylko prognozę z pozycji.
+    z_odsetkami = uslugi_zaleglosci.Zaleglosc(
+        obowiazek="Zaliczka PIT-36L",
+        czego_brak="odsetki",
+        okres="2027-01",
+        termin=date(2027, 2, 22),
+        termin_ustawowy=date(2027, 2, 22),
+        dni_po_terminie=0,
+        brakuje=Decimal("0"),
+        zdanie="Odsetki za zwłokę do 02.05.2028: 238 zł.",
+        naprawa="",
+        odsetki=Decimal("238"),
+    )
+    bez_odsetek = uslugi_zaleglosci.Zaleglosc(
+        obowiazek="Zaliczka PIT-36L",
+        czego_brak="odsetki",
+        okres="2027-06",
+        termin=date(2027, 7, 20),
+        termin_ustawowy=date(2027, 7, 20),
+        dni_po_terminie=0,
+        brakuje=Decimal("0"),
+        zdanie="Odsetek za zwłokę program nie liczy: brak stawki.",
+        naprawa="",
+        odsetki_odmowa="brak stawki odsetek",
+    )
+    raport = uslugi_zaleglosci.Zaleglosci(
+        na_dzien=date(2028, 5, 3), pozycje=(z_odsetkami, bez_odsetek), nie_sprawdzono=()
+    )
+    monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, dzisiaj: raport)
+
+    wplaty, bez_kwoty, _ = uslugi_prognoza._zaleglosci_prognozy(None, None, date(2028, 5, 3))
+
+    assert [(w.nazwa, w.kwota) for w in wplaty] == [("Zaliczka PIT-36L: odsetki (po terminie)", Decimal("238"))]
+    assert [b.termin for b in bez_kwoty] == [date(2027, 7, 20)]
+
+
+def test_odsetki_zaliczki_wchodza_do_wydatkow_obu_okien_bez_wiersza_zero_zl(tmp_path, conn, monkeypatch):
+    # Zaległości: VAT 1 000 zł do wpłaty i same odsetki od zaliczek 238 zł (`brakuje` 0). Rozliczenia miesięcy są
+    # zastąpione pustką, a w bazie nie ma faktur zakupu, więc wydatki okna 30 i 90 dni to 1 000 + 238 = 1 238 zł.
+    # Bez odsetek w sumie wyszłoby 1 000 zł, a wiersz z kwotą `brakuje` pokazałby „0,00 zł”.
+    def zaleglosc(obowiazek: str, czego_brak: str, brakuje: str, **pola) -> uslugi_zaleglosci.Zaleglosc:
+        return uslugi_zaleglosci.Zaleglosc(
+            obowiazek=obowiazek,
+            czego_brak=czego_brak,
+            okres="2026-10",
+            termin=date(2026, 11, 20),
+            termin_ustawowy=date(2026, 11, 20),
+            dni_po_terminie=17,
+            brakuje=Decimal(brakuje),
+            zdanie="",
+            naprawa="",
+            **pola,
+        )
+
+    raport = uslugi_zaleglosci.Zaleglosci(
+        na_dzien=_NA_DZIEN,
+        pozycje=(
+            zaleglosc("VAT", "wpłata", "1000"),
+            zaleglosc("Zaliczka PIT-36L", "odsetki", "0", odsetki=Decimal("238")),
+        ),
+        nie_sprawdzono=(),
+    )
+    monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, dzisiaj: raport)
+    monkeypatch.setattr(uslugi_prognoza, "_wplaty_prognozy", lambda cfg, conn, na_dzien: ((), (), ()))
+    _zapisz_profil(conn)
+
+    dane = uslugi_prognoza.prognoza_gotowki(_cfg(tmp_path), conn, dzisiaj=_NA_DZIEN)
+
+    assert sorted((w.nazwa, w.pozostalo) for w in dane.wplaty) == [
+        ("VAT (po terminie)", Decimal("1000")),
+        ("Zaliczka PIT-36L: odsetki (po terminie)", Decimal("238")),
+    ]
+    assert dane.okno_30.wydatki == Decimal("1238")
+    assert dane.okno_90.wydatki == Decimal("1238")
 
 
 def test_rachunek_z_ukosnikiem_w_wyciagu_bierze_walute_z_kartoteki(conn):

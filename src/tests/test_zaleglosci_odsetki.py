@@ -251,9 +251,10 @@ def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odsetki_przez_z
 
 
 def test_zaliczka_2027_ma_odsetki_z_rejestru_stawek(tmp_path, conn):
-    # Styczeń 2027: strata w lutym obniża podatek narastająco do 1 520 zł; termin
-    # zaliczki za styczeń to 22.02.2027 (20.02 wypada w sobotę). Od 23.02 do 23.03 to
-    # 29 dni: 1 520 × 10,50 % × 29 / 365 = 12,68 zł, po zaokrągleniu 13 zł > 8,70 zł.
+    # Styczeń 2027: zaliczka 1 900 zł (10 000 × 19 %), termin 22.02.2027 (20.02 wypada w sobotę).
+    # Strata w lutym obniża podatek narastająco do 1 520 zł, ale styczniowa zaliczka minęła
+    # niezapłacona i jest wymagalna (art. 51 § 2 OP). Od 23.02 do 23.03 to 29 dni:
+    # 1 900 × 10,50 % × 29 / 365 = 15,85 zł, po zaokrągleniu 16 zł > 8,70 zł.
     _zaliczka_liniowca(conn, 2027, "10000")
     zasiej_koszt_kpir(conn, "2027-02", 2000)
 
@@ -261,7 +262,39 @@ def test_zaliczka_2027_ma_odsetki_z_rejestru_stawek(tmp_path, conn):
 
     zaliczki = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
     assert [(p.okres, p.brakuje, p.odsetki, p.odsetki_odmowa) for p in zaliczki] == [
-        ("2027-01", Decimal("1520"), Decimal("13"), None)
+        ("2027-01", Decimal("1900"), Decimal("16"), None)
     ]
-    assert "Odsetki za zwłokę do 23.03.2027: 13,00 zł." in zaliczki[0].zdanie
+    assert "Odsetki za zwłokę do 23.03.2027: 16,00 zł." in zaliczki[0].zdanie
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]
+
+
+def test_odsetki_od_kazdej_zaliczki_od_jej_terminu_przy_rosnacym_dochodzie(tmp_path, conn):
+    # Liniowiec, dochód 10 000 zł w każdym z trzech miesięcy 2027, bez wpłat. Zaliczki narastająco:
+    # styczeń 1 900 zł (termin 22.02), luty 3 800 zł (termin 22.03), marzec 5 700 zł (termin 20.04.2027, wtorek).
+    # Każda zaliczka ma transzę od swojego terminu. Dzisiaj 23.04.2027: 60 + 32 + 3 dni od kolejnych terminów.
+    # Odsetki: 1 900 × 10,50 % × 95 / 365 = 51,92 zł, czyli 52 zł. Jeden termin (22.02) od całych
+    # 5 700 zł dałby 5 700 × 10,50 % × 60 / 365 = 98,38 zł.
+    _zaliczka_liniowca(conn, 2027, "10000")
+    for miesiac, dzien in (
+        ("2027-02", date(2027, 2, 10)),
+        ("2027-03", date(2027, 3, 10)),
+    ):
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2027,
+            miesiac=miesiac,
+            data_zdarzenia=dzien,
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="9990001122",
+            nazwa_kontrahenta="Kontrahent",
+            opis="Faktura",
+            kwota_netto=Decimal("10000"),
+            nip_pracodawcow=[],
+        )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, 2027), conn, dzisiaj=date(2027, 4, 23))
+
+    zaliczki = [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
+    assert [(p.okres, p.brakuje, p.odsetki) for p in zaliczki] == [
+        ("2027-01", Decimal("5700"), Decimal("52"))
+    ]

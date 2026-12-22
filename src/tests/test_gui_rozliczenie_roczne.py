@@ -927,6 +927,7 @@ def test_dodanie_straty_zapisuje_wiersz_i_odswieza(
                 "rok": "2024",
                 "kwota": "30000",
                 "odliczono_przed": "0",
+                "jednorazowe_przed_programem": "nie",
                 "uwagi": "",
             },
         )
@@ -1060,7 +1061,7 @@ def test_wylicz_z_ksiag_za_rok_z_dochodem_odmawia_bez_straty(
     """
     cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
     try:
-        _przyjmij_pola(monkeypatch, rok="2026", odliczono_przed="0")
+        _przyjmij_pola(monkeypatch, rok="2026", odliczono_przed="0", jednorazowe_przed_programem="nie")
         with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
             ekran._przycisk_z_ksiag.click()
         assert len(zapadka_okien_bledu) == 1
