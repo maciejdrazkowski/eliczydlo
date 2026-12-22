@@ -20,7 +20,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError, VatUeError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -29,6 +29,7 @@ from eliczydlo.jpk import v7k
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
@@ -428,6 +429,19 @@ def test_wdt_bez_stawki_krajowej_zostaje_odmowa_pozycji_z_numerem_i_komenda(cfg_
     # VAT-UE za listopad nie niesie stawki krajowej, więc tam brak stawki nie odmawia.
     assert vat_dane.zbierz(conn, "2026-11") is not None
     # Stawka 23 % dla pozycji: listopad to dostawa 1000,00 (VAT 230,00) i sprzedaż 500,00 (VAT 115,00).
+    # SC1: bez stawki usługa JPK odmawia przed zapisem. Pliku nie ma, więc nie powstaje wiersz deklaracji za listopad.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="miesieczna")
+    deklaracje_przed = conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-11",)
+    ).fetchone()[0]
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-11", kontekst=kontekst_testowy())
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert numer in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7m_deklaracja WHERE okres = ?", ("2026-11",)
+    ).fetchone()[0] == deklaracje_przed
+
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
     dane = jpk_dane.zbierz(conn, "2026-11")
     assert (dane.k_19, dane.k_20) == (Decimal("1500.00"), Decimal("345.00"))
@@ -756,6 +770,19 @@ def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baz
     assert len(odmowy) == 1
     assert dowod in odmowy[0]
     assert "nie potwierdzisz" in odmowy[0]
+
+    # SC1: plik za grudzień z odmową nie powstaje. Usługa zatrzymuje się przed zapisem, więc wiersz deklaracji za
+    # grudzień nie przybywa.
+    deklaracje_przed = conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)
+    ).fetchone()[0]
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
+    assert blad.value.kod == "jpk.brak_stawki_krajowej"
+    assert dowod in str(blad.value)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM jpk_v7k_deklaracja WHERE okres = ?", ("2026-12",)
+    ).fetchone()[0] == deklaracje_przed
 
     stan = vat_dane.zbierz(conn, "2026-12")
     assert not any(dowod in o for o in stan.ostrzezenia)
