@@ -1822,3 +1822,22 @@ def test_vat_ue_dowod_po_terminie_idzie_korekta_z_uwaga_bez_odmowy(cfg_i_baza):
     xml = wynik.sciezka_xml.read_bytes()
     assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
     assert b"<P_Dc>20000</P_Dc>" in xml
+
+
+def test_vat_ue_wdt_z_15_05_dowod_02_08_korekta_za_czerwiec_bez_odmowy(cfg_i_baza):
+    """WDT z 15.05.2027 ma obowiązek 15.06.2027, więc okres 2027-06 (art. 20 ust. 1 i 5 ustawy o VAT). Dowód z 02.08.2027
+    przyszedł po terminie deklaracji za czerwiec (25.07.2027), więc 0 % wraca do czerwca korektą (art. 42 ust. 12a).
+    VAT-UE za czerwiec niesie 20 000,00 zł z uwagą, a uwaga nie odmawia ani informacji, ani pliku."""
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-05-15")
+    _dowod(conn, data=date(2027, 8, 2))
+
+    stan = vat_dane.zbierz(conn, "2027-06")
+    assert stan.pozycje == {("WDT", "DE", "123456789", 1): 20000}
+    assert stan.wykluczone == ()
+    assert any("art. 42 ust. 12a" in o and "WEW/2027/0001" in o for o in stan.ostrzezenia)
+
+    wynik = uslugi_vat_ue.generuj(cfg, conn, "2027-06", "VAT-UE", kontekst=_kontekst(), data_wytworzenia=_WYTWORZONO)
+    xml = wynik.sciezka_xml.read_bytes()
+    assert WalidatorXSD(_XSD / vat_xml.PLIK_XSD_VAT_UE).waliduj(xml).ok
+    assert b"<P_Dc>20000</P_Dc>" in xml
