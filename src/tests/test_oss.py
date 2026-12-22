@@ -807,3 +807,44 @@ def test_kwartal_po_zakonczeniu_nie_trafia_do_skrzynki_viu_do(cfg_i_baza):
     assert uslugi_skrzynka._kwartaly_viu_do_niezlozone(conn, date(2027, 8, 1)) == [(2027, 1), (2027, 2)]
     uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 4, 1))
     assert uslugi_skrzynka._kwartaly_viu_do_niezlozone(conn, date(2027, 8, 1)) == [(2027, 1)]
+
+
+# --- złożenie VIU-DO: rejestracja, kwartał i data (art. 130c) ---------------------------------
+
+
+def test_zlozenie_viu_do_bez_rejestracji_odmawia_i_nic_nie_zapisuje(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje(conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20))
+    assert blad.value.kod == "oss.brak_rejestracji"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+def test_zlozenie_viu_do_za_kwartal_przed_rejestracja_odmawia(cfg_i_baza):
+    """Rejestracja 1.05.2027: I kwartał kończy się 31.03.2027, przed rejestracją, więc nie ma za niego VIU-DO."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 5, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje(conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 6, 10))
+    assert blad.value.kod == "oss.kwartal_przed_rejestracja"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+def test_zlozenie_viu_do_przed_koncem_kwartalu_odmawia_i_nic_nie_zapisuje(cfg_i_baza):
+    """Scenariusz z recenzji: 10.04.2027 składa się I kwartał, a wybrano II. Koniec II kwartału to 30.06.2027,
+    więc złożenie z 10.04.2027 nie jest po nim i odmowa nie zostawia wpisu."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje(conn, kontekst=_kontekst(), rok=2027, kwartal=2, zlozono=date(2027, 4, 10))
+    assert blad.value.kod == "oss.zlozenie_przed_koncem_kwartalu"
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+def test_zlozenie_viu_do_dzien_po_koncu_kwartalu_przechodzi(cfg_i_baza):
+    """Granica: 1.04.2027 to pierwszy dzień po końcu I kwartału 2027 (31.03), więc złożenie jest przyjęte."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    wpis_id = uslugi_oss.zloz_deklaracje(conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 1))
+    assert wpis_id > 0
+    assert conn.execute("SELECT okres FROM zlozenie WHERE id = ?", (wpis_id,)).fetchone()[0] == "2027-03"

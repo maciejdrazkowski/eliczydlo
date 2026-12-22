@@ -20,7 +20,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
-from eliczydlo.oss.model import czy_numer_im, koniec_miesiaca, zaokr
+from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, zaokr
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -147,6 +147,29 @@ def ustaw_kurs_ebc(
         )
 
 
+def _sprawdz_zlozenie_viu_do(conn: sqlite3.Connection, *, koniec: date, zlozono: date) -> None:
+    """VIU-DO odnotowuje się tylko po rejestracji, za kwartał, który nie kończy się przed nią, i po końcu tego
+    kwartału (art. 130c ustawy o VAT). Program nie zgaduje, za który kwartał i kiedy składa się deklarację."""
+    poczatek = sprzedaz.rejestracja(conn)
+    if poczatek is None:
+        raise OssError(
+            "Podatnik nie jest zarejestrowany w OSS, więc nie ma VIU-DO do odnotowania. Najpierw `oss zarejestruj`.",
+            kod="oss.brak_rejestracji",
+        )
+    if koniec < poczatek:
+        raise OssError(
+            f"Kwartał kończy się {koniec.isoformat()}, przed rejestracją w OSS od {poczatek.isoformat()}. "
+            "Za taki kwartał nie ma VIU-DO.",
+            kod="oss.kwartal_przed_rejestracja",
+        )
+    if zlozono <= koniec:
+        raise OssError(
+            f"Złożenie {zlozono.isoformat()} nie jest późniejsze niż koniec kwartału ({koniec.isoformat()}). "
+            "VIU-DO składa się po zakończeniu kwartału, którego dotyczy.",
+            kod="oss.zlozenie_przed_koncem_kwartalu",
+        )
+
+
 def zloz_deklaracje(
     conn: sqlite3.Connection,
     *,
@@ -158,7 +181,9 @@ def zloz_deklaracje(
 ) -> int:
     """Odnotowuje złożenie VIU-DO za kwartał (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
     okres = sprzedaz.okres_viu_do(rok, kwartal)
+    koniec = koniec_kwartalu(rok, kwartal)
     with operacja(conn, kontekst), transakcja(conn):
+        _sprawdz_zlozenie_viu_do(conn, koniec=koniec, zlozono=zlozono)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,

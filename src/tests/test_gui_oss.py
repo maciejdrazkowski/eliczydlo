@@ -163,6 +163,12 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
         ekran.zapisz_kurs()
     assert "Kurs EBC zapisany." in ekran._wynik.toPlainText()
 
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, '2026-12-01')")
+        conn.commit()
+    finally:
+        conn.close()
     ekran._rok_zlozenia.setText("2027")
     ekran._kwartal_zlozenia.setCurrentIndex(1)  # I kwartał; pozycja 0 to pusty wybór
     ekran._dzien_zlozenia.setText("2027-04-20")

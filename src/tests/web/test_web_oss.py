@@ -48,6 +48,11 @@ def _wsto(conn, nr: int, *, data: str = "2027-02-10", netto: str = "2000.00") ->
     return faktura_id
 
 
+def _rejestracja_w_bazie(baza_ksiegowa, data: str = "2026-12-01") -> None:
+    baza_ksiegowa.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)", (data,))
+    baza_ksiegowa.commit()
+
+
 def test_strona_oss_pokazuje_prog_i_wszystkie_formularze(klient, konto, zegar):
     zaloguj(klient, zegar)
     odp = klient.get("/oss")
@@ -129,6 +134,7 @@ def test_kurs_ebc_bez_zrodla_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, us
 @pokrywa_mutacje("zloz_viu_do")
 def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
     odp = klient.post(
         "/oss/zloz",
         data={
@@ -178,6 +184,24 @@ def test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, usta
         },
     )
     assert "Podaj rok deklaracji VIU-DO" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_bez_rejestracji_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/zloz",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-oss-zloz-bez-rejestracji-0123",
+            "rok": "2027",
+            "kwartal": "1",
+            "zlozono": "2027-04-20",
+            "identyfikator": "",
+        },
+    )
+    assert "Podatnik nie jest zarejestrowany w OSS" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
 
 
