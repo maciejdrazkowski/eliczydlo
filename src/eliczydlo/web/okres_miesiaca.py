@@ -255,7 +255,7 @@ def okres_formularza(okres: str) -> str:
 
 
 def odpowiedz_wyniku(
-    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, odswiez_widok: bool = False
+    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, odswiez_widok: bool = True
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca

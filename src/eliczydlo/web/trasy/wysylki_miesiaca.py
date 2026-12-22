@@ -213,7 +213,9 @@ def odnotuj_zlozenie(
             )
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "wysylki_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)
 
 
@@ -251,5 +253,7 @@ def zmien_status_zlozenia(
             )
             return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_zmien_status", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "wysylki_zmien_status", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)

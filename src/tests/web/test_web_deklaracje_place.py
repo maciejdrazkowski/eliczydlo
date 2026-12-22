@@ -307,6 +307,28 @@ def test_dywidenda_zapisuje_wiersz_z_podatkiem_i_terminem(klient, konto, csrf_se
 
 @pokrywa_mutacje("zapisz_dywidende")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_po_odmowie_zapisuje_sie_tym_samym_tokenem(klient, konto, csrf_sesji, ustawienia):
+    """Brak daty wypłaty to odmowa przed zapisem: poprawiona data z tym samym tokenem daje wiersz.
+    Uchwała 30.06.2027, wypłata 15.07.2027, 10 000 zł: PIT 19 % = 1 900 zł. Bez flagi odmowy token zostaje
+    zamknięty i poprawka dostaje tę samą odmowę."""
+    pola = {
+        "rodzaj": "dywidenda",
+        "wspolnik": "Wspólnik Pierwszy",
+        "rok_obrotowy": "2026",
+        "uchwala": "2027-06-30",
+        "dzien_dywidendy": "2027-07-01",
+        "kwota": "10000",
+    }
+    bez_daty = _post(klient, csrf_sesji, "/dywidenda/zapisz", **pola)
+    assert "komunikat-blad" in bez_daty.text, bez_daty.text
+    dobra = _post(klient, csrf_sesji, "/dywidenda/zapisz", wyplata="2027-07-15", **pola)
+    assert "komunikat-blad" not in dobra.text, dobra.text
+    assert "podatek 19 % 1900 zł" in tekst_widoczny(dobra.text)
+    assert wiersze(ustawienia, "SELECT pit_grosze FROM dywidenda") == [(190000,)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,

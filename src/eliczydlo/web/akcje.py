@@ -96,16 +96,17 @@ def uruchom(
     token: str,
     wykonaj: Callable[[KontekstEkranu], str | Sequence[str] | Wynik],
     odswiez: str = "",
-    odswiez_sam: bool = False,
+    odswiez_sam: bool = True,
     odmowa_zwalnia_token: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
-    `odswiez_sam` (po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
+    `odswiez_sam` (domyślnie, po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
     Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
-    jest nowym zapisem; ze starym tokenem wracałby wynik pierwszego. `odmowa_zwalnia_token` zwalnia token
+    jest nowym zapisem; ze starym tokenem wracałby wynik pierwszego. Nie zależy to od `odswiez`: formularz
+    stoi na tym samym ekranie także wtedy, gdy trasa nie podaje adresu widoku. `odmowa_zwalnia_token` zwalnia token
     po odmowie, żeby poprawione dane przeszły bez przeładowania, i jest tylko dla usługi, która odmawia
     przed pierwszym zapisem (patrz `operacje.jednorazowo`)."""
     with otworz(request, ekran) as kon:
@@ -132,7 +133,7 @@ def uruchom(
         },
         status_code=409 if stan == "w_toku" else 200,
     )
-    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano":
+    if odswiez_sam and "blad" not in wynik and stan == "wykonano":
         odpowiedz.headers["HX-Refresh"] = "true"
     return odpowiedz
 

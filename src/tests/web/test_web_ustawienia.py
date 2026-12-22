@@ -255,6 +255,21 @@ def test_zmiana_srodowiska_z_potwierdzeniem_zapisuje_slad_i_wybor_sesji(klient, 
     assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
 
 
+@pokrywa_mutacje("zmien_srodowisko_ksef")
+def test_literowka_we_frazie_nie_zamyka_tokenu_zmiany_srodowiska(klient, konto, csrf_sesji, ustawienia, web_db):
+    """Literówka we frazie to odmowa przed zmianą środowiska: ten sam token wraca do poprawnej frazy
+    i zmiana przechodzi. Bez flagi odmowy token zostaje zamknięty i poprawka dostaje tę samą odmowę.
+    Po udanej zmianie odpowiedź niesie HX-Refresh, więc formularz dostaje nowy token."""
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    zla = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}X")
+    assert "komunikat-blad" in zla.text and "Wpisz dokładnie" in zla.text
+    dobra = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}")
+    assert dobra.status_code == 200 and f"{domyslne.upper()} → {inne.upper()}" in dobra.text
+    assert dobra.headers.get("HX-Refresh") == "true"
+    assert _env_sesji(web_db, ustawienia) == inne
+
+
 def test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika(klient, konto, csrf_sesji, ustawienia, web_db):
     domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
     inne = "prod" if domyslne == "test" else "test"
