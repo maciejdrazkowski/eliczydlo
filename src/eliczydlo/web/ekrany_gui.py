@@ -229,7 +229,7 @@ ELEMENTY: tuple[ElementGui, ...] = (
     ),
     ElementGui(
         "dialogi_zgloszenia_zus", "dialogi", "gui/dialogi_zgloszenia_zus.py",
-        "Zgłoszenia ZUS w KEDU 5.7 na ekranie Osoby i umowy: ZUA, ZZA, ZWUA dla każdej formy, ZPA dla spółki", "5",
+        "Zgłoszenia ZUS w KEDU 5.7 na ekranie Osoby i umowy: ZUA, ZZA, ZWUA dla każdej formy", "5",
     ),
     ElementGui(
         "dialogi_wspolnik",
