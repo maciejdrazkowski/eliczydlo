@@ -529,7 +529,8 @@ def test_kwartalna_czynny_bez_odpowiedzi_o_metode_odmawia(spolka):
             metoda_kasowa=None,
         )
 
-    assert blad.value.kod == "podatki.profil"
+    # Brak odpowiedzi o metodę odmawia kartoteka spółki (`uslugi.vat_spolki._sprawdz_jpk`), tak jak przy miesięcznej.
+    assert blad.value.kod == "podatki.status_vat_spolki"
     assert _ile(conn, "profil_vat_spolki") == 0
 
 

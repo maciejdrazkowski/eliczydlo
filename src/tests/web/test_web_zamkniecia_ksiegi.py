@@ -688,7 +688,8 @@ def test_cofniecie_nieistniejacej_wyceny_daje_odmowe_domeny_i_zwalnia_token(
         "/zamkniecia/wycena-cofnij",
         data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
     )
-    assert odp.status_code == 200
+    # Odmowa domeny to 409 dla każdego formularza (`web.wynik_strony.widok_wyniku`), także przy zwolnionym tokenie.
+    assert odp.status_code == 409, odp.text[:300]
     assert "Nie ma wyceny o numerze 999" in odp.text
     # Token zwolniony: ten sam token z tym samym numerem nie trafia w „wynik zakończony”, tylko znów odmawia domeny.
     ponownie = klient.post(
