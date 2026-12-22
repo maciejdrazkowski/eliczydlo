@@ -9896,7 +9896,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -9923,7 +9923,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
