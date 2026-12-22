@@ -814,7 +814,9 @@ _POLA_WALUTOWE_FAKTURY = frozenset(
 )
 #: Pola opcjonalne: brak wpisu albo pusty napis znaczy zwykłą fakturę (bez oznaczenia FP, bez zwolnienia SME).
 #: Zwolnienie SME nie ma wartości domyślnej: państwo wpisuje człowiek, a program go nie zgaduje.
-_POLA_OPCJONALNE_FAKTURY = frozenset({"faktura_do_paragonu", "zwolnienie_sme_kraj"})
+_POLA_OPCJONALNE_FAKTURY = frozenset(
+    {"faktura_do_paragonu", "zwolnienie_sme_kraj", "usluga_art19a_5pkt4", "usluga_okresowa"}
+)
 _POLA_POZYCJI_FAKTURY = frozenset(
     {
         "nazwa",
@@ -856,10 +858,10 @@ def _wiersze_pozycji_z_formularza(
     return wiersze
 
 
-def _usluga_budowlana(wartosc: object) -> bool:
-    """Tylko wartość logiczna: `bool("nie")` dałoby „tak” i późniejszy termin wystawienia faktury."""
+def _wartosc_logiczna(pole: str, wartosc: object) -> bool:
+    """Tylko wartość logiczna: `bool("nie")` dałoby „tak” i późniejszy termin wystawienia faktury albo VAT."""
     if not isinstance(wartosc, bool):
-        raise BladFormularzaFakturyError("usluga_budowlana", f"oczekiwano tak albo nie, otrzymano {wartosc!r}.")
+        raise BladFormularzaFakturyError(pole, f"oczekiwano tak albo nie, otrzymano {wartosc!r}.")
     return wartosc
 
 
@@ -909,7 +911,9 @@ def _przygotuj_dane_z_formularza(
             nabywca_adres_l1=str(pola["nabywca_adres_l1"]),
             nabywca_adres_l2=str(pola["nabywca_adres_l2"]),
             tryb_vat=str(pola["tryb_vat"]),
-            usluga_budowlana=_usluga_budowlana(pola.get("usluga_budowlana", False)),
+            usluga_budowlana=_wartosc_logiczna("usluga_budowlana", pola.get("usluga_budowlana", False)),
+            usluga_art19a_5pkt4=_wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)),
+            usluga_okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
             termin_platnosci=termin,
             waluta=str(pola["waluta"]),
             nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
@@ -1513,6 +1517,7 @@ def wystaw_fakture_z_planu(
         conn,
         data_sprzedazy=date.fromisoformat(str(pola["data_sprzedazy"])),
         data_wystawienia=data_planu,
+        okresowa=_wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)),
     )
     zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
         cfg,
@@ -8334,6 +8339,8 @@ def dodaj_szablon_cykliczny(
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
+    usluga_art19a_5pkt4: bool = False,
+    usluga_okresowa: bool = False,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
     wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
@@ -8354,6 +8361,8 @@ def dodaj_szablon_cykliczny(
         gtu=gtu,
         tp=tp,
         usluga_budowlana=usluga_budowlana,
+        usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+        usluga_okresowa=usluga_okresowa,
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,

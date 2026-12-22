@@ -763,7 +763,7 @@ def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, c
     )
     with pytest.raises(KpirError) as blad:
         uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
-            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1)
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
         )
     assert blad.value.kod == "kpir.po_zakonczeniu"
 

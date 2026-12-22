@@ -1094,6 +1094,7 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
         conn,
         data_sprzedazy=dane.data_sprzedazy,
         data_wystawienia=dane.data_wystawienia,
+        okresowa=dane.usluga_okresowa,
     )
     _wymagaj_nie_ryczalt(conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia, okresowa=dane.usluga_okresowa))
 

@@ -13,3 +13,12 @@ ALTER TABLE faktura_sprzedazy
 ALTER TABLE faktura_sprzedazy
     ADD COLUMN usluga_okresowa INTEGER NOT NULL DEFAULT 0
     CHECK (usluga_okresowa IN (0, 1));
+
+-- Szablon cykliczny niesie te same znaczniki, żeby plan (i faktura z planu) nie traciły ich po drodze.
+ALTER TABLE szablon_cykliczny
+    ADD COLUMN usluga_art19a_5pkt4 INTEGER NOT NULL DEFAULT 0
+    CHECK (usluga_art19a_5pkt4 IN (0, 1));
+
+ALTER TABLE szablon_cykliczny
+    ADD COLUMN usluga_okresowa INTEGER NOT NULL DEFAULT 0
+    CHECK (usluga_okresowa IN (0, 1));
