@@ -521,6 +521,15 @@ def test_ostrzezenia_vat_ue_tylko_dla_wdt_i_np_ii():
     assert _faktura(pozycje=(_poz("np I", "100.00"),)).ostrzezenia_vat_ue == ()
 
 
+def test_np_i_z_odwrotnym_obciazeniem_bez_ostrzezen_np_ii_i_vat_ue():
+    # Usługa dla firmy z USA (np I), nabywca rozlicza podatek (odwrotne obciążenie). Stawka to np I,
+    # nie np II, a informacja podsumowująca VAT UE dotyczy tylko WDT i np II (art. 100 ust. 1 pkt 1 i 4
+    # ustawy o VAT), więc żadne ostrzeżenie VAT UE nie powstaje. Przed poprawką były dwa: o np II i o informacji.
+    faktura = _faktura(pozycje=(_poz("np I", "100.00"),), nabywca=_NABYWCA_SPOZA_UE, nabywca_rozlicza=True)
+    assert faktura.czy_odwrotne_obciazenie is True
+    assert faktura.ostrzezenia_vat_ue == ()
+
+
 @pytest.mark.parametrize(("cena", "obowiazkowy"), [("3529.41", False), ("3529.42", True)])
 def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool):
     """Próg 15 000 zł obejmuje równowartość w walucie (art. 108a ust. 1a ustawy o VAT), po kursie VAT 4,2500:

@@ -906,7 +906,7 @@ class DaneFaktury:
                 "faktura z 0 WDT: stawka 0% wymaga, że sprzedawca jest zarejestrowany jako podatnik VAT UE "
                 "i nabywca ma ważny numer VAT UE (art. 42 ust. 1 ustawy o VAT). Program tego nie sprawdza w VIES."
             )
-        if self.czy_odwrotne_obciazenie:
+        if any(p.stawka_vat == "np II" for p in self.pozycje):
             ostrzezenia.append(
                 "faktura z np II (usługa z art. 28b): podatek rozlicza nabywca, a program nie sprawdza rejestracji."
             )
