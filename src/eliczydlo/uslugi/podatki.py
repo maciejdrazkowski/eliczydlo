@@ -1751,14 +1751,23 @@ def dane_platnosci(
 
     kwota_pit: Decimal | None = None
     kwota_skladka: Decimal | None = None
+    #: Powód odmowy PIT i składki (ich kwota zostaje „—”). Pusty, gdy wyliczenie się udało.
+    powod_pit_skladki = ""
     if not sp_cywilna:
         try:
             wynik = dane_zaliczki(cfg, conn, okres).wynik
             kwota_pit = wynik.zaliczka_biezaca
             kwota_skladka = wynik.skladka_zdrowotna
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_stawek_dla_roku":
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            # Brak profilu zostaje zatrzymaniem całej zakładki: bez profilu nie wiadomo ani formy,
+            # ani urzędu, więc nie ma podstawy do VAT (`test_brak_profilu_dane_platnosci_odmawia_zanim_vat`).
+            if isinstance(blad, PodatkiError) and blad.kod == "podatki.brak_profilu":
                 raise
+            # Każda inna odmowa wyliczenia PIT i składki (brak stawek, ryczałt, niekompletny rok,
+            # mieszane formy, brak okresu ubezpieczenia) dotyczy tylko tych dwóch pozycji. VAT liczy
+            # się z innych danych, więc nie może przepaść razem z nimi (tak jak w
+            # `rozliczenie._dane_pit_lub_powod`).
+            powod_pit_skladki = str(blad)
 
     wplacono_pit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -1856,7 +1865,7 @@ def dane_platnosci(
             odbiorca=odbiorca_us,
             nip=nip,
             symbol_formularza="PIT-36L",
-            instrukcja_rachunku=_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
             do_zaplaty_dec=dec_pit[2],
@@ -1872,7 +1881,7 @@ def dane_platnosci(
             odbiorca=ODBIORCA_ZUS,
             nip=nip,
             symbol_formularza="DRA",
-            instrukcja_rachunku=_INSTRUKCJA_RACHUNEK_SKLADKOWY,
+            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_RACHUNEK_SKLADKOWY,
             kwota_dec=dec_skl[0],
             wplacono_dec=dec_skl[1],
             do_zaplaty_dec=dec_skl[2],

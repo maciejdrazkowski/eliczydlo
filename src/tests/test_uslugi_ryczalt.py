@@ -23,8 +23,11 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul as rr
+from eliczydlo.rejestr_vat import model as rejestr_vat_model
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _NS = {"jpk": "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"}
 _WYTWORZONO = datetime(2027, 1, 10, 9, 0, 0, tzinfo=UTC)
@@ -941,6 +944,25 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
+
+
+def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
+    # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
+    # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
+    # z kwotą „—” i powodem, a VAT dostaje swoją kwotę zamiast zastąpienia całej zakładki komunikatem.
+    cfg, conn = baza
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
+    rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
+
+    pit, skladka, vat = dane.zobowiazania
+    assert pit.kwota == "—"
+    assert skladka.kwota == "—"
+    assert "'ryczalt'" in pit.instrukcja_rachunku
+    assert "'ryczalt'" in skladka.instrukcja_rachunku
+    assert vat.kwota_dec == Decimal("230.00")
+    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
     assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
 
     def krok_6() -> str:
