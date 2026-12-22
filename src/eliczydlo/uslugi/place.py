@@ -45,6 +45,7 @@ from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import pit8ar as place_pit8ar
 from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
+from eliczydlo.place.kartoteka import ZnacznikNiepelnosprawnosci as ZnacznikNiepelnosprawnosci
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
 from eliczydlo.podatki import kody_tytulu
@@ -173,6 +174,29 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     if b[1] is not None and b[1] < koniec_a:
         wynik.append((b[1] + timedelta(days=1), a[1]))
     return wynik
+
+
+def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
+    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
+    wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
+    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+    okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    wynik: set[str] = set()
+    for lista in lista_plac.lista_list(conn):
+        if lista.status != STATUS_ZATWIERDZONA:
+            continue
+        wyplata = lista.data_wyplaty.strftime("%Y-%m")
+        if wyplata not in okresy_dra:
+            continue
+        pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+        if _nachodzi(*przedzial, pierwszy, ostatni):
+            wynik.add(wyplata)
+    return sorted(wynik)
+
 
 
 def _zmienione_czesci(
@@ -706,7 +730,7 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
     zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_nachodzace(conn, przedzial):
+    for okres in _okresy_dra_z_listami(conn, przedzial):
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
@@ -2147,14 +2171,15 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
         return True
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
         return False
-    wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
+    rezygnacja = umowa.ppk_rezygnacja
+    wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
     if data_wyplaty < wznowienie:
         return False
     koniec_okna = wznowienie - timedelta(days=1)
 
     def ukonczyl_w_oknie(lata: int) -> bool:
         return obliczenia.wiek_na_dzien(urodzenie, koniec_okna) >= lata > obliczenia.wiek_na_dzien(
-            urodzenie, umowa.ppk_rezygnacja
+            urodzenie, rezygnacja
         )
 
     if ukonczyl_w_oknie(70):
@@ -7192,9 +7217,15 @@ def zamknij_znacznik_niepelnosprawnosci(
 
 
 def usun_znacznik_niepelnosprawnosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int, powod: str
 ) -> None:
-    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`."""
+    """Usuwa błędny znacznik. Ze śladem w dzienniku: stopień, okno i podstawa trafiają do `dane_przed`, a powód
+    do `dane_po`. Powód jest obowiązkowy, bo wskaźnik PFRON liczy się z wpisów w chwili wyliczenia, więc
+    zniknięcie wpisu bez wyjaśnienia zmieniłoby wynik."""
+    if not powod.strip():
+        raise NieprawidloweDaneError(
+            "Podaj powód usunięcia znacznika: program zapisuje go w dzienniku.", kod="place.znacznik"
+        )
     znacznik = _znacznik_do_zmiany(conn, znacznik_id)
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.usun_znacznik(conn, znacznik_id)
@@ -7210,6 +7241,7 @@ def usun_znacznik_niepelnosprawnosci(
                 "do": None if znacznik.do is None else znacznik.do.isoformat(),
                 "podstawa": znacznik.podstawa,
             },
+            dane_po={"powod": powod.strip()},
         )
 
 
@@ -7248,8 +7280,8 @@ def zestawienie_pfron(
     Osoby z orzeczeniem wyjęte z tych etatów podaje się osobno (`etaty_wylaczone_z_orzeczeniem`): wychodzą też
     z licznika niepełnosprawnych, więc bez tej liczby wpłaty nie ma jak policzyć."""
     pierwszy, ostatni = kartoteka.granice_miesiaca(okres)
-    zatrudnienie = kartoteka.etaty_w_okresie(conn, pierwszy, ostatni)
-    niepelnosprawni = kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni)
+    zatrudnienie = place_pfron.zaokraglij_etaty(kartoteka.etaty_w_okresie(conn, pierwszy, ostatni))
+    niepelnosprawni = place_pfron.zaokraglij_etaty(kartoteka.etaty_niepelnosprawnych_w_okresie(conn, pierwszy, ostatni))
     wylaczone = _etaty_wylaczone(okres, etaty_wylaczone, zatrudnienie, pierwszy)
     return place_pfron.oblicz(
         okres=okres,
@@ -7260,6 +7292,7 @@ def zestawienie_pfron(
         wylaczone_z_orzeczeniem=_etaty_wylaczone_z_orzeczeniem(
             okres, etaty_wylaczone_z_orzeczeniem, zatrudnienie, wylaczone, niepelnosprawni, pierwszy
         ),
+        niepelnosprawni_ze_stopniem=kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, pierwszy, ostatni),
     )
 
 
@@ -7350,11 +7383,21 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
     Przeciętna to suma przeciętnych liczb etatów z 12 miesięcy podzielona przez 12 (§ 3 ust. 1 rozporządzenia
     MPiPS z 9.03.2009, Dz.U. 2009 nr 43 poz. 349). Miesiąc zakończony wchodzi z faktycznym stanem dni tego miesiąca,
     bieżący i przyszłe z planu: stanu etatów na dzień obliczeń. Brak obwieszczenia GUS dla roku poprzedniego to
-    wyjątek z rejestru, nie zero."""
+    wyjątek z rejestru, nie zero.
+
+    Osoby ze znacznikiem FEP (prace w szczególnych warunkach) mają odpis 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS),
+    a program nie rozdziela etatów na zwykłe i FEP, więc przy takim znaczniku w roku, w którym odpis powstaje, odmawia kwoty."""
     styczen = date(rok, 1, 1)
     etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
     obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
     dobrowolny = kartoteka.zfss_dobrowolny(conn)
+    # Bez obowiązku i bez wyboru funduszu odpisu nie ma (art. 3 ust. 1 ustawy o ZFŚS), więc FEP nie jest tu powodem odmowy.
+    if (obowiazkowy or dobrowolny) and kartoteka.fep_w_roku(conn, rok):
+        raise NieprawidloweDaneError(
+            f"Za {rok} są pracownicy ze znacznikiem FEP. Dla nich odpis to 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS), "
+            "a program nie rozdziela etatów na zwykłe i FEP, więc nie liczy odpisu. Wyliczenie trzeba zrobić z tym rozdziałem.",
+            kod="place.zfss_fep",
+        )
     if styczen > dzisiaj:
         odpis = place_zfss.bez_odpisu(
             rok,
@@ -7373,6 +7416,10 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
     przecietne = suma / 12
     planowana = date(rok, 12, 31) >= dzisiaj
     odpis = place_zfss.odpis(
-        rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
+        rok=rok,
+        etaty_przecietne=przecietne,
+        etaty_na_1_stycznia=etaty_1,
+        obowiazkowy=obowiazkowy,
+        dobrowolny=dobrowolny,
     )
     return ZestawienieZfss(rok, etaty_1, przecietne, odpis, planowana=planowana)
