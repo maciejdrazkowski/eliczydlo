@@ -10,6 +10,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
 - Okno i serwer: wynik zapisu zwolnienia SME z państwami oraz podgląd JPK_KR_PD z zagranicznym kontrahentem są przesyłane przez łącze.
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
+- Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 
 ## 0.2.0 (2026-12-XX)
 
