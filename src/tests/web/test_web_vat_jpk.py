@@ -579,6 +579,35 @@ def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, ba
     assert odp.status_code in (400, 409, 422)
 
 
+def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Formularz „Podgląd JPK z pliku” na stronie wysyła plik pod nazwą, której czeka trasa (`plik`).
+    Nazwę pola bierzemy z wyrenderowanego formularza, nie z testu: stara nazwa `plik-podglad-jpk`
+    dawała 422 i martwy przycisk, a test z ręcznie podaną nazwą tego nie widział."""
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get(f"/vat-jpk?okres={OKRES}").text
+    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik".*?</form>', strona, re.S)
+    jpk = [f for f in formularze if 'value="jpk"' in f]
+    assert len(jpk) == 1
+    nazwy = re.findall(r'<input type="file" id="[^"]*" name="([^"]+)"', jpk[0])
+    assert len(nazwy) == 1
+    zly_plik = _jpk_reczny(
+        pola={**_pola_rekeczne(), "P_38": "9999"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={nazwy[0]: ("cudzy.xml", zly_plik, "application/xml")},
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "ROZBIEŻNOŚCI" in odp.text
+
+
 def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
     csrf = zaloguj(klient, zegar)
     odp = klient.get(f"/vat-jpk?okres={OKRES}")
