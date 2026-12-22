@@ -27,6 +27,15 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Place: pomoc `--umowa` w `place fep ustaw`, `place fep zakoncz` i `place zasilek-zus wniosek-wyrownania` wskazuje `place umowa lista`, a nie nieistniejące `place umowy`. Pomoc `place pit11-adres`, `place pit11-wniosek`, `place osoba status` i `place osoba dane` mówi, że PESEL czyta się z wejścia standardowego.
 - Podatki, rachunek VAT: `podatki rachunek-vat obnizenie-lista` podaje numer wpisu, którego używa `obnizenie-usun --id`.
 - Podatki, wpłaty: `podatki wplata dodaj --rodzaj skladki_zus_platnika` z `--okres-obrotowy` odmawia, zamiast zapisać wpłatę i po cichu pominąć okres. Składki płatnika nie mają okresu obrotowego CIT.
+- Bank: faktura w walucie obcej w KPiR nie przypisuje się automatycznie jako pewna. Pozycja idzie do rozstrzygnięcia z kursem NBP, a para zapisana wcześniej dostaje różnicę kursową poleceniem `bank roznica-kursowa uzupelnij`, raz.
+- Bank: znacznik MPP ustawia się w oknie i na stronie (lista zapłat za faktury zakupu bez znacznika) albo poleceniem `bank mpp --tak` albo `bank mpp --nie`; wypisuje je `bank bez-znacznika-mpp`.
+- Bank: druga częściowa płatność za korektę z ujemnym brutto przechodzi, zarówno przy sprzedaży, jak i przy zakupie.
+- Bank: ręczne przypisanie odmawia, gdy waluta rachunku jest nieznana, i wskazuje dodanie rachunku albo ustawienie waluty.
+- Bank: profil CSV z konfiguracji wymaga w nagłówku każdej nazwanej kolumny, a separator ma jeden znak.
+- Bank: wyciąg bez waluty sprzed migracji nie rozdziela łańcucha sald. Ucięty wyciąg z pełnym odpowiednikiem znika z rozjazdów, a opis rozjazdu podaje polecenie rozstrzygnięcia.
+- Faktury cykliczne: szablon z ceną albo ilością o trzech miejscach po przecinku (np. 6,459) zapisuje się.
+- Wiersz poleceń: odmowa kwoty w argumencie pokazuje treść odmowy zamiast „invalid value”.
+- Kopia bazy: nazwa pliku roboczego zrzutu jest losowa, więc dwa zrzuty w tej samej sekundzie nie kasują sobie pliku.
 - Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę. Zapłata wpisana po wycenie, z datą przed dniem bilansowym, zmienia resztę na ten dzień: zamknięcie odmawia, aż wycena zostanie cofnięta i wyceniona ponownie.
 - Wycena zobowiązań ze strony idzie przez kolejkę do workera, bo kursy NBP pobiera worker. Kursy są pobierane przed transakcją zapisu, więc baza nie czeka na NBP. Okno i strona pokazują listę wycen wybranego okresu i cofają wycenę wybraną z listy.
 - Sprawozdanie: własne konto syntetyczne można przypisać jak każde konto wzorcowe, także 130, 010, 200 czy 730, które mają wiersz „w tym”. Kwota trafia i do pozycji, i do wiersza „w tym”, także w roku poprzednim, więc konto z zamkniętego roku nie blokuje sprawozdania za następny.

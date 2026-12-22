@@ -106,7 +106,14 @@ if TYPE_CHECKING:
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
-from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
+from eliczydlo.bank.dopasowanie import (
+    Kandydat,
+    ParaBezRoznicyKursowej,
+    PozycjaNierozliczona,
+    ZaplataBezZnacznikaMpp,
+    WierszDoPrzejrzenia,
+    ZaplataBezDatyZlecenia,
+)
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
@@ -6444,6 +6451,55 @@ def ustaw_date_zlecenia(
     RRRR-MM-DD przechodzi przez `_data_zlecenia`, bez zgadywania."""
     return uslugi_bank.ustaw_date_zlecenia(
         cfg, conn, pozycja_id, data_zlecenia=_data_zlecenia(data_zlecenia), kontekst=kontekst
+    )
+
+
+def ustaw_znacznik_mpp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+) -> WynikRozstrzygniecia:
+    """Znacznik MPP przy zapłacie już dopasowanej do faktury zakupu (np. z dopasowania automatycznego, które go nie
+    ustawia). Okno, strona i `bank mpp` wołają tę samą usługę `uslugi.bank.ustaw_znacznik_mpp`; odpowiedź
+    `zaplata_mpp` przechodzi bez zgadywania, a opis z /VAT/ odmawia odpowiedzi „nie”."""
+    return uslugi_bank.ustaw_znacznik_mpp(cfg, conn, pozycja_id, zaplata_mpp=zaplata_mpp, kontekst=kontekst)
+
+
+def pobierz_pary_bez_roznicy_kursowej(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[ParaBezRoznicyKursowej, ...]:
+    """Czysty odczyt par z automatu w walucie obcej bez różnicy kursowej: okno, strona i `bank roznica-kursowa pary`
+    czytają tę samą listę (`uslugi.bank.pary_bez_roznicy_kursowej`). Wątek bazy przekazuje `kontekst` każdemu poleceniu."""
+    del kontekst
+    return uslugi_bank.pary_bez_roznicy_kursowej(cfg, conn)
+
+
+def pobierz_zaplaty_bez_znacznika_mpp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[ZaplataBezZnacznikaMpp, ...]:
+    """Czysty odczyt zapłat za faktury zakupu bez znacznika MPP (`uslugi.bank.zaplaty_bez_znacznika_mpp`). Okno, strona
+    i `bank bez-znacznika-mpp` czytają tę samą listę; wątek bazy przekazuje `kontekst` każdemu poleceniu."""
+    del cfg, kontekst
+    return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
+
+
+def uzupelnij_roznice_kursowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    kurs_platnosci: str | None = None,
+    kwota_waluty: str | None = None,
+    kontekst: Kontekst,
+) -> WynikRozstrzygniecia:
+    """Księguje różnicę kursową dla pary z automatu bez wpisu: CLI `bank roznica-kursowa uzupelnij`, okno i
+    strona wołają tę samą usługę `uslugi.bank.uzupelnij_roznice_kursowa`. Kurs i kwota w walucie przechodzą przez
+    `parsuj_kwote`, bez zgadywania."""
+    return uslugi_bank.uzupelnij_roznice_kursowa(
+        cfg,
+        conn,
+        pozycja_id,
+        kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
+        kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
+        kontekst=kontekst,
     )
 
 
