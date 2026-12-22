@@ -76,6 +76,38 @@ def test_proporcja_szacunkowa_przy_znanej_proporcji_odmawia(monkeypatch):
         )
 
     assert blad.value.kod == "rejestr_vat.proporcja_szacunkowa_zbedna"
+    # Liczby: znana proporcja 40 %, szacunek 60 %. Bez poprawki komunikat nazywał szacunek „niepotrzebnym”,
+    # a program nie mówił, że przypadku z art. 90 ust. 9 nie obsługuje.
+    tekst = str(blad.value)
+    assert "nie jest potrzebna" not in tekst
+    assert "Program nie obsługuje przypadku z art. 90 ust. 9 ustawy o VAT" in tekst
+    assert "proporcję z art. 90 (0.4)" in tekst
+
+
+# Sprzedaż roku 2026 z np I obok zwolnionej: `_obroty_roku` odmawia kodem `korekty.np_bez_wskazania`.
+# Odmowa jest ta sama dla pojazd-50 i proporcja-art90, bo oba czytają proporcję z tej samej usługi.
+
+
+@pytest.mark.parametrize("wybor", ["pojazd-50", "proporcja-art90"])
+def test_np_bez_wskazania_odmowa_mowi_co_poprawic_na_sprzedazy(monkeypatch, wybor):
+    def obroty(_conn, _rok):
+        raise NieprawidloweDaneError(
+            "W 2026 r. jest sprzedaż poza krajem bez oznaczenia np II (100000.00 zł) obok sprzedaży zwolnionej.",
+            kod="korekty.np_bez_wskazania",
+        )
+
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", obroty)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(None, wybor, 2027)
+
+    tekst = str(blad.value)
+    assert blad.value.kod == "korekty.np_bez_wskazania"
+    assert "bez oznaczenia np II (100000.00 zł)" in tekst  # treść usługi zostaje
+    assert "na fakturach sprzedaży z 2026 r. z pozycją ze stawką „np I”" in tekst
+    assert "wpisz stawkę „np II”" in tekst
+    assert "faktury wystaw" in tekst
+    assert "wybierz prawo bez proporcji, czyli pelne albo brak" in tekst
 
 
 def test_proporcja_szacunkowa_poza_zakresem_odmawia(monkeypatch):
