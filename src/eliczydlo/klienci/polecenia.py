@@ -2615,7 +2615,7 @@ def pobierz_do_zaplaty(
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
-    return uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    return uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
 
 
 def sprawdz_rachunek_dostawcy(

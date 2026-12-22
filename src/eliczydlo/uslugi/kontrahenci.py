@@ -196,23 +196,28 @@ def faktury_wymagajace_sprawdzenia(
     policzyć z zapisanych dowodów."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
+    return _faktury_zakupu(
+        conn,
+        "WHERE CAST(f.brutto AS REAL) > ? AND NOT EXISTS ("
+        "SELECT 1 FROM weryfikacja_rachunku AS w "
+        "WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1)",
+        (float(prog),),
+    )
+
+
+def _faktury_zakupu(
+    conn: sqlite3.Connection, warunek_sql: str, parametry: tuple[object, ...]
+) -> list[FakturaDoSprawdzenia]:
+    """Faktury zakupu spełniające `warunek_sql` (fragment `WHERE`, albo pusty), od najstarszej."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         wiersze = conn.execute(
-            """
-            SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
-                   f.brutto, f.data_wystawienia,
-                   CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
-            FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) > ?
-              AND NOT EXISTS (
-                    SELECT 1 FROM weryfikacja_rachunku AS w
-                     WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
-              )
-            ORDER BY f.data_wystawienia, f.id
-            """,
-            (float(prog),),
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, "
+            "f.brutto, f.data_wystawienia, "
+            "CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef "
+            "FROM faktura_zakupu AS f " + warunek_sql + " ORDER BY f.data_wystawienia, f.id",
+            parametry,
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
@@ -229,6 +234,25 @@ def faktury_wymagajace_sprawdzenia(
         )
         for w in wiersze
     ]
+
+
+def faktury_do_zaplaty(conn: sqlite3.Connection) -> list[FakturaDoSprawdzenia]:
+    """Wszystkie faktury zakupu, bez progu kwotowego i bez warunku sprawdzenia rachunku. Art. 108g ustawy
+    o VAT nie ma progu, a pozytywne sprawdzenie z innego dnia nie zmienia tego, czy płatność jest zlecona.
+    `do_zaplaty` odsiewa zapłacone, dla których skutek kosztowy już nie wchodzi w grę; próg, sprawdzenie i
+    zapłacenie są oznaczeniami przy fakturze (`PlatnoscDoZaplaty`)."""
+    return _faktury_zakupu(conn, "", ())
+
+
+def faktury_do_sprawdzenia_rachunku(
+    conn: sqlite3.Connection, *, prog: Decimal | None = None
+) -> list[FakturaDoSprawdzenia]:
+    """Faktury, których wartość przekracza próg, czyli takie, przy których sprawdzenie
+    rachunku jest obowiązkowe. Faktura z pozytywnym sprawdzeniem z innego dnia tu zostaje:
+    rachunek można sprawdzić ponownie w dniu zlecenia przelewu."""
+    if prog is None:
+        prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
+    return [f for f in faktury_do_zaplaty(conn) if f.brutto > prog]
 
 
 @dataclass(frozen=True)
@@ -885,6 +909,36 @@ def _dostawca_czynny(conn: sqlite3.Connection, nip: str, dzien: date) -> bool | 
     return None if status is None else status.casefold() == "czynny"
 
 
+def _zaw_nr_dla_rachunku(conn: sqlite3.Connection, nip: str, rachunek: str) -> date | None:
+    """ZAW-NR obowiązujący dla pary (NIP, rachunek). Składa się go przy PIERWSZEJ zapłacie na ten
+    rachunek, w terminie od jej zlecenia (art. 22p ust. 4 pkt 1 PIT, art. 117ba § 3 pkt 2 OP), a
+    zwalnia też późniejsze zapłaty na ten rachunek. Zwraca najwcześniejsze zawiadomienie po
+    pierwszej zapłacie, jeśli mieści się w terminie; inaczej `None`. Wybranie pierwszej zapłaty
+    z wyciągu jest tu jedyną rzeczą, której program nie zna z dokumentu: wynika z pozycji wyciągu."""
+    daty = [
+        date.fromisoformat(w["data_waluty"])
+        for w in conn.execute(
+            "SELECT w.data_waluty, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja AS w "
+            "JOIN faktura_zakupu AS f ON f.id = w.faktura_zakupu_id WHERE f.sprzedawca_nip = ?",
+            (nip,),
+        ).fetchall()
+        if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
+    ]
+    if not daty:
+        return None
+    pierwsza = min(daty)
+    najwczesniejsze = conn.execute(
+        "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
+        "WHERE nip = ? AND rachunek_znormalizowany = ? AND data_zlozenia >= ?",
+        (nip, rachunek, pierwsza.isoformat()),
+    ).fetchone()["d"]
+    if najwczesniejsze is None:
+        return None
+    zlozone = date.fromisoformat(najwczesniejsze)
+    dni = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, pierwsza))
+    return zlozone if (zlozone - pierwsza).days <= dni else None
+
+
 def komunikat_kosztu_faktury(
     conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> KomunikatKosztu:
@@ -936,14 +990,7 @@ def komunikat_kosztu_faktury(
                     ).fetchone()
                     is not None
                 )
-                najwczesniejsze = conn.execute(
-                    "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
-                    "WHERE nip = ? AND rachunek_znormalizowany = ? "
-                    "AND data_zlozenia >= ?",
-                    (nip, rachunek, w["data_waluty"]),
-                ).fetchone()["d"]
-                if najwczesniejsze is not None:
-                    zaw_nr = date.fromisoformat(najwczesniejsze)
+                zaw_nr = _zaw_nr_dla_rachunku(conn, nip, rachunek)
             platnosci.append(
                 Platnosc(
                     data=date.fromisoformat(w["data_waluty"]),
@@ -1078,6 +1125,19 @@ class PlatnoscDoZaplaty:
     #: Zapłaty z wyciągu i bez rachunku pokrywają brutto. Faktura zostaje na liście, bo po zapłacie wpisuje się
     #: ZAW-NR i czyta skutek w kosztach, ale tytułu przelewu już nie ma i do zbiorczego nie wchodzi.
     zaplacona: bool = False
+    #: Brutto przekracza próg 15 000 zł na dzień płatności: sprawdzenie rachunku jest obowiązkowe.
+    powyzej_progu: bool = False
+    #: Data ostatniego pozytywnego sprawdzenia rachunku tej faktury w wykazie MF; `None`, gdy go nie było.
+    sprawdzony_dnia: date | None = None
+
+
+def _ostatnie_pozytywne_sprawdzenie(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
+    wiersz = conn.execute(
+        "SELECT MAX(data_sprawdzenia) AS d FROM weryfikacja_rachunku "
+        "WHERE faktura_zakupu_id = ? AND przypisany = 1",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    return None if wiersz[0] is None else date.fromisoformat(wiersz[0])
 
 
 def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
@@ -1108,10 +1168,17 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     pominiete = {
         int(w[0]) for w in conn.execute("SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu").fetchall()
     }
-    for faktura in faktury_wymagajace_sprawdzenia(conn):
+    prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_platnosci)
+    for faktura in faktury_do_zaplaty(conn):
         if faktura.faktura_zakupu_id in pominiete:
             continue
         zaplacona = _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
+        sprawdzony_dnia = _ostatnie_pozytywne_sprawdzenie(conn, faktura.faktura_zakupu_id)
+        powyzej_progu = faktura.brutto > prog
+        # Zapłacona faktura wraca na listę tylko wtedy, gdy zapłata może mieć skutek w kosztach: powyżej progu
+        # i bez pozytywnego sprawdzenia rachunku, czyli tam, gdzie liczy się ZAW-NR.
+        if zaplacona and (not powyzej_progu or sprawdzony_dnia is not None):
+            continue
         tytul = (
             None
             if faktura.nr_ksef is None or zaplacona
@@ -1135,6 +1202,8 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             PlatnoscDoZaplaty(
                 faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp, obowiazek_108g=obowiazek,
                 zaplacona=zaplacona,
+                powyzej_progu=powyzej_progu,
+                sprawdzony_dnia=sprawdzony_dnia,
             )
         )
     return tuple(_z_przelewami_zbiorczymi(conn, pozycje))

@@ -250,6 +250,32 @@ def test_pozytywne_sprawdzenie_zdejmuje_fakture_z_listy(conn, cfg):
     assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
 
 
+def test_pozytywne_sprawdzenie_z_innego_dnia_nie_zdejmuje_faktury_z_do_zaplaty(conn, cfg):
+    """Sprawdzenie w 27.08.2026, przelew w 28.08.2026: faktura 18 450 zł zostaje na liście „Do zapłaty”
+    i w liście do sprawdzenia rachunku (ponowne sprawdzenie w dniu zlecenia). Faktura 14 999,99 zł też
+    jest na liście, bez oznaczenia progu, bo art. 108g ustawy o VAT progu nie ma."""
+    duza = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    mala = _zasiej_fakture_zakupu(conn, "14999.99", "FZ/2")
+
+    with httpx.Client(transport=_mock("TAK")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=duza,
+            client=client, kontekst=kontekst_testowy("sprawdzenie"),
+        )
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 8, 28))
+    assert [p.faktura.faktura_zakupu_id for p in pozycje] == [duza, mala]
+    assert pozycje[0].powyzej_progu is True
+    assert pozycje[0].sprawdzony_dnia == date(2026, 8, 27)
+    assert pozycje[1].powyzej_progu is False
+    assert pozycje[1].sprawdzony_dnia is None
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
+    ] == [duza]
+
+
 def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
     """Sprawdzenie zakończone „nie ma go w wykazie" jest powodem, żeby o
     fakturze pamiętać — nie żeby ją odhaczyć."""

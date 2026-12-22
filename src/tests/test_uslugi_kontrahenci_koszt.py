@@ -240,6 +240,47 @@ def test_zaw_nr_odrzuca_rachunek_bez_26_cyfr(conn):
         )
 
 
+def test_zaw_nr_przy_pierwszej_zaplacie_zwalnia_nastepna_zaplate_na_ten_rachunek(conn):
+    """Faktury 1.09.2026 po 20 000 zł, dwie zapłaty na ten sam rachunek spoza wykazu. Pierwsza 10.10.2026,
+    ZAW-NR 12.10.2026 (2 dni, w terminie 7 dni). Druga 10.11.2026 bez własnego ZAW-NR: ZAW-NR z pierwszej
+    zapłaty obowiązuje dla każdej późniejszej, więc koszt 20 000 zł z 11.2026 zostaje."""
+    faktura_a = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/A")
+    faktura_b = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/B")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_status_vat(conn, "2026-11-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_a, "20000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-a")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_b, "20000.00", "2026-11-10", _RACHUNEK_SPOZA, "h-b")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+        data_zlozenia=date(2026, 10, 12),
+        kontekst=kontekst_testowy("zaw-nr para"),
+    )
+
+    wynik_b = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_b)
+    assert wynik_b.wylaczenia == ()
+    assert wynik_b.ostrzezenia == ()
+
+
+def test_zaw_nr_poza_terminem_od_pierwszej_zaplaty_nie_przywraca_kosztu(conn):
+    """Pierwsza zapłata 10.10.2026, ZAW-NR 30.10.2026 (20 dni, poza terminem 7 dni). Zawiadomienie nie
+    obowiązuje, więc 20 000 zł wypada z kosztów w 10.2026."""
+    faktura_a = _zasiej_fakture(conn, "20000.00", "2026-09-01", "FZ/A")
+    _zasiej_status_vat(conn, "2026-10-10")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_a, "20000.00", "2026-10-10", _RACHUNEK_SPOZA, "h-a")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+        data_zlozenia=date(2026, 10, 30),
+        kontekst=kontekst_testowy("zaw-nr poza terminem"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_a)
+    assert wynik.wylaczenia == ((2026, 10, Decimal("20000.00")),)
+
+
 def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError):
         uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)
