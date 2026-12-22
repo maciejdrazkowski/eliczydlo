@@ -577,6 +577,54 @@ def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, mo
     assert [termin.data for termin in terminy] == [date(2026, 4, 20)]
 
 
+# --- komunikat odmowy wskazuje zmianę od nowego roku przez zaplanuj-zmiane, a popraw tylko dla błędnego wpisu ---
+
+
+def test_odmowa_po_starcie_wskazuje_zaplanuj_zmiane_od_nowego_roku(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2020,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    komunikat = str(blad.value)
+    assert "`podatki profil zaplanuj-zmiane --od 2026-01-01 --zaliczki miesieczne`" in komunikat
+    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego" in komunikat
+    assert "popraw --zaliczki" not in komunikat
+
+
+def test_odmowa_w_roku_startu_wskazuje_popraw_z_id_i_kompletem_pol(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=True,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+    komunikat = str(blad.value)
+    assert "`podatki profil popraw --id N --zaliczki miesieczne`" in komunikat
+    assert "zaplanuj-zmiane" not in komunikat
+
+
+def test_brak_odpowiedzi_podaje_popraw_z_id_i_kompletem_pol(conn):
+    _kurs_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2026, przychod_roku_poprzedniego=Decimal("10000000"), wczesniejsza_dzialalnosc=None
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    komunikat = str(blad.value)
+    assert "`podatki profil popraw --id N --wczesniejsza-dzialalnosc tak|nie`" in komunikat
+    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, --adres-urzedu" in komunikat
+
+
 # --- jedno brzmienie pytania o wcześniejszą działalność w komunikacie braku odpowiedzi ---
 
 

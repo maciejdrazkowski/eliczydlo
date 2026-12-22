@@ -88,13 +88,38 @@ def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> 
     return None if profil is None else profil.wczesniejsza_dzialalnosc
 
 
+#: Flagi, bez których `podatki profil popraw` i `zaplanuj-zmiane` odmówią zapisu: komplet pól profilu.
+_FLAGI_KOMPLETU_PROFILU = (
+    "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego, --nazwa-urzedu, "
+    "--adres-urzedu"
+)
+
+
 def _brak_odpowiedzi(rok: int) -> PodatkiError:
     return PodatkiError(
         f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi na pytanie: "
         f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}? "
-        "Program nie zgaduje tego. Odpowiedz w profilu poleceniem `podatki profil popraw` z "
-        "`--wczesniejsza-dzialalnosc tak|nie`; pozostałe wymagane pola podaj z zapisanego profilu.",
+        "Program nie zgaduje tego. Odpowiedź wpisz poleceniem `podatki profil popraw --id N "
+        "--wczesniejsza-dzialalnosc tak|nie` z kompletem pól profilu ("
+        f"{_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`. "
+        "Odpowiedź przechodzi także po złożeniu pliku, bo nie wchodzi do żadnego złożonego JPK ani PIT.",
         kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
+    )
+
+
+def _wskazowka_na_miesieczne(rok: int, rok_startu: int) -> str:
+    """Polecenie ustawienia zaliczek miesięcznych. Zmiana od nowego roku idzie przez `zaplanuj-zmiane` od 1 stycznia,
+    bo `popraw` zmienia cały profil, także za okresy już rozliczone. `popraw` zostaje dla błędnego wpisu.
+    W roku rozpoczęcia działalności profil zaczyna się w tym roku, więc zmiany od 1 stycznia nie ma i zostaje `popraw`."""
+    if rok_startu == rok:
+        return (
+            "Jeśli profil wpisano błędnie, ustaw zaliczki miesięczne poleceniem `podatki profil popraw --id N "
+            f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}); N podaje `podatki profil pokaz`."
+        )
+    return (
+        f"Zaliczki miesięczne od 1 stycznia {rok} ustawia `podatki profil zaplanuj-zmiane --od {rok}-01-01 "
+        f"--zaliczki miesieczne` z kompletem pól ({_FLAGI_KOMPLETU_PROFILU}). "
+        "`popraw --id N` służy tylko do błędnego wpisu: zmienia cały profil, także za lata już rozliczone."
     )
 
 
@@ -155,7 +180,7 @@ def kwartalne_dopuszczone(
         )
     raise PodatkiError(
         f"Zaliczki kwartalne za {rok} rok nie przysługują. {przyczyna} "
-        "Ustaw zaliczki miesięczne poleceniem `podatki profil popraw --zaliczki miesieczne`.",
+        + _wskazowka_na_miesieczne(rok, rok_startu),
         kod="podatki.zaliczki_kwartalne_niedozwolone",
     )
 
