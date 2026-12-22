@@ -118,7 +118,7 @@ class UmowaPlacowa:
     #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
     #: i przy dziele bez odpowiedzi sprzed migracji 0219.
     dzielo_na_rzecz_pracodawcy: bool | None = None
-    #: Kwota należności z umowy zlecenia albo dzieła (art. 30 ust. 1 pkt 5a ustawy o PIT), jako tekst z groszami;
+    #: Kwota należności z umowy zlecenia, dzieła albo powołania (art. 30 ust. 1 pkt 5a ustawy o PIT), jako tekst z groszami;
     #: `None` przy braku odpowiedzi (wiersze sprzed migracji 0445) albo przy `nie_okresla_kwoty`.
     kwota_naleznosci: Decimal | None = None
     #: „Umowa nie określa kwoty” (np. stawka godzinowa): zasady ogólne, bez względu na wysokość pozycji.

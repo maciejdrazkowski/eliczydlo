@@ -1693,6 +1693,33 @@ def test_zatwierdzenie_zgadza_sie_z_liczeniem_gdy_natura_przesuwa_przychod_nad_p
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "zatwierdzona"
 
 
+def test_powolanie_z_kwota_w_progu_idzie_ryczaltem_24_zl(tmp_path, conn, kontekst):
+    # Art. 13 pkt 7 i art. 30 ust. 1 pkt 5a PIT: powołanie członka zarządu z kwotą 200 zł idzie ryczałtem 12 %.
+    # Ręcznie: 200 zł × 12 % = 24 zł, KUP 0.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", kwota_naleznosci_tekst="200,00")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="200",
+    ).id
+    ryczalt, zaliczka = conn.execute(
+        "SELECT ryczalt_zlecenia, zaliczka FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    assert ryczalt == 1
+    assert Decimal(str(zaliczka)) == Decimal("24")
+
+
+def test_kwota_naleznosci_dla_umowy_o_prace_odmawia_bez_slowa_wylacznie(tmp_path, conn, kontekst):
+    # Kwota należności dotyczy zlecenia, dzieła i powołania. Odmowa dla umowy o pracę wymienia te rodzaje, bez „wyłącznie”.
+    cfg = _cfg(tmp_path)
+    with pytest.raises(NieprawidloweDaneError, match="powołania") as blad:
+        _umowa(cfg, conn, kontekst, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace", kwota_naleznosci_tekst="200,00")
+    assert "wyłącznie" not in str(blad.value)
+    assert blad.value.kod == "place.kwota_naleznosci"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone()[0] == 0
+
+
 def test_dwie_umowy_jednej_osoby_ponizej_progu_zatwierdzaja_sie(tmp_path, conn, kontekst):
     """Kontrola dla tej samej osoby i dwóch umów (A do 15.11, B od 16.11), 15 dni każda, brutto 60000 zł: podstawa PIT
     każdej pozycji 60000 − 8226 (13,71 %) − 250 KUP = 51524 zł, razem 103048 zł, poniżej progu 120000 zł. Odmowa tu byłaby błędem."""

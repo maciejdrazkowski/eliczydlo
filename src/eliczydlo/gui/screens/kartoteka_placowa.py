@@ -221,7 +221,7 @@ class _DodajUmoweDialog(QDialog):
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
         self._kwota_naleznosci = QLineEdit()
-        self._kwota_naleznosci.setPlaceholderText("tylko zlecenie i dzieło: np. 1200,00; puste, gdy brak odpowiedzi")
+        self._kwota_naleznosci.setPlaceholderText("zlecenie, dzieło i powołanie: np. 1200,00; puste, gdy brak odpowiedzi")
         self._nie_okresla_kwoty = QCheckBox("Umowa nie określa kwoty należności (np. stawka godzinowa)")
 
         uklad_formularza = QFormLayout()
@@ -235,7 +235,7 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
-        uklad_formularza.addRow("Kwota należności (zlecenie, dzieło):", self._kwota_naleznosci)
+        uklad_formularza.addRow("Kwota należności (zlecenie, dzieło, powołanie):", self._kwota_naleznosci)
         uklad_formularza.addRow("", self._nie_okresla_kwoty)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)

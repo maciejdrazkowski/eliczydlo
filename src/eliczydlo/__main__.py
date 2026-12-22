@@ -22721,11 +22721,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument(
         "--kwota-naleznosci", default=None, metavar="KWOTA",
-        help="tylko umowa zlecenia i dzieła: kwota należności z umowy w złotych i groszach; od niej zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a)",
+        help="umowa zlecenia, dzieła albo powołanie: kwota należności z umowy w złotych i groszach; od niej zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a)",
     )
     place_umowa_dodaj.add_argument(
         "--umowa-nie-okresla-kwoty", action="store_true",
-        help="tylko umowa zlecenia i dzieła: umowa nie określa kwoty (np. stawka godzinowa), wtedy zasady ogólne; bez kwoty i bez tej flagi program odmawia pozycji w progu",
+        help="umowa zlecenia, dzieła albo powołanie: umowa nie określa kwoty (np. stawka godzinowa), wtedy zasady ogólne; bez kwoty i bez tej flagi program odmawia pozycji w progu",
     )
     place_umowa_dodaj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
@@ -22824,11 +22824,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_skoryguj.add_argument(
         "--kwota-naleznosci", default=None, metavar="KWOTA",
-        help="tylko umowa zlecenia i dzieła: kwota należności z umowy w złotych i groszach; bez tej opcji zostaje obecna",
+        help="umowa zlecenia, dzieła albo powołanie: kwota należności z umowy w złotych i groszach; bez tej opcji zostaje obecna",
     )
     place_umowa_skoryguj.add_argument(
         "--umowa-nie-okresla-kwoty", action="store_true",
-        help="tylko umowa zlecenia i dzieła: umowa nie określa kwoty (np. stawka godzinowa); wybiera zasady ogólne zamiast kwoty",
+        help="umowa zlecenia, dzieła albo powołanie: umowa nie określa kwoty (np. stawka godzinowa); wybiera zasady ogólne zamiast kwoty",
     )
     place_umowa_skoryguj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],

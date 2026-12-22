@@ -359,14 +359,20 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
+#: Rodzaje umowy, których należność (kwota z umowy) i przychód idą ryczałtem 12 % do progu: zlecenie, dzieło i powołanie
+#: członka organu (art. 30 ust. 1 pkt 5a w związku z art. 13 pkt 2 i 5–9 ustawy o PIT).
+RODZAJE_RYCZALTU_ZLECEN: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
+
+
 def w_progu_ryczaltu(rodzaj: str, brutto: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja zlecenia albo dzieła, której wynagrodzenie w gotówce (`brutto`, bez natury) mieści się w progu z rejestru
-    (art. 30 ust. 1 pkt 5a ustawy o PIT), wypłacona osobie NIEBĘDĄCEJ pracownikiem płatnika. Próg mierzy wynagrodzenie
+    """Pozycja zlecenia, dzieła albo powołania (art. 13 pkt 2 i 5–9 ustawy o PIT), której wynagrodzenie w gotówce
+    (`brutto`, bez natury) mieści się w progu z rejestru (art. 30 ust. 1 pkt 5a), wypłacona osobie NIEBĘDĄCEJ
+    pracownikiem płatnika. Próg mierzy wynagrodzenie
     w gotówce; 12 % liczy się od całego przychodu pozycji z naturą (`wylicz`). O tym, czy taka pozycja naprawdę idzie ryczałtem,
     decyduje kwota należności z umowy (`czy_ryczalt_zlecenia`). Zero to pozycja bez wynagrodzenia (sam zasiłek
     płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa
     o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < brutto <= prog and not pracownik_platnika
+    return rodzaj in RODZAJE_RYCZALTU_ZLECEN and ZERO < brutto <= prog and not pracownik_platnika
 
 
 def czy_ryczalt_zlecenia(

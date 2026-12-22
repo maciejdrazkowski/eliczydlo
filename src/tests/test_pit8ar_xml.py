@@ -371,6 +371,48 @@ def test_zlecenie_200_zl_wyplacone_20_11_daje_wiersz_6_24_zl(tmp_path, conn):
     assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 2, 1), date(2027, 1, 31))]
 
 
+def test_powolanie_z_kwota_200_zl_daje_wiersz_6_24_zl(tmp_path, conn):
+    # Art. 13 pkt 7 i art. 30 ust. 1 pkt 5a PIT: powołanie z kwotą 200 zł idzie ryczałtem. Ręcznie: 200 zł × 12 % = 24 zł.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2025-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Jan",
+        nazwisko="Testowy",
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        zarzad_inny_platnik=False,
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        kwota_naleznosci_tekst="200,00",
+    )
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026", godziny=None)
+
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
+    assert "razem: podatek 24.00 zł" in wydruk
+
+
 def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_path, conn):
     # Wiersz 17: 10 000 zł × 19 % = 1 900 zł (P_212). Wiersz 6: 24 zł. Suma wiersza 36: 1 924 zł.
     cfg = _cfg(tmp_path)

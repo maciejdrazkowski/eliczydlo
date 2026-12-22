@@ -765,15 +765,16 @@ def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
 
 
 def _sprawdz_kwote_naleznosci(rodzaj: str, tekst: str | None, *, nie_okresla_kwoty: bool) -> tuple[str | None, bool]:
-    """Kwota należności z umowy zlecenia albo dzieła (art. 30 ust. 1 pkt 5a ustawy o PIT): kwota, „umowa nie określa
-    kwoty” albo brak odpowiedzi (`None`, `False`). Kwota i „nie określa” się wykluczają, a obie odpowiedzi dotyczą
-    tylko zlecenia i dzieła. Kwota zapisywana z dwoma miejscami po przecinku, jak pozostałe kwoty kartoteki."""
+    """Kwota należności z umowy zlecenia, dzieła albo powołania (art. 30 ust. 1 pkt 5a ustawy o PIT): kwota,
+    „umowa nie określa kwoty” albo brak odpowiedzi (`None`, `False`). Kwota i „nie określa” się wykluczają, a obie
+    odpowiedzi dotyczą tych samych rodzajów umowy co ryczałt 12 %. Kwota zapisywana z dwoma miejscami po
+    przecinku, jak pozostałe kwoty kartoteki."""
     podana = tekst is not None and tekst.strip() != ""
     if not podana and not nie_okresla_kwoty:
         return None, False
-    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+    if rodzaj not in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
         raise NieprawidloweDaneError(
-            "Kwota należności i „umowa nie określa kwoty” dotyczą wyłącznie umowy zlecenia i umowy o dzieło "
+            "Kwota należności i „umowa nie określa kwoty” dotyczą umowy zlecenia, umowy o dzieło i powołania "
             "(art. 30 ust. 1 pkt 5a ustawy o PIT).",
             kod="place.kwota_naleznosci",
         )
