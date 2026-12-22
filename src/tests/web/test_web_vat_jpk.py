@@ -30,6 +30,7 @@ from decimal import Decimal
 
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
@@ -37,6 +38,7 @@ from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
+from tests.test_jpk_st import _dopisz_odpisy, _przyjmij_laptop
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -1192,3 +1194,30 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         assert "Content-Disposition" not in odp.headers
         assert odmowa_sierpnia in odp.text
         assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
+
+
+@pokrywa_mutacje("generuj_jpk_st")
+def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_pobrania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Laptop z planem od lipca 2026, remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
+    zaksięgować, więc plik powstaje bez niego. Strona nie oddaje go pobraniem, tylko pokazuje ostrzeżenie z
+    miesiącem i ścieżkę zapisu. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
+    strona oddawała ten plik jako załącznik, a ostrzeżenie z wyniku nie trafiało na ekran."""
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(baza_ksiegowa)
+    _dopisz_odpisy(baza_ksiegowa, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-st", data=_dane(csrf, rok=str(ROK)))
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" not in odp.headers
+    assert "nie da się już zaksięgować" in odp.text
+    assert "2026-08" in odp.text
+    sciezka = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk" / f"JPK_ST_{ROK}.xml"
+    assert str(sciezka) in odp.text
+    assert "rodzaj=JPK_ST" not in odp.text
+    assert sciezka.is_file()

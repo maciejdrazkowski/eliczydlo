@@ -9,8 +9,11 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
-{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}
-<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>
+{% if sciezka_zapisu %}
+  {% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}{% endif %}
+  {% if ostrzezenie_pliku %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". OSTRZEŻENIE: " ~ ostrzezenie_pliku) }}{% endif %}
+  {# JPK_V7K ma okres, JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, wiec przy ST zostaje sama ścieżka. #}
+  {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% endif %}
 {% endif %}
 
 {% if okres %}
