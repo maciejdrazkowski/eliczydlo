@@ -423,3 +423,14 @@ def test_plan_wsteczny_jawna_data_trafia_do_zlecenia(dialog, zlecenia, monkeypat
     assert [z[0] for z in zlecenia] == ["plany_faktur_przed_wystawieniem", "plany_faktur_wystaw"]
     assert zlecenia[1][3]["data_wystawienia_nadpisana"] == nadpisana
     assert zlecenia[1][3]["data_sprzedazy_nadpisana"] is None
+
+
+def test_przycisk_plany_cykliczne_zaczyna_od_zaleglych_terminow(dialog, zlecenia):
+    """Klik „Przygotuj plany cykliczne” najpierw czyta zaległe terminy i nie zapisuje planów:
+    jedyne zlecenie to `plany_faktur_zalegle` z dniem 2026-07-31 wpisanym w polu."""
+    dialog._pole_do_dnia.setText("2026-07-31")
+
+    dialog._przycisk_cykliczne.click()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_zalegle"]
+    assert zlecenia[0][3]["do_dnia"] == date(2026, 7, 31)
