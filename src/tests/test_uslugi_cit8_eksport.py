@@ -266,6 +266,6 @@ def test_eksport_po_koncu_roku_zapisuje_strate_w_tabeli_strat(spolka_2026, monke
     wynik = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
 
     assert wynik.dochod == Decimal("-60000.00")
-    assert conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall() == [
-        (2026, 6000000, "zamkniety_rok")
-    ]
+    # `fetchall()` zwraca `sqlite3.Row`, które nie są równe krotkom: wiersze zamieniamy na krotki.
+    wiersze = conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall()
+    assert [tuple(w) for w in wiersze] == [(2026, 6000000, "zamkniety_rok")]
