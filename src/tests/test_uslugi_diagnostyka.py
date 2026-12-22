@@ -116,8 +116,10 @@ def test_stan_sekretow_nie_niesie_pol_z_wartoscia_sekretu(cfg: Konfiguracja):
         not_valid_after=datetime.now(UTC) + timedelta(days=10), haslo=haslo_p12.encode("ascii")
     )
     (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(dane_p12)
+    # Hasło do `ksef-test.p12` idzie pod `haslo_p12_test`; przynęta leży pod `haslo_p12_prod`, którego
+    # to środowisko nie czyta, więc nie może wyjść w stanie.
     (cfg.sekrety_katalog / "secrets.toml").write_text(
-        f'[ksef]\nhaslo_p12_test = "{haslo_jawne}"\n', encoding="utf-8"
+        f'[ksef]\nhaslo_p12_test = "{haslo_p12}"\nhaslo_p12_prod = "{haslo_jawne}"\n', encoding="utf-8"
     )
     klucz, _certyfikat, _dodatkowe = pkcs12.load_key_and_certificates(dane_p12, haslo_p12.encode("ascii"))
     pem_klucza = klucz.private_bytes(
@@ -571,6 +573,61 @@ def test_certyfikat_ostrzega_od_progu_30_dni_wlacznie(
     _zapisz_certyfikat_za(cfg, dni)
 
     assert _pozycja_certyfikatu(cfg, conn).status == status
+
+
+def _stan_certyfikatu(srodowisko: str, dni: int | None, *, niesprawdzono: bool = False) -> diagnostyka.StanSekretow:
+    obecny = not niesprawdzono
+    return diagnostyka.StanSekretow(
+        certyfikat_obecny=obecny,
+        certyfikat_srodowisko=srodowisko,
+        certyfikat_wygasa_tekst="2026-09-01" if obecny else "",
+        certyfikat_dni_do_wygasniecia=dni,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format=diagnostyka.FORMAT_HASLA_DPAPI,
+        niesprawdzono_w_procesie=niesprawdzono,
+    )
+
+
+def test_certyfikat_test_po_terminie_wskazuje_polecenie_wniosku_programu():
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("test", -5), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "python -m eliczydlo ksef certyfikat-wniosek" in pozycja.szczegoly
+
+
+def test_certyfikat_prod_po_terminie_nie_wskazuje_polecenia_ktore_odmawia():
+    """Program nie składa wniosku dla prod (`SRODOWISKA_WNIOSKU` to test i demo), więc polecenie
+    `ksef certyfikat-wniosek` dla prod zawsze odmawia. Zdanie dla prod ma wskazać aplikację KSeF."""
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("prod", -5), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "wygasł" in pozycja.szczegoly
+    assert "certyfikat-wniosek" not in pozycja.szczegoly
+    assert "w aplikacji KSeF" in pozycja.szczegoly
+    assert "ksef-prod.p12" in pozycja.szczegoly
+
+
+@pytest.mark.parametrize("dni", [0, 30])
+def test_certyfikat_prod_przed_terminem_nie_wskazuje_polecenia_ktore_odmawia(dni: int):
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("prod", dni), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "certyfikat-wniosek" not in pozycja.szczegoly
+    assert "przed tym dniem" in pozycja.szczegoly
+    assert "w aplikacji KSeF" in pozycja.szczegoly
+
+
+def test_certyfikat_w_poswiadczeniach_systemd_mowi_tylko_to_co_wiadomo():
+    """Certyfikat, którego ten proces nie widzi, nie jest dowodem, gdzie leży. Komunikat mówi, że nie
+    sprawdzono w tym procesie, i nie twierdzi, że leży w poświadczeniach workera."""
+    pozycja = diagnostyka._policz_pozycja_certyfikat(
+        _stan_certyfikatu("prod", None, niesprawdzono=True), sprawdzono_tekst="x"
+    )
+
+    assert pozycja.status == "uwaga"
+    assert "Nie sprawdzono w tym procesie" in pozycja.szczegoly
+    assert "workera" not in pozycja.szczegoly
+    assert "źródłem sekretów są poświadczenia systemd" in pozycja.szczegoly
 
 
 def test_incydent_pokazuje_komunikat_bledu_z_dane_po_nie_powod(

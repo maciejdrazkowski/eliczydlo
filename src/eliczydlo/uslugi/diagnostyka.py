@@ -335,6 +335,14 @@ def _policz_pozycja_automat(automat: StanAutomatu, *, sprawdzono_tekst: str) -> 
 DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
 
 
+#: Dla prod program nie składa wniosku o certyfikat (`ksef.certyfikaty.SRODOWISKA_WNIOSKU` to test i demo),
+#: więc zdanie wskazuje aplikację KSeF zamiast polecenia, które dla prod zawsze odmawia.
+_CERTYFIKAT_PROD_CO_ZROBIC = (
+    "Program nie składa wniosku o certyfikat dla prod. Nowy certyfikat złóż w aplikacji KSeF i wgraj go do "
+    "sekretów tego podmiotu jako ksef-prod.p12 (na serwerze poświadczenie systemd z NIP-em w nazwie)."
+)
+
+
 def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
     srodowisko = sekrety_stan.certyfikat_srodowisko
     wygasa = sekrety_stan.certyfikat_wygasa_tekst
@@ -342,9 +350,19 @@ def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
     if dni is None:
         return f"Certyfikat KSeF ({srodowisko}) jest, ale termin jego ważności nie został odczytany."
     if dni < 0:
+        if srodowisko == "prod":
+            return (
+                f"Certyfikat KSeF (prod) wygasł {wygasa}. Wysyłki i pobrania KSeF nie przejdą, "
+                f"dopóki nie będzie nowego certyfikatu. {_CERTYFIKAT_PROD_CO_ZROBIC}"
+            )
         return (
             f"Certyfikat KSeF ({srodowisko}) wygasł {wygasa}. Wysyłki i pobrania KSeF nie przejdą, "
             "dopóki nie będzie nowego certyfikatu: python -m eliczydlo ksef certyfikat-wniosek."
+        )
+    if srodowisko == "prod":
+        return (
+            f"Certyfikat KSeF (prod) wygasa {wygasa} (za {dni} dni). Nowy certyfikat dla prod trzeba złożyć "
+            "w aplikacji KSeF przed tym dniem; program wniosku dla prod nie składa."
         )
     return (
         f"Certyfikat KSeF ({srodowisko}) wygasa {wygasa} (za {dni} dni). "
@@ -360,8 +378,8 @@ def _policz_pozycja_certyfikat(
             obszar="Certyfikat",
             status="uwaga",
             szczegoly=(
-                f"Nie sprawdzono w tym procesie: certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) leży "
-                "w poświadczeniach workera, a ten proces ich nie dostaje. Termin ważności nie jest tu odczytywany."
+                "Nie sprawdzono w tym procesie: źródłem sekretów są poświadczenia systemd, a certyfikatu KSeF "
+                f"({sekrety_stan.certyfikat_srodowisko}) tu nie widać. Termin ważności nie jest tu odczytywany."
             ),
             sprawdzono_tekst=sprawdzono_tekst,
         )
