@@ -1012,3 +1012,27 @@ def test_kandydat_po_zaplacie_pokazuje_korekte_do_ujecia_a_nie_zero(spolka) -> N
     assert kandydat.pozostalo == Decimal("0")
     assert kandydat.kwota_do_ujecia == Decimal("1000.00")
     assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "korekta odwrotna do ujęcia 1000,00 zł"
+
+
+def test_korekty_ulgi_nie_zmieniaja_przychodu_do_progu(spolka) -> None:
+    """Art. 19 ust. 1 pkt 2 mierzy przychody roku. Korekta z art. 18f (tu: przychód niepodatkowy 1000,00 zł
+    z ulgi wierzyciela) używa tego samego rodzaju co zwykła korekta przychodu, ale przychodu nie zmienia.
+    Przychód do progu ma więc być równy przychodowi z ksiąg, a nie pomniejszony o 1000,00 zł."""
+    from eliczydlo.podatki import cit as podatki_cit
+
+    cfg, conn, okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = _DZIEN_90
+    assert [(k[0], k[2]) for k in _roznice(conn)] == [("przychod_niepodatkowy", 100000)]
+    assert podatki_cit.przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=dzien) == (
+        podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=dzien)
+    )

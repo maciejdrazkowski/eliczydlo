@@ -1154,6 +1154,27 @@ def przychod_narastajaco(
     )
 
 
+def przychod_podatkowy_narastajaco(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
+) -> Decimal:
+    """Przychód podatkowy okresu narastająco do dnia włącznie, porównywany z progiem art. 19 ust. 1 pkt 2.
+
+    Próg mierzy przychody osiągnięte w roku, a nie obroty ksiąg. Księgi dają przychody ujęte w księgach,
+    ewidencja dokłada przychód podatkowy spoza ksiąg i odejmuje przychód ujęty w księgach, który nie jest
+    przychodem podatkowym. Korekty z ulgi na złe długi (art. 18f) używają tych samych rodzajów, ale przychodu
+    nie zmieniają (zmieniają podstawę), więc wpisy powiązane z `zly_dlug_cit` są pomijane."""
+    przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
+    ulga = {int(w[0]) for w in conn.execute("SELECT roznica_id FROM zly_dlug_cit")}
+    for wpis in roznice(conn, okres_id=okres.id, do_dnia=na_dzien):
+        if wpis.id in ulga:
+            continue
+        if wpis.rodzaj == "przychod_podatkowy_spoza_ksiag":
+            przychod += wpis.kwota
+        elif wpis.rodzaj == "przychod_niepodatkowy":
+            przychod -= wpis.kwota
+    return przychod
+
+
 # ---------------------------------------------------------------------
 # Art. 38ae: podwyższona stawka dla sektora paliwowo-energetycznego
 # ---------------------------------------------------------------------
@@ -1586,7 +1607,7 @@ def stawka_cit(
         limit = limit_zaliczki_zl(okres, kurs=potwierdzenie.kurs)
     else:
         limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
-    przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
+    przychod = przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=na_dzien)
     if przychod <= limit:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
     return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)

@@ -366,3 +366,50 @@ def test_rozpoczynajacy_odmawia_w_roku_po_rozpoczeciu(spolka):
             zaliczka=True,
         )
     assert blad.value.kod == "podatki.cit_rozpoczynajacy_poza_rokiem"
+
+
+def test_przychod_spoza_ksiag_wchodzi_do_progu_9_procent(spolka):
+    """Księgi: 8 000 000 zł przychodu do 1.06.2027 mieszczą się w limicie 8 553 000 zł (2 000 000 euro × 4,2763,
+    w zaokrągleniu do 1000 zł): 9%. Ewidencja dokłada 1 000 000 zł przychodu podatkowego spoza ksiąg (np.
+    świadczenie nieodpłatne): przychód podatkowy 9 000 000 zł ponad limit, 19%.
+    """
+    cfg, conn, okres_id, _ = spolka
+    przed = podatki_cit.przychod_narastajaco(
+        conn, okres=ksiegi_model.okres_po_id(conn, okres_id), na_dzien=_KONIEC_CZERWCA
+    )
+    _dopisz_przychod(conn, date(2027, 6, 1), Decimal("8000000") - przed)
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
+
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("przychód spoza ksiąg"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 6, 1),
+        rodzaj="przychod_podatkowy_spoza_ksiag",
+        kwota=Decimal("1000000"),
+        opis="Świadczenie nieodpłatne",
+        podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+    )
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.19")
+
+
+def test_przychod_niepodatkowy_schodzi_z_progu_9_procent(spolka):
+    """Księgi: 9 000 000 zł przychodu, z tego 1 000 000 zł ujête w księgach, ale niebędące przychodem podatkowym.
+    Przychód podatkowy 8 000 000 zł mieści się w limicie 8 553 000 zł: 9%. Bez odjęcia 9 000 000 zł: 19%.
+    """
+    cfg, conn, okres_id, _ = spolka
+    przed = podatki_cit.przychod_narastajaco(
+        conn, okres=ksiegi_model.okres_po_id(conn, okres_id), na_dzien=_KONIEC_CZERWCA
+    )
+    _dopisz_przychod(conn, date(2027, 6, 1), Decimal("9000000") - przed)
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("przychód niepodatkowy"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 6, 1),
+        rodzaj="przychod_niepodatkowy",
+        kwota=Decimal("1000000"),
+        opis="Umorzona pożyczka od wspólnika",
+        podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
+    )
+    assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06").stawka == Decimal("0.09")
