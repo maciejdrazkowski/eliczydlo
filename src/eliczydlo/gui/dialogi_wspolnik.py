@@ -34,6 +34,7 @@ _POL_SKLADKA = "wspolnik_skladka"
 _POL_TYTUL = "wspolnik_tytul_skladek"
 _POL_CHOROBOWA = "wspolnik_chorobowa"
 _POL_LISTA = "wspolnik_lista_okresow"
+_POL_LISTA_PO_ZAPISIE = "wspolnik_lista_okresow_po_zapisie"
 _POL_POPRAW = "wspolnik_popraw_okres"
 _POL_USUN = "wspolnik_usun_okres"
 _POLECENIA_WPISU = (
@@ -43,6 +44,7 @@ _POLECENIA_WPISU = (
     _POL_CHOROBOWA,
     _POL_SKLADKA,
     _POL_LISTA,
+    _POL_LISTA_PO_ZAPISIE,
     _POL_POPRAW,
     _POL_USUN,
 )
@@ -198,6 +200,7 @@ class PanelWspolnika(QGroupBox):
         self._watek.router_bledow.zarejestruj(_POL_CHOROBOWA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_SKLADKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_LISTA_PO_ZAPISIE, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_POPRAW, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_USUN, self._blad)
 
@@ -257,6 +260,12 @@ class PanelWspolnika(QGroupBox):
     def _odswiez_okresy(self) -> None:
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.lista_okresow_wspolnika, opis="Okresy wspólnika")
 
+    def _wczytaj_okresy_po_zapisie(self) -> None:
+        # Osobny identyfikator: wynik tej listy uzupełnia wybór okresów, ale nie nadpisuje potwierdzenia zapisu.
+        self._kontekst.wyslij(
+            self._watek, _POL_LISTA_PO_ZAPISIE, polecenia.lista_okresow_wspolnika, opis="Okresy wspólnika"
+        )
+
     def _popraw_okres(self) -> None:
         numer = self._wybor_okresu.currentData()
         if numer is None:
@@ -285,7 +294,7 @@ class PanelWspolnika(QGroupBox):
             opis="Usunięcie okresu wspólnika",
         )
 
-    def _wypelnij_okresy(self, okresy: Any) -> None:
+    def _wypelnij_okresy(self, okresy: Any) -> int:
         self._wybor_okresu.clear()
         lista = tuple(okresy)
         for okres in lista:
@@ -293,7 +302,7 @@ class PanelWspolnika(QGroupBox):
             self._wybor_okresu.addItem(
                 f"nr {okres.id}: od {okres.obowiazuje_od.isoformat()}, do {do}", okres.id
             )
-        self._komunikat.setText(f"Okresy wspólnika: {len(lista)}.")
+        return len(lista)
 
     def _pokaz_skladke(self) -> None:
         self._kontekst.wyslij(
@@ -310,6 +319,8 @@ class PanelWspolnika(QGroupBox):
         if id_polecenia == _POL_SKLADKA:
             self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_LISTA:
+            self._komunikat.setText(f"Okresy wspólnika: {self._wypelnij_okresy(wynik)}.")
+        elif id_polecenia == _POL_LISTA_PO_ZAPISIE:
             self._wypelnij_okresy(wynik)
         elif id_polecenia == _POL_TYTUL:
             self._komunikat.setText(f"Zapisano tytuł składek w okresie wspólnika nr {wynik}.")
@@ -317,16 +328,16 @@ class PanelWspolnika(QGroupBox):
             self._komunikat.setText(str(wynik))
         elif id_polecenia == _POL_OKRES:
             self._komunikat.setText(f"Zapisano wpis wspólnika do KRS (okres nr {wynik}).")
-            self._odswiez_okresy()
+            self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_ZAMKNIJ:
             self._komunikat.setText(f"Zapisano wykreślenie wspólnika z KRS (okres nr {wynik}).")
-            self._odswiez_okresy()
+            self._wczytaj_okresy_po_zapisie()
         elif id_polecenia == _POL_POPRAW:
             self._komunikat.setText(f"Poprawiono okres wspólnika nr {wynik}.")
-            self._odswiez_okresy()
+            self._wczytaj_okresy_po_zapisie()
         else:
             self._komunikat.setText(f"Usunięto okres wspólnika nr {wynik}.")
-            self._odswiez_okresy()
+            self._wczytaj_okresy_po_zapisie()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
