@@ -100,6 +100,8 @@ class PlikDraKedu:
     skladka_wspolnika: Decimal = Decimal("0.00")
     #: Blok ZUSDRA2 (DRA cz. II) w tym pliku; `None`, gdy DRA za ten miesiąc go nie niesie.
     dra_cz2: kedu.DaneDraCz2 | None = None
+    #: Ostrzeżenie do wydruku, gdy korekty nie da się porównać z złożoną deklaracją (brak jej pliku); `None` w pozostałych przypadkach.
+    ostrzezenie: str | None = None
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
@@ -164,12 +166,11 @@ def dra_za_okres(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> boo
     )
 
 
-def _skladki_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy składki za `okres` idą z tytułu wspólnika (05 43 00). Wtedy właściciel nadal ma co zgłosić w DRA, nawet
-    gdy JDG jest zawieszona: zawieszenie zwalnia z deklaracji tylko płatnika składek wyłącznie za siebie
-    (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4)."""
-    wspolnik = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
-    return wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK
+def _okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> podatki_wspolnik.OkresWspolnika | None:
+    """Okres wspólnika nachodzący na `okres`. Zawieszenie JDG zwalnia z deklaracji tylko płatnika składek wyłącznie za
+    siebie (art. 36a ust. 3 u.s.u.s.), a tytuł wspólnika trwa niezależnie (art. 8 ust. 6 pkt 4), więc jego składka zdrowotna idzie
+    do DRA także wtedy."""
+    return podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, date(int(okres[:4]), int(okres[5:7]), 1))
 
 
 def dra_kedu(
@@ -211,7 +212,8 @@ def dra_kedu(
     `sha256_pliku`) jest nietykalny. Po złożeniu zmiana danych idzie korektą
     (`korekta=True`): nowy plik ma numer o jeden wyższy niż ostatnia złożona
     deklaracja (I.p2.p1: 02, 03, …), a jego nazwa niesie ten numer. Korekta bez
-    złożonej deklaracji to odmowa; korekta bez zmiany danych też. Bez `korekta`
+    złożonej deklaracji to odmowa; korekta bez zmiany danych też. Gdy złożona deklaracja nie ma pliku na dysku (wpis bez pliku), korekta nie
+    jest porównywana z nią: plik powstaje z ostrzeżeniem w wydruku. Bez `korekta`
     przy złożonej deklaracji przechodzi tylko plik zgodny z jej skrótem. Wcześniejszy
     `….nieaktualny` nie jest nadpisywany (kolejny dostaje `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
@@ -233,12 +235,22 @@ def dra_kedu(
         # `….nieaktualny` (komentarz niżej) i nie zostaje pod nazwą
         # bieżącej deklaracji.
         zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
-        if zawieszony and not _skladki_wspolnika_w_miesiacu(conn, okres):
+        wspolnik = _okres_wspolnika_w_miesiacu(conn, okres)
+        if zawieszony and wspolnik is None:
             raise NieprawidloweDaneError(
                 f"Za {okres} działalność jest zawieszona w całym miesiącu: DRA właściciela "
                 "nie powstaje, bo w zawieszeniu nie opłaca się składek za siebie "
                 "(art. 36a ust. 3 ustawy o systemie ubezpieczeń społecznych).",
                 kod="zus.zawieszenie",
+            )
+        if zawieszony and wspolnik is not None and wspolnik.tytul_skladek == podatki_wspolnik.TYTUL_JDG:
+            # Zdrowotna wspólnika zostaje w DRA, ale przy tytule jdg tryb składek nie podaje kodu tytułu dla zawieszonego
+            # miesiąca (składki JDG zerowe), a program nie zgaduje kodu do pliku.
+            raise NieprawidloweDaneError(
+                f"Za {okres} działalność jest zawieszona w całym miesiącu, a okres wspólnika ma tytuł składek jdg: "
+                "DRA z samą składką zdrowotną wspólnika wymaga kodu tytułu, którego program nie ustala dla "
+                "zawieszonego miesiąca. Złóż DRA w ePłatniku.",
+                kod="zus.zawieszenie_jdg_tytul",
             )
         if place_kartoteka.czy_platnik_skladek(conn, okres):
             raise NieprawidloweDaneError(
@@ -520,6 +532,7 @@ def _zbuduj_dra(
     sciezka: Path,
     numer: int,
     data_wypelnienia: date | None = None,
+    ostrzezenie: str | None = None,
 ) -> PlikDraKedu:
     """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`).
     `data_wypelnienia` to None dla dnia `dzis`; porównanie z już złożonym plikiem podaje jego datę (XIII p1)."""
@@ -545,7 +558,18 @@ def _zbuduj_dra(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
+    # JDG zawieszona w całym miesiącu nie płaci składki za siebie (art. 36a ust. 3 u.s.u.s.): zdrowotna z JDG jest zerowa
+    # i nie wchodzi w wymiar, więc `_zdrowotna_wlasciciela` (z minimum) się tu nie wywołuje.
+    zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
+    if zawieszony:
+        forma = deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia)
+        dochod_podstawy = _ZERO
+        podstawa = _ZERO
+        skladka = _ZERO
+        przychod_roku = None
+    else:
+        wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
+        forma, dochod_podstawy, skladka = wynik.forma, wynik.dochod_podstawy, wynik.skladka
     # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
     # (wspólnik z tytułem JDG płaci tylko zdrowotną). Składka jest miesięczna i niepodzielna, więc okres nachodzący na miesiąc daje pełną kwotę.
     wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
@@ -556,7 +580,7 @@ def _zbuduj_dra(
     )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
-        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
         if okres.endswith("-04")
         else None
     )
@@ -572,12 +596,12 @@ def _zbuduj_dra(
         imie=imie,
         data_urodzenia=data_urodzenia,
         kod_tytulu=tryb.kod_tytulu,
-        forma=wynik.forma,
+        forma=forma,
         # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
         # Załącznik 1 nie mówi, jak ją wpisać w XI.
-        dochod_podstawy=wynik.dochod_podstawy,
+        dochod_podstawy=dochod_podstawy,
         podstawa=podstawa,
-        skladka=wynik.skladka,
+        skladka=skladka,
         fp_fs=tryb.fp_fs,
         # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
@@ -603,6 +627,7 @@ def _zbuduj_dra(
         numer=numer,
         zdrowotna_wspolnika=zdrowotna_wspolnika,
         dra_cz2=dra_cz2,
+        jdg_zawieszona=zawieszony,
     )
     xml = kedu.buduj_xml(dane, katalog_xsd=cfg.sciezka("xsd"))
     skrot = hashlib.sha256(xml).hexdigest()
@@ -612,18 +637,19 @@ def _zbuduj_dra(
         sciezka=sciezka,
         sha256=skrot,
         xml=xml,
-        forma=wynik.forma,
+        forma=forma,
         dochod_podstawy=dane.dochod_podstawy,
         przychod_roku=przychod_roku,
         podstawa=podstawa,
-        skladka=wynik.skladka,
-        do_zaplaty=tryb.suma_do_zaplaty + wynik.skladka + doplata_roczna + skladka_wspolnika,
+        skladka=skladka,
+        do_zaplaty=tryb.suma_do_zaplaty + skladka + doplata_roczna + skladka_wspolnika,
         kod_tytulu=tryb.kod_tytulu,
         doplata_roczna=doplata_roczna,
         zwrot_roczny=zwrot_roczny,
         numer=numer,
         skladka_wspolnika=skladka_wspolnika,
         dra_cz2=dra_cz2,
+        ostrzezenie=ostrzezenie,
     )
 
 
@@ -646,18 +672,20 @@ def _dra_kedu_zapisz(
     # Data wypełnienia (XIII p1) jest w bajtach DRA, więc skrót zapisu z dnia dzisiejszego zawsze różni się od
     # złożonego pliku z innego dnia. Porównanie idzie z datą złożonego pliku, a nie z `dzis`.
     # Bez pliku złożonej deklaracji zwykłe generowanie bierze dzisiejszą datę wypełnienia: wynik i tak idzie do
-    # porównania z rejestrem, a jego odmowa niesie „już złożona” z podpowiedzią korekty. Korekta bez pliku nie może
-    # porównać danych z nią, więc tylko ona odmawia z powodem braku pliku.
+    # porównania z rejestrem, a jego odmowa niesie „już złożona” z podpowiedzią korekty. Korekta bez pliku nie ma
+    # czego porównać, więc idzie z ostrzeżeniem w wydruku zamiast odmowy.
     data_zlozonej = None
+    ostrzezenie: str | None = None
     if ostatnia is not None:
         data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka_pliku(cfg, okres, ostatnia))
         if data_zlozonej is None and korekta:
-            raise NieprawidloweDaneError(
-                f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (jego SHA-256 nie zgadza "
-                "się z rejestrem), więc nie da się porównać danych z nią. Plik złożony zostaje bez zmian.",
-                kod="zus.dra_zlozona_brak_pliku",
+            # Bez pliku złożonej deklaracji nie ma czego porównać ani z jaką datą liczyć. Korekta idzie z danych dzisiejszych,
+            # a wydruk mówi, że nie była porównana z tym, co poszło do ZUS.
+            ostrzezenie = (
+                f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (SHA-256 nie zgadza się z rejestrem "
+                "albo pliku brak), więc korekta nie została porównana z tą deklaracją. Porównaj ją z wydrukiem z ePlatnika przed importem."
             )
-    if korekta and ostatnia is not None:
+    if korekta and data_zlozonej is not None:
         porownanie = _zbuduj_dra(
             cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia, data_wypelnienia=data_zlozonej
         )
@@ -667,7 +695,8 @@ def _dra_kedu_zapisz(
                 "nie jest potrzebna. Plik złożony zostaje bez zmian.", kod="zus.dra_korekta_bez_zmian"
             )
     wynik = _zbuduj_dra(
-        cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, data_wypelnienia=None if korekta else data_zlozonej
+        cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, data_wypelnienia=None if korekta else data_zlozonej,
+        ostrzezenie=ostrzezenie,
     )
     if ostatnia is not None and not korekta and wynik.sha256 not in _skroty_zlozone(conn, okres):
         raise NieprawidloweDaneError(
@@ -708,6 +737,7 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             + (f", zdrowotna wspólnika {wynik.skladka_wspolnika:.2f} zł" if wynik.skladka_wspolnika else ""),
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
+            *((wynik.ostrzezenie,) if wynik.ostrzezenie else ()),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,
@@ -1074,7 +1104,7 @@ def _platnik_jdg(
         zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
     if okres.endswith("-04"):
-        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
 
@@ -1100,50 +1130,80 @@ def _blok_e_wlasciciela(
     )
 
 
-def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> bool:
-    """Czy rok składkowy nie ma rocznego rozliczenia składki zdrowotnej (blok XII, art. 81 ust. 2 ustawy o świadczeniach):
-    nie było w nim działalności (żaden miesiąc roku składkowego nie jest po `cfg.data_rozpoczecia` i przed końcem),
-    albo każdy jego miesiąc jest na ryczałcie lub karcie, czyli poza art. 27, 30c i 30ca. Rozliczenie idzie wtedy
-    w ogóle nie powstaje, więc to brak obowiązku, a nie odmowa. Miesiąc bez profilu zostaje przy rozliczeniu."""
+def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> dict[str, str] | None:
+    """Forma opodatkowania każdego miesiąca roku składkowego, w którym była działalność (od `cfg.data_rozpoczecia` do
+    końca działalności z configu). Słownik pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
+    profilu, bo wtedy program nie wie, czy rozliczenie jest."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
     koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
-    if not miesiace:
-        return True
-    formy: set[str] = set()
+    formy: dict[str, str] = {}
     for miesiac in miesiace:
         profil = podatki_profil.na_dzien_albo_brak(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
         if profil is None:
-            return False
-        formy.add(profil.forma_opodatkowania)
-    return formy <= {"ryczalt", "karta"}
+            return None
+        formy[miesiac] = profil.forma_opodatkowania
+    return formy
 
 
-def _roczne_rozliczenie_wlasciciela(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
-) -> kedu.RocznaSkladkaWlasciciela | None:
-    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
-    kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
-    działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
-    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
-    kwot). Kod tytułu nie zmienia obowiązku: zdrowotna z działalności (05 10, 05 12, 05 40, 05 70, 05 90)
-    wykazuje się tym samym rozliczeniem. Odmawia tylko przy kodzie, którego zdrowotna nie jest składką z
-    działalności (05 43 wspólnika, 05 11 współpracującego): tego rozliczenia program nie liczy."""
+def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> bool:
+    """Czy rok składkowy nie ma rocznego rozliczenia składki zdrowotnej (blok XII): nie było w nim działalności albo
+    cały był na karcie podatkowej. Ryczałt ma roczne rozliczenie (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach),
+    więc rok na ryczałcie nie jest tu zwolniony. Brak obowiązku to `True`, a nie odmowa. Miesiąc bez profilu zostaje
+    przy rozliczeniu."""
+    formy = _formy_roku_skladkowego(cfg, conn, rok_skladkowy)
+    return formy is not None and set(formy.values()) <= {"karta"}
+
+
+def _kod_jdg_z_dzialalnosci_w_roku(conn: sqlite3.Connection, rok_skladkowy: int) -> None:
+    """Roczne rozliczenie liczy zdrowotną z działalności, więc kod tytułu bierze z okresów JDG właściciela
+    nachodzących na rok składkowy, a nie z trybu składek miesiąca DRA. Tryb w miesiącu wspólnika (05 43 00)
+    mówi o składkach wspólnika, nie o zdrowotnej z działalności, więc nie może o tym rozstrzygać. Wymagany jest
+    co najmniej jeden okres JDG z kodem z działalności (art. 81 ust. 2e ustawy o świadczeniach). Brak takiego okresu odmawia."""
+    poczatek, koniec = skladka_roczna.granice_roku_skladkowego(rok_skladkowy)
+    okresy = [
+        o
+        for o in podatki_ubezpieczenie.okresy_osoby(conn, _platnik(conn).id)
+        if o.obowiazuje_od <= koniec and (o.obowiazuje_do is None or o.obowiazuje_do >= poczatek)
+    ]
     zdrowotna_z_dzialalnosci = (
         *podatki_skladki_spoleczne.KOD_STANDARADOWE,
         podatki_skladki_spoleczne.KOD_ULGA_NA_START,
         *podatki_skladki_spoleczne.KOD_PREFERENCYJNE,
         *podatki_skladki_spoleczne.KOD_MALY_ZUS_PLUS,
     )
+    if any(o.kod_tytulu.replace(" ", "")[:4] in zdrowotna_z_dzialalnosci for o in okresy):
+        return
+    raise NieprawidloweDaneError(
+        f"Roczne rozliczenie składki za rok {rok_skladkowy}/{rok_skladkowy + 1} nie ma okresu JDG z zdrowotną z "
+        "działalności w kartotece, więc program nie wie, czyj kod tytułu wpisać. Plik nie powstał.",
+        kod="zus.dra_rca_roczne_kod",
+    )
+
+
+def _roczne_rozliczenie_wlasciciela(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> kedu.RocznaSkladkaWlasciciela | None:
+    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
+    kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
+    działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
+    opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
+    kwot). Kod tytułu nie zmienia obowiązku: zdrowotna z działalności (05 10, 05 12, 05 40, 05 70, 05 90)
+    wykazuje się tym samym rozliczeniem. Kod sprawdza się na okresach JDG w roku (`_kod_jdg_z_dzialalnosci_w_roku`),
+    nie na kodzie miesiąca DRA, bo ten przy zbiegu ze wspólnikiem to 05 43."""
     if _brak_rocznego_rozliczenia(cfg, conn, int(okres[:4]) - 1):
         return None
-    if kod[:4] not in zdrowotna_z_dzialalnosci:
+    formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
+    # Sam styczeń na ryczałcie (zmiana formy od nowego roku) nie czyni roku ryczałtowym: ma niżej własną odmowę.
+    styczen = f"{okres[:4]}-01"
+    if formy is not None and "ryczalt" in ({f for m, f in formy.items() if m != styczen} or set(formy.values())):
         raise NieprawidloweDaneError(
-            f"Roczne rozliczenie składki za {okres} nie obejmuje tytułu {kod[:2]} {kod[2:4]} {kod[4:]}: "
-            "zdrowotna tego tytułu nie jest składką z działalności, więc program nie liczy jej rocznego "
-            "rozliczenia. Plik nie powstał.",
-            kod="zus.dra_rca_roczne_kod",
+            f"DRA za {okres} nie powstaje: rok składkowy {int(okres[:4]) - 1}/{int(okres[:4])} był na ryczałcie, a "
+            "jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach) ma "
+            "być w bloku XII. Program tego rozliczenia jeszcze nie liczy, więc bez niego plik zaniżałby dopłatę.",
+            kod="zus.dra_roczne_ryczalt",
         )
+    _kod_jdg_z_dzialalnosci_w_roku(conn, int(okres[:4]) - 1)
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
@@ -1233,12 +1293,6 @@ def _umowy_z_obowiazkiem(conn: sqlite3.Connection, miesiac: str) -> list[place_k
     ]
 
 
-def _wszystkie_na_zasilku(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Jest co najmniej jedna osoba z umową za `miesiac` i każda jest cały czas na zasiłku ZUS."""
-    umowy = _umowy_z_obowiazkiem(conn, miesiac)
-    return bool(umowy) and all(_caly_aktywny_czas_na_zasilku(conn, u, miesiac) for u in umowy)
-
-
 def _osoby_do_rca(
     conn: sqlite3.Connection, miesiace: tuple[str, ...], zatwierdzone: list[place_lista.ListaPlac]
 ) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
@@ -1247,11 +1301,11 @@ def _osoby_do_rca(
     pozycji, więc nie wchodzi do RCA: jej okres niesie RSA. Luka w zasiłku odmawia wcześniej,
     w `_sprawdz_umowy_bez_pozycji`. Bez listy zbiór jest pusty, a sumy zerowe."""
     # Każdy miesiąc należności sprawdza swoje umowy na swoich listach: umowa z dwóch miesięcy
-    # musi mieć pozycję za każdy z nich, a lista za inny miesiąc nie zamyka cudzej umowy.
+    # musi mieć pozycję za każdy z nich, a lista za inny miesiąc nie zamyka cudzej umowy. Pozycję szuka się
+    # na zatwierdzonych listach tego miesiąca bez względu na datę wypłaty: listy jednego miesiąca często idą w różne
+    # terminy, a DRA za wcześniejszy termin nie może odrzucać osoby, której pozycja jest w przyszłej wypłacie.
     for miesiac in miesiace:
-        _sprawdz_umowy_bez_pozycji(
-            conn, miesiac, [lista for lista in zatwierdzone if lista.miesiac_naleznosci == miesiac]
-        )
+        _sprawdz_umowy_bez_pozycji(conn, miesiac, _zatwierdzone_za_miesiac(conn, miesiac))
     return _zbierz_osoby(conn, zatwierdzone)
 
 
@@ -1329,6 +1383,30 @@ def _nieobecnosci_zus_rsa(
     return tuple(wynik)
 
 
+def _zatwierdzone_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> list[place_lista.ListaPlac]:
+    """Zatwierdzone listy za miesiąc należności `miesiac`, bez względu na dzień wypłaty."""
+    return [
+        lista
+        for lista in place_lista.lista_list(conn)
+        if lista.miesiac_naleznosci == miesiac and lista.status == place_lista.STATUS_ZATWIERDZONA
+    ]
+
+
+def _brak_listy_dozwolony(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, miesiac: str
+) -> bool:
+    """Czy DRA za `okres` może pójść bez zatwierdzonej listy z wypłatą. Umowy z obowiązkiem za miesiąc należności
+    (`miesiac`) i za miesiąc DRA (`okres`) muszą być cały czas na zasiłku ZUS. Bez żadnej takiej umowy zgodzić się może
+    tylko JDG: jej właściciel płaci za siebie, a nie ma czego zgłosić z wypłat. Społka odmawia."""
+    for m in (miesiac, okres):
+        for umowa in _umowy_z_obowiazkiem(conn, m):
+            if not _caly_aktywny_czas_na_zasilku(conn, umowa, m):
+                return False
+    return cfg.forma_prawna == "jdg" or any(
+        _umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres)
+    )
+
+
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
@@ -1362,8 +1440,7 @@ def _dane_platnika(
         # z wypłat, a własne składki płaci za każdy miesiąc (art. 46 ust. 1 u.s.u.s.), więc DRA idzie
         # z samym blokiem właściciela. Spółka bez takiej umowy odmawia jak dotąd.
         miesiac = miesiac_naleznosci_dla_dra(okres)
-        bez_wyplaty_do_zgloszenia = cfg.forma_prawna == "jdg" and not _umowy_z_obowiazkiem(conn, miesiac)
-        if not bez_wyplaty_do_zgloszenia and not _wszystkie_na_zasilku(conn, miesiac):
+        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac):
             raise NieprawidloweDaneError(
                 f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
                 "zgłoszonymi nie ma czego zgłosić.",
@@ -1391,7 +1468,12 @@ def _dane_platnika(
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
     nazwa_skrocona: str | None = None
     cz2: kedu.DaneDraCz2 | None = None
-    if cfg.forma_prawna == "jdg":
+    if cfg.forma_prawna == "jdg" and _jdg_zawieszona_bez_wspolnika(conn, okres):
+        # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), więc blok
+        # właściciela (zdrowotna z minimum, FP, FGŚ, blok II) nie wchodzi do DRA. Program nie wylicza zdrowotnej
+        # z minimum dla miesięca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
+        platnik_osoba = None
+    elif cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2 = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
         # umowy na PESEL z rolą 'wlasciciel' (`place.osoba`), więc klucz nie zderzy się.
@@ -1506,6 +1588,16 @@ def skladka_zdrowotna_wlasciciela_w_dra(
     PIT: przy ryczałcie i przy odmowie PIT-36L wyliczenie kwoty nie daje, a DRA tę składkę już odjęła. Odmowa tą
     samą drogą co DRA (`NieprawidloweDaneError`, `KonfiguracjaError`)."""
     return _zdrowotna_wlasciciela_w_dra(_dane_platnika(cfg, conn, okres, dzis))
+
+
+def _jdg_zawieszona_bez_wspolnika(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy w `okres` działalność JDG jest zawieszona w całym miesiącu i nie ma okresu wspólnika. Taki miesiąc
+    nie ma żadnej składki właściciela w DRA płatnika (art. 36a ust. 3 u.s.u.s.). Okres wspólnika zostawia to
+    `dra_kedu`, a tu odmawia `zus.dra_rca_wspolnik` przed zbudowaniem bloku."""
+    pierwszy, ostatni = place_kartoteka.granice_miesiaca(okres)
+    if podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, pierwszy) is not None:
+        return False
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
 def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:
@@ -1723,11 +1815,11 @@ class PlikZgloszeniaKedu:
     sciezka: Path
     sha256: str
     xml: bytes
-    #: Sześć cyfr kodu tytułu, z którego zgłoszenie (`""` przy ZPA).
+    #: Sześć cyfr kodu tytułu, z którego zgłoszenie.
     kod_tytulu: str
-    #: Data powstania obowiązku (ZUA, ZZA), ostatni dzień tytułu plus jeden (ZWUA), data powstania składek (ZPA).
+    #: Data powstania obowiązku (ZUA, ZZA) albo ostatni dzień tytułu plus jeden (ZWUA).
     data: date
-    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.); `None` dla ZPA, bo reguly terminu nie ma w planie.
+    #: Termin z 7 dni (art. 36 ust. 4 i 11 u.s.u.s.), z przesunięciem na dzień roboczy.
     termin: date | None
     po_terminie: bool
 
@@ -1739,7 +1831,8 @@ def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubez
     raise NieprawidloweDaneError("Brak osoby o tym numerze w kartotece ubezpieczonych.", kod="zus.zgloszenie_dane")
 
 
-#: Składki wspólnika w programie (`_skladki_wspolnika`): bez chorobowej, bo wspólnik jej nie zgłasza.
+#: Składki obowiązkowe wspólnika w programie (`_skladki_wspolnika`). Chorobowa jest dobrowolna i idzie do zakresu
+#: tylko wtedy, gdy odpowiedź w okresie jest „tak” (`chorobowa_w_miesiacu`), więc nie wchodzi do tej stałej.
 ZAKRES_WSPOLNIKA = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
 
 
@@ -1881,7 +1974,10 @@ def _zapisz_zgloszenie(
     if sciezka.is_file() and sciezka.read_bytes() != xml:
         # Plik z rejestru złożeń jest dowodem tego, co poszło do ZUS. Nowe bajty by go zniszczyły.
         zapisany = hashlib.sha256(sciezka.read_bytes()).hexdigest()
-        if conn.execute("SELECT 1 FROM v_zlozenie WHERE sha256_pliku = ?", (zapisany,)).fetchone():
+        # Odrzucone zgłoszenie nie jest złożone, więc jego plik nie blokuje poprawionego (ten sam stan co `zgloszenie_zlozone`).
+        if conn.execute(
+            "SELECT 1 FROM v_zlozenie WHERE sha256_pliku = ? AND status <> 'odrzucone'", (zapisany,)
+        ).fetchone():
             raise NieprawidloweDaneError(
                 f"Zgłoszenie {rodzaj} z datą {data.isoformat()} jest już złożone (rejestr złożeń ma SHA-256 "
                 f"pliku {sciezka.name}), a z obecnych danych wychodzi inny plik. Złożony plik zostaje bez zmian.",
@@ -1976,7 +2072,8 @@ def zgloszenie_do_ubezpieczen(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
     zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zakres)
-    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    # Art. 36 ust. 4b u.s.u.s. dotyczy zgłoszenia do ubezpieczeń społecznych osoby z Małym ZUS Plus, więc kod idzie tylko do ZUA.
+    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj, kod_tytulu=zg.kod if rodzaj == "ZUA" else None)
     # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
     # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
     # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.
@@ -2019,11 +2116,23 @@ def _koniec_tytulu_wlasciciela(cfg: Konfiguracja, z_kartoteki: date | None) -> d
     return koniec
 
 
+def _przedluzenie_tytulu(okres: podatki_ubezpieczenie.OkresUbezpieczenia, nastepny: podatki_ubezpieczenie.OkresUbezpieczenia, do: date) -> bool:
+    """Czy `nastepny` (okres nowszy, od dnia po `do`) przedłuża ten sam tytuł z tym samym kodem i zakresem."""
+    return (
+        nastepny.obowiazuje_od == do + timedelta(days=1)
+        and nastepny.kod_tytulu == okres.kod_tytulu
+        and set(nastepny.zakres_skladek) == set(okres.zakres_skladek)
+    )
+
+
 def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Zgloszona:
     """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy okres z datą końca, za którą ZWUA
     jeszcze nie jest złożony. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
     wyrejestrowywany: zakończony tytuł dostaje ZWUA, a nowy zgłasza się ZUA albo ZZA (art. 36 ust. 14 u.s.u.s.).
-    Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł."""
+    Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł.
+    Okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres, od dnia po końcu) nie wygasł, więc jest
+    pomijany. Szukanie zatrzymuje się na najnowszym zakończonym tytule: jeśli jego ZWUA jest złożone, starsze okresy nie
+    wchodzą w grę, bo ich wyrejestrowanie poszło przy ich zakończeniu."""
     osoba = _platnik(conn)
     okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
     if not okresy:
@@ -2031,22 +2140,21 @@ def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Conne
             "Kartoteka nie ma okresu ubezpieczenia właściciela, więc nie ma kodu tytułu do zgłoszenia. "
             "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
         )
-    zakonczone_zlozone = False
     for indeks, okres in enumerate(okresy):
         do = _koniec_tytulu_wlasciciela(cfg, okres.obowiazuje_do) if indeks == 0 else okres.obowiazuje_do
         if do is None:
             continue
-        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
-            zakonczone_zlozone = True
+        if indeks > 0 and _przedluzenie_tytulu(okres, okresy[indeks - 1], do):
             continue
+        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
+            raise NieprawidloweDaneError(
+                f"Najnowszy zakończony tytuł właściciela (do {do.isoformat()}) ma już złożone ZWUA. Starsze tytuły "
+                "nie są wyrejestrowywane tym poleceniem, więc nie ma czego zgłaszać.",
+                kod="zus.zgloszenie_zlozone",
+            )
         return _zgloszona(
             conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek,
             pracownik=False,
-        )
-    if zakonczone_zlozone:
-        raise NieprawidloweDaneError(
-            "Każdy zakończony okres właściciela ma już złożone ZWUA: nie ma czego wyrejestrować.",
-            kod="zus.zgloszenie_zlozone",
         )
     raise NieprawidloweDaneError(
         "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
@@ -2128,28 +2236,58 @@ def zgloszenie_wspolnika(
 ) -> PlikZgloszeniaKedu:
     """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
     `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
-    ZZA i ZPA nie dotyczą wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
-    if rodzaj not in ("ZUA", "ZWUA"):
+    Tytuł wspólnika niesie ZUA (składki społeczne i zdrowotna), tytuł jdg niesie ZZA (sama zdrowotna, bo składki
+    społeczne płaci JDG). ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    if rodzaj not in ("ZUA", "ZZA", "ZWUA"):
         raise NieprawidloweDaneError(
-            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA albo ZWUA, nie {rodzaj!r}.",
+            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA (tytuł wspólnika), ZZA (tytuł jdg) albo ZWUA, "
+            f"nie {rodzaj!r}.",
             kod="zus.zgloszenie_dane",
         )
     okres = podatki_wspolnik.okres_do_zgloszenia(conn)
-    if rodzaj == "ZUA":
-        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa, a przy `jdg` składki
-        # społeczne płaci JDG, więc wspólnik zgłasza tylko zdrowotną (README zus, `tytul_skladek = jdg`).
+    if rodzaj in ("ZUA", "ZZA"):
+        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa.
         if okres.tytul_skladek is None:
             raise NieprawidloweDaneError(
                 "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
                 "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
                 kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
             )
-        zakres = (
-            ZAKRES_WSPOLNIKA if okres.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
-        )
+    if rodzaj == "ZUA":
+        if okres.tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
+            raise NieprawidloweDaneError(
+                "Przy tytule jdg składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do ubezpieczenia "
+                "zdrowotnego: to ZZA, nie ZUA.",
+                kod="zus.zgloszenie_dane",
+            )
+        # Wniosek o dobrowolne chorobowe zaczyna się od `obowiazuje_od` (`zgloszenie_do_ubezpieczen` daje tam
+        # `dobrowolne_chorobowe_od`), więc bierze odpowiedź obowiązującą w tym dniu. Ta sama funkcja liczy
+        # chorobową w DRA za ten miesiąc (`_skladki_wspolnika`), więc wniosek i składka nie mogą się rozjechać.
+        # Zmiana odpowiedzi później w okresie nie zmienia wniosku, bo zapisuje się od dnia zmiany.
+        # Brak odpowiedzi to odmowa, bo program nie zgaduje, czy wspólnik zgłosił chorobową.
+        chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, okres.obowiazuje_od)
+        if chorobowa is None:
+            raise NieprawidloweDaneError(
+                f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
+                "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
+                "`podatki wspolnik-okres --chorobowa tak|nie`.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
+            )
+        zakres = (*ZAKRES_WSPOLNIKA, "chorobowe") if chorobowa else ZAKRES_WSPOLNIKA
         return zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
+        )
+    if rodzaj == "ZZA":
+        if okres.tytul_skladek != podatki_wspolnik.TYTUL_JDG:
+            raise NieprawidloweDaneError(
+                "Przy tytule wspólnika zgłasza się ZUA (składki społeczne i zdrowotna), nie ZZA.",
+                kod="zus.zgloszenie_dane",
+            )
+        return zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=dzis,
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
+            zakres=("zdrowotne",),
         )
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(

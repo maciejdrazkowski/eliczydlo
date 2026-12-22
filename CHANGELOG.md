@@ -19,6 +19,18 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Roczne rozliczenie składki zdrowotnej po zakończeniu działalności nie żąda wpłat składek społecznych za miesiące po jej końcu, bo tytuł do składki już ustał.
 - JPK w zawieszonym miesiącu: zapłata faktury na metodzie kasowej w tym miesiącu znosi zwolnienie z art. 99 ust. 7a, więc JPK_V7M za ten miesiąc się składa, a podatek należny z zapłaty trafia do deklaracji.
 - Roczne rozliczenie składki zdrowotnej za rok, w którym stała się ryczałt od 1 stycznia następnego roku, nie odmawia już z powodu formy: styczeń na ryczałcie wypada z sumy roku składkowego, a wydruk mówi, że jego składkę liczy rozliczenie ryczałtu, i że minimum może dać inną dopłatę.
+- ZUA Małego ZUS Plus (05 90, 05 92) z początkiem w stycznia ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania obowiązku (art. 36 ust. 4b u.s.u.s.), zamiast samych 7 dni.
+- Roczne rozliczenie składki zdrowotnej wspólnika z JDG w kwietniowej DRA nie odmawia: kod tytułu bierze się z okresów JDG właściciela, a nie z tytułu wspólnika (05 43) w miesiącu DRA.
+- Poprawione zgłoszenie ZUS nie jest blokowane przez odrzucony plik o tej samej nazwie: blokada nadpisania liczy tylko złożone zgłoszenia.
+- ZUA wspólnika bierze dobrowolne chorobowe z odpowiedzi obowiązującej od dnia początku okresu, tak jak składka DRA za ten miesiąc, a zmiana odpowiedzi w trakcie okresu nie rozjeżdża wniosku z DRA.
+- DRA płatnika JDG za miesiąc zawieszenia w całości (bez tytułu wspólnika) z osobą na zleceniu nie odmawia: blok właściciela z minimum zdrowotnej nie wchodzi do pliku, a osoby na listach idą z własnymi kwotami.
+- ZWUA właściciela bez podanego tytułu nie wyrejestrowuje tytułu, który trwa dalej (zmiana podstawy w tym samym kodzie), i nie schodzi do starszych okresów po złożonym ZWUA.
+- DRA z osobami (RCA) za miesiąc z wypłatami w różnych terminach: pozycja umowy za miesiąc należności szuka się na zatwierdzonych listach tego miesiąca, bez względu na datę wypłaty, zamiast odmawiać.
+- DRA z osobami bez zatwierdzonej listy odmawia, gdy umowa z obowiązkiem jest też za miesiąc DRA i nie jest cały czas na zasiłku. Program nie przyjmuje już założenia, że płaca idzie z dołu.
+- Korekta DRA, gdy złożona deklaracja odnotowana bez pliku (wysłana z ePlatnika), nie jest już blokowana: powstaje z ostrzeżeniem, że nie została porównana z tą deklaracją.
+- DRA za miesiąc zawieszenia JDG w całości, gdy wspólnik ma tytuł składek wspólnika, nie odmawia i nie liczy zdrowotnej JDG: niesie samą składkę wspólnika, a przy tytule jdg odmawia z podaniem przyczyny.
+- ZUA wspólnika niesie wniosek o dobrowolne chorobowe (VIII), gdy w okresie wybrano chorobową; bez odpowiedzi o chorobową zgłoszenie odmawia. Wspólnik z tytułem jdg zgłasza się ZZA (sama zdrowotna), a ZUA bez żadnego ubezpieczenia społecznego odmawia.
+- DRA za kwiecień na ryczałcie nie powstaje bez rocznego rozliczenia składki zdrowotnej (blok XII): rok składkowy na ryczałcie odmawia z podaniem przyczyny, zamiast zbierać plik bez dopłaty.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.

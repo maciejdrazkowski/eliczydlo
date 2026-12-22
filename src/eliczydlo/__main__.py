@@ -8823,7 +8823,7 @@ def _polecenie_zus_wyrejestrowanie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_zgloszenie_wspolnika(args: argparse.Namespace) -> int:
-    """`zus zgloszenie-wspolnika --rodzaj ZUA|ZWUA [--przyczyna KOD]`: plik KEDU 5.7 dla wspólnika z kartoteki
+    """`zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`: plik KEDU 5.7 dla wspólnika z kartoteki
     okresów wspólnika. Ta sama funkcja co w oknie i na stronie (`uslugi.zus.zgloszenie_zus`, `wspolnik=True`)."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -22087,10 +22087,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zus_wspolnik_parser = zus_sub.add_parser(
         "zgloszenie-wspolnika",
-        help="zgłoszenie wspólnika jednoosobowej spółki z o.o. z kartoteki okresów wspólnika (ZUA od wpisu do KRS, "
-        "ZWUA po wykreśleniu, kod 05 43 00) jako plik KEDU 5.7; program nie wysyła",
+        help="zgłoszenie wspólnika jednoosobowej spółki z o.o. z kartoteki okresów wspólnika (ZUA od wpisu do KRS "
+        "przy tytule wspólnika, ZZA przy tytule jdg, ZWUA po wykreśleniu, kod 05 43 00) jako plik KEDU 5.7; program nie wysyła",
     )
-    zus_wspolnik_parser.add_argument("--rodzaj", required=True, choices=["ZUA", "ZWUA"])
+    zus_wspolnik_parser.add_argument("--rodzaj", required=True, choices=["ZUA", "ZZA", "ZWUA"])
     zus_wspolnik_parser.add_argument(
         "--przyczyna",
         default="",
