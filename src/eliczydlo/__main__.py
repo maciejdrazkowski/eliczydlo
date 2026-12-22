@@ -5278,6 +5278,10 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         return 1
 
     print(f"JPK_V7K za {wynik.okres} zapisany: {wynik.sciezka_xml}")
+    # Ta sama uwaga o wyłączeniach z metody kwartalnej, co na ekranie VAT i stronie (art. 99 ust. 3e).
+    from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE
+
+    print(WYKLUCZENIA_KWARTALNE)
     if wynik.ostrzezenie:
         print(wynik.ostrzezenie)
     print(

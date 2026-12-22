@@ -528,6 +528,86 @@ def test_generacja_v7k_bez_profilu_obejmujacego_okres_odmawia(conn, cfg):
 # --- ostrzeżenie 12 miesięcy (art. 99 ust. 3a pkt 1) -----------------------
 
 
+# --- przesłanki odmowy kwartalnego JPK_V7K (art. 99 ust. 3a pkt 2-3 ustawy o VAT) ---------------------
+
+
+def _zal15_w_fakturze(conn, *, numer: str, data: str, netto: str) -> None:
+    """Faktura sprzedaży jednej pozycji z załącznikiem nr 15 (dostawa towarów) o podanej wartości netto w PLN."""
+    fid = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=data, pozycje=(("23", netto, str(Decimal(netto) * Decimal("0.23"))),)
+    )
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 1 WHERE faktura_id = ?", (fid,))
+    conn.commit()
+
+
+def test_zal15_powyzej_50000_w_drugim_miesiacu_kwartalu_odmawia_v7k(conn, cfg):
+    """Ręcznie: dostawa z zał. 15 za 60 000,00 zł netto w listopadzie 2026, czyli w drugim miesiącu kwartału
+    październik–grudzień. Miesiąc przekracza 50 000 zł, więc kwartał jest miesięczny (art. 99 ust. 3a pkt 2
+    i ust. 3c): JPK_V7K za 2026-10 nie zostaje wygenerowany. Przed poprawką generacja szła dalej."""
+    from eliczydlo.bledy import PodatkiError
+
+    _zal15_w_fakturze(conn, numer="FV/2026/2", data="2026-11-05", netto="60000.00")
+    with pytest.raises(PodatkiError) as blad:
+        v7k.generuj(conn, cfg, "2026-10")
+    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
+    assert _wiersz(conn, "2026-10") is None
+
+
+def test_zal15_w_trzecim_miesiacu_kwartalu_przenosi_zmiane_na_nastepny(conn):
+    """Ręcznie: 60 000,00 zł netto w grudniu 2026, czyli w trzecim miesiącu kwartału październik–grudzień.
+    Art. 99 ust. 3c pkt 2: miesięczne rozliczenie zaczyna się od następnego kwartału, więc kwartał październik–
+    grudzień zostaje kwartalny (brak odmowy), a styczeń–marzec 2027 jest miesięczny (odmowa)."""
+    from eliczydlo.bledy import PodatkiError
+
+    _zal15_w_fakturze(conn, numer="FV/2026/3", data="2026-12-05", netto="60000.00")
+    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2027-01")
+    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
+
+
+def test_zal15_w_trzecim_miesiacu_poprzedniego_kwartalu_odmawia_nastepnemu(conn):
+    """Ręcznie: 60 000,00 zł netto we wrześniu 2026, czyli w trzecim miesiącu lipiec–wrzesień. Miesięczne
+    rozliczenie zaczyna się od października (art. 99 ust. 3c pkt 2), więc JPK_V7K za 2026-10 jest odmową."""
+    from eliczydlo.bledy import PodatkiError
+
+    _zal15_w_fakturze(conn, numer="FV/2026/4", data="2026-09-05", netto="60000.00")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10")
+    assert blad.value.kod == "jpk.v7k_zal15_powyzej_progu"
+
+
+def test_zal15_50000_rowno_nie_odmawia(conn):
+    """Próg z art. 99 ust. 3a pkt 2 to „przekroczyła” 50 000 zł: dokładnie 50 000,00 zł netto w listopadzie 2026
+    nie wyłącza kwartału."""
+    _zal15_w_fakturze(conn, numer="FV/2026/5", data="2026-11-05", netto="50000.00")
+    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+
+
+def test_import_33a_w_oknie_kwartalu_odmawia_a_starszy_nie(conn):
+    """Import z art. 33a w sierpniu 2026 (drugi kwartał lipiec–wrzesień, pierwszy miesiąc kwartału ten sam rok)
+    wyłącza kwartał październik–grudzień 2026 (art. 99 ust. 3d, 4a). Import we wrześniu 2025 nie: 12 miesięcy po
+    kwartale wrzesień 2025 kończy się we wrześniu 2026, więc październik 2026 jest już kwartalny."""
+    from eliczydlo.bledy import PodatkiError
+
+    def wpisz_import(okres: str, dowod: str) -> None:
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+            "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+            "stawka_vat, podatek_pln) VALUES (?, 'IMP', NULL, 'BRAK', 'Urząd Celny', ?, ?, ?, 'PLN', '1000.00', "
+            "NULL, NULL, '1000.00', '23', '230.00')",
+            (okres, dowod, f"{okres}-10", f"{okres}-10"),
+        )
+        conn.commit()
+
+    wpisz_import("2025-09", "MRN-STARY")
+    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+    wpisz_import("2026-08", "MRN-NOWY")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10")
+    assert blad.value.kod == "jpk.v7k_import_33a"
+
+
 def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None:
     """Kwartalny profil od `obowiazuje_od`; do ostrzeżenia wystarczy wiersz profilu."""
     from tests.conftest import oznacz_podmiot
