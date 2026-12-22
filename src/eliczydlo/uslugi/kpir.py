@@ -784,6 +784,69 @@ def _prawo_zakupu(
     return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
 
 
+def _prawo_korekty_tylko_vat(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    odliczenie: PrawoDoOdliczenia | None,
+    proporcja: Decimal | None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
+    """Prawo i proporcja korekty, która zmienia tylko VAT. Bierze je z aktywnego wiersza rejestru VAT oryginału,
+    bo to jego VAT naliczony korekta obniża (art. 86 ust. 19a zd. 2 ustawy o VAT). Domyślne prawo tu nie wchodzi:
+    oryginał bez wiersza nie miał VAT odliczonego, więc nie ma czego obniżyć, a ujemny VAT z domyślnym `pelne`
+    zawyżyłby odliczenie. Taka korekta to odmowa z drogą. Podany wybór przechodzi tylko wtedy, gdy zgadza się z
+    oryginałem."""
+    numer = str(conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0])
+    prawa: set[tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]] = set()
+    for nr in _numery_korygowanych(conn, faktura_zakupu_id, numer):
+        if nr is None:
+            continue
+        oryginal_id, numer_oryginalu = conn.execute(
+            "SELECT id, numer_faktury FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
+        ).fetchone()
+        wpis = conn.execute(
+            "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego FROM rejestr_vat_zakup "
+            "WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (oryginal_id,),
+        ).fetchone()
+        if wpis is None:
+            raise KpirError(
+                f"Korekta {numer} zmienia tylko VAT, a oryginał {numer_oryginalu} nie ma wiersza w rejestrze VAT, "
+                "czyli jego VAT naliczony nie był odliczony i korekta nie ma czego obniżyć. Program nie wpisuje "
+                "ujemnego VAT z domyślnym prawem do odliczenia (art. 86 ust. 19a zd. 2 ustawy o VAT). Jeśli VAT "
+                "oryginału ma być odliczony, zaksięguj oryginał z prawem do odliczenia przed korektą (pominięty: "
+                f"najpierw `ksef cofnij-pominiecie --faktura-id {oryginal_id}`). Jeśli ma zostać poza rejestrem, "
+                f"pomiń korektę: `ksef pomin --faktura-id {faktura_zakupu_id} --powod '…'`.",
+                kod="kpir.korekta_vat_bez_odliczenia_oryginalu",
+            )
+        prawa.add(
+            (
+                wpis[0],
+                Decimal(wpis[1]) if wpis[1] is not None else None,
+                wpis[2],
+            )
+        )
+    if len(prawa) != 1:
+        raise KpirError(
+            f"Faktury korygowane przez korektę {numer} mają w rejestrze VAT różne prawo do odliczenia albo "
+            "proporcję. Program nie wybiera jednego i nie wpisuje korekty.",
+            kod="kpir.korekta_vat_rozne_prawa_oryginalow",
+        )
+    prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu = prawa.pop()
+    podane = (odliczenie, proporcja, podstawa_czesciowego)
+    oryginal = (prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu)
+    if any(p is not None and p != o for p, o in zip(podane, oryginal)):
+        raise NieprawidloweDaneError(
+            f"Podane prawo do odliczenia ({odliczenie}, proporcja {proporcja}, źródło {podstawa_czesciowego}) nie "
+            f"zgadza się z rejestrem VAT oryginału ({prawo_oryginalu}, proporcja {proporcja_oryginalu}, źródło "
+            f"{podstawa_oryginalu}). Korekta zmniejsza VAT naliczony oryginału, więc prawo idzie z niego: zostaw "
+            "wybór pusty albo podaj to samo.",
+            kod="kpir.prawo_korekty_rozni_sie_od_oryginalu",
+        )
+    return prawo_oryginalu, proporcja_oryginalu, podstawa_oryginalu
+
+
 def _vat_nieodliczony_z_faktury(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1235,12 +1298,16 @@ def zaksieguj_zakup_i_eksportuj(
                 cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,
             )
-            odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
-                cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
-            )
             if decyzja is None:
                 # Oryginał nie był kosztem w KPiR: korekta zmienia tylko VAT w rejestrze, bez wpisu KPiR, więc limit
-                # kosztu samochodu się tu nie liczy.
+                # kosztu samochodu się tu nie liczy. Prawo idzie z oryginału, a nie z domyślnego (art. 86 ust. 19a zd. 2).
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_korekty_tylko_vat(
+                    conn,
+                    faktura_zakupu_id,
+                    odliczenie=odliczenie,
+                    proporcja=proporcja,
+                    podstawa_czesciowego=podstawa_czesciowego,
+                )
                 rv_id = _zasil_rejestr_vat(
                     conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
                 )
@@ -1249,6 +1316,9 @@ def zaksieguj_zakup_i_eksportuj(
                     (faktura_zakupu_id,),
                 )
             else:
+                odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+                )
                 korekta_bledu, miesiac_zamkniety = decyzja
                 vat_nieodliczony = _vat_nieodliczony_z_faktury(
                     conn,
