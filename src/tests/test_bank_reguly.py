@@ -1336,13 +1336,47 @@ def test_zeznanie_pit28_blokuje_zaliczke_pit_przy_usunieciu_i_zapisie(cfg, conn)
 
 def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
     """Zeznanie skalowe PIT-36 nie odlicza składki zdrowotnej, więc jego złożenie nie blokuje składki.
-    Blokuje ją wyłącznie PIT-36L."""
+    Blokują ją PIT-36L i PIT-28 (ryczałt odlicza połowę składki zdrowotnej, art. 11 ust. 1a ustawy o ryczałcie)."""
     wplata_id = wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
     )
     _zloz(conn, kanal="edeklaracje", rodzaj="PIT-36", okres="2026")
     _usun(cfg, conn, wplata_id)
     assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+
+
+def test_skladka_zdrowotna_przy_zlozonym_pit28_odmawia_usuniecia_i_zapisu(cfg, conn):
+    """PIT-28 odlicza połowę składki zdrowotnej (art. 11 ust. 1a ustawy o ryczałcie), więc jego złożenie
+    blokuje składkę zdrowotną roku w obu kierunkach. Kwota ręczna: 200,00 zł za 2026."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, wplata_id)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-28 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_tekst="2026-05-10", okres="2026-04", kwota_tekst="200,00")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == [wplata_id]
+
+
+def test_skladka_spoleczna_przy_zlozonym_pit28_odmawia_usuniecia_i_zapisu(cfg, conn):
+    """Składki społeczne właściciela odlicza PIT-28 (art. 26 ust. 1 pkt 2 ustawy o PIT w związku z art. 11
+    ustawy o ryczałcie), więc złożenie PIT-28 blokuje ich usunięcie i zapis za ten rok. Kwota ręczna: 1788,29 zł."""
+    wplata_id = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("1788.29")
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    with pytest.raises(NieprawidloweDaneError) as usuniecie:
+        _usun(cfg, conn, wplata_id)
+    assert usuniecie.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert "PIT-28 za 2026" in str(usuniecie.value)
+    with pytest.raises(NieprawidloweDaneError) as zapis:
+        _zapisz(cfg, conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, data_tekst="2026-05-10", okres="2026-04", kwota_tekst="1788,29")
+    assert zapis.value.kod == "podatki.wplata_zlozone_zeznanie"
+    assert _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA) == [wplata_id]
 
 
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
