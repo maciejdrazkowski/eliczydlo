@@ -67,6 +67,7 @@
       {{ pole("miesiac_oddania", "Miesiąc oddania (bez ewidencji, tylko do " ~ przepisy_korekt.prog_korekty ~ " zł)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-zmiana-") }}
       {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu", [("tak", "tak, " ~ przepisy_korekt.lata_nieruchomosci ~ " lat"), ("nie", "nie, " ~ przepisy_korekt.lata_srodka ~ " lat")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
       {{ wybor("podstawa_pelnego", "Podstawa pełnego odliczenia z pojazdu (tylko przy pełnym)", [("ewidencja", "ewidencja przebiegu"), ("konstrukcja", "konstrukcja wykluczająca użytek prywatny"), ("przewoz10", "przewóz co najmniej 10 osób"), ("odprzedaz", "odprzedaż lub najem bez ewidencji")], pusta="wybierz", radio_do=0, prefiks="korekty-zmiana-") }}
+      {{ pole("data_vat26", "Data złożenia aktualizacji VAT-26 (tylko pojazd na pełne z ewidencją)", typ="date", wymagane=False, prefiks="korekty-zmiana-") }}
     {% endcall %}
     <div id="wynik-korekty-zmiana" aria-live="polite"></div>
   </details>

@@ -873,6 +873,7 @@ def zmiana_przeznaczenia(
     miesiac_oddania: int | None = None,
     nieruchomosc: bool | None,
     podstawa_pelnego: str | None = None,
+    data_zlozenia_vat26: date | None = None,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zmianę prawa do odliczenia środka trwałego. Wartość początkowa powyżej 15 000 zł
@@ -880,18 +881,25 @@ def zmiana_przeznaczenia(
     do K_44 w pierwszym okresie roku następnego, przez pozostałe lata okresu. Wartość do 15 000 zł
     to korekta jednorazowa (art. 91 ust. 7b i 7c): potrzebny jest miesiąc oddania, a zmiana musi być
     wyłączna (pełne albo brak). Rok i miesiąc biorą się z ewidencji, jeśli środek tam jest.
+    Przy pojeździe na pełne z ewidencją przebiegu `data_zlozenia_vat26` to dzień złożenia aktualizacji VAT-26
+    (art. 86a ust. 14); spóźnienie przesuwa skutek zmiany (ust. 13), patrz `_zapisz_zmiane_pojazdu`.
     Zwraca id wiersza zmiany."""
     _waliduj_prawo(prawo_do_odliczenia, proporcja)
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if _jest_pojazdem(conn, faktura_zakupu_id):
             return _zapisz_zmiane_pojazdu(
-                conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego
+                conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego, data_zlozenia_vat26
             )
         if podstawa_pelnego is not None:
             raise NieprawidloweDaneError(
                 "Podstawa pełnego odliczenia dotyczy pojazdu. Środek trwały jej nie wymaga.",
                 kod="korekty.podstawa_nie_pojazd",
+            )
+        if data_zlozenia_vat26 is not None:
+            raise NieprawidloweDaneError(
+                "Data złożenia VAT-26 dotyczy pojazdu na pełne z ewidencją przebiegu. Środek trwały jej nie wymaga.",
+                kod="korekty.vat26_nie_pojazd",
             )
         if not zakup["srodek_trwaly"]:
             raise NieprawidloweDaneError(
@@ -1075,6 +1083,7 @@ def _zapisz_zmiane_pojazdu(
     prawo_do_odliczenia: str,
     proporcja: Decimal | None,
     podstawa_pelnego: str | None,
+    data_zlozenia_vat26: date | None,
 ) -> int:
     """Zapisuje zmianę wykorzystania pojazdu (art. 90b ust. 1 pkt 1). Zmiana na pełne wymaga podstawy
     z `PODSTAWY_POJAZDU_PELNE` i zapisuje ją razem ze zmianą: bez podstawy program nie wie, czy pojazd jest
@@ -1154,17 +1163,39 @@ def _zapisz_zmiane_pojazdu(
             "Podstawa dotyczy tylko zmiany na pełne odliczenie. Przy innym prawie nie ma czego uzasadniać.",
             kod="korekty.podstawa_zbedna",
         )
+    # Zmiana na pełne z ewidencją jest w informacji VAT-26 (art. 86a ust. 12 i 14 ustawy o VAT). Data złożenia
+    # tej aktualizacji decyduje o skutku zmiany: spóźniona informacja odsuwa pojazd wyłącznie firmowy do
+    # pierwszego dnia miesiąca złożenia (ust. 13). Program tej daty nie zgaduje, więc odmawia bez niej.
+    if prawo_do_odliczenia == "pelne" and podstawa_pelnego == "ewidencja":
+        if data_zlozenia_vat26 is None:
+            raise NieprawidloweDaneError(
+                "Zmiana pojazdu na pełne z ewidencją przebiegu wymaga daty złożenia aktualizacji VAT-26 "
+                "(art. 86a ust. 14 ustawy o VAT). Bez niej program nie wie, od którego miesiąca pojazd jest wyłącznie "
+                "firmowy (art. 86a ust. 13).",
+                kod="korekty.vat26_brak_daty",
+            )
+        if data_zlozenia_vat26 < data_zmiany:
+            raise NieprawidloweDaneError(
+                "Data złożenia VAT-26 nie może być wcześniejsza niż data zmiany.",
+                kod="korekty.vat26_przed_zmiana",
+            )
+    elif data_zlozenia_vat26 is not None:
+        raise NieprawidloweDaneError(
+            "Data złożenia VAT-26 dotyczy zmiany na pełne z ewidencją przebiegu. Przy innej zmianie nie ma czego podać.",
+            kod="korekty.vat26_zbedna",
+        )
     if prawo_do_odliczenia == "czesciowe":
         _wymagaj_zmiany_na_pol_na_pol(conn, zakup, data_zmiany, proporcja, obecny)
     cur = conn.execute(
         "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
-        "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego) VALUES (?, ?, ?, ?, ?)",
+        "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego, data_zlozenia_vat26) VALUES (?, ?, ?, ?, ?, ?)",
         (
             zakup["faktura_zakupu_id"],
             data_zmiany.isoformat(),
             prawo_do_odliczenia,
             str(proporcja) if proporcja is not None else None,
             podstawa_pelnego,
+            data_zlozenia_vat26.isoformat() if data_zlozenia_vat26 is not None else None,
         ),
     )
     return int(cur.lastrowid or 0)
@@ -1223,12 +1254,24 @@ def _zwolnione_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     return any(_dec(w[0] or 0) != _ZERO for w in wiersze)
 
 
+def _dzien_skutku_zmiany_pojazdu(dzien_zmiany: date, zlozenie_vat26: str | None) -> date:
+    """Dzień, od którego zmiana na pełne z ewidencją działa. Informacja VAT-26 złożona po końcu miesiąca
+    zmiany (art. 86a ust. 14) odsuwa skutek do pierwszego dnia miesiąca złożenia (art. 86a ust. 13). Dla zmian
+    bez daty złożenia skutek jest w dniu zmiany."""
+    if zlozenie_vat26 is None:
+        return dzien_zmiany
+    zlozenie = date.fromisoformat(zlozenie_vat26)
+    if zlozenie > _koniec_miesiaca(_okres_dnia(dzien_zmiany)):
+        return date(zlozenie.year, zlozenie.month, 1)
+    return dzien_zmiany
+
+
 def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, Decimal]:
     """K_44 z art. 90b: zmiana wykorzystania pojazdu w ciągu 60 miesięcy od miesiąca nabycia.
     Korekta to różnica udziału VAT (np. 50 % na 100 %) razy VAT faktury, w kwocie proporcjonalnej
     do pozostałego okresu korekty (ust. 4): `pozostalo / 60`. Pojazd o wartości początkowej do 15 000 zł
     koryguje się tylko przy zmianie w ciągu 12 miesięcy od miesiąca nabycia (ust. 6). Klucz to miesiąc
-    zmiany `RRRR-MM`, bo korekta idzie w deklaracji za ten okres."""
+    skutku `RRRR-MM` (przy spóźnionym VAT-26 miesiąc złożenia), bo korekta idzie w deklaracji za ten okres."""
     m0 = date.fromisoformat(zakup["data_zakupu"])
     okres_korekty = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
@@ -1237,14 +1280,16 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     vat = _zaokr(_vat_zakupu_pln(conn, zakup))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
-        "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia "
+        "SELECT data_zmiany, prawo_do_odliczenia, proporcja_odliczenia, data_zlozenia_vat26 "
         "FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ? ORDER BY data_zmiany, id",
         (zakup["faktura_zakupu_id"],),
     ).fetchall()
     kwoty: dict[str, Decimal] = {}
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
-        dzien = date.fromisoformat(zmiana["data_zmiany"])
+        dzien = _dzien_skutku_zmiany_pojazdu(
+            date.fromisoformat(zmiana["data_zmiany"]), zmiana["data_zlozenia_vat26"]
+        )
         miesiace = (dzien.year - m0.year) * 12 + (dzien.month - m0.month)
         pozostalo = int(okres_korekty) - miesiace
         w_oknie = not maly or miesiace < int(okres_ust6)

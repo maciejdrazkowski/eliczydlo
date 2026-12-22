@@ -4366,6 +4366,7 @@ def zmiana_przeznaczenia_vat(
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
     podstawa_pelnego_tekst: str = "",
+    data_vat26_tekst: str = "",
     kontekst: Kontekst,
 ) -> int:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
@@ -4374,7 +4375,8 @@ def zmiana_przeznaczenia_vat(
     potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
     napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
-    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
+    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian. Przy `ewidencja`
+    wymagana jest też data złożenia aktualizacji VAT-26 (`data_vat26_tekst`, RRRR-MM-DD), od której zależy skutek zmiany."""
     miesiac_oddania: int | None = None
     if miesiac_oddania_tekst.strip():
         try:
@@ -4408,6 +4410,15 @@ def zmiana_przeznaczenia_vat(
             kod="korekty.nieruchomosc_zla",
         )
     nieruchomosc = None if not rodzaj else rodzaj == "tak"
+    data_vat26: date | None = None
+    if data_vat26_tekst.strip():
+        try:
+            data_vat26 = date.fromisoformat(data_vat26_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Data złożenia VAT-26 musi mieć postać RRRR-MM-DD, jest {data_vat26_tekst!r}.",
+                kod="korekty.data_vat26_zla",
+            ) from blad
     return uslugi_korekty_vat.zmiana_przeznaczenia(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
@@ -4418,6 +4429,7 @@ def zmiana_przeznaczenia_vat(
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
         podstawa_pelnego=podstawa_pelnego_tekst.strip() or None,
+        data_zlozenia_vat26=data_vat26,
         kontekst=kontekst,
     )
 

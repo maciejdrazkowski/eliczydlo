@@ -26,4 +26,9 @@ ALTER TABLE rejestr_vat_zmiana_przeznaczenia ADD COLUMN podstawa_pelnego TEXT
 ALTER TABLE rejestr_vat_pojazd ADD COLUMN rodzaj_wiersza TEXT NOT NULL DEFAULT 'nabycie'
     CHECK (rodzaj_wiersza IN ('nabycie', 'wydatek'));
 
+-- Dzień złożenia aktualizacji VAT-26 przy zmianie na pełne z ewidencją (art. 86a ust. 14 ustawy o VAT).
+-- Spóźniona informacja odsuwa skutek zmiany do pierwszego dnia miesiąca złożenia (ust. 13). NULL dla innych zmian.
+ALTER TABLE rejestr_vat_zmiana_przeznaczenia ADD COLUMN data_zlozenia_vat26 TEXT
+    CHECK (data_zlozenia_vat26 IS NULL OR date(data_zlozenia_vat26) IS data_zlozenia_vat26);
+
 COMMIT;

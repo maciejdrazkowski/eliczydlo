@@ -2450,6 +2450,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 miesiac_oddania_tekst=args.miesiac_oddania or "",
                 nieruchomosc_tekst=args.nieruchomosc or "",
                 podstawa_pelnego_tekst=args.podstawa_pelnego or "",
+                data_vat26_tekst=args.data_vat26 or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -17737,6 +17738,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="MM",
         help="miesiąc oddania do użytkowania (1-12); potrzebny przy wartości do 15 000 zł, gdy środka nie ma w ewidencji",
+    )
+    kv_zmiana.add_argument(
+        "--data-vat26",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "przy --podstawa-pelnego ewidencja, wymagane: dzień złożenia aktualizacji VAT-26 (art. 86a ust. 14); "
+            "po końcu miesiąca zmiany skutek przesuwa się na miesiąc złożenia (ust. 13)"
+        ),
     )
     kv_ulga = korekty_vat_sub.add_parser(
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"

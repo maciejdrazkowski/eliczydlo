@@ -123,6 +123,9 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_miesiac.setObjectName("korekty_zmiana_miesiac_oddania")
         prog_korygowania = rejestr_regul.liczba_tekst(rejestr_regul.VAT_PROG_KORYGOWANIA_SRODKA, date.today())
         self._zmiana_miesiac.setPlaceholderText(f"MM, tylko do {prog_korygowania} zł bez ewidencji")
+        self._zmiana_vat26 = QLineEdit()
+        self._zmiana_vat26.setObjectName("korekty_zmiana_data_vat26")
+        self._zmiana_vat26.setPlaceholderText("RRRR-MM-DD, tylko pojazd na pełne z ewidencją")
         self._zmiana_nieruchomosc = QComboBox()
         self._zmiana_nieruchomosc.setObjectName("korekty_zmiana_nieruchomosc")
         self._zmiana_nieruchomosc.addItem("wybierz", "")
@@ -199,6 +202,11 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_miesiac.addWidget(self._zmiana_miesiac)
         uklad_zmiana_miesiac.addStretch()
 
+        uklad_zmiana_vat26 = QHBoxLayout()
+        uklad_zmiana_vat26.addWidget(QLabel("Data złożenia VAT-26 (pojazd na pełne z ewidencją):"))
+        uklad_zmiana_vat26.addWidget(self._zmiana_vat26)
+        uklad_zmiana_vat26.addStretch()
+
         uklad_zmiana_proporcja = QHBoxLayout()
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
@@ -225,6 +233,7 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_zmiana)
         uklad.addLayout(uklad_zmiana_srodek)
         uklad.addLayout(uklad_zmiana_miesiac)
+        uklad.addLayout(uklad_zmiana_vat26)
         uklad.addLayout(uklad_zmiana_proporcja)
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
@@ -285,6 +294,7 @@ class PanelKorektVat(QGroupBox):
             miesiac_oddania_tekst=self._zmiana_miesiac.text(),
             nieruchomosc_tekst=str(self._zmiana_nieruchomosc.currentData() or ""),
             podstawa_pelnego_tekst=str(self._zmiana_podstawa.currentData() or ""),
+            data_vat26_tekst=self._zmiana_vat26.text(),
             opis="Zmiana prawa do odliczenia środka trwałego",
         )
 
