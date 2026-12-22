@@ -213,13 +213,19 @@ def _miesiac_wywozu_w_jpk(conn: sqlite3.Connection, faktura_id: int, okres: str)
     return None
 
 
-def _miesiac_kpir_inny(conn: sqlite3.Connection, faktura_id: int, okres: str) -> str | None:
+def _kpir_inny_miesiac(conn: sqlite3.Connection, faktura_id: int, okres: str) -> tuple[str, Decimal] | None:
+    """Pierwszy wpis KPiR tej faktury w innym miesiącu niż `okres`: miesiąc i kwota kol. 9."""
     wiersz = conn.execute(
-        "SELECT miesiac FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? "
-        "AND miesiac != ? ORDER BY miesiac LIMIT 1",
+        "SELECT miesiac, kol9_wartosc_sprzedanych_towarow AS kwota FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? AND miesiac != ? ORDER BY miesiac LIMIT 1",
         (faktura_id, okres),
     ).fetchone()
-    return None if wiersz is None else wiersz["miesiac"]
+    return None if wiersz is None else (wiersz["miesiac"], _dec(wiersz["kwota"]))
+
+
+def _oczekiwana_kwota_kpir(f: _Faktura) -> Decimal:
+    """Kwota przychodu, jaką KPiR ma mieć za fakturę: netto z rejestru w PLN, a w walucie kurs PIT z faktury."""
+    return f.netto_rejestru if f.waluta == "PLN" else f.pit
 
 
 def _niewyjasniona(wyjasnienia: list[str], niewyjasnione: list[str], tekst: str) -> None:
@@ -253,6 +259,17 @@ def _wyjasnij_tylko_kpir(
             f"z kwotą faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA.",
         )
         return Decimal("0")
+    if f.fp or f.kasowa or f.wywoz:
+        # Te trzy przypadki wyjaśniają cały przychód w KPiR, więc kwota musi być kwotą faktury, a nie dowolną liczbą.
+        oczekiwana = _oczekiwana_kwota_kpir(f)
+        if kpir != oczekiwana:
+            _niewyjasniona(
+                wyjasnienia,
+                niewyjasnione,
+                f"faktura_sprzedazy_id={faktura_id} ({f.numer}): KPiR {kpir} zł nie zgadza się z kwotą faktury "
+                f"({oczekiwana} zł) — różnica NIEWYJAŚNIONA.",
+            )
+            return Decimal("0")
     if f.fp:
         wyjasnienia.append(
             f"faktura {f.numer} (faktura do paragonu, FP): KPiR {kpir} zł, poza sumami JPK, bo sprzedaż jest "
@@ -304,8 +321,18 @@ def _wyjasnij_tylko_jpk(
         return -jpk
     if f.kasowa or f.wywoz:
         # Część kasowa z zapłaty albo WDT/eksport z dowodem w tym okresie, a przychód w KPiR wcześniej.
-        miesiac = _miesiac_kpir_inny(conn, faktura_id, okres)
-        if miesiac is not None:
+        inny = _kpir_inny_miesiac(conn, faktura_id, okres)
+        if inny is not None:
+            miesiac, kwota_kpir = inny
+            oczekiwana = _oczekiwana_kwota_kpir(f)
+            if kwota_kpir != oczekiwana:
+                _niewyjasniona(
+                    wyjasnienia,
+                    niewyjasnione,
+                    f"faktura_sprzedazy_id={faktura_id} ({f.numer}): KPiR {kwota_kpir} zł za {miesiac} nie zgadza "
+                    f"się z kwotą faktury ({oczekiwana} zł) — różnica NIEWYJAŚNIONA.",
+                )
+                return Decimal("0")
             powod = "metoda kasowa, VAT z zapłaty" if f.kasowa else "WDT/eksport, VAT wg dowodu wywozu"
             wyjasnienia.append(
                 f"faktura {f.numer} ({powod}): {jpk} zł w JPK za {okres}, przychód w KPiR za {miesiac} — wyjaśnione."
