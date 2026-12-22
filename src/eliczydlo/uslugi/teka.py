@@ -94,7 +94,7 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
                     f"faktura {numer}: brak pliku {rozszerzenie.upper()}"
                     + (
                         " (ścieżka w bazie pusta)"
-                        if sciezka
+                        if not sciezka
                         else ""
                     )
                 )
@@ -130,7 +130,7 @@ def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wp
         if not sciezka or not Path(str(sciezka)).is_file():
             braki.append(
                 f"faktura zakupu {numer}: brak pliku XML"
-                + (" (ścieżka w bazie pusta)" if sciezka else "")
+                + (" (ścieżka w bazie pusta)" if not sciezka else "")
             )
             continue
         wpisy.append(

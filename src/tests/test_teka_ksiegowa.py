@@ -377,6 +377,39 @@ def test_zakup_bez_pliku_xml_wpada_do_brakow(
         assert not any("FZ_2026_12_2" in n for n in teka.namelist())
 
 
+def test_dopisek_o_pustej_sciezce_jest_tam_gdzie_sciezka_jest_pusta(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Dopisek "ścieżka w bazie pusta" ma być przy pustej ścieżce, a nie przy wpisanej, której pliku brak.
+    Przed poprawką warunek był odwrócony (skopiowany z gałęzi faktur sprzedaży), więc dopisek był odwrotnie."""
+    _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/3", rok=2026, nr_w_roku=3, data="2026-12-22", z_plikami=False
+    )
+    id_brakujacego = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/4", rok=2026, nr_w_roku=4, data="2026-12-23"
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?",
+        (str(tmp_path / "nie-ma-go.xml"), id_brakujacego),
+    )
+    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/3", sciezka_xml=tmp_path / "zakup.xml")
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE numer_faktury = 'FZ/2026/12/3'"
+    )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert wynik.braki == (
+        "faktura FV/2026/12/3: brak pliku XML (ścieżka w bazie pusta)",
+        "faktura FV/2026/12/3: brak pliku PDF (ścieżka w bazie pusta)",
+        "faktura FV/2026/12/4: brak pliku XML",
+        "faktura zakupu FZ/2026/12/3: brak pliku XML (ścieżka w bazie pusta)",
+    )
+
+
 def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -> None:
     """Bez profilu na 2027-05 teka nie wie, czy podatnik jest miesięczny, czy kwartalny,
     więc wymienia oba polecenia."""
