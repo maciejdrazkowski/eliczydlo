@@ -521,7 +521,7 @@ def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
     v7k = conn.execute(
         "SELECT 1 FROM proba_wysylki_jpk_v7k WHERE srodowisko = 'prod' AND zakonczono_ts IS NULL "
         f"AND {_V7K_NIESIE_WIERSZ} LIMIT 1",
-        (okres, okres, _koniec_kwartalu(okres)),
+        (okres, _koniec_kwartalu(okres)),
     ).fetchone()
     return v7k is not None
 
