@@ -164,7 +164,7 @@
   {% if wybrana %}
   <details class="sekcja">
     <summary>Wpisz rodzaj umowy pozycji</summary>
-    <p class="przytlumiony">Dla pozycji sprzed migracji 0343, której program nie zna rodzaju z chwili naliczenia, bo rodzaj umowy zmieniono na karcie po naliczeniu. Numer pozycji z pierwszej kolumny tabeli. Kwot pozycji nie zmienia, także na zatwierdzonej liście.</p>
+    <p class="przytlumiony">Dla pozycji bez rodzaju (sprzed migracji 0343 albo z rodzajem zmienionym na karcie po naliczeniu) albo do poprawy rodzaju wpisanego tym poleceniem. Rodzaju z chwili naliczenia nie zmienia. Numer pozycji z pierwszej kolumny tabeli. Kwot pozycji nie zmienia, także na zatwierdzonej liście.</p>
     {% call formularz("/lista-plac/pozycja-rodzaj", "wynik-pozycja-rodzaj", token_pozycja_rodzaj, "Wpisz rodzaj") %}
       {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="rodzaj-") }}
       <p class="pole"><label for="pozycja-rodzaj">Rodzaj umowy</label>

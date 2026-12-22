@@ -4561,7 +4561,7 @@ def ustaw_rodzaj_pozycji_listy_plac(
         lista_id, umowa_id, obecny, rodzaj_karty, status, ryczalt, podstawa = wiersz
         if obecny is not None and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_RODZAJ_POZYCJI):
             raise NieprawidloweDaneError(
-                f"Pozycja nr {pozycja_id} ma rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
+                f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
                 "nie zmienia się poleceniem.",
                 kod="place.rodzaj",
             )
