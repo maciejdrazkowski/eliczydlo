@@ -182,10 +182,11 @@ def test_kwartalna_przy_przychodzie_ponizej_limitu_liczy_kwartal(kwartalna):
     assert "nie przekracza 200 000 euro" in wynik.podstawa
 
 
-def test_limit_nie_liczy_korekty_zmniejszajacej_przychod(kwartalna):
+def test_limit_liczy_zwykla_korekte_zmniejszajaca_przychod(kwartalna):
     cfg, conn = kwartalna
-    # 900 000 zł wpisu minus korekta 200 000 zł daje 700 000 zł netto, ale limit liczy przychód
-    # przed zmniejszeniem (art. 21 ust. 1b, zdanie drugie): tu 900 000 zł przekracza 800 000 zł.
+    # 900 000 zł wpisu minus zwykła korekta 200 000 zł (zwrot, rabat) daje 700 000 zł. Art. 21 ust. 1b
+    # wyłącza z limitu tylko kwoty z art. 11 ust. 4, 5, 8 i 9, a zwykła korekta nie jest na tej liście.
+    # Limit przy kursie 4 to 800 000 zł, więc 700 000 zł przechodzi.
     wpis = uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst_testowy(),
@@ -207,9 +208,8 @@ def test_limit_nie_liczy_korekty_zmniejszajacej_przychod(kwartalna):
         dzisiaj=DZISIAJ,
     )
     _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
-    assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert "przychód 2026 r. 700000.00 zł nie przekracza" in wynik.podstawa
 
 
 def test_kurs_niedodatni_i_zly_kwartal_odmawiaja(kwartalna):
@@ -331,3 +331,34 @@ def test_zaliczka_kwartalna_drugi_kwartal_liczy_tylko_kwiecien_maj_czerwiec(kwar
     assert [m.zaliczka for m in wynik.miesiace] == [Decimal("170.00"), Decimal("42.50"), Decimal("34.00")]
     assert wynik.zaliczka == Decimal("247")
     assert wynik.termin == date(2026, 7, 20)
+
+
+def test_limit_pomija_najem_prywatny(kwartalna):
+    cfg, conn = kwartalna
+    # 2026 r.: 800 000 zł z działalności (pkt 1) i 100 000 zł najmu prywatnego (pkt 4, cecha najmu). Limit przy
+    # kursie 4 to 800 000 zł. Najem nie wchodzi do limitu (art. 21 ust. 1b mówi o przychodach z działalności), więc
+    # liczy się 800 000 zł i przechodzi. Z najmem byłoby 900 000 zł i odmowa.
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 6, 10),
+        kwota=Decimal("800000"),
+        punkt="1",
+        numer_dowodu="FV/2026",
+        data_wpisu=date(2026, 6, 10),
+        dzisiaj=DZISIAJ,
+    )
+    uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("100000"),
+        punkt="4",
+        numer_dowodu="NAJ/2026",
+        data_wpisu=date(2026, 3, 1),
+        dzisiaj=DZISIAJ,
+        najem_prywatny=True,
+    )
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert "przychód 2026 r. 800000.00 zł nie przekracza" in wynik.podstawa

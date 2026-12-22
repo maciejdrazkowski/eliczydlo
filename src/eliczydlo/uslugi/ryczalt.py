@@ -1208,14 +1208,17 @@ def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
     return date(rok, 3 * kwartal + 1, 20)
 
 
-def _przychod_roku_bez_korekt(conn: sqlite3.Connection, rok: int) -> Decimal:
-    """Przychód roku przed zmniejszeniami: wpisy bez korekt. Limit z art. 21 ust. 1b nie
-    uwzględnia kwot, o które przychody zmniejszono, a program nie rozróżnia korekt według
-    art. 11 ust. 4, 5, 8 i 9, więc żaden zapis korekty nie obniża sumy. Wynik jest wyższy albo
-    równy prawdziwemu, czyli odmowa pada częściej, nigdy wbrew przepisowi."""
+def _przychod_roku_do_limitu(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Przychód roku z działalności do limitu z art. 21 ust. 1b: wpisy minus korekty wpisami (korekta niesie
+    kwotę ujemną). Najem prywatny (punkt 4 z cechą najmu) odpada, bo limit dotyczy przychodów z działalności
+    prowadzonej samodzielnie, a najem prywatny to najem składników majątku niezwiązanych z działalnością
+    gospodarczą (art. 6 ust. 1ba).
+    Kwot zmniejszeń z art. 11 ust. 4, 5, 8 i 9 ustawa nie uwzględnia w limicie, a program nie prowadzi ich jako
+    osobnego rodzaju wpisu: korekta wpisem to zwykła korekta i obniża przychód roku."""
     rows = conn.execute(
-        "SELECT kwota FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ?",
-        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        "SELECT kwota FROM ryczalt_przychod WHERE data_uzyskania BETWEEN ? AND ? "
+        "AND NOT (punkt = ? AND najem_prywatny = 1)",
+        (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat(), podatki_ryczalt.PUNKT_PROGOWY),
     ).fetchall()
     return sum((Decimal(str(r[0])) for r in rows), Decimal("0"))
 
@@ -1276,7 +1279,7 @@ def _podstawa_wplat_kwartalnych(
             kod="ryczalt.przychod_roku_poprzedniego_nieznany",
         )
     limit_zl = przelicz_na_zlote(_LIMIT_WPLAT_KWARTALNYCH_EURO, kurs_euro)
-    przychod = _przychod_roku_bez_korekt(conn, rok - 1)
+    przychod = _przychod_roku_do_limitu(conn, rok - 1)
     if przychod > limit_zl:
         raise PodatkiError(
             f"Przychód ryczałtu za {rok - 1} r. ({przychod} zł) przekracza 200 000 euro, czyli {limit_zl} zł "
