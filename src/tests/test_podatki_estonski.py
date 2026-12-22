@@ -44,7 +44,8 @@ def test_nieznany_status_stawki_to_odmowa():
 
 
 def test_zaokraglenie_polowa_idzie_w_gore():
-    # 125,05 zł × 10 % = 12,505 zł → 13 zł
+    # Podstawa 125,05 zł zaokrąglona do pełnych złotych to 125 zł; 10 % to 12,50 zł, połówka w górę → 13 zł
+    # (przy ROUND_HALF_EVEN wyszłoby 12 zł, więc test pilnuje trybu zaokrąglenia).
     assert podatki_estonski.podatek_okresu_grosze(12505, "maly", date(2027, 6, 1)) == 1300
 
 
