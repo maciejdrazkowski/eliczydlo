@@ -1960,6 +1960,29 @@ def test_zamkniety_okres_spolki_odmawia_przed_numerem(
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
 
 
+def test_termin_wczesniejszy_niz_sprzedaz_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Sprzedaż 10.03.2027, termin 09.03.2027: program odmawia przed numerem. Bez tej kontroli
+    numer był zużyty, a rozrachunek odmówił dopiero po zapisie."""
+    cfg, conn = spolka
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=date(2027, 3, 9),
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert exc.value.kod == "ksiegi.termin_przed_sprzedaza"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+
+
 def test_blad_eksportu_po_zapisie_spolki_wraca_wynikiem(
     spolka: tuple[Konfiguracja, sqlite3.Connection], monkeypatch: pytest.MonkeyPatch
 ) -> None:

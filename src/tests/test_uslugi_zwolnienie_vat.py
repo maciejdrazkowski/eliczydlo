@@ -1317,3 +1317,15 @@ def test_prog_przejsciowy_2025_nie_czyta_rejestru_ni_stawek(monkeypatch, conn, t
     utrata = zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026)
     assert isinstance(utrata, zwolnienie_vat.UtrataPrawaWRoku)
     assert utrata.limit == Decimal("240000.00")
+
+
+def test_czynny_od_lat_nad_limitem_nie_daje_utraty_w_roku(conn, tmp_path: Path):
+    # Ręcznie: VAT od 1.01.2020 (czynny cały 2025 r.), sprzedaż 2025 r. 300 000,00 zł netto w K_19.
+    # Limit 2025 w pełnej proporcji (start w 2020 r.): 240 000,00 zł, czyli suma go przekracza.
+    # Zwolnienia w 2025 r. nie było, więc nie ma czego utracić: w 2026 r. nie ma pozycji o utracie.
+    _profil_czynny_od(conn, date(2020, 1, 1))
+    _sprzedaz(conn, "23", "300000.00", numer="FV/2025/1", data="2025-06-01")
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1), status_vat="czynny")
+
+    assert zwolnienie_vat.utrata_z_roku_poprzedniego(cfg, conn, rok=2026) is None
+    assert zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=date(2026, 3, 10)) is None

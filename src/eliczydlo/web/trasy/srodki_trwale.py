@@ -26,7 +26,13 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir.srodki_trwale import POWODY_INNEGO_ZBYCIA, PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
+from eliczydlo.kpir.srodki_trwale import (
+    POWODY_INNEGO_ZBYCIA,
+    PRZYCZYNY_ZBYCIA,
+    RODZAJE_SKLADNIKA,
+    RODZAJE_STAWKI,
+    SPOSOBY_NABYCIA,
+)
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -233,6 +239,7 @@ def przyjmij(
     kategoria_samochodu: str = Form(""),
     uzywany: str = Form(""),
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
+    rodzaj_stawki: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -247,6 +254,14 @@ def przyjmij(
         ulamek = parsuj_procent(stawka) if stawka.strip() else None
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
+    rodzaj = rodzaj_stawki.strip() or None
+    if rodzaj is not None and rodzaj not in RODZAJE_STAWKI:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj stawki z listy.")
+    if rodzaj is not None and metoda == "jednorazowa":
+        raise HTTPException(
+            status_code=400,
+            detail="Rodzaj stawki dotyczy stawki podanej wprost przy środku liniowym, nie odpisie jednorazowym.",
+        )
     if metoda == "jednorazowa":
         # Limit z kursu euro z NBP (art. 22k ust. 12) idzie z sieci, a strona sieci nie ma:
         # przyjęcie zleca się workerowi (ta sama funkcja co CLI). Odmowa limitu i brak kursu
@@ -301,6 +316,7 @@ def przyjmij(
                 kst=kst,
                 data_przyjecia=data,
                 wartosc_poczatkowa=wartosc,
+                rodzaj_stawki=rodzaj,
                 stawka_amortyzacji_roczna=ulamek,
                 faktura_zakupu_id=faktura_id,
                 metoda=metoda,

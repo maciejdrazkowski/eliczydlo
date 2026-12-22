@@ -475,6 +475,44 @@ def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:
     assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
 
 
+def test_polityka_od_dnia_zamknietego_okresu_odmawia_i_nie_rusza_pieczeci(spolka) -> None:
+    """Okresy 2027 i 2028 zamknięte pod polityką otwartą od 2027. Nowa polityka od
+    1.01.2028 odmawia.
+
+    Bez tej odmowy `ustal` domknąłby otwartą politykę dniem 31.12.2027, a pieczęć
+    okresu 2028 wskazuje ją po id: zamknięty rok liczyłby się inną regułą, bez śladu.
+    Ręcznie: okres 2028 kończy się 31.12.2028 (>= 1.01.2028), więc jest objęty."""
+    conn, okres_1, okres_2 = spolka
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2028"), okres_id=okres_2
+    )
+    polityka_2028 = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_KONIEC_2028)
+    assert polityka_2028 is not None
+
+    with pytest.raises(ValueError, match="jest zamknięty"):
+        uslugi_ksiegi.ustal_polityke_rachunkowosci(
+            conn,
+            kontekst=kontekst_testowy("zmiana polityki"),
+            obowiazuje_od=_START_2028,
+            uchwala_data=date(2027, 12, 10),
+            uchwala_oznaczenie="Uchwała nr 1/2027",
+            zalacznik_sprawozdania="1",
+            wariant_rzis="porownawczy",
+            odroczony_podatek="pominiety",
+            amortyzacja_bilansowa="wlasna",
+            prog_istotnosci_rmk=Decimal("500.00"),
+            leasing="podatkowy",
+            rachunek_przeplywow="pominiety",
+        )
+
+    historia = uslugi_ksiegi.historia_polityki(conn)
+    assert [(p.id, p.obowiazuje_do) for p in historia] == [(polityka_2028.id, None)]
+    assert uslugi_ksiegi.pieczec_okresu(conn, okres_2)["polityka_id"] == polityka_2028.id
+
+
 def test_okres_wczesniejszy_niz_bilans_otwarcia_odmawia(spolka) -> None:
     """Fixture wpisał BO do okresu 2027. Okres 2026 otwarty PRZED nim dałby drugi BO na
     starcie: przy kapitale _KAPITAL = 5000,00 zł saldą kapitał liczyłby się jako 10000,00 zł.
