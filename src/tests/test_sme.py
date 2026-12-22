@@ -38,6 +38,15 @@ from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 NUMER_EX = "PL123456EX"
 
+#: Dzień, na który program ogląda się w testach SME. Uprzednie powiadomienie z 1.01.2027 i odmowa daty z przyszłości
+#: zależą od dnia; bez ustawienia wynik zależałby od daty biegu (przed 1.01.2027 każdy scenariusz 2027 odmawia).
+_DZIS = date(2027, 6, 1)
+
+
+@pytest.fixture(autouse=True)
+def _dzis_ustawiony(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(uslugi_sme, "_dzis", lambda: _DZIS)
+
 
 @pytest.fixture
 def cfg(tmp_path: Path) -> core_config.Konfiguracja:
@@ -185,6 +194,7 @@ def _nabywca_sme(kraj: str) -> Podmiot:
 
 
 # Ustawowe dni wolne od pracy w 2026 i 2027, w które NBP nie publikuje tabeli. Soboty i niedziele omija cofanie.
+# Wigilia (24.12) jest dniem wolnym od 2025 r., więc NBP nie publikuje w niej tabeli: kurs VAT na 28.12.2026 to 23.12.
 # Daty policzone ręcznie: Wielkanoc 2026 to 5.04, więc poniedziałek wielkanocny 6.04, a Boże Ciało (Wielkanoc+60)
 # 4.06. Wielkanoc 2027 to 28.03, więc poniedziałek 29.03, a Boże Ciało 27.05.
 _DNI_WOLNE_TESTOWE = frozenset(
@@ -198,6 +208,7 @@ _DNI_WOLNE_TESTOWE = frozenset(
         date(2026, 8, 15),
         date(2026, 11, 1),
         date(2026, 11, 11),
+        date(2026, 12, 24),
         date(2026, 12, 25),
         date(2026, 12, 26),
         date(2027, 1, 1),
