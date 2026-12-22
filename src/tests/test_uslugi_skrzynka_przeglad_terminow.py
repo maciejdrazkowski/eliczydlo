@@ -59,3 +59,34 @@ def test_brak_konfiguracji_jest_raz_a_nie_za_kazdy_miesiac(tmp_path: Path, conn:
     assert len(braki) == 1
     assert braki[0].kategoria == "Zablokowane"
     assert braki[0].tytul == "Brakuje danych w config.toml"
+
+
+def test_dosylka_w_terminie_podaje_od_kiedy_kara(tmp_path: Path, conn: sqlite3.Connection):
+    """Faktura offline24 z 21.12.2026 ma dosyłkę do 22.12.2026 (następny dzień roboczy, art. 106nda ust. 2). Pozycja
+    w terminie mówi, od kiedy grozi kara za niedosłanie: od 1.01.2028 (KSEF_KARY_OD), tak samo jak pozycja po terminie."""
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy
+            (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+             nabywca_adres, netto, vat, brutto, status)
+        VALUES ('F/2026/12/1', 2026, 1, '2026-12-21', '2222222222', 'Nabywca',
+                'ul. Testowa 1', '100.00', '23.00', '123.00', 'offline')
+        """
+    )
+    conn.commit()
+    cfg = _cfg_jdg(
+        tmp_path,
+        podatnik={
+            "imie": "Jan",
+            "nazwisko": "Testowy",
+            "data_urodzenia": date(1980, 1, 1),
+            "email": "jan@testowy.pl",
+        },
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 12, 21))
+
+    pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("ksef-dosylka-w-terminie:")]
+    assert len(pozycje) == 1
+    assert "od 01.01.2028 za niedosłanie grozi kara z art. 106ni ust. 1 ustawy o VAT" in pozycje[0].zdanie
