@@ -275,6 +275,8 @@ def dane_z_fa3(
     *,
     zalacznik_15_wierszy: Sequence[bool],
     usluga_budowlana: bool,
+    usluga_art19a_5pkt4: bool = False,
+    usluga_okresowa: bool = False,
     rachunek_iban: str | None = None,
     rachunek_bank: str | None = None,
     faktura_do_paragonu: bool = False,
@@ -382,6 +384,8 @@ def dane_z_fa3(
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
         usluga_budowlana=usluga_budowlana,
+        usluga_art19a_5pkt4=usluga_art19a_5pkt4,
+        usluga_okresowa=usluga_okresowa,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
         korekta=_korekta_z_fa(fa),
@@ -468,7 +472,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141) z bazy."""
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
-        "SELECT sciezka_xml, usluga_budowlana, faktura_do_paragonu, rachunek_bankowy_iban, "
+        "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, faktura_do_paragonu, "
+        "rachunek_bankowy_iban, "
         "rachunek_bankowy_bank FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
@@ -511,6 +516,8 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
+        usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
+        usluga_okresowa=bool(naglowek["usluga_okresowa"]),
         oss_wierszy=oss_wierszy,
         rachunek_iban=naglowek["rachunek_bankowy_iban"],
         rachunek_bank=naglowek["rachunek_bankowy_bank"],
@@ -723,11 +730,25 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
     return fa
 
 
+class WieleTerminowError(ValueError):
+    """Dokument FA(3) z kilkoma różnymi terminami płatności (raty). FA(3) nie podaje kwoty każdej raty,
+    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego."""
+
+
 def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
-    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3)."""
+    """Wspólny odczyt `Platnosc/TerminPlatnosci/Termin` z pliku FA(3). Brak elementu to `None`; kilka
+    różnych dat to `WieleTerminowError`."""
     fa = _fa_z_dokumentu(sciezka, opis, "terminu")
-    termin = _tekst_opcjonalny(fa, _SCIEZKA_TERMINU)
-    return date.fromisoformat(termin) if termin is not None else None
+    daty = {(element.text or "").strip() for element in fa.findall(_SCIEZKA_TERMINU, _NS)} - {""}
+    if not daty:
+        return None
+    if len(daty) > 1:
+        raise WieleTerminowError(
+            f"Dokument {opis} ma {len(daty)} różnych terminów płatności "
+            f"({', '.join(sorted(daty))}), czyli raty. FA(3) nie podaje kwoty każdej raty, więc program "
+            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie."
+        )
+    return date.fromisoformat(daty.pop())
 
 
 def _pierwsza_roznica(oryginal: bytes, odtworzony: bytes) -> str:

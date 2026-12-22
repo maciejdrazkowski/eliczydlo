@@ -3,8 +3,9 @@
 Reguły sprawdzane obserwowalnym skutkiem:
 - nabywca `brak_id` to polski podmiot bez NIP: NIP musi być pusty, a nabywca spoza
   Polski nie może mieć `BrakID` (w XML FA(3) to element `BrakID` z wartością 1);
-- faktura do paragonu (FP) wymaga NIP nabywcy, bo paragon z kasy niesie NIP
-  (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa przed rezerwacją numeru;
+- faktura do paragonu (FP) jest dla nabywcy z NIP albo konsumenta (`brak_id`); nabywca zagraniczny
+  (`vat_ue`, `nr_id`) to odmowa przed rezerwacją numeru (art. 106b ust. 5 ustawy o VAT dotyczy faktury
+  na rzecz podatnika);
 - formularz zamienia pusty NIP przy `brak_id` na pusty napis, a NIP przy `brak_id`
   i brak NIP przy `nip` to odmowa, nie wartość domyślna."""
 

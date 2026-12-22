@@ -24,7 +24,7 @@ from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import vat_rr as dom
-from eliczydlo.uslugi import vat_rr
+from eliczydlo.uslugi import kontrahenci, vat_rr
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
@@ -39,7 +39,17 @@ def cfg(tmp_path):
     plik = _zapisz_config(tmp_path)
     # Adres siedziby jest wymagany na wydruku faktury RR; program bez niego odmawia, nie zgaduje.
     tekst = plik.read_text(encoding="utf-8")
-    plik.write_text(tekst.replace("[firma]\n", '[firma]\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1), encoding="utf-8")
+    tekst = tekst.replace("[firma]\n", '[firma]\nadres = "ul. Testowa 1, 00-001 Testowo"\n', 1)
+    # Wystawienie RR wymaga VAT czynnego (art. 116 ust. 1 ustawy o VAT); domyślny config mówi niezarejestrowany.
+    tekst = tekst.replace("[dzialalnosc]\n", '[dzialalnosc]\nstatus_vat = "czynny"\n', 1)
+    plik.write_text(tekst, encoding="utf-8")
+    return core_config.wczytaj(sciezka_config=plik)
+
+
+def _cfg_ze_statusem(tmp_path, status: str):
+    plik = _zapisz_config(tmp_path)
+    tekst = plik.read_text(encoding="utf-8").replace("[dzialalnosc]\n", f'[dzialalnosc]\nstatus_vat = "{status}"\n', 1)
+    plik.write_text(tekst, encoding="utf-8")
     return core_config.wczytaj(sciezka_config=plik)
 
 
@@ -92,6 +102,7 @@ def _wystaw(cfg, conn, rolnik_id: int, **zmiany):
         ilosc="10",
         cena="1000",
         zwiazane_z_dostawa=True,
+        dostawa_ciagla=False,
     )
     dane.update(zmiany)
     return vat_rr.wystaw_fakture(cfg, conn, kontekst=_kontekst(), **dane)
@@ -537,3 +548,64 @@ def test_pdf_i_lista_pokazuja_fakture_zaplate_i_podpowiedz_tytulu(cfg, conn):
 
     assert sciezka.name == "RR_2027_0001.pdf"
     assert sciezka.read_bytes().startswith(b"%PDF")
+
+
+def test_faktura_rr_nie_trafia_na_liste_bialej_listy(cfg, conn):
+    # Dwie faktury RR po 20 000,00 zł netto: zwrot 7 % to 1 400,00 zł, brutto 21 400,00 zł na każdą, czyli
+    # powyżej 15 000 zł. Rolnik ryczałtowy nie jest podatnikiem VAT czynnym, więc art. 117ba § 1 ordynacji
+    # podatkowej go nie obejmuje i faktura RR nie czeka na sprawdzenie rachunku. Bez poprawki lista ma dwie pozycje.
+    rolnik_id = _rolnik(conn)
+    _wystaw(cfg, conn, rolnik_id, ilosc="20", cena="1000,00")
+    _wystaw(cfg, conn, rolnik_id, ilosc="20", cena="1000,00")
+    assert [w.wartosc_brutto for w in vat_rr.lista(conn, 2027)] == ["21400.00", "21400.00"]
+    assert kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000")) == []
+
+
+def test_wystaw_odmawia_gdy_podmiot_nie_jest_vat_czynny(tmp_path, conn):
+    # Art. 116 ust. 1 ustawy o VAT: fakturę VAT RR wystawia podatnik VAT czynny. Odmowa przed numerem, bez wiersza.
+    cfg_zwolniony = _cfg_ze_statusem(tmp_path, "niezarejestrowany")
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga VAT czynnego"):
+        _wystaw(cfg_zwolniony, conn, rolnik_id)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_zaplata_przez_nie_czynnego_nabywce_idzie_bez_odliczenia(cfg, tmp_path, conn):
+    # Wystawienie za czynnego podatnika (10 000 zł netto, zwrot 700 zł). Zapłata 20.04.2027, gdy firma nie jest
+    # już VAT czynnym: zwrot nie wchodzi do odliczenia (art. 88 ust. 4), idzie w koszt KPiR z miesiąca wystawienia.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    cfg_zwolniony = _cfg_ze_statusem(tmp_path, "niezarejestrowany")
+    zaplata = _zaplac(cfg_zwolniony, conn, wynik.id)
+    assert zaplata.ma_prawo_odliczenia is False
+    assert "art. 88 ust. 4" in zaplata.powod
+    assert zaplata.zwrot_w_kpir == Decimal("700.00")
+    assert conn.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone() == ("brak", None)
+
+
+def test_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia(cfg, conn):
+    # Bez wyboru tak albo nie program nie wie, czy zwrot wejdzie do odliczenia: odmowa przed numerem, bez wiersza.
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy nabycie"):
+        _wystaw(cfg, conn, rolnik_id, zwiazane_z_dostawa=None)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_dostawa_ciagla_przyjmuje_fakture_do_7_dnia_nastepnego_miesiaca(cfg, conn):
+    # Art. 116 ust. 5c: dostawy z marca 2027, faktura 5.04.2027. Termin to 7.04.2027, więc faktura jest w terminie.
+    # Ten sam dzień nabycia bez dostawy ciągłej ma termin 8.03.2027 (ust. 5b), więc 5.04 odmawia.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 5), dostawa_ciagla=True)
+    assert wynik.numer == "RR/2027/0001"
+    with pytest.raises(NieprawidloweDaneError, match="5b"):
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 5), dostawa_ciagla=False)
+    with pytest.raises(NieprawidloweDaneError, match="5c"):
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 8), dostawa_ciagla=True)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 1
+
+
+def test_wystaw_bez_wyboru_dostawy_ciaglej_odmawia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy to dostawa ciągła"):
+        _wystaw(cfg, conn, rolnik_id, dostawa_ciagla=None)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0

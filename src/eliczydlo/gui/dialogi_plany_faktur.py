@@ -18,7 +18,9 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
+import httpx
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -40,7 +42,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import STAWKI_DOPUSZCZONE
 from eliczydlo.gui import polecenia, powloka
-from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -62,6 +64,16 @@ _POLECENIA_OKNA = (
 )
 
 _NAGLOWKI = ("Nr", "Skąd", "Nabywca", "Data wystawienia", "Termin płatności", "Stan")
+
+# To samo zdanie co w kreatorze faktury (`kreator_faktury._blad`), tylko z odesłaniem do wznowienia
+# planu zamiast do przerwanych wysyłek: tu rozstrzyga `Wznów przerwane wystawienie`.
+_ZDANIE_TRANSPORT_PLAN = (
+    "Połączenie z KSeF zerwane. NIE WIADOMO, czy faktura została przyjęta. "
+    "Zerwane połączenie wygląda po tej stronie tak samo niezależnie od tego, co zdążył "
+    "zrobić serwer. Nie wystawiaj tego planu drugi raz, to grozi duplikatem w rejestrze KSeF. "
+    "Jeśli plan ma stan „wystawiana”, użyj „Wznów przerwane wystawienie”: zapyta KSeF o stan "
+    "tej faktury i nie wyśle jej ponownie."
+)
 
 
 def _zrodlo_planu(plan) -> str:
@@ -91,6 +103,8 @@ class PlanyFakturDialog(QDialog):
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
         self._oczekujace_cykliczne: date | None = None
+        # Wysyłka albo wznowienie czeka na odpowiedź wątku: wtedy okno nie może się zamknąć.
+        self._zajety = False
 
         self.setWindowTitle("Plany faktur do zatwierdzenia")
         self.resize(860, 460)
@@ -223,6 +237,10 @@ class PlanyFakturDialog(QDialog):
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_plany_faktur)
 
     def _ustaw_wiersze(self, plany) -> None:
+        # Zaznaczenie idzie za planem po id, nie za numerem wiersza: po odświeżeniu nowy plan
+        # nie może przejąć wiersza, na którym stał właściciel.
+        zaznaczony = self._zaznaczony_plan()
+        self._tabela.clearSelection()
         self._plany = list(plany)
         self._tabela.setRowCount(len(self._plany))
         for wiersz, plan in enumerate(self._plany):
@@ -240,6 +258,11 @@ class PlanyFakturDialog(QDialog):
                 ),
             )
             self._tabela.setItem(wiersz, 5, QTableWidgetItem(str(plan.status)))
+        if zaznaczony is not None:
+            for wiersz, plan in enumerate(self._plany):
+                if plan.id == zaznaczony.id:
+                    self._tabela.selectRow(wiersz)
+                    break
         self._selekcja_zmieniona()
 
     def _zaznaczony_plan(self):
@@ -265,9 +288,24 @@ class PlanyFakturDialog(QDialog):
         self._przycisk_wznow.setEnabled(aktywny and plan.status == "wystawiana")
 
     def _ustaw_zajety(self, zajety: bool, komunikat: str = "") -> None:
+        self._zajety = zajety
         self._odswiez_przyciski(zajety)
         self._przycisk_odswiez.setEnabled(not zajety)
+        self._przycisk_zamknij.setEnabled(not zajety)
         self._etykieta_status.setText(komunikat)
+
+    def reject(self) -> None:
+        # Zamknięcie w trakcie wysyłki zostawiłoby wynik bez okna: sukces ginie po cichu,
+        # a odmowa trafia do dialogu, który już zniknął. Okno zamyka się po odpowiedzi.
+        if self._zajety:
+            return
+        super().reject()
+
+    def closeEvent(self, zdarzenie: QCloseEvent) -> None:
+        if self._zajety:
+            zdarzenie.ignore()
+            return
+        super().closeEvent(zdarzenie)
 
     # --- akcje ---
 
@@ -376,14 +414,26 @@ class PlanyFakturDialog(QDialog):
             if odpowiedz9a != QMessageBox.StandardButton.Yes:
                 return
             potwierdzono_9a = True
-        odpowiedz = QMessageBox.question(
-            self,
-            "Wystawić fakturę z planu?",
+        # Czerwone potwierdzenie z tym, co faktycznie pójdzie do KSeF: sumy z podglądu
+        # i daty po nadpisaniu (nadpisana data wystawienia nie rusza sprzedaży).
+        data_wystawienia = nadpisana or date.fromisoformat(str(plan.pola["data_wystawienia"]))
+        data_sprzedazy = nadpisana_sprzedazy or date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        skutki = (
             f"Plan nr {plan.id} ({_zrodlo_planu(plan)}) dla {plan.pola['nabywca_nazwa']} "
             f"(NIP {plan.nabywca_nip}) zostanie wystawiony i WYSŁANY do KSeF "
-            f"w środowisku {self._stan.ksef_srodowisko.upper()}. Kontynuować?",
+            f"w środowisku {self._stan.ksef_srodowisko.upper()}.\n"
+            f"Data wystawienia: {data_wystawienia.isoformat()}, "
+            f"data sprzedaży: {data_sprzedazy.isoformat()}.\n"
+            f"Netto {formatuj_kwote(podglad.netto)} zł, VAT {formatuj_kwote(podglad.vat)} zł, "
+            f"brutto {formatuj_kwote(podglad.brutto)} zł.\n"
+            "Wysłanej do KSeF faktury nie da się cofnąć."
         )
-        if odpowiedz != QMessageBox.StandardButton.Yes:
+        if not potwierdz_nieodwracalne(
+            self,
+            "Wystawić fakturę z planu i wysłać do KSeF?",
+            skutki=skutki,
+            napis_potwierdzenia="Wystaw i wyślij",
+        ):
             return
         self._ustaw_zajety(True, f"Wystawianie faktury z planu nr {plan.id}…")
         self._kontekst.wyslij(
@@ -430,6 +480,22 @@ class PlanyFakturDialog(QDialog):
     def _odrzuc(self) -> None:
         plan = self._zaznaczony_plan()
         if plan is None:
+            return
+        skutki = (
+            f"Plan nr {plan.id} ({_zrodlo_planu(plan)}) dla {plan.pola['nabywca_nazwa']} "
+            f"(NIP {plan.nabywca_nip}) przestanie być do zatwierdzenia. Treść zostaje w bazie do wglądu."
+        )
+        if plan.zrodlo == "cykliczna":
+            skutki += (
+                "\nOdrzucony termin nie wróci: przy kolejnym przygotowaniu planów cyklicznych "
+                "program go nie utworzy."
+            )
+        if not potwierdz_nieodwracalne(
+            self,
+            "Odrzucić plan?",
+            skutki=skutki,
+            napis_potwierdzenia="Odrzuć plan",
+        ):
             return
         self._ustaw_zajety(True, f"Odrzucanie planu nr {plan.id}…")
         self._kontekst.wyslij(
@@ -603,6 +669,16 @@ class PlanyFakturDialog(QDialog):
         if id_polecenia == _POL_PRZED_WYSTAWIENIEM:
             self._oczekujace_wystawienie = None
         self._ustaw_zajety(False)
+        # Przy wystawianiu i wznawianiu plan może zostać w stanie `wystawiana`, więc lista ma
+        # pokazać stan z bazy, a ekran sygnalizuje rozstrzygnięcie tak samo jak po sukcesie.
+        if id_polecenia in (_POL_WYSTAW, _POL_WZNOW):
+            self.odswiez()
+            self.plan_rozstrzygniety.emit()
+        # Zerwane połączenie nie mówi, czy KSeF przyjął fakturę, i w tym miejscu nie wolno
+        # zgadywać tego z surowego komunikatu transportu. Zdanie jak w kreatorze faktury.
+        if id_polecenia in (_POL_WYSTAW, _POL_WZNOW) and isinstance(wyjatek, httpx.TransportError):
+            QMessageBox.warning(self, "Wysyłka niedokończona", _ZDANIE_TRANSPORT_PLAN)
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
 

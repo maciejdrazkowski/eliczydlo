@@ -13,6 +13,7 @@ się zmienił — treść przed i po, na bazie i katalogu eksportu w
 from __future__ import annotations
 
 import base64
+import csv
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -28,10 +29,15 @@ from cryptography.x509.oid import NameOID
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
-from tests.conftest import oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "USLUGI-SESJA-1"
 _UPOREF = "USLUGI-UPO-1"
@@ -530,3 +536,99 @@ def test_zbadz_skladnik_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, k
     assert wynik.zbycie.kpir_wpis_id is not None
     assert tresc_po != tresc_przed
     assert plik in wynik.eksport
+
+
+# --- księgi spółki: dziennik w dane/eksport po ręcznym dekrecie, zatwierdzeniu i storno ---
+
+_POZYCJE_FV = [PozycjaDekretu("200", "Wn", Decimal("100.00")), PozycjaDekretu("700", "Ma", Decimal("100.00"))]
+
+
+@pytest.fixture
+def ksiegi_spolki(tmp_path):
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+        },
+    )
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    ksiegi_plan_kont.zasiej_plan_kont(polaczenie, obowiazuje_od=date(2027, 1, 1))
+    ksiegi_model.otworz_okres(polaczenie, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    ksiegi_osoba.ustal(polaczenie, nazwa="Anna Testowa", od=date(2027, 1, 1))
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+def _wiersze_dziennika(cfg) -> list[tuple[str, str, str, str]]:
+    """(status, konto, strona, kwota) z pliku dziennika okresu 2027, bez nagłówków."""
+    plik = cfg.sciezka("eksport") / "dziennik-2027-01-01_2027-12-31.csv"
+    with plik.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.reader(f))
+    return [(w[2], w[3], w[4], w[5]) for w in wiersze if len(w) == 8 and w[0].isdigit()]
+
+
+def test_zaksieguj_dekret_spolki_zapisuje_dziennik_eksportu(ksiegi_spolki, kontekst):
+    cfg, conn = ksiegi_spolki
+
+    _, eksport = uslugi_ksiegi.zaksieguj_dekret_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="FV 1/2027",
+        pozycje=_POZYCJE_FV,
+    )
+
+    assert _wiersze_dziennika(cfg) == [("zatwierdzony", "200", "Wn", "100.00"), ("zatwierdzony", "700", "Ma", "100.00")]
+    assert cfg.sciezka("eksport") / "dziennik-2027-01-01_2027-12-31.csv" in eksport
+
+
+def test_zatwierdz_dekret_roboczy_zapisuje_dziennik_eksportu(ksiegi_spolki, kontekst):
+    cfg, conn = ksiegi_spolki
+    dekret_id = uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="FV 1/2027",
+        pozycje=_POZYCJE_FV,
+    )
+
+    eksport = uslugi_ksiegi.zatwierdz_dekret(cfg, conn, kontekst=kontekst, dekret_id=dekret_id)
+
+    assert _wiersze_dziennika(cfg) == [("zatwierdzony", "200", "Wn", "100.00"), ("zatwierdzony", "700", "Ma", "100.00")]
+    assert cfg.sciezka("eksport") / "dziennik-2027-01-01_2027-12-31.csv" in eksport
+
+
+def test_storno_dekretu_spolki_zapisuje_dziennik_eksportu(ksiegi_spolki, kontekst):
+    """Storno zdejmuje kwoty po tych samych stronach: 100,00 Wn i 100,00 Ma daje -100,00 po obu stronach."""
+    cfg, conn = ksiegi_spolki
+    dekret_id, _ = uslugi_ksiegi.zaksieguj_dekret_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2027, 3, 1),
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="FV 1/2027",
+        pozycje=_POZYCJE_FV,
+    )
+
+    uslugi_ksiegi.stornuj_dekret_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 2),
+        opis="Storno FV 1/2027",
+    )
+
+    assert _wiersze_dziennika(cfg) == [
+        ("stornowany", "200", "Wn", "100.00"),
+        ("stornowany", "700", "Ma", "100.00"),
+        ("zatwierdzony", "200", "Wn", "-100.00"),
+        ("zatwierdzony", "700", "Ma", "-100.00"),
+    ]

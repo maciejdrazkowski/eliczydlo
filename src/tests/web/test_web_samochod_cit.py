@@ -66,7 +66,8 @@ def test_leasing_bez_danych_na_stronie_odmawia_bez_wiersza(
             "emisja_co2": "120",
         },
     )
-    assert odp.status_code == 200
+    # Odmowa usługi na stronie CIT to 409 bez zapisu.
+    assert odp.status_code == 409
     assert "Leasing (pkt 49a) wymaga trzech danych" in html.unescape(odp.text)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
 

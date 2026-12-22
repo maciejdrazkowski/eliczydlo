@@ -663,6 +663,10 @@ def test_krok8_zaliczka_cit_liczy_sie_z_wyniku_ksiag(
     assert zaliczka.dochod.dochod == _WYNIK
     assert zaliczka.stawka == Decimal("0.09")
     assert zaliczka.zaplacono == Decimal("0.00")
+    # 800 × 9 % = 72,00 zł narastająco. 72 zł nie przekracza progu z art. 25 ust. 18 (1000 zł), więc do wpłaty 0.
+    assert zaliczka.podatek_narastajaco == Decimal("72.00")
+    assert zaliczka.prog_nie_wplacania == Decimal("1000")
+    assert zaliczka.do_zaplaty == Decimal("0")
 
 # ---------------------------------------------------------------------
 # Krok 9 — JPK_V7M spółki, walidacja wobec prawdziwej schemy
@@ -695,6 +699,24 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     assert b"<OsobaFizyczna>" not in wynik.xml_bytes
     assert "Odbiorcza sp. z o.o.".encode("utf-8") in wynik.xml_bytes
     assert wynik.sciezka_xml.is_file()
+
+    # Marzec: jedna sprzedaż 1000,00 netto i 230,00 VAT. SprzedazWiersz ma w XSD minOccurs=0, więc pusta
+    # ewidencja też przechodzi walidację; kwoty muszą to wykazać.
+    assert wynik.xml_bytes.count(b"<SprzedazWiersz>") == 1
+    assert b"<K_19>1000.00</K_19>" in wynik.xml_bytes
+    assert b"<K_20>230.00</K_20>" in wynik.xml_bytes
+    assert b"<PodatekNalezny>230.00</PodatekNalezny>" in wynik.xml_bytes
+
+    # Zakup środka trwałego z 15.01.2027 (12 000 netto, VAT 2 760) wchodzi do JPK stycznia:
+    # K_40 to podstawa nabycia środków trwałych, K_41 ich VAT.
+    styczen = uslugi_jpk.generuj_v7m(
+        przebieg.cfg,
+        przebieg.conn,
+        "2027-01",
+        kontekst=kontekst_testowy("JPK odbioru", nip=NIP_SPOLKI_ODBIORCZEJ),
+    )
+    assert b"<K_40>12000.00</K_40>" in styczen.xml_bytes
+    assert b"<K_41>2760.00</K_41>" in styczen.xml_bytes
 
 # ---------------------------------------------------------------------
 # Krok 10 — zamknięcie okresu i bilans PO zamknięciu
@@ -931,8 +953,28 @@ def terminy_z_wydruku_skrzynki(wydruk: str, dzis: date) -> set[date]:
     return daty
 
 
+def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
+    """Terminy Skrzynki, które ma nieść Pulpit podmiotu.
+
+    Dwie pozycje Skrzynki nie są terminem podmiotu i Pulpit ich nie niesie: dosyłka dzisiejszej, offline
+    wystawionej faktury (termin z dokumentu, dziś+1) oraz stawki podatkowe na następny rok (1 stycznia, data,
+    od której program przestaje znać stawki). Dosyłka musi być dokładnie jedna, żeby wykluczenie niczego
+    nie omijało po cichu.
+    """
+    bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
+    dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
+    assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
+    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
+    return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
+
+
 def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
-    """CAŁY łańcuch odbioru przez `main(argv)`, ogniwo po ogniwie.
+    """Ogniwa odbioru przez `main(argv)`, po kolei: podmiot, okres, osoba, konto, CIT, rachunek, faktury,
+    dekrety, środek trwały, odpis, status, skrzynka, pulpit, domknięcie miesiąca i JPK_V7M.
+
+    Bilansu otwarcia, wyciągu z domknięciem rozrachunku, zamknięcia okresu ksiąg, sprawozdania i zestawienia
+    obrotów i sald przez wiersz poleceń ten przebieg NIE przechodzi. Mierzy je fixture
+    `spolka_po_pelnym_obiegu`, wołając usługi wprost.
 
     Funkcja, a nie fixture, bo ten sam łańcuch ma zasilić DWA przebiegi:
     ten (wiersz poleceń) i przebieg przez okno
@@ -1535,15 +1577,7 @@ def test_ogniwo09_pulpit_niesie_te_same_terminy_co_skrzynka(
     # to data, od której program przestaje znać stawki. Pulpit celowo jej
     # nie niesie (sama Skrzynka ją pokazuje), więc przy porównaniu ją
     # pomijamy; reszta terminów Skrzynki ma się zgadzać co do jednej.
-    bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
-    dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
-    # Dosyłka faktury z dzisiejszej, offline wystawionej faktury to termin Skrzynki z dokumentu (dziś+1), nie
-    # termin podmiotu: Pulpit go nie niesie, tak jak nie niesie stawek na nowy rok. Musi być dokładnie jedna,
-    # żeby wykluczenie niczego nie omijało po cichu.
-    assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
-    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
-    bez_stawek = "\n".join(bloki)
-    terminy_skrzynki = terminy_z_wydruku_skrzynki(bez_stawek, przebieg_cli.dzis)
+    terminy_skrzynki = terminy_skrzynki_do_pulpitu(skrzynka, przebieg_cli.dzis)
     assert terminy_pulpitu, f"Pulpit spółki bez ani jednego terminu:\n{pulpit}"
     assert terminy_pulpitu == terminy_skrzynki, (
         "Pulpit i Skrzynka spółki pokazują RÓŻNE terminy — "
@@ -1618,6 +1652,12 @@ def test_ogniwo11_jpk_v7m_zbudowany_z_bazy_i_waliduje_sie_xsd(
     assert b"<OsobaNiefizyczna>" in xml
     assert b"<OsobaFizyczna>" not in xml
     assert _NIP_SPOLKI_CLI.encode("ascii") in xml
+    # Faktura przebiegu to `--pozycja "Usługa testowa:1:szt:1000.00:23"`: K_19 = 1000,00, K_20 = 230,00,
+    # podatek należny 230,00. Pusty SprzedazWiersz też przechodzi XSD, więc kwoty muszą być sprawdzone.
+    assert xml.count(b"<SprzedazWiersz>") == 1
+    assert b"<K_19>1000.00</K_19>" in xml
+    assert b"<K_20>230.00</K_20>" in xml
+    assert b"<PodatekNalezny>230.00</PodatekNalezny>" in xml
 
 def test_przebieg_nie_dopisal_ani_jednego_wiersza_do_kpir(
     przebieg_cli: PrzebiegCli,

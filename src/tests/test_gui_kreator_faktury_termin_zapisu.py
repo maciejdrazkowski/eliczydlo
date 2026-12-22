@@ -31,6 +31,7 @@ class _Wynik:
             numer="FV/1/2026",
             status="przyjeta",
             nr_ksef="KSEF-1",
+            ostrzezenie_pliku_upo=None,
             ostrzezenia_bialej_listy=(),
             ostrzezenia_vat_ue=(),
             ostrzezenia_bezpieczenstwa=(),
