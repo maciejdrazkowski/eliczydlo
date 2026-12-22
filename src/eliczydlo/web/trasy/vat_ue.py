@@ -108,6 +108,7 @@ def generuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -142,6 +143,7 @@ def odnotuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -197,6 +199,7 @@ def nabycie_wnt(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -418,6 +421,7 @@ def nabycie_odliczenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
