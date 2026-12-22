@@ -703,6 +703,16 @@ def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
         _koryguj(cfg, conn, ksef)
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
+# Tekst odmowy z `uslugi.faktury` (korekta, JPK za okres wiersza złożony albo wysłany bez wyniku).
+_ODMOWA_ZLOZONEGO_JPK = "JPK obejmujący okres 2026-10 jest złożony albo wysłany bez znanego wyniku"
+
+
+def _odmowa_zlozonego_jpk(cfg, conn, ksef) -> None:
+    with pytest.raises(FakturyError, match=_ODMOWA_ZLOZONEGO_JPK) as blad:
+        _koryguj(cfg, conn, ksef)
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
 def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
     _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
@@ -710,8 +720,7 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
@@ -738,30 +747,26 @@ def test_odmowa_gdy_jpk_v7k_miesiaca_korekty_wyslany(cfg, conn, ksef, fv2):
     października. Wysłany JPK_V7K za 2026-10 nie może dostać takiej zmiany bez korekty pliku."""
     przed = _liczba_faktur(conn)
     _wysylka_jpk_v7k(conn, "2026-10", "przetworzone")
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
     assert _liczba_faktur(conn) == przed
 
 def test_odmowa_gdy_jpk_v7k_kwartalu_zlozony_w_koncu_kwartalu(cfg, conn, ksef, fv2):
     """Deklaracja kwartalna siedzi w pliku za ostatni miesiąc kwartału. Plik za 2026-12 sumuje
     październik (IV kwartał 2026), więc blokuje korektę z 2026-10 tak samo jak plik za 2026-10."""
     _wysylka_jpk_v7k(conn, "2026-12", "przetworzone")
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7m_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7k_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7K", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
-        _koryguj(cfg, conn, ksef)
+    _odmowa_zlozonego_jpk(cfg, conn, ksef)
 
 def test_odrzucone_zlozenie_jpk_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
@@ -811,7 +816,7 @@ def test_cli_koryguj_przekazuje_argumenty_do_uslugi(tmp_path, wywolania, capsys)
 
     plik = _podmiot_cli(tmp_path, "jdg")
     assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
-    assert "ODMOWA: odmowa z testu" in capsys.readouterr().out
+    assert "BŁĄD: odmowa z testu" in capsys.readouterr().out
     [kwargs] = wywolania
     assert kwargs["numer_korygowanej"] == "FV/2026/2"
     assert kwargs["nowe_netto"] == {1: Decimal("900.00")}
@@ -1015,6 +1020,8 @@ def test_ryczaltowiec_wystawia_fakture_zasila_rejestr_vat_bez_wpisu_kpir(cfg, co
     Przychód nie idzie do KPiR (ryczałt jej nie prowadzi); wynik każe wpisać go w ewidencji ryczałtu."""
     _przelacz_na_ryczalt(conn)
     przed = _liczba_faktur(conn)
+    # Fixture `conn` zapisuje remanent początkowy jako wiersz kpir_wpis, więc liczy się przyrost, nie zero.
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
     wynik = _wystaw_fv(cfg, conn, ksef, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
                        termin=date(2026, 10, 17), tp=False)
 
@@ -1022,7 +1029,7 @@ def test_ryczaltowiec_wystawia_fakture_zasila_rejestr_vat_bez_wpisu_kpir(cfg, co
     assert _liczba_faktur(conn) == przed + 1
     assert wynik.kpir_wpis_id is None
     assert wynik.rejestr_vat_id is not None
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
     assert wynik.ostrzezenie_zapisu is not None
     assert "ryczalt przychod dodaj" in wynik.ostrzezenie_zapisu
@@ -1050,6 +1057,56 @@ def test_ryczaltowiec_faktura_nie_jest_na_liscie_niezaksiegowanych(cfg, conn, ks
                termin=date(2026, 10, 17), tp=False)
 
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def _zmien_forme_na_ryczalt_od(conn, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_korekta_typ2_po_zmianie_na_ryczalt_nie_wraca_na_liste_niezaksiegowanych(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 na 600,00 zł netto z 10.10.2026 jest w KPiR na skali (bez profilu ryczałtu). Od 1.11.2026
+    podatnik jest na ryczałcie. Korekta TypKorekty=2 z 5.11.2026 księguje się w dniu wystawienia, czyli na ryczałcie:
+    nie idzie do KPiR i lista niezaksięgowanych jej nie pokazuje. Wcześniej lista liczyła ją z daty sprzedaży
+    korygowanej (10.10, skala), więc brakowało jej wpisu KPiR, którego `dokoncz-ksiegowanie` nie można było zapisać."""
+    kpir_przed = conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0]
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    wynik = _koryguj(
+        cfg, conn, ksef, typ_korekty=2, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+    )
+
+    assert wynik.wystawienie.numer.startswith("FK/")
+    assert wynik.kpir_wpis_id is None
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == kpir_przed
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_korekta_typ1_po_zmianie_na_ryczalt_nie_omija_odmowy_miesiaca_kpir(cfg, conn, ksef, fv2):
+    """Ręcznie: FV/2026/2 z 10.10.2026 jest w KPiR w październiku (skala). Od 1.11.2026 podatnik jest na ryczałcie.
+    Korekta TypKorekty=1 z 5.11.2026 ma skutek w dacie ujęcia faktury pierwotnej, więc jej wpis KPiR jest w październiku.
+    Forma liczona z 5.11 kierowała ją na ryczałt i korekta wychodziła do KSeF bez odmowy. Teraz forma idzie za
+    dniem korygowanej, wpis jest poza miesiącem korekty, więc program odmawia przed numerem."""
+    przed = _liczba_faktur(conn)
+    _zmien_forme_na_ryczalt_od(conn, date(2026, 11, 1))
+
+    with pytest.raises(FakturyError) as blad:
+        _koryguj(
+            cfg, conn, ksef, typ_korekty=1, data_wystawienia=date(2026, 11, 5), termin_platnosci=date(2026, 11, 12)
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
 
 
 def test_korekta_faktury_brakid_z_flaga_budowlana_nie_jest_odmawiana(cfg, conn, ksef, monkeypatch):
@@ -1156,6 +1213,8 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     # Wystawienie FV sprawdza układ certyfikatu, a program nie wybiera źródła sekretów sam: fixture JDG go nie zapisuje.
     with jdg.open("a", encoding="utf-8") as plik:
         plik.write(f'\n[sekrety]\nzrodlo = "dpapi"\nkatalog = "{(jdg.parent / "sekrety-nieistniejace").as_posix()}"\n')
+        # Fixture `jdg` ma tylko przełącznik środowiska; wysyłka FV bierze adres bramki z tej sekcji.
+        plik.write('\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
     cfg = core_config.wczytaj(sciezka_config=jdg)
     transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
     conn = db.polacz(jdg.parent / "dane" / "k.db")
@@ -1178,7 +1237,7 @@ def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, 
     ]
     assert main(argv) == 1
     wyjscie = capsys.readouterr().out
-    assert "ODMOWA" in wyjscie
+    assert "BŁĄD" in wyjscie
     assert "--termin" in wyjscie
 
     conn = db.polacz(jdg.parent / "dane" / "k.db")

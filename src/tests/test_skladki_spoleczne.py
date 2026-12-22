@@ -626,6 +626,50 @@ def test_zbieg_zamkniety_miesiac_z_podstawa_rowna_minimum_potwierdza_zbieg(tmp_p
     assert wynik.suma_do_zaplaty == Decimal("0.00")
 
 
+def test_preferencyjne_zbieg_zdrowotny_przy_etacie_rownym_minimum_daje_zero(tmp_path: Path):
+    """Kod 05 70 00, zakres tylko zdrowotny, etat 4 806,00 zł = minimum 2026. Art. 9 ust. 1 i 1a u.s.u.s.: etat od
+    minimum wyłącza emerytalną i rentową z działalności, więc preferencyjna podstawa 1 441,80 zł (30 % minimum) nie
+    liczy E, R ani W. Składki społeczne z działalności to 0,00 zł, bez odmowy, bo etat potwierdza zbieg."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(
+        conn, uid, "05 70 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa="1441.80", podstawa_er_z_etatu="4806.00",
+    )
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=date(2026, 12, 31))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_maly_zus_plus_zbieg_zdrowotny_przy_etacie_rownym_minimum_daje_zero(tmp_path: Path):
+    """Kod 05 90 00, zakres tylko zdrowotny, etat 4 806,00 zł = minimum 2026: jak wyżej, podstawa MZP 3 000 zł nie
+    liczy E, R ani W z działalności (art. 9 ust. 1 i 1a u.s.u.s.). Suma składek społecznych to 0,00 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(
+        conn, uid, "05 90 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa="3000.00", podstawa_er_z_etatu="4806.00",
+    )
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_wakacje_pelny_zus_z_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Pełny ZUS 5 652,00 zł z chorobowym, wakacje składkowe we wrześniu 2026 i etat 4 806,00 zł (minimum). Chorobowa
+    z działalności nie przysługuje przy etacie od minimum (art. 9 ust. 1 i 1a, art. 11 ust. 2). Kontrola wypada przed
+    zwolnieniem z art. 17a, a nie po nim, więc odmowa pada także w miesiącu wakacji."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00", podstawa_er_z_etatu="4806.00")
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 9, 1), do=date(2026, 9, 30))
+
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+
+
 def test_zmiana_podstawy_od_miesiaca_nastepnego_liczy_sie_z_nowej_kwoty(tmp_path: Path):
     """Podstawa z etatu jest kwotą za miesiąc, więc zmiana pensji daje nową kwotę
     od miesiąca, który ją obejmuje. Grudzień z 4 900 zł (≥ 4 806 zł) przechodzi,
@@ -1402,12 +1446,12 @@ def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
 def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):
     """C064#12: pełny ZUS od 13.07.2026 z podstawą 6 000,00 zł, wyższą niż najniższa 5 652,00 zł.
     Program nie ma reguły proporcji dla takiej podstawy za część miesiąca, więc odmawia jako
-    `OdmowaPierwszegoMiesiaca`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
+    `OdmowaMiesiacaRecznego`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
     Dni: 19 z 31 (13-31.07). Przed poprawką odmowa była zwykłym `PodatkiError`, którego kwota ręczna nie odblokowywała."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
 
-    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
 
     skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
@@ -1436,6 +1480,64 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     assert poprzednia == Decimal("1234.56")
     assert drugi == pierwszy
     assert [tuple(w) for w in wiersze] == [("1300.00", "text")]
+
+
+def test_licznik_preferencji_od_rozpoczecia_dzialalnosci(tmp_path: Path):
+    """05 10 od 1.01.2026 do 30.06.2026, potem 05 70 od 1.07.2026 z ulgą liczoną od rozpoczęcia działalności
+    (art. 18a ust. 1 u.s.u.s.). Licznik idzie od 1.01.2026: lipiec 2026 to miesiąc 7, grudzień 2027 to 24, a styczeń 2028
+    to 25, czyli poza limitem 24 miesięcy. Podstawa 1 485,00 zł = 30% minimalnego 2027."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 6, 30))
+    oid = _okres(conn, uid, "05 70 00", od=date(2026, 7, 1), podstawa="1485.00")
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2026, 7, 1)) == 7
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2027, 12, 1)) == 24
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2028, 1, 1)) == 25
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-12")
+    conn.close()
+    assert grudzien.podstawa == Decimal("1485.00")
+
+
+def test_licznik_preferencji_po_uldze_na_start_zaczyna_sie_od_pierwszego_05_70(tmp_path: Path):
+    """05 40 z ulgą na start od 1.01.2026 do 30.06.2026, potem 05 10 od 1.07.2026 do 31.12.2026, potem 05 70 z ulgą
+    od 1.01.2027. Po uldze na start licznik składek preferencyjnych idzie od pierwszego 05 70 (art. 18aa ust. 1 i 3 u.s.u.s.):
+    styczeń 2027 to miesiąc 1, grudzień 2028 to 24."""
+    conn, uid = _baza(tmp_path)
+    start = _okres(conn, uid, "05 40 00", od=date(2026, 1, 1), do=date(2026, 6, 30))
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=start,
+        rodzaj="ulga_na_start",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 6, 30),
+        podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 1), do=date(2026, 12, 31))
+    oid = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1485.00")
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2027, 1, 1)) == 1
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2028, 12, 1)) == 24
+    conn.close()
 
 
 def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path):
@@ -1606,7 +1708,7 @@ def test_mzp_zawieszenie_w_czesci_miesiaca_odmawia(tmp_path: Path):
     podatki_ubezpieczenie.zapisz_podstawe_mzp(conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("2465.76"))
     _zawieszenie(conn, date(2026, 3, 2), None)
 
-    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
     conn.close()
 
@@ -2134,7 +2236,12 @@ def test_dwie_ulgi_preferencyjne_na_jednym_okresie_licza_od_pierwszej(tmp_path: 
     conn, uid = _baza(tmp_path)
     okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
     _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
-    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=None)
+    # Zapis odmawia dziś drugiej ulgi ponad limit 24 miesięcy, ale wpis sprzed tej kontroli może leżeć w bazie.
+    conn.execute(
+        "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+        "podstawa_prawna, byly_pracodawca) VALUES (?, 'preferencyjne_skladki', '2026-01-01', NULL, 'test', 0)",
+        (okres,),
+    )
 
     grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
     with pytest.raises(PodatkiError, match="miesiąc nr 25") as styczen:
@@ -2214,6 +2321,23 @@ def test_nieznany_marzec_wiazacy_limit_nadal_odmawia(tmp_path: Path):
     with pytest.raises(PodatkiError, match="nie zna podstawy emerytalnej i rentowej za 2026-03"):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
     conn.close()
+
+
+def test_reczna_suma_za_miesiac_zwiazany_limitem_zastepuje_odliczenie(tmp_path: Path):
+    """Ten sam marzec z nieznaną podstawą co wyżej: listopad zależy od marca, więc program odmawia listopada
+    i nie zgaduje podstawy. Suma składek wpisana za listopad (3 000,00 zł, kwota fikcyjna) zastępuje odliczenie:
+    zaliczka PIT liczy się z tej sumy. Przed poprawą wpis był odrzucany, a odliczenie rzucało zwykłym PodatkiError."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 2, 28), podstawa="30000.00")
+    _okres(conn, uid, "05 10 00", od=date(2026, 3, 15), podstawa="30000.00")
+
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-11", kwota=Decimal("3000.00"))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-11")
+    conn.close()
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("3000.00")
 
 
 def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
@@ -2347,6 +2471,43 @@ def test_mzp_odmawia_gdy_w_poprzednim_roku_byl_wspolnik_spolki(tmp_path: Path):
     _ulga(conn, mzp, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
     with pytest.raises(PodatkiError, match="pkt 4"):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    conn.close()
+
+
+def test_licznik_preferencji_idzie_od_ciaglej_dzialalnosci_nie_od_okresu(tmp_path: Path):
+    """Okres 05 70 od 1.01.2025 do 31.12.2026 z ulgą 2025, potem 05 70 od 1.01.2027 z ulgą od 1.01.2027. To jedna
+    działalność (okresy przylegają i obie są ulgowe), więc 24 miesiące liczy się od 1.01.2025 (art. 18a ust. 1
+    u.s.u.s.). Marzec 2027 to miesiąc nr 27 i odmowa. Licznik z samego okresu obejmującego marzec dałby nr 3.
+    Ulgę drugiego okresu wpisano wprost do tabeli: zapis przez `zapisz_ulge` odmówiłby już przy wpisie (okno od
+    pierwszej ulgi), więc test pilnuje danych zapisanych przed tą regułą. Ręcznie: sty 2025 - mar 2027 to 27 miesięcy."""
+    conn, uid = _baza(tmp_path)
+    pierwszy = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), do=date(2026, 12, 31), podstawa="1441.80")
+    _ulga(conn, pierwszy, "preferencyjne_skladki", od=date(2025, 1, 1), do=date(2025, 12, 31))
+    drugi = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1485.00")
+    conn.execute(
+        "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+        "podstawa_prawna, byly_pracodawca) VALUES (?, 'preferencyjne_skladki', '2027-01-01', '2027-12-31', 'test', 0)",
+        (drugi,),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    conn.close()
+    assert blad.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_mzp_ulga_preferencyjna_bez_konca_nie_obejmuje_25_miesiaca(tmp_path: Path):
+    """N4 (art. 18c ust. 11 pkt 2 u.s.u.s.): 05 70 od 1.01.2025 bez końca okresu i bez końca ulgi. Licznik preferencji
+    kończy się grudniem 2026 (miesiąc nr 24), więc styczeń 2027 nie ma już ulgi preferencyjnej i Mały ZUS Plus przechodzi.
+    Grudzień 2026 nadal odmawia tym przepisem. Przed poprawką ulga bez końca obejmowała każdy późniejszy miesiąc,
+    więc styczeń odmawiał."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+
+    with pytest.raises(PodatkiError, match="pkt 2"):
+        skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2025, date(2026, 12, 1))
+    skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2026, date(2027, 1, 1))
     conn.close()
 
 

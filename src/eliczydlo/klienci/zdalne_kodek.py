@@ -257,6 +257,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.place:WynikEkwiwalentu",
     "eliczydlo.uslugi.place:WynikNieobecnosci",
     "eliczydlo.uslugi.place:WynikPit11",
+    "eliczydlo.uslugi.place:WynikWnioskuWyrownania",
     "eliczydlo.uslugi.place:WynikWplatyPlatnika",
     "eliczydlo.uslugi.place:ZestawienieZfss",
     "eliczydlo.uslugi.podatki:WynikZapisuProfilu",
@@ -388,7 +389,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:FakturaOdrzuconaError", "atrybuty"),
     ("eliczydlo.bledy:FakturyError", "atrybuty"),
     ("eliczydlo.bledy:KsefError", "atrybuty"),
-    ("eliczydlo.podatki.skladki_spoleczne:OdmowaPierwszegoMiesiaca", "atrybuty"),
+    ("eliczydlo.podatki.skladki_spoleczne:OdmowaMiesiacaRecznego", "atrybuty"),
     ("eliczydlo.bledy:RozliczenieError", "atrybuty"),
     ("eliczydlo.core.plik_wyniku:PlikWynikuError", "atrybuty"),
 )

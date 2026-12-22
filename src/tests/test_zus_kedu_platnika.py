@@ -195,7 +195,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
             _umowa(
                 cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie",
                 pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                kod_tytulu="041100", kup="procent20",
+                kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00",
             ),
             "3000.00",
         ),
@@ -339,6 +339,7 @@ def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
     dzielo = _umowa(
         cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
         rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20", dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
     )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -914,6 +915,7 @@ def test_dwa_miesiace_naleznosci_z_roznymi_wyplatami_nie_odmawiaja_dra(tmp_path,
     jan = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-11-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     _lista_z_pozycjami(
         cfg, conn, kontekst, miesiac="2026-10", wyplata="2026-11-10", numer="10/2026",
@@ -2482,6 +2484,7 @@ def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path
     zlecenie = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-12-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "6000.00")])
     lista_id = uslugi_place.utworz_liste_plac(
@@ -2511,6 +2514,7 @@ def test_jdg_zawieszona_w_calym_miesiacu_z_osoba_na_zleceniu_dra_bez_bloku_wlasc
     zlecenie = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-07-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     conn.execute(
         "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-08-01', '2026-08-31', 'wniosek testowy')"
@@ -2579,3 +2583,27 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
 
     assert ponowny.sha256 == wynik.sha256
     assert ponowny.sciezka.read_bytes() == wynik.xml
+
+
+def test_jdg_wakacje_skladkowe_odmawia_dra_rca_bez_pliku(tmp_path, conn, kontekst):
+    """Wakacje składkowe właściciela JDG (art. 16 ust. 4a) mają składki z budżetu, a blok właściciela w RCA
+    nie ma kolumny budżetu, więc program odmawia przed zapisem pliku, a nie zgaduje zestawienia."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="wakacje_skladkowe",
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
+    )
+    _anna_zatwierdzona(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wakacje składkowe") as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert blad.value.kod == "zus.dra_kedu"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()

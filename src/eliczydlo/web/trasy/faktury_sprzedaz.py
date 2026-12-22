@@ -197,7 +197,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "zaplaty": [
                 {
                     "rodzaj": z.rodzaj,
-                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "rodzaj_opis": {"sprzedaz": "sprzedaż", "zakup": "zakup", "bez_rachunku": "zakup, gotówka"}[z.rodzaj],
                     "id": str(z.id),
                     "data": z.data_zaplaty,
                     "kwota": kwota(z.kwota_brutto),
@@ -289,13 +289,13 @@ def usun_raport_kasy(
         sprawdz_potwierdzenie(potwierdzenie, numer.strip())
 
         def wykonaj() -> dict[str, Any]:
-            usuniety = polecenia.usun_raport_kasy(
+            komunikat = polecenia.usun_raport_kasy(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: usunięcie raportu kasy (RO)"),
                 dowod=numer.strip(),
             )
-            return {"wynik": f"Usunięto raport {usuniety}. Ślad zostaje w dzienniku zdarzeń."}
+            return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
@@ -379,8 +379,8 @@ def cofnij_zaplate_kasowa(
     `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
     przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
     operacje.sprawdz_token(token_operacji)
-    if rodzaj not in ("sprzedaz", "zakup"):
-        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    if rodzaj not in ("sprzedaz", "zakup", "bez_rachunku"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż, zakup albo bez_rachunku.")
     nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
     sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
     with otworz(request, EKRAN) as kon:
@@ -396,6 +396,7 @@ def cofnij_zaplate_kasowa(
             return {
                 "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
                 f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+                + (f" {usunieta.uwaga}" if usunieta.uwaga else "")
             }
 
         wynik, stan = operacje.jednorazowo(

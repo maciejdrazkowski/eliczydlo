@@ -438,11 +438,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
         if id_polecenia == _POL_USUN_RAPORT_KASY:
-            QMessageBox.information(
-                self,
-                "Usunięcie raportu kasy (RO)",
-                f"Usunięto raport {wynik}. Ślad zostaje w dzienniku zdarzeń.",
-            )
+            # `polecenia.usun_raport_kasy` zwraca komunikat z numerem raportu (napis).
+            assert isinstance(wynik, str)
+            QMessageBox.information(self, "Usunięcie raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_STORNO_RAPORT_KASY:
             # `polecenia.storno_raportu_kasy` zwraca komunikat z numerem storna (napis).
@@ -525,8 +523,10 @@ class EkranFakturySprzedazy(QWidget):
             linie.append(zdanie)
             if pozycja.blad_domkniecia:
                 linie.append(
-                    f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów dosyłkę."
+                    f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
                 )
+            elif pozycja.blad_eksportu:
+                linie.append(f"  BŁĄD: {pozycja.blad_eksportu}")
             elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
                 linie.append(
                     "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
@@ -679,7 +679,8 @@ class EkranFakturySprzedazy(QWidget):
             self,
             "Cofnięcie zapłaty kasowej",
             f"Usunięto zapłatę {wynik.kwota_brutto} zł z dnia {wynik.data_zaplaty} za fakturę "
-            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń.",
+            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            + (f"\n\n{wynik.uwaga}" if wynik.uwaga else ""),
         )
 
     def _dodaj_raport_kasy(self) -> None:

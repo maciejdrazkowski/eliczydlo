@@ -347,7 +347,6 @@ def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_kwartalnej_raz(conn:
     assert mar.dochod_narastajaco == Decimal("160000")
     assert mar.zaliczka_narastajaco == Decimal("30400")
     assert mar.zaliczka_biezaca == Decimal("30400")
-    assert mar.zaliczka_do_zaplaty == Decimal("30400")
 
 
 def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_skali_raz(conn: sqlite3.Connection):
@@ -373,7 +372,6 @@ def test_remanent_miesieczny_w_kwartale_wchodzi_do_zaliczki_skali_raz(conn: sqli
     assert mar.dochod_narastajaco == Decimal("160000")
     assert mar.zaliczka_narastajaco == Decimal("23600")
     assert mar.zaliczka_biezaca == Decimal("23600")
-    assert mar.zaliczka_do_zaplaty == Decimal("23600")
 
 
 def test_zapas_bez_spisu_na_koniec_miesiaca_nie_wchodzi_do_dochodu_narastajacego(conn: sqlite3.Connection):

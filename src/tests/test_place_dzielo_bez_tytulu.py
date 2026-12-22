@@ -97,6 +97,7 @@ def _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy: bool | None = False) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        naleznosc_umowy_tekst="5000,00",
     )
 
 
@@ -245,6 +246,7 @@ def test_zatwierdzenie_odmawia_gdy_wykonawca_wskaze_pracodawce_po_pozycji(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=True,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )
@@ -282,6 +284,7 @@ def test_dzielo_sprzed_migracji_bez_odpowiedzi_odmawia_liste_z_poleceniem(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )

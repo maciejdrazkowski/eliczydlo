@@ -111,14 +111,14 @@ def test_zaplata_z_rachunku_w_walucie_obcej_nie_dostaje_kwoty_w_zlotych_bez_kurs
                 data=date(2026, 8, 10),
                 kwota=None,
                 dostawca_czynny=True,
-                waluta_rachunku="EUR",
+                powod_nieustalenia="rachunek w walucie EUR bez kursu.",
             )
         ],
     )
 
     assert wynik.wylaczenia == ()
     assert wynik.nieustalone == ()
-    assert "Nie ustalono kosztu za zapłatę z 2026-08-10" in wynik.tekst
+    assert "Nie ustalono kosztu zapłaty z 2026-08-10: rachunek w walucie EUR bez kursu." in wynik.tekst
     assert "Zmniejsz koszty" not in wynik.tekst
     assert "Koszt nie wymaga korekty" not in wynik.tekst
 

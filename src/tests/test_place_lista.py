@@ -231,7 +231,9 @@ def test_zlecenie_3000_fp_zero_i_koszt_3540_90(tmp_path, conn, kontekst):
     # pracowniczych, art. 10, t.j. Dz.U. 2026 poz. 186), koszt pracodawcy
     # 3000 + 292,80 + 195,00 + 50,10 + 3,00 = 3540,90.
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="3000,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
@@ -388,7 +390,7 @@ def test_student_zlecenie_bez_er_fgsp_zero(tmp_path, conn, kontekst):
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
@@ -739,7 +741,7 @@ def test_zatwierdzenie_odmawia_pozycji_studenta_policzonej_przed_0268(tmp_path, 
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
@@ -768,7 +770,7 @@ def test_student_zatwierdzona_lista_bez_kodu_i_poza_dra_i_rca(tmp_path, conn, ko
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
@@ -790,7 +792,7 @@ def test_zatwierdzona_pozycja_studenta_ze_starym_kodem_odmawia_dra_i_rca(tmp_pat
     umowa_id = _umowa(
         cfg, conn, kontekst, pesel=PESEL_STUDENTKA, rodzaj="umowa_zlecenia",
         od="2026-10-01", do="2031-06-14", kup="procent20", kod_tytulu=None,
-        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01",
+        oswiadczenie="student_do_26", oswiadczenie_data_tekst="2026-10-01", naleznosc_umowy_tekst="1500,00",
     )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
@@ -899,18 +901,26 @@ def test_odmowa_nieobecnosci_inne_niz_brak(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM lista_plac").fetchone()[0] == 0
 
 
-def test_zlecenie_do_200_zl_ryczalt_12_procent(tmp_path, conn, kontekst):
+def test_zlecenie_do_200_zl_idzie_ryczaltem_12_procent(tmp_path, conn, kontekst):
     # Należność zlecenia do 200 zł od osoby niebędącej pracownikiem płatnika: zaliczka
     # 12% przychodu (art. 30 ust. 1 pkt 5a ustawy o PIT), bez KUP i bez pomniejszenia.
     # Ręcznie: 200 zł × 12% = 24 zł; 150 zł × 12% = 18 zł; podstawa PIT to całe 200 zł.
-    # Powyżej progu (200,01 zł) wchodzi zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
+    # Umowa na 200,01 zł jest powyżej progu: zwykłe liczenie z KUP 20%, więc KUP jest wyższy od zera.
     # Zlecenie wymaga godzin (art. 8a ust. 1): 4 godziny daje 50 zł za godzinę przy 200 zł i 37,50 zł
     # przy 150 zł, czyli powyżej minimalnej stawki godzinowej 31,40 zł.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia")
     _stopa(cfg, conn, kontekst)
     wyniki = {}
-    for numer, brutto in enumerate(("200", "150", "200,01"), start=1):
+    for numer, (brutto, naleznosc) in enumerate((("200", "200,00"), ("150", "200,00"), ("200,01", "200,01")), start=1):
+        # Próg liczy się z kwoty należności z umowy, nie z raty, więc przed każdą listą umowa niesie swoją kwotę.
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_id, rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
+            kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False, pit2_platnikow=1, wniosek_31c=False,
+            naleznosc_umowy_tekst=naleznosc,
+        )
         # Jedna umowa ma jedną pozycję na liście, więc każdy przypadek ma własną listę.
         lista_id = _lista(cfg, conn, kontekst, numer=f"{numer}/2026")
         pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(

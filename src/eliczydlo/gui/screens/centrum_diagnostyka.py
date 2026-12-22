@@ -62,7 +62,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.diagnostyka import StanSystemu
+from eliczydlo.uslugi.diagnostyka import StanSystemu, certyfikat_waznosc_tekst
 
 _POL_STAN = "centrum_diagnostyka_stan"
 
@@ -318,9 +318,13 @@ class EkranCentrumDiagnostyka(QWidget):
         else:
             if sekrety.certyfikat_obecny:
                 self._kafel_certyfikat.setText(
-                    f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): wygasa "
-                    f"{sekrety.certyfikat_wygasa_tekst} "
-                    f"(za {sekrety.certyfikat_dni_do_wygasniecia} dni)."
+                    f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): "
+                    f"{certyfikat_waznosc_tekst(sekrety)}."
+                )
+            elif sekrety.niesprawdzono_w_procesie:
+                self._kafel_certyfikat.setText(
+                    f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): nie sprawdzono w tym procesie, "
+                    "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
                 )
             else:
                 self._kafel_certyfikat.setText(

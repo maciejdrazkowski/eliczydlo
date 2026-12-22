@@ -65,7 +65,7 @@ def _zapisz(cfg, conn, **kwargs):
         "brutto": "1230,00",
         "stawka": "23",
     }
-    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
 
 def _liczba(conn, sql: str, *parametry: object) -> int:
@@ -145,7 +145,7 @@ def test_storno_w_zamknietym_miesiacu_raportu_wymaga_korekty_gdy_jpk_zlozony(spo
     )
 
     assert komunikat.endswith(
-        "Za okres 2026-12 JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
         "(art. 109 ust. 3e ustawy o VAT)."
     )
     # Ręcznie: storno 1230,00 zł brutto na 23 % to K_19 −1000,00 i K_20 −230,00, w okresie 2026-12.
@@ -181,7 +181,7 @@ def test_zapis_raportu_w_zlozonym_okresie_mowi_o_korekcie(spolka) -> None:
     wynik = _zapisz(cfg, conn)
 
     assert wynik.opis.endswith(
-        "Za okres 2026-12 JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
+        "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni "
         "(art. 109 ust. 3e ustawy o VAT)."
     )
 

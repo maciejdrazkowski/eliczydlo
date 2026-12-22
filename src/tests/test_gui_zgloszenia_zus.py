@@ -113,7 +113,7 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
-    plik = cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    plik = cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
     assert panel._sha256.text() == f"SHA-256: {sha}"
     tekst = panel._wydruk.toPlainText()
@@ -126,7 +126,7 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     assert _dziennik_zgloszen(sciezka_bazy) == [
         {
             "rodzaj": "ZUA",
-            "plik": "ZUA-wlasciciel-2026-07-14.xml",
+            "plik": "ZUA-wlasciciel-2026-07-14-051000.xml",
             "sha256": sha,
             "kod_tytulu": "051000",
             "data": "2026-07-14",
@@ -200,7 +200,7 @@ def test_zua_pracownika_zapisuje_plik_i_wpis_dziennika_w_obu_formach(
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
-    plik = cfg.sciezka("eksport") / f"ZUA-umowa-{umowa_id}-2026-01-01.xml"
+    plik = cfg.sciezka("eksport") / f"ZUA-umowa-{umowa_id}-2026-01-01-011000.xml"
     sha = hashlib.sha256(plik.read_bytes()).hexdigest()
     assert panel.ostatni_plik.sciezka == plik and panel.ostatni_plik.sha256 == sha
     tekst = panel._wydruk.toPlainText()

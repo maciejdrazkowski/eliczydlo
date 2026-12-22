@@ -29,7 +29,7 @@ odczytu obcięty do roku osi.
 Dochód dla skali i daniny ma JEDNĄ definicję z silnikiem zaliczki: przychód
 minus koszty (kol. 12, 13, 16) minus składki społeczne z modułu stawek (kwota
 miesięczna, mnożona przez liczbę zamkniętych miesięcy), po ZAMKNIĘTYCH
-miesiącach. Bez potwierdzonego zbiegu tytułów (`wymagaj_zbiegu_tytulow`)
+miesiącach. Bez składki za każdy miesiąc (`odliczenie_miesiaca`)
 dochodu nie ma. Dochód z księgi to dolne oszacowanie: danina sumuje dochody
 ze wszystkich źródeł, a program zna tylko księgę (zastrzeżenie w
 `PozycjaProgu.zastrzezenie`, widoczne w każdym wyjściu).
@@ -49,15 +49,16 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import danina_solidarnosciowa
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
@@ -234,32 +235,24 @@ def _miesiace_zamkniete(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tu
 
 
 def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Decimal]:
-    """(przychód, koszty) wpisów KPiR za `miesiac`: kol. 11 oraz kol. 12 + 13 + 16.
+    """(przychód, koszty) wpisów KPiR za `miesiac`: kol. 11 oraz koszty do dochodu (kol. 12 + 13 + 16 minus natura).
 
     Suma idzie przez `Decimal` w Pythonie, nie przez SQLite `SUM`: kwoty w
     wierszach są tekstem, a `SUM` nad tekstem liczyłby na floatach. Fabryka
     wierszy połączenia jest ustawiana lokalnie i przywracana."""
     stara_fabryka = conn.row_factory
-    conn.row_factory = sqlite3.Row
     try:
+        conn.row_factory = sqlite3.Row
         wiersze = conn.execute(
-            "SELECT kol11_razem_przychod, kol12_zakup_towarow, "
-            "kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-            "FROM kpir_wpis WHERE miesiac = ?",
+            "SELECT kol11_razem_przychod FROM kpir_wpis WHERE miesiac = ?",
             (miesiac,),
         ).fetchall()
+        # Koszty idą tą samą funkcją co pieczęć i ekran Księga: natura z kol. 14 jest już w kol. 12, 13 albo 16.
+        # Funkcja sama ustawia fabrykę wierszy, więc liczy się wewnątrz tego samego `try`, przed przywróceniem.
+        koszty = kpir_model.suma_kosztow_do_dochodu(conn, miesiac)
     finally:
         conn.row_factory = stara_fabryka
     przychod = sum((Decimal(str(w["kol11_razem_przychod"])) for w in wiersze), Decimal("0"))
-    koszty = sum(
-        (
-            Decimal(str(w["kol12_zakup_towarow"]))
-            + Decimal(str(w["kol13_koszty_uboczne_zakupu"]))
-            + Decimal(str(w["kol16_razem_wydatki"]))
-            for w in wiersze
-        ),
-        Decimal("0"),
-    )
     return przychod, koszty
 
 
@@ -1163,14 +1156,15 @@ def _dochod_z_ksiegi(
     """Dochód z księgi za zamknięte miesiące (dolne oszacowanie) albo powód,
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
-    Składki społeczne odejmuje się z kartoteki ubezpieczeń za każdy zamknięty miesiąc,
-    tak samo jak silnik zaliczki (`skladki_spoleczne.odliczenie_miesiaca`). Odmowa
-    silnika (brak kartoteki, zakres składek, którego program nie liczy) zwraca powód
-    zamiast kwoty: pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej."""
+    Odejmuje się składki społeczne ZAPŁACONE do końca ostatniego zamkniętego miesiąca, tak jak zaliczka PIT
+    (`skladki_spoleczne.odliczenie_zaplacone_do_miesiaca`, art. 26 ust. 1 pkt 2 lit. a ustawy o PIT). Składka
+    należna, a niezapłacona, nie zmniejsza dochodu. Gdy za któryś miesiąc program nie zna składki z kartoteki
+    (brak kartoteki, zbieg bez podstawy z etatu, zakres składek, którego program nie liczy), zwraca powód zamiast
+    kwoty, tak jak przy braku modułu stawek: pozycje dochodowe dostają „nieznany”, reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
     try:
-        stawki.pobierz_modul_stawek(rok)
+        stawki.pobierz_modul_stawek(rok)  # brak stawek roku to powód zamiast kwoty, poniżej
     except PodatkiError as blad:
         if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
             raise
@@ -1186,17 +1180,24 @@ def _dochod_z_ksiegi(
         )
     przychod = Decimal("0")
     koszty = Decimal("0")
-    skladki = Decimal("0")
     for okres in zamkniete:
+        try:
+            # Odmowa za miesiąc zostaje (np. pierwszy niepełny bez ręcznej kwoty). Kwota z tej funkcji to składka
+            # należna, a odliczenie idzie z wpłat niżej: wywołanie sprawdza tylko, czy składkę da się ustalić.
+            podatki_skladki_spoleczne.odliczenie_miesiaca(conn, okres, data_zakonczenia=data_zakonczenia)
+        except (PodatkiError, NieprawidloweDaneError) as blad:
+            return None, str(blad)
         przychod_m, koszty_m = _sumy_miesiaca(conn, okres)
         przychod += przychod_m
         koszty += koszty_m
-        try:
-            skladki += podatki_skladki.odliczenie_miesiaca(
-                conn, okres, data_zakonczenia=data_zakonczenia
-            ).odliczenie_pit
-        except PodatkiError as blad:
-            return None, str(blad)
+    try:
+        # Wpłaty do końca ostatniego zamkniętego miesiąca, ta sama reguła co w zaliczce (`deklaracja.wylicz_narastajaco`):
+        # suma przyrostów po miesiącach daje tę wartość narastająco.
+        skladki = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=rok, do_miesiaca=zamkniete[-1], data_zakonczenia=data_zakonczenia
+        )
+    except (PodatkiError, NieprawidloweDaneError) as blad:
+        return None, str(blad)
     dochod = obliczenia.dochod(przychod, koszty, Decimal("0"), Decimal("0"), skladki)
     return dochod.quantize(_GROSZ), None
 

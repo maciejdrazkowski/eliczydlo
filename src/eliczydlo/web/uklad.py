@@ -58,6 +58,7 @@ IKONY_EKRANOW: dict[str, str] = {
     "kontrahenci": "ludzie",
     "rachunki_bankowe": "karta",
     "profile_podatkowe": "suwaki",
+    "postepowania_podatkowe": "kontrola",
     "profile_ubezpieczeniowe": "tarcza",
     "korespondencja_urzedu": "karta",
     "wspolnicy_spolki": "ludzie",

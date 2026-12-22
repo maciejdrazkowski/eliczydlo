@@ -198,6 +198,8 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "ppk": u.ppk,
         "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
         "wymiar_etatu": u.wymiar_etatu or "",
+        "naleznosc_umowy": "" if u.naleznosc_umowy is None else str(u.naleznosc_umowy),
+        "naleznosc_nieokreslona": "tak" if u.naleznosc_nieokreslona else "",
         "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
         "oswiadczenie": u.oswiadczenie or "",
         "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
@@ -435,6 +437,8 @@ def dodaj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -477,6 +481,8 @@ def dodaj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -514,6 +520,8 @@ def skoryguj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -551,6 +559,8 @@ def skoryguj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Skorygowano umowę nr {umowa_id}."
 
