@@ -463,6 +463,16 @@ def _poczatek_serii_kwartalnej(conn: sqlite3.Connection, poczatek_otwartego: dat
         poczatek = date.fromisoformat(poprzedni[0])
 
 
+def poczatek_serii_kwartalnej_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
+    """`RRRR-MM` pierwszego miesiąca serii kwartalnych profili, do której należy profil obejmujący pierwszy dzień `okres`,
+    albo `None`, gdy ten profil nie jest kwartalny albo go nie ma. Seria zaczyna się od pierwszego kwartału po profilu
+    miesięcznym, a zmiana urzędu w trakcie kwartalnych jej nie przerywa (`_poczatek_serii_kwartalnej`)."""
+    profil = _profil_obejmujacy(conn, date(int(okres[:4]), int(okres[5:7]), 1), 0)
+    if profil is None or profil.czestotliwosc_jpk != "kwartalna":
+        return None
+    return f"{_poczatek_serii_kwartalnej(conn, profil.obowiazuje_od):%Y-%m}"
+
+
 def _najwczesniejszy_powrot(conn: sqlite3.Connection, poczatek_otwartego: date) -> date:
     """Pierwszy dzień miesiąca, od którego wolno wrócić z kwartalnych na miesięczne: po 4 pełnych kwartałach
     z deklaracjami kwartalnymi, liczonych od początku serii (art. 99 ust. 4 ustawy o VAT)."""

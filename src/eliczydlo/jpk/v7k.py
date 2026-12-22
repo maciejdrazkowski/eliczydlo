@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from functools import partial
@@ -42,6 +42,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
@@ -190,7 +191,15 @@ def naruszenie_progu_zal15(conn: sqlite3.Connection, okres: str) -> NaruszeniePr
         else:
             nieznane += kwota
         sumy[miesiac_dostawy] = (towary, nieznane)
-    return przekroczenie_progu_zal15(sumy)
+    naruszenie = przekroczenie_progu_zal15(sumy)
+    if naruszenie is None:
+        return None
+    # Rozliczenia miesięczne zaczynają się później z dwóch dat: kwartał przekroczenia albo początek bieżącej serii
+    # kwartalnej. Profil, który zaczął kwartalne po miesięcznym, nie cofa się do wcześniejszego przekroczenia.
+    poczatek_serii = podatki_profil.poczatek_serii_kwartalnej_okresu(conn, okres)
+    if poczatek_serii is None or poczatek_serii <= naruszenie.od_miesiaca:
+        return naruszenie
+    return replace(naruszenie, od_miesiaca=poczatek_serii)
 
 
 def naruszenie_progu_dla_okresu(conn: sqlite3.Connection, okres: str) -> NaruszenieProguZal15 | None:

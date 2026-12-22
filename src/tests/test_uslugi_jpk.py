@@ -3240,3 +3240,29 @@ def test_wiersz_vat_miesiaca_po_przekroczeniu_progu_zal15_nie_pisze_bez_wplaty(t
     assert "Bez wpłaty VAT" not in zastrzezenie
     assert "Próg 50 000 zł" in zastrzezenie
     assert "Od 1. kwartału 2027 r. rozliczenie jest miesięczne" in zastrzezenie
+
+
+def test_prog_zal15_od_poczatku_serii_kwartalnej_a_nie_od_starego_przekroczenia(tmp_path, conn):
+    """Miesięczny profil w 2026, przekroczenie 60 000,00 zł netto towarów w kwietniu 2026 (II kwartał). Kwartalna seria
+    zaczyna się 1 stycznia 2027, więc rozliczenia miesięczne wrócą od jej pierwszego kwartału, a nie od 2. kwartału 2026.
+    Komunikat odmowy za styczeń 2027 podaje ten sam początek, który zobaczy wiersz VAT."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg = _cfg(tmp_path)
+    podatki_profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", metoda_kasowa=False, kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu", adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False, kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu", adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _faktura_zal15(conn, numer="FV/2026/4", data="2026-04-10", netto="60000.00", towar=1)
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2027-01")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 1. kwartału 2027 r." in str(info.value)
+    assert "od 2. kwartału 2026 r." not in str(info.value)
