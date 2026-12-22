@@ -1459,8 +1459,9 @@ def _rozdziel_vat_przelewu(
     if len(pasujace) == 1:
         przypisany = {pasujace[0]: vat_w_opisie}
         return przypisany, {fid for fid, _ in faktury if fid != pasujace[0]}
-    if all(vat is not None for _, vat in faktury) and sum((vat for _, vat in faktury), _ZERO) == vat_w_opisie:
-        return {fid: vat for fid, vat in faktury if vat is not None}, set()
+    znane = [(fid, vat) for fid, vat in faktury if vat is not None]
+    if len(znane) == len(faktury) and sum((vat for _, vat in znane), _ZERO) == vat_w_opisie:
+        return dict(znane), set()
     return {}, {fid for fid, _ in faktury}
 
 
