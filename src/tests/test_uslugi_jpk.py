@@ -2162,6 +2162,46 @@ def test_pierwszy_miesiac_rozliczen_miesiecznych_wedlug_ust_3c(miesiac, od):
     assert jpk_v7k.pierwszy_miesiac_rozliczen_miesiecznych(miesiac) == od
 
 
+def _ustaw_walute(conn, numer: str, waluta: str, kurs: str | None) -> None:
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET waluta = ?, kurs_nbp = ? WHERE numer = ?",
+        (waluta, kurs, numer),
+    )
+    conn.commit()
+
+
+def test_v7k_prog_zal15_liczy_towary_w_zlotych_po_kursie_faktury(tmp_path, conn):
+    """Próg 50 000 zł jest w złotych: 12 000,00 EUR towarów z zał. 15 po kursie VAT 4,2500 to 51 000,00 zł i odmawia;
+    11 000,00 EUR to 46 750,00 zł i przechodzi. Kwota netto na fakturze w EUR nie może porównać się z progiem wprost."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="12000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", "4.2500")
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+
+
+def test_v7k_prog_zal15_w_zlotych_przepuszcza_ponizej_progu(tmp_path, conn):
+    """11 000,00 EUR towarów z zał. 15 po kursie 4,2500 to 46 750,00 zł, poniżej 50 000 zł: metoda kwartalna zostaje."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="11000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", "4.2500")
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_faktura_w_walucie_bez_kursu_jest_odmowa(tmp_path, conn):
+    """Faktura w EUR bez kursu VAT nie ma z czego policzyć złotych, więc program odmawia zamiast zgadywać kurs."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/8", data="2026-08-10", netto="11000.00", towar=1)
+    _ustaw_walute(conn, "FV/2026/8", "EUR", None)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_brak_kursu"
+
+
 @pytest.mark.parametrize(
     ("data", "kod"),
     [

@@ -35,6 +35,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -399,6 +400,21 @@ def _wymagaj_metody_kasowej_jpk(
 _STATUSY_SPRZEDAZY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
 
 
+def _netto_pln_do_progu(numer: str, netto: str, waluta: str, kurs: str | None) -> Decimal:
+    """Netto pozycji w złotych do progu z art. 99 ust. 3a pkt 2 ustawy o VAT. Próg jest w złotych, a netto faktury w
+    walucie obcej, więc przelicza się je po kursie VAT faktury (art. 31a ustawy o VAT), tym samym co rejestr sprzedaży.
+    Waluta obca bez kursu to odmowa: program nie zgaduje kursu."""
+    if waluta == "PLN":
+        return Decimal(netto)
+    if kurs is None:
+        raise VatJpkError(
+            f"Faktura {numer} w walucie {waluta} nie ma kursu VAT, więc nie da się policzyć progu z załącznika nr 15 "
+            "(art. 99 ust. 3a pkt 2 ustawy o VAT). Program nie zgaduje kursu.",
+            kod="jpk.v7k_zal15_brak_kursu",
+        )
+    return przelicz_na_pln(Decimal(netto), Decimal(kurs.replace(",", ".")))
+
+
 def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
     """Art. 99 ust. 3a pkt 2 ustawy o VAT: kwartalna metoda nie przysługuje, gdy w którymkolwiek miesiącu
     tego kwartału albo 4 poprzedzających kwartałów dostawy towarów z załącznika nr 15 przekroczyły
@@ -414,7 +430,7 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
     znaki = ",".join("?" * len(_STATUSY_SPRZEDAZY_WYSTAWIONE))
     wiersze = conn.execute(
         "SELECT substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7), "
-        "p.towar_zal15, p.wartosc_netto, p.stan_przed "
+        "p.towar_zal15, p.wartosc_netto, p.stan_przed, f.numer, f.waluta, f.kurs_nbp "
         "FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
         f"WHERE p.zalacznik_15 = 1 AND f.status IN ({znaki}) "
@@ -422,10 +438,11 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, okres),
     ).fetchall()
     sumy: dict[str, tuple[Decimal, Decimal]] = {}
-    for miesiac_dostawy, towar, netto, stan_przed in wiersze:
+    for miesiac_dostawy, towar, netto, stan_przed, numer, waluta, kurs in wiersze:
         if towar == 0:
             continue  # usługa z załącznika nr 15: próg dotyczy wyłącznie towarów
-        kwota = -Decimal(netto) if stan_przed else Decimal(netto)
+        netto_pln = _netto_pln_do_progu(numer, netto, waluta, kurs)
+        kwota = -netto_pln if stan_przed else netto_pln
         towary, nieznane = sumy.get(miesiac_dostawy, (Decimal("0"), Decimal("0")))
         if towar == 1:
             towary += kwota
