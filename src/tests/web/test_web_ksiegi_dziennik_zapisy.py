@@ -15,8 +15,10 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.ksiegi import dziennik
+from eliczydlo.ksiegi import dziennik, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, wiersze, zasiej_ksiegi
 
@@ -25,6 +27,7 @@ TOKEN_DRUGI = "token-operacji-0f1e2d3c4b5a6978"
 TOKEN_TRZECI = "token-operacji-8899aabbccddeeff"
 TOKEN_CZWARTY = "token-operacji-1122334455667788"
 TOKEN_PIATY = "token-operacji-99aabbccddeeff00"
+TOKEN_PONOWIONY = "token-operacji-5a4b3c2d1e0f9988"
 
 
 def _dekrety(ustawienia) -> int:
@@ -245,3 +248,150 @@ def test_stawka_bilansowa_zapisuje_sie_w_skladniku(
     assert wiersze(
         ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)
     ) == [("0.30",)]
+
+
+def _otworz_okres(baza_ksiegowa, ustawienia, rok: int) -> None:
+    """Okres kalendarzowy roku `rok` obok istniejących (test bilansu w drugim okresie i osoby bez okresu)."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(reason="test: okres obrotowy strony", nip=ustawienia.cfg.firma_nip),
+        nazwa=str(rok),
+        data_od=date(rok, 1, 1),
+        data_do=date(rok, 12, 31),
+    )
+    baza_ksiegowa.commit()
+
+
+# --- odmowa i poprawka z tym samym tokenem: formularz nie zostaje zablokowany ---
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zaksieguj_po_odmowie_zapisuje_sie_tym_samym_tokenem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Pierwsza próba niezbilansowana (100,00 Wn, 90,00 Ma), poprawka na 100,00 z tym samym tokenem.
+    Poprawka bilansuje się: Wn 100,00 = Ma 100,00, więc zapisuje się jeden dekret."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    dekrety_przed = _dekrety(ustawienia)
+
+    odmowa = klient.post(
+        f"{ADRES}/zaksieguj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, **_formularz_dekretu(kwota=["100,00", "90,00"])},
+    )
+    assert "niezbilansowany" in odmowa.text
+    assert _dekrety(ustawienia) == dekrety_przed
+
+    poprawka = klient.post(
+        f"{ADRES}/zaksieguj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, **_formularz_dekretu()},
+    )
+    assert "zaksięgowany" in poprawka.text
+    assert _dekrety(ustawienia) == dekrety_przed + 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_stawka_po_odmowie_zapisuje_sie_tym_samym_tokenem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Stawka 1,30 jest poza przedziałem (0, 1] i odmawia przed zapisem; poprawka 0,30 z tym samym
+    tokenem ma się zapisać. Przed poprawką token nie może zamykać się odmową."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    baza_ksiegowa.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
+        "stawka_amortyzacji_roczna, rodzaj_skladnika) VALUES ('Komputer', '491', '2026-02-01', '12000.00', '0.20', 'srodek_trwaly')"
+    )
+    baza_ksiegowa.commit()
+    srodek_id = int(wiersze(ustawienia, "SELECT max(id) FROM srodek_trwaly")[0][0])
+    stawka_przed = wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,))
+
+    odmowa = klient.post(
+        f"{ADRES}/stawka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "1,30"},
+    )
+    assert "poza przedziałem" in odmowa.text
+    assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)) == stawka_przed
+
+    poprawka = klient.post(
+        f"{ADRES}/stawka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "srodek": str(srodek_id), "stawka": "0,30"},
+    )
+    assert "zapisana" in poprawka.text
+    assert wiersze(ustawienia, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)) == [
+        ("0.30",)
+    ]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_osoba_po_odmowie_zapisuje_sie_tym_samym_tokenem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Bez okresu osoba odmawia przed zapisem; po otwarciu okresu 2026 ta sama próba z tym samym
+    tokenem zapisuje osobę od 2026-01-01 (początek okresu)."""
+    odmowa = klient.post(
+        f"{ADRES}/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "nazwa": "Anna Nowak"},
+    )
+    assert "Nie ma żadnego okresu obrotowego" in odmowa.text
+
+    _otworz_okres(baza_ksiegowa, ustawienia, 2026)
+    poprawka = klient.post(
+        f"{ADRES}/osoba",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_PONOWIONY, "nazwa": "Anna Nowak"},
+    )
+    assert "Anna Nowak" in poprawka.text
+    assert wiersze(ustawienia, "SELECT nazwa, od FROM osoba_odpowiedzialna_ksiag") == [("Anna Nowak", "2026-01-01")]
+
+
+# --- bilans otwarcia na stronie tylko w pierwszym okresie ---
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_bilans_otwarcia_jest_na_stronie_tylko_w_pierwszym_okresie(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    assert f"{ADRES}/bilans-otwarcia" in klient.get(ADRES).text
+
+    _otworz_okres(baza_ksiegowa, ustawienia, 2027)
+    odp = klient.get(ADRES)
+    assert f"{ADRES}/bilans-otwarcia" not in odp.text
+    assert "tylko do pierwszego okresu spółki" in odp.text
+
+
+@pokrywa_mutacje("wprowadz_bilans_otwarcia")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_bilans_otwarcia_ze_strony_zapisuje_zapisy_i_wpis(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Udany POST bilansu w pierwszym okresie, który nie ma jeszcze bilansu: 130 Wn i 800 Ma po
+    5000,00 zł (500 000 groszy każda strona), jeden dekret i nowy wpis w dzienniku. Okres z id
+    trafia do formularza tak jak na stronie. Nie używa `zasiej_ksiegi`, bo ten zakłada bilans."""
+    kontekst = kontekst_testowy(reason="strona: okres bez bilansu", nip=ustawienia.cfg.firma_nip)
+    start, koniec = date(2026, 1, 1), date(2026, 12, 31)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=start, data_do=koniec
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=start)
+    dekrety_przed = _dekrety(ustawienia)
+    zdarzenia_przed = int(wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen")[0][0])
+
+    odp = klient.post(
+        f"{ADRES}/bilans-otwarcia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres": str(okres_id),
+            "opis_bilansu": "Bilans otwarcia testowy",
+            "konto": ["130", "800"],
+            "strona": ["Wn", "Ma"],
+            "kwota": ["5000,00", "5000,00"],
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Bilans otwarcia zaksięgowany" in odp.text
+    assert _dekrety(ustawienia) == dekrety_przed + 1
+    nowy_id = int(wiersze(ustawienia, "SELECT max(id) FROM dekret")[0][0])
+    assert _zapisy_dekretu(ustawienia, nowy_id) == [("130", "Wn", "5000.00"), ("800", "Ma", "5000.00")]
+    assert int(wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen")[0][0]) > zdarzenia_przed
