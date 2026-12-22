@@ -194,7 +194,9 @@ def ustaw_date(
             )
             return {"wynik": f"Data dokumentu #{identyfikator}: {data}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Ustawienie daty", wynik, stan)
 
 
@@ -224,14 +226,16 @@ def powiaz(
             )
             return {"wynik": f"Dokument #{identyfikator} powiązany z: {typ}, id {encja}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_powiaz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_powiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Powiązanie dokumentu", wynik, stan)
 
 
 @router.post("/dokumenty/umowa")
 async def dodaj_umowe(
     request: Request,
-    plik: UploadFile,
+    plik: UploadFile | None = None,
     token_operacji: str = Form(""),
     rodzaj: str = Form(""),
     nazwa: str = Form(""),
@@ -242,26 +246,46 @@ async def dodaj_umowe(
     uwagi: str = Form(""),
 ) -> Response:
     """Umowa albo polisa z opcjonalnym skanem (limit `LIMIT_MT940`). Ta sama usługa co CLI
-    `umowy dodaj` i okno: skan idzie bajtami przez `dodaj_umowe_z_bajtow`. Odmowa usługi zwalnia
-    token, bo nic nie zostało zapisane."""
-    nazwa_pliku, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_UMOWA)
+    `umowy dodaj` i okno. Skan idzie bajtami przez `dodaj_umowe_z_bajtow`; bez skanu (pole puste, przeglądarka
+    wysyła wtedy część z pustą nazwą pliku) idzie `dodaj_umowe` bez pliku. Odmowa usługi zwalnia token, bo nic
+    nie zostało zapisane."""
+    skan = plik if plik is not None and plik.filename else None
+    nazwa_pliku, tresc = (
+        await wczytaj_plik(skan, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_UMOWA) if skan is not None else (None, None)
+    )
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            wynik = polecenia.dodaj_umowe_z_bajtow(
-                kon.cfg,
-                kon.conn,
-                kontekst=kon.kontekst(f"strona: umowa {nazwa.strip()}"),
-                rodzaj=rodzaj.strip(),
-                nazwa=nazwa.strip(),
-                data_wygasniecia_tekst=wygasa.strip() or None,
-                bezterminowa=bezterminowa == "1",
-                nazwa_pliku=nazwa_pliku,
-                zawartosc=tresc,
-                kontrahent=kontrahent.strip() or None,
-                numer=numer.strip() or None,
-                uwagi=uwagi.strip() or None,
-            )
+            kontekst = kon.kontekst(f"strona: umowa {nazwa.strip()}")
+            if nazwa_pliku is None or tresc is None:
+                wynik = polecenia.dodaj_umowe(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kontekst,
+                    rodzaj=rodzaj.strip(),
+                    nazwa=nazwa.strip(),
+                    data_wygasniecia_tekst=wygasa.strip() or None,
+                    bezterminowa=bezterminowa == "1",
+                    kontrahent=kontrahent.strip() or None,
+                    numer=numer.strip() or None,
+                    plik=None,
+                    uwagi=uwagi.strip() or None,
+                )
+            else:
+                wynik = polecenia.dodaj_umowe_z_bajtow(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kontekst,
+                    rodzaj=rodzaj.strip(),
+                    nazwa=nazwa.strip(),
+                    data_wygasniecia_tekst=wygasa.strip() or None,
+                    bezterminowa=bezterminowa == "1",
+                    nazwa_pliku=nazwa_pliku,
+                    zawartosc=tresc,
+                    kontrahent=kontrahent.strip() or None,
+                    numer=numer.strip() or None,
+                    uwagi=uwagi.strip() or None,
+                )
             return {"wynik": f"Zapisano umowę nr {wynik.umowa_id}."}
 
         wynik, stan = operacje.jednorazowo(
@@ -344,7 +368,9 @@ def oznacz_rozne(
             )
             return {"wynik": f"Dokumenty #{a_id} i #{b_id} oznaczone jako różne."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Oznaczenie jako różne", wynik, stan)
 
 

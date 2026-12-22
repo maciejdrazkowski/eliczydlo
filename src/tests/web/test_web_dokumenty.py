@@ -331,3 +331,83 @@ def test_zamkniecie_umowy_po_numerze_zapisuje_dzien(klient, csrf_sesji, ustawien
     assert odp.status_code == 200, odp.text
     assert _wiersz(ustawienia, "SELECT zamknieta_dnia FROM umowa WHERE id = ?", (numer,))[0] is not None
     assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_zamknieta'") == 1
+
+
+@pokrywa_mutacje("dodaj_umowe")
+@pytest.mark.parametrize("plik", [None, ("", b"", "application/octet-stream")])
+def test_umowa_bez_skanu_zapisuje_wiersz_bez_dokumentu(klient, csrf_sesji, ustawienia, baza_ksiegowa, plik):
+    """Skan jest nieobowiązkowy. Puste pole pliku w przeglądarce to część z pustą nazwą, a brak pola to `None`.
+    Polisa bez skanu to wiersz `umowa` bez dokumentu, tak jak `umowy dodaj` bez `--plik`."""
+    pliki = None if plik is None else {"plik": plik}
+    odp = klient.post("/dokumenty/umowa", data=_umowa_dane(csrf_sesji, TOKEN + "b"), files=pliki)
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT rodzaj, nazwa, numer, data_wygasniecia, dokument_id FROM umowa") == (
+        "umowa",
+        "Ubezpieczenie OC firmy",
+        "OC/2026/77",
+        "2027-06-30",
+        None,
+    )
+    assert _liczba(ustawienia, "SELECT count(*) FROM dokument WHERE encja_typ = 'umowa'") == 0
+
+
+@pokrywa_mutacje("powiaz_dokument_z_encja")
+def test_powiaz_po_odmowie_poprawiony_formularz_zapisuje_na_tym_samym_tokenie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    """Odmowa usługi zwalnia token: poprawiony formularz wysłany z tym samym tokenem wykonuje się, zamiast
+    odtwarzać starą odmowę."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/30", data="2026-10-02")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek testowy 2",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    zla = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "p",
+        "dokument_id": "999999",
+        "encja_typ": "srodek_trwaly",
+        "encja_id": str(srodek),
+    }
+    assert klient.post("/dokumenty/powiaz", data=zla).status_code == 400
+    odp = klient.post("/dokumenty/powiaz", data=dict(zla, dokument_id=str(dokument)))
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (
+        "srodek_trwaly",
+        srodek,
+    )
+
+
+@pokrywa_mutacje("ustaw_date_dokumentu")
+def test_ustaw_date_po_odmowie_poprawiony_formularz_zapisuje_na_tym_samym_tokenie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    dokument = _dokument(baza_ksiegowa, numer="FZ/31", data=None)
+    zla = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "d",
+        "dokument_id": "999999",
+        "data_dokumentu": "2026-10-09",
+    }
+    assert klient.post("/dokumenty/ustaw-date", data=zla).status_code == 400
+    odp = klient.post("/dokumenty/ustaw-date", data=dict(zla, dokument_id=str(dokument)))
+    assert odp.status_code == 200, odp.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-09",)
+
+
+@pokrywa_mutacje("oznacz_dokumenty_rozne")
+def test_oznacz_rozne_po_odmowie_poprawiony_formularz_zapisuje_na_tym_samym_tokenie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    a, b = _para_duplikatow(baza_ksiegowa)
+    zla = {"csrf": csrf_sesji, "token_operacji": TOKEN + "r", "dokument_a": "999999", "dokument_b": str(b)}
+    assert klient.post("/dokumenty/oznacz-rozne", data=zla).status_code == 400
+    odp = klient.post("/dokumenty/oznacz-rozne", data=dict(zla, dokument_a=str(a)))
+    assert odp.status_code == 200, odp.text
+    assert _liczba(
+        ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu WHERE rozstrzygniecie = 'nie_duplikat'"
+    ) == 1
