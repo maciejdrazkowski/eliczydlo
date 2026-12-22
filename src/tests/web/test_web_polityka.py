@@ -142,6 +142,22 @@ def test_data_poza_poczatkiem_roku_to_odmowa_bez_skutku(klient, konto, csrf_sesj
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_daty_zwalnia_token_i_poprawiona_data_zapisuje_polityke(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Data poza początkiem roku odmawia przed zapisem, więc token zostaje zwolniony. Poprawiona data pod tym samym
+    # tokenem ma zapisać nową politykę jeden raz, a nie oddać zapamiętaną odmowę.
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    odmowa = _post(klient, csrf_sesji, token=TOKEN + "p", obowiazuje_od="2027-03-01")
+    assert "pierwszego dnia roku obrotowego" in odmowa.text
+    assert len(wiersze(ustawienia, POLITYKI)) == 1
+
+    poprawiona = _post(klient, csrf_sesji, token=TOKEN + "p")
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "komunikat-blad" not in poprawiona.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM polityka_rachunkowosci WHERE obowiazuje_od = '2027-01-01'")[0][0] == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_amortyzacja_bilansowa_rowna_podatkowej_odmowa_z_komunikatem(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
