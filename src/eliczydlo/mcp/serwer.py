@@ -77,8 +77,8 @@ class NarzedzieOdczytu:
     argumenty: tuple[ArgumentNarzedzia, ...] = ()
 
 
-#: Zestaw narzędzi serwera: KPiR, rejestry VAT, podatki, terminy, skrzynka
-#: pracy i kontrahenci. Każda nazwa w polu `adapter` MUSI stać na
+#: Zestaw narzędzi serwera: KPiR, faktury sprzedaży i zakupu, podatki, terminy,
+#: skrzynka pracy i kontrahenci. Każda nazwa w polu `adapter` MUSI stać na
 #: `klienci.zdalne.ODCZYTY_LOKALNE`. Pilnuje tego reguła 21 w testach
 #: architektury i runtime w `_adapter_odczytu`.
 NARZEDZIA: tuple[NarzedzieOdczytu, ...] = (

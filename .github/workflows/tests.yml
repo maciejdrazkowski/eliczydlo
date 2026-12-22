@@ -16,7 +16,7 @@
 # Zupełność i rozłączność sumy części pilnuje job `testy-podsumowanie`.
 #
 # Job `okno` instaluje PySide6 (extras `gui`) i biegnie testy z markerem `gui` na
-# platformie `offscreen`. Biegnie w 20 częściach (macierz), każda część szeregowo
+# platformie `offscreen`. Biegnie w 30 częściach (macierz), każda część szeregowo
 # w swoim jobie, bo testy pytest-qt nie znoszą równoległości. Podział liczy ten
 # sam skrypt co dla testów bez okna, z markerem `gui`. Zupełność podziału i marker
 # każdego pliku okna pilnuje job `okno-podsumowanie`. Bez okna kod nie miałby
@@ -287,7 +287,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        czesc: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        czesc: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
     # Część okna to ułamek dawnego joba, ale limit 30 minut zostaje jako zapas
     # na zawieszony test; przekroczenie to sygnał, że podział trzeba przerobić.
     timeout-minutes: 30
@@ -301,7 +301,7 @@ jobs:
       # Qt bez ekranu: rysuje w pamięci, bez X i bez Wayland.
       QT_QPA_PLATFORM: offscreen
       # Liczba części okna; musi zgadzać się z listą `czesc` wyżej.
-      CZESCI: "20"
+      CZESCI: "30"
       # Wyrażenie `-m` dla testów okna. Trzy wykluczenia są jawne, bo `-m` podane
       # w linii poleceń nadpisuje `addopts` z `src/pyproject.toml`.
       MARKER_OKNO: "gui and not ksef_test and not rclone_test and not siec_test"
