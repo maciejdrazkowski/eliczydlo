@@ -734,9 +734,11 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
-            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            if podatki_profil.zawieszony_caly_okres(
+                conn, *place_kartoteka.granice_miesiaca(okres)
+            ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
                 # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
-                continue
+                # Płatnik z zgłoszoną osobą (np. na urlopie) DRA za ten miesiąc składa nadal.
             if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(

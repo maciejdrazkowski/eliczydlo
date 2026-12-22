@@ -15,6 +15,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -1585,6 +1586,28 @@ def test_dra_wlasciciela_za_miesiace_zawieszenia_w_calosci_nie_jest_zalegla(tmp_
     zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert zlozenia & {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} == set()
     assert "2026-12" in zlozenia
+
+
+def test_platnik_z_pracownica_w_zawieszeniu_zalega_dra(tmp_path, conn):
+    # JDG zawieszona 1.01-31.05.2027, ale z pracownicą na tej umowie o pracę (np. urlop wychowawczy). Art. 36a ust. 3
+    # u.s.u.s. zdejmuje DRA za właściciela, nie za pracownicę, więc płatnik składa DRA za te miesiące. Przed poprawką
+    # zaległości pomijały cały miesiąc zawieszenia. Dzisiaj 25.06.2027: złożenie DRA za 2027-01..05 jest zaległe.
+    cfg = _cfg(tmp_path)
+    osoba = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Anna", nazwisko="Testowa", pesel="90010100009", rola="pracownik"
+    )
+    conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk) "
+        "VALUES (?, 'umowa_o_prace', '2027-01-01', '2027-05-31', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
+        (osoba,),
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-01-01", "2027-05-31", "wniosek testowy"),
+    )
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 6, 25))
+    zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
+    assert {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} <= zlozenia
 
 
 def _cfg_jdg_2026(tmp_path) -> Konfiguracja:
