@@ -263,14 +263,15 @@ społce wykazu nie pokazują.
 Wspólników i udziały wpisuje człowiek: `spolka wspolnik dodaj --nazwa N --udzial 1/2 --forma liniowy --od-dnia RRRR-MM-DD`. Każdy udział ma początek okresu (`--od-dnia`) i może mieć koniec (`spolka wspolnik zakoncz --id N --do-dnia RRRR-MM-DD`); poprawka wpisu to `spolka wspolnik popraw`. Zaliczek nie liczy się, gdy zestaw wspólników zmienia się w roku przed końcem miesiąca albo gdy wspólnik nie ma początku okresu: art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje w takiej zmianie.
 (udział jako ułamek, suma wszystkich musi dać 1). `spolka zaliczki policz --miesiac RRRR-MM`
 liczy zaliczkę każdego wspólnika: dochód narastająco z KPiR, udział, 19 % narastająco,
-minus zaliczki zapisane wcześniej w roku. Zaliczka jest zapisana, więc drugi zapis za ten
+minus składki społeczne i zdrowotną wspólnika (zdrowotna do limitu rocznego, art. 30c ust. 2 pkt 2 ustawy o PIT)
+i zaliczki zapisane wcześniej w roku. Składki wpisuje człowiek za każdy miesiąc od stycznia, także zero:
+`spolka skladki zapisz --id N --miesiac RRRR-MM --spoleczne KWOTA --zdrowotna KWOTA` (okno i strona: ekran
+„Wspólnicy spółki cywilnej”). Listę za rok pokazuje `spolka skladki lista --id N --rok RRRR`. Gdy brakuje składki
+któregoś miesiąca od stycznia, zaliczki nie są liczone. Zaliczka jest zapisana, więc drugi zapis za ten
 sam miesiąc odmawia. Wspólnik na skali odmawia: jego zaliczka łączy dochód ze spółki z
 innymi dochodami, a program ich nie zna.
 `spolka zaliczki cofnij --miesiac RRRR-MM` usuwa zaliczki ostatniego policzonego miesiąca roku
 (po zmianie w KPiR), żeby policzyć je jeszcze raz; to samo robi przycisk w oknie i na stronie.
-
-Zaliczka liniowa nie odlicza składki zdrowotnej wspólnika, bo program nie prowadzi składek
-wspólników. Wspólnik płacący zdrowotną dostaje zaliczkę wyższą o 19 % tej składki.
 
 Okno i strona: ekran „Wspólnicy spółki cywilnej” (okno w grupie Kartoteki, strona `/wspolnicy-spolki`)
 widzi tylko spółka cywilna. Pokazuje wspólników, dopisuje ich i liczy zaliczki za miesiąc przez te same
