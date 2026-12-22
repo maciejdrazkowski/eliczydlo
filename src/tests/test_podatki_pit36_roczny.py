@@ -780,15 +780,16 @@ def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_wchodzi_do_skladek_zaplaconych_
     assert dane.skladka_zdrowotna_zaplacona_w_roku == Decimal("1000")
 
 
-def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_do_rozliczenia(conn_bez_zbiegu):
-    """Uwaga 2 (recenzja W44), PIT-36 na skali, zaliczki kwartalne, koniec działalności 31.05.
+def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_do_rozliczenia(conn):
+    """PIT-36 na skali, zaliczki kwartalne, koniec działalności 31.05.
     Przychód 50 000 zł w stycznia i 20 000 zł w kwietniu. Zaliczka za I kwartał: 12 % × 50 000 − 3 600 = 2 400 zł
     (okres 2026-03, wpłacona 20.04). Narastająco do 31.05: 12 % × 70 000 − 3 600 = 4 800 zł, więc zaliczka za niepełny II
     kwartał = 2 400 zł (okres 2026-06, wpłacona 20.07). Należne 4 800 zł, zapłacone 4 800 zł, do dopłaty 0 zł.
-    Przed poprawką należne 2 400 zł, a wpłata za okres 2026-06 była odcięta: do dopłaty 2 400 zł."""
+    Baza `conn` ma zbieg tytułów (okres 05 10 00 otwarty od 2020, który pokrywa miesiące roku) i zerowy PIT-11:
+    zbieg wymaga składnika skali (`pit37.skladnik_skali`), a bez okresu ubezpieczenia `odliczenie_miesiaca` odmawia."""
     rok = 2026
     podatki_profil.zapisz(
-        conn_bez_zbiegu,
+        conn,
         obowiazuje_od=date(rok, 1, 1),
         obowiazuje_do=None,
         forma_opodatkowania="skala",
@@ -799,13 +800,13 @@ def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_d
         adres_urzedu="ul. Marszałkowska 100/102",
         zaliczki_sposob="kwartalne",
     )
-    kpir_model.zapisz_remanent_poczatkowy(conn_bez_zbiegu, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
-    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-01", "50000.00", 1)
-    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-04", "20000.00", 2)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _zaksieguj_przychod(conn, f"{rok}-04", "20000.00", 2)
     for m in range(1, 6):
-        zamkniecie.zamknij_miesiac(conn_bez_zbiegu, f"{rok}-{m:02d}")
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(
-        conn_bez_zbiegu,
+        conn,
         rok=rok,
         data_spisu=date(rok, 5, 31),
         wartosc=Decimal("0"),
@@ -814,21 +815,21 @@ def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_d
         ze_spisu_zakonczenia=True,
     )
     wplaty.zapisz(
-        conn_bez_zbiegu,
+        conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
         data_wplaty=date(2026, 4, 20),
         okres="2026-03",
         kwota=Decimal("2400"),
     )
     wplaty.zapisz(
-        conn_bez_zbiegu,
+        conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
         data_wplaty=date(2026, 7, 20),
         okres="2026-06",
         kwota=Decimal("2400"),
     )
 
-    dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok, od_dzialalnosci=date(rok, 1, 1))
+    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=date(rok, 1, 1))
 
     assert dane.zaliczki_nalezne_rocznie == Decimal("4800")
     assert dane.zaliczki_zaplacone_rocznie == Decimal("4800")
