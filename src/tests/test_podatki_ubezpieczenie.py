@@ -697,23 +697,32 @@ def test_preferencja_od_15_dnia_zapisuje_sie_do_konca_24_pelnych_miesiecy(tmp_pa
     assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
 
 
-@pytest.mark.parametrize("kod", ["05 10 00", "05 90 00"])
-def test_przylegajaca_dzialalnosc_prowadzona_przerywa_ciaglosc_ulgi(tmp_path, conn, kod):
-    """05 10 od 1.01.2023 do 31.12.2025, potem 05 70 od 1.01.2026: to nie jedna działalność. Okres 05 10 (albo
+@pytest.mark.parametrize("kod_poprzedni", ["05 10 00", "05 90 00"])
+@pytest.mark.parametrize(
+    ("rodzaj", "kod", "do", "podstawa"),
+    [
+        ("preferencyjne_skladki", "05 70 00", None, "art. 18a ust. 1"),
+        ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1"),
+    ],
+)
+def test_przylegajaca_dzialalnosc_prowadzona_przerywa_ciaglosc_ulgi(
+    tmp_path, conn, kod_poprzedni, rodzaj, kod, do, podstawa
+):
+    """05 10 od 1.01.2023 do 31.12.2025, potem 05 70 (albo 05 40) od 1.01.2026: to nie jedna działalność. Okres 05 10 (albo
     Mały ZUS Plus 05 90) to działalność prowadzona, więc 60 miesięcy liczy się od niego i ulga przepada (art. 18a
     ust. 2 pkt 1 u.s.u.s.). Przed poprawką łańcuch przechodził przez przylegający okres i kontrolę pomijał."""
     uid = _osoba(conn)
-    _okres(conn, uid, obowiazuje_od=date(2023, 1, 1), obowiazuje_do=date(2025, 12, 31), kod_tytulu=kod)
-    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+    _okres(conn, uid, obowiazuje_od=date(2023, 1, 1), obowiazuje_do=date(2025, 12, 31), kod_tytulu=kod_poprzedni)
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu=kod)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         ub.zapisz_ulge(
             conn,
             okres_ubezpieczenia_id=oid,
-            rodzaj="preferencyjne_skladki",
+            rodzaj=rodzaj,
             obowiazuje_od=date(2026, 1, 1),
-            obowiazuje_do=None,
-            podstawa_prawna="art. 18a ust. 1",
+            obowiazuje_do=do,
+            podstawa_prawna=podstawa,
             byly_pracodawca=False,
         )
     assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
