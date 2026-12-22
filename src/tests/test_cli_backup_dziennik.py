@@ -121,6 +121,17 @@ def test_sprawdz_nie_doklada_pliku_do_puli_retencji(repo: Path):
     assert len(probne) == 1
 
 
+def test_sprawdz_bez_katalogu_zostawia_kopie_w_katalogu_programu(repo: Path):
+    """C159#5: odtworzona kopia bez `--katalog` ląduje w `dane/probne-odtworzenie/<znacznik>`, tam gdzie
+    w oknie, a nie w katalogu tymczasowym systemu. Przed poprawką `backup sprawdz` pisał do tmp. Jedna
+    próba daje jeden plik `eliczydlo-odtworzona.db`. Kwota nie dotyczy."""
+    assert _uruchom(repo, "backup", "sprawdz") == 0
+
+    katalog = _cfg(repo).katalog_glowny / "dane" / "probne-odtworzenie"
+    kopie = list(katalog.glob("*/eliczydlo-odtworzona.db"))
+    assert len(kopie) == 1
+
+
 def test_retencja_z_konsoli_zostawia_co_najmniej_dziesiec_dni(repo: Path):
     """Kryterium odbioru  (d): katalog z 15 podrobionymi zrzutami z 12
     dni, wszystkie przeterminowane. Po `backup zrzut` zostaje co najmniej
