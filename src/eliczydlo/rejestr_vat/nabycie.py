@@ -70,6 +70,11 @@ class WynikNabycia:
     srodek_trwaly: bool | None = None
 
     @property
+    def kolumna_netto(self) -> str:
+        """K_40 dla środka trwałego, K_42 dla pozostałych (tak jak w `jpk.dane`, który buduje wiersz zakupu)."""
+        return "K_40" if self.srodek_trwaly else "K_42"
+
+    @property
     def kolumna_vat(self) -> str:
         """K_41 dla środka trwałego, K_43 dla pozostałych (tak jak w `_zapisz`)."""
         return "K_41" if self.srodek_trwaly else "K_43"

@@ -281,6 +281,7 @@ def sprawdz_date_zastepczej(
     conn: sqlite3.Connection,
     odrzucona_id: int,
     data_sprzedazy: date,
+    seria: numeracja.Seria,
     *,
     potwierdzono_zmiane_daty: bool,
 ) -> None:
@@ -303,13 +304,24 @@ def sprawdz_date_zastepczej(
             return
         if potwierdzono_zmiane_daty:
             return
+        if seria == "ZAL":
+            # Data sprzedaży zaliczki to data otrzymania zapłaty, więc jedyne pole, które zmienia datę, to --data-otrzymania.
+            co_zrobic = (
+                f"CO ZROBIĆ: dla zaliczki datą sprzedaży jest data otrzymania zapłaty, więc ustaw właściwą "
+                f"--data-otrzymania: {dzien_odrzuconej} albo {data_sprzedazy.isoformat()}. Przy zmianie okresu "
+                "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy)."
+            )
+        else:
+            co_zrobic = (
+                f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
+                f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
+                "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy)."
+            )
         raise FakturyError(
             f"Data sprzedaży zastępczej ({data_sprzedazy.isoformat()}) różni się od daty sprzedaży "
             f"faktury odrzuconej {numer} ({dzien_odrzuconej}), a odrzucona jest ujęta w księgach. Zastępcza "
             "przeniosłaby sprzedaż do innego okresu, więc wymaga jawnego potwierdzenia.\n"
-            f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
-            f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
-            "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy).",
+            f"{co_zrobic}",
             kod="faktury.zastepcza_inna_data_sprzedazy",
         )
 
@@ -773,7 +785,7 @@ def wystaw(
     _sprawdz_budowlana_nabywca(probe)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
-            conn, zastepuje_fakture_id, probe.data_sprzedazy,
+            conn, zastepuje_fakture_id, probe.data_sprzedazy, seria,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         )
     metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe, od_dzialalnosci=cfg.data_rozpoczecia)

@@ -654,7 +654,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
                 args.leasing_kategoria,
-                _liczba("--leasing-czesc-objeta-limitem", args.leasing_czesc_objeta_limitem)
+                parsuj_kwote(args.leasing_czesc_objeta_limitem)
                 if args.leasing_czesc_objeta_limitem
                 else None,
             ),
@@ -1134,6 +1134,12 @@ def _parsuj_pozycje_dekretu(wpisy: list[str]):
 def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    # Zła data to odmowa przed otwarciem bazy, bez śladu stosu.
+    try:
+        poczatek_roku_obrotowego = _data_z_argumentu("--poczatek-roku-obrotowego", args.poczatek_roku_obrotowego)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
@@ -1143,9 +1149,7 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         data_do=date.fromisoformat(args.do),
         podstawa=args.podstawa_dluzszego_okresu,
         pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
-        poczatek_roku_obrotowego=(
-            None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
-        ),
+        poczatek_roku_obrotowego=poczatek_roku_obrotowego,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
@@ -1345,6 +1349,11 @@ def _polecenie_ksiegi_konto_znacznik(args: argparse.Namespace) -> int:
 def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    try:
+        data_dowodu = _data_z_argumentu("--data-dowodu", args.data_dowodu)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     pozycje = _parsuj_pozycje_dekretu(args.pozycja)
     dekret_id, eksport = uslugi_ksiegi.zaksieguj_dekret_i_eksportuj(
@@ -1360,7 +1369,7 @@ def _polecenie_ksiegi_dekret_ksieguj(args: argparse.Namespace) -> int:
         uzasadnienie_dowodu=args.uzasadnienie_dowodu,
         wykaz_dowodow=args.wykaz_dowodow,
         numer_dowodu=args.numer_dowodu,
-        data_dowodu=None if args.data_dowodu is None else date.fromisoformat(args.data_dowodu),
+        data_dowodu=data_dowodu,
     )
     print(f"Dekret {dekret_id} zaksięgowany ({len(pozycje)} pozycji).")
     _wypisz_eksport(eksport)
@@ -1410,6 +1419,11 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
 def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
+    try:
+        data_dowodu = _data_z_argumentu("--data-dowodu", args.data_dowodu)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     eksport = uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
         cfg,
@@ -1417,7 +1431,7 @@ def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
         kontekst=_kontekst(cfg, f"ksiegi dekret uzupelnij-dowod {args.dekret}"),
         dekret_id=args.dekret,
         numer_dowodu=args.numer_dowodu,
-        data_dowodu=date.fromisoformat(args.data_dowodu),
+        data_dowodu=data_dowodu,
         typ_dowodu=args.typ_dowodu,
     )
     print(
@@ -1690,6 +1704,11 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import cit as uslugi_cit
 
     from eliczydlo.bledy import BladProgramuError
+    try:
+        zlozenie_zeznania = _data_z_argumentu("--zlozenie-zeznania", args.zlozenie_zeznania)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         roznica_id = uslugi_cit.ujmij_zly_dlug(
@@ -1701,7 +1720,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             dzisiaj=date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
-            zlozenie_zeznania=date.fromisoformat(args.zlozenie_zeznania) if args.zlozenie_zeznania else None,
+            zlozenie_zeznania=zlozenie_zeznania,
         )
     except BladProgramuError as blad:
         print(blad)
@@ -3444,6 +3463,14 @@ def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
     return None if wartosc is None else wartosc == "tak"
 
 
+def _opis_zalatwienia_pisma(w) -> str:
+    """Status załatwienia w wydruku listy pism: `pismo zalatw` zapisuje datę i powód, więc lista ma je pokazać,
+    a nie sugerować, że pismo wciąż czeka."""
+    if w.zalatwione is None:
+        return "nie załatwione"
+    return f"załatwione {w.zalatwione.isoformat()}, powód: {w.powod_zalatwienia}"
+
+
 def _polecenie_ordynacja(args: argparse.Namespace) -> int:
     """`ordynacja pelnomocnictwo|interpretacja|pismo|mdr dodaj|...|lista`: rejestry korespondencji z organem
     (Ordynacja podatkowa). Wpis robi człowiek, a daty końca i doręczenia liczy `podatki.ordynacja_terminy`.
@@ -3659,14 +3686,16 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                         print(
                             f"{w.id}: od organu {w.organ}, znak {w.znak}, {w.sposob}, zdarzenie "
                             f"{w.data_zdarzenia.isoformat()}, doręczone {w.doreczenie.isoformat()}, {termin}, "
-                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}"
+                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}, "
+                            f"{_opis_zalatwienia_pisma(w)}"
                         )
                     else:
                         zachowany = {True: "zachowany", False: "nie zachowany", None: "bez terminu"}[w.zachowany]
                         print(
                             f"{w.id}: do organu {w.organ}, znak {w.znak}, {w.sposob}, nadane "
                             f"{w.data_zdarzenia.isoformat()}, na wezwanie {w.odpowiedz_na}, {zachowany}, "
-                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}"
+                            f"unieważnienie: {podatki_ordynacja.opis_uniewaznienia(w.uniewazniono, w.powod_uniewazniania)}, "
+                            f"{_opis_zalatwienia_pisma(w)}"
                         )
         elif args.ordynacja_polecenie == "mdr":
             if args.mdr_polecenie == "schemat":
@@ -4857,6 +4886,14 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         metavar="NUMER",
         help="numer faktury tego samego rodzaju ODRZUCONEJ przez KSeF, w miejsce której powstaje ta",
     )
+    parser.add_argument(
+        "--potwierdzam-zmiane-daty-sprzedazy",
+        action="store_true",
+        help=(
+            "zastępcza z inną datą sprzedaży niż odrzucona, gdy odrzucona jest ujęta w księgach: "
+            "sprzedaż przechodzi do innego okresu, a program sprawdza zamknięte okresy i wysłany JPK dla obu miesięcy"
+        ),
+    )
     parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia, domyślnie dziś")
     parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
     parser.add_argument(
@@ -5025,6 +5062,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             tp=args.tp,
             forma_zaplaty=getattr(args, "forma_zaplaty", None),
             potwierdzono_9a=args.potwierdz_9a,
+            potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
         )
@@ -5185,6 +5223,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
     # `dane` jest `None`, gdy awaria po wysyłce przyszła przed ich zbudowaniem: wtedy nie ma kwot do pokazania.
     if dane is not None:
         print(f"  różnica: netto {dane.netto}, VAT {dane.vat}, brutto {dane.brutto}")
@@ -5680,6 +5720,7 @@ def _polecenie_jpk_wyslij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
     from eliczydlo.jpk import bramka as jpk_bramka
     from eliczydlo.uslugi import jpk as uslugi_jpk
 
@@ -5718,6 +5759,14 @@ def _polecenie_jpk_wyslij_v7k(args: argparse.Namespace) -> int:
         return 1
     except KonfiguracjaError as e:
         print(f"BŁĄD KONFIGURACJI: {e}")
+        conn.close()
+        return 1
+    except PlikWynikuError as e:
+        # Tak jak w `jpk wyslij`: wysyłka poszła, więc ślad jednorazowego środowiska zostaje w dzienniku.
+        _zapisz_slad_srodowiska_cli(
+            cfg, args, opis="jpk wyślij v7k — jednorazowe środowisko", conn=conn, dla_jpk=True
+        )
+        print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
@@ -5886,7 +5935,9 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     `--przyjeta NUMER`: urząd przyjął deklarację pod tym numerem referencyjnym. `--potwierdzam-odrzucenie`:
     deklaracji za ten okres nie ma w urzędzie. Któraś z tych dwóch flag jest wymagana: operator sprawdził
     to w e-Urzędzie Skarbowym, a bez rozstrzygnięcia otwarta próba blokuje kolejną wysyłkę."""
-    if not args.przyjeta and not args.potwierdzam_odrzucenie:
+    # Numer przycinamy przed sprawdzeniem: same spacje to brak numeru, a nie przyjęcie bez numeru.
+    numer = (args.przyjeta or "").strip()
+    if not numer and not args.potwierdzam_odrzucenie:
         print(
             "ODMOWA: zamknięcie próby wymaga --przyjeta NUMER (urząd przyjął deklarację) albo "
             "--potwierdzam-odrzucenie (deklaracji nie ma w urzędzie) — najpierw sprawdź w e-Urzędzie Skarbowym."
@@ -5894,7 +5945,6 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
         return 1
     from eliczydlo.klienci import polecenia
 
-    numer = args.przyjeta or ""
     cfg, conn = _otworz_baze(args)
     try:
         proba_id = polecenia.zamknij_probe_jpk(
@@ -6777,6 +6827,10 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
         )
     except uslugi_ksef.DosylkaPrzerwanaError as e:
+        # Część faktur mogła już pójść do KSeF przed przerwaniem, więc ślad środowiska zostaje w dzienniku.
+        _zapisz_slad_srodowiska_cli(
+            cfg, args, opis="ksef dosyłka — jednorazowe środowisko", conn=conn
+        )
         _wypisz_pozycje_dosylki(e.pozycje)
         print(f"BŁĄD: {e}")
         conn.close()
@@ -6798,8 +6852,15 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
-    # Faktura odrzucona przez KSeF w dosyłce to nie sukces: skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
-    if any(pozycja.dosylka.status == "odrzucona" for pozycja in pozycje):
+    # Odrzucona przez KSeF, pominięta, bez domknięcia księgi albo z błędem eksportu to nie sukces:
+    # skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
+    if any(
+        pozycja.dosylka.status in ("odrzucona", "pominieta")
+        or pozycja.nadrobienie
+        or pozycja.blad_domkniecia
+        or pozycja.blad_eksportu
+        for pozycja in pozycje
+    ):
         return 1
     return 0
 
@@ -7206,7 +7267,8 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
             data_wykonania=data_wykonania,
             kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
         )
-    except (FakturyError, KpirError, KsefError) as e:
+    # `ValueError` to odmowa z treścią dla człowieka: brak XML zaliczki (`faktury.odtworz`), a nie błąd programu.
+    except (FakturyError, KpirError, KsefError, ValueError) as e:
         print(str(e))
         return 1
     finally:
@@ -7234,6 +7296,12 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     from eliczydlo.rejestr_vat import model as rv_model
     from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 
+    # Zła data to odmowa przed otwarciem bazy, bez śladu stosu.
+    try:
+        termin = _data_z_argumentu("--termin", args.termin)
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         w_ksiegach = uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
@@ -7264,7 +7332,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
             conn,
             args.faktura,
             kontekst=_kontekst(cfg, "faktury dokończ dekretację" if w_ksiegach else "faktury dokończ księgowanie"),
-            termin=date.fromisoformat(args.termin) if args.termin else None,
+            termin=termin,
             gtu=gtu,
             tp=args.tp,
         )
@@ -8213,6 +8281,11 @@ def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import KpirError
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    # Remanent zapisuje się w roku, którego dotyczy: miesiąc z innego roku to odmowa przed otwarciem bazy.
+    if args.miesiac is not None and not args.miesiac.startswith(f"{args.rok}-"):
+        print(f"BŁĄD: --miesiac {args.miesiac} nie należy do --rok {args.rok}.")
+        return 1
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -10524,7 +10597,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23, {wynik.kolumna_netto}), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -10552,7 +10625,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25, {wynik.kolumna_netto}), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -12413,6 +12486,23 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
     tę odpowiedź w najnowszym okresie wspólnika. Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`,
     `ustaw_tytul_skladek_wspolnika`, `ustaw_chorobowa_wspolnika`)."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    # Bez --od nic nie zapisuje okresu, więc flagi okresu nie mogą zniknąć po cichu: odmowa przed zapisem.
+    if args.od is None:
+        if args.do is not None:
+            print(
+                "BŁĄD: --do bez --od nic nie zapisuje. Wykreślenie z KRS wpisuje "
+                "`podatki wspolnik-zamknij --do RRRR-MM-DD`."
+            )
+            return 1
+        if args.chorobowa is None and (
+            args.chorobowa_od is not None or args.potwierdzam_date_z_wniosku or args.potwierdzam_korekte_dra
+        ):
+            print(
+                "BŁĄD: --chorobowa-od, --potwierdzam-date-z-wniosku i --potwierdzam-korekte-dra dotyczą chorobowej. "
+                "Podaj też --chorobowa tak|nie albo --od."
+            )
+            return 1
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -16719,6 +16809,8 @@ def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
     except NieprawidloweDaneError as blad:
         print(f"Nie zapisano znacznika: {blad}", file=sys.stderr)
         return 2
+    finally:
+        conn.close()
     print(f"Zapisano znacznik niepełnosprawności (numer {znacznik_id}, stopień {args.stopien}).")
     return 0
 
@@ -16789,9 +16881,12 @@ def _polecenie_place_zfss_dobrowolny(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     wlaczony = bool(args.wlacz)
-    uslugi_place.ustaw_zfss_dobrowolny(
-        cfg, conn, kontekst=_kontekst(cfg, "place zfss dobrowolny"), wlaczony=wlaczony
-    )
+    try:
+        uslugi_place.ustaw_zfss_dobrowolny(
+            cfg, conn, kontekst=_kontekst(cfg, "place zfss dobrowolny"), wlaczony=wlaczony
+        )
+    finally:
+        conn.close()
     print(
         "Fundusz na wniosek pracodawcy: włączony." if wlaczony else "Fundusz na wniosek pracodawcy: wyłączony."
     )
@@ -16809,6 +16904,8 @@ def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
     except PodatkiError as blad:
         print(f"Brak odpisu na ZFŚS: {blad}", file=sys.stderr)
         return 2
+    finally:
+        conn.close()
     odpis = wynik.odpis
     print(f"Odpis na ZFŚS za {wynik.rok} rok")
     print(f"Etaty na 1 stycznia: {wynik.etaty_na_1_stycznia}")
@@ -19633,9 +19730,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ordynacja",
         help="korespondencja z urzędem: pełnomocnictwa, interpretacje, pisma z terminami, MDR",
     )
-    ordynacja_sub = ordynacja_parser.add_subparsers(dest="ordynacja_polecenie")
+    ordynacja_sub = ordynacja_parser.add_subparsers(dest="ordynacja_polecenie", required=True)
     ord_pel = ordynacja_sub.add_parser("pelnomocnictwo", help="rejestr pełnomocnictw (PPO-1, PPS-1, KSeF)")
-    ord_pel_sub = ord_pel.add_subparsers(dest="pelnomocnictwo_polecenie")
+    ord_pel_sub = ord_pel.add_subparsers(dest="pelnomocnictwo_polecenie", required=True)
     ord_pel_dodaj = ord_pel_sub.add_parser("dodaj", help="wpisz pełnomocnictwo")
     ord_pel_dodaj.add_argument("--rodzaj", required=True, choices=["ogolne", "szczegolne", "ksef"])
     ord_pel_dodaj.add_argument("--pelnomocnik", required=True, help="imię, nazwisko albo firma pełnomocnika")
@@ -19656,7 +19753,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_pel_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
     ord_pel_sub.add_parser("lista", help="pokaż pełnomocnictwa")
     ord_int = ordynacja_sub.add_parser("interpretacja", help="rejestr interpretacji indywidualnych (art. 14b-14o)")
-    ord_int_sub = ord_int.add_subparsers(dest="interpretacja_polecenie")
+    ord_int_sub = ord_int.add_subparsers(dest="interpretacja_polecenie", required=True)
     ord_int_dodaj = ord_int_sub.add_parser("dodaj", help="wpisz złożony wniosek o interpretację")
     ord_int_dodaj.add_argument("--znak", required=True, help="znak sprawy nadany przez organ albo nasz")
     ord_int_dodaj.add_argument("--zakres", required=True, help="stan faktyczny albo zdarzenie przyszłe, w skrócie")
@@ -19707,7 +19804,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_int_uniewaznij.add_argument("--powod", required=True, help="dlaczego wpis jest błędny")
     ord_int_sub.add_parser("lista", help="pokaż interpretacje i ich terminy")
     ord_pis = ordynacja_sub.add_parser("pismo", help="pisma od organu i do organu z terminem (art. 12, 150, 144a)")
-    ord_pis_sub = ord_pis.add_subparsers(dest="pismo_polecenie")
+    ord_pis_sub = ord_pis.add_subparsers(dest="pismo_polecenie", required=True)
     ord_pis_dodaj = ord_pis_sub.add_parser("dodaj", help="wpisz pismo od organu")
     ord_pis_dodaj.add_argument("--organ", required=True)
     ord_pis_dodaj.add_argument("--znak", required=True)
@@ -19748,7 +19845,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_pis_zalatw.add_argument("--powod", required=True, help="jak sprawę załatwiono")
     ord_pis_sub.add_parser("lista", help="pokaż pisma, doręczenia i terminy")
     ord_mdr = ordynacja_sub.add_parser("mdr", help="informacje o schematach podatkowych (art. 86b-86j)")
-    ord_mdr_sub = ord_mdr.add_subparsers(dest="mdr_polecenie")
+    ord_mdr_sub = ord_mdr.add_subparsers(dest="mdr_polecenie", required=True)
     ord_mdr_schemat = ord_mdr_sub.add_parser("schemat", help="MDR-1: schemat do przekazania w 30 dni")
     ord_mdr_schemat.add_argument("--rola", required=True, choices=["promotor", "korzystajacy"])
     ord_mdr_schemat.add_argument("--zdarzenie", required=True, metavar="RRRR-MM-DD", help="najwcześniejsze zdarzenie")
@@ -21999,12 +22096,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["JPK_V7M", "JPK_V7K"],
         help="rodzaj zamykanej próby; wymagany, gdy za okres są dwie nierozstrzygnięte (V7M i V7K)",
     )
-    jpk_zamknij_probe_parser.add_argument(
+    # Przyjęcie i odrzucenie wykluczają się: to dwa przeciwne rozstrzygnięcia tej samej próby.
+    grupa_probe = jpk_zamknij_probe_parser.add_mutually_exclusive_group()
+    grupa_probe.add_argument(
         "--przyjeta",
         metavar="NUMER_REFERENCYJNY",
         help="urząd przyjął deklarację pod tym numerem (sprawdzone w e-Urzędzie Skarbowym)",
     )
-    jpk_zamknij_probe_parser.add_argument(
+    grupa_probe.add_argument(
         "--potwierdzam-odrzucenie",
         dest="potwierdzam_odrzucenie",
         action="store_true",
@@ -24279,7 +24378,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="znacznik niepełnosprawności pracownika z orzeczenia: wchodzi do wskaźnika zatrudnienia (art. 21 ust. 1 ustawy o rehabilitacji)",
     )
     place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
-    place_znacznik_ustaw = place_znacznik_sub.add_parser("ustaw", help="wpisz znacznik z oknem dat i podstawą")
+    place_znacznik_ustaw = place_znacznik_sub.add_parser(
+        "ustaw", help="wpisz znacznik z oknem dat i podstawą; PESEL czyta się z wejścia standardowego (jedna linia)"
+    )
     place_znacznik_ustaw.add_argument(
         "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
     )
@@ -26798,8 +26899,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "plik" and args.plik_polecenie == "ponow":
         return _polecenie_plik_ponow(args)
 
-    parser.print_help()
-    return 0
+    # Bez polecenia to zwykła pomoc. Rozpoznane polecenie, którego żaden tor nie obsłużył
+    # (brak przekierowania albo brak podpolecenia), kończy się błędem: skrypt nie może
+    # dostać kodu 0 za polecenie, które nic nie zrobiło.
+    if args.polecenie is None:
+        parser.print_help()
+        return 0
+    print(f"BŁĄD: polecenie „{args.polecenie}” nie ma obsługi dla tych argumentów. Pomoc: eliczydlo {args.polecenie} --help")
+    return 1
 
 
 def _brama_spolki_cywilnej(args: argparse.Namespace) -> int | None:
@@ -26830,7 +26937,7 @@ def _polecenie_spolka_wspolnik_dodaj(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(
-        f"Wspólnik id={wspolnik.id} {wspolnik.nazwa}: udłiał {wspolnik.udzial.numerator}/"
+        f"Wspólnik id={wspolnik.id} {wspolnik.nazwa}: udział {wspolnik.udzial.numerator}/"
         f"{wspolnik.udzial.denominator}, {wspolnik.forma_opodatkowania}."
     )
     conn.close()
@@ -27028,14 +27135,14 @@ def _polecenie_spolka_zaliczki_cofnij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_spolka_zaliczki_lista(args: argparse.Namespace) -> int:
-    from eliczydlo.bledy import KonfiguracjaError
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_spolka.zaliczki(cfg, conn, args.miesiac)
-    except KonfiguracjaError as e:
+    except (KonfiguracjaError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1

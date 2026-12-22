@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Rachunek VAT: wnioski o przekazanie środków i obniżenia wpłat z rachunku VAT działają dla spółki z o.o. (`podatki rachunek-vat`). Wcześniej brama PIT odmawiała spółce, choć VAT płaci każda forma prawna.
+- Postępowania podatkowe: `podatki postepowanie anuluj-zakonczenie` cofa zakończenie wpisu i zapisuje powód w dzienniku. Wcześniej polecenie drukowało pomoc i kończyło się kodem 0, a wpis zostawał zakończony.
+- Polecenia `ksef dosylka`, `faktury wykonanie-zaliczki`, `jpk zamknij-probe`, `kpir remanent-miesieczny`, `ordynacja` i `place znacznik ustaw`, `place zfss` zwracają błąd z kodem różnym od 0 albo odmowę zamiast śladu stosu albo cichego sukcesu. Nierozpoznane polecenie kończy się błędem; samo `eliczydlo` drukuje pomoc z kodem 0.
+- Społka cywilna: `spolka zaliczki lista --miesiac` odmawia kodem 1 przy miesiącu spoza formatu RRRR-MM (np. `2027-1`). Wcześniej wypisywało „brak zapisanych zaliczek” z kodem 0. Komunikat `spolka wspolnik dodaj` ma poprawne słowo „udział”.
+- Zastępcza zaliczki i rozliczenia przyjmuje `--potwierdzam-zmiane-daty-sprzedazy`, a odmowa dla zaliczki wskazuje `--data-otrzymania`. Ostrzeżenie o pliku UPO wraca w wystawieniu faktury w księgach spółki i w korekcie.
 - Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
 - Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
 - Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
