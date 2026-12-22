@@ -29,12 +29,14 @@ Odsetek nie ma, gdy nadpłata nie przekracza dwukrotności kosztów upomnienia (
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -44,6 +46,8 @@ __all__ = ["Nadplata", "pozycje"]
 
 #: Dzień miesiąca następującego po okresie, do którego składa się deklarację VAT (art. 99 ust. 1 VAT).
 _DZIEN_DEKLARACJI_VAT = 25
+#: Okres złożenia z miesiącem `RRRR-MM`. Złożenie bez miesiąca (sam rok albo brak) nie mówi, za który kwartał jest.
+_OKRES_MIESIECZNY = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 
 
 @dataclass(frozen=True)
@@ -135,9 +139,10 @@ def _kwota_zlozonej_korekty(
         kwota = kwota_zlozenia
     if kwota is None:
         return None
+    # Złożenie ręczne może mieć kwotę z przecinkiem („800,00”), więc czyta się ją tak samo jak przy zapisie.
     try:
-        return Decimal(kwota)
-    except InvalidOperation:
+        return parsuj_kwote(kwota)
+    except NieprawidloweDaneError:
         return None
 
 
@@ -159,6 +164,24 @@ def _opis_okresu(rodzaj: str, okres: str) -> str:
     return okres if rodzaj == "JPK_V7M" else f"kwartał do {okres}"
 
 
+def _nieznany_okres(rodzaj: str, okres: str, pierwotna: date, korekta: date) -> Nadplata:
+    """Korekta, której złożenie nie ma okresu z miesiącem: nie wiadomo, za który kwartał albo miesiąc jest,
+    więc nie ma ani kwoty, ani terminu. Pozycja mówi, czego brakuje, zamiast przerywać wyliczenie."""
+    return Nadplata(
+        okres=okres,
+        rodzaj=rodzaj,
+        korekta_zlozona=korekta,
+        pierwotna_zlozona=pierwotna,
+        kwota=None,
+        termin=None,
+        opis=(
+            f"Korekta {rodzaj} złożona {korekta:%d.%m.%Y} bez okresu z miesiącem (w złożeniu: „{okres or 'brak'}”), "
+            "więc nie wiadomo, za który okres jest ta korekta ani jaka kwota P_51 w niej poszła. Kwota i termin "
+            "zwrotu (art. 77 § 1 OP) są nieustalone, dopóki złożenie nie ma okresu z miesiącem."
+        ),
+    )
+
+
 def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
     """Nadpłaty z korekt JPK_V7M i JPK_V7K, po jednej na okres, który ma złożenie pierwotne i korektę.
 
@@ -178,9 +201,10 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
     ).fetchall()
     po_okresie: dict[str, list[tuple[str, str, str | None]]] = {}
     for okres, zlozono, zrodlo_wiersza, kwota_zlozenia in wiersze:
-        if not _niesie_deklaracje(rodzaj, okres):
+        if okres is not None and _OKRES_MIESIECZNY.fullmatch(okres) and not _niesie_deklaracje(rodzaj, okres):
             continue
-        po_okresie.setdefault(okres, []).append((zlozono, zrodlo_wiersza, kwota_zlozenia))
+        # Złożenie bez miesiąca (sam rok albo brak) idzie do grupy, której nie da się przypisać do kwartału.
+        po_okresie.setdefault(okres or "", []).append((zlozono, zrodlo_wiersza, kwota_zlozenia))
 
     wynik: list[Nadplata] = []
     for okres, zlozenia in sorted(po_okresie.items()):
@@ -190,6 +214,9 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
         korekta_zlozono, zrodlo_korekty, kwota_zlozenia = zlozenia[-1]
         korekta = date.fromisoformat(korekta_zlozono[:10])
         if korekta <= pierwotna:
+            continue
+        if not _OKRES_MIESIECZNY.fullmatch(okres):
+            wynik.append(_nieznany_okres(rodzaj, okres, pierwotna, korekta))
             continue
         kwota_korekty = _kwota_zlozonej_korekty(
             conn, tabela, okres, korekta_zlozono, zrodlo_korekty, kwota_zlozenia

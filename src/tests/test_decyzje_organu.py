@@ -28,6 +28,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import decyzje_organu, nadplaty
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.zaleglosci import Zaleglosc
 from tests.conftest import oznacz_podmiot
@@ -536,6 +537,38 @@ def test_jpk_v7k_korekta_bez_kwoty_to_pozycja_bez_kwoty(conn):
     assert pozycja.rodzaj == "JPK_V7K"
     assert pozycja.kwota is None
     assert "nie wiadomo" in pozycja.opis
+
+
+def test_nadplata_z_korekty_z_kwota_z_przecinkiem_liczy_sie(conn):
+    # P_51 korekty zapisany jako „800,00” to 800 zł, tak jak „800”. Wpłacono 2000 zł za kwartał, więc nadpłata
+    # 2000 − 800 = 1200 zł, termin 20.07.2027. Przed poprawką kwota z przecinkiem była brakiem: pozycja bez kwoty.
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-10")
+    _zloz_jpk_v7k(conn, "2027-03", "2027-04-20", kwota="800,00")
+    _wplata_vat(conn, "2000", okres="2027-03")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 7, 20)
+
+
+def test_zapis_zlozenia_zapisuje_kwote_w_groszach_z_kropka(conn):
+    # Złożenie z kwotą „800,00” trafia do bazy jako „800.00”, tę samą postacią, którą czyta nadpłata i wysyłka.
+    zlozenia_model.zapisz(
+        conn, kanal="jpk_v7k", rodzaj="JPK_V7K", okres="2027-03", zlozono="2027-04-20", kwota="800,00"
+    )
+    assert conn.execute("SELECT kwota FROM zlozenie").fetchone() == ("800.00",)
+
+
+@pytest.mark.parametrize("okres", ["2027", None])
+def test_jpk_v7k_korekta_bez_miesiaca_w_okresie_daje_nie_wiadomo_zamiast_wyjatku(conn, okres):
+    # Złożenie JPK_V7K z okresem „2027” (sam rok) albo bez okresu nie mówi, za który kwartał jest. Przed poprawką
+    # wyliczenie wywracało się na okresie miesiąca (ValueError albo TypeError). Teraz pozycja ma kwotę i termin puste
+    # i opis z powodem.
+    _zloz_jpk_v7k(conn, okres, "2027-04-10")
+    _zloz_jpk_v7k(conn, okres, "2027-04-20", kwota="800")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert "bez okresu z miesiącem" in pozycja.opis
 
 
 def test_jpk_v7k_plik_za_miesiac_bez_deklaracji_nie_daje_nadplaty(conn):
