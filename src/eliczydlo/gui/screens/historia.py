@@ -93,6 +93,10 @@ _KOLUMNY = ("Data", "Operacja", "Encja", "Status", "Źródło")
 #: niczego, o czym właściciel wiedziałby, co wybiera.
 WSZYSTKIE = "Wszystkie"
 
+#: Szerokość zamkniętej listy filtru w znakach. Domyślnie `QComboBox` żąda miejsca na najdłuższą pozycję, a pozycje
+#: pochodzą z dziennika: opis zlecenia z okna rozpychał całe okno do 1518 px.
+_ZNAKI_FILTRU = 8
+
 #: Operacje dziennika, które zostawia wykonawca na serwerze przy zleceniach z
 #: okna pracującego na kopii (rezerwacja `command_id` przed zapisem i
 #: zakończenie po nim). Surowa nazwa nic nie mówi użytkownikowi, więc lista i
@@ -137,6 +141,13 @@ POWOD_BLAD_ODCZYTU = (
 )
 
 
+def _zwezona(lista: QComboBox) -> QComboBox:
+    """Lista, której szerokość nie zależy od treści; dłuższa pozycja kończy się wielokropkiem."""
+    lista.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    lista.setMinimumContentsLength(_ZNAKI_FILTRU)
+    return lista
+
+
 class EkranHistoria(QWidget):
     """Dziennik zdarzeń: filtry, strona wyników, panel szczegółów."""
 
@@ -167,7 +178,7 @@ class EkranHistoria(QWidget):
         # .status` pustego napisu nie zna — jego „nie zawężaj" nazywa się
         # `"wszystkie"`. Zbudowany tamtą metodą miałby dwie pozycje
         # „Wszystkie" pod rząd i każdy numer przesunięty o jeden.
-        self._filtr_status = QComboBox()
+        self._filtr_status = _zwezona(QComboBox())
         for napis, wartosc in _STATUSY:
             self._filtr_status.addItem(napis, wartosc)
         self._filtr_status.currentIndexChanged.connect(self._filtr_zmieniony)
@@ -225,7 +236,7 @@ class EkranHistoria(QWidget):
     # ------------------------------------------------------------------
 
     def _nowa_lista(self) -> QComboBox:
-        lista = QComboBox()
+        lista = _zwezona(QComboBox())
         lista.addItem(WSZYSTKIE, "")
         lista.currentIndexChanged.connect(self._filtr_zmieniony)
         return lista
@@ -504,6 +515,8 @@ class EkranHistoria(QWidget):
                 # „bez zawężania".
                 numer = lista.findData(wybrane)
                 lista.setCurrentIndex(numer if numer >= 0 else 0)
+                # Rozwinięta lista pokazuje pełne napisy, choć zamknięta jest węższa.
+                lista.view().setMinimumWidth(lista.view().sizeHintForColumn(0) + 2 * styl.ODSTEP_L)
             finally:
                 lista.blockSignals(poprzednio)
 
