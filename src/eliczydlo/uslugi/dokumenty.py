@@ -108,6 +108,14 @@ def _nip_w_zapisie(nip: str | None) -> str | None:
     return czysty or None
 
 
+def _numer_w_zapisie(numer: str | None) -> str | None:
+    """Numer dokumentu bez białych znaków na brzegach. Spacja na końcu z maila ("FV 12/2026 ") nie może
+    odróżniać kopii od oryginału przy wykrywaniu duplikatów."""
+    if numer is None:
+        return None
+    return numer.strip() or None
+
+
 def zarejestruj_plik(
     conn: sqlite3.Connection,
     sciezka: Path,
@@ -137,6 +145,7 @@ def zarejestruj_plik(
     if kwota_brutto is not None and not isinstance(kwota_brutto, Decimal):
         kwota_brutto = parsuj_kwote(kwota_brutto)
     kontrahent_nip = _nip_w_zapisie(kontrahent_nip)
+    numer_dokumentu = _numer_w_zapisie(numer_dokumentu)
     # Ręczny numer KSeF trafia do KPiR i do JPK; zły wzorzec odmawia przed zapisem, bez zgadywania.
     if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
         raise DokumentyError(
@@ -761,13 +770,13 @@ def sprawdz_okres_miesiaca(okres: str) -> None:
 #:    tym samym numerze blokowałaby zamknięcie miesiąca. Ta sama zasada,
 #:    z tego samego powodu, rządzi `dokumenty.model.niezaksiegowane`.
 _KANDYDACI_NA_DUPLIKAT_OKRESU = """
-    SELECT d.id, d.kontrahent_nip, d.numer_dokumentu
+    SELECT d.id, d.kontrahent_nip, TRIM(d.numer_dokumentu)
       FROM dokument d
      WHERE (d.data_dokumentu LIKE ?
             OR d.data_dokumentu IS NULL
             OR d.data_dokumentu = '')
        AND d.kontrahent_nip IS NOT NULL AND d.kontrahent_nip <> ''
-       AND d.numer_dokumentu IS NOT NULL AND d.numer_dokumentu <> ''
+       AND TRIM(d.numer_dokumentu) <> ''
        AND d.poprzednia_wersja_id IS NULL
        AND NOT EXISTS (
            SELECT 1 FROM dokument n WHERE n.poprzednia_wersja_id = d.id

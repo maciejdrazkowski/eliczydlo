@@ -139,7 +139,7 @@ def podobne(
         _z_wiersza(tuple(w))
         for w in conn.execute(
             f"SELECT {_KOLUMNY} FROM dokument "
-            "WHERE kontrahent_nip = ? AND numer_dokumentu = ? ORDER BY id",
+            "WHERE kontrahent_nip = ? AND TRIM(numer_dokumentu) = ? ORDER BY id",
             (kontrahent_nip, numer_dokumentu),
         )
     ]

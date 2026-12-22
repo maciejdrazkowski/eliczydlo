@@ -131,3 +131,27 @@ def test_lista_encji_do_powiazania_pokazuje_tylko_rodzaj_pasujacy_do_dokumentu(c
         conn, dokument_id, encja_typ="faktura_zakupu", encja_id=zakupy[0].encja_id, kontekst=kontekst
     )
     assert _pole(conn, dokument_id, "encja_id") == faktura_zakupu
+
+
+def test_numer_ze_spacja_na_brzegu_wykrywa_duplikat_z_numerem_bez_spacji(conn, tmp_path, kontekst):
+    """Ten sam numer od tego samego kontrahenta: raz z białą spacją na końcu z maila, raz bez, NIP raz z myślnikami.
+    Oba zapisy po obcięciu dają „FV 12/2026” i NIP „5250000000”, więc drugi zapis dostaje ostrzeżenie o możliwym
+    duplikacie. Przed poprawką „FV 12/2026 ” nie zgadzało się z „FV 12/2026” i ostrzeżenia nie było (0 zamiast 1)."""
+    pierwszy = tmp_path / "pierwszy.pdf"
+    pierwszy.write_bytes(b"pierwsza-kopia-z-maila")
+    drugi = tmp_path / "drugi.pdf"
+    drugi.write_bytes(b"druga-kopia-z-ksef")
+    _rejestruj(conn, pierwszy, kontekst, numer_dokumentu="FV 12/2026 ", kontrahent_nip="525-000-00-00")
+
+    wynik = uslugi_dokumenty.zarejestruj_plik(
+        conn,
+        drugi,
+        rodzaj="faktura_zakupu",
+        kontekst=kontekst,
+        numer_dokumentu="FV 12/2026",
+        kontrahent_nip="5250000000",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert _pole(conn, wynik.dokument_id, "numer_dokumentu") == "FV 12/2026"
+    assert _pole(conn, wynik.dokument_id, "kontrahent_nip") == "5250000000"
