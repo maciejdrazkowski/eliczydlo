@@ -456,6 +456,23 @@ def _wlasnosc(nazwa: str) -> _Sprawdzenie:
     return sprawdz
 
 
+def _niepusta_wlasnosc(nazwa: str) -> _Sprawdzenie:
+    """Sprawdzenie pola, które właściwość `Konfiguracja` zwraca także jako pusty
+    napis. `core.config` zostawia pusty napis celowo (kolejność odmów w JPK),
+    więc o tym, że pole jest brakiem, decyduje tutaj pustość, a nie wyjątek."""
+
+    def sprawdz(cfg: Konfiguracja, _rok: int) -> object:
+        wartosc: str = getattr(cfg, nazwa)
+        if not wartosc.strip():
+            raise KonfiguracjaError(
+                f"config.toml [podatnik] {nazwa.removeprefix('podatnik_')} jest puste.",
+                kod=f"konfiguracja.{nazwa}",
+            )
+        return wartosc
+
+    return sprawdz
+
+
 _POLA_WYMAGANE: tuple[tuple[str, _Sprawdzenie], ...] = (
     ("[firma] adres", _wlasnosc("firma_adres")),
     ("[jpk] kod_urzedu_skarbowego", _wlasnosc("kod_urzedu_skarbowego")),
@@ -472,6 +489,10 @@ _POLA_WYMAGANE: tuple[tuple[str, _Sprawdzenie], ...] = (
 #: listę.
 _POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, _Sprawdzenie], ...]] = {
     "jdg": (
+        # Imię i nazwisko są w szablonie PUSTE; pusty napis przechodził listę braków
+        # i trafiał do XML JPK_V7M, który odrzucał go walidacją bez nazwy pola.
+        ("[podatnik] imie", _niepusta_wlasnosc("podatnik_imie")),
+        ("[podatnik] nazwisko", _niepusta_wlasnosc("podatnik_nazwisko")),
         ("[podatnik] data_urodzenia", _wlasnosc("podatnik_data_urodzenia")),
         ("[podatnik] email", _wlasnosc("podatnik_email")),
         # Klucz zależy od roku składania: dla składania w 2027 r. to kwota_przychodu_2025.

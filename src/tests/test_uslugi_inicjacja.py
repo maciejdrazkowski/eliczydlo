@@ -218,6 +218,20 @@ def test_pola_ktorych_program_nie_zgaduje_sa_wypisane_jako_braki(
     assert f"[jpk] {_klucz_kwoty()}" in wynik.braki_konfiguracji
 
 
+def test_puste_imie_i_nazwisko_jdg_sa_brakami(tmp_path: Path, rejestr: Path) -> None:
+    """Szablon JDG zostawia `imie` i `nazwisko` puste. Właściwość configu zwraca
+    pusty napis bez wyjątku, więc lista braków ich nie widziała, a JPK_V7M
+    wpisywał pusty `ImiePierwsze` do XML. Tu oba pola są puste, więc muszą być
+    na liście.
+
+    MUTACJA-DOWOD: bez `_niepusta_wlasnosc` w `_POLA_WYMAGANE_FORMY["jdg"]`
+    obie pozycje znikają z listy i test jest czerwony."""
+    wynik = _zaloz(tmp_path, rejestr)
+
+    assert "[podatnik] imie" in wynik.braki_konfiguracji
+    assert "[podatnik] nazwisko" in wynik.braki_konfiguracji
+
+
 def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) -> None:
     """Lista braków jest MIERZONA wywołaniem właściwości `core.config`,
     nie przepisana z szablonu — inaczej rozjechałaby się z prawdą po
