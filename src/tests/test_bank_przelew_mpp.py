@@ -368,6 +368,14 @@ def test_faktura_w_euro_przekracza_prog_w_zlotych(conn, tmp_path):
     assert [f.faktura_zakupu_id for f in lista] == [faktura]
 
 
+def test_licznik_bialej_listy_w_miesiacu_liczy_prog_w_zlotych(conn, tmp_path):
+    # Ta sama faktura co wyżej: 3 700,00 EUR × 4,2000 = 15 540,00 zł, czyli w grudniu 2026 jedna faktura ponad próg.
+    # Nie sprawdzona, więc (sprawdzone, ostrzeżenie, niesprawdzone) = (0, 0, 1).
+    _zakup_w_euro(conn, tmp_path, numer="FZ/E5", netto="3000.00", vat="700.00", brutto="3700.00", kurs="4,2000")
+
+    assert uslugi_kontrahenci.liczniki_bialej_listy(conn, okres="2026-12") == (0, 0, 1)
+
+
 def test_faktura_w_euro_bez_kursu_zostaje_na_liscie_sprawdzenia(conn, tmp_path):
     # Bez kursu nie wiadomo, czy próg przekroczono, więc faktura zostaje na liście, zamiast zniknąć jako niska.
     faktura = _zakup_w_euro(
