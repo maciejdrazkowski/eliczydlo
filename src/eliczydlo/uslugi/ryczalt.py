@@ -877,7 +877,9 @@ def _podzial_najmu(
         if w.punkt == podatki_ryczalt.PUNKT_PROGOWY and w.najem_prywatny is None:
             raise PodatkiError(
                 f"Wpis nr {w.id} punktu 4 nie ma ustalonej cechy najmu prywatnego (art. 6 ust. 1a). "
-                f"CO ZROBIĆ: ustal ją poleceniem `ryczalt przychod najem-ustaw --id {w.id} --najem tak|nie`.",
+                f"CO ZROBIĆ: ustal ją poleceniem `ryczalt przychod najem-ustaw --id {w.id} --najem tak|nie`, "
+                "w oknie Ryczałt przyciskiem „Cecha najmu wpisu…” albo na stronie Ryczałt w sekcji "
+                "„Cecha najmu wpisu punktu 4”.",
                 kod="ryczalt.najem_nieustalony",
             )
     najem = tuple(w for w in wiersze if w.punkt == podatki_ryczalt.PUNKT_PROGOWY and w.najem_prywatny)
