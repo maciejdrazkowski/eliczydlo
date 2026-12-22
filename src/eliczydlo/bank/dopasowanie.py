@@ -523,6 +523,7 @@ def _wiele_faktur_ksef_w_przelewie(
         for w in conn.execute(
             "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
             "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
+            "AND anulowany_powod IS NULL "
             "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id IS NOT NULL) ORDER BY id"
         ).fetchall()
@@ -578,7 +579,7 @@ def _zakup_z_przypisanym_numerem(
     przypisane = conn.execute(
         "SELECT id, numer_faktury, "
         "(SELECT p.id FROM wyciag_pozycja p WHERE p.faktura_zakupu_id = faktura_zakupu.id LIMIT 1) AS pozycja_id "
-        "FROM faktura_zakupu WHERE numer_faktury IS NOT NULL AND waluta = ? "
+        "FROM faktura_zakupu WHERE numer_faktury IS NOT NULL AND waluta = ? AND anulowany_powod IS NULL "
         "AND id IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
         "ORDER BY id",
         (waluta,),
@@ -625,6 +626,7 @@ def _dopasuj_zakup(
         "FROM faktura_zakupu WHERE (ABS(CAST(brutto AS REAL) - ?) < 0.005 "
         "OR id IN (SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id IS NOT NULL)) "
         "AND waluta = ? "
+        "AND anulowany_powod IS NULL "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
         (float(kwota_abs), waluta),
     ).fetchall()
@@ -1146,12 +1148,17 @@ def _sprawdz_fakture_dopasowania(
         ).fetchone()
     else:
         faktura = conn.execute(
-            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status, waluta "
-            "FROM faktura_zakupu WHERE id = ?",
+            "SELECT COALESCE(numer_faktury, 'id ' || id) AS numer, brutto, 'przyjeta' AS status, waluta, "
+            "anulowany_powod FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
     if faktura is None:
         raise BankError(f"Brak faktury o id={faktura_id}.", kod="bank.nieznana_faktura")
+    if typ != "sprzedaz" and faktura["anulowany_powod"] is not None:
+        raise BankError(
+            f"Faktura {faktura['numer']} jest wycofana ({faktura['anulowany_powod']}), więc nie ma czego opłacić.",
+            kod="bank.faktura_wycofana",
+        )
     if faktura["status"] not in _STATUSY_FAKTURY_WYSTAWIONEJ:
         raise BankError(
             f"Faktura {faktura['numer']} nie jest wystawiona (stan: {faktura['status']}), więc nie ma czego opłacić.",

@@ -40,9 +40,11 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rachunek_vat import RACHUNEK_VAT
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_zakup_towaru_art17 import _dodaj
 
 OKRES = "2026-08"
 
@@ -484,3 +486,86 @@ def test_cofniecie_decyzji_zakupu_ktory_zostal_srodkiem_trwalym_przechodzi(cfg_c
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, OKRES)
     assert srodek in korekty.wykluczone
     assert jpk_dane.zbierz(conn, OKRES, korekty=korekty).p_48_podatek_naliczony == Decimal("690")
+
+
+@pytest.fixture
+def cfg_conn_kpir(cfg_conn):
+    """Jak `cfg_conn`, z remanentem 2026: bez niego KPiR nie przyjmuje wpisu zakupu."""
+    cfg, conn = cfg_conn
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    return cfg, conn
+
+
+def _sprzedaz_utraty(conn: sqlite3.Connection) -> None:
+    """Sprzedaż z D = 05.08.2026: 01.08 zw 200 000,00 zł, potem 05.08 23 % netto 50 000,00 zł (suma > 240 000)."""
+    _sprzedaz(conn, numer="FV/2026/1", data="2026-08-01", stawka="zw", netto="200000.00", vat="0.00", tryb_zwolniony=True)
+    _sprzedaz(conn, numer="FV/2026/2", data="2026-08-05", stawka="23", netto="50000.00", vat="11500.00")
+
+
+def _dostawa_art17(cfg, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, **zmiany: str) -> int:
+    """Dostawa z art. 17 zapisana przez program (KPiR i wiersze obu stron rejestru). Zwraca id faktury zakupu.
+
+    Bramka `zakupy_zagraniczne._wymagaj_czynnego_vat` czyta tę samą kartotekę co lista zwolnienia, więc przy
+    zwolnieniu w dniu obowiązku program odmawia zapisu. Ten sam stan (dostawa zapisana, a kartoteka pokazuje
+    zwolnienie) powstaje przez poprawkę profilu po zapisie; test tej poprawki nie robi, tylko zmienia wynik bramki
+    na czas zapisu. Kartoteka zostaje „zwolniony” jak w `cfg_conn`."""
+    with monkeypatch.context() as bramka:
+        bramka.setattr(podatki_profil, "status_vat_biezacy", lambda cfg_, conn_, dzien: "czynny")
+        return _dodaj(cfg, conn, **zmiany).faktura_zakupu_id
+
+
+def test_dostawa_art17_z_czerwca_jest_na_liscie_a_z_pazdziernika_nie_wchodzi_do_p48_pazdziernika(
+    cfg_conn_kpir, monkeypatch
+):
+    """Liczby ręcznie. Utrata 05.08.2026 (D). Dostawa art. 17 z obowiązkiem 10.06.2026, przed utratą w okresie
+    zwolnienia, jest na liście „Do decyzji” z VAT 2 300,00 zł (10 000,00 zł × 23 %). Dostawa z obowiązkiem
+    05.10.2026, po utracie, nie jest na liście: od 05.08 sprzedaż podlega VAT (art. 113 ust. 5), a jej VAT idzie
+    zwykłym wierszem K_43 w P_48 października: 2 300,00 zł. Samonaliczenie nie ma wpływu (`data_wplywu` puste),
+    więc porównuje się dzień obowiązku, a nie dzień wpływu."""
+    cfg, conn = cfg_conn_kpir
+    _sprzedaz_utraty(conn)
+    czerwiec = _dostawa_art17(
+        cfg, conn, monkeypatch,
+        numer_faktury="DE-0001", data_wystawienia="2026-06-10", data_wykonania="2026-06-10", data_zaplaty="",
+    )
+    pazdziernik = _dostawa_art17(
+        cfg, conn, monkeypatch,
+        numer_faktury="DE-0002", data_wystawienia="2026-10-05", data_wykonania="2026-10-05", data_zaplaty="",
+    )
+
+    wiersze = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)
+    assert [w.faktura_zakupu_id for w in wiersze] == [czerwiec]
+    assert wiersze[0].dowod == "DE-0001"
+    assert wiersze[0].dzien_obowiazku == date(2026, 6, 10)
+    # Okno i strona pokazują ten napis w kolumnie dnia.
+    assert wiersze[0].dzien_tekst == "obowiązek 2026-06-10"
+    assert wiersze[0].data_wplywu is None
+    assert wiersze[0].vat == Decimal("2300.00")
+    assert pazdziernik not in [w.faktura_zakupu_id for w in wiersze]
+
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 6, 10)) == "brak"
+    assert uslugi_zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 10, 5)) == "pelne"
+
+    korekty_pazdziernika = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, "2026-10")
+    assert korekty_pazdziernika.wykluczone == frozenset()
+    assert korekty_pazdziernika.dopisane == frozenset()
+    assert jpk_dane.zbierz(conn, "2026-10", korekty=korekty_pazdziernika).p_48_podatek_naliczony == Decimal("2300")
+
+
+def test_zwykly_zakup_bez_daty_wplywu_zostaje_na_liscie(cfg_conn):
+    """Zakup spoza samonaliczenia bez daty wpływu nie ma dnia obowiązku, więc zostaje na liście „Do decyzji” jak
+    dotąd, z tekstem „brak daty wpływu”. Dzień wpływu 10.06.2026 przed utratą 05.08 też da wpis na liście, a
+    kolumnę wpływu zerujemy wprost w rejestrze, bo samonaliczenie jej nie ma."""
+    cfg, conn = cfg_conn
+    _sprzedaz_utraty(conn)
+    zwykly = _zakup(conn, numer="F/Z4", wplyw="2026-06-10", netto="1000.00", vat="230.00")
+    conn.execute("UPDATE rejestr_vat_zakup SET data_wplywu = NULL WHERE faktura_zakupu_id = ?", (zwykly,))
+    conn.commit()
+
+    wiersze = uslugi_zwolnienie_vat.naliczony_przed_utrata(cfg, conn, 2026)
+    assert [w.dowod for w in wiersze] == ["F/Z4"]
+    assert wiersze[0].data_wplywu is None
+    assert wiersze[0].dzien_obowiazku is None
+    assert "brak daty wpływu" in wiersze[0].zdanie()

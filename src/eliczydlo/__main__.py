@@ -5581,8 +5581,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     if wynik.dane.zwrot_termin is not None:
         print(f"  P_54 (zwrot na rachunek): {wynik.dane.p_54_zwrot}")
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pozycji:
-        print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
+    for uwaga in wynik.dane.uwagi_pozycji:
+        print(f"Uwaga o pozycji: {uwaga}")
     conn.close()
     return 0
 
@@ -5909,8 +5909,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         if kwoty.zwrot_termin is not None:
             print(f"  P_54 (zwrot na rachunek): {kwoty.p_54_zwrot}")
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pliku:
-        print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
+    for uwaga in wynik.dane.uwagi_pliku:
+        print(f"Uwaga o pozycji: {uwaga}")
     conn.close()
     return 0
 
@@ -10802,6 +10802,32 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
             powod=args.powod,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dostawa-art17-anuluj`: wycofanie dostawy z art. 17 po id faktury zakupu. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.wycofaj_dostawe_art17`)."""
+    from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.wycofaj_dostawe_art17(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dostawa-art17-anuluj"),
+            faktura_zakupu_id=args.id,
+            data_storna=args.data,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -23630,6 +23656,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--numer", required=True, metavar="WEW/RRRR/NNNN", help="numer przemieszczenia WDT, np. WEW/2027/0001"
     )
     przemieszczenie_stawka_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
+        "dostawa-art17-anuluj",
+        help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
+        help="id faktury zakupu z zapisu dostawy (pokazuje okno Faktury zakupu)",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+    )
+    dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -27392,6 +27431,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_przemieszczenie_stawka(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
+        if args.rejestr_vat_polecenie == "dostawa-art17-anuluj":
+            return _polecenie_rejestr_vat_dostawa_art17_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":
