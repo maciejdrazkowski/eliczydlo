@@ -324,9 +324,27 @@ Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z f
 dopóki stawki nie wpiszesz; skrót `--stawka` z tą samą stawką ją potwierdza.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
 rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
-kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
-liczy się raz na stawkę, do K_15-K_20. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
+kwota dzieli się proporcją wag grup (stawka, cena brutto), reszta groszowa idzie do ostatniej grupy, a VAT
+liczy się raz na stawkę, do K_15-K_20. Wagi to netto pozycji korzenia, a dla korekty różnice jej par przed i po,
+każda z pozycji korzenia po stawce towaru. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
 K_19 = 600,00, K_20 = 138,00.
+
+Łańcuch dostawy (korzeń i korekty typu 1 albo 2, także korekty korekt) to jedna dostawa WDT albo eksportu:
+
+- każda faktura łańcucha z K_21 albo K_22 (korzeń i każda korekta) daje osobny wiersz ewidencji z własnym numerem
+  i datą; korekta nie nadpisuje wiersza korzenia;
+- okres i termin dowodu wywozu biorą się z korzenia (typ 1 wraca do okresu korzenia, także gdy korekta jest
+  w późniejszym miesiącu);
+- dowód jest jeden na łańcuch: najwcześniejsza data aktywnego dowodu danego rodzaju w całym łańcuchu. Brak
+  dowodu na korzeniu i na korekcie oznacza brak dowodu dla wszystkich ogniw;
+- stawka krajowa jest cechą towaru: wpisuje się ją na fakturze pierwotnej (`rejestr-vat stawka-krajowa --faktura
+  KORZEN`). Wpis na korekcie odmawia. Stawkę krajową bierze się z pozycji korzenia: korekta z nową wartością pozycji
+  dostaje stawkę tej pozycji, a jej pary przed i po muszą się dopasować do pozycji korzenia po treści (nazwa,
+  ilość, jednostka, cena, netto, stawka). Brak dopasowania to odmowa z numerem korekty, bez zgadywania;
+- korekta typu 2 zwiększa podstawę w miesiącu swojego wystawienia M. Zwiększenie 0 % wykazuje się w M tylko przy
+  dowodzie przed terminem M i gdy korzeń ma dowód. Inaczej zwiększenie idzie ze stawką krajową w późniejszym z
+  okresów M i okresu, w którym korzeń wykazałby się bez dowodu (art. 29a ust. 17 i art. 42 ust. 12 ustawy o VAT).
+  Ta reguła to wykładnia do potwierdzenia przez księgowego.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 
@@ -344,8 +362,9 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
 
 Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UE za ten miesiąc, a jeśli była już złożona, korekta VAT-UEK. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
-generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT w okresie, w którym
-wykazano ją ze stawką 0 %.
+generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT z łańcucha w okresie transakcji
+pierwotnej: korekta zostaje w okresie korzenia, a bez dowodu na łańcuch wypada z informacji i trafia do wykluczeń
+z numerem faktury.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
 `rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt`, `rejestr-vat stawka-krajowa`, `rejestr-vat nabycie-korekta`,

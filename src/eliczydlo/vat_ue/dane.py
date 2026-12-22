@@ -94,40 +94,41 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
-    # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
-    wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(conn, okres)
-    wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
-    # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w
-    # trójstronnej procedurze (art. 136 ust. 1-2 ustawy o VAT), którego towar nie wywozi się z Polski. Wypada
-    # tylko wiersz z miesiąca obowiązku; korekta do takiej faktury dziedziczy tę decyzję i też wypada.
+    # podatnik rozlicza się kwartalnie. Korekta zostaje w okresie transakcji pierwotnej (`okres_pozycji`). Dowód
+    # wywozu na łańcuch decyduje tylko o stawce 0 %, nie o miesiącu.
+    zerowe = rv_nabycie.czlonkowie_wywozu_zerowe(conn)
     wiersze = conn.execute(_SQL_REJESTR).fetchall()
-    wdt_wykluczone: dict[int, str] = {}
-    for faktura_id, okres_wiersza, dowod, k_21, _k_12, _nip, _kod, _rodzaj, posrednik, koryguje in wiersze:
-        if koryguje is None and k_21 is not None and okres_wiersza == okres and not posrednik and faktura_id not in wdt_zerowe:
-            wdt_wykluczone[faktura_id] = dowod
     wykluczone: list[str] = []
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
          posrednik, koryguje) in wiersze:
         if koryguje is None:
-            korzen = faktura_id
-            okres_pozycji = okres if k_21 is not None and faktura_id in wdt_zerowe else okres_wiersza
+            okres_pozycji = okres_wiersza
         else:
-            korzen, okres_pozycji = _korzen(conn, faktura_id)
-        if okres_pozycji != okres:
-            continue
-        if k_21 is not None and korzen in wdt_wykluczone:
-            if koryguje is None:
-                wykluczone.append(
-                    f"WDT na fakturze {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: "
-                    "brak zapisanego dowodu wywozu. Wpisz dowód wywozu albo popraw stawkę faktury na krajową."
-                )
-            else:
-                wykluczone.append(
-                    f"Korekta {dowod} ({Decimal(k_21)} zł) do faktury {wdt_wykluczone[korzen]} nie wchodzi do "
-                    f"informacji VAT-UE za {okres}, bo faktura pierwotna nie wchodzi (brak dowodu wywozu)."
-                )
-            # Usługa np II z tej samej faktury (k_12) zostaje, bo należy do miesiąca wiersza (art. 100 ust. 1 pkt 4).
+            _korzen_id, okres_pozycji = _korzen(conn, faktura_id)
+        # WDT z numerem VAT UE nabywcy bez dowodu wywozu w terminie wypada z informacji (dowód na łańcuch). Wyjątek:
+        # pośrednik w trójstronnej procedurze (art. 136 ust. 1-2 ustawy o VAT), którego towar nie wywozi się z Polski,
+        # wchodzi bez dowodu. Korekta do takiej faktury dziedziczy decyzję przez swój okres transakcji pierwotnej.
+        if k_21 is not None and not posrednik and faktura_id not in zerowe:
+            if okres_pozycji == okres:
+                if koryguje is None:
+                    wykluczone.append(
+                        f"WDT na fakturze {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: "
+                        "brak zapisanego dowodu wywozu w terminie albo stawka krajowa. Wpisz dowód wywozu albo popraw "
+                        "stawkę faktury na krajową."
+                    )
+                else:
+                    wykluczone.append(
+                        f"Korekta {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: w łańcuchu "
+                        "nie ma dowodu wywozu w terminie, więc zwiększenie idzie ze stawką krajową."
+                    )
             k_21 = None
+        if k_21 is not None and okres_pozycji != okres:
+            k_21 = None
+        # Usługa np II z tej samej faktury (k_12) zostaje, bo należy do miesiąca wiersza (art. 100 ust. 1 pkt 4).
+        if k_12 is not None and okres_pozycji != okres:
+            k_12 = None
+        if k_21 is None and k_12 is None:
+            continue
         if rodzaj_id == "vat_ue" and kod_kraju == "PL" and (k_21 is not None or k_12 is not None):
             raise VatUeError(
                 f"Faktura {dowod} ma nabywcę z numerem VAT UE PL. Informacja VAT-UE "
