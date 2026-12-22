@@ -331,6 +331,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0413_regula_zakupu_podstawa",
         "0414_uzupelnienie_dowodu_dekretu",
         "0417_call_off_nr_wlasny_nieobowiazkowy",
+        "0418_znacznik_podmiotu_chorobowa_wspolnika",
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
         "0424_dowod_wywozu_przemieszczenia",
