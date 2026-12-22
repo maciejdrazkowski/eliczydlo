@@ -83,7 +83,7 @@ def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, us
         "/vat-ue/generuj",
         data={"csrf": csrf, "token_operacji": TOKEN, "okres": "2026-09", "rodzaj": "VAT-UE"},
     )
-    assert "informacja VAT-UE nie powstaje" in odp.text
+    assert "nie ma pozycji do informacji VAT-UE: informacja nie powstaje" in odp.text
     liczba = baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0]
     assert liczba == 0, "odmowa nie może zostawić wiersza informacji"
 
