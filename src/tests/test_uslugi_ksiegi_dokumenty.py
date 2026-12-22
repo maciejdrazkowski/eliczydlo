@@ -1675,6 +1675,29 @@ def test_cofniete_rozliczenie_jednej_faktury_rozdzialu_domyka_tylko_ja(
     assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_drugiej).rozliczony
 
 
+def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł rozdzielony na FZ 7/2027 i FZ 8/2027, jeszcze niedomknięty. Ten sam wydatek nie może być
+    też zwrotem nadpłaty zaliczki (dwa zapisy naraz). Odmowa idzie przed zapisem: bez dekretu i bez ruchu zaliczki."""
+    cfg, conn = spolka
+    pozycja_id, faktura_1, _faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki z wyciągu"),
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_1,
+        )
+
+    assert odmowa.value.kod == "ksiegi.pozycja_przypisana"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+
+
 def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

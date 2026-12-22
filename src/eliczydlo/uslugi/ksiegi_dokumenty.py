@@ -3602,8 +3602,10 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
          WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL)
         UNION ALL
         SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?
+        UNION ALL
+        SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?
         """,
-        (pozycja_id, pozycja_id),
+        (pozycja_id, pozycja_id, pozycja_id),
     ).fetchone()
     if przypisana is not None:
         raise KsiegiError(
