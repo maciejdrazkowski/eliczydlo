@@ -798,12 +798,14 @@ def test_baza_drugiej_firmy_nieotwieralna_daje_ekran_awaryjny_a_nie_brak_okna(
     )
     uchwyty: dict[str, object] = {}
     aplikacja._wystartuj(cfg, None, uchwyty)
-    qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+    # `_wystartuj` startuje wątek jako ostatnia rzecz, więc od tego miejsca wątek żyje i `finally` musi go zatrzymać,
+    # także gdy któraś z asercji poniżej padnie.
     przelacznik = uchwyty["przelacznik"]
-    assert isinstance(przelacznik, PrzelacznikPodmiotu)
-    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
-
     try:
+        qtbot.waitUntil(lambda: len(okna) == 1, timeout=10000)
+        assert isinstance(przelacznik, PrzelacznikPodmiotu)
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
         with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=10000):
             przelacznik.przelacz(NIP_B)
         qtbot.waitUntil(lambda: len(awaryjne) == 1, timeout=10000)
