@@ -657,6 +657,15 @@ def test_dialog_zwraca_wybrany_sposob_i_posrednika(qtbot):
     assert dialog.posrednik() is True
 
 
+def test_dialog_profilu_nie_zgaduje_formy_ani_statusu_vat(qtbot):
+    """Nowy profil nie ma domyślnej formy opodatkowania ani statusu VAT: pierwsza pozycja listy nie jest
+    wyborem. Bez wyboru zatwierdzenie odmawia, więc program nie zapisze z góry liniowego czynnego."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog._forma.currentIndex() == -1
+    assert dialog._status_vat.currentIndex() == -1
+
+
 def _metoda_kasowa_w_bazie(sciezka_bazy, id_profilu: int) -> int | None:
     conn = db.polacz(sciezka_bazy)
     try:

@@ -110,7 +110,7 @@ def test_formularz_profilu_nie_zaznacza_formy_statusu_ani_jpk(klient, konto, csr
     """Pola, od których zależy zaliczka PIT i składka zdrowotna, nie mają zaznaczenia z góry (program nie zgaduje).
     Dotyczy obu formularzy, dodania profilu i zaplanowania zmiany.
 
-    MUTACJA-DOWOD: usunięcie `and not bez_domyslnej` z makra `wybor` zaznacza pierwszy przełącznik i test czerwieni."""
+    MUTACJA-DOWOD: warunek `or (not wybrana and loop.first)` w makrze `wybor` zaznacza pierwszy przełącznik i test czerwieni."""
     strona = klient.get("/profile-podatkowe").text
     for nazwa in ("forma_opodatkowania", "status_vat", "czestotliwosc_jpk"):
         radia = re.findall(rf'<input type="radio" name="{nazwa}"[^>]*>', strona)
@@ -126,9 +126,11 @@ def test_bez_formy_opodatkowania_odmowa_bez_zapisu(klient, konto, csrf_sesji, us
 
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
-    przełącznik segmentowy formularza kartotek ma więc `required`."""
+    przełącznik segmentowy formularza kartotek ma więc `required`. Pusta kartoteka nie ma zapisanej
+    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem."""
     radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
     assert radia and all(" required" in r for r in radia)
+    assert not any(" checked" in r for r in radia)
 
 
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):

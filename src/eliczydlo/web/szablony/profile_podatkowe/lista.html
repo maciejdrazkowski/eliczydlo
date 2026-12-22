@@ -13,9 +13,9 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% macro pola_profilu(prefiks, zmiana=False) %}
   {{ pole("obowiazuje_od", "Obowiązuje od", dzisiaj, typ="date", prefiks=prefiks) }}
-  {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks, bez_domyslnej=True) }}
-  {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks, bez_domyslnej=True) }}
-  {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks, bez_domyslnej=True) }}
+  {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
+  {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
+  {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
   {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}

@@ -197,6 +197,7 @@ class RaportPullDialog(QDialog):
             uklad.addWidget(QLabel(f"<b>Kwarantanna (błąd XSD): {len(wynik.kwarantanna)}</b>"))
 
         uklad.addWidget(QLabel(f"Pominięte (już znane): {wynik.juz_znane_pominiete}"))
+        uklad.addWidget(QLabel(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}"))
 
         #: bliźniak /, ten sam mechanizm — `ostrzezenia_bezpieczenstwa`
         # jedzie w `WynikPull` od (usunięty stamtąd `print` w
@@ -208,13 +209,15 @@ class RaportPullDialog(QDialog):
             etykieta.setWordWrap(True)
             uklad.addWidget(etykieta)
 
-        if wynik.nowe or wynik.kwarantanna:
+        if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
             for nr in wynik.nowe:
                 lista.addItem(f"NOWA        {nr}")
             for nr in wynik.kwarantanna:
                 lista.addItem(f"KWARANTANNA {nr}")
+            for opis in wynik.konflikty_rejestru:
+                lista.addItem(f"KONFLIKT    {opis}")
             uklad.addWidget(lista)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
@@ -1190,7 +1193,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("", self._towar_art17)
-        formularz.addRow("Stawka VAT dostawy towaru (art. 17):", self._stawka)
+        formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)

@@ -468,6 +468,16 @@ def _sprawdz_sprzedaz_poza_zawieszeniem(
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
+def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
+    """Numer faktury niesie rok serii (FV/{rok}/N), a KSeF i katalog roku biorą go z numeru. Data wystawienia
+    w innym roku niż wybrany rok przeniosłaby fakturę do złego roku, więc odmowa idzie przed rezerwacją numeru."""
+    if dane.data_wystawienia.year != rok:
+        raise FakturyError(
+            f"Data wystawienia {dane.data_wystawienia.isoformat()} jest w innym roku niż wybrany rok serii ({rok}). "
+            "Numer faktury niesie rok serii, więc wybierz rok zgodny z datą wystawienia albo zmień datę.",
+            kod="faktury.wystaw_faktury")
+
+
 def _sprawdz_zgodnosc_serii(
     dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
 ) -> None:
@@ -503,6 +513,14 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
+    niekasowe = sorted({p.stawka_vat for p in probe.pozycje} - set(podatki_vat_kasowy.STAWKI_KASOWE))
+    if niekasowe:
+        raise FakturyError(
+            "Faktury nie wystawiono. Metoda kasowa rozlicza stawki 23, 8, 5, 0 i zw, a na fakturze jest "
+            f"{', '.join(niekasowe)}: program takiej faktury na metodzie kasowej nie rozlicza (art. 21 ust. 1 "
+            "ustawy o VAT), więc jej nie wystawia.",
+            kod="faktury.metoda_kasowa_stawka",
+        )
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
     except PodatkiError as blad:
@@ -648,6 +666,7 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    _sprawdz_rok_serii(probe, rok)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,

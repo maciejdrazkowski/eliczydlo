@@ -36,6 +36,7 @@ from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFa
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
@@ -651,6 +652,52 @@ def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2)
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'test', 'przetworzone')"
+    )
+    _koryguj(cfg, conn, ksef)
+
+def _wysylka_jpk_v7k(conn, okres: str, status: str) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES (?, 1, 'v7k.xml')", (okres,)
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', ?)",
+        (okres, status),
+    )
+
+def test_odmowa_gdy_jpk_v7k_miesiaca_korekty_wyslany(cfg, conn, ksef, fv2):
+    """Korekta FV/2026/2 z 600,00 zł na 900,00 zł netto dodaje 300,00 zł netto i 69,00 zł VAT (23 %) do
+    października. Wysłany JPK_V7K za 2026-10 nie może dostać takiej zmiany bez korekty pliku."""
+    przed = _liczba_faktur(conn)
+    _wysylka_jpk_v7k(conn, "2026-10", "przetworzone")
+    with pytest.raises(FakturyError, match="JPK_V7K za 2026-10 jest już złożony"):
+        _koryguj(cfg, conn, ksef)
+    assert _liczba_faktur(conn) == przed
+
+def test_odmowa_gdy_jpk_v7k_kwartalu_zlozony_w_koncu_kwartalu(cfg, conn, ksef, fv2):
+    """Deklaracja kwartalna siedzi w pliku za ostatni miesiąc kwartału. Plik za 2026-12 sumuje
+    październik (IV kwartał 2026), więc blokuje korektę z 2026-10 tak samo jak plik za 2026-10."""
+    _wysylka_jpk_v7k(conn, "2026-12", "przetworzone")
+    with pytest.raises(FakturyError, match="JPK_V7K za 2026-12 jest już złożony"):
+        _koryguj(cfg, conn, ksef)
+
+def test_odmowa_gdy_reczne_zlozenie_jpk_v7m_okresu(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
+    )
+    with pytest.raises(FakturyError, match="JPK_V7M za 2026-10 jest już złożony"):
+        _koryguj(cfg, conn, ksef)
+
+def test_odmowa_gdy_reczne_zlozenie_jpk_v7k_okresu(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", okres="2026-10", zlozono="2026-11-25", status="przyjete"
+    )
+    with pytest.raises(FakturyError, match="JPK_V7K za 2026-10 jest już złożony"):
+        _koryguj(cfg, conn, ksef)
+
+def test_odrzucone_zlozenie_jpk_nie_blokuje_korekty(cfg, conn, ksef, fv2):
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="odrzucone"
     )
     _koryguj(cfg, conn, ksef)
 

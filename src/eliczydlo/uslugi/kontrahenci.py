@@ -28,6 +28,7 @@ from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
@@ -177,6 +178,22 @@ def sprawdz_rachunek_i_zapisz(
         return wynik
 
 
+def _przekracza_prog(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, waluta: str, brutto: Decimal, prog: Decimal
+) -> bool:
+    """Czy faktura zakupu przekracza próg w złotych. Waluta obca idzie po kursie VAT (`kwoty_pln_zakupu`),
+    a bez kursu wynik nie jest znany, więc faktura zostaje na liście: program nie zgaduje, że jest poniżej progu."""
+    if waluta == "PLN":
+        return brutto > prog
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > prog
+
+
 def faktury_wymagajace_sprawdzenia(
     conn: sqlite3.Connection,
     *,
@@ -193,7 +210,10 @@ def faktury_wymagajace_sprawdzenia(
 
     Lista jest liczona z bazy, bez żadnego znacznika „sprawdzone" na
     fakturze: znacznik trzeba by utrzymywać, a wynik i tak da się
-    policzyć z zapisanych dowodów."""
+    policzyć z zapisanych dowodów.
+
+    Próg liczy się w złotych (`_przekracza_prog`): faktura w walucie obcej bez kursu
+    zostaje na liście, bo nie wiadomo, czy próg przekracza."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
     poprzednie = conn.row_factory
@@ -202,17 +222,15 @@ def faktury_wymagajace_sprawdzenia(
         wiersze = conn.execute(
             """
             SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
-                   f.brutto, f.data_wystawienia,
+                   f.brutto, f.waluta, f.data_wystawienia,
                    CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) > ?
-              AND NOT EXISTS (
+            WHERE NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
               )
             ORDER BY f.data_wystawienia, f.id
-            """,
-            (float(prog),),
+            """
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
@@ -228,6 +246,7 @@ def faktury_wymagajace_sprawdzenia(
             nr_ksef=w["nr_ksef"],
         )
         for w in wiersze
+        if _przekracza_prog(conn, w["id"], w["waluta"], Decimal(w["brutto"]), prog)
     ]
 
 
@@ -916,7 +935,7 @@ def komunikat_kosztu_faktury(
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek FROM wyciag_pozycja "
+            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
@@ -949,6 +968,7 @@ def komunikat_kosztu_faktury(
                     data=date.fromisoformat(w["data_waluty"]),
                     kwota=-kwota,
                     w_wykazie=w_wykazie,
+                    zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
                     dostawca_czynny=(
                         False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))
