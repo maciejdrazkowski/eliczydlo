@@ -792,6 +792,7 @@ def zbierz(
     P_62 deklaracji za miesiąc przed okresem, zob. `_p39_okresu`; bez takiej
     deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`, a bez wpisu odmowa).
     `z_nadwyzka=False` pomija P_39 (zbiera tylko ewidencję; `zbierz_kwartal` tak zbiera miesiące kwartału).
+    Dla okresu kwartalnego P_39 należy do deklaracji kwartalnej, którą liczy `zbierz_kwartal`, więc `zbierz` go nie szuka.
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
@@ -1201,7 +1202,9 @@ def zbierz(
             )
         )
 
-    p_39 = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
+    # Miesiąc kwartalnika niesie w ewidencji tylko swój wiersz, bez P_39: nadwyżka do przeniesienia to
+    # pole deklaracji kwartalnej, a ta czyta własny poprzedni kwartał w `zbierz_kwartal`.
+    p_39 = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres)) if z_nadwyzka and not kwartalny else _ZERO
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
