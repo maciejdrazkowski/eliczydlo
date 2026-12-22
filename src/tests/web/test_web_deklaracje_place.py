@@ -316,15 +316,16 @@ def test_wniosek_pit11_zla_data_to_komunikat_bez_wiersza(klient, konto, csrf_ses
 
 
 @pokrywa_mutacje("zapisz_wniosek_pit11")
-def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_regula_roku(
+def test_wniosek_pit11_po_koncu_roku_jest_przyjety_z_terminem_od_daty_wniosku(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
 ):
-    # Wypłata za 2026 jest, więc odmowę daje koniec roku, a nie brak wypłaty. Zegar 4.03.2027:
-    # wniosek z 3.03.2027 nie jest z przyszłości, zostaje tylko reguła roku (art. 42g ust. 1).
+    # Wypłata za 2026 jest. Wniosek z 8.01.2027 jest po końcu roku, ale art. 39 ust. 2 wiąże 14 dni z datą wniosku:
+    # termin 22.01.2027. Odmowa po końcu roku została usunięta w 62f5b1348 (ten sam wzorzec co test_place_pit11.py).
+    # Zegar 10.01.2027, żeby wniosek nie był z przyszłości.
     class _DzisiajPoWniosku(date):
         @classmethod
         def today(cls) -> date:
-            return date(2027, 3, 4)
+            return date(2027, 1, 10)
 
     _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
     monkeypatch.setattr(uslugi_place, "date", _DzisiajPoWniosku)
@@ -335,13 +336,13 @@ def test_wniosek_pit11_po_koncu_roku_to_odmowa_z_regula_roku(
         "/pit11/wniosek",
         rok="2026",
         pesel=PESEL_PRACOWNIK,
-        data_wniosku="2027-03-03",
+        data_wniosku="2027-01-08",
     )
 
-    assert "komunikat-blad" in odp.text, odp.text
-    assert "przychodzi po końcu 2026 r." in tekst_widoczny(odp.text)
-    assert "Informacja do" not in tekst_widoczny(odp.text)
-    assert wiersze(ustawienia, "SELECT count(*) FROM wniosek_pit11") == [(0,)]
+    assert odp.status_code == 200, odp.text
+    assert "Informacja do 22.01.2027" in tekst_widoczny(odp.text)
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT rok, data_wniosku FROM wniosek_pit11") == [(2026, "2027-01-08")]
 
 
 @pokrywa_mutacje("wystaw_pit11")

@@ -1801,6 +1801,7 @@ def zadekretuj(
     token_operacji: str = Form(""),
     konto_przychodu: str = Form(""),
     termin: str = Form(""),
+    forma_zaplaty: str = Form(""),
 ) -> Response:
     konto = konto_przychodu.strip()
     if not konto:
@@ -1822,6 +1823,7 @@ def zadekretuj(
                 kontekst=kon.kontekst(f"strona: zadekretowanie faktury sprzedaży id {faktura_id}"),
                 konto_przychodu=konto,
                 termin=date.fromisoformat(termin_iso),
+                forma_zaplaty=forma_zaplaty,
             )
             return {"wynik": f"Zadekretowano: dekret {wynik.dekret_id}."}
 

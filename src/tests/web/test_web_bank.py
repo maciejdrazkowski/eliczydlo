@@ -800,6 +800,8 @@ def test_regula_dodanie_i_usuniecie_zapisuje_w_bazie(klient, csrf_sesji, ustawie
 def test_odrzucenie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Odmowa „brak propozycji” nic nie zapisuje, więc token zostaje otwarty: gdy pojawi się reguła
     tytułu, poprawione wysłanie tym samym tokenem odrzuca propozycję."""
+    # Rachunek w kartotece z walutą: bez niego odmowa mówi o rachunku, a nie o braku propozycji.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis="DRA 26M10 bez rachunku")
     dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "od", "pozycja_id": str(pozycja_id)}
 

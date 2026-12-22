@@ -1442,6 +1442,7 @@ def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
         faktura_id=args.faktura_id,
         termin=date.fromisoformat(args.termin),
         konta={"przychod": args.konto_przychodu},
+        forma_zaplaty=args.forma_zaplaty,
     )
     print(
         f"Faktura sprzedaży id={args.faktura_id} zadekretowana: dekret "
@@ -1494,6 +1495,8 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             srodek_trwaly=args.srodek_trwaly == "tak",
             konto_zaliczek=args.konto_zaliczek,
             zaliczki=tuple(args.zaliczki or ()),
+            nie_rozlicza_zaliczek=args.nie_rozlicza_zaliczek,
+            w_biezacym_okresie=args.w_biezacym_okresie,
         )
     except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
@@ -18312,6 +18315,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_dekret_sprzedaz.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
     )
+    ksiegi_dekret_sprzedaz.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help="wymagane dla faktury zaliczkowej (ZAL): na które konto wpłynęła zaliczka (rachunek 130, kasa 100, "
+        "mpp: VAT na 131, reszta na 130)",
+    )
 
     ksiegi_dekret_zakup = ksiegi_dekret_sub.add_parser(
         "zakup",
@@ -18338,6 +18346,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         dest="zaliczki",
         metavar="ID",
         help="id zaliczki od tego dostawcy, którą ta faktura końcowa rozlicza (można podać wiele razy)",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--nie-rozlicza-zaliczek",
+        action="store_true",
+        help="faktura od dostawcy z otwartą zaliczką, która jej nie dotyczy (inna dostawa); bez tej decyzji i bez "
+        "--zaliczka program odmawia",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--w-biezacym-okresie",
+        action="store_true",
+        help="faktura w złotych z dniem wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
