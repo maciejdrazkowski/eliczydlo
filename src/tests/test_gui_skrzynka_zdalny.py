@@ -18,6 +18,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db, dziennik
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
@@ -64,7 +65,7 @@ def _ostatni_wpis(sciezka_bazy) -> dict:
     return json.loads(str(wpisy[-1]["dane_po"]))
 
 
-def test_uchwala_z_ekranu_zapisuje_date_bilansu_na_serwerze(qtbot, zdalny):
+def test_uchwala_z_ekranu_zapisuje_date_bilansu_na_serwerze(qtbot, zdalny, monkeypatch):
     """Uchwała z dniem bilansowym wpisana w oknie zdalnym: na serwerze w dzienniku
     stoi data bilansu jako data, a puste kwoty jako brak danych (null)."""
     watek, sciezka_bazy = zdalny
@@ -73,10 +74,19 @@ def test_uchwala_z_ekranu_zapisuje_date_bilansu_na_serwerze(qtbot, zdalny):
     ekran._zdarzenie_rodzaj.setCurrentIndex(ekran._zdarzenie_rodzaj.findData("uchwala_zatwierdzenia"))
     ekran._zdarzenie_data.setDate(QDate(2027, 6, 30))
     ekran._zdarzenie_bilans.setText("2026-12-31")
+    # Zapis zdarzenia pyta o potwierdzenie rodzaju i daty (okno, nie serwer); test je potwierdza.
+    pytania: list[str] = []
+
+    def _potwierdz(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", _potwierdz)
 
     ekran._przycisk_zdarzenie.click()
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=20000)
 
+    assert len(pytania) == 1 and "2027-06-30" in pytania[0]
     assert _ostatni_wpis(sciezka_bazy) == {
         "rodzaj": "uchwala_zatwierdzenia",
         "data": "2027-06-30",

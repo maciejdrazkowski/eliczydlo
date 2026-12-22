@@ -108,6 +108,8 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     assert panel._wybor_przyczyny.isHidden() and not panel._pasek_zpa.isVisibleTo(panel)
     _uzupelnij_dane_osoby(sciezka_bazy)
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
@@ -146,6 +148,8 @@ def test_zwua_bez_daty_konca_tytulu_pokazuje_odmowe_bez_pliku(
     assert not panel._wybor_przyczyny.isHidden()
     panel._wybor_przyczyny.setCurrentIndex(panel._wybor_przyczyny.findData("100"))
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: "nie powstało" in panel._komunikat.text(), timeout=10000)
 
@@ -191,6 +195,8 @@ def test_zua_pracownika_zapisuje_plik_i_wpis_dziennika_w_obu_formach(
     qtbot.waitUntil(lambda: panel._wybor_osoby.findData(umowa_id) != -1, timeout=10000)
 
     panel._wybor_osoby.setCurrentIndex(panel._wybor_osoby.findData(umowa_id))
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
