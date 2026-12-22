@@ -310,6 +310,27 @@ def test_limit_kup_tworcy_roku_przycina_kup_autorski_do_120000(jdg, rejestr_2027
     ) == Decimal("120000")
 
 
+def test_limit_kup_tworcy_liczy_zwolnienie_mlodych_z_art_22_ust_9aa(jdg, rejestr_2027):
+    """Art. 22 ust. 9aa: w limicie 120 000 zł jest też przychód zwolniony z art. 21 ust. 1 pkt 148 lit. a (umowa o pracę,
+    osoba przed 26. rokiem życia, limit 85 528 zł). Lista 1 (marzec, wypłata 10.04): 85 528 zł wynagrodzenia bez praw
+    autorskich, cały limit zwolnienia, zatwierdzona. Lista 2 (kwiecień, wypłata 10.05): autorskie 200 000 zł. Składki E/R/C
+    13,71 % × 200 000 = 27 420 zł, KUP twórcy 50 % × (200 000 − 27 420) = 86 290 zł, ale w roku zostaje
+    120 000 − 85 528 = 34 472 zł. Obciążenie roku: 85 528 + 34 472 = 120 000 zł. Bez zwolnienia w limicie byłoby 86 290 zł."""
+    cfg, conn = jdg
+    umowa = _umowa(cfg, conn, pesel=PESEL_MLODY, kup="tworca")
+    lista1 = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
+    _pozycja(cfg, conn, lista_id=lista1, umowa_id=umowa, brutto="85528")
+    _zatwierdz(cfg, conn, lista1, date(2027, 4, 10))
+
+    lista2 = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-05-10")
+    pozycja2 = _pozycja(cfg, conn, lista_id=lista2, umowa_id=umowa, brutto="200000", autorskie_tekst="200000")
+    assert _pozycja_wiersz(conn, pozycja2)["kup_autorski"] == Decimal("34472.00")
+    _zatwierdz(cfg, conn, lista2, date(2027, 5, 10))
+    assert lista_plac.obciazenie_limitu_kup_roku(
+        conn, _ubezpieczony_umowy(conn, umowa), rok=2027
+    ) == Decimal("120000")
+
+
 def test_pit2_u_dwoch_platnikow_pomniejsza_o_polowe(jdg, rejestr_2027):
     """Zaliczka u jednego płatnika (1/12 = 300 zł) jest o 150 zł wyższa niż u dwóch (1/24 = 150 zł)."""
     cfg, conn = jdg
