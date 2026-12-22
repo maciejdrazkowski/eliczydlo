@@ -509,7 +509,7 @@ def wylicz(
     pkt 148 albo 152–154 nie wyłącza tego limitu (ust. 2a). Powołanie i dzieło go nie mają: art. 83 ust. 1 i 2
     obejmuje płatnika z art. 85 ust. 1–13, a powołanie bez umowy o pracę do niego nie należy.
     `pit2_art_83` to PIT-2 dla zaliczki z art. 83 ust. 2b; bez niego (None) idzie `pit2`. Zaliczka z art. 83 ma swój
-    1/12 niezależnie od wniosku z art. 31c, więc wołajcy podaje go osobno.
+    1/12 niezależnie od wniosku z art. 31c, więc wołający podaje go osobno.
     `miesiac_przed` to wcześniejsze pozycje tego miesiąca z zatwierdzonych list; limit liczy się z ich sum i
     odejmuje ich składkę zdrowotną (KUP i 1/12 raz w miesiącu). `None` znaczy, że to pierwsza pozycja.
 
