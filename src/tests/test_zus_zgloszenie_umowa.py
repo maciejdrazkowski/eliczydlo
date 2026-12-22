@@ -876,6 +876,19 @@ def _wspolnik_z_wlascicielem(cfg, conn, kontekst, *, tytul: str, chorobowa: bool
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
     )
     assert uid is not None
+    # Wspólnik jednoosobowej spółki z o.o. jest zapisywany w kartotece przez swoją działalność (JDG, `_ma_jdg`,
+    # b808cf458): okres 05 10 00 od 14.07.2026 nakłada się na wspólnictwo od 1.09.2026, więc tytuł składek jest wymagany
+    # i wybiera go test.
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe", "zdrowotne"),
+    )
     _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA)
     podatki_wspolnik.zapisz_okres(
         conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek=tytul
