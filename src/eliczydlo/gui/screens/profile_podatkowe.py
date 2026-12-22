@@ -728,6 +728,9 @@ class EkranProfilePodatkowe(QWidget):
             _POL_DORECZENIE_POSTEPOWANIA,
             _POL_KURS_ODCZYT,
             _POL_PODSTAWA_ODCZYT,
+            _POL_KURS,
+            _POL_PODSTAWA,
+            _POL_PODMIOT_POWIAZANY,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 

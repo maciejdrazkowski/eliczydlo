@@ -30,6 +30,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_DANE,
     _POL_METODA,
+    _POL_PODSTAWA,
     EkranProfilePodatkowe,
     _ProfilDialog,
 )
@@ -924,3 +925,32 @@ def test_okno_wpisuje_doreczenie_119g_tylko_dla_wpisu_bez_daty(qtbot, watek_goto
     conn = db.polacz(sciezka_bazy)
     assert [w.data_doreczenia for w in uslugi_postepowania.lista(conn)] == [date(2027, 3, 10)]
     conn.close()
+
+
+def test_odmowa_podstawy_zaliczek_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Odmowa zapisu podstawy zaliczek (dochód „12o000”, nie jest kwotą) ma trafić do routera tego ekranu
+    i zdjąć zasłonę. Odbiorca domyślny stoi tu w roli `OknoGlowne._blad`, który pokazuje komunikat, ale
+    nie odblokowuje ekranu profili; ma nic nie dostać.
+
+    MUTACJA-DOWOD: usunięcie `_POL_PODSTAWA` z listy `router.zarejestruj` w `__init__` wysyła błąd do odbiorcy
+    domyślnego (`domyslne == [_POL_PODSTAWA]`) i zostawia zasłonę widoczną."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    domyslne: list[object] = []
+    watek.router_bledow.ustaw_domyslnego(lambda id_polecenia, _wyjatek: domyslne.append(id_polecenia))
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    odpowiedzi = iter([("12o000", True), ("", True)])
+    monkeypatch.setattr(QInputDialog, "getInt", lambda *args, **kwargs: (2027, True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: next(odpowiedzi))
+    ekran._zapisz_podstawe()
+
+    qtbot.waitUntil(lambda: not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
+    assert domyslne == []
+    assert ekran._przycisk_podstawa.isEnabled()
