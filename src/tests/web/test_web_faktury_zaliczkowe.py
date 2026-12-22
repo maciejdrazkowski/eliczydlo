@@ -392,6 +392,36 @@ def test_roz_z_numerem_zaliczki_i_terminem_zleca_oba_pola(klient, csrf_sesji, us
     assert parametry["termin"] == "2026-09-04"
 
 
+@pokrywa_mutacje("wystaw_zaliczke_z_formularza")
+@JDG
+def test_roz_z_terminem_dociera_do_adaptera_przez_workera(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """R192#3, C249#11: zadanie ROZ wykonuje worker i niesie numer zaliczki oraz termin do adaptera. Adapter jest
+    atrapą, która zapisuje argumenty i odmawia, więc bez KSeF; prawdziwe wykonanie kończy się w tym samym miejscu."""
+    from eliczydlo.bledy import FakturyError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
+    wywolania: list[dict[str, Any]] = []
+
+    def atrapa(cfg, conn, **kwargs):
+        wywolania.append(kwargs)
+        raise FakturyError("atrapa: adapter dostał argumenty")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", rodzaj="ROZ", zaliczki=numer, termin="2026-09-04"
+    )
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=dane).status_code == 200
+
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert [(w["rodzaj"], w["zaliczki"], w["termin"]) for w in wywolania] == [("ROZ", numer, "2026-09-04")]
+
+
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
 def test_usluga_budowlana_zaznaczona_idzie_do_zadania_jako_prawda(klient, csrf_sesji, ustawienia, forma_prawna):
