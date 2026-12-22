@@ -288,9 +288,15 @@ def test_timery_maja_nazwy_ktore_czyta_program(cfg_serwera):
 POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
     {
         ("firma", "adres"),
+        ("faktura", "logo"),
+        ("faktura", "znak_wodny"),
+        ("podatnik", "imie"),
+        ("podatnik", "nazwisko"),
         ("podatnik", "data_urodzenia"),
         ("podatnik", "email"),
         ("podatnik", "adres_zamieszkania"),
+        ("dzialalnosc", "data_rozpoczecia"),
+        ("dzialalnosc", "status_vat"),
         ("jpk", "kwota_przychodu_2024"),
         ("jpk", "kod_urzedu_skarbowego"),
         ("zus", "rachunek_skladkowy"),
@@ -345,6 +351,19 @@ def test_pola_firmy_przepisane_z_configu_laptopa(cfg_serwera, sekcja):
     serwer_bez = {k: v for k, v in serwer.items() if k not in uzupelniane}
     wzor_bez = {k: v for k, v in wzor.items() if k not in uzupelniane}
     assert serwer_bez == wzor_bez
+
+
+def test_wzor_serwera_nie_nosi_cudzych_danych_urzedu_i_firmy(cfg_serwera):
+    # Imię, nazwisko, data rozpoczęcia i status VAT we wzorze są puste: program odmawia, zamiast wysłać do urzędu
+    # dane z przykładowego configu (AGENTS.md, reguła 5).
+    with pytest.raises(core_config.KonfiguracjaError, match="imie"):
+        cfg_serwera.podatnik_imie
+    with pytest.raises(core_config.KonfiguracjaError, match="nazwisko"):
+        cfg_serwera.podatnik_nazwisko
+    with pytest.raises(core_config.KonfiguracjaError, match="data_rozpoczecia"):
+        cfg_serwera.data_rozpoczecia
+    with pytest.raises(core_config.KonfiguracjaError, match="status_vat"):
+        cfg_serwera.status_vat
 
 
 @pytest.mark.parametrize("sekcja, klucz", sorted(POLA_UZUPELNIANE_NA_SERWERZE))

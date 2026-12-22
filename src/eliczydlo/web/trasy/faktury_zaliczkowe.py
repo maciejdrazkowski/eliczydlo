@@ -31,7 +31,10 @@ _RODZAJE = {"ZAL": "faktura zaliczkowa", "ROZ": "faktura rozliczeniowa"}
 
 
 def _fraza(srodowisko: str, nip: str) -> str:
-    return f"WYSLIJ {srodowisko.upper()} {nip}"
+    """Fraza wysyłki z NIP nabywcy bez myślników i spacji, jak każe etykieta formularza. Pole bywa z myślnikami,
+    więc fraza bierze z niego same cyfry; zgodność z tym, co człowiek wpisze, sprawdza `sprawdz_potwierdzenie`."""
+    cyfry = "".join(znak for znak in nip if znak.isdigit())
+    return f"WYSLIJ {srodowisko.upper()} {cyfry}".rstrip()
 
 
 @router.get(EKRAN.sciezka)
@@ -173,7 +176,10 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            parametry["termin"] = termin
+            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
+            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            if termin.strip():
+                parametry["termin"] = termin.strip()
         try:
             zadanie = kolejka.zlec(
                 kon.conn,

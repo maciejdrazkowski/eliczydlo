@@ -249,6 +249,8 @@ class EkranWspolnicySpolki(QWidget):
             self._nazwa.clear()
             self._udzial.clear()
             self._od.clear()
+            # Forma wraca do "wybierz formę", żeby następny wspólnik nie dziedziczył poprzedniego wyboru.
+            self._forma.setCurrentIndex(0)
             self.odswiez_liste()
         elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ):
             self._do.clear()
@@ -293,6 +295,7 @@ class EkranWspolnicySpolki(QWidget):
                 f"zaliczka za miesiąc {formatuj_kwote(z.zaliczka)} zł"
                 for z in zaliczki
             )
+            + f"\n{zaliczki[0].zastrzezenie}"
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:

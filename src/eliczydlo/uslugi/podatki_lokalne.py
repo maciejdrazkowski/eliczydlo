@@ -245,7 +245,7 @@ def _decyzja_po_id(conn: sqlite3.Connection, decyzja_id: int) -> Decyzja:
         (decyzja_id,),
     ).fetchone()
     raty = tuple(
-        Rata(termin=date.fromisoformat(termin), kwota=Decimal(grosze) / 100)
+        Rata(termin=date.fromisoformat(termin), kwota=(Decimal(grosze) / 100).quantize(Decimal("0.01")))
         for termin, grosze in conn.execute(
             "SELECT termin, kwota_grosze FROM podatek_lokalny_rata "
             "WHERE decyzja_id = ? ORDER BY termin",

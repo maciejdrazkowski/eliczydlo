@@ -57,26 +57,48 @@ def _ustal_polityke(conn: sqlite3.Connection) -> None:
     )
 
 
-@pytest.fixture
-def spolka(tmp_path: Path):
-    """Spółka z okresem obrotowym 2027 (1.01 do 31.12.2027), planem kont i polityką."""
+def _zaloz_spolke(katalog: Path, okresy: list[tuple[str, date, date]]) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z podanymi okresami obrotowymi, planem kont i polityką."""
     wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
+        katalog,
         kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
         nip=NIP_TESTOWY_SPOLKA,
         nazwa="Testowa spółka likwidacyjna",
-        data_rozpoczecia=_START,
+        data_rozpoczecia=okresy[0][1],
         forma_prawna="sp_zoo",
     )
     cfg: Konfiguracja = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn: sqlite3.Connection = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
-    uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC)
-    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    for nazwa, od, do in okresy:
+        uslugi_ksiegi.otworz_okres_obrotowy(conn, kontekst=kontekst, nazwa=nazwa, data_od=od, data_do=do)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=okresy[0][1])
     _ustal_polityke(conn)
-    ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
+    ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=okresy[0][1])
+    return cfg, conn
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z okresem obrotowym 2027 (1.01 do 31.12.2027), planem kont i polityką."""
+    cfg, conn = _zaloz_spolke(tmp_path / "spolka", [("2027", _START, _KONIEC)])
     yield cfg, conn
     conn.close()
+
+
+@pytest.fixture
+def zaloz_spolke(tmp_path: Path):
+    """Fabryka spółek z własnymi okresami obrotowymi; każda w osobnym katalogu."""
+    polaczenia: list[sqlite3.Connection] = []
+
+    def zaloz(okresy: list[tuple[str, date, date]]) -> tuple[Konfiguracja, sqlite3.Connection]:
+        cfg, conn = _zaloz_spolke(tmp_path / f"spolka{len(polaczenia)}", okresy)
+        polaczenia.append(conn)
+        return cfg, conn
+
+    yield zaloz
+    for conn in polaczenia:
+        conn.close()
 
 
 @pytest.fixture
@@ -600,3 +622,78 @@ def _dywidenda(cfg: Konfiguracja, conn: sqlite3.Connection, **zmiany):
     )
     dane.update(zmiany)
     return uslugi_dywidenda.zapisz_dywidende(cfg, conn, **dane)
+
+
+def test_otwarcie_w_roku_kwietniowym_konczy_likwidacje_na_koncu_przyjetego_roku(zaloz_spolke):
+    """Rok obrotowy 1.04.2027 do 31.03.2028, otwarcie 30.09.2027. Rok podatkowy kończy się dniem przed
+    otwarciem (29.09.2027), więc okres jest skracany. Przyjęty rok kończy się 31.03.2028, czyli pierwotnym
+    końcem okresu (CIT art. 8 ust. 6). Okres likwidacji od 30.09.2027 do 31.03.2028. Dawny kod wpisywał
+    31.12.2027, czyli koniec roku kalendarzowego zamiast roku obrotowego."""
+    cfg, conn = zaloz_spolke([("2027/2028", date(2027, 4, 1), date(2028, 3, 31))])
+    wynik = _otworz(cfg, conn, data="2027-09-30")
+
+    assert wynik.koniec_okresu_likwidacji == date(2028, 3, 31)
+    assert _okresy(conn) == [
+        ("2027/2028", "2027-04-01", "2027-09-29", "otwarty"),
+        ("Likwidacja od 30.09.2027 do 31.03.2028", "2027-09-30", "2028-03-31", "otwarty"),
+    ]
+
+
+def test_otwarcie_bez_skracania_liczy_koniec_roku_od_dnia_przed_otwarciem(zaloz_spolke):
+    """Rok obrotowy 1.04.2027 do 31.03.2028 kończy się dniem przed otwarciem 1.04.2028, więc nic nie
+    skracamy. Przyjęty rok kończy się 31.03.2028 + 12 miesięcy = 31.03.2029. Okres likwidacji od 1.04.2028
+    do 31.03.2029. Dawny kod wpisywał 31.12.2028."""
+    cfg, conn = zaloz_spolke([("2027/2028", date(2027, 4, 1), date(2028, 3, 31))])
+    wynik = _otworz(cfg, conn, data="2028-04-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2029, 3, 31)
+    assert _okresy(conn) == [
+        ("2027/2028", "2027-04-01", "2028-03-31", "otwarty"),
+        ("Likwidacja od 01.04.2028 do 31.03.2029", "2028-04-01", "2029-03-31", "otwarty"),
+    ]
+
+
+def test_otwarcie_przyjmuje_okres_likwidacji_juz_zalozony_dokladnie_od_dnia_otwarcia(zaloz_spolke):
+    """Okresy 2027 i 2028 (kalendarzowe) są już założone. Otwarcie 1.01.2028: okres 2027 kończy się dniem
+    przed otwarciem, więc nie jest skracany. Przyjęty rok kończy się 31.12.2027 + 12 miesięcy = 31.12.2028.
+    Okres 2028 leży dokładnie od 1.01.2028 do 31.12.2028, więc jest okresem likwidacji. Dawny kod próbował
+    założyć drugi okres na tym przedziale i wpadał w wyzwalacz nakładania okresów."""
+    cfg, conn = zaloz_spolke(
+        [
+            ("2027", date(2027, 1, 1), date(2027, 12, 31)),
+            ("2028", date(2028, 1, 1), date(2028, 12, 31)),
+        ]
+    )
+    wynik = _otworz(cfg, conn, data="2028-01-01")
+
+    id_2028 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2028'").fetchone()[0]
+    assert wynik.okres_likwidacji_nazwa == "2028"
+    assert wynik.koniec_okresu_likwidacji == date(2028, 12, 31)
+    assert _okresy(conn) == [
+        ("2027", "2027-01-01", "2027-12-31", "otwarty"),
+        ("2028", "2028-01-01", "2028-12-31", "otwarty"),
+    ]
+    otwarta = uslugi_likwidacja.stan(conn)
+    assert otwarta is not None
+    assert otwarta.okres_id == id_2028
+
+
+def test_otwarcie_odmawia_gdy_okres_likwidacji_nachodzi_na_inny_okres(zaloz_spolke):
+    """Okresy 2027 i 1.01.2028 do 30.06.2028. Otwarcie 1.01.2028 wymaga okresu do 31.12.2028, który nachodzi
+    na okres z 1.01 do 30.06.2028 i nie jest jego dokładnym odpowiednikiem. Odmowa domenowa przed zapisem,
+    bez zmiany okresów i bez wpisu likwidacji. Dawny kod wyrzucał wyjątek bazy z wyzwalacza."""
+    cfg, conn = zaloz_spolke(
+        [
+            ("2027", date(2027, 1, 1), date(2027, 12, 31)),
+            ("2028 do czerwca", date(2028, 1, 1), date(2028, 6, 30)),
+        ]
+    )
+    okresy_przed = _okresy(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn, data="2028-01-01")
+
+    assert blad.value.kod == "likwidacja.okres_nachodzi"
+    assert "2028 do czerwca" in str(blad.value)
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None

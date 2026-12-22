@@ -91,6 +91,14 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_WLASCICIELA)) == 0
     capsys.readouterr()
 
+    # Zbieg z JDG bez wybranego tytułu składek: ZUA odmawia z poleceniem i pliku nie zapisuje.
+    assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 1
+    assert "--tytul-skladek" in capsys.readouterr().out
+    assert not (repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml").exists()
+
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
+    capsys.readouterr()
+
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 0
     plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml"
     assert plik.is_file()
@@ -138,6 +146,22 @@ def test_skladka_wspolnika_przez_cli_i_brak_okresu(repo, monkeypatch, capsys, pr
 
     assert _uruchom(repo, "podatki", "wspolnik-skladka", "--miesiac", "2027-02") == 0
     assert "brak okresu wspólnika" in capsys.readouterr().out
+
+
+def test_chorobowa_wspolnika_przez_cli_w_najnowszym_okresie(repo, monkeypatch, capsys):
+    """C065#10: `podatki wspolnik-okres --chorobowa tak` zapisuje odpowiedź w najnowszym okresie i wpis w dzienniku.
+    Odpowiedź z `--od` to błąd, bo ustawia ją istniejący okres."""
+    _wlasciciel_z_jdg(repo, monkeypatch)
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--chorobowa", "tak") == 0
+    assert _zapytaj(repo, "SELECT chorobowa FROM okres_wspolnika")[0]["chorobowa"] == 1
+    assert len(_dziennik(repo, "okres_wspolnika_chorobowa")) == 1
+    capsys.readouterr()
+
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--chorobowa", "nie") == 1
+    assert "BŁĄD" in capsys.readouterr().out
 
 
 def test_zwua_po_zamknieciu_przez_cli(repo, monkeypatch, capsys):
