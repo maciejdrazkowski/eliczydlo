@@ -893,9 +893,12 @@ class EkranFakturyZakupu(QWidget):
             )
         elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
             self._ustaw_zajety(False)
-            # Przejęcie i powrót nie zwracają nic, ustanie i rozliczenie zwracają (id, numer WEW).
-            dokument = f" Dokument: {wynik[1]}." if isinstance(wynik, tuple) else ""
-            QMessageBox.information(self, "Magazyn call-off", f"Zapisano zdarzenie wysyłki call-off.{dokument}")
+            # Przejęcie i powrót zwracają numer zdarzenia (do anulowania), ustanie i rozliczenie (id, numer WEW).
+            if isinstance(wynik, tuple):
+                tekst = f"Zapisano zdarzenie wysyłki call-off. Dokument: {wynik[1]}."
+            else:
+                tekst = f"Zapisano zdarzenie wysyłki call-off, numer zdarzenia {wynik} (do anulowania)."
+            QMessageBox.information(self, "Magazyn call-off", tekst)
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
@@ -1609,10 +1612,17 @@ class EkranFakturyZakupu(QWidget):
             )
         elif p["rodzaj"] == "ustanie":
             wykonanie = partial(
-                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"], wartosc=p["wartosc"]
+                polecenia.ustanie_call_off,
+                call_off_id=numer,
+                data=dzien,
+                powod=p["powod"],
+                wartosc=p["wartosc"],
+                nr_vat_wlasny=p["nr_vat_wlasny"],
             )
         elif p["rodzaj"] == "rozlicz":
-            wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)
+            wykonanie = partial(
+                polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien, nr_vat_wlasny=p["nr_vat_wlasny"]
+            )
         else:
             QMessageBox.warning(self, "Zdarzenie wysyłki", "Wybierz rodzaj zdarzenia.")
             return
@@ -1637,11 +1647,17 @@ class EkranFakturyZakupu(QWidget):
     def _opis_otwartych(wysylki) -> str:
         if not wysylki:
             return "Brak otwartych wysyłek call-off."
-        return "\n".join(
-            f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
-            f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
-            for w in wysylki
-        )
+        wiersze: list[str] = []
+        for w in wysylki:
+            wiersze.append(
+                f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
+                f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
+            )
+            # Numer zdarzenia podaje się do anulowania przejęcia albo powrotu.
+            wiersze.extend(
+                f"  zdarzenie {z.id}: {z.rodzaj} {z.data.isoformat()}, {z.wartosc} zł" for z in w.zdarzenia
+            )
+        return "\n".join(wiersze)
 
     def _pokaz_wynik_przemieszczenia(self, wynik) -> None:
         QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)

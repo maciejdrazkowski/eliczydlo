@@ -42,7 +42,9 @@ def test_dialog_zdarzenia_wysylki_startuje_bez_wartosci_domyslnych(qtbot):
     dialog = dialogi_ksef.CallOffZdarzenieDialog()
     qtbot.addWidget(dialog)
 
-    assert dialog.parametry() == {"rodzaj": "", "id": "", "data": "", "wartosc": "", "powod": ""}
+    assert dialog.parametry() == {
+        "rodzaj": "", "id": "", "data": "", "wartosc": "", "powod": "", "nr_vat_wlasny": "",
+    }
 
 
 @pytest.fixture
@@ -127,13 +129,13 @@ def _zdarzenie_z_okna(qtbot, watek_z_wysylka, pomost_zadan, monkeypatch, *, rodz
     ("rodzaj", "data", "wartosc", "powod", "dzisiaj", "zdarzenia", "przemieszczenia", "dokument"),
     [
         # Przejęcie: tylko zdarzenie, bez WDT. 4000 z 15 000 zł; reszta 11 000 zł zostaje w wysyłce.
-        ("przejecie", "2027-08-15", "4000,00", "", None,
+        ("przejecie", "2027-08-15", "4000,00", "", date(2027, 9, 1),
          [("przejecie", "2027-08-15", "4000.00")], [], None),
         # Powrót: tylko zdarzenie w ewidencji, bez WDT.
-        ("powrot", "2027-08-15", "4000,00", "", None,
+        ("powrot", "2027-08-15", "4000,00", "", date(2027, 9, 1),
          [("powrot", "2027-08-15", "4000.00")], [], None),
         # Ustanie przed terminem: WDT z art. 13 ust. 3 dnia zdarzenia za 4000 zł; podstawa niesie powód.
-        ("ustanie", "2027-08-15", "4000,00", "zbycie", None,
+        ("ustanie", "2027-08-15", "4000,00", "zbycie", date(2027, 9, 1),
          [], [("wdt", "2027-08-15", "4000.00", "art. 13 ust. 3 (art. 13k ust. 1, art. 13k ust. 2)", "WEW/2027/0001", 1)],
          "WEW/2027/0001"),
         # Rozliczenie po terminie: termin 10.01.2028, WDT dnia 11.01.2028 za całe 15 000 zł.
