@@ -594,26 +594,22 @@ def test_usuniecie_raportu_kasy_bez_zgodnego_potwierdzenia_to_odmowa(
 
 
 @JDG
-def test_raport_kasy_po_zapisie_daje_nowy_token_i_drugi_raport_sie_zapisuje(
+def test_raport_kasy_drugi_raport_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """C231#2: po zapisie raportu formularz dostaje nowy token (hx-swap-oob), więc drugi raport z innymi danymi
+    """Ten sam formularz z tym samym tokenem: drugi raport z innymi danymi
     jest nowym zapisem, a nie wynikiem pierwszego. Ręcznie: 1230,00 zł brutto przy 23 % to 1000,00 netto i 230,00 VAT;
-    615,00 zł brutto przy 23 % to 500,00 netto i 115,00 VAT. Bez poprawki drugi raport dostaje powtórkę."""
+    615,00 zł brutto przy 23 % to 500,00 netto i 115,00 VAT. Bez skrótu danych drugi raport dostałby powtórkę pierwszego."""
     pierwszy = klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},
     )
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-raport-kasy" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
-    assert nowy_token != TOKEN
 
     drugi = klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={
-            **_podstawa(csrf_sesji, nowy_token),
+            **_podstawa(csrf_sesji),
             "data_raportu": "2026-12-11",
             "brutto": "615,00",
             "stawka": "23",

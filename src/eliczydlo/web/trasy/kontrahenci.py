@@ -409,9 +409,10 @@ def zapisz_zaplate_bez_rachunku(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odnow_token="tok-zaplata-bez-rachunku")
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

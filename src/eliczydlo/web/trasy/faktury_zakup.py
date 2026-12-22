@@ -524,10 +524,11 @@ def dodaj_zagraniczna(
 
         # Odmowa domeny wycofuje zapis (`transakcja`), więc token zwalniamy: poprawiony formularz tym samym tokenem się wykona.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Faktura zagraniczna (poza KSeF)", wynik, stan, odnow_token="tok-zagraniczna"
+        request, "Faktura zagraniczna (poza KSeF)", wynik, stan
     )
 
 
@@ -567,10 +568,11 @@ def odliczenie_importu(
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Prawo do odliczenia importu", wynik, stan, odnow_token="tok-odliczenie-importu"
+        request, "Prawo do odliczenia importu", wynik, stan
     )
 
 
@@ -599,9 +601,10 @@ def adres_dostawcy_zakupu(
             return {"wynik": f"Adres dostawcy zapisany dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan, odnow_token="tok-adres-dostawcy")
+    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan)
 
 
 def _odliczenie_importu(tekst: str) -> str | None:
@@ -647,10 +650,11 @@ def dodaj_dokument_wewnetrzny(
             return {"wynik": wynik.opis}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan, odnow_token="tok-wewnetrzny"
+        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan
     )
 
 
@@ -679,7 +683,9 @@ def anuluj_dokument_wewnetrzny(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)
 
 
@@ -707,7 +713,9 @@ def anuluj_przemieszczenie(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
 
 
@@ -733,7 +741,9 @@ def dowod_przemieszczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
 
 
@@ -757,7 +767,9 @@ def stawka_przemieszczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
@@ -794,7 +806,9 @@ def powrot_wylaczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Powrót towaru z wyłączenia", wynik, stan)
 
 
@@ -822,7 +836,9 @@ def ustanie_wylaczenia(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Ustanie wyłączenia (WDT)", wynik, stan)
 
 
@@ -850,7 +866,9 @@ def anuluj_call_off(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_call_off", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_call_off", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie wysyłki call-off", wynik, stan)
 
 
@@ -878,7 +896,9 @@ def anuluj_zdarzenie_call_off(
             )
             return {"wynik": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Anulowanie zdarzenia call-off", wynik, stan)
 
 
@@ -924,7 +944,9 @@ def dodaj_przemieszczenie(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "przemieszczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "przemieszczenie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Przemieszczenie towaru (VAT bez faktury)", wynik, stan)
 
 
@@ -962,7 +984,9 @@ def dodaj_call_off(
             )
             return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_dodaj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_dodaj", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (wysyłka)", wynik, stan)
 
 
@@ -991,7 +1015,9 @@ def przejecie_call_off(
                 "wynik": f"Zapisano przejęcie wysyłki call-off id={numer}, numer zdarzenia {zdarzenie} (do anulowania)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_przejecie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_przejecie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (przejęcie)", wynik, stan)
 
 
@@ -1022,7 +1048,9 @@ def powrot_call_off(
                 "(do anulowania)."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_powrot", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_powrot", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (powrót)", wynik, stan)
 
 
@@ -1054,7 +1082,9 @@ def ustanie_call_off(
             )
             return {"wynik": f"Ustanie warunków wysyłki call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_ustanie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_ustanie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (ustanie warunków)", wynik, stan)
 
 
@@ -1082,7 +1112,9 @@ def rozlicz_call_off(
             )
             return {"wynik": f"Rozliczono wysyłkę call-off id={numer}: WDT z art. 13 ust. 3 jako {dowod}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "call_off_rozlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "call_off_rozlicz", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)
 
 

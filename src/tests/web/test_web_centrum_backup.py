@@ -27,7 +27,7 @@ from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from eliczydlo.worker import petla
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/centrum/backup"
 KOLEJKA = "SELECT token_operacji, rodzaj, parametry, stan FROM kolejka_zadan ORDER BY id"
@@ -281,7 +281,7 @@ def test_kopia_bez_przeladowania_pokazuje_nazwe_i_daje_nowy_token(klient, konto,
     (nazwa,) = _nazwy_zrzutow(ustawienia)
     assert "HX-Refresh" not in odp.headers
     assert nazwa in odp.text
-    assert odnowiony_token(odp.text, "tok-wynik-kopii") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("sprawdz_integralnosc_bazy")
@@ -291,7 +291,7 @@ def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient,
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Wynik PRAGMA integrity_check: ok" in odp.text
-    assert odnowiony_token(odp.text, "tok-wynik-integralnosci") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("testuj_odtworzenie_kopii")
@@ -300,7 +300,7 @@ def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(
 
     assert "komunikat-blad" in odp.text and "SPRAWDZ ODTWORZENIE" in odp.text
     assert "HX-Refresh" not in odp.headers
-    assert odnowiony_token(odp.text, "tok-wynik-odtworzenia") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pytest.mark.parametrize("ustawienia", ["cel_z_remote_crypt"], indirect=True)

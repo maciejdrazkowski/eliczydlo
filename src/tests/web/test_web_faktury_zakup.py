@@ -1944,24 +1944,19 @@ def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_t
 
 
 @JDG
-def test_faktura_zagraniczna_po_zapisie_daje_nowy_token_i_druga_faktura_sie_zapisuje(
+def test_faktura_zagraniczna_drugi_zapis_z_innymi_danymi_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """C243#2: po zapisie formularz dostaje nowy token (hx-swap-oob), więc druga faktura z innymi danymi jest nowym
-    zapisem, a nie powtórką pierwszej. Ręcznie: 100,00 EUR × 4,3100 = 431,00 zł koszt."""
+    """Ten sam formularz z tym samym tokenem: druga faktura z innymi danymi to nowy zapis, a nie powtórka pierwszej
+    (skrót danych w kluczu operacji). Ręcznie: 100,00 EUR × 4,3100 = 431,00 zł koszt."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     pierwszy = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-zagraniczna" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
-    assert nowy_token != TOKEN
-
     drugi = klient.post(
         "/faktury-zakup/zagraniczna",
-        data=_dane_zagraniczne(csrf_sesji, numer_faktury="DA-0002", kwota_netto="100,00", token_operacji=nowy_token),
+        data=_dane_zagraniczne(csrf_sesji, numer_faktury="DA-0002", kwota_netto="100,00", token_operacji=TOKEN),
     )
     assert drugi.status_code == 200, drugi.text
     assert "Koszt w KPiR: 431.00 zł." in drugi.text
@@ -1984,20 +1979,17 @@ def test_dokument_wewnetrzny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
 
 
 @JDG
-def test_dokument_wewnetrzny_po_zapisie_daje_nowy_token_i_drugi_dokument_sie_zapisuje(
+def test_dokument_wewnetrzny_drugi_zapis_z_innym_towarem_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """C243#2: po zapisie dokumentu formularz dostaje nowy token. Drugi dokument z innym towarem to nowy zapis.
+    """Ten sam formularz z tym samym tokenem: drugi dokument z innym towarem to nowy zapis (skrót danych).
     Ręcznie: 300,00 zł × 23 % = 69,00 zł VAT należny."""
     pierwszy = klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
     assert pierwszy.status_code == 200, pierwszy.text
-    znacznik = 'id="tok-wewnetrzny" name="token_operacji" value="'
-    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
-    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
 
     drugi = klient.post(
         "/faktury-zakup/dokument-wewnetrzny",
-        data=_dane_wewnetrzne(csrf_sesji, wartosc="300,00", token_operacji=nowy_token),
+        data=_dane_wewnetrzne(csrf_sesji, wartosc="300,00", token_operacji=TOKEN),
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny") == 2
@@ -2027,11 +2019,11 @@ def test_odliczenie_importu_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
 
 @pokrywa_mutacje("uzupelnij_adres_dostawcy_zakupu")
 @JDG
-def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
+def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
     """C243#1 i C243#2: adres z samych spacji to odmowa (token zostaje wolny), poprawka tym samym tokenem zapisuje
-    adres, a odpowiedź niesie nowy token dla formularza adresu."""
+    adres, a formularz zostaje przy tym tokenie."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
@@ -2045,7 +2037,7 @@ def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke_i_daje_nowy_token(
     assert wiersz(ustawienia, "SELECT sprzedawca_adres FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == (
         "Main Street 1, Dublin",
     )
-    assert 'id="tok-adres-dostawcy" name="token_operacji" value="' in poprawka.text
+    assert 'name="token_operacji"' not in poprawka.text
 
 
 @JDG

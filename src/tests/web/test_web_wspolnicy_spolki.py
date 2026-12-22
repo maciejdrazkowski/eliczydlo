@@ -292,7 +292,7 @@ def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formula
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
-def test_sukces_dopisania_odswieza_strone_zeby_nowy_wpis_dostal_nowy_token(klient, csrf_sesji, ustawienia):
+def test_sukces_dopisania_odswieza_strone(klient, csrf_sesji, ustawienia):
     odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"

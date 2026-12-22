@@ -22,7 +22,6 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import sciezka_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, opis_odmowy
 from eliczydlo.web.strony import SZABLONY
@@ -274,15 +273,13 @@ def odpowiedz_wyniku(
     stan: str,
     *,
     odswiez_widok: bool = False,
-    odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` dla operacji lokalnej z tokenem:
     odmowa (`blad` w wyniku) ma status 200 jak w pulpicie, a trwająca
     operacja (`w_toku`) 409. `odswiez_widok` (domyślnie wyłączone) po udanej
     zmianie przeładowuje widok przez `HX-Refresh`; włącza go tylko trasa, której wynik jest samym potwierdzeniem,
     bez kwoty, pliku, skrótu i ostrzeżenia.
-    `odnow_token` (id pola `token_operacji` formularza) dostaje nowy token po każdym wyniku, poza `w_toku`:
-    token zużyty przez operację lokalną daje przy kolejnym wysłaniu powtórkę, a nie nowy zapis."""
+    Formularz zostaje z tym samym tokenem; o nowym zapisie decyduje skrót danych (`web.operacje.jednorazowo`)."""
     odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
@@ -291,9 +288,6 @@ def odpowiedz_wyniku(
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
             "powtorka": stan == "powtorka",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
-            if odnow_token and stan != "w_toku"
-            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

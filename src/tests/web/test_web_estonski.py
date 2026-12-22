@@ -17,7 +17,7 @@ from eliczydlo.uslugi import estonski as uslugi_estonski
 from tests.web.dane_ekranow import liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
-from tests.web.pomocnicze_ekranow import odnowiony_token, tekst_widoczny
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu, tekst_widoczny
 
 TOKEN = "tokenTestowyEstonski01"
 SPOLKA = pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -285,7 +285,7 @@ def test_cofniecie_wplaty_odmawia_ponad_wplacone_i_zeruje_zaplacone(
 
 @SPOLKA
 @pokrywa_mutacje("dodaj_podstawe_estonski")
-def test_podstawa_bez_przeladowania_daje_wynik_i_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+def test_podstawa_bez_przeladowania_daje_wynik_bez_nowego_tokenu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji)
     _zloz_zawiadomienie(klient, csrf_sesji)
@@ -302,12 +302,12 @@ def test_podstawa_bez_przeladowania_daje_wynik_i_nowy_token(klient, csrf_sesji, 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Pozycja nr 1: ryczałt 500,00 zł, wpłata do 20.04.2026." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-estonski-podstawa") != TOKEN + "poz2"
+    bez_nowego_tokenu(odp.text)
 
 
 @SPOLKA
 @pokrywa_mutacje("cofnij_wplate_estonski")
-def test_cofniecie_wplaty_przeladowuje_widok_a_odmowa_daje_nowy_token(
+def test_cofniecie_wplaty_przeladowuje_widok_a_odmowa_zostaje_przy_tokenie(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     # Ukryte zyski 5 000 zł: ryczałt 500 zł, wpłacono 10 zł. Cofnięcie 11 zł odmawia bez przeładowania,
@@ -334,7 +334,7 @@ def test_cofniecie_wplaty_przeladowuje_widok_a_odmowa_daje_nowy_token(
     )
     assert "Nie cofa się więcej" in odmowa.text
     assert "HX-Refresh" not in odmowa.headers
-    assert odnowiony_token(odmowa.text, "tok-wynik-estonski-wplata-cofnij") != TOKEN + "c1"
+    bez_nowego_tokenu(odmowa.text)
 
     sukces = klient.post(
         "/estonski/wplata/cofnij",

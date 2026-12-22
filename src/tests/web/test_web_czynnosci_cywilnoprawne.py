@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.konta import magazyn
 from tests.web.dane_ekranow import liczba
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "tokenTestowyCzynnosciPcc01"
@@ -105,14 +106,18 @@ def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, 
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
 
 
-def test_po_zapisie_formularz_dostaje_nowy_token(klient, csrf_sesji, baza_ksiegowa):
-    # Po zapisie odpowiedź niesie nowy token w polu formularza (hx-swap-oob), stary nie wraca: następna czynność
-    # nie dostaje odpowiedzi "zakończonej" z poprzedniego zapisu.
+def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_czynnosc_z_innymi_danymi_sie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    # Odpowiedź nie oddaje nowego tokenu. Ten sam formularz z innymi danymi to nowy zapis (skrót danych), a nie
+    # wynik pierwszej czynności.
     odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
 
     assert odp.status_code == 200
-    assert 'id="tok-wynik-czynnosci-cywilnoprawne"' in odp.text
-    assert TOKEN not in odp.text
+    bez_nowego_tokenu(odp.text)
+    drugi = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="4000")
+    assert drugi.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 2
 
 
 def test_odmowa_zwalnia_token_i_poprawka_idzie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):

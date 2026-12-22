@@ -666,9 +666,9 @@ def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf
 
 
 @pokrywa_mutacje("zapisz_profil_podatkowy")
-def test_sukces_dodania_przeladowuje_strone_zeby_formularz_dostal_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym zapisie strona się przeładowuje (HX-Refresh), więc kolejne wysłanie z innymi danymi
-    jest nowym zapisem, a nie powtórką pierwszego wyniku."""
+def test_sukces_dodania_przeladowuje_strone(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym zapisie strona się przeładowuje (HX-Refresh). Kolejne wysłanie z innymi danymi tym samym
+    tokenem jest nowym zapisem (skrót danych w kluczu operacji)."""
     odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
     assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
@@ -759,15 +759,15 @@ def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klien
 @pokrywa_mutacje("zapisz_profil_podatkowy")
 def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
     """Ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
-    `HX-Refresh` przeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz dostaje nowy token
-    przez `hx-swap-oob`, a link „Odśwież widok” zostaje."""
+    `HX-Refresh` przprzeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz zostaje przy
+    tym samym tokenie, a link „Odśwież widok” zostaje."""
     odp = _post(
         klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd"
     )
     assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
     assert "jest w wykazie jako" in odp.text
     assert odp.headers.get("HX-Refresh") is None
-    assert 'id="tok-wynik-dodaj" name="token_operacji"' in odp.text
+    assert 'name="token_operacji"' not in odp.text
     assert "Odśwież widok" in odp.text
 
 

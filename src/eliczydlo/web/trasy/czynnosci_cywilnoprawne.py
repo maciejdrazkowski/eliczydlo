@@ -97,7 +97,7 @@ def zapisz(
         odswiez=EKRAN.sciezka,
         # Odmowa przed zapisem (zla data, wartosc) zwalnia token; po kazdej odpowiedzi nowy token trafia do formularza.
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-czynnosci-cywilnoprawne",
+        skrot_danych=True,
     )
 
 
@@ -137,5 +137,5 @@ def wycofaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-czynnosci-wycofaj",
+        skrot_danych=True,
     )

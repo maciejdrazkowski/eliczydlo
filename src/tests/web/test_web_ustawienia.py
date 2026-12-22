@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 FIRMA = "/centrum/ustawienia-firmy"
 ZAPISZ = f"{FIRMA}/zapisz"
@@ -98,7 +98,7 @@ def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient
 
 
 @pokrywa_mutacje("zapisz_ustawienia_firmy")
-def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_i_nowy_token(
+def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_bez_nowego_tokenu(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
     # Tekst do config.toml jest tylko w tej odpowiedzi, więc widok się nie przeładuje.
@@ -107,7 +107,7 @@ def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-ustawienia-firmy") != TOKEN + "f"
+    bez_nowego_tokenu(odp.text)
 
 
 def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -272,7 +272,7 @@ def test_zmiana_srodowiska_z_potwierdzeniem_zapisuje_slad_i_wybor_sesji(klient, 
 def test_literowka_we_frazie_nie_zamyka_tokenu_zmiany_srodowiska(klient, konto, csrf_sesji, ustawienia, web_db):
     """Literówka we frazie to odmowa przed zmianą środowiska: ten sam token wraca do poprawnej frazy
     i zmiana przechodzi. Bez flagi odmowy token zostaje zamknięty i poprawka dostaje tę samą odmowę.
-    Po udanej zmianie odpowiedź niesie HX-Refresh, więc formularz dostaje nowy token."""
+    Po udanej zmianie odpowiedź niesie HX-Refresh, a formularz zostaje przy tym samym tokenie."""
     domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
     inne = "prod" if domyslne == "test" else "test"
     zla = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}X")

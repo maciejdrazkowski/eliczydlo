@@ -89,7 +89,9 @@ def wykonanie(
                 f"{wynik.netto} zł netto."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zaliczka_wykonanie:{klucz}", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
     return odpowiedz_wyniku(request, "Wykonanie zamówienia", wynik, stan)
 
 

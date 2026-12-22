@@ -608,9 +608,9 @@ def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_s
     assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
 
 
-def test_udana_pozycja_przeladowuje_widok_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh): formularz dostaje nowy token,
-    a kolejne wysłanie z innymi danymi jest nowym zapisem, nie powtórką pierwszego."""
+def test_udana_pozycja_przeladowuje_widok_bez_nowego_tokenu(klient, konto, csrf_sesji, ustawienia):
+    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh), a formularz zostaje przy tym samym tokenie.
+    Kolejne wysłanie z innymi danymi jest nowym zapisem (skrót danych w kluczu operacji)."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)

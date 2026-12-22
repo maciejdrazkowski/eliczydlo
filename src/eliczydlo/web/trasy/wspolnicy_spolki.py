@@ -316,7 +316,7 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         wykonaj=wykonaj,
         odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-wspolnicy-policz",
+        skrot_danych=True,
     )
 
 
@@ -340,5 +340,5 @@ def cofnij(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         wykonaj=wykonaj,
         odswiez=_odswiez_miesiac(miesiac),
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-wspolnicy-cofnij",
+        skrot_danych=True,
     )

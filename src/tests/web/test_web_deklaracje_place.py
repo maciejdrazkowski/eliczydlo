@@ -25,7 +25,7 @@ from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _s
 from tests.test_place_lista import _umowa as _umowa_placowa
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 KARTOTEKA = "/kartoteka-placowa"
@@ -796,7 +796,7 @@ def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Zapisano PIT-4R za 2026 r." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pit4r-zapisz") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("wystaw_pit11")
@@ -815,7 +815,7 @@ def test_wystawienie_pit11_bez_przeladowania_daje_wynik_i_nowy_token(
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Wystawiono PIT-11 za 2026 r.: 1 plik(ów)." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pit11-wystaw") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_dywidende")
@@ -838,7 +838,7 @@ def test_dywidenda_bez_przeladowania_pokazuje_podatek_i_nowy_token(klient, konto
     assert "HX-Refresh" not in odp.headers
     assert "podatek 19 % 1900 zł" in tekst_widoczny(odp.text)
     assert "wpłata do 20.08.2027" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-dywidenda") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_odsetki_wspolnika")
@@ -856,7 +856,7 @@ def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "podatek 19 % 950.00 zł" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-odsetki") != TOKEN
+    bez_nowego_tokenu(odp.text)
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
@@ -877,7 +877,7 @@ def test_pozyczka_od_wspolnika_przechodzi_bez_pola_podatnik_vat(klient, konto, c
     assert "komunikat-blad" not in odp.text, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "zwolniona z PCC" in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pozyczka") != TOKEN
+    bez_nowego_tokenu(odp.text)
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]
 
 
