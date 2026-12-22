@@ -187,11 +187,12 @@ def importuj_csv_i_eksportuj(
     kontekst: Kontekst,
     rachunek_wlasny: str | None = None,
 ) -> WynikImportu:
-    """Jak wyżej, dla wyciągu w CSV. `rachunek_wlasny` uzupełnia numer
-    rachunku, gdy profil nie ma kolumny z nim — a nie ma jej żaden
-    znany dziś format eksportu z bankowości internetowej."""
+    """Jak wyżej, dla wyciągu w CSV. Profil kolumn bierze się z `[bank_csv]` w config.toml,
+    a bez tej sekcji z profilu domyślnego; `rachunek_wlasny` uzupełnia numer rachunku, gdy
+    profil nie ma kolumny z nim."""
     from eliczydlo.bank import csv_import, model as bank_model, rachunki
 
+    profil = csv_import.profil_z_sekcji(cfg.bank_csv_sekcja)
     if rachunek_wlasny:
         rachunek_wlasny = rachunki.znormalizuj_rachunek_wlasny(rachunek_wlasny)
         rachunki.waliduj_iban(rachunek_wlasny)
@@ -200,6 +201,7 @@ def importuj_csv_i_eksportuj(
         pozycje = csv_import.parsuj(
             sciezka_pliku.read_bytes(),
             zrodlo_pliku=sciezka_pliku.name,
+            profil=profil,
             rachunek_wlasny_domyslny=rachunek_wlasny,
         )
         raport = bank_model.importuj(conn, pozycje)
