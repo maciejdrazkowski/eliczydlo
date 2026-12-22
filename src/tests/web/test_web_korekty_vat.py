@@ -12,6 +12,7 @@ MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebie
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -508,6 +509,18 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/ulga"' in strona
     assert 'action="/vat-jpk/korekty/proporcja"' in strona
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
+
+
+def test_wybory_zmiany_przeznaczenia_nie_maja_required_bo_dotycza_tylko_czesci_zmian(klient, csrf_sesji):
+    """Nieruchomość i podstawa pełnego odliczenia są potrzebne tylko przy części zmian. Select z `required`
+    nie wysłałby formularza z pustą opcją „wybierz”, a wtedy zmiana zwykłego środka z pełnego na brak
+    odliczenia nie dałaby się zapisać. O wymaganiu rozstrzyga usługa po wysłaniu."""
+    strona = klient.get("/vat-jpk").text
+
+    for nazwa in ("nieruchomosc", "podstawa_pelnego"):
+        znacznik = re.search(rf'<select id="korekty-zmiana-{nazwa}"[^>]*>', strona)
+        assert znacznik is not None, nazwa
+        assert "required" not in znacznik.group(0), nazwa
 
 
 def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
