@@ -699,6 +699,17 @@ def test_zobowiazanie_zerowe_jest_oplacone_nie_nieoplacone():
     assert rozliczenie._status_zobowiazania(Decimal("250.00"), Decimal("0.00")) == "nieoplacone"
 
 
+def test_skladki_wspolnika_platnika_nie_dubluja_dra(conn, monkeypatch):
+    """C187#10: JDG jest wspólnikiem i płatnikiem pracowników. Składki właściciela są w DRA płatnika, a pozycja
+    właściciela bez kwoty dublowała wpłatę DRA w „zarejestrowano" i psuła „Do zapłaty razem". Oczekiwane: brak
+    pozycji właściciela (`None`). Przed poprawką funkcja zwraca pozycję bez kwoty, której `zaplacono` to cała wpłata DRA."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", lambda conn, okres: True)
+    monkeypatch.setattr(rozliczenie, "okres_wspolnika_w_miesiacu", lambda conn, okres: True)
+    assert rozliczenie._zobowiazanie_skladek_wspolnika(_cfg(), conn, OKRES, date(2026, 9, 1)) is None
+
+
 def _cfg_z_jpk(jpk: dict[str, str]) -> Konfiguracja:
     dane = dict(_cfg().dane_surowe)
     dane["jpk"] = jpk

@@ -107,6 +107,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
@@ -3537,6 +3538,10 @@ def _zobowiazanie_skladek_wspolnika(
     from eliczydlo.uslugi import zus as uslugi_zus
 
     if not okres_wspolnika_w_miesiacu(conn, okres):
+        return None
+    # Płatnik z osobami zgłoszonymi: składki właściciela są w DRA płatnika (`_zobowiazania_platnika`). Druga pozycja
+    # tej samej wpłaty podwajała „zarejestrowano” i zrywała „Do zapłaty razem”, bo nie miała kwoty.
+    if place_kartoteka.czy_platnik_skladek(conn, okres):
         return None
     dzien = dzisiaj if dzisiaj is not None else date.today()
     zaplacono = wplaty.sumy_po_okresach(
