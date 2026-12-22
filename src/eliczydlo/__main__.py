@@ -9315,6 +9315,26 @@ def _polecenie_bank_cofnij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_cofnij_brak(args: argparse.Namespace) -> int:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`bank rozstrzygnij --brak-dopasowania`): pozycja wraca do przejrzenia.
+    Odmowa (pozycja bez takiego rozstrzygnięcia) to BŁĄD."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.cofnij_brak_dopasowania(
+            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-brak --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: cofnięto rozstrzygnięcie „brak dopasowania”, pozycja wraca do przejrzenia.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -20040,6 +20060,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_cofnij_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
 
+    bank_cofnij_brak_parser = bank_sub.add_parser(
+        "cofnij-brak",
+        help="cofnij rozstrzygnięcie „brak dopasowania”: pozycja wyciągu wraca do przejrzenia",
+    )
+    bank_cofnij_brak_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -23558,6 +23584,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "cofnij":
             return _polecenie_bank_cofnij(args)
+        if args.bank_polecenie == "cofnij-brak":
+            return _polecenie_bank_cofnij_brak(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

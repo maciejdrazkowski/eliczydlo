@@ -117,6 +117,7 @@ _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
 _POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
+_POL_COFNIJ_BRAK = "bank_cofnij_brak"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
 _POL_REGULY = "bank_reguly"
@@ -611,6 +612,8 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij.clicked.connect(self._rozstrzygnij)
         self._przycisk_cofnij_przypisanie = QPushButton("Cofnij przypisanie…")
         self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
+        self._przycisk_cofnij_brak = QPushButton("Cofnij „brak dopasowania”…")
+        self._przycisk_cofnij_brak.clicked.connect(self._cofnij_brak)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -624,6 +627,7 @@ class EkranBank(QWidget):
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
         pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_brak)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -955,6 +959,9 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_COFNIJ_PRZYPISANIE:
             self._ustaw_zajety(False)
             self._po_cofnieciu_przypisania()
+        elif id_polecenia == _POL_COFNIJ_BRAK:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu_brak()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1272,6 +1279,37 @@ class EkranBank(QWidget):
             pozycja_id,
             opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja_id}.",
         )
+
+    def _cofnij_brak(self) -> None:
+        # Id pozycji wpisuje właściciel, bo pozycja z rozstrzygnięciem „brak dopasowania” nie ma wiersza na tym ekranie.
+        pozycja_id, wpisano = QInputDialog.getInt(
+            self, "Cofnij „brak dopasowania”", "Id pozycji wyciągu:", 1, 1, 2_000_000_000
+        )
+        if not wpisano:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć rozstrzygnięcie?",
+            f"Cofnąć rozstrzygnięcie „brak dopasowania” pozycji wyciągu #{pozycja_id}? Pozycja wróci do przejrzenia.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_BRAK,
+            polecenia.cofnij_brak_dopasowania,
+            pozycja_id,
+            opis=f"Cofnięcie rozstrzygnięcia „brak dopasowania” pozycji wyciągu #{pozycja_id}.",
+        )
+
+    def _po_cofnieciu_brak(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie „brak dopasowania”",
+            "Rozstrzygnięcie cofnięte — pozycja wróciła do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby ją zobaczyć na liście.",
+        )
+        self._pokaz()
 
     def _po_cofnieciu_przypisania(self) -> None:
         QMessageBox.information(

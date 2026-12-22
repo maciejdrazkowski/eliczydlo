@@ -347,6 +347,18 @@
       <button type="submit">Cofnij przypisanie</button>
     </form>
     <div id="wynik-cofniecia-przypisania" aria-live="polite"></div>
+    <h3>Cofnięcie „brak dopasowania”</h3>
+    <p>Cofa rozstrzygnięcie „brak dopasowania”, jak <code>bank cofnij-brak</code>: pozycja wyciągu wraca do przejrzenia i znów może dostać kandydata. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma.</p>
+    <form method="post" action="/bank/cofnij-brak" hx-post="/bank/cofnij-brak" hx-target="#wynik-cofniecia-brak">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_brak }}">
+      <div class="pole">
+        <label for="cofnij-brak-pozycja">Id pozycji wyciągu</label>
+        <input type="number" id="cofnij-brak-pozycja" name="pozycja_id" min="1" required>
+      </div>
+      <button type="submit">Cofnij „brak dopasowania”</button>
+    </form>
+    <div id="wynik-cofniecia-brak" aria-live="polite"></div>
   </section>
 </div>
 {% endblock %}

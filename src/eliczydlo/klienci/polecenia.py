@@ -5541,6 +5541,16 @@ def oznacz_bez_dopasowania(
     uslugi_bank.oznacz_bez_dopasowania(conn, pozycja_id, kontekst=kontekst)
 
 
+def cofnij_brak_dopasowania(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> None:
+    """Cofnięcie rozstrzygnięcia „brak dopasowania”: pozycja wyciągu wraca do przejrzenia. Ta sama usługa co
+    `bank cofnij-brak`, okno i strona (`uslugi.bank.cofnij_brak_dopasowania`). `cfg` nieużywane (sygnatura jak przy
+    `oznacz_bez_dopasowania`). Nie regeneruje `wyciagi-{rok}.csv`, bo eksport nie zmienia się."""
+    del cfg
+    uslugi_bank.cofnij_brak_dopasowania(conn, pozycja_id, kontekst=kontekst)
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

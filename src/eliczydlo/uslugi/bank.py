@@ -328,6 +328,16 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, konteks
         bank_dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)
 
 
+def cofnij_brak_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`bank cofnij-brak`, okno, strona): pozycja wraca do przejrzenia.
+    Nie zmienia `wyciag_pozycja`, więc nie regeneruje `wyciagi-{rok}.csv`. Zasady i odmowy:
+    `bank.dopasowanie.cofnij_brak_dopasowania`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_brak_dopasowania(conn, pozycja_id)
+
+
 def dodaj_rachunek(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

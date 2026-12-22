@@ -182,6 +182,8 @@ Para zapisana bez wiersza różnicy (dawny automat) i każde błędne przypisani
 zdejmuje FK i znacznik MPP, kasuje wiersze `roznica_kursowa`, a wpis KPiR zostaje zastornowany ujemnym wpisem w miesiącu cofnięcia. Odmawia, gdy
 inna pozycja tej faktury jest przypisana (`bank.cofniecie_inna_zaplata`) albo pozycja jest już rozliczona w księgach (`bank.cofniecie_rozliczone`).
 
+Rozstrzygnięcie „brak dopasowania” cofa `uslugi.bank.cofnij_brak_dopasowania` (`bank cofnij-brak --pozycja ID`): usuwa wpis z `wyciag_pozycja_bez_dopasowania`, pozycja wraca do przejrzenia, a dziennik dostaje `dopasowanie_platnosci_brak_cofniete`. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma (`bank.brak_dopasowania_nie_ma`).
+
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
 `wyciag_pozycja` (kolumny w eksporcie CSV), więc — jak każda taka mutacja
 w tym module — kończy się regeneracją `wyciagi-{rok}.csv`.

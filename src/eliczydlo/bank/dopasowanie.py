@@ -1372,3 +1372,35 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
             encja_id=pozycja_id,
             dane_po={"id": pozycja_id, "rozstrzygniecie": "brak_dopasowania"},
         )
+
+
+def cofnij_brak_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`oznacz_bez_dopasowania`): pozycja wraca do przejrzenia.
+
+    Bez tego omyłkowe kliknięcie przy wpłacie, która płaci fakturę sprzedaży, zabierałoby pozycję na zawsze:
+    automat i lista pozycji pomijają ją po wpisie w `wyciag_pozycja_bez_dopasowania`, a `zatwierdz_dopasowanie`
+    odmawia pozycji z takim wpisem. Usuwa wiersz rozstrzygnięcia i zostawia wpis w dzienniku. Odmawia, gdy
+    pozycja nie ma rozstrzygnięcia „brak dopasowania” (`bank.brak_dopasowania_nie_ma`).
+    """
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        pozycja = conn.execute("SELECT id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+        if pozycja is None:
+            raise BankError(f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu")
+        rozstrzygniecie = conn.execute(
+            "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone()
+        if rozstrzygniecie is None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} nie ma rozstrzygnięcia „brak dopasowania”, więc nie ma czego cofnąć.",
+                kod="bank.brak_dopasowania_nie_ma",
+            )
+        conn.execute("DELETE FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_brak_cofniete",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "rozstrzygniecie": "brak_dopasowania"},
+            dane_po={"id": pozycja_id, "rozstrzygniecie": "cofniete"},
+        )

@@ -1051,3 +1051,33 @@ def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_pisze_dziennik(klient, c
         )
     ]
     assert operacje[-1] == "dopasowanie_platnosci_cofniete"
+
+
+@pokrywa_mutacje("cofnij_brak_dopasowania")
+def test_cofniecie_brak_dopasowania_na_stronie_zdejmuje_wpis_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: wpłata 1 230,00 zł płacąca FV/2026/1 oznaczona „brak dopasowania” (omyłkowo), potem cofnięcie z sekcji
+    „Cofnij „brak dopasowania””. Skutek w bazie: wiersz rozstrzygnięcia znika, a dziennik ma wpis cofnięcia."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    bank_dopasowanie.oznacz_bez_dopasowania(baza_ksiegowa, pozycja_id)
+
+    odp = klient.post(
+        "/bank/cofnij-brak",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "d"},
+    )
+
+    assert odp.status_code == 200 and "cofnięto" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    operacje = [
+        w[0]
+        for w in baza_ksiegowa.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'wyciag_pozycja' AND encja_id = ? ORDER BY id",
+            (pozycja_id,),
+        )
+    ]
+    assert operacje[-1] == "dopasowanie_platnosci_brak_cofniete"

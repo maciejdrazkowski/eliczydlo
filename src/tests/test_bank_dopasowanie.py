@@ -1069,3 +1069,42 @@ def test_zaplata_po_wystawieniu_faktury_nadal_jest_kandydatem_niepewnym(conn):
     assert kandydat is not None
     assert kandydat.faktura_id == faktura
     assert kandydat.pewnosc == "niepewne"
+
+
+def test_cofnij_brak_dopasowania_wraca_pozycja_do_przejrzenia(conn):
+    """C015#6: wpłata 1230,00 zł płacąca FV/2026/1 (1000,00 zł netto + 230,00 zł VAT) omyłkowo rozstrzygnięta jako
+    „brak dopasowania”: znika z listy nierozliczonych. Po cofnięciu wraca, znika wiersz rozstrzygnięcia, jest wpis
+    w dzienniku i automat dopasowuje ją do faktury jako „pewne”. Przed poprawką nie było czego wołać (AttributeError)."""
+    _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    dop.oznacz_bez_dopasowania(conn, pozycja_id)
+    assert pozycja_id not in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+
+    dop.cofnij_brak_dopasowania(conn, pozycja_id)
+
+    assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    wpisy = conn.execute(
+        "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'dopasowanie_platnosci_brak_cofniete' AND encja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    assert len(wpisy) == 1
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+    assert kandydat is not None and kandydat.pewnosc == "pewne"
+
+
+def test_cofnij_brak_dopasowania_odmawia_bez_rozstrzygniecia(conn):
+    """Bez wpisu „brak dopasowania” nie ma czego cofać (`bank.brak_dopasowania_nie_ma`); nieznana pozycja to
+    `bank.nieznana_pozycja_wyciagu`. Obie odmowy bez zmiany danych."""
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("77.00"), opis="cos niezrozumialego")
+
+    with pytest.raises(BankError) as bez_wpisu:
+        dop.cofnij_brak_dopasowania(conn, pozycja_id)
+    assert bez_wpisu.value.kod == "bank.brak_dopasowania_nie_ma"
+
+    with pytest.raises(BankError) as nieznana:
+        dop.cofnij_brak_dopasowania(conn, 999999)
+    assert nieznana.value.kod == "bank.nieznana_pozycja_wyciagu"
+    assert pozycja_id in {w.pozycja_id for w in dop.pozycje_nierozliczone(conn)}

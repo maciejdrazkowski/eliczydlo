@@ -170,6 +170,7 @@ def _strona(
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
         "token_cofnij": operacje.nowy_token(),
+        "token_cofnij_brak": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
@@ -598,6 +599,32 @@ def cofnij_przypisanie(
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij:{pozycja}", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan)
+
+
+@router.post("/bank/cofnij-brak")
+def cofnij_brak(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozstrzygnięcia „brak dopasowania” (jak CLI `bank cofnij-brak`): pozycja wraca do przejrzenia.
+    Odmowa (pozycja bez takiego rozstrzygnięcia) wraca jako wynik operacji, bez zmiany danych."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_brak_dopasowania(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozstrzygnięcia „brak dopasowania”, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: cofnięto „brak dopasowania”, pozycja wraca do przejrzenia."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij_brak:{pozycja}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Cofnięcie „brak dopasowania”", wynik, stan)
 
 
 @router.post("/bank/salda-rozstrzygnij")
