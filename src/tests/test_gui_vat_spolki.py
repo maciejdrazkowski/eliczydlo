@@ -84,6 +84,26 @@ def test_spolka_bez_kartoteki_pokazuje_status_z_configu_z_uslugi(
     assert panel._tabela.rowCount() == 0
 
 
+def test_spolka_bez_wpisu_vat_dostaje_kartoteke_z_tego_ekranu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Spółka nie ma w menu ekranu „Profile podatkowe”. Przy nieustalonym statusie i braku metody JPK ekran odsyła
+    ją do kartoteki statusu VAT spółki, która leży na tym samym ekranie."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    ekran = EkranVatJpk(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(), timeout=5000)
+
+    ekran._status_vat = "nieustalony"
+    ekran._ustaw_metode(None)
+
+    tekst = ekran._etykieta_status_vat.text()
+    assert "nie może rozstrzygnąć metody JPK" in tekst
+    assert "Kartoteka statusu VAT spółki" in tekst
+    assert "Status VAT spółki jest nieustalony" in tekst
+    assert "Profile podatkowe" not in tekst and "przekroczenia limitu" not in tekst
+    assert "kartoteka statusu VAT spółki" in ekran._przycisk_generuj_v7m.toolTip()
+
+
 def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo")
     watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)

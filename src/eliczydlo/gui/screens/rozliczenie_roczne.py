@@ -418,6 +418,8 @@ class EkranRozliczenieRoczne(QWidget):
         kolumna_lewa.addWidget(grupa_brakujacych)
 
         self._tabela_zalacznikow = _tabela(_KOLUMNY_ZALACZNIKOW, rozciagana=0)
+        # W wąskim panelu kolumna rozciągana zwija się do zera, a to nazwa załącznika: ma szerokość treści.
+        self._tabela_zalacznikow.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self._pusty_zalaczniki = QLabel(_PUSTE_ZALACZNIKI)
         self._pusty_zalaczniki.setWordWrap(True)
         self._przycisk_zalacznik = QPushButton("⊕ Dodaj załącznik")

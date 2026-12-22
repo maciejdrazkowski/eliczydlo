@@ -152,7 +152,7 @@ class PrzyjmijSrodekDialog(QDialog):
 
         formularz = QFormLayout()
         formularz.addRow("Nazwa:", self._pole_nazwa)
-        formularz.addRow("KŚ T:", self._pole_kst)
+        formularz.addRow("KŚT:", self._pole_kst)
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)

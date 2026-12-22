@@ -241,6 +241,21 @@ def test_filtr_statusu_realnie_zawezza(qtbot, watek_zasiany, pomost_zadan):
     assert ekran._tabela.item(0, 3).text() == "NIEUDANA"
 
 
+def test_nazwa_operacji_widoczna_w_waskim_oknie(qtbot, watek_zasiany, pomost_zadan):
+    """W oknie 1180 px tabela ma ok. 500 px, mniej niż jej treść. Kolumna „Operacja” ma mimo to szerokość swojego
+    tekstu (nadmiar przewija się w bok). Dawniej jako rozciągana zwijała się do zera."""
+    cfg, watek, _ = watek_zasiany
+    ekran = _ekran(qtbot, cfg, watek)
+    with pomost_zadan.czekaj_na(qtbot, _POL_SLOWNIKI, _POL_STRONA, _POL_WPIS):
+        ekran.odswiez()
+    ekran.resize(900, 700)
+    ekran.show()
+    ekran._tabela.setFixedWidth(300)
+
+    qtbot.waitUntil(lambda: ekran._tabela.viewport().width() < 320, timeout=5000)
+    assert ekran._tabela.columnWidth(1) >= ekran._tabela.sizeHintForColumn(1) > 100
+
+
 def test_zawezenie_wraca_na_strone_pierwsza(qtbot, tmp_path, pomost_zadan):
     """Zawężenie zrobione na dalszej stronie pytałoby o stronę, której
     zawężony wynik już nie ma — `uslugi.historia.strona` oddaje wtedy

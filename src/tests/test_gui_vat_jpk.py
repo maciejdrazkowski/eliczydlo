@@ -314,6 +314,39 @@ def test_przyciski_jpk_wylaczone_do_pokaz_rejestry_i_po_zmianie_okresu(qtbot, wa
     assert not ekran._przycisk_podglad_jpk.isEnabled()
 
 
+def test_metoda_jeszcze_nieodczytana_nie_mowi_o_braku_profilu(qtbot, watek_z_profilem):
+    """Firma ma profil. Po otwarciu ekranu, zmianie okresu i zmianie firmy metody jeszcze nie czytano, więc ekran
+    odsyła do „Pokaż rejestry” i nie każe dopisywać profilu. Przyciski JPK są wyłączone. Dopiero odpowiedź
+    „brak profilu” z bazy (None) daje zdanie o profilu."""
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    def sprawdz_nieodczytana() -> None:
+        tekst = ekran._etykieta_status_vat.text()
+        assert "po kliknięciu „Pokaż rejestry”" in tekst
+        assert "nie może rozstrzygnąć metody JPK" not in tekst
+        assert ekran._grupa_okres.title() == "Rejestry VAT za okres"
+        assert ekran._przycisk_generuj_v7m.toolTip().startswith("Wyłączony: najpierw kliknij")
+        for przycisk in (ekran._przycisk_generuj_v7m, ekran._przycisk_podglad_jpk, ekran._przycisk_wyslij):
+            assert not przycisk.isEnabled()
+
+    sprawdz_nieodczytana()
+
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    assert ekran._przycisk_generuj_v7m.isEnabled()
+    ekran._pole_okres.setText("2026-11")
+    sprawdz_nieodczytana()
+
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._podmiot_zmieniony(cfg.firma_nip)
+    sprawdz_nieodczytana()
+
+    ekran._ustaw_metode(None)
+    assert "nie może rozstrzygnąć metody JPK" in ekran._etykieta_status_vat.text()
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+
+
 def test_okres_pokazany_po_restarcie_pokazuje_wiszaca_probe_z_bazy(qtbot, watek_z_profilem):
     """Po restarcie programu nie ma pamięci o wysyłce: pokazanie okresu czyta nierozstrzygniętą próbę z bazy,
     więc zdanie, zamknięcie i zablokowana wysyłka wracają same."""

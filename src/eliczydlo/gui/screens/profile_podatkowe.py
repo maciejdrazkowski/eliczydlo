@@ -132,7 +132,7 @@ _POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
-_KOLUMNY = ("Bieżacy", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
+_KOLUMNY = ("Bieżący", "Obowiązuje od", "Obowiązuje do", "Forma", "VAT", "JPK", "Urząd")
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa", "Metoda kasowa (art. 14c)")
 _ETYKIETY_KASOWE_ZAWIESZENIA: dict[bool | None, str] = {
     True: "tak",

@@ -74,9 +74,22 @@ a {
 
 a:focus-visible,
 button:focus-visible {
-  outline: 3px solid var(--niebieski-jasny);
+  outline: 3px solid var(--niebieski);
   outline-offset: 3px;
   border-radius: 6px;
+}
+
+/* Na ciemnym tle ciemny niebieski jest słabo widoczny. */
+.naglowek a:focus-visible,
+.stopka a:focus-visible {
+  outline-color: var(--niebieski-jasny);
+}
+
+@media (prefers-color-scheme: dark) {
+  a:focus-visible,
+  button:focus-visible {
+    outline-color: var(--niebieski-jasny);
+  }
 }
 
 code {
@@ -312,6 +325,13 @@ pre code {
 
 .bohater-zrzut img {
   border-radius: 8px 8px 0 0;
+}
+
+.bohater-zrzut figcaption {
+  padding: 0.6rem 0;
+  text-align: center;
+  font-size: 0.93rem;
+  color: #fff;
 }
 
 /* Sekcje */

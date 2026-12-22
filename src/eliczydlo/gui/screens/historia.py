@@ -195,11 +195,9 @@ class EkranHistoria(QWidget):
         self._tabela.setHorizontalHeaderLabels(_KOLUMNY)
         zastosuj_wyglad_tabeli(self._tabela)
         naglowek_tabeli = self._tabela.horizontalHeader()
-        for numer in (0, 2, 3, 4):
-            naglowek_tabeli.setSectionResizeMode(
-                numer, QHeaderView.ResizeMode.ResizeToContents
-            )
-        naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        # Każda kolumna ma szerokość treści, a nadmiar przewija się w bok. Kolumna rozciągana w oknie 1180 px
+        # zwijała się do zera i ginęła nazwa operacji.
+        naglowek_tabeli.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
 
         # Pusta tabela ustępuje wyjaśnieniu, ale TYLKO w stanie 3
