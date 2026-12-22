@@ -657,6 +657,19 @@ def test_maly_zus_plus_zbieg_zdrowotny_przy_etacie_rownym_minimum_daje_zero(tmp_
     assert wynik.suma_do_zaplaty == Decimal("0.00")
 
 
+def test_wakacje_pelny_zus_z_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Pełny ZUS 5 652,00 zł z chorobowym, wakacje składkowe we wrześniu 2026 i etat 4 806,00 zł (minimum). Chorobowa
+    z działalności nie przysługuje przy etacie od minimum (art. 9 ust. 1 i 1a, art. 11 ust. 2). Kontrola wypada przed
+    zwolnieniem z art. 17a, a nie po nim, więc odmowa pada także w miesiącu wakacji."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00", podstawa_er_z_etatu="4806.00")
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 9, 1), do=date(2026, 9, 30))
+
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+
+
 def test_zmiana_podstawy_od_miesiaca_nastepnego_liczy_sie_z_nowej_kwoty(tmp_path: Path):
     """Podstawa z etatu jest kwotą za miesiąc, więc zmiana pensji daje nową kwotę
     od miesiąca, który ją obejmuje. Grudzień z 4 900 zł (≥ 4 806 zł) przechodzi,
