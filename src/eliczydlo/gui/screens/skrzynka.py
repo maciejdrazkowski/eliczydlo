@@ -104,6 +104,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -1117,8 +1118,11 @@ class EkranSkrzynka(QWidget):
         """Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279). Od niej liczy się podział majątku."""
         grupa = QGroupBox("Ogłoszenie o otwarciu likwidacji")
         formularz = QFormLayout(grupa)
-        self._ogloszenie_data = QDateEdit(QDate.currentDate())
+        self._ogloszenie_data = QDateEdit()
         self._ogloszenie_data.setCalendarPopup(True)
+        # Bez domyślnej daty: dzisiejsza data wpisana przypadkiem zostaje w wierszu na zawsze.
+        self._ogloszenie_data.setSpecialValueText("wpisz datę")
+        self._ogloszenie_data.setDate(self._ogloszenie_data.minimumDate())
         formularz.addRow("Data ogłoszenia", self._ogloszenie_data)
         self._przycisk_ogloszenie = QPushButton("Wpisz datę ogłoszenia")
         self._przycisk_ogloszenie.clicked.connect(self._wpisz_ogloszenie)
@@ -1128,9 +1132,28 @@ class EkranSkrzynka(QWidget):
     def _wpisz_ogloszenie(self) -> None:
         if self._zajety:
             return
-        self._ustaw_zajety(True)
         qdata = self._ogloszenie_data.date()
+        if qdata == self._ogloszenie_data.minimumDate():
+            QMessageBox.warning(
+                self,
+                "Ogłoszenie o otwarciu likwidacji",
+                "Wybierz datę ogłoszenia z kalendarza. Program nie zakłada żadnej daty.",
+            )
+            return
         data = date(qdata.year(), qdata.month(), qdata.day())
+        podzial = uslugi_likwidacja.podzial_najwczesniej(data)
+        odpowiedz = QMessageBox.question(
+            self,
+            "Ogłoszenie o otwarciu likwidacji",
+            f"Wpisać {data.isoformat()} jako datę ogłoszenia o otwarciu likwidacji? Wpisanej daty nie da się "
+            f"poprawić w wierszu. Od niej najwcześniejszy podział majątku wypada {podzial.isoformat()} "
+            "(KSH art. 286 § 1).",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_OGLOSZENIE,
