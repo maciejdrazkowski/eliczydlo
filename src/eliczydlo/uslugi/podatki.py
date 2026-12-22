@@ -2362,6 +2362,16 @@ def zapisz_profil_podatkowy(
 
 
 
+def _ostrzezenie_dra_po_zmianie_formy(miesiace: tuple[str, ...]) -> str:
+    """Forma opodatkowania wchodzi do DRA (składka zdrowotna). Złożona DRA za te miesiące nie zna nowej formy,
+    a program nie składa korekty sam, więc mówi, za które miesiące ją złożyć."""
+    return (
+        "Zmieniono formę opodatkowania, a forma wchodzi do DRA (składka zdrowotna). "
+        f"DRA za miesiące {', '.join(miesiace)} jest już złożona i nowej formy w niej nie ma: "
+        "złóż korektę DRA za te miesiące. Program nie składa korekty sam."
+    )
+
+
 def popraw_profil(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2410,7 +2420,14 @@ def popraw_profil(
             dane_przed=podatki_profil.pola_do_dziennika(przed),
             dane_po=podatki_profil.pola_do_dziennika(po),
         )
+        dra = (
+            podatki_profil.dra_do_korekty(conn, po)
+            if przed.forma_opodatkowania != po.forma_opodatkowania
+            else ()
+        )
     ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    if dra:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
 
 

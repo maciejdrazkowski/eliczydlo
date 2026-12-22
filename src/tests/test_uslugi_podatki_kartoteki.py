@@ -15,6 +15,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
@@ -534,3 +535,69 @@ def test_pelna_historia_osoby_ma_okresy_i_ulgi_takze_usunieta(tmp_path, conn, ko
         "ulga_skladkowa_zapisana",
         "ulga_skladkowa_usunieta",
     ]
+
+
+def _profil_z_dra(cfg, conn, kontekst) -> int:
+    """Profil od 1 września 2026 z dwiema złożonymi DRA (wrzesień i październik): forma wchodzi do DRA."""
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-09-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Testowa 1",
+    )
+    for okres in ("2026-09", "2026-10"):
+        zlozenia_model.zapisz(
+            conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono=f"{okres}-10", status="przyjete", okres=okres
+        )
+    return wynik.profil_id
+
+
+def test_popraw_zmiana_formy_po_zlozonej_dra_ma_ostrzezenie_z_miesiacami(tmp_path, conn, kontekst):
+    """Uwaga 10: forma opodatkowania wchodzi do DRA (składka zdrowotna). Korekta formy za okres ze złożoną DRA
+    przechodzi, ale wynik niesie ostrzeżenie z miesiącami do korekty DRA. Bez tego ostrzeżenia dawna forma
+    zostaje w złożonej DRA bez śladu na ekranie."""
+    cfg = _cfg(tmp_path)
+    pid = _profil_z_dra(cfg, conn, kontekst)
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "DRA za miesiące 2026-09, 2026-10" in wynik.ostrzezenia[0]
+
+
+def test_popraw_bez_zmiany_formy_nie_mowi_o_dra(tmp_path, conn, kontekst):
+    """Korekta, która nie zmienia formy, nie dotyka składki zdrowotnej w DRA, więc nie ma ostrzeżenia o DRA."""
+    cfg = _cfg(tmp_path)
+    pid = _profil_z_dra(cfg, conn, kontekst)
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE",
+        adres_urzedu="ul. Inna 2",
+    )
+
+    assert wynik.ostrzezenia == ()

@@ -572,6 +572,18 @@ def zlozony_okres_profilu(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> 
     return None
 
 
+def dra_do_korekty(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`) w okresie profilu, za które złożono DRA, posortowane. Forma opodatkowania wchodzi
+    do DRA (podstawa składki zdrowotnej), więc zmiana formy po złożeniu DRA wymaga korekty DRA za te miesiące.
+    Złożenia odrzucone się nie liczą."""
+    od_miesiaca = f"{profil.obowiazuje_od:%Y-%m}"
+    do_miesiaca = None if profil.obowiazuje_do is None else f"{profil.obowiazuje_do:%Y-%m}"
+    okresy = zlozenia_model.okresy_zlozone_warunkiem(
+        conn, zlozenia_model.WARUNEK_DRA, od=od_miesiaca, do=do_miesiaca
+    )
+    return tuple(sorted(okresy))
+
+
 def popraw(
     conn: sqlite3.Connection,
     *,

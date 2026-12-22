@@ -22,7 +22,7 @@ from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import data_z_napisu, fragment_historii, uruchom, uzupelnij
+from eliczydlo.web.akcje import Wynik, data_z_napisu, fragment_historii, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
@@ -284,7 +284,7 @@ def dodaj(
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
             {
                 "kod urzędu skarbowego": kod_urzedu_skarbowego,
@@ -310,7 +310,10 @@ def dodaj(
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )
-        return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
+        return Wynik(
+            (f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
 
     return uruchom(
         request,
@@ -320,6 +323,7 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-dodaj",
     )
 
 
@@ -460,7 +464,7 @@ def zaplanuj(
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
             {
                 "kod urzędu skarbowego": kod_urzedu_skarbowego,
@@ -486,7 +490,10 @@ def zaplanuj(
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )
-        return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
+        return Wynik(
+            (f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
 
     return uruchom(
         request,
@@ -496,6 +503,7 @@ def zaplanuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-zaplanuj",
     )
 
 
@@ -516,7 +524,7 @@ def popraw(
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> list[str]:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
             {
                 "profil": str(profil_id) if profil_id else "",
@@ -542,7 +550,10 @@ def popraw(
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )
-        return [f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia]
+        return Wynik(
+            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia),
+        )
 
     return uruchom(
         request,
@@ -552,6 +563,7 @@ def popraw(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-popraw",
     )
 
 

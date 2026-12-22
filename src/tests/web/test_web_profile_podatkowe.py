@@ -739,3 +739,41 @@ def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klien
     assert [json.loads(p) for (p,) in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan ORDER BY id")] == [
         {"rok": 2027}, {"rok": 2026},
     ]
+
+
+@pokrywa_mutacje("zapisz_profil_podatkowy")
+def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
+    """Uwaga 4: ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
+    `HX-Refresh` przeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz dostaje nowy token
+    przez `hx-swap-oob`, a link „Odśwież widok” zostaje."""
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd"
+    )
+    assert odp.status_code == 200 and "Zapisano profil podatkowy" in odp.text
+    assert "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
+    assert 'id="tok-wynik-dodaj" name="token_operacji"' in odp.text
+    assert "Odśwież widok" in odp.text
+
+
+@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
+def test_ostrzezenie_z_zaplanowania_nie_przeladowuje_strony(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-09-01", nazwa_urzedu="Nie ten urząd",
+    )
+    assert "Zaplanowano zmianę profilu" in odp.text and "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_ostrzezenie_z_poprawienia_nie_przeladowuje_strony(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", obowiazuje_od="2026-09-01")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), forma_opodatkowania="skala", nazwa_urzedu="Nie ten urząd",
+    )
+    assert "Poprawiono profil nr" in odp.text and "jest w wykazie jako" in odp.text
+    assert odp.headers.get("HX-Refresh") is None
