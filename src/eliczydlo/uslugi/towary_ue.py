@@ -162,20 +162,22 @@ def ustaw_odliczenie(
 
 def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
     """Usuwa nabycie zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa, gdy za
-    jego okres złożono informację VAT-UE albo JPK: wtedy zmiana idzie korektą, a nie usunięciem wiersza.
+    jego okres złożono informację VAT-UE albo JPK: wtedy wiersz zostaje w rejestrze. Informacja VAT-UE blokuje tylko WNT.
     Zwraca okres, za który nabycie było."""
     # Sprawdzenia i DELETE w jednej transakcji: inny proces nie odnotuje złożenia między odczytem a usunięciem.
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT okres, rodzaj FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         okres: str = wiersz[0]
-        if uslugi_vat_ue.zlozona(conn, okres):
+        rodzaj: str = wiersz[1]
+        # VAT-UE obejmuje tylko WNT. Import (IMP) do informacji nie wchodzi, więc jego złożenie nie blokuje usunięcia.
+        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres):
             raise NieprawidloweDaneError(
-                f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
-                "bez korekty. Zmiana idzie korektą VAT-UEK.",
+                f"Informacja VAT-UE za {okres} jest już złożona, więc WNT {nabycie_id} zostaje w rejestrze: "
+                "usunięcie po złożeniu program odmawia.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         # Ta sama reguła co przy poprawie wiersza po stornie i wycofaniu sprzedaży: JPK_V7M i JPK_V7K
@@ -183,7 +185,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
         if rv_model.okres_zamkniety_jpk(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK za {okres} (albo jego kwartał) jest już złożony albo wysłany bez wyniku, więc "
-                f"nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
+                f"nabycie {nabycie_id} zostaje w rejestrze: usunięcie po złożeniu program odmawia.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         rv_nabycie.usun(conn, nabycie_id=nabycie_id)

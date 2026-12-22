@@ -1138,6 +1138,45 @@ def test_usuniecie_nabycia_zostawia_pelny_wiersz_w_dzienniku(cfg_i_baza):
     assert '"nazwa_kontrahenta": "Muster GmbH"' in wpisy[0][1]
 
 
+def _zloz_vat_ue(conn, okres: str) -> None:
+    zlozenie_id = conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'VAT-UE', ?, '2026-10-10', 'przyjete', 'recznie')",
+        (okres,),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO vat_ue_informacja (okres, rodzaj, sciezka_xml, sha256, zlozenie_id) "
+        "VALUES (?, 'VAT-UE', 'vat-ue.xml', ?, ?)",
+        (okres, "a" * 64, zlozenie_id),
+    )
+    conn.commit()
+
+
+def test_import_po_zlozonej_vat_ue_da_sie_usunac_a_wnt_nie(cfg_i_baza):
+    # VAT-UE obejmuje tylko WNT. Import 1000 zł (dowód PL-ZC/2026/9, dopuszczony 10.09.2026) nie wchodzi do
+    # informacji, więc złożona VAT-UE za wrzesień nie blokuje jego usunięcia. WNT z tego samego okresu zostaje.
+    _cfg, conn = cfg_i_baza
+    nabycie.zapisz_import(
+        conn,
+        dowod="PL-ZC/2026/9",
+        nazwa_dostawcy="Import Co",
+        data_dopuszczenia=date(2026, 9, 10),
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    _wnt(conn)
+    _zloz_vat_ue(conn, _OKRES)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=2)
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
 def test_wnt_po_przyjetym_jpk_v7k_nie_znika_przy_usunieciu(cfg_i_baza):
     # Kwartalny podatnik ma przyjęty JPK_V7K za wrzesień z wierszem WNT. Usunięcie wiersza zmieniłoby plik,
     # który urząd już ma, więc usunięcie odmawia i wiersz zostaje. Dane fikcyjne: WNT 1000 EUR z 10.09.2026,
