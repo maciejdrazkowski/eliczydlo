@@ -336,6 +336,11 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
     # Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany.
     # Suma zapłat ma być czytana w BEGIN IMMEDIATE razem z INSERT, tak jak przy zakupie (C226#6).
     faktura_id = _dodaj_fakture_sprzedazy(conn)
+    # Nagłówek faktury niesie sumę (zapłata sprawdza brutto nagłówka), a fikstura zostawia zera.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
+        (faktura_id,),
+    )
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
