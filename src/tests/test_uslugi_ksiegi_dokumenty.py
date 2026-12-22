@@ -1646,6 +1646,35 @@ def test_cofniecie_rozdzialu_po_stornie_dekretow_przechodzi(
     ).fetchone()[0] == 0
 
 
+def test_cofniete_rozliczenie_jednej_faktury_rozdzialu_domyka_tylko_ja(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Po domknięciu cofam tylko rozliczenie
+    FZ 7/2027. Rozliczenie FZ 8/2027 zostaje, więc pozycja nie jest już "zrobiona" w całości. Ponowne domknięcie ma
+    rozliczyć tylko FZ 7/2027 (1230,00 zł) i użyć jej starego zapisu: bez nowego dekretu, saldo banku -184500 gr.
+    Przed poprawką rozliczenie FZ 8/2027 ukrywało całą pozycję i FZ 7/2027 nie wracała do ksiąg."""
+    cfg, conn = spolka
+    pozycja_id, faktura_1, faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    pierwsze = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+    rozliczenie_1 = next(d.rozliczenie_id for d in pierwsze.domkniete if d.faktura_id == faktura_1)
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_1)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    drugie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie z wyciągu")
+    )
+
+    assert drugie.pominiete == ()
+    assert [(d.faktura_id, d.kwota) for d in drugie.domkniete] == [(faktura_1, Decimal("1230.00"))]
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _saldo_konta_grosze(conn, "130") == -184500
+    assert ksiegi_rozrachunki.rozrachunek(conn, drugie.domkniete[0].rozrachunek_id).rozliczony
+    rozrachunek_drugiej = next(r for f, _d, r in _powiazania_wplaty_rozdzialu(conn, pozycja_id) if f == faktura_2)
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_drugiej).rozliczony
+
+
 def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

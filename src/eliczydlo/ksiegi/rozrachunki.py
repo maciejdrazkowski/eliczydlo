@@ -1075,7 +1075,7 @@ class PozycjaWyciaguDoRozliczenia:
     której bank już przypisał fakturę, a której żaden rozrachunek jeszcze nie użył.
 
     Dla przydziału `kwota` to kwota tego przydziału, a nie całej pozycji, i zawsze dodatnia (sprzedaż).
-    Pozycja rozdzielona daje tyle wierszy, ile ma przydziałów."""
+    Rozdzielona zapłata zakupu daje jeden wiersz z tymi przydziałami zakupu, których rozliczenia jeszcze nie zdjęły."""
 
     pozycja_id: int
     data_waluty: date
@@ -1089,13 +1089,29 @@ class PozycjaWyciaguDoRozliczenia:
     przydzialy_zakupu: tuple[tuple[int, Decimal], ...] = ()
 
 
+#: Przydział zakupu (`p` to wiersz `wyciag_pozycja_przypisanie_zakup`), którego rozliczenia tej faktury z tej pozycji
+#: jeszcze nie zdjęły. Liczy się osobno na fakturę, jak przydział sprzedaży: rozliczenie jednej faktury nie ukrywa drugiej.
+_PRZYDZIAL_ZAKUP_NIEZDJETY = """p.kwota_grosze > COALESCE((
+    SELECT SUM(rr.kwota_grosze)
+      FROM rozliczenie_rozrachunku AS rr
+      JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id
+      JOIN zapis AS z ON z.id = r.zapis_id
+      JOIN dekret AS d ON d.id = z.dekret_id
+      JOIN dokument AS dok ON dok.id = d.dokument_id
+     WHERE rr.wyciag_pozycja_id = p.pozycja_id
+       AND dok.encja_typ = 'faktura_zakupu' AND dok.encja_id = p.faktura_zakupu_id
+), 0)"""
+
+
 def _przydzialy_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> tuple[tuple[int, Decimal], ...]:
-    """Przydziały rozdzielonej zapłaty zakupu (`bank.dopasowanie.rozdziel_zaplate_zakupu`) dla jednej pozycji."""
+    """Przydziały rozdzielonej zapłaty zakupu (`bank.dopasowanie.rozdziel_zaplate_zakupu`) tej pozycji, które jeszcze
+    nie są zdjęte. Pełna kwota przydziału: domknięcie odejmuje to, co rozliczenia tej faktury już zdjęły."""
     return tuple(
         (int(w[0]), Decimal(int(w[1])).scaleb(-2))
         for w in conn.execute(
-            "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
-            "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            # noqa: S608 — fragment stały, wartości idą przez parametr
+            f"SELECT p.faktura_zakupu_id, p.kwota_grosze FROM wyciag_pozycja_przypisanie_zakup AS p "
+            f"WHERE p.pozycja_id = ? AND {_PRZYDZIAL_ZAKUP_NIEZDJETY} ORDER BY p.faktura_zakupu_id",
             (pozycja_id,),
         ).fetchall()
     )
@@ -1114,12 +1130,13 @@ def pozycje_wyciagu_bez_rozliczenia(
     komentarz od strony ksiąg.
     """
     _ustaw_row_factory(conn)
-    # Dwie drogi pozycji. Bez przydziału FK stoi na pozycji i wiersz dotyczy całej pozycji. Rozdzielona wpłata ma
-    # FK = NULL i jeden wiersz `wyciag_pozycja_przypisanie` na fakturę; każdy przydział to osobna robota, bo każda
-    # faktura ma własny rozrachunek. Przydział jest zrobiony, gdy rozliczenia rozrachunku tej faktury zdjęły całą jego
-    # kwotę: domknięciem albo ręcznie z `wyciag_pozycja_id` (`rozliczone_z_pozycji`). Kwota przydziału idzie tekstem
-    # w złotych, jak kwota pozycji.
-    sql = """
+    # Trzy drogi pozycji. Bez przydziału FK stoi na pozycji i wiersz dotyczy całej pozycji, dopóki żadne rozliczenie jej
+    # nie użyło. Rozdzielona wpłata zakupu ma FK = NULL: jej wiersz zależy od przydziałów, które jeszcze nie są zdjęte, a
+    # każdy przydział ma własny rozrachunek. Przydział sprzedaży też jest osobną robotą na fakturę. Przydział jest zrobiony,
+    # gdy rozliczenia rozrachunku tej faktury zdjęły całą jego kwotę: domknięciem albo ręcznie z `wyciag_pozycja_id`
+    # (`rozliczone_z_pozycji`). Kwota przydziału idzie tekstem w złotych, jak kwota pozycji.
+    # noqa: S608 — stały fragment SQL, wartości idą przez parametry
+    sql = f"""
         SELECT * FROM (
         SELECT w.id AS id, w.data_waluty AS data_waluty, w.kwota AS kwota, w.opis AS opis,
                w.faktura_sprzedazy_id AS faktura_sprzedazy_id,
@@ -1127,14 +1144,25 @@ def pozycje_wyciagu_bez_rozliczenia(
                w.pewnosc_dopasowania AS pewnosc_dopasowania
           FROM wyciag_pozycja AS w
          WHERE (w.faktura_sprzedazy_id IS NOT NULL
-                OR w.faktura_zakupu_id IS NOT NULL
-                OR EXISTS (
-                SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS p
-                 WHERE p.pozycja_id = w.id
-           ))
+                OR w.faktura_zakupu_id IS NOT NULL)
            AND NOT EXISTS (
                 SELECT 1 FROM rozliczenie_rozrachunku AS r
                  WHERE r.wyciag_pozycja_id = w.id
+           )
+           AND NOT EXISTS (
+                SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+                  JOIN dekret AS dz ON dz.id = z.dekret_id
+                 WHERE z.pozycja_id = w.id
+                   AND dz.status = 'zatwierdzony' AND dz.storno_do_dekretu_id IS NULL
+           )
+        UNION ALL
+        SELECT w.id, w.data_waluty, w.kwota, w.opis, NULL, NULL, w.pewnosc_dopasowania
+          FROM wyciag_pozycja AS w
+         WHERE w.faktura_sprzedazy_id IS NULL
+           AND w.faktura_zakupu_id IS NULL
+           AND EXISTS (
+                SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS p
+                 WHERE p.pozycja_id = w.id AND {_PRZYDZIAL_ZAKUP_NIEZDJETY}
            )
            AND NOT EXISTS (
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
