@@ -60,16 +60,28 @@ def test_kurs_reczny_zapisuje_od_razu_i_raz_na_token(klient, csrf_sesji, baza_ks
     )
 
 
-def test_kurs_reczny_z_bledem_to_400_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+def test_kurs_reczny_z_bledem_to_400_z_powodem_i_nic_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Tokeny poprawne jak z formularza, więc 400 pochodzi z walidacji kursu (uslugi/kursy.py), a nie z kontroli tokenu.
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
-    for zmiana in ({"kurs": "0", "tabela": "173/A/NBP/2026"}, {"kurs": "4,31", "tabela": ""}):
+    przypadki = (
+        ({"kurs": "0", "tabela": "173/A/NBP/2026"}, "Kurs musi być dodatni."),
+        ({"kurs": "4,31", "tabela": ""}, "Podaj numer tabeli NBP"),
+    )
+    for numer, (zmiana, powod) in enumerate(przypadki):
         odp = klient.post(
             "/faktury-zakup/1/kurs",
-            data={**_podstawa(csrf_sesji, token=f"token-zly-{zmiana['kurs']}-{zmiana['tabela']}-0123"),
-                  "tryb": "reczny", **zmiana},
+            data={**_podstawa(csrf_sesji, token=f"{TOKEN}-{numer}"), "tryb": "reczny", **zmiana},
         )
         assert odp.status_code == 400, odp.text
+        assert powod in odp.text
     assert wiersz(ustawienia, "SELECT kurs_nbp FROM faktura_zakupu WHERE id = 1") == (None,)
+    assert (
+        liczba(
+            ustawienia,
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_uzupelniony'",
+        )
+        == 0
+    )
 
 
 def test_kurs_nbp_zleca_zadanie_w_kolejce_bez_zapisu_od_razu(klient, csrf_sesji, baza_ksiegowa, ustawienia):
