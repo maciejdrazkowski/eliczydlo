@@ -1954,7 +1954,8 @@ def odepnij_zastepowana_od_szkicu(
         tytul="Odpięcie szkicu od zastępowanej faktury",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez="/faktury-sprzedaz/nowa",
+        # Szkic może być z poprzedniego roku, więc kreator otwiera się z powrotem na jego roku.
+        odswiez="/faktury-sprzedaz/nowa" + (f"?rok={int(rok)}" if rok.strip().isdecimal() else ""),
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )

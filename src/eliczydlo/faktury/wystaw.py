@@ -436,8 +436,9 @@ def sprawdz_przed_numerem(
             f"config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true, a w serii {seria} za rok {rok} "
             "baza nie ma żadnej faktury wystawionej przez program. Program nie zna ostatniego numeru faktur "
             "sprzed programu i zacząłby numerować od 1, co powtórzyłoby numery w KSeF. "
-            "CO ZROBIĆ: wystawianie jest wstrzymane, dopóki program nie obsłuży numeracji z poprzedniego programu "
-            "(patrz src/eliczydlo/faktury/README.md).",
+            f"CO ZROBIĆ: jeśli w {rok} r. nie wystawiono poza programem żadnej faktury tej serii, ustaw "
+            "pierwsza_sprzedaz_wystawiona = false, a program zacznie numerować od 1. Jeśli takie faktury są, "
+            "wystawianie jest wstrzymane, bo program nie przejmuje cudzej numeracji.",
             kod="faktury.numeracja_przed_programem",
         )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
