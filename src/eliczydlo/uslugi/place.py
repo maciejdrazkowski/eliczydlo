@@ -3231,6 +3231,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     _sprawdz_pola_kodu(
         kod_swiadczenia, rodzaj_opieki, inni_czlonkowie_moga_opiekowac, dziecko_do_2_lat, na_dzien=okres_od
     )
+    if kod_swiadczenia == "319":
+        _sprawdz_brak_wniosku_przy_319(conn, umowa_id, okres_od)
     # Stopa i wariant sprawdzają się przed każdym zapisem: brak wariantu przy 311 i 319 to odmowa także
     # wtedy, gdy ZUS wypłaca zasiłek i kwoty nie liczymy.
     stopa = place_zasilki.stopa_zasilku(kod_swiadczenia, wariant_wniosku, przyczyna_100, na_dzien=okres_od)
@@ -3797,6 +3799,20 @@ def _zapisz_wyrownanie(
             (str(kwota), miesiac_naleznosci, id_wyrownywanego),
         )
     return id_wniosku
+
+
+def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, umowa_id: int, okres_od: date) -> None:
+    """Art. 31 ust. 4: wyrównanie przysługuje, gdy w pierwszym roku życia dziecka nie wykorzystano ani jednego dnia
+    zasiłku za urlop rodzicielski. Zasiłek 319 w tym roku po złożonym wniosku wyklucza wyrównanie, więc odmawia."""
+    for wniosek in place_zasilek_zus.wnioski_umowy(conn, umowa_id):
+        koniec_roku = place_zasilki.koniec_pierwszego_roku_zycia(wniosek.data_porodu)
+        if wniosek.data_porodu <= okres_od < koniec_roku:
+            raise NieprawidloweDaneError(
+                "Wniosek o wyrównanie do 100 % za ten poród jest już złożony. Wyrównanie nie przysługuje, gdy w "
+                "pierwszym roku życia dziecka wykorzystano zasiłek za urlop rodzicielski (319, art. 31 ust. 4), "
+                "więc 319 w tym roku odmawia.",
+                kod="place.nieobecnosci",
+            )
 
 
 def _sprawdz_wyrownanie_macierzynskiego(

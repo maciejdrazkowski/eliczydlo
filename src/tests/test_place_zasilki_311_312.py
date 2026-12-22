@@ -1189,6 +1189,57 @@ def test_wyrownanie_na_zatwierdzonej_liscie_nie_znika_gdy_usuwa_sie_wpis_z_wnios
     assert Decimal(zasilek_listy) == Decimal("4314.50")
 
 
+def test_319_w_pierwszym_roku_po_wniosku_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Poród 1.12.2025: pierwszy rok życia kończy się 1.12.2026. Zasiłek 311 art. 30a za listopad 2026 i wniosek na
+    # grudzień (już po pierwszym roku). Potem 319 za październik 2026, czyli w pierwszym roku: odmowa, bez wiersza.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-12-01",
+            wniosek_30a_data_tekst="2025-12-05",
+        ),
+    )
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-12-01",
+    )
+    przed = conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="Wniosek o wyrównanie") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="319",
+                wariant_wniosku="art_30a",
+                miesiac_naleznosci="2026-10",
+                okres_od_tekst="2026-10-01",
+                okres_do_tekst="2026-10-31",
+                data_porodu_tekst="2025-12-01",
+                wniosek_30a_data_tekst="2025-12-05",
+                dni_czesci_drugiego_rodzica_tekst="0",
+                wymiar_pracy_tekst="1",
+                nie_wykorzystano_urlopu_rodzicielskiego=False,
+            ),
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == przed
+
+
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
     cfg = _cfg(tmp_path)
