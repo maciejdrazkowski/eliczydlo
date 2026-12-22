@@ -440,6 +440,8 @@ def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(
 
     assert odp.status_code == 200, odp.text
     assert "Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej" in odp.text
+    podstawa = "art. 15a ust. 7 ustawy o CIT" if forma_prawna == "sp_zoo" else "art. 24c ust. 7 ustawy o PIT"
+    assert podstawa in odp.text
 
 
 def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):

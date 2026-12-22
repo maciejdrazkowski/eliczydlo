@@ -1153,9 +1153,15 @@ def zatwierdz_dopasowanie(
         ostrzezenia: list[str] = []
         waluta_rachunku_pozycji = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
         if _dec(pozycja["kwota"]) < 0 and waluta_rachunku_pozycji not in (None, "PLN"):
+            # Podstawa zależy od ksiąg: KPiR liczy się wg PIT, księgi handlowe wg CIT (art. 15a), jak w `roznica_w_kpir`.
+            podstawa = (
+                "art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT"
+                if roznica_w_kpir
+                else "art. 15a ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o CIT"
+            )
             ostrzezenia.append(
                 f"Wypłata z rachunku w walucie {waluta_rachunku_pozycji} zmniejsza środki własne w tej walucie. "
-                "Program nie liczy różnicy kursowej od tych środków (art. 24c ust. 3 pkt 3 ustawy o PIT); "
+                f"Program nie liczy różnicy kursowej od tych środków ({podstawa}); "
                 "tę różnicę rozlicz poza programem."
             )
         _sprawdz_fakture_dopasowania(

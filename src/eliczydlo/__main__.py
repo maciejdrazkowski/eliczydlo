@@ -5949,7 +5949,7 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             kwota=kwota,
         )
         koszt = (
-            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
             if args.faktura is not None
             else None
         )
@@ -6066,7 +6066,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
             kwota_tekst=args.kwota,
             kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
         )
-        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1

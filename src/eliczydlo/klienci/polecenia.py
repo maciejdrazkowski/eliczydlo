@@ -2869,7 +2869,7 @@ def komunikat_kosztu_faktury(
     kontekst: Kontekst,
 ) -> KomunikatKosztu:
     """Odczyt z bazy: liczy usługa, okno i strona tylko pokazują `tekst`."""
-    return uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_zakupu_id)
+    return uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_zakupu_id, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
 
 
 def sprawdz_kontrahenta_gus(
