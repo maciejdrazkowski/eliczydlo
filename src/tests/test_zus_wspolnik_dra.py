@@ -401,6 +401,46 @@ def test_poprawka_pierwszej_odpowiedzi_bez_rozliczen_przechodzi_bez_dnia(tmp_pat
     conn.close()
 
 
+def test_poprawka_pierwszej_odpowiedzi_z_oplaconym_miesiacem_wymaga_korekty_dra(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź „tak” poprawiona na „nie” bez dnia zmienia składkę grudnia 2026, który jest już opłacony.
+    Bez potwierdzenia usługa odmawia, wymienia grudzień i nic nie zapisuje. Z `potwierdzam_korekte_dra` poprawka idzie,
+    a grudzień trafia do komunikatu i do dziennika jako miesiąc do korekty DRA."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        potwierdzam_korekte_dra=True,
+        dzisiaj=date(2026, 11, 20),
+    )
+    assert "Poprawiono" in komunikat
+    assert "2026-12" in komunikat
+    assert "korektę DRA" in komunikat
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is False
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert "2026-12" in dane_po
+    conn.close()
+
+
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):
     """Termin wpłaty za wrzesień 2026 to 20.10.2026. Dzień później brakuje całej kwoty z płatności miesiąca."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
