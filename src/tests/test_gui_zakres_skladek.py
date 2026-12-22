@@ -126,6 +126,13 @@ def test_przelicz_bez_zbiegu_tytulow_pokazuje_odmowe_uslugi(
     assert bez_okien == [_odmowa_uslugi(cfg, watek)]
     assert fragment in bez_okien[0]
     assert "zbieg tytułów" not in ekran._etykieta_skladki_spoleczne.text().lower()
+    for etykieta in (
+        ekran._etykieta_przychod,
+        ekran._etykieta_koszty,
+        ekran._etykieta_dochod,
+        ekran._etykieta_zaliczka_do_zaplaty,
+    ):
+        assert etykieta.text() == "—"
 
 
 def test_przelicz_przy_kodzie_0510_liczy_bez_okna_odmowy(qtbot, ekran_z_kodem, bez_okien, pomost_zadan):
