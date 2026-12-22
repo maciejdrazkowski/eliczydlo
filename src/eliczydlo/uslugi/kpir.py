@@ -953,6 +953,13 @@ def zaksieguj_przychod_i_eksportuj(
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
+    # Przychód wpisuje się w roku, w którym zdarzenie nastąpiło: data spoza `rok` to zły wpis, nie kwestia miesiąca.
+    if data_zdarzenia.year != rok:
+        raise NieprawidloweDaneError(
+            f"Przychód z dnia {data_zdarzenia.isoformat()} należy do roku {data_zdarzenia.year}, a podano rok "
+            f"{rok}. Wpisz go w KPiR za rok {data_zdarzenia.year}.",
+            kod="kpir.data_inny_rok",
+        )
     # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
     # bo program nie zapisuje cudzego numeru z literówką.
     nip = nip_core.oczysc(nip_kontrahenta)
