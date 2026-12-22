@@ -1,6 +1,7 @@
 {#- Formularze PIT-36 (skala): zapis danych zeznania (adres, małżonek), zapis pliku XML za rok i wydruk.
     Każdy POST niesie własny token jednorazowy; wynik wraca na stronie PIT-36. Pola danych zeznania są
-    wypełnione zapisanymi wartościami (`pola_pit36`, to samo co okno), więc poprawka jednego pola nie kasuje reszty. -#}
+    wypełnione zapisanymi wartościami (`pola_pit36`, to samo co okno), więc poprawka jednego pola nie kasuje reszty.
+    Sposób zaliczek małżonka startuje na „bez zmiany”, które zostawia zapisaną wartość. -#}
 {% from "wspolne/makra.html" import przycisk_pobrania with context %}
 <div class="pit36-akcje">
   {{ przycisk_pobrania("/podatki/wydruk-pit36", tokeny_wydrukow.pit36, "Zapisz i pobierz wydruk PIT-36", [("rok", rok)]) }}
@@ -36,6 +37,9 @@
       <label>Koszty uzyskania małżonka (zł) <input name="malzonek_koszty" value="{{ pola_pit36.malzonek_koszty }}" inputmode="decimal"></label>
       <label>Zaliczka pobrana przez płatnika małżonka (zł, pełne złote) <input name="malzonek_zaliczka" value="{{ pola_pit36.malzonek_zaliczka }}" inputmode="numeric"></label>
       <label>Składki na ubezpieczenia społeczne małżonka (zł, z groszami) <input name="malzonek_skladki_spoleczne" value="{{ pola_pit36.malzonek_skladki_spoleczne }}" inputmode="decimal"></label>
+      <label>Sposób wpłacania zaliczek małżonka
+        <select name="malzonek_sposob_zaliczek"><option value="">bez zmiany (zostaje zapisana wartość)</option><option value="miesieczne">miesięczne (bez pozycji w zeznaniu)</option><option value="kwartalne">kwartalne (pozycja P_53)</option><option value="uproszczone">uproszczone (pozycja P_55)</option></select>
+      </label>
     </fieldset>
     <button type="submit" id="przycisk-pit36-dane">Zapisz dane zeznania PIT-36</button>
   </form>

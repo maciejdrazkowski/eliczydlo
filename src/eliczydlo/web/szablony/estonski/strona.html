@@ -47,6 +47,12 @@
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
     </select></p>
+    <p class="pole"><label for="zaliczki-rycz">Zaliczki (tylko start działalności bez kartoteki CIT przed ryczałtem)</label>
+    <select id="zaliczki-rycz" name="zaliczki">
+      <option value="" selected>— bez wyboru —</option>
+      <option value="miesieczna">zaliczki miesięczne</option>
+      <option value="kwartalna">zaliczki kwartalne</option>
+    </select></p>
   {% endcall %}
 </section>
 <section aria-labelledby="naglowek-podstawa">

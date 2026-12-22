@@ -48,12 +48,13 @@ składkowego (art. 81 ust. 2b).
 Przy pierwszym, niepełnym roku składkowym liczba składek miesięcznych i
 liczba miesięcy w minimum rocznym mogą się różnić. Działalność od
 14.07.2026 (przykład) daje SIEDEM składek w roku składkowym (VII.2026 – I.2027) i
-SZEŚĆ miesięcy podlegania w roku kalendarzowym 2026 (VII–XII). Ustawa w
-art. 81 ust. 2b mówi „w roku kalendarzowym, za który ustalany był dochód",
-a poradnik ZUS w tym samym miejscu pisze „w danym roku składkowym" —
-i te dwa brzmienia dają różne minimum.
+SZEŚć miesięcy podlegania w roku kalendarzowym 2026 (VII–XII). Ustawa mówi o tym
+dwa razy różnie: art. 81 ust. 2b liczy „miesiące podlegania ubezpieczeniu zdrowotnemu
+w roku kalendarzowym, za który ustalany był dochód", a art. 79a ust. 1 pkt 2, który program
+stosuje dla liniowego, liczy „miesiące w roku składkowym". Oba przepisy są w ustawie,
+więc żaden z wariantów nie jest tylko poradnikiem.
 
-Program liczy wg USTAWY i podaje wynik wariantu z poradnika obok, ale
+Program liczy wg art. 81 ust. 2b i podaje wynik wariantu z art. 79a ust. 1 pkt 2 obok, ale
 tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
 (minimum wiąże jedynie przy niskim dochodzie — przy wysokim obie drogi
 prowadzą do tej samej kwoty i wypisywanie „rozbieżności", która niczego
@@ -171,7 +172,7 @@ class RozliczenieRoczneSkladki:
     #: NADPŁATA (art. 81 ust. 2i), ujemna to DOPŁATA (ust. 2j).
     roznica: Decimal
     #: Wariant sporny: minimum liczone z miesięcy roku SKŁADKOWEGO,
-    #: jak pisze poradnik ZUS. Patrz docstring modułu.
+    #: jak pisze art. 79a ust. 1 pkt 2 (liniowy). Patrz docstring modułu.
     miesiecy_podlegania_w_roku_skladkowym: int
     skladka_roczna_wariant_zus: Decimal
     wersja_regul: str
@@ -662,7 +663,9 @@ def wylicz(
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
-    miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(conn, rok_dochodu)
+    miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(
+        conn, rok_dochodu, data_zakonczenia=data_zakonczenia
+    )
     podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od
     )
@@ -686,7 +689,7 @@ def wylicz(
     liczba_miesiecy_podlegania = sum(
         1 for m in miesiace if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m.miesiac)
     )
-    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO.
+    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2).
     skladka_wariant_zus = max(
         skladka_od_dochodu,
         (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
@@ -809,10 +812,10 @@ roku składkowego:
 
 | Podstawa | Miesięcy | Składka roczna |
 |---|---:|---:|
-| ustawa (art. 81 ust. 2b: „w roku kalendarzowym") | {r.miesiecy_podlegania_w_roku_dochodu} | {r.skladka_roczna} zł |
-| poradnik ZUS („w danym roku składkowym") | {r.miesiecy_podlegania_w_roku_skladkowym} | {r.skladka_roczna_wariant_zus} zł |
+| ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | {r.miesiecy_podlegania_w_roku_dochodu} | {r.skladka_roczna} zł |
+| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | {r.miesiecy_podlegania_w_roku_skladkowym} | {r.skladka_roczna_wariant_zus} zł |
 
-Program liczy wg USTAWY. Różnica w wyniku: \
+Program liczy wg art. 81 ust. 2b. Różnica w wyniku: \
 {abs(r.skladka_roczna - r.skladka_roczna_wariant_zus)} zł. Przed złożeniem
 dokumentu sprawdź kwotę kalkulatorem rocznej składki na zus.pl albo wystąp
 o interpretację indywidualną.

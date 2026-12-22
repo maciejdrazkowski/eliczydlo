@@ -117,7 +117,7 @@ def _widok_zaliczki(dane: Any) -> dict[str, Any]:
             ("Zaliczka narastająco", kwota(w.zaliczka_narastajaco)),
             ("Zaliczka należna za poprzednie miesiące", kwota(w.zaliczki_nalezne_wczesniej)),
         ],
-        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_biezaca)} {WALUTA}",
+        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_do_zaplaty)} {WALUTA}",
         "skladki_spoleczne": dane.skladki_spoleczne_wyjasnienie,
         "zastrzezenie_skladka": dane.zastrzezenie_skladka_zdrowotna,
         "zastrzezenie_zaliczki": dane.zastrzezenie_zaliczki,
@@ -840,6 +840,7 @@ def dane_pit36(
     malzonek_koszty: str = Form(""),
     malzonek_zaliczka: str = Form(""),
     malzonek_skladki_spoleczne: str = Form(""),
+    malzonek_sposob_zaliczek: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_formularza(rok)
     operacje.sprawdz_token(token_operacji)
@@ -867,6 +868,7 @@ def dane_pit36(
                 malzonek_koszty=malzonek_koszty,
                 malzonek_zaliczka=malzonek_zaliczka,
                 malzonek_skladki_spoleczne=malzonek_skladki_spoleczne,
+                malzonek_sposob_zaliczek=malzonek_sposob_zaliczek,
             )
             return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
 
