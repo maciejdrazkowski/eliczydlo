@@ -318,7 +318,7 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
 
     `skrocony_podstawa`: okres ma podstawę zamknięcia ksiąg (art. 12 ust. 2 pkt 2–6 UoR), więc zamyka się
     wcześniej niż z końcem roku następnego i wtedy wystarczy, że nie wykracza poza ten koniec."""
-    rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
+    rok_start = ksiegi_model.poczatek_przyjetego_roku(data_od, poczatek_roku_obrotowego)
     druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
     najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
     if poczatek_spolki is not None and poczatek_spolki < druga_polowa:
@@ -342,16 +342,6 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
         "(art. 3 ust. 1 pkt 9 UoR). Późniejszy okres ma najwyżej 12 miesięcy.",
         kod="ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku",
     )
-
-
-def _start_roku_obrotowego(data_od: date, poczatek_roku_obrotowego: date | None) -> date:
-    """Początek roku obrotowego, w którym leży `data_od`; bez wpisanego początku rok kalendarzowy."""
-    if poczatek_roku_obrotowego is None:
-        return date(data_od.year, 1, 1)
-    start = date(data_od.year, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
-    if start > data_od:
-        start = date(data_od.year - 1, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
-    return start
 
 
 def popraw_okres_obrotowy(
