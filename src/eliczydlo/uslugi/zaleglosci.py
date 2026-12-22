@@ -284,11 +284,32 @@ def koniec_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
     zaległości i Skrzynki.
 
     Spółka: wykreślenie z KRS wpisane jako zdarzenie `wykreslenie`, nie data zakończenia działalności, bo spółka
-    istnieje do wykreślenia. JDG: `data_zakonczenia` z configu, bo program nie zna osobnej daty wykreślenia z CEIDG.
-    Okresy i pozycje po tym dniu nie powstają; to, co przypada do tego dnia włącznie, zostaje."""
+    istnieje do wykreślenia. JDG: `koniec_jdg` (config i wpis przekształcenia). Rozjazd tych dat nic nie tnie: wtedy
+    `None`, a powód zgłasza `rozjazd_konca_podmiotu`. Okresy i pozycje po tym dniu nie powstają; to, co przypada do
+    tego dnia włącznie, zostaje."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return max((z.data for z in uslugi_zdarzenia.odczytaj(conn, "wykreslenie")), default=None)
-    return cfg.data_zakonczenia
+    try:
+        return uslugi_okres_dzialalnosci.koniec_jdg(cfg, conn)
+    except KpirError:
+        return None
+
+
+def rozjazd_konca_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> Nieustalone | None:
+    """Pozycja „nie sprawdzono” za rozjazd daty końca JDG (config a wpis przekształcenia), albo `None`, gdy daty się
+    zgadzają albo to spółka."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return None
+    try:
+        uslugi_okres_dzialalnosci.koniec_jdg(cfg, conn)
+    except KpirError as blad:
+        okres = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else ""
+        return Nieustalone(
+            okres,
+            "Koniec działalności",
+            f"Koniec działalności: {nazwa_bledu(blad)}: {blad}. Zaległości po tej dacie nie są cięte, dopóki daty się nie zgadzają.",
+        )
+    return None
 
 
 def okres_po_koncu(okres: str, koniec: date | None) -> bool:
@@ -1098,6 +1119,9 @@ def zaleglosci(
     wczoraj = dzisiaj - timedelta(days=1)
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
+    rozjazd = rozjazd_konca_podmiotu(cfg, conn)
+    if rozjazd is not None:
+        nie_sprawdzono.append(rozjazd)
     # Zaliczka PIT: rok -> okres i termin pierwszego miesiąca z przekroczonym progiem. Od niego
     # pozycja roku, a jej kwota to wymagalna kwota minus wpłaty. Opis w docstringu modułu.
     pierwszy_przekroczony: dict[int, tuple[str, terminarz_model.Termin]] = {}

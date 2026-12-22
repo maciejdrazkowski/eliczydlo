@@ -2239,6 +2239,25 @@ def test_odmowa_zaliczki_w_miesiacu_3_po_koncu_nie_daje_skladki(tmp_path, conn, 
     ]
 
 
+def test_rozjazd_daty_konca_nie_tnie_i_zglasza_powod(tmp_path, conn, monkeypatch):
+    # Config podaje koniec 30.09.2026, a wpis przekształcenia (albo KPiR) daje inny dzień: `koniec_jdg` rzuca KpirError.
+    # Wtedy nic nie jest cięte (`koniec_podmiotu` daje None), a powód trafia do `nie_sprawdzono` jako „Koniec działalności”.
+    # Podmieniony jest tylko odczyt daty; wiersz przekształcenia tu nie powstaje.
+    def rozjazd(_cfg, _conn):
+        raise uslugi_zaleglosci.KpirError("config i wpis przekształcenia podają różne dni", kod="kpir.koniec_rozjazd")
+
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", rozjazd)
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    assert uslugi_zaleglosci.koniec_podmiotu(cfg, conn) is None
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "Koniec działalności"] == [
+        ("2026-09", "Koniec działalności")
+    ]
+
+
 def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
     # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
     # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień
