@@ -200,7 +200,7 @@ def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolk
 
 def test_przypisanie_platnosci_w_spolce_zapisuje_fk_bez_wpisu_kpir(spolka) -> None:
     """`bank rozstrzygnij` w spółce przypisuje płatność z rachunku w złotych bez wpisu KPiR: różnicę liczy
-    domknięcie rozrachunków. Przed `roznica_w_kpir=False` ta ścieżka wywracała się na braku remanentu KPiR."""
+    domknięcie rozrachunków, a wpisu KPiR nie ma (`roznica_w_kpir=False` w `uslugi.bank`)."""
     cfg, conn = spolka
     faktura_id, _rozrachunek_id = _zadekretuj(cfg, conn)
     cur = conn.execute(
