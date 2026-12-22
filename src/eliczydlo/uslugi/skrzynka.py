@@ -52,7 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, nieprzesuwalne; znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
-| Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko 30 % podatku od 1.01.2027 i korekta kosztu wg daty wystawienia faktury |
+| Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
@@ -2962,8 +2962,8 @@ def _procent(udzial: Decimal) -> str:
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
-    Od płatności z 1.01.2027 r. dodatkowe zobowiązanie to 30 % kwoty podatku z faktury (art. 108a
-    ust. 7 ustawy o VAT). Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
+    Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT,
+    od płatności z 1.11.2019 r.). Program zna tylko podatek całej faktury, więc kwota jest najwyżej możliwa. Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
@@ -3011,14 +3011,14 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['id']}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
-                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji {formatuj_kwote(sankcja)} zł",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji do {formatuj_kwote(sankcja)} zł",
                     zdanie=(
                         f"Zapłata {formatuj_kwote(zaplata)} zł z dnia {platnosc.isoformat()} za fakturę {numer} "
                         "poszła zwykłym przelewem, a faktura podlega MPP (art. 108a ust. 1a ustawy o VAT). "
-                        f"Dodatkowe zobowiązanie to 30 % podatku z faktury: {formatuj_kwote(sankcja)} zł "
-                        "(art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: gdy dostawca rozliczył "
-                        "cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami spoza załącznika "
-                        "nr 15 podstawą jest tylko podatek od pozycji z załącznika."
+                        "Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15, co najwyżej "
+                        f"{formatuj_kwote(sankcja)} zł (art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: "
+                        "gdy dostawca rozliczył cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami "
+                        "spoza załącznika nr 15 kwota jest niższa o podatek od tych pozycji."
                     ),
                     termin=None,
                     termin_tekst="",

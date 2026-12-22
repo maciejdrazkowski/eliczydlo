@@ -2039,7 +2039,7 @@ REGULY: tuple[Regula, ...] = (
         klucz=PIT_IKZE_LIMIT_JDG,
         wartosc=Decimal("16956"),
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2026, 12, 31),
         zrodlo=(
             "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w "
             "zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: limit wpłat na IKZE osoby "
@@ -2050,6 +2050,24 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
             Podstawa("MP/2025/1156", "pkt 2"),
+        ),
+    ),
+    # Limit na 2027 z obwieszczenia MRPiPS z 27.10.2026 (M.P. 2026 poz. 1062, pkt 2). Okno zamknięte na
+    # 31.12.2027: na 2028 program odmawia (brak reguły), a nie liczy kwoty z 2027.
+    Regula(
+        klucz=PIT_IKZE_LIMIT_JDG,
+        wartosc=Decimal("18059.40"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: "
+            "limit wpłat na IKZE osoby prowadzącej pozarolniczą działalność, 2027 r. = 18 059,40 zł. "
+            "Obwieszczenie MRPiPS z 27.10.2026 (M.P. 2026 poz. 1062, pkt 2). Sprawdzone 22.12.2026."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
+            Podstawa("MP/2026/1062", "pkt 2"),
         ),
     ),
     Regula(
@@ -2098,6 +2116,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "łączne dochody małżonków pozostających w związku małżeńskim przez cały "
             "rok, nieprzekraczające kwoty 112 000 zł (dochody po składkach, ust. 2a). "
+            "Ten sam próg dotyczy też podatnika samotnie wychowującego dziecko (lit. b w zw. z art. 6 ust. 4c i 4g)."
         ),
         zakres=ZAKRES_ROCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
@@ -2110,7 +2129,9 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "dochody podatnika niepozostającego w związku małżeńskim, nieprzekraczające "
-            "56 000 zł."
+            "56 000 zł, za wyjątkiem podatnika samotnie wychowującego małoletnie dziecko (art. 6 ust. 4c i 4g), "
+            "dla którego stosuje się kwotę z lit. a, 112 000 zł (klucz PIT_ULGA_DZIECKO_PROG_MALZENSKI). "
+            "Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Sprawdzone 22.12.2026."
         ),
         zakres=ZAKRES_ROCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
@@ -3656,24 +3677,29 @@ REGULY: tuple[Regula, ...] = (
             Podstawa("DU/1992/86", "art. 15d ust. 1"),
         ),
     ),
-    # Zapłata poza MPP od płatności z 1.01.2027: 30 % kwoty podatku z faktury (art. 108a ust. 7). Wyłączenia
-    # z ust. 7 i 8 program nie widzi, więc skrzynka pokazuje pozycję, a nie zapis.
+    # Zapłata poza MPP: 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7). Ust. 7 dodała ustawa
+    # z 9.08.2019 (DU/2019/1751 art. 1 pkt 20 lit. c), w życie 1.11.2019; dla tej części nie ma przepisu
+    # przejściowego. Wyłączenia z ust. 7 i 8 program nie widzi, więc skrzynka pokazuje pozycję, a nie zapis,
+    # i podaje kwotę jako górną granicę.
     Regula(
         klucz=VAT_ZAPLATA_POZA_MPP_STAWKA,
         wartosc=Decimal("0.30"),
-        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_od=date(2019, 11, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "art. 108a ust. 7 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263) w brzmieniu nadanym ustawą "
-            "z 5.08.2025 (Dz.U. 2025 poz. 1203): 30 % kwoty podatku z faktury za płatność z naruszeniem ust. 1a. "
-            "Przepis przejściowy stosuje to brzmienie do płatności dokonanych od 1.01.2027. Wyłączenia: ust. 8 "
-            "(dostawca rozliczył cały podatek) i zdanie drugie ust. 7 (osoby fizyczne ścigane za wykroczenie albo "
-            "przestępstwo skarbowe). Sprawdzone 17.12.2026 w tekstach z ELI."
+            "art. 108a ust. 7 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263): 30 % kwoty podatku przypadającej "
+            "na nabyte towary lub usługi z załącznika nr 15, wykazanej na fakturze, za płatność z naruszeniem ust. 1a. "
+            "Dodany ustawą z 9.08.2019 (Dz.U. 2019 poz. 1751, art. 1 pkt 20 lit. c), w życie 1.11.2019 (art. 18). "
+            "Ustawa z 2023 (Dz.U. 2023 poz. 1598, pkt 27) zmienia w art. 108a tylko ust. 3 pkt 3, 3b i 3c, a ustawa "
+            "z 2025 (Dz.U. 2025 poz. 1203) zmienia tylko przepis przejściowy tamtej zmiany, więc ust. 7 nie czeka na 2027. "
+            "Wyłączenia: ust. 8 (dostawca rozliczył cały podatek) i zdanie drugie ust. 7 (osoby fizyczne ścigane za "
+            "wykroczenie albo przestępstwo skarbowe). Sprawdzone 22.12.2026 w tekstach z ELI."
         ),
         zakres=ZAKRES_VAT,
         podstawy=(
             Podstawa("DU/2004/535", "art. 108a ust. 7"),
             Podstawa("DU/2004/535", "art. 108a ust. 8"),
+            Podstawa("DU/2019/1751", "art. 1 pkt 20 lit. c"),
         ),
     ),
     # Koszt z faktury zapłaconej z pominięciem MPP. Okno wg daty wystawienia faktury, jak biała lista:
@@ -6082,7 +6108,7 @@ GDZIE_SZUKAC: dict[str, str] = {
     PRAWO_PRZEDS_PROG_TRANSAKCJI: "art. 19 pkt 2 ustawy Prawo przedsiębiorców (jednorazowa wartość transakcji powyżej 15 000 zł)",
     BIALA_LISTA_DNI_ZAW_NR: "art. 117ba § 3 pkt 2 Ordynacji podatkowej (ZAW-NR w terminie 7 dni od zlecenia przelewu)",
     BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 2 ustawy o PIT i art. 15d ust. 1 pkt 2 ustawy o CIT (płatność spoza wykazu wyłącza koszt, faktury sprzed 1.01.2027)",
-    VAT_ZAPLATA_POZA_MPP_STAWKA: "art. 108a ust. 7 ustawy o VAT (30 % kwoty podatku z faktury za zapłatę poza MPP, płatności od 1.01.2027)",
+    VAT_ZAPLATA_POZA_MPP_STAWKA: "art. 108a ust. 7 ustawy o VAT (30 % podatku od pozycji z załącznika nr 15 za zapłatę poza MPP, płatności od 1.11.2019)",
     MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT: "art. 22p ust. 1 pkt 3 ustawy o PIT i art. 15d ust. 1 pkt 3 ustawy o CIT (zapłata z pominięciem MPP wyłącza koszt, faktury sprzed 1.01.2027)",
     VAT_RACHUNEK_TERMIN_POSTANOWIENIA_DNI: "art. 108b ust. 3 ustawy o VAT (60 dni na postanowienie o przekazaniu środków z rachunku VAT)",
     VAT_RACHUNEK_PROG_UDZIALU_MPP: "art. 108c ust. 2 ustawy o VAT (95 % podatku naliczonego z faktur zapłaconych w MPP)",
