@@ -636,12 +636,14 @@ def _czynnosci_wlasciciela(
         czynnosci.append(
             "Wprowadź spis z natury na dzień otwarcia (remanent początkowy, "
             f'pozycja 1 KPIR): eliczydlo --config "{plik}" kpir remanent '
-            f"--data {cfg.data_rozpoczecia.isoformat()} --kwota <wartość>. "
+            f"--rok {cfg.data_rozpoczecia.year} --data {cfg.data_rozpoczecia.isoformat()} "
+            "--wartosc <kwota> --spis-pusty. Zamiast --spis-pusty podaj --pozycja "
+            "NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA dla każdego towaru; wartość musi być ich sumą. "
             "Remanent zerowy też jest remanentem — ma być wpisany świadomie."
         )
         czynnosci.append(
-            f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status '
-            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f'Otwórz podmiot: eliczydlo --config "{plik}" kpir status. '
+            f"Baza: {sciezka_bazy}. Okno programu: ustaw zmienną "
             f"ELICZYDLO_CONFIG na tę ścieżkę."
         )
     else:
@@ -653,17 +655,26 @@ def _czynnosci_wlasciciela(
             "podejmuje, bo to decyzja właściciela, nie wyliczenie."
         )
         czynnosci.append(
+            f'Załóż pierwszy okres obrotowy: eliczydlo --config "{plik}" ksiegi okres otworz '
+            f"--nazwa <nazwa> --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. "
+            "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
+        )
+        czynnosci.append(
+            f'Załóż plan kont: eliczydlo --config "{plik}" ksiegi konto zasiej '
+            f"--od {cfg.data_rozpoczecia.isoformat()}. Wzorzec programu wolno przed tym poprawić (--plik)."
+        )
+        czynnosci.append(
             "Wprowadź bilans otwarcia jako pierwszy dekret spółki (kapitał "
             f'zakładowy po stronie Ma): eliczydlo --config "{plik}" ksiegi '
             "bilans-otwarcia --okres <id> --pozycja 130:Wn:<kwota> "
-            "--pozycja 800:Ma:<kwota>. Spółka nie ma remanentu początkowego "
+            "--pozycja 800:Ma:<kwota>. <id> to numer okresu z `ksiegi okres lista`. Spółka nie ma remanentu początkowego "
             "ani pozycji 1 KPIR — otwiera się bilansem, nie spisem z natury. "
             "Osobne polecenie, bo bilans otwarcia stoi w zestawieniu obrotów "
             "i sald w kolumnie bilansu otwarcia, a nie w obrotach okresu."
         )
         czynnosci.append(
-            f'Otwórz podmiot: eliczydlo --config "{plik}" ksiegi konto '
-            f"(baza: {sciezka_bazy}). Okno programu: ustaw zmienną "
+            f'Otwórz podmiot: eliczydlo --config "{plik}" ksiegi konto lista. '
+            f"Baza: {sciezka_bazy}. Okno programu: ustaw zmienną "
             f"ELICZYDLO_CONFIG na tę ścieżkę."
         )
     czynnosci.append(_zdanie_o_granicy(cfg))

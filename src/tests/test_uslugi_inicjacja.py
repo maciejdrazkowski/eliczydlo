@@ -15,6 +15,8 @@ uruchomieniu bez `--config`."""
 
 from __future__ import annotations
 
+import re
+import shlex
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -247,6 +249,53 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
     assert DATA_STARTU.isoformat() in tekst, (
         "polecenie remanentu początkowego ma nieść datę rozpoczęcia, nie <datę>"
     )
+
+
+#: Puste miejsca w poleceniach z listy i wartości, którymi test je wypełnia.
+_PODSTAWIENIA = {"<kwota>": "0", "<id>": "1", "<nazwa>": "2026", "<koniec>": "2027-08-31"}
+
+
+def _polecenia_z_listy(czynnosci: tuple[str, ...]) -> list[list[str]]:
+    """Polecenia `eliczydlo --config "<plik>" ...` wycięte z listy czynności.
+
+    Polecenie kończy się kropką zdania (tak pisze lista), więc wycięcie nie
+    łapie ścieżek w nawiasach ani dat w środku zdania. Pusta miejsca `<...>`
+    są wypełniane wartościami z `_PODSTAWIENIA`."""
+    tekst = "\n".join(czynnosci)
+    polecenia: list[list[str]] = []
+    for plik, reszta in re.findall(r'eliczydlo --config "([^"]+)" ([^.\n]+)\.', tekst):
+        for pusty, wartosc in _PODSTAWIENIA.items():
+            reszta = reszta.replace(pusty, wartosc)
+        assert "<" not in reszta, f"nie wypełniono miejsca w poleceniu: {reszta}"
+        polecenia.append(["--config", plik, *shlex.split(reszta)])
+    return polecenia
+
+
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_polecenia_z_listy_czynnosci_przechodza_przez_parser(
+    tmp_path: Path, rejestr: Path, forma: str
+) -> None:
+    """Brak: lista podawała `kpir remanent --kwota` (parser zna `--wartosc`),
+    `ksiegi konto` bez podpolecenia (kończy się pomocą i kodem 0), a
+    część spółki nie miała okresu ani planu kont, bez których bilans nie ma gdzie
+    trafić. Test wycina polecenia z listy i przepuszcza je przez prawdziwy
+    parser. Odmowa parsera to `SystemExit`; odmowa domeny to kod 1 i jest
+    dopuszczalna, bo nie dotyczy składni.
+
+    MUTACJA-DOWOD: powrót do `--kwota` w liście albo do `ksiegi konto` bez
+    podpolecenia czerwieni ten test."""
+    wynik = _zaloz(tmp_path, rejestr, forma_prawna=forma)
+    polecenia = _polecenia_z_listy(wynik.czynnosci_wlasciciela)
+
+    assert polecenia, "lista czynności nie ma żadnego polecenia programu"
+    for argv in polecenia:
+        assert "konto" not in argv or argv[argv.index("konto") + 1] in ("lista", "zasiej"), (
+            f"`ksiegi konto` bez podpolecenia: {argv}"
+        )
+        try:
+            main(argv)
+        except SystemExit as e:
+            pytest.fail(f"parser odrzucił polecenie z listy: {argv} (kod {e.code})")
 
 
 # --------------------------------------------------------------------------
