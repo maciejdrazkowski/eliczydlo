@@ -83,6 +83,40 @@ class WynikImportu:
     pominiete_duplikaty: int
     liczba_pozycji: int
     eksport: list[Path]
+    # Błąd eksportu po udanym imporcie: wyciąg jest w bazie, więc nie jest to wyjątek (patrz `_wynik_po_imporcie`).
+    ostrzezenie_eksportu: str | None = None
+
+
+def _wynik_po_imporcie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    zaimportowane: tuple[int, ...],
+    pominiete_duplikaty: int,
+    liczba_pozycji: int,
+) -> WynikImportu:
+    """Eksport wyciągów idzie PO commicie importu: pliku nie cofa razem z bazą (`core.transakcja`).
+    Jego błąd nie cofa importu i nie leci jako wyjątek. Wyciąg jest już w bazie, a wyjątek skąsowałby
+    kopię oryginału w adapterze, więc błąd wraca jako ostrzeżenie w wyniku udanego importu."""
+    try:
+        eksport = eksportuj_wyciagi(cfg, conn)
+    except Exception as blad:  # noqa: BLE001 — import jest zatwierdzony, błąd eksportu idzie do ostrzeżenia
+        return WynikImportu(
+            zaimportowane=zaimportowane,
+            pominiete_duplikaty=pominiete_duplikaty,
+            liczba_pozycji=liczba_pozycji,
+            eksport=[],
+            ostrzezenie_eksportu=(
+                f"wyciąg jest w bazie, ale pliki eksportu wyciągów nie powstały: {blad}. "
+                "Uruchom `bank eksportuj`, gdy problem zniknie."
+            ),
+        )
+    return WynikImportu(
+        zaimportowane=zaimportowane,
+        pominiete_duplikaty=pominiete_duplikaty,
+        liczba_pozycji=liczba_pozycji,
+        eksport=eksport,
+    )
 
 
 def importuj_mt940_i_eksportuj(
@@ -115,12 +149,13 @@ def importuj_mt940_i_eksportuj(
             pozycje = [p for wyciag in wyciagi for p in wyciag.pozycje]
             raport = bank_model.importuj(conn, pozycje)
             bank_model.zapisz_wyciagi(conn, wyciagi)
-            return WynikImportu(
-                zaimportowane=raport.zaimportowane,
-                pominiete_duplikaty=raport.pominiete_duplikaty,
-                liczba_pozycji=raport.liczba_pozycji,
-                eksport=eksportuj_wyciagi(cfg, conn),
-            )
+    return _wynik_po_imporcie(
+        cfg,
+        conn,
+        zaimportowane=raport.zaimportowane,
+        pominiete_duplikaty=raport.pominiete_duplikaty,
+        liczba_pozycji=raport.liczba_pozycji,
+    )
 
 
 def importuj_csv_i_eksportuj(
@@ -143,12 +178,13 @@ def importuj_csv_i_eksportuj(
             rachunek_wlasny_domyslny=rachunek_wlasny,
         )
         raport = bank_model.importuj(conn, pozycje)
-        return WynikImportu(
-            zaimportowane=raport.zaimportowane,
-            pominiete_duplikaty=raport.pominiete_duplikaty,
-            liczba_pozycji=raport.liczba_pozycji,
-            eksport=eksportuj_wyciagi(cfg, conn),
-        )
+    return _wynik_po_imporcie(
+        cfg,
+        conn,
+        zaimportowane=raport.zaimportowane,
+        pominiete_duplikaty=raport.pominiete_duplikaty,
+        liczba_pozycji=raport.liczba_pozycji,
+    )
 
 
 @dataclass(frozen=True)

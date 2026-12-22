@@ -386,12 +386,13 @@ async def wgraj_mt940(
                 tresc,
                 kontekst=kon.kontekst(f"strona: import wyciągu MT940 {nazwa}"),
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_mt940", token_operacji, wykonaj)
         wynik_importu = {
@@ -428,12 +429,13 @@ async def wgraj_csv(
                 kontekst=kon.kontekst(f"strona: import wyciągu CSV {nazwa}"),
                 rachunek_wlasny=rachunek.strip() or None,
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
         wynik_importu = {

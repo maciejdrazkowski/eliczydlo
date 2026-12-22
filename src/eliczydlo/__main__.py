@@ -9134,6 +9134,8 @@ def _polecenie_bank_import(args: argparse.Namespace) -> int:
     print(f"Wyciąg {sciezka_pliku.name}: {wynik.liczba_pozycji} pozycji w pliku.")
     print(f"  zaimportowane:        {len(wynik.zaimportowane)}")
     print(f"  pominięte duplikaty:  {wynik.pominiete_duplikaty}")
+    if wynik.ostrzezenie_eksportu:
+        print(f"OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0

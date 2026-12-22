@@ -1470,6 +1470,8 @@ class EkranBank(QWidget):
             f"Pozycji w pliku: {wynik.liczba_pozycji}. Zaimportowane: {len(wynik.zaimportowane)}, "
             f"pominięte duplikaty: {wynik.pominiete_duplikaty}."
         )
+        if wynik.ostrzezenie_eksportu:
+            tresc += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
         QMessageBox.information(self, "Import wyciągu CSV", tresc)
 
     def _domknij_rozrachunki(self) -> None:
