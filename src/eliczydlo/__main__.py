@@ -1582,6 +1582,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
+            zlozenie_zeznania=date.fromisoformat(args.zlozenie_zeznania) if args.zlozenie_zeznania else None,
         )
     except BladProgramuError as blad:
         print(blad)
@@ -17020,6 +17021,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "zobowiązanie: kwota w złotych z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej "
             "w złotych, czyli brutto minus VAT odliczony; faktura w walucie przelicza się kursem z dekretu); "
             "wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
+        ),
+    )
+    cit_zle_dlugi_ujmij.add_argument(
+        "--zlozenie-zeznania", default=None, metavar="RRRR-MM-DD",
+        help=(
+            "dzień złożenia zeznania za okres z 90. dniem; wymagany, gdy wpłata wypada po końcu okresu, "
+            "bo od niego zależy, czy zmniejszenie zostaje w zeznaniu"
         ),
     )
 
