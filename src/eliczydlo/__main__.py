@@ -19898,7 +19898,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         type=date.fromisoformat,
         default=None,
         metavar="YYYY-MM-DD",
-        help="nowy termin płatności (Platnosc/TerminPlatnosci w korekcie); bez flagi korekta go nie podaje",
+        help=(
+            "nowy termin płatności (TerminPlatnosci w korekcie). Wymagany dla FV i ROZ w księgach spółki oraz "
+            "dla FV i ROZ z usługą z art. 19a ust. 5 pkt 4 także w JDG. Program go nie przenosi z faktury "
+            "korygowanej; bez flagi korekta go nie podaje"
+        ),
     )
     koryguj_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     koryguj_parser.add_argument(
