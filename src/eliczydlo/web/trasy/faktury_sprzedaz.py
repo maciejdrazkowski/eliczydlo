@@ -40,7 +40,6 @@ import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -199,7 +198,7 @@ def faktury_sprzedaz(request: Request) -> Response:
                     "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
                     "id": str(z.id),
                     "data": z.data_zaplaty,
-                    "kwota": kwota(Decimal(z.kwota_brutto)),
+                    "kwota": kwota(z.kwota_brutto),
                     "faktura": z.numer_faktury,
                     "fraza": f"COFNIJ {z.rodzaj} {z.id}",
                     "token": operacje.nowy_token(),

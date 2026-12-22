@@ -175,7 +175,7 @@ class ZaplataReczna:
     faktura_id: int
     numer_faktury: str
     data_zaplaty: str
-    kwota_brutto: str
+    kwota_brutto: Decimal
 
 
 def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
@@ -183,7 +183,7 @@ def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
     wynik: list[ZaplataReczna] = []
     for rodzaj, (tabela, klucz, faktury, numer) in _TABELE.items():
         wynik += [
-            ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), str(w[4]))
+            ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), Decimal(str(w[4])))
             for w in conn.execute(
                 f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.data_zaplaty, z.kwota_brutto "
                 f"FROM {tabela} AS z JOIN {faktury} AS f ON f.id = z.{klucz}"
@@ -210,6 +210,6 @@ def cofnij_zaplate(
             operacja="vat_kasowy_zaplata_cofnieta",
             encja=_TABELE[rodzaj][2],
             encja_id=zaplata.faktura_id,
-            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": zaplata.kwota_brutto},
+            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": str(zaplata.kwota_brutto)},
         )
     return zaplata
