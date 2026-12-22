@@ -1100,9 +1100,18 @@ def wylicz_miesiac_zaliczki(
     """Zaliczka PIT miesiąca dla widoku i wydruku. Do miesiąca końca działalności to
     `wylicz_narastajaco`. Po końcu zostaje tylko miesiąc z `kwartal_platny_po_koncu`: zaliczka za kwartał to
     podatek narastająco do miesiąca zakończenia minus zaliczki należne wcześniej, a składki i kwot miesiąca nie
-    ma. Każdy inny miesiąc po końcu to odmowa `podatki.okres_po_zakonczeniu`."""
+    ma. Każdy inny miesiąc po końcu to odmowa `podatki.okres_po_zakonczeniu`.
+
+    Koniec działalności idzie do silnika: w miesiącu zakończenia okres ubezpieczenia zamknięty w tym dniu obejmuje
+    cały czas tytułu, więc wyliczenie nie odmawia, także gdy koniec wypada w środku miesiąca."""
     if koniec_dzialalnosci is None or miesiac_docelowy <= koniec_dzialalnosci.strftime("%Y-%m"):
-        return wylicz_narastajaco(conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=od_dzialalnosci)
+        return wylicz_narastajaco(
+            conn,
+            miesiac_startowy,
+            miesiac_docelowy,
+            od_dzialalnosci=od_dzialalnosci,
+            data_zakonczenia=koniec_dzialalnosci,
+        )
     if not kwartal_platny_po_koncu(conn, miesiac_docelowy, koniec_dzialalnosci, od_dzialalnosci=od_dzialalnosci):
         raise PodatkiError(
             f"Działalność zakończyła się {koniec_dzialalnosci.isoformat()}, więc {miesiac_docelowy} jest po jej "
@@ -1110,7 +1119,13 @@ def wylicz_miesiac_zaliczki(
             kod="podatki.okres_po_zakonczeniu",
         )
     miesiac_konca = koniec_dzialalnosci.strftime("%Y-%m")
-    wynik = wylicz_narastajaco(conn, miesiac_startowy, miesiac_konca, od_dzialalnosci=od_dzialalnosci)
+    wynik = wylicz_narastajaco(
+        conn,
+        miesiac_startowy,
+        miesiac_konca,
+        od_dzialalnosci=od_dzialalnosci,
+        data_zakonczenia=koniec_dzialalnosci,
+    )
     rok = int(miesiac_docelowy[:4])
     zero = Decimal("0")
     return replace(

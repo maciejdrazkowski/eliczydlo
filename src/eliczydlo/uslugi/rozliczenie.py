@@ -2476,6 +2476,7 @@ def _wyliczenia_miesiaca_po_zakonczeniu(
         razem_tekst=_KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł",
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
         policzono_ts="",
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         razem=razem,
     )
 
@@ -3931,13 +3932,16 @@ def _zobowiazanie_skladek_spolecznych_jdg(
     # Import leniwy: `uslugi.zus` przez `uslugi.kpir` importuje ten moduł.
     from eliczydlo.uslugi import zus as uslugi_zus
 
+    # Po miesiącu zakończenia tytuł do ubezpieczenia ustał, więc pozycji nie ma także przy otwartym okresie.
+    if _koniec_przed_okresem_albo_brak(cfg, conn, okres) is not None:
+        return None
     if not skladki_spoleczne_jdg_poza_dra(cfg, conn, okres):
         return None
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(conn, okres)
+        nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA, str(blad), zaplacono

@@ -23,7 +23,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
-from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import amortyzacja_stawki, rejestr_regul
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -523,3 +523,120 @@ def test_rodzaj_stawki_bez_podanej_stawki_jest_odmowa(conn):
             conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), rodzaj_stawki="obnizona"
         )
     assert blad.value.kod == "kpir.rodzaj_stawki_bez_stawki"
+
+
+# --- plan przy zawieszeniu (art. 22c pkt 5 ustawy o PIT) i zmianie stawki na rok ---
+#
+# Ręcznie: 12 000 zł, stawka 30 % (rata 12 000 × 30 % / 12 = 300,00 zł), składnik przyjęty 10.12.2026, więc pierwszy
+# odpis za 01.2027. Zawieszenie od 15.12.2026 do 31.12.2027 zakazuje odpisów od 01.2027 do 12.2027. Na 2028 stawka
+# 10 %: rata 12 000 × 10 % / 12 = 100,00 zł, rok 2028 = 1 200,00 zł (grudniowe wyrównanie 1 200,00 − 100,00 × 11 =
+# 100,00 zł). Lata 2029–2031 wracają do 30 %: 3 × 3 600,00 zł. Suma: 1 200 + 3 × 3 600 = 12 000,00 zł, czyli 48 miesięcy
+# od 01.2028 do 12.2031.
+
+
+def _uzywany_30(conn: sqlite3.Connection) -> int:
+    return kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna używana", "8", date(2026, 12, 10), Decimal("12000"), Decimal("0.30"), uzywany=True
+    )
+
+
+def _zawieszenie(conn: sqlite3.Connection, od: str, do: str) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)", (od, do, "wniosek CEIDG testowy")
+    )
+
+
+def test_zawieszenie_nie_przesuwa_stawki_roku_na_cudze_miesiace(conn: sqlite3.Connection):
+    srodek_id = _uzywany_30(conn)
+    _zawieszenie(conn, "2026-12-15", "2027-12-31")
+    amortyzacja_stawki.zapisz_zmiane(conn, srodek_trwaly_id=srodek_id, rok=2028, stawka=Decimal("0.10"), podstawa=None)
+
+    plan = kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert plan[0].miesiac == "2028-01"
+    assert plan[-1].miesiac == "2031-12"
+    assert len(plan) == 48
+    assert not any(p.miesiac.startswith("2027") for p in plan)
+    assert [p.kwota for p in plan if p.miesiac.startswith("2028")] == [Decimal("100.00")] * 12
+    assert all(p.kwota == Decimal("300.00") for p in plan if p.miesiac.startswith("2029"))
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("12000.00")
+
+
+def test_srodek_bez_zawieszenia_i_zmiany_stawki_ma_plan_jak_dotad(conn: sqlite3.Connection):
+    # Ręcznie: 12 000 zł / 300,00 zł = 40 rat od 01.2027: ostatnia 04.2030.
+    srodek_id = _uzywany_30(conn)
+
+    plan = kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
+
+    assert plan[0].miesiac == "2027-01"
+    assert plan[-1].miesiac == "2030-04"
+    assert len(plan) == 40
+    assert all(p.kwota == Decimal("300.00") for p in plan)
+    assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("12000")
+
+
+def test_grudniowe_wyrownanie_liczy_miesiace_z_odpisem_w_roku_zmiany():
+    # Ręcznie: grudzień 2028 zawieszony, więc rok ma 11 rat. Rok = 12 000 × 10 % × 11 / 12 = 1 100,00 zł.
+    # Rata 100,00 zł za styczeń–listopad daje 1 100,00 zł, więc wyrównanie w listopadzie nic nie zmienia.
+    plan = amortyzacja_stawki.rozklad_liniowy(
+        Decimal("12000"), Decimal("0.30"), {2028: Decimal("0.10")}, 2028, 1, pomin=lambda m: m == "2028-12"
+    )
+
+    rok_2028 = [(m, k) for m, k in plan if m.startswith("2028")]
+    assert len(rok_2028) == 11
+    assert rok_2028[-1] == ("2028-11", Decimal("100.00"))
+    assert sum((k for _, k in rok_2028), Decimal("0")) == Decimal("1100.00")
+    assert plan[11] == ("2029-01", Decimal("300.00"))
+
+
+def test_degresywna_cale_zawieszone_pierwsze_lata_zuzywa_wspolczynnik_w_pierwszym_roku_z_odpisem():
+    # Ręcznie: 2027 cały zawieszony, więc pierwszy rok z odpisem to 2028. 12 000 × 30 % × 2,0 = 7 200 zł,
+    # 600,00 zł miesięcznie. Zostaje 4 800 zł; 4 800 × 30 % × 2,0 = 2 880 zł < liniowy 12 000 × 30 % = 3 600 zł,
+    # więc 2029 idzie liniowo: 3 600 zł, 300,00 zł miesięcznie. Zostaje 1 200 zł, 2030 bierze resztę: 100,00 zł.
+    plan = amortyzacja_stawki.rozklad_degresywny(
+        Decimal("12000"), Decimal("0.30"), 2027, 1, rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        pomin=lambda m: m.startswith("2027-"),
+    )
+
+    oczekiwane = (
+        [(f"2028-{m:02d}", Decimal("600.00")) for m in range(1, 13)]
+        + [(f"2029-{m:02d}", Decimal("300.00")) for m in range(1, 13)]
+        + [(f"2030-{m:02d}", Decimal("100.00")) for m in range(1, 13)]
+    )
+    assert plan == oczekiwane
+
+
+def test_degresywna_pol_roku_zawieszonego_liczy_tylko_miesiace_z_odpisem():
+    # Ręcznie: 2027 pełny: 12 000 × 30 % × 2,0 = 7 200 zł (600,00 zł × 12), zostaje 4 800 zł. 2028 bez 01–06:
+    # sześć miesięcy, liniowo 3 600 zł × 6 / 12 = 1 800 zł (300,00 zł × 6), zostaje 3 000 zł. 2029 w całości:
+    # 3 000 zł (250,00 zł × 12), bo liniowy odpis roku 3 600 zł jest większy od reszty.
+    zawieszone_2028 = {f"2028-{m:02d}" for m in range(1, 7)}
+    plan = amortyzacja_stawki.rozklad_degresywny(
+        Decimal("12000"), Decimal("0.30"), 2027, 1, rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
+        pomin=lambda m: m in zawieszone_2028,
+    )
+
+    oczekiwane = (
+        [(f"2027-{m:02d}", Decimal("600.00")) for m in range(1, 13)]
+        + [(f"2028-{m:02d}", Decimal("300.00")) for m in range(7, 13)]
+        + [(f"2029-{m:02d}", Decimal("250.00")) for m in range(1, 13)]
+    )
+    assert plan == oczekiwane
+    assert sum((k for _, k in plan), Decimal("0")) == Decimal("12000.00")
+
+
+def test_ewidencja_pokazuje_rate_biezacego_miesiaca_a_nie_pierwsza_rate_planu(
+    conn: sqlite3.Connection, monkeypatch
+):
+    # Ręcznie: w czerwcu 2029 rata to 300,00 zł (rok 2029 w 30 %). W czerwcu 2027, gdy odpisy są zawieszone,
+    # bieżącego miesiąca nie ma w planie, więc pokazuje się pierwsza niezaksięgowana rata: 01.2028, 100,00 zł.
+    srodek_id = _uzywany_30(conn)
+    _zawieszenie(conn, "2026-12-15", "2027-12-31")
+    amortyzacja_stawki.zapisz_zmiane(conn, srodek_trwaly_id=srodek_id, rok=2028, stawka=Decimal("0.10"), podstawa=None)
+
+    def odpis_w_dniu(dzien: date) -> Decimal:
+        monkeypatch.setattr(kpir_srodki_trwale, "_dzis", lambda: dzien)
+        return next(w for w in kpir_srodki_trwale.wszystkie_srodki_trwale(conn) if w.id == srodek_id).odpis_miesieczny
+
+    assert odpis_w_dniu(date(2029, 6, 10)) == Decimal("300.00")
+    assert odpis_w_dniu(date(2027, 6, 10)) == Decimal("100.00")

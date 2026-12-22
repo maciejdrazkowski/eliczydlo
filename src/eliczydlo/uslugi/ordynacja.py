@@ -902,6 +902,8 @@ def zapisz_mdr_otrzymano(conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_i
                 f"Informacja nr {wpis_id} ma już datę przekazania {przekazano_s}.", kod="ordynacja.mdr_juz_przekazana",
             )
         otrzymano = _data(data_otrzymania, "Data otrzymania informacji")
+        # Schemat ma datę zdarzenia zawsze (CHECK w migracji 0242), a `_wiersz` podaje ogólny typ „tekst albo NULL”.
+        assert zdarzenie_s is not None
         if otrzymano < date.fromisoformat(zdarzenie_s):
             raise NieprawidloweDaneError(
                 f"Otrzymanie informacji {otrzymano.isoformat()} jest przed zdarzeniem {zdarzenie_s}.",

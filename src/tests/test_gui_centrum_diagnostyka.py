@@ -198,7 +198,7 @@ def test_awaria_sprawdzenia_automatu_nie_udaje_zmyslonej_diagnozy(
     powodu)."""
     cfg, watek = watek_gotowy
 
-    def _automat_padnij(conn, *, teraz, nazwa_zadania_podmiotu, zapytaj_system=None):
+    def _automat_padnij(conn, *, teraz, nazwa_zadania_podmiotu, zapytaj_system=None, **_kwargs):
         raise RuntimeError("dziennik_zdarzen nieczytelny (symulacja testu)")
 
     monkeypatch.setattr(harmonogram, "stan_automatu", _automat_padnij)

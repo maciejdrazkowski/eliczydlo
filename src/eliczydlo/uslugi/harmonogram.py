@@ -24,7 +24,9 @@ System harmonogramu wybiera wymagany klucz `[harmonogram] system`
 from __future__ import annotations
 
 from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.core import backup as core_backup
 
+import json
 import subprocess
 import sys
 from collections.abc import Callable
@@ -203,6 +205,14 @@ class StanAutomatu:
     #: „timer systemd”, każda inna wartość (także `""` z wstrzykniętych
     #: odpowiedzi testów i pulpitu) — dotychczasowy „Harmonogram Windows”.
     system_zadania: str = ""
+    #: Timer pobrania zainstalowany i włączony (`WynikZadaniaSystemu.wlaczony`).
+    #: `False` znaczy: jest jednostka, ale nie uruchomi się sama. `None`: nie dotyczy.
+    zadanie_wlaczone: bool | None = None
+    zadanie_backupu_wlaczone: bool | None = None
+    #: Są cele poza komputerem (`[[backup.cele]]` aktywne), więc kopia ma z niego wyjść.
+    wysylka_kopii_wymagana: bool = False
+    #: Najnowszy zrzut nie ma po sobie udanej wysyłki: leży tylko na tym dysku.
+    wysylka_kopii_zalegla: bool = False
 
     @property
     def _gdzie(self) -> str:
@@ -222,11 +232,15 @@ class StanAutomatu:
 
         Backup CELOWO tu nie wchodzi: to pole czyta
         `ostrzezenie_dla_pulpitu` i ekran Diagnostyki jako odpowiedź o
-        KSeF. Stan backupu ma własne `backup_w_porzadku`."""
+        KSeF. Stan backupu ma własne `backup_w_porzadku`.
+
+        Timer zainstalowany, ale nie włączony, nie pobierze faktur po restarcie,
+        więc `False` go dyskwalifikuje. `None` (nie pytano systemu) tego nie zmienia."""
         return (
             self.dni_bez_pobrania is not None
             and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI
             and not self.przerwany
+            and self.zadanie_wlaczone is not False
         )
 
     @property
@@ -236,11 +250,14 @@ class StanAutomatu:
         Tak samo jak przy pullu rozstrzyga DZIENNIK, nie obecność zadania
         w Harmonogramie: zadanie, które codziennie kończy się błędem,
         wygląda na liście dokładnie tak samo jak działające. Zrzut, którego nie udało się wysłać do
-        ustawionego celu, zostaje na tym samym dysku co baza, więc też nie jest sprawną kopią."""
+        ustawionego celu, zostaje na tym samym dysku co baza, więc też nie jest sprawną kopią.
+        Zadanie zainstalowane, ale nie włączone, też nie wykona kopii sam, więc `False` go dyskwalifikuje."""
         return (
             not self.wysylka_kopii_nieudana
+            and not self.wysylka_kopii_zalegla
             and self.dni_bez_backupu is not None
             and self.dni_bez_backupu <= PROG_MILCZENIA_BACKUPU_DNI
+            and self.zadanie_backupu_wlaczone is not False
         )
 
     @property
@@ -249,7 +266,9 @@ class StanAutomatu:
         bo tamten jest odpowiedzią o KSeF i jest tak czytany przez ekran
         Diagnostyki i `harmonogram sprawdz`."""
         linie: list[str] = []
-        if self.zadanie_backupu_w_systemie is True:
+        if self.zadanie_backupu_w_systemie is True and self.zadanie_backupu_wlaczone is False:
+            linie.append(_niewlaczony(self.nazwa_zadania_backupu, "kopii zapasowej"))
+        elif self.zadanie_backupu_w_systemie is True:
             linie.append(
                 f"Zadanie {self.nazwa_zadania_backupu}: zarejestrowane w systemie."
             )
@@ -289,12 +308,17 @@ class StanAutomatu:
                 "Ostatnia wysyłka kopii poza ten komputer się nie udała: kopia leży tylko na tym samym dysku "
                 "co baza. Uruchom `backup zrzut --wyslij` i przeczytaj powód."
             )
+        elif self.wysylka_kopii_zalegla:
+            linie.append(
+                "Najnowszy zrzut nie został wysłany do celu poza ten komputer: po nim "
+                "nie ma udanej wysyłki. Uruchom `backup zrzut --wyslij` i przeczytaj powód."
+            )
         elif self.zadanie_backupu_w_systemie is not True:
             linie.append(
                 "Zarejestruj zadanie backupu poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        else:
+        elif self.zadanie_backupu_wlaczone is not False:
             linie.append(
                 "Zadanie backupu istnieje, ale kopia się nie robi. To NIE jest "
                 "to samo — zadanie może codziennie kończyć się błędem (np. "
@@ -306,7 +330,9 @@ class StanAutomatu:
     @property
     def komunikat(self) -> str:
         linie: list[str] = []
-        if self.zadanie_w_systemie is True:
+        if self.zadanie_w_systemie is True and self.zadanie_wlaczone is False:
+            linie.append(_niewlaczony(self.nazwa_zadania, "pobrania"))
+        elif self.zadanie_w_systemie is True:
             linie.append(f"Zadanie {self.nazwa_zadania}: zarejestrowane w systemie.")
         elif self.zadanie_w_systemie is False:
             linie.append(
@@ -349,7 +375,7 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif not self.przerwany:
+        elif not self.przerwany and self.zadanie_wlaczone is not False:
             linie.append(
                 "Zadanie istnieje, ale faktury się nie pobierają. To NIE "
                 "jest to samo — zadanie może codziennie kończyć się "
@@ -357,6 +383,17 @@ class StanAutomatu:
                 "odpowiada KSeF."
             )
         return "\n".join(linie)
+
+
+def _niewlaczony(nazwa: str, czego: str) -> str:
+    """Timer jest w systemie, ale nie włączony: bez `enable` nie odpali się po restarcie.
+
+    `czego` nazywa to, co timer ma robić (pobieranie albo kopia), bo ten sam komunikat
+    idzie dla obu timerów."""
+    return (
+        f"Zadanie {nazwa}: zainstalowane, ale NIE WŁĄCZONE — timer nie uruchomi "
+        f"{czego} sam. Włącz: systemctl enable --now {nazwa}.timer"
+    )
 
 
 def _czas(wartosc: str | None) -> datetime | None:
@@ -391,6 +428,9 @@ class WynikZadaniaSystemu:
     #: Który system odpowiadał: `SYSTEM_SCHTASKS`, `SYSTEM_SYSTEMD` albo
     #: `""` (odpowiedź wstrzyknięta, systemu nie pytano).
     system: str = ""
+    #: Timer włączony (`UnitFileState=enabled` i `ActiveState=active`). `None`
+    #: dla Harmonogramu Windows i dla odpowiedzi bez pytania systemu.
+    wlaczony: bool | None = None
 
 
 #: Etykiety pola „ostatni wynik" w `schtasks /FO LIST /V`. Wyjście
@@ -522,7 +562,9 @@ def _wynik_systemd(timer: dict[str, str], usluga: dict[str, str]) -> WynikZadani
 
     Ostatni wynik: `None`, dopóki timer nigdy nie wystartował
     (`LastTriggerUSec` puste albo `n/a`). Potem `0` wyłącznie przy
-    `Result=success` usługi; niezerowy `ExecMainStatus` idzie wprost, a
+    `Result=success` usługi, która biegła od startu systemu (`ExecMainStartTimestamp`).
+    Po restarcie `Result` i `ExecMainStatus` wracają do wartości domyślnych, więc
+    usługa, która nie biegła w tym uruchomieniu, daje `None`, nie `0`; niezerowy `ExecMainStatus` idzie wprost, a
     porażka bez kodu (np. `Result=timeout`, sygnał) daje `None`, bo `0`
     byłoby zmyślonym sukcesem — ta sama zasada co przy `schtasks`."""
     stan = timer.get("LoadState", "")
@@ -530,10 +572,14 @@ def _wynik_systemd(timer: dict[str, str], usluga: dict[str, str]) -> WynikZadani
         return WynikZadaniaSystemu(istnieje=False, system=SYSTEM_SYSTEMD)
     if stan != "loaded":
         return WynikZadaniaSystemu(istnieje=None, system=SYSTEM_SYSTEMD)
+    wlaczony = timer.get("UnitFileState") == "enabled" and timer.get("ActiveState") == "active"
     if timer.get("LastTriggerUSec", "") in ("", "n/a", "0"):
-        return WynikZadaniaSystemu(istnieje=True, system=SYSTEM_SYSTEMD)
+        return WynikZadaniaSystemu(istnieje=True, system=SYSTEM_SYSTEMD, wlaczony=wlaczony)
     ostatni: int | None = None
-    if usluga.get("Result") == "success":
+    biegla = usluga.get("ExecMainStartTimestamp", "") not in ("", "n/a")
+    if not biegla:
+        ostatni = None
+    elif usluga.get("Result") == "success":
         ostatni = 0
     else:
         try:
@@ -541,7 +587,9 @@ def _wynik_systemd(timer: dict[str, str], usluga: dict[str, str]) -> WynikZadani
         except ValueError:
             kod = 0
         ostatni = kod if kod != 0 else None
-    return WynikZadaniaSystemu(istnieje=True, ostatni_wynik=ostatni, system=SYSTEM_SYSTEMD)
+    return WynikZadaniaSystemu(
+        istnieje=True, ostatni_wynik=ostatni, system=SYSTEM_SYSTEMD, wlaczony=wlaczony
+    )
 
 
 def zapytaj_systemd_szczegoly(nazwa: str) -> WynikZadaniaSystemu:
@@ -561,7 +609,8 @@ def zapytaj_systemd_szczegoly(nazwa: str) -> WynikZadaniaSystemu:
                 f"{nazwa}.timer",
                 f"{nazwa}.service",
                 "-p",
-                "LoadState,LastTriggerUSec,NextElapseUSec,Result,ExecMainStatus",
+                "LoadState,UnitFileState,ActiveState,LastTriggerUSec,NextElapseUSec,"
+                "Result,ExecMainStatus,ExecMainStartTimestamp",
             ],
             capture_output=True,
             timeout=20,
@@ -584,6 +633,45 @@ def zapytaj_szczegoly_zadania(cfg: Konfiguracja, nazwa: str) -> WynikZadaniaSyst
     return zapytaj_schtasks_szczegoly(nazwa)
 
 
+def wysylka_kopii_wymagana(cfg: Konfiguracja) -> bool:
+    """Czy podmiot ma aktywny cel kopii poza komputerem. Bez takiego celu brak
+    wysyłki nie jest zaległością, tylko konfiguracją."""
+    return any(cel.aktywny for cel in core_backup.cele_backupu(cfg))
+
+
+def _pole_dziennika(tekst: str | None, klucz: str) -> str | None:
+    """Tekst `klucz` z `dane_po` wpisu dziennika, albo `None`, gdy go nie ma lub ma zły kształt."""
+    dane = json.loads(tekst) if tekst else None
+    wartosc = dane.get(klucz) if isinstance(dane, dict) else None
+    return wartosc if isinstance(wartosc, str) else None
+
+
+def _nazwa_ostatniego_zrzutu(conn: sqlite3.Connection) -> str | None:
+    """Plik najnowszego zrzutu z `backup_zrzut` (`dane_po.plik`). Wpisy bez nazwy pliku są pomijane."""
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC",
+        (OPERACJA_ZRZUTU,),
+    ).fetchall()
+    for (tekst,) in wiersze:
+        plik = _pole_dziennika(tekst, "plik")
+        if plik is not None:
+            return plik
+    return None
+
+
+def _nazwy_wyslanych_zrzutow(conn: sqlite3.Connection) -> set[str]:
+    """Nazwy zrzutów z wpisów `backup_wyslij` (`dane_po.zrzut`). Wpisy bez nazwy są pomijane."""
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ?", ("backup_wyslij",)
+    ).fetchall()
+    nazwy: set[str] = set()
+    for (tekst,) in wiersze:
+        zrzut = _pole_dziennika(tekst, "zrzut")
+        if zrzut is not None:
+            nazwy.add(zrzut)
+    return nazwy
+
+
 def stan_automatu(
     conn: sqlite3.Connection,
     *,
@@ -592,6 +680,7 @@ def stan_automatu(
     zapytaj_system: Callable[[], bool | None] | None = None,
     nazwa_zadania_backupu_podmiotu: str = "",
     zapytaj_szczegoly: Callable[[str], WynikZadaniaSystemu] | None = None,
+    wysylka_wymagana: bool = False,
 ) -> StanAutomatu:
     """Stan obu automatów: system + dziennik zdarzeń.
 
@@ -633,6 +722,15 @@ def stan_automatu(
     ostatnia_wysylka = _ostatnie(conn, "backup_wyslij")
     nieudana_wysylka = _ostatnie(conn, "backup_wyslij.nieudana")
 
+    # Zaległość po NAZWIE najnowszego zrzutu, nie po czasie: wysyłka STARSZEGO zrzutu,
+    # zrobiona po nowszym, nie wysyła nowszego. Wpis bez nazwy pliku (starszy format)
+    # nie wchodzi do porównania.
+    ostatni_zrzut = _nazwa_ostatniego_zrzutu(conn)
+    zalegla = (
+        wysylka_wymagana
+        and ostatni_zrzut is not None
+        and ostatni_zrzut not in _nazwy_wyslanych_zrzutow(conn)
+    )
     dni = None if ostatni_koniec is None else (teraz - ostatni_koniec).days
     dni_backupu = None if ostatni_backup is None else (teraz - ostatni_backup).days
     przerwany = (
@@ -656,6 +754,10 @@ def stan_automatu(
         ostatni_wynik_pulla=szczegoly_pulla.ostatni_wynik,
         ostatni_wynik_backupu=szczegoly_backupu.ostatni_wynik,
         system_zadania=szczegoly_pulla.system,
+        zadanie_wlaczone=szczegoly_pulla.wlaczony,
+        zadanie_backupu_wlaczone=szczegoly_backupu.wlaczony,
+        wysylka_kopii_wymagana=wysylka_wymagana,
+        wysylka_kopii_zalegla=zalegla,
     )
 
 
@@ -692,6 +794,11 @@ def ostrzezenie_dla_pulpitu(
     return None
 
 
+#: Nazwa konsolowego EXE w pakiecie Windows; to samo co domyślne `PAKIET_CLI` w
+#: `packaging/windows/eliczydlo.spec`.
+NAZWA_EXE_CLI = "eliczydlo.exe"
+
+
 def _program_zadania(python: Path | None) -> tuple[Path, str]:
     """Interpreter zadania i to, co w `argumenty` stoi przed poleceniem CLI.
 
@@ -699,9 +806,10 @@ def _program_zadania(python: Path | None) -> tuple[Path, str]:
     `-m eliczydlo`. Pod PyInstallerem `sys.executable` to sam program CLI (albo okno), więc
     `-m eliczydlo` dałby argparse kod 2 i zadanie nigdy nie pobrałoby faktur ani nie zrobiło kopii.
     Wtedy zadanie wskazuje konsolowy `eliczydlo.exe` obok: `eliczydlo-okno.exe` nie ma konsoli,
-    więc zadanie otworzyłoby okno zamiast wykonać polecenie."""
+    więc zadanie otworzyłoby okno zamiast wykonać polecenie. Jawny `python` idzie zawsze jako
+    interpreter."""
     if python is None and getattr(sys, "frozen", False):
-        return Path(sys.executable).with_name("eliczydlo.exe"), ""
+        return Path(sys.executable).with_name(NAZWA_EXE_CLI), ""
     return python or Path(sys.executable), "-m eliczydlo "
 
 
@@ -746,28 +854,16 @@ def polecenie_rejestracji(
     wyrejestrowania, żeby ryzykiem nie było „właściciel o tym nie wie",
     tylko świadoma decyzja.
 
-    Przy `[harmonogram] system = "systemd"` zamiast PowerShella wychodzą
-    gotowe unity (`_blok_systemd`) z poświadczeniami KSeF środowiska
-    `srodowisko` (albo domyślnego z configu)."""
+    Przy `[harmonogram] system = "systemd"` zamiast PowerShella wychodzi
+    wskazówka do `deploy/instaluj.sh` i polecenie włączenia timera
+    (`_blok_systemd`); jednostek nie wypisujemy."""
     interpreter, prefiks = _program_zadania(python)
     argumenty = f'{prefiks}--config "{cfg.plik_config}" ksef pull --raport'
     if srodowisko:
         argumenty += f" --srodowisko {srodowisko}"
 
     if system_harmonogramu(cfg) == SYSTEM_SYSTEMD:
-        srodowisko_poswiadczen = srodowisko or cfg.ksef_srodowisko_domyslne
-        return _blok_systemd(
-            cfg,
-            nazwa=nazwa_zadania(cfg),
-            argumenty=argumenty,
-            godzina=godzina,
-            opis=f"Codzienne pobranie faktur zakupowych z KSeF ({cfg.firma_nip})",
-            interpreter=interpreter,
-            poswiadczenia=(
-                f"{cfg.firma_nip}.ksef-{srodowisko_poswiadczen}.p12",
-                f"{cfg.firma_nip}.haslo_p12_{srodowisko_poswiadczen}",
-            ),
-        )
+        return _blok_systemd(nazwa_zadania(cfg))
     return (
         f"# Stare, jednopodmiotowe zadanie {NAZWA_ZADANIA_SPRZED_PODZIALU} (jeśli je masz)\n"
         f"# wyrejestruj sam — program nie rusza zadań systemowych:\n"
@@ -795,7 +891,7 @@ def _blok_powershell(
     opis: str,
     interpreter: Path,
 ) -> str:
-    """Trzy linijki PowerShella wspólne dla obu zadań.
+    """Linijki PowerShella wspólne dla obu zadań.
 
     Wydzielone, bo od tej zmiany zadania są dwa, a rozjazd między nimi
     byłby niewidoczny: zadanie zarejestrowane bez `-WorkingDirectory`
@@ -806,78 +902,44 @@ def _blok_powershell(
     Ścieżka configu idzie w podwójnym cudzysłowie WEWNĄTRZ pojedynczo
     cytowanego `-Argument`: katalog podmiotu potrafi mieć spację w nazwie
     (ma ją instalacja właściciela), a bez cudzysłowu argparse zobaczyłby
-    dwa argumenty."""
+    dwa argumenty.
+
+    Ustawienia zadania są potrzebne, bo domyślne wartości Harmonogramu gubią
+    bieg: bez `-StartWhenAvailable` bieg z godziny, kiedy komputer był
+    wyłączony, nie jest nadrabiany, a bez `-AllowStartIfOnBatteries` zadanie
+    na baterii nie startuje wcale (laptop z kopią nocną)."""
     return (
         f"$akcja = New-ScheduledTaskAction -Execute '{interpreter}' `\n"
         f"    -Argument '{argumenty}' `\n"
         f"    -WorkingDirectory '{cfg.katalog_glowny}'\n"
         f"$wyzwalacz = New-ScheduledTaskTrigger -Daily -At {godzina}\n"
+        "$ustawienia = New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries\n"
         f"Register-ScheduledTask -TaskName '{nazwa}' "
-        f"-Action $akcja -Trigger $wyzwalacz `\n"
+        f"-Action $akcja -Trigger $wyzwalacz -Settings $ustawienia `\n"
         f"    -Description '{opis}'"
     )
 
 
-#: Katalog zaszyfrowanych poświadczeń na serwerze (`systemd-creds encrypt
-# --with-key=host`).
-KATALOG_POSWIADCZEN_SERWERA = "/etc/eliczydlo/creds"
+def _blok_systemd(nazwa: str) -> str:
+    """Wskazówka zamiast treści jednostek dla `[harmonogram] system = "systemd"`.
 
-# Użytkownik, pod którym chodzą worker, CLI i timery.
-UZYTKOWNIK_SERWERA = "eliczydlo"
-
-
-def _blok_systemd(
-    cfg: Konfiguracja,
-    *,
-    nazwa: str,
-    argumenty: str,
-    godzina: str,
-    opis: str,
-    interpreter: Path,
-    poswiadczenia: tuple[str, ...],
-) -> str:
-    """Para jednostek `<nazwa>.service` + `<nazwa>.timer` dla `[harmonogram]
-    system = "systemd"` — odpowiednik `_blok_powershell`.
-
-    Program niczego nie instaluje: wypisuje oba pliki i
-    polecenie włączenia, a zapisuje je i włącza administrator.
-    `--config` i `ELICZYDLO_CONFIG` niosą config TEGO podmiotu (runtime
-    bez checkoutu repo nie ma czego szukać w górę katalogów).
-    `LoadCredentialEncrypted=` podaje usłudze wyłącznie poświadczenia,
-    których to zadanie potrzebuje; brak pliku `.cred` zatrzymuje start
-    usługi, zamiast pobierać faktury bez certyfikatu. Utwardzenie
-    (`ProtectSystem=`, `IPAddressDeny=` itd.) przychodzi z `deploy/`
-    (krok), nie z tego wydruku."""
-    linie_poswiadczen = "".join(
-        f"LoadCredentialEncrypted={p}:{KATALOG_POSWIADCZEN_SERWERA}/{p}.cred\n"
-        for p in poswiadczenia
-    )
+    Jednostki `<nazwa>.service` i `<nazwa>.timer` tworzy `deploy/instaluj.sh`
+    z `deploy/systemd/`, z utwardzeniem: sieć tylko przez proxy, `IPAddressDeny`,
+    poświadczenia. Program ich nie wypisuje, bo wydruk zamiennika bez tego
+    utwardzenia nadpisałby je w `/etc/systemd/system`. Godzinę i środowisko
+    ustawia deploy, a nie flagi tego polecenia."""
     return (
-        f"# --- /etc/systemd/system/{nazwa}.service ---\n"
-        "[Unit]\n"
-        f"Description={opis}\n"
-        "\n"
-        "[Service]\n"
-        "Type=oneshot\n"
-        f"User={UZYTKOWNIK_SERWERA}\n"
-        f"Environment=ELICZYDLO_CONFIG={cfg.plik_config}\n"
-        f"WorkingDirectory={cfg.katalog_glowny}\n"
-        f"{linie_poswiadczen}"
-        f"ExecStart={interpreter} {argumenty}\n"
-        "\n"
-        f"# --- /etc/systemd/system/{nazwa}.timer ---\n"
-        "[Unit]\n"
-        f"Description={opis} (timer)\n"
-        "\n"
-        "[Timer]\n"
-        f"OnCalendar=*-*-* {godzina}:00\n"
-        "Persistent=true\n"
-        f"Unit={nazwa}.service\n"
-        "\n"
-        "[Install]\n"
-        "WantedBy=timers.target\n"
-        "\n"
-        f"# Potem: systemctl daemon-reload && systemctl enable --now {nazwa}.timer"
+        f"# Jednostki {nazwa}.service i {nazwa}.timer tworzy deploy/instaluj.sh z deploy/systemd/\n"
+        "# (utwardzone: sieć tylko przez proxy, IPAddressDeny, poświadczenia). Zamiennika nie\n"
+        "# wypisujemy: nadpisałby te jednostki bez utwardzenia.\n"
+        "# Ta wskazówka dotyczy SERWERA: instaluj.sh to instalator serwera. Na stanowisku z Linuksem\n"
+        "# automat nie jest obsługiwany, więc jednostki i timer zakładasz i włączasz ręcznie.\n"
+        "# Godzinę i środowisko ustawia deploy; --godzina, --srodowisko, --godzina-backup i\n"
+        "# --backup-bez-wysylki przy systemd nie działają.\n"
+        "# Gdy `harmonogram sprawdz` pisze, że zadania nie ma, uruchom deploy/instaluj.sh\n"
+        "# (po założeniu configu podmiotu). Potem włącz timer:\n"
+        f"systemctl daemon-reload && systemctl enable --now {nazwa}.timer"
     )
 
 
@@ -908,15 +970,7 @@ def polecenie_rejestracji_backupu(
     if wyslij:
         argumenty += " --wyslij"
     if system_harmonogramu(cfg) == SYSTEM_SYSTEMD:
-        return _blok_systemd(
-            cfg,
-            nazwa=nazwa_zadania_backupu(cfg),
-            argumenty=argumenty,
-            godzina=godzina,
-            opis=f"Nocna kopia zapasowa księgi ({cfg.firma_nip})",
-            interpreter=interpreter,
-            poswiadczenia=(),
-        )
+        return _blok_systemd(nazwa_zadania_backupu(cfg))
     return _blok_powershell(
         cfg,
         nazwa=nazwa_zadania_backupu(cfg),

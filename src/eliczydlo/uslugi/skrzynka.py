@@ -1377,16 +1377,14 @@ def _terminy_pit8ar_roczne(conn: sqlite3.Connection, koniec: date | None) -> lis
     return terminarz_model.pit8ar_roczny(lata)
 
 
-def _terminy_pit_przy_zaprzestaniu(
-    conn: sqlite3.Connection, koniec: date
-) -> list[terminarz_model.TerminJednorazowy]:
+def _terminy_pit_przy_zaprzestaniu(conn: sqlite3.Connection, koniec: date) -> list[tuple[date, str, str]]:
     """PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności: nieprzesuwalne, z dnia zaprzestania.
 
     Art. 38 ust. 1b ustawy o PIT (PIT-4R, a przez art. 42 ust. 1a także PIT-8AR) i art. 42g ust. 2 (PIT-11): gdy
     zaprzestanie wypada przed terminem, obowiązek wykonuje się najpóźniej w dniu zaprzestania. Dla PIT-11 wpis powstaje
     tylko, gdy któryś z jego ustawowych terminów (po przesunięciu) wypada w dniu zaprzestania albo po nim. Złożony
     dokument nie ma wpisu. Niezłożony zostaje także po dniu zaprzestania (`_terminy_zaprzestania_po_terminie`)."""
-    wynik: list[terminarz_model.TerminJednorazowy] = []
+    wynik: list[tuple[date, str, str]] = []
     for rok in sorted(_lata_wyplat_zatwierdzonych(conn)):
         if _zaprzestanie_w_roku_pit4r(rok, koniec) and not _zlozono_roczny(conn, zlozenia_model.WARUNEK_PIT4R, rok):
             data, opis = terminarz_model.pit4r_przy_zaprzestaniu(rok, koniec)
@@ -1633,15 +1631,15 @@ def _terminy_spolki(
             and _spolka_ryczalt(conn, o.data_do)
         }
     )
-    for rok in lata_ryczaltu:
-        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok)):
+    for rok_ryczaltu in lata_ryczaltu:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8E, str(rok_ryczaltu)):
             continue
-        termin, opis = terminarz_model.cit8e_roczny([rok])[0]
+        termin, opis = terminarz_model.cit8e_roczny([rok_ryczaltu])[0]
         polecenie = (
-            f"python -m eliczydlo estonski cit8e --rok {rok} --imie <imię> --nazwisko <nazwisko> "
+            f"python -m eliczydlo estonski cit8e --rok {rok_ryczaltu} --imie <imię> --nazwisko <nazwisko> "
             "--data-wypelnienia RRRR-MM-DD"
         )
-        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok))))
+        przesuwane.append((termin, f"{opis}\n{_zdanie_z_generatorem(polecenie)}", _polecenie_zlozenia("CIT-8E", str(rok_ryczaltu))))
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -2104,7 +2102,7 @@ def terminy_podmiotu(
     koniec = cfg.data_zakonczenia
     jpk_kpir, _brak = _termin_jpk_kpir(cfg, conn, dzisiaj)
     jpk_za_rok, jpk_uwaga = jpk_kpir if jpk_kpir is not None else (None, "")
-    przesuwane, nieprzesuwane = terminarz_model.roczne_kpir(
+    przesuwane, nieprzesuwane_roczne = terminarz_model.roczne_kpir(
         dzisiaj,
         jpk_za_rok=jpk_za_rok,
         forma_zeznania=_forma_zeznania(cfg, conn, dzisiaj),
@@ -2112,6 +2110,7 @@ def terminy_podmiotu(
         jpk_st=jpk_za_rok is None or _jpk_st_za_rok(jpk_za_rok),
         po_zakonczeniu=koniec,
     )
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = [*nieprzesuwane_roczne]
     reguly_cykliczne: tuple[tuple[str, str], ...] = (
         terminarz_model.REGULA_DRA,
         *_reguly_jpk(cfg, conn, dzisiaj),
@@ -2650,9 +2649,40 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
         zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
         if rok < dzisiaj.year:
             pozycje.extend(_pozycje_ift1r_roku(conn, zestawienie, dzisiaj))
+            if zestawienie.bez_okresu:
+                pozycje.append(_pozycja_ift_bez_okresu(zestawienie.bez_okresu, rok))
         pozycje.extend(_pozycje_ift2r_roku(conn, zestawienie, dzisiaj))
     pozycje.extend(_pozycja_wpisow_zlego_okresu(conn))
     return tuple(pozycje)
+
+
+def _zakres_wyplat(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...]) -> str:
+    """Zakres dat wypłat do zdania: program podaje daty, a nie rok, bo wypłaty w pytaniu mogą być z roku poprzedniego."""
+    od = min(w.data_wyplaty for w in wyplaty)
+    do = max(w.data_wyplaty for w in wyplaty)
+    return f"z dnia {od:%d.%m.%Y}" if od == do else f"z dat od {od:%d.%m.%Y} do {do:%d.%m.%Y}"
+
+
+def _pozycja_ift_bez_okresu(wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int) -> PozycjaSkrzynki:
+    """Osoba prawna nierezydent z wypłatą poza każdym okresem obrotowym spółki (`uslugi.ift`, `bez_okresu`). Bez okresu
+    nie wiadomo, który IFT-2R, więc termin się nie liczy, a pozycja zostaje, aż ktoś założy okres."""
+    kwota, pit = _kwoty_wyplat(wyplaty)
+    return PozycjaSkrzynki(
+        identyfikator=f"placowe:ift2r:{rok}:bez-okresu",
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=f"IFT-2R za {rok}: wypłaty dla nierezydenta osoby prawnej poza okresem obrotowym",
+        zdanie=(
+            f"Wypłaty {_zakres_wyplat(wyplaty)} dla nierezydentów (osoby prawne) na kwotę {kwota} zł, podatek {pit} zł, "
+            "nie mieszczą się w żadnym okresie obrotowym spółki. Bez okresu nie wiadomo, który IFT-2R je obejmuje, "
+            "a program nie zgaduje. Załóż okres obrotowy obejmujący dzień wypłaty, a program przypisze wypłatę do IFT-2R."
+        ),
+        termin=None,
+        termin_tekst="",
+        zrodlo="Podatki",
+        cel_nawigacji="Wypłaty wspólników i z umów",
+        naprawa="python -m eliczydlo ksiegi okres otworz",
+    )
 
 
 def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
@@ -2908,6 +2938,8 @@ def _pozycja_ift_bez_rezydencji(
     wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
     kwota, _pit = _kwoty_wyplat(wyplaty)
+    # Pytanie obejmuje wypłaty z roku kalendarzowego i z okresu obrotowego kończącego się w tym roku, więc rok
+    # kalendarzowy w zdaniu bywa nieprawdziwy. Zdanie podaje zakres dat wypłat, a nie rok.
     odbiorcy = ", ".join(sorted({w.wspolnik for w in wyplaty}))
     wspolnicy = [w for w in wyplaty if w.rodzaj not in uslugi_ift.RODZAJE_CYWILNE]
     z_umow = [w for w in wyplaty if w.rodzaj in uslugi_ift.RODZAJE_CYWILNE]
@@ -2930,7 +2962,7 @@ def _pozycja_ift_bez_rezydencji(
         waga="Wysoki",
         tytul=f"IFT za {rok}: wypłaty bez wpisanej rezydencji odbiorcy",
         zdanie=(
-            f"W {rok} r. było {' i '.join(czesci)} bez wpisanej rezydencji na łączną kwotę {kwota} zł. "
+            f"Wypłaty {_zakres_wyplat(wyplaty)} bez wpisanej rezydencji to {' i '.join(czesci)} na łączną kwotę {kwota} zł. "
             f"Odbiorcy bez rezydencji: {odbiorcy}. "
             + " ".join(wskazowki)
             + " Bez tego nie wiadomo, czy trzeba złożyć IFT-1R albo IFT-2R, a program nie zgaduje. Informację składa się "
@@ -3083,7 +3115,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
                 tytul=f"Odpis na ZFŚS za {rok} ({odpis.kwota} zł) jest planowany: skoryguj do końca roku",
                 zdanie=(
                     f"Odpis liczy się z przeciętnej {zestawienie.etaty_przecietne} etatu, w której miesiące "
-                    "jeszcze nie minęły, są wzięte ze stanu na dziś. Po zakończeniu roku zapisz faktyczną "
+                    "jeszcze nie minęły, są wzięte ze stanu na dziś. W końcu roku zapisz faktyczną "
                     "przeciętną liczbę etatów i skoryguj odpis (§ 3 ust. 1 rozporządzenia z 9.03.2009)."
                 ),
                 termin=date(rok, 12, 31),
@@ -3903,7 +3935,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     termin=None,
                     termin_tekst="",
                     zrodlo="VAT",
-                    cel_nawigacji="Ustawienia firmy",
+                    cel_nawigacji="Rachunki bankowe",
                     naprawa=naprawa,
                 )
             )
@@ -4755,8 +4787,28 @@ def _pozycja_utraty_w_roku(
 def _pozycja_nieustalona(
     rok: int, nieustalona: uslugi_zwolnienie_vat.NieustalonaUtrata
 ) -> PozycjaSkrzynki:
-    """Przekroczenie bez pokrycia w profilach: program nie wie, czy w dniu
-    przekroczenia firma była zwolniona, i nie zgaduje tego."""
+    """Przekroczenie bez pokrycia w profilach albo zbycie składnika fakturą z kilkoma pozycjami:
+    program nie wie, czy zwolnienie działało, i nie zgaduje tego."""
+    if nieustalona.powod is not None:
+        return PozycjaSkrzynki(
+            identyfikator=f"vat-limit:{rok}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=(
+                "Zbycie składnika fakturą z kilkoma pozycjami: nie wiadomo, czy zwolnienie z VAT działa "
+                f"w {rok} r."
+            ),
+            zdanie=_WARUNEK_REJESTRU + nieustalona.zdanie(),
+            termin=None,
+            termin_tekst="",
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                "Ustal, ile z wartości faktury z kilkoma pozycjami to sama sprzedaż składnika majątkowego, "
+                "i sprawdź, czy suma bez tej kwoty przekracza limit. Program kwoty składnika nie zna "
+                "i nie wyłącza jej z sumy, więc sam tego nie rozstrzygnie."
+            ),
+        )
     dzien = nieustalona.przekroczenie.data.isoformat()
     return PozycjaSkrzynki(
         identyfikator=f"vat-limit:{rok}",
@@ -4897,6 +4949,27 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     if zw is None:
         return ()
     pozycje: list[PozycjaSkrzynki] = []
+    # Profil bez daty uprzedniego powiadomienia (stary profil): program jej nie zgaduje, więc prosi o nią. Bez niej nie
+    # wie, czy są informacje za kwartały przed nadaniem numeru EX (art. 113b ust. 16 ustawy o VAT).
+    for numer in uslugi_sme.numery(conn):
+        if numer.uprzednie_powiadomienie is None:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"sme-uprzednie-brak:{numer.numer_ex}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"Brak daty uprzedniego powiadomienia dla numeru {numer.numer_ex}",
+                    zdanie=(
+                        "Bez daty uprzedniego powiadomienia program nie wie, za które kwartały przed nadaniem numeru EX "
+                        "składa się informacje kwartalne (art. 113b ust. 16 ustawy o VAT), i ich nie przygotuje."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa="Wpisz datę poleceniem `sme uprzednie --data RRRR-MM-DD`.",
+                )
+            )
     # Limit roku bieżącego, tak jak w `zastosuj_zwolnienie`: obrót roku poprzedniego wobec niego. Rok bez
     # limitu w rejestrze nie ma tej pozycji, bo nie ma czego porównać.
     limit = uslugi_sme.limit_roku_znany(rok)
@@ -4985,10 +5058,17 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
     for rok_kwartalu in (rok - 1, rok):
         for kwartal in (1, 2, 3, 4):
             poczatek, koniec = uslugi_sme.granice_kwartalu(rok_kwartalu, kwartal)
-            termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
-            # Informacja jest za kwartał, w którym korzystano ze zwolnienia w jakimkolwiek państwie (ust. 14).
-            korzystano = any(p.od <= koniec and (p.do is None or p.do >= poczatek) for p in zw.okresy)
-            if not korzystano or koniec >= dzisiaj or termin_kw.year < rok:
+            # Informacja jest za kwartał, w którym korzystano ze zwolnienia w jakimkolwiek państwie (ust. 14). Kwartał
+            # przed nadaniem numeru po uprzednim powiadomieniu też (ust. 16), z terminem kwartału nadania.
+            korzystano = uslugi_sme.korzystano_w_kwartale(conn, rok=rok_kwartalu, kwartal=kwartal)
+            termin_przed = None if korzystano else uslugi_sme.termin_przed_nadaniem(conn, rok=rok_kwartalu, kwartal=kwartal)
+            if not korzystano and termin_przed is None:
+                continue
+            if termin_przed is not None:
+                termin_kw = termin_przed
+            else:
+                termin_kw = uslugi_sme.termin_informacji_kwartalnej(rok_kwartalu, kwartal)
+            if koniec >= dzisiaj or termin_kw.year < rok:
                 continue
             if uslugi_sme.informacja_zlozona(conn, rok=rok_kwartalu, kwartal=kwartal) is not None:
                 continue
@@ -4998,11 +5078,22 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                     identyfikator=f"sme-informacja:{rok_kwartalu}-K{kwartal}",
                     kategoria="Terminy",
                     waga="Wysoki" if przeterminowana else "Średni",
-                    tytul=f"Informacja kwartalna SME za {kwartal}. kwartał {rok_kwartalu} r.",
+                    tytul=(
+                        f"Informacja kwartalna SME za {kwartal}. kwartał {rok_kwartalu} r."
+                        if korzystano
+                        else f"Informacja kwartalna SME za {kwartal}. kwartał {rok_kwartalu} r. (przed nadaniem numeru EX)"
+                    ),
                     zdanie=(
-                        "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
-                        "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w sobotę albo dzień wolny, "
-                        "upływa tego dnia, bez przesunięcia (art. 113b ust. 14 pkt 1)."
+                        (
+                            "Składa się ją przez e-Urząd Skarbowy z obrotami per państwo (art. 113b ust. 14 i 15). "
+                            "Termin to ostatni dzień miesiąca po kwartale; gdy wypada w sobotę albo dzień wolny, "
+                            "upływa tego dnia, bez przesunięcia (art. 113b ust. 14 pkt 1)."
+                        )
+                        if korzystano
+                        else (
+                            "Kwartał od uprzedniego powiadomienia do nadania numeru EX. Składa się go razem z informacją "
+                            "za kwartał nadania numeru, w jego terminie (art. 113b ust. 16 ustawy o VAT)."
+                        )
                         + (_UWAGA_PO_TERMINIE if przeterminowana else "")
                     ),
                     termin=termin_kw,

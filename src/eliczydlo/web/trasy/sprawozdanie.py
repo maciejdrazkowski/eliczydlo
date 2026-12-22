@@ -8,8 +8,7 @@ i badanie: POST → `polecenia.zapisz_zatrudnienie` / `zapisz_podpis`, tę samą
 co CLI `ksiegi zatrudnienie` / `ksiegi podpis`. Wydruk: POST →
 `polecenia.eksportuj_sprawozdanie`, który liczy sprawozdanie OD NOWA,
 zapisuje plik w `20_BIEZACE/{rok}/sprawozdanie/` i wpis w dzienniku
-zdarzeń; odpowiedzią jest pobranie tego pliku (token operacji: powtórka
-oddaje ten sam plik, nie generuje drugiego). Plik e-Sprawozdania XML (wzór MF,
+zdarzeń; odpowiedzią jest pobranie tego pliku. Plik e-Sprawozdania XML (wzór MF,
 załączniki nr 4 i 5) to POST → `polecenia.eksportuj_sprawozdanie_xml`. Tor: księgi
 handlowe (KPiR: 404).
 """
@@ -87,9 +86,14 @@ def _strona(
         # Odmowa progów (brak zatrudnienia, zły kurs) to komunikat na stronie, nie błąd strony.
         progi = polecenia.DaneProgowSprawozdania("", "", "", "", "", ())
         progi_blad = str(blad)
-    podpis_zapisany, teksty_zapisane = polecenia.pola_podpisu_i_tekstow(
-        kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: zapisany podpis i teksty"), okres_id=okres_id
-    )
+    try:
+        podpis_zapisany, teksty_zapisane = polecenia.pola_podpisu_i_tekstow(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: zapisany podpis i teksty"), okres_id=okres_id
+        )
+    except KsiegiError:
+        # Nieznany okres odmawia tak samo jak w bilansie i progach, a odmowa jest już na stronie. Formularze
+        # zostają puste, zamiast kończyć się błędem 500.
+        podpis_zapisany, teksty_zapisane = {}, {}
     widok = {
         "podpis_zapisany": podpis_zapisany,
         "teksty_zapisane": teksty_zapisane,

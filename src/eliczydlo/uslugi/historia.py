@@ -43,9 +43,14 @@ odpowiada wyłącznie na pytanie „co się działo i kiedy"."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.podatki.momenty import czas_w_polsce, poczatek_okresu_utc
 
 __all__ = [
     "Status",
@@ -80,11 +85,11 @@ class FiltrHistorii:
     „szukaj pustego napisu". Domyślny `FiltrHistorii` przepuszcza
     wszystko, więc `strona(conn)` bez argumentów daje całą historię."""
 
-    #: 'RRRR-MM'. Porównanie idzie po prefiksie `ts`, bo `dziennik_zdarzen`
-    #: nie ma kolumny okresu — moment zapisu jest jedyną datą, jaką wpis
-    #: niesie. To ŚWIADOMIE nie jest to samo co okres rozliczeniowy
-    #: dokumentu: zaksięgowanie lipca zrobione w sierpniu wpada do
-    #: sierpnia, bo w sierpniu się zdarzyło.
+    #: 'RRRR-MM' w czasie polskim. `dziennik_zdarzen` nie ma kolumny okresu,
+    #: a `ts` jest w UTC: miesiąc to miesiąc czasu polskiego, bo tak czyta go
+    #: właściciel. Granice `ts` liczy `poczatek_okresu_utc`. To ŚWIADOMIE nie jest
+    #: to samo co okres rozliczeniowy dokumentu: zaksięgowanie lipca zrobione
+    #: w sierpniu wpada do sierpnia, bo w sierpniu się zdarzyło.
     okres: str = ""
     #: Nazwa tabeli/encji (`kpir_wpis`, `faktura_sprzedazy`, …) — filtr
     #: „Typ" w wariancie grubszym.
@@ -114,8 +119,9 @@ class WpisHistorii:
     #: Pusty, gdy `ts` ma nierozpoznany kształt: lepiej pokazać surowy
     #: `ts` obok pustego pola niż zmyśloną datę.
     data_tekst: str
-    #: 'RRRR-MM' wyliczone z `ts` — po tym samym prefiksie filtruje
+    #: 'RRRR-MM' w czasie polskim, wyliczone z `ts` tą samą regułą co filtr
     #: `FiltrHistorii.okres`, żeby lista i filtr nie mogły się rozjechać.
+    #: Pusty, gdy `ts` nie ma strefy.
     okres: str
     operacja: str
     encja: str
@@ -152,6 +158,25 @@ class StronaHistorii:
     pusta_z_filtru: bool = field(default=False)
 
 
+_OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
+def _znacznik(chwila: datetime) -> str:
+    """Zapis granicy tak jak `ts` w dzienniku, żeby porównanie napisów było porównaniem chwil."""
+    return chwila.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def _zakres_okresu(okres: str) -> tuple[str, str]:
+    """Granice `[od, do)` miesiąca `okres` czasu polskiego jako znaczniki UTC."""
+    if not _OKRES.fullmatch(okres):
+        raise NieprawidloweDaneError(
+            f"Okres {okres!r} nie ma postaci RRRR-MM.", kod="historia.okres_niepoprawny"
+        )
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    nastepny = f"{rok + 1:04d}-01" if miesiac == 12 else f"{rok:04d}-{miesiac + 1:02d}"
+    return _znacznik(poczatek_okresu_utc(okres)), _znacznik(poczatek_okresu_utc(nastepny))
+
+
 def _warunki(filtr: FiltrHistorii) -> tuple[str, list[object]]:
     """Buduje fragment WHERE i listę parametrów. Zawsze parametryzowane —
     `encja`, `operacja` i `zrodlo` przychodzą z rozwijanych list ekranu,
@@ -160,8 +185,9 @@ def _warunki(filtr: FiltrHistorii) -> tuple[str, list[object]]:
     parametry: list[object] = []
 
     if filtr.okres:
-        czesci.append("substr(ts, 1, 7) = ?")
-        parametry.append(filtr.okres)
+        od, do = _zakres_okresu(filtr.okres)
+        czesci.append("ts >= ? AND ts < ?")
+        parametry.extend([od, do])
     if filtr.encja:
         czesci.append("encja = ?")
         parametry.append(filtr.encja)
@@ -212,16 +238,21 @@ def _udana(operacja: str, dane_po: str) -> bool:
 
 
 def _data_tekst(ts: str) -> str:
-    """'2026-03-22T10:42:13.418Z' -> '22.03.2026 10:42'. Pusty napis przy
-    kształcie, którego ta funkcja nie rozpoznaje — zgadywanie daty w
-    dzienniku audytowym jest gorsze niż jej brak."""
-    if len(ts) < 16 or ts[4] != "-" or ts[7] != "-" or ts[10] != "T" or ts[13] != ":":
+    """'2026-08-04T14:00:00.000Z' -> '04.08.2026 16:00' (czas polski). Pusty napis, gdy
+    znacznik nie ma strefy albo nie jest chwilą — zgadywanie daty w dzienniku audytowym
+    jest gorsze niż jej brak."""
+    try:
+        return czas_w_polsce(ts).strftime("%d.%m.%Y %H:%M")
+    except ValueError:
         return ""
-    rok, miesiac, dzien = ts[0:4], ts[5:7], ts[8:10]
-    godzina, minuta = ts[11:13], ts[14:16]
-    if not (rok + miesiac + dzien + godzina + minuta).isdigit():
+
+
+def _okres_lokalny(ts: str) -> str:
+    """'RRRR-MM' czasu polskiego dla `ts`, pusty napis przy znaczniku bez strefy."""
+    try:
+        return czas_w_polsce(ts).strftime("%Y-%m")
+    except ValueError:
         return ""
-    return f"{dzien}.{miesiac}.{rok} {godzina}:{minuta}"
 
 
 def _z_wiersza(wiersz: sqlite3.Row) -> WpisHistorii:
@@ -233,7 +264,7 @@ def _z_wiersza(wiersz: sqlite3.Row) -> WpisHistorii:
         id=int(wiersz["id"]),
         ts=ts,
         data_tekst=_data_tekst(ts),
-        okres=ts[:7] if len(ts) >= 7 else "",
+        okres=_okres_lokalny(ts),
         operacja=operacja,
         encja=_tekst(wiersz["encja"]),
         encja_id=None if encja_id is None else int(encja_id),
@@ -329,15 +360,11 @@ def _kolumna(conn: sqlite3.Connection, sql: str) -> tuple[str, ...]:
 
 
 def dostepne_okresy(conn: sqlite3.Connection) -> tuple[str, ...]:
-    """'RRRR-MM' każdego miesiąca, w którym cokolwiek się zdarzyło —
-    od najnowszego. Zawartość rozwijanej listy „Okres" bierze się ze
-    STANU dziennika, nie z kalendarza: miesiąc bez zdarzeń nie ma czego
-    pokazać i nie ma po co być do wyboru."""
-    return _kolumna(
-        conn,
-        "SELECT DISTINCT substr(ts, 1, 7) AS okres FROM dziennik_zdarzen "
-        "WHERE length(ts) >= 7 ORDER BY okres DESC",
-    )
+    """'RRRR-MM' każdego miesiąca czasu polskiego, w którym cokolwiek się zdarzyło —
+    od najnowszego. Zawartość rozwijanej listy „Okres” bierze się ze STANU dziennika,
+    nie z kalendarza: miesiąc bez zdarzeń nie ma czego pokazać i nie ma po co być do wyboru."""
+    okresy = {okres for ts in _kolumna(conn, "SELECT DISTINCT ts FROM dziennik_zdarzen") if (okres := _okres_lokalny(ts))}
+    return tuple(sorted(okresy, reverse=True))
 
 
 def dostepne_encje(conn: sqlite3.Connection) -> tuple[str, ...]:

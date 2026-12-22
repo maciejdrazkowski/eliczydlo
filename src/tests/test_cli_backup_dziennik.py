@@ -130,9 +130,9 @@ def test_sprawdz_bez_katalogu_usuwa_kopie_a_zrzut_zrodlowy_zostaje(repo: Path, t
     Systemowy katalog tymczasowy idzie pod `tmp_path`, a kopia nie zostaje w żadnym miejscu tego drzewa.
     Szukanie jest po całym `tmp_path`, nie tylko w `dane/probne-odtworzenie`: kopia z NIP-em i płacami
     zostawiona w katalogu tymczasowym systemu to wyciek, a samo sprawdzenie katalogu go nie widzi."""
-    katalog_tymczasowy = tmp_path / "tymczasowy"
-    katalog_tymczasowy.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(katalog_tymczasowy))
+    # Katalog tymczasowy to `tmp_path`, czyli katalog nad bazą repozytorium. Bezpiecznik bazy liczy katalog
+    # tymczasowy dynamicznie, więc baza testu musi leżeć pod nim; podkatalog poza `tmp_path` odrzucałby ją.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
     assert _uruchom(repo, "backup", "sprawdz") == 0
 

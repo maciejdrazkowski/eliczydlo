@@ -82,7 +82,7 @@
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
-              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -125,7 +125,7 @@
                 </div>
                 <button type="submit">Ustaw datę zlecenia</button>
               </form>
-              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -212,7 +212,7 @@
                   <button type="submit">Potwierdź odrzucenie</button>
                 </form>
               </details>
-              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -263,7 +263,7 @@
                   <p class="przypis">{{ d.skutek }}</p>
                   <button type="submit">Potwierdź cofnięcie</button>
                 </form>
-                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite" data-pokaz-odmowe></div>
+                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite"></div>
               </details>
             </td>
           </tr>
@@ -331,7 +331,7 @@
     </div>
     <button type="submit">Dodaj regułę</button>
   </form>
-  <div id="wynik-regul" aria-live="polite" data-pokaz-odmowe></div>
+  <div id="wynik-regul" aria-live="polite"></div>
 </section>
 
 <section aria-labelledby="naglowek-sald">
@@ -365,7 +365,7 @@
                 </div>
                 <button type="submit">Rozstrzygnij rozjazd</button>
               </form>
-              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -411,7 +411,7 @@
                 </div>
                 <button type="submit">Popraw kwotę</button>
               </form>
-              <div id="wynik-roznica-{{ w.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-roznica-{{ w.id }}" aria-live="polite"></div>
             </td>
           </tr>
           {% else %}
