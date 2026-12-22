@@ -855,7 +855,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
 
     assert len(przechwycone) == 1
     tekst = przechwycone[0]._pole.toPlainText()
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
     assert "P_19" in tekst and "10000" in tekst
     assert "P_51" in tekst and "2300" in tekst
     assert ekran._przycisk_podglad_jpk.isEnabled()
