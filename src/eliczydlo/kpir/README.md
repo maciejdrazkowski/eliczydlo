@@ -66,8 +66,12 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
   (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
   (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
+  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
+  a zmiana kosztu wraca w opisie wpisu i w wyniku jako zdanie: ile PIT za który miesiąc poprawić. Korekta błędu
+  nie daje przychodu z art. 22 ust. 7d.
 
-Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
 przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
 od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym

@@ -360,11 +360,13 @@ def _pierwotna_w_kpir(conn: sqlite3.Connection, cfg: Konfiguracja, kontekst) -> 
     return zakup
 
 
-def _korekta_z_xml(conn: sqlite3.Connection, tmp_path, *, nr_ksef: str, korygowana: str) -> int:
+def _korekta_z_xml(
+    conn: sqlite3.Connection, tmp_path, *, nr_ksef: str, korygowana: str, netto: str = "-300.00"
+) -> int:
     """Korekta KSeF na minus 300 zł netto, przyjęta 10.03.2027. XML FA(3) z DaneFaKorygowanej wskazuje
     fakturę `korygowana`: po tym numerze usługa wie, którą fakturę pierwotną koryguje."""
     korekta = _wstaw_fakture(
-        conn, nr_ksef=nr_ksef, netto="-300.00", rodzaj_faktury="KOR",
+        conn, nr_ksef=nr_ksef, netto=netto, rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
         data_nadania="2027-03-10T08:00:00+00:00",
     )
@@ -472,6 +474,27 @@ def test_korekta_bledu_z_poprzedniego_roku_odswieza_eksport_roku_otrzymania(
 
     assert any(p.name.endswith("2026.csv") for p in wynik.eksport)
     assert any("2027" in p.name for p in wynik.eksport)
+
+
+def test_korekta_bledu_bez_przychodu_z_ustepu_7d(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Zakup 1000 zł netto w 12.2026, korekta błędu -1500 zł przyjęta 10.03.2027. Art. 22 ust. 7d dotyczy tylko
+    # korekty z ust. 7c, więc błąd nie daje przychodu: zmniejszenie wchodzi w pełnej kwocie (-1500 zł), a koszt 12.2026
+    # wychodzi 1000 - 1500 = -500 zł. Przed poprawką program zmniejszał koszt do 1000 zł i dopisywał przychód 500 zł.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-DUZA", korygowana="ZAK-PIER", netto="-1500.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    wpis = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("-1500.00")
+    assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
+    assert Decimal(wpis["kol11_razem_przychod"]) == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("-500.00")
 
 
 def test_korekta_bez_przyczyny_odmowa_bez_wpisu(

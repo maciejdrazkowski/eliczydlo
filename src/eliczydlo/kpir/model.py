@@ -793,7 +793,9 @@ def zaksieguj_fakture_zakupu(
             poprawa_pierwotnego = (miesiac_pierwotny_zamkniety, kwota_kosztu)
             kwota_kosztu = zero
         przychod_z_korekty = zero
-        if korekta and kwota_kosztu < zero:
+        # Przychód z ust. 7d dotyczy korekty z ust. 7c. Błąd rachunkowy wraca do miesiąca pierwotnego i zostaje
+        # w pełnej kwocie, bez przychodu.
+        if korekta and not korekta_bledu and kwota_kosztu < zero:
             # Koszt miesiąca nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów,
             # idzie do przychodu (art. 22 ust. 7d ustawy o PIT).
             koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
