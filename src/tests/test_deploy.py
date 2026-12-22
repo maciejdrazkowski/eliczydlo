@@ -486,6 +486,40 @@ def test_nieudany_zapis_pliku_przerywa_instalacje(tmp_path):
 
 
 @tylko_linux
+def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp_path):
+    """Brak: przed podmianą venv zatrzymywano web, worker, proxy i timery. Usługi podmiotów
+    (ksef-pull, backup) i jednostki wrappera w `eliczydlo-zdalne.slice` biegały dalej na starym kodzie
+    i po przestawieniu dowiązania doczytywały moduły nowej wersji.
+
+    Atrapa `systemctl` filtruje `list-units` jak prawdziwy systemd: pyta o aktywne jednostki bez
+    filtra timerów, a stara lista (same timery) nie widzi żadnej usługi.
+
+    MUTACJA-DOWOD: powrót do zapytania o `eliczydlo-*.timer` czerwieni ten test."""
+    stop = tmp_path / "stop.txt"
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        "systemctl() {\n"
+        "\tcase \"$*\" in\n"
+        "\t\t*--state=active*) printf '%s\\n' eliczydlo-web.service eliczydlo-ksef-pull-1122003017.service "
+        "eliczydlo-backup-1122003017.service eliczydlo-zdalne.slice ;;\n"
+        "\t\tlist-units*) ;;\n"
+        f"\t\tstop*) printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
+        "\tesac\n"
+        "}\n"
+        "zatrzymaj_aktywne\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 0, wynik.stderr
+    zatrzymane = set(stop.read_text(encoding="utf-8").split())
+    assert zatrzymane == {
+        "eliczydlo-web.service",
+        "eliczydlo-ksef-pull-1122003017.service",
+        "eliczydlo-backup-1122003017.service",
+        "eliczydlo-zdalne.slice",
+    }
+
+
+@tylko_linux
 def test_instaluj_zaklada_jednostki_podmiotu_pod_nipem_z_configu(tmp_path):
     _config_z_nipem(tmp_path, NIP_INNY)
     (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")

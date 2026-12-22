@@ -33,9 +33,6 @@ PYTHON_UV=$LIB/python
 PY=""
 #: Resolver z /etc/resolv.conf decyduje o drop-inie DNS proxy (`dns_proxy`).
 RESOLV=/etc/resolv.conf
-#: Jednostki zatrzymywane na czas podmiany kodu (procesy z kodem z venv nie mogą doczytać modułów nowej wersji).
-#: Gniazdo proxy razem z usługą: inaczej połączenie w trakcie podmiany obudziłoby proxy ze starego venv.
-JEDNOSTKI_KODU="eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy.service"
 
 blad() {
 	echo "instaluj.sh: BŁĄD: $*" >&2
@@ -138,11 +135,14 @@ znajdz_pythona() {
 	esac
 }
 
-# Zatrzymuje aktywne jednostki księgowości (kod i timery) przed podmianą venv; wypisuje, co zatrzymano.
+# Zatrzymuje wszystkie aktywne jednostki eliczydlo-* przed podmianą venv i wypisuje, co zatrzymano: usługi kodu
+# i podmiotów (worker, web, ksef-pull, backup, cli@), timery, gniazda i slice. Proces, który zostaje przy starym
+# kodzie, doczytuje moduły z dowiązania już po przełączeniu i może mieszać wersje. Jednostki przejściowe
+# wrappera (run-*.service) stoją w eliczydlo-zdalne.slice, więc zatrzymanie slice je obejmuje.
 zatrzymaj_aktywne() {
 	local u aktywne=""
-	for u in $JEDNOSTKI_KODU $(systemctl list-units --plain --no-legend 'eliczydlo-*.timer' | awk '{print $1}'); do
-		if systemctl is-active --quiet "$u"; then aktywne="$aktywne $u"; fi
+	for u in $(systemctl list-units --plain --no-legend --state=active 'eliczydlo-*' | awk '{print $1}'); do
+		aktywne="$aktywne $u"
 	done
 	if [ -n "$aktywne" ]; then
 		info "zatrzymuję na czas podmiany kodu:$aktywne"
