@@ -1077,3 +1077,35 @@ def test_odmowa_nie_srodka_zwalnia_token_i_poprawiony_zakup_sie_zapisuje(klient,
 
     assert poprawiony.status_code == 200, poprawiony.text[:200]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", faktura) == 1
+
+
+def test_strona_pokazuje_naped_dla_745_bez_odpowiedzi(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # KŚT 745 bez kategorii i bez odpowiedzi: odmowa odpisu prosi o podanie napędu, więc formularz napędu ma się pokazać
+    # (warunek `is not False`). Stan z migracji 0485 wprost w bazie, bo przyjęcie przez formularz zapisuje odpowiedź.
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/srodki-trwale/przyjmij",
+        data=_dane(csrf, nazwa="Elektryk", kst="745", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="300000", stawka="14"),
+    )
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    baza_ksiegowa.execute(
+        "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = NULL WHERE id = ?", (sid,)
+    )
+    baza_ksiegowa.commit()
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert "Rodzaj napędu" in odp.text
+
+
+def test_strona_nie_pokazuje_napedu_dla_745_nieosobowego(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Odpowiedź „nieosobowy” (0) wyłącza formularz napędu: samochód nie jest osobowy, więc napęd nie wchodzi do odpisu.
+    csrf = zaloguj(klient, zegar)
+    klient.post(
+        "/srodki-trwale/przyjmij",
+        data=_dane(csrf, nazwa="Ciężarówka", kst="745", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="300000", stawka="14",
+                   kategoria_samochodu="nie_osobowy"),
+    )
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert "Rodzaj napędu" not in odp.text
