@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.
+- Plany kont, które powstały przed wzorcem, dostają konta 138 Kredyty i pożyczki krótkoterminowe oraz 802 Pozostałe kapitały rezerwowe. Konta już obecne w planie zostają bez zmian.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
 - Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
 - Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
