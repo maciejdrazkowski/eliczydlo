@@ -435,7 +435,8 @@ def _podzial_korekty_pkt_4(
     (wpis pierwotny, kwota dodatnia do zdjęcia)."""
     rok = data_uzyskania.year
     prog = podatki_ryczalt.prog_pkt_4(data_uzyskania)
-    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania)
+    # Stawka z rejestru to ułamek (0,085), a `stawka_procent` wiersza to procent ("8.5"): porównujemy w procentach.
+    niska = podatki_ryczalt.stawka_niska_pkt_4(data_uzyskania) * 100
     suma = _suma_pkt_4_roku(conn, rok, date(rok, 12, 31))
     ponad_przed = max(suma - prog, Decimal("0"))
     ponad_po = max(suma - kwota - prog, Decimal("0"))

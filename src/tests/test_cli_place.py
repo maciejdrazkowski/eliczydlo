@@ -759,7 +759,8 @@ def test_znacznik_bez_podstawy_przez_cli_odmawia(repo, monkeypatch, capsys):
 
 
 def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
-    """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł (grudzień 2026)."""
+    """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł, zaokrąglona
+    do pełnych złotych jak w DEK-I-0 (art. 49 ust. 1 i art. 63 § 1 OP): 3030 zł (grudzień 2026)."""
     _pracownicy(repo, monkeypatch, 30)
     monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
     assert _uruchom(
@@ -773,7 +774,7 @@ def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
     ) == 0
     wyjscie = capsys.readouterr().out
     assert "Brakujące etaty do 6 %: 0.80" in wyjscie
-    assert "Kwota wpłaty (DEK-I-0): 3029.89 zł" in wyjscie
+    assert "Kwota wpłaty (DEK-I-0): 3030 zł" in wyjscie
 
 
 def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, capsys):

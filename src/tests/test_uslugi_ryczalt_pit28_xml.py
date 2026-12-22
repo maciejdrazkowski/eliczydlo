@@ -160,7 +160,8 @@ def test_zeznanie_xml_za_rok_rozpoczecia_dzialalnosci_w_trakcie_roku(tmp_path):
     finally:
         conn.close()
     assert _pozycje(wynik.sciezka)["P_30"] == "10000.00"
-    assert not _plik(cfg).exists()
+    # Zeznanie się udało, więc plik jest zapisany (odmowa zostawiałaby go bez zmian).
+    assert _plik(cfg).exists()
 
 
 def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
