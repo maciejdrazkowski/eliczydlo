@@ -19,6 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi.diagnostyka import certyfikat_waznosc_tekst
 from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
 
 router = APIRouter()
@@ -57,8 +58,7 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
     else:
         if sekrety.certyfikat_obecny:
             certyfikat = (
-                f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): wygasa {sekrety.certyfikat_wygasa_tekst} "
-                f"(za {sekrety.certyfikat_dni_do_wygasniecia} dni)."
+                f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): {certyfikat_waznosc_tekst(sekrety)}."
             )
         else:
             certyfikat = f"Certyfikat KSeF: nie znaleziono dla środowiska {sekrety.certyfikat_srodowisko}."
