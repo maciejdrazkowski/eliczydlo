@@ -2,7 +2,8 @@
 
 Wartości policzone ręcznie z przepisów:
 - 20.03.2027 to sobota, więc termin raty przesuwa się na poniedziałek 22.03.2027 (art. 12 § 5 OP).
-- Art. 49 § 2 OP: niezapłacona rata wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
+- Art. 49 § 2 OP: niezapłacona rata wraca do terminu z art. 47 § 1–3 OP. Dla podatku obliczanego przez
+  podatnika (VAT, zaliczka PIT, dopłata z zeznania) to art. 47 § 3: ostatni dzień płatności zobowiązania za okres.
 - Art. 70 § 1 OP: podatek przedawnia się z końcem 5. roku po roku terminu płatności.
   PIT-36L za 2026 ma termin 30.04.2027 (piątek), więc przedawnienie to 31.12.2032.
 - Art. 24 ust. 4 SUS: składka przedawnia się po 5 latach od dnia wymagalności.
@@ -153,25 +154,51 @@ def test_zastepuje_pozycje_wplaty_tego_zobowiazania(conn, kontekst):
         naprawa="",
     )
     pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [z_vat, zlozenie], date(2027, 3, 5))
-    # Rata 1 wpłaty VAT jest zaległością (termin 1.03), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
+    # Rata 1 wpłaty VAT jest zaległością od terminu z art. 47 § 3 OP (25.01), a złożenie JPK zostaje, bo decyzja go nie obejmuje.
     assert [p.czego_brak for p in pozycje] == ["złożenie", "wpłata raty 1 decyzji 1"]
+    assert pozycje[1].termin == date(2027, 1, 25)
 
 
-def test_niezaplacona_rata_wraca_do_terminu_z_art_47(conn, kontekst):
+def _zeznanie_2026(termin: date = date(2027, 4, 30)) -> Zaleglosc:
+    return Zaleglosc(
+        obowiazek="Dopłata z zeznania",
+        czego_brak="wpłata",
+        okres="2026",
+        termin=termin,
+        termin_ustawowy=termin,
+        dni_po_terminie=0,
+        brakuje=Decimal("12000"),
+        zdanie="Dopłata z zeznania za 2026.",
+        naprawa="",
+    )
+
+
+def test_niezaplacona_rata_wraca_do_terminu_z_art_47_3(conn, kontekst):
+    """Dopłata z zeznania podatnik sam oblicza, więc po niezapłaceniu raty (art. 49 § 2 OP) termin to 30.04.2027
+    (art. 47 § 3 OP). Doręczenie decyzji 1.03.2027 + 14 dni (art. 47 § 1) to termin dla decyzji ustalającej
+    zobowiązanie, której tu nie ma. Odsetki od 1.05.2027 do 5.05.2027: 5 dni po terminie."""
     _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
-    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))
-    # Doręczenie 1.03.2027 + 14 dni (art. 47 § 1 OP) = 15.03.2027, poniedziałek.
+    pozycje = uslugi_zaleglosci._przez_decyzje_organu(conn, [_zeznanie_2026()], date(2027, 5, 5))
     assert len(pozycje) == 1
-    assert pozycje[0].termin == date(2027, 3, 15)
-    assert "wygasła" in pozycje[0].zdanie
+    assert pozycje[0].termin == date(2027, 4, 30)
+    assert pozycje[0].dni_po_terminie == 5
+    assert "art. 47 § 3 OP" in pozycje[0].zdanie
+    assert "art. 47 § 1" not in pozycje[0].zdanie
 
 
-def test_bez_daty_doreczenia_termin_z_art_47_nieznany_i_brak_odsetek(conn, kontekst):
+def test_rata_przed_terminem_zobowiazania_nie_jest_zaleglosca(conn, kontekst):
+    """Do 30.04.2027 (art. 47 § 3 OP) niezapłacona rata nie jest jeszcze zaległością, także gdy decyzja z
+    doręczeniem 1.03.2027 wygasła w tej części. Dawny termin 15.03.2027 dawał odsetki przed terminem podatku."""
+    _dodaj_pit(conn, kontekst, doreczono="2027-03-01")
+    assert uslugi_zaleglosci._przez_decyzje_organu(conn, [_zeznanie_2026()], date(2027, 3, 23)) == []
+
+
+def test_bez_pozycji_zobowiazania_termin_nieznany_i_brak_odsetek(conn, kontekst):
     _dodaj_pit(conn, kontekst)
     pozycja = uslugi_zaleglosci._przez_decyzje_organu(conn, [], date(2027, 3, 23))[0]
     assert pozycja.odsetki is None
     assert pozycja.odsetki_odmowa is not None
-    assert "art. 47 § 1" in pozycja.zdanie
+    assert "art. 47 § 3" in pozycja.zdanie
 
 
 def test_skladka_niezaplacona_rata_czyni_reszte_wymagalna(conn, kontekst):

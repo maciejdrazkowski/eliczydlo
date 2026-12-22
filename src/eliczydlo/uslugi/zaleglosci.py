@@ -405,15 +405,21 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
     return zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN[zobowiazanie]
 
 
-def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Zaleglosc]:
+def _pozycje_rat(
+    decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date, zobowiazanie_za_okres: Zaleglosc | None
+) -> list[Zaleglosc]:
     """Zaległe raty decyzji, już po przesunięciu zobowiązania na raty. Pozycja to rata,
     a nie cała kwota dokumentu.
 
     Podatek i zaległość (art. 49 § 2 OP): niezapłacona rata po swoim terminie wygasa
-    w tej części, a jej termin wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
-    Bez daty doręczenia program nie zna tego terminu, więc pokazuje termin raty i nie
-    liczy odsetek. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
-    resztę umowy, więc pozycja obejmuje wszystkie niezapłacone raty od tej."""
+    w tej części, a termin płatności tej części staje się terminem z art. 47 § 1–3 OP.
+    Podatki z tej listy oblicza podatnik sam (VAT, zaliczka PIT, dopłata z zeznania), więc
+    właściwy jest art. 47 § 3: ostatni dzień, w którym wpłata powinna nastąpić, czyli termin
+    zobowiązania za okres z programu (`zobowiazanie_za_okres`). Art. 47 § 1 (14 dni od doręczenia)
+    dotyczy dopiero decyzji ustalającej wysokość zobowiązania, a tej tu nie ma. Gdy programu
+    nie ma pozycji tego zobowiązania, nie zna terminu: pokazuje rację z jej terminem, bez odsetek
+    i z napisem, że termin jest nieznany. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata
+    czyni wymagalną resztę umowy, więc pozycja obejmuje wszystkie niezapłacone raty od tej."""
     nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
     niezaplacone = [r for r in decyzja.raty if r.pozostalo > 0]
     dodatek_naprawy = (
@@ -446,19 +452,20 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
     for rata in niezaplacone:
         if rata.termin >= dzisiaj:
             continue
-        termin_zaleglosci = uslugi_decyzje.termin_po_doreczeniu(decyzja) or rata.termin
-        if termin_zaleglosci >= dzisiaj:
-            continue
-        dorecz = decyzja.doreczono is not None
-        if dorecz:
+        if zobowiazanie_za_okres is None:
+            termin_zaleglosci = rata.termin
             koncowe = (
-                f"Decyzja w tej części wygasła (art. 49 § 2 OP): termin raty to "
-                f"{termin_zaleglosci:%d.%m.%Y} (art. 47 § 1 OP)."
+                "Termin z art. 47 § 3 OP (ostatni dzień płatności zobowiązania za okres) nieznany: "
+                "w programie nie ma tej pozycji zobowiązania, więc nie wiem, od kiedy liczyć zaległość "
+                "i odsetki nie liczę."
             )
         else:
+            termin_zaleglosci = zobowiazanie_za_okres.termin
+            if termin_zaleglosci >= dzisiaj:
+                continue
             koncowe = (
-                "Decyzja w tej części wygasła (art. 49 § 2 OP). Data doręczenia decyzji "
-                "nie jest w bazie, więc termin z art. 47 § 1 OP nieznany i odsetek nie liczę."
+                f"Decyzja w tej części wygasła (art. 49 § 2 OP): termin raty to "
+                f"{termin_zaleglosci:%d.%m.%Y} (art. 47 § 3 OP, termin zobowiązania za okres)."
             )
         pozycja = Zaleglosc(
             obowiazek=nazwa,
@@ -475,12 +482,12 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
             ),
             naprawa=dodatek_naprawy.replace("{nr}", str(rata.nr)),
         )
-        if dorecz:
-            pozycje.append(_z_odsetkami(pozycja, dzisiaj))
-        else:
+        if zobowiazanie_za_okres is None:
             pozycje.append(
-                replace(pozycja, odsetki_odmowa="brak daty doręczenia decyzji (art. 47 § 1 OP)")
+                replace(pozycja, odsetki_odmowa="brak pozycji zobowiązania za okres (art. 47 § 3 OP)")
             )
+        else:
+            pozycje.append(_z_odsetkami(pozycja, dzisiaj))
     return pozycje
 
 
@@ -496,7 +503,11 @@ def _przez_decyzje_organu(
         if not any(d.okres == z.okres and _pasuje_do_decyzji(d.zobowiazanie, z) for d in aktywne)
     ]
     for decyzja in aktywne:
-        zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
+        dopasowane = next(
+            (z for z in pozycje if z.okres == decyzja.okres and _pasuje_do_decyzji(decyzja.zobowiazanie, z)),
+            None,
+        )
+        zostaw.extend(_pozycje_rat(decyzja, dzisiaj, dopasowane))
     return zostaw
 
 

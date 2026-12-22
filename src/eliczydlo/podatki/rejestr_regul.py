@@ -912,8 +912,8 @@ ZWROT_NADPLATY_MIESIECY_KOREKTA = "zwrot_nadplaty_miesiecy_korekta"
 #: dolna granica zwrotu po korekcie od 1.10.2026 (art. 77 § 1 pkt 6 lit. a OP) oraz termin po korekcie
 #: złożonej przed 1.10.2026 także po terminie na deklarację (art. 77 § 2 pkt 3 OP, art. 22 ustawy Dz.U. 2026 poz. 846).
 ZWROT_NADPLATY_MIESIECY_ZLOZENIA = "zwrot_nadplaty_miesiecy_zlozenia"
-#: Termin zapłaty po doręczeniu decyzji, do którego wraca termin raty po jej niezapłaceniu
-#: (art. 47 § 1 OP, art. 49 § 2 OP).
+#: Termin zapłaty 14 dni od doręczenia decyzji ustalającej zobowiązanie (art. 47 § 1 OP). Po niezapłaceniu raty
+#: podatku obliczanego przez podatnika wraca termin z art. 47 § 3 OP (art. 49 § 2 OP), więc ta reguła go nie wyznacza.
 ZAPLATA_DNI_OD_DORECZENIA = "zaplata_dni_od_doreczenia"
 #: Limity prezentów o małej wartości, art. 7 ust. 4 ustawy o VAT (dokument wewnętrzny w `rejestr_vat`).
 VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA = "vat_prezent_limit_roczny_ewidencja"
@@ -6177,7 +6177,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ZAPLATA_DNI_OD_DORECZENIA: (
         "art. 47 § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): "
-        "termin płatności wynosi 14 dni od dnia doręczenia decyzji"
+        "termin płatności wynosi 14 dni od dnia doręczenia decyzji ustalającej wysokość zobowiązania. "
+        "Podatku obliczanego przez podatnika (VAT, zaliczka PIT, dopłata z zeznania) ta reguła nie dotyczy: "
+        "po niezapłaceniu raty wraca termin z art. 47 § 3 OP (art. 49 § 2 OP)"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
         "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
