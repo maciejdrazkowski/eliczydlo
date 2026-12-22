@@ -98,6 +98,7 @@ def uruchom(
     odswiez: str = "",
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
+    odnow_token: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -106,7 +107,9 @@ def uruchom(
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
     Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
     jest nowym zapisem, a nie powtórką pierwszego. `odmowa_zwalnia_token` (dla operacji, której odmowa nic
-    nie zapisuje) zwalnia token po odmowie, żeby poprawione dane mogły przejść bez przeładowania."""
+    nie zapisuje) zwalnia token po odmowie, żeby poprawione dane mogły przejść bez przeładowania.
+    `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`) dostaje w odpowiedzi nowy token
+    przez `hx-swap-oob`: po każdej odpowiedzi następne wysłanie idzie nowym tokenem, a nie powtórką poprzedniego."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -128,6 +131,7 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )
