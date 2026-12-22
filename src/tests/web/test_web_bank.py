@@ -329,7 +329,7 @@ def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
     zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
     uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
     monkeypatch.setattr(
-        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi, ostrzezenia=[])
     )
     odp = klient.post(
         "/bank/rozstrzygnij",
