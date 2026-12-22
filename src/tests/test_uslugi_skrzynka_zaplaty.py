@@ -227,7 +227,7 @@ def test_inny_rachunek_niz_poprzednia_platnosc_daje_karte(conn, cfg, tmp_path):
     pozycja = next(
         p for p in wynik.pozycje if p.identyfikator.startswith("kontrola:zaplata-inny-rachunek")
     )
-    assert pozycja.tytul.endswith("inny niż przy ostatniej płatności")
+    assert pozycja.tytul.endswith("inny niż przy wcześniejszych płatnościach")
     assert RACHUNEK_STARY in pozycja.zdanie
 
 
