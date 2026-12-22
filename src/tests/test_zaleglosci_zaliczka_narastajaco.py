@@ -1,5 +1,5 @@
 """Zaległość zaliczki PIT w `uslugi.zaleglosci` to podatek należny od dochodu od
-początku roku z ostatniego miesiąca, którego termin minął (art. 44 ust. 15
+początku roku na termin miesiąca, który przekroczył próg (art. 44 ust. 15
 ustawy o PIT, t.j. Dz.U. 2026 poz. 592), pomniejszony o zaliczki wpłacone.
 
 Ręcznie, liniowy 19 % (art. 30c ust. 1), bez wpłat:
@@ -93,7 +93,7 @@ def _zaliczki(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zal
     return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
 
 
-def test_zaliczka_po_stracie_w_lutym_spada_do_podatku_narastajaco(tmp_path, conn):
+def test_zaliczka_po_stracie_w_lutym_zostaje_wymagalna(tmp_path, conn):
     _przygotuj_rok(conn, koszt_lutego=2000)
     cfg = _cfg(tmp_path)
 
@@ -103,23 +103,25 @@ def test_zaliczka_po_stracie_w_lutym_spada_do_podatku_narastajaco(tmp_path, conn
     ] == [("2027-01", date(2027, 2, 22), Decimal("1900"))]
 
     po_terminie_lutowym = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 23))
-    # Okres i termin pozycji to pierwszy miesiąc z przekroczonym progiem (styczeń),
-    # kwota to podatek narastająco z ostatniego miesiąca z minionym terminem (luty).
+    # Okres i termin pozycji to pierwszy miesiąc z przekroczonym progiem (styczeń). Kwota to zaliczka
+    # styczniowa, która minęła niezapłacona: strata w lutym jej nie zdejmuje (art. 51 § 2 OP).
     assert [
         (p.okres, p.termin, p.brakuje, p.dni_po_terminie)
         for p in _zaliczki(po_terminie_lutowym)
-    ] == [("2027-01", date(2027, 2, 22), Decimal("1520"), 29)]
+    ] == [("2027-01", date(2027, 2, 22), Decimal("1900"), 29)]
 
 
-def test_zaliczka_ponizej_progu_w_ostatnim_terminie_nie_jest_zaleglosc(tmp_path, conn):
-    # Strata 9 000 zł w lutym: dochód narastająco 1 000 zł, podatek 190 zł.
-    # Zaległość to podatek narastająco na termin minus wpłaty (nie suma zaliczek
-    # miesięcznych), więc 190 zł nie przekracza 1 000 zł: wpłacie nic nie podlega.
+def test_strata_ponizej_progu_nie_kasuje_wymagalnej_zaliczki_stycznia(tmp_path, conn):
+    # Strata 9 000 zł w lutym: dochód narastająco 1 000 zł, podatek 190 zł, pod progiem.
+    # Styczniowa zaliczka 1 900 zł minęła niezapłacona 22.02 i zostaje wymagalna (art. 51 § 2 OP);
+    # luty nic nie dokłada.
     _przygotuj_rok(conn, koszt_lutego=9000)
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 3, 23))
 
-    assert _zaliczki(wynik) == []
+    assert [(p.okres, p.termin, p.brakuje) for p in _zaliczki(wynik)] == [
+        ("2027-01", date(2027, 2, 22), Decimal("1900"))
+    ]
 
 
 def _zaksieguj_listopad(conn: sqlite3.Connection, kwota: str) -> None:

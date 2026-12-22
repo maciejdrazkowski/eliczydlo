@@ -1019,13 +1019,10 @@ def _silnik_policzyl_zaliczke(wynik: uslugi_zaleglosci.Zaleglosci) -> None:
     ] == []
 
 
-def test_strata_po_dochodzie_zdejmuje_zaleglosc_bo_podatek_narastajaco_spada_do_zera(
-    tmp_path, conn
-):
+def test_strata_po_dochodzie_nie_zdejmuje_wymagalnej_zaliczki_sierpnia(tmp_path, conn):
     # VIII: zaliczka 1 900, termin za sierpień przesunięty na poniedziałek 21.09.
-    # IX: dochód narastająco −3 000, podatek i zaliczka 0. Zaległość to podatek należny od
-    # dochodu od początku roku (K2.20 planu, art. 44 ust. 15): 0, więc pozycji za VIII nie ma.
-    # Suma należnych 1 900 została w silniku miesięcznym, ale zaległości z niej nie liczymy.
+    # IX: dochód narastająco −3 000, podatek i zaliczka 0. Zaliczka za VIII minęła niezapłacona 21.09,
+    # więc jest wymagalna (art. 51 § 2 OP); strata w IX jej nie cofa. Zaległość 1 900 od 21.09.
     cfg = _cfg(tmp_path)
     _profile_vat_od_wrzesnia(conn)
     _kpir_1900_i_strata(conn)
@@ -1038,7 +1035,9 @@ def test_strata_po_dochodzie_zdejmuje_zaleglosc_bo_podatek_narastajaco_spada_do_
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
     _silnik_policzyl_zaliczke(wynik)
-    assert _pozycje_zaliczki(wynik) == []
+    assert [(z.okres, z.brakuje, z.termin) for z in _pozycje_zaliczki(wynik)] == [
+        ("2026-08", Decimal("1900"), date(2026, 9, 21))
+    ]
 
 
 def test_wplata_po_terminie_zmniejsza_zaleglosc_przed_terminem_straty(tmp_path, conn):
@@ -1089,8 +1088,8 @@ def test_strata_w_srodku_roku_pod_progiem_nie_daje_zaleglosci_a_grudzien_tak(tmp
 
 def test_zaliczka_nazwa_zalezy_od_formy_opodatkowania(tmp_path, conn, monkeypatch):
     cfg = _cfg(tmp_path)
-    # Podatek narastająco z ostatniego miesiąca z minionym terminem (sierpień) niesie zaległość,
-    # więc tabela musi go mieć: brak wpisu to 0, a wtedy nie ma czego wpłacać.
+    # Podatek narastająco na termin sierpnia (2000 zł) przekracza próg, więc tabela musi go mieć:
+    # brak wpisu to 0, a wtedy nie ma czego wpłacać.
     _nalezne_narastajaco(monkeypatch, {"2026-07": "2000", "2026-08": "2000"})
 
     # Bez profilu program nie zgaduje formy.

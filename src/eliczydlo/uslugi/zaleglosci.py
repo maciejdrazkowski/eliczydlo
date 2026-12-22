@@ -43,14 +43,16 @@ narastająco do m (`zaliczka_narastajaco`) minus zaliczki wpłacone ZA okresy od
 stycznia do m z datą wpłaty nie późniejszą niż termin m. Różnica do 1000 zł
 włącznie: brak obowiązku. Powyżej wpłacie podlegała CAŁA różnica, nie
 nadwyżka ponad próg. Wpłata po terminie nie cofa obowiązku, tylko zmniejsza
-zaległość: niewpłacone za m = podatek narastająco do m minus wszystkie wpłaty
+zaległość: niewpłacone za m = wymagalna kwota roku na termin m minus wszystkie wpłaty
 za okresy do m z datą do dziś.
-Na rok przypada JEDNA pozycja. Jej kwota to niewpłacony podatek narastająco z
-OSTATNIEGO miesiąca, którego termin już minął (sumowanie miesięcy liczyłoby dług dwa
-razy, a miesiąc ze stratą obniża podatek narastająco razem z zaległością).
-Pozycja istnieje, gdy OSTATNI miesiąc przekracza próg. Jej okres i termin to
-pierwszy miesiąc roku, w którym próg przekroczono: stabilny identyfikator w
-Skrzynce, a od tego terminu liczą się odsetki.
+Na rok przypada JEDNA pozycja. Jej kwota to wymagalna kwota roku minus wpłaty zaliczek roku do dziś
+i dopłata z zeznania. Wymagalna kwota to najwyższy podatek narastająco, który na termin minionego
+miesiąca przekroczył próg (wtedy cały podatek narastająco na ten termin). Nie maleje: strata w późniejszym
+miesiącu obniża podatek narastająco, ale nie cofa zaliczki, która minęła niezapłacona (art. 51 § 2 OP).
+Każdy przyrost wymagalnej kwoty ma termin swojego miesiąca i od tego terminu liczą się odsetki; wpłaty
+zdejmują najstarsze transze.
+Pozycja istnieje, gdy jakiś miesiąc przekroczył próg i została kwota do zapłaty. Jej okres i termin to
+pierwszy miesiąc roku, w którym próg przekroczono: stabilny identyfikator w Skrzynce.
 Zaliczka za okres w roku późniejszym niż rok rozpoczęcia działalności
 liczy się jak w pierwszym roku: `dane_zaliczki` przycina start do
 stycznia roku okresu (art. 44 ust. 3f ustawy o PIT), więc narastająco
@@ -719,18 +721,17 @@ def zaleglosci(
     wczoraj = dzisiaj - timedelta(days=1)
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
-    # Zaliczka PIT: rok -> (okres i termin pierwszego miesiąca z przekroczonym progiem,
-    # czy próg przekroczony w ostatnim miesiącu z minionym terminem, niewpłacona kwota
-    # na dzień z tego miesiąca); None, gdy jakiś miesiąc roku nie da się policzyć.
-    # Opis w docstringu modułu.
-    dlugi_zaliczki: dict[
-        int, tuple[str | None, terminarz_model.Termin | None, bool, Decimal] | None
-    ] = {}
+    # Zaliczka PIT: rok -> okres i termin pierwszego miesiąca z przekroczonym progiem. Od niego
+    # pozycja roku, a jej kwota to wymagalna kwota minus wpłaty. Opis w docstringu modułu.
+    pierwszy_przekroczony: dict[int, tuple[str, terminarz_model.Termin]] = {}
+    # Lata, w których jakiś miesiąc nie dał się policzyć: bez pozycji, bo stan roku nie jest znany.
+    lata_bez_wyliczenia: set[int] = set()
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
-    # Zaliczka PIT: transze roku (termin, przyrost należności na ten termin) i należność na poprzedni termin.
+    # Zaliczka PIT: transze roku (termin, przyrost wymagalnej kwoty na ten termin) i najwyższa
+    # wymagalna kwota roku dotąd. Malejący podatek nie zmniejsza wymagalności minionych terminów.
     transze_zaliczek: dict[int, list[tuple[date, Decimal]]] = {}
-    d_poprzedni_zaliczki: dict[int, Decimal] = {}
+    wymagane_zaliczek: dict[int, Decimal] = {}
 
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if sp_cywilna:
@@ -768,7 +769,7 @@ def zaleglosci(
             except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej
                 # Bez wyliczenia nie wiadomo, jaki jest stan roku: zaległość z
                 # wcześniejszego miesiąca nie może zostać uznana za aktualną.
-                dlugi_zaliczki[int(okres[:4])] = None
+                lata_bez_wyliczenia.add(int(okres[:4]))
                 # Wyliczenie przechodzi przez wiele modułów z własnymi
                 # błędami domenowymi (brak stawek, brak ubezpieczenia,
                 # okres poza działalnością...), więc wąski `except` łatwo
@@ -820,29 +821,22 @@ def zaleglosci(
                 # nie ma czego wpłacać ani liczyć. Wcześniej `terminy_zaliczki[okres]` rzucało KeyError.
                 continue
             podatek_narastajaco = wynik.zaliczka_narastajaco
-            nalezne_w_terminie = podatek_narastajaco - _wplacono_zaliczek_do_dnia(
-                conn, okres, termin_zaliczki.data
-            )
-            niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
-            przekroczono = nalezne_w_terminie > _prog_zaliczki(conn, okres, start)
-            # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
-            # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
-            do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")
-            przyrost = do_terminu - d_poprzedni_zaliczki.get(rok, Decimal("0"))
-            d_poprzedni_zaliczki[rok] = do_terminu
-            if przyrost > 0:
-                transze_zaliczek.setdefault(rok, []).append((termin_zaliczki.data, przyrost))
-            poprzedni = dlugi_zaliczki.get(rok)
-            okres_start = poprzedni[0] if poprzedni else None
-            termin_start = poprzedni[1] if poprzedni else None
-            if okres_start is None and przekroczono:
-                okres_start, termin_start = okres, termin_zaliczki
-            # Kwota z ostatniego miesiąca: jego podatek narastająco już zawiera
-            # wcześniejsze miesiące, więc kolejne miesiące zastępują kwotę, a nie dodają się.
-            dlugi_zaliczki[rok] = (okres_start, termin_start, przekroczono, niewplacone)
+            wplacono_w_terminie = _wplacono_zaliczek_do_dnia(conn, okres, termin_zaliczki.data)
+            przekroczono = podatek_narastajaco - wplacono_w_terminie > _prog_zaliczki(conn, okres, start)
+            # Wymagane narastająco na ten termin: cały podatek narastająco, gdy próg przekroczony, inaczej to,
+            # co już wpłacono. Wymagalna kwota nie maleje: strata w kolejnym miesiącu obniża podatek, ale nie
+            # cofa zaliczki, która minęła niezapłacona (art. 51 § 2 OP). Dlatego przyrost to nadwyżka nad
+            # najwyższym wymaganiem roku, a jego transza ma termin tego miesiąca.
+            wymagane = podatek_narastajaco if przekroczono else wplacono_w_terminie
+            wymagane_dotad = wymagane_zaliczek.get(rok, Decimal("0"))
+            if wymagane > wymagane_dotad:
+                transze_zaliczek.setdefault(rok, []).append((termin_zaliczki.data, wymagane - wymagane_dotad))
+                wymagane_zaliczek[rok] = wymagane
+            if przekroczono and rok not in pierwszy_przekroczony:
+                pierwszy_przekroczony[rok] = (okres, termin_zaliczki)
 
-        for rok_zaliczek, stan in dlugi_zaliczki.items():
-            if stan is None:
+        for rok_zaliczek, (okres_pozycji, termin_pozycji) in pierwszy_przekroczony.items():
+            if rok_zaliczek in lata_bez_wyliczenia:
                 continue
             forma_roku = _forma_opodatkowania(conn, f"{rok_zaliczek}-01", start)
             # Art. 53a OP: odsetki od zaliczek liczy się na dzień złożenia zeznania, a bez zeznania na ostatni
@@ -856,21 +850,15 @@ def zaleglosci(
             odsetki_do = zlozono_zeznanie if zlozono_zeznanie is not None else (
                 termin_zeznania_roku if termin_zeznania_roku < dzisiaj else None
             )
-            okres_pozycji, termin_pozycji, przekroczono_prog, niewplacone = stan
             # Dopłata z zeznania to różnica między podatkiem z zeznania a zaliczkami (art. 45 ust. 4 pkt 1
             # ustawy o PIT). Pokrywa zaległe zaliczki, więc od tej kwoty zaliczka przestaje być zaległa.
             doplata = _wplacono(conn, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{rok_zaliczek}-12")
-            principal = niewplacone - doplata
-            if (
-                okres_pozycji is None
-                or termin_pozycji is None
-                or not przekroczono_prog
-                or principal <= 0
-            ):
-                continue
-            # Wpłaty już zrobione (Σ transz minus należność dziś) i dopłata zdejmują najstarsze transze.
+            # Wpłaty zaliczek roku do dziś i dopłata zdejmują najstarsze transze; reszta to zaległość.
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
-            do_zdjecia = sum((kwota for _, kwota in przyrosty), Decimal("0")) - niewplacone + doplata
+            do_zdjecia = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj) + doplata
+            principal = sum((kwota for _, kwota in przyrosty), Decimal("0")) - do_zdjecia
+            if principal <= 0:
+                continue
             transze = _zdejmij_najstarsze(tuple(przyrosty), do_zdjecia)
             obowiazek = _nazwa_zaliczki(conn, okres_pozycji, start)
             pozycja = _pozycja(
