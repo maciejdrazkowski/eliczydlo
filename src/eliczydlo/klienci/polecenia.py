@@ -3713,6 +3713,23 @@ def kurs_malego_podatnika(
     return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
 
 
+def potwierdz_zerowa_sprzedaz_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> None:
+    """Mutacja: zapisuje, że sprzedaż VAT za `rok` była zerowa (`uslugi.maly_podatnik.potwierdz_zerowa_sprzedaz`).
+    To ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` w CLI, z ekranu profilu i ze strony.
+    `cfg` jest pierwszy, jak u każdego adaptera."""
+    uslugi_maly_podatnik.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst, rok=rok)
+
+
+def cofnij_zerowa_sprzedaz_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> None:
+    """Mutacja: cofa potwierdzenie zerowej sprzedaży VAT za `rok` (`uslugi.maly_podatnik.cofnij_zerowa_sprzedaz`).
+    Ta sama funkcja co `maly-podatnik zerowa-sprzedaz cofnij` w CLI, z ekranu profilu i ze strony."""
+    uslugi_maly_podatnik.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst, rok=rok)
+
+
 def zapisz_podstawe_zaliczek_uproszczonych(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

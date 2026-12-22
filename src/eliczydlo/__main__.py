@@ -2745,6 +2745,37 @@ def _polecenie_maly_podatnik_kurs_zapisz(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_maly_podatnik_zerowa_potwierdz(args: argparse.Namespace) -> int:
+    """`maly-podatnik zerowa-sprzedaz potwierdz --rok R`: zapisuje, że sprzedaż VAT za R była zerowa. Ta sama
+    funkcja co przycisk na ekranie profilu i na stronie; odmowa, gdy za R są wpisy sprzedaży."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_maly.potwierdz_zerowa_sprzedaz(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik zerowa-sprzedaz potwierdz {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(f"Zerowa sprzedaż VAT za {args.rok} r. zapisana. Rozliczenie kwartalne liczy ją jako zero.")
+    return 0
+
+
+def _polecenie_maly_podatnik_zerowa_cofnij(args: argparse.Namespace) -> int:
+    """`maly-podatnik zerowa-sprzedaz cofnij --rok R`: cofa potwierdzenie zerowej sprzedaży za R."""
+    from eliczydlo.uslugi import maly_podatnik as uslugi_maly
+
+    cfg, conn = _otworz_baze(args)
+    uslugi_maly.cofnij_zerowa_sprzedaz(
+        conn,
+        kontekst=_kontekst(cfg, f"maly-podatnik zerowa-sprzedaz cofnij {args.rok}"),
+        rok=args.rok,
+    )
+    conn.close()
+    print(f"Potwierdzenie zerowej sprzedaży za {args.rok} r. cofnięte.")
+    return 0
+
+
 def _polecenie_maly_podatnik_kurs_pokaz(args: argparse.Namespace) -> int:
     """`maly-podatnik kurs pokaz` — ostatni potwierdzony kurs roku. Brak kończy się kodem 1."""
     from eliczydlo.uslugi import maly_podatnik as uslugi_maly
@@ -18030,6 +18061,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     maly_kurs_zapisz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
     maly_kurs_pokaz = maly_kurs_sub.add_parser("pokaz", help="ostatni potwierdzony kurs roku")
     maly_kurs_pokaz.add_argument("--rok", type=int, required=True, help="rok podatkowy")
+    maly_zerowa_parser = maly_sub.add_parser(
+        "zerowa-sprzedaz",
+        help="potwierdzenie, że sprzedaż VAT za rok była zerowa (bez wpisów sprzedaży w ewidencji)",
+    )
+    maly_zerowa_sub = maly_zerowa_parser.add_subparsers(dest="maly_zerowa_polecenie")
+    maly_zerowa_potwierdz = maly_zerowa_sub.add_parser(
+        "potwierdz", help="zapisz, że sprzedaż VAT za rok była zerowa"
+    )
+    maly_zerowa_potwierdz.add_argument("--rok", type=int, required=True, help="rok, za który sprzedaż była zerowa")
+    maly_zerowa_cofnij = maly_zerowa_sub.add_parser("cofnij", help="cofnij potwierdzenie zerowej sprzedaży za rok")
+    maly_zerowa_cofnij.add_argument("--rok", type=int, required=True, help="rok, którego potwierdzenie cofasz")
 
     cit_parser = subparsers.add_parser(
         "cit",
@@ -24263,6 +24305,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_maly_podatnik_kurs_zapisz(args)
             if args.maly_podatnik_kurs_polecenie == "pokaz":
                 return _polecenie_maly_podatnik_kurs_pokaz(args)
+        if args.maly_podatnik_polecenie == "zerowa-sprzedaz":
+            if args.maly_zerowa_polecenie == "potwierdz":
+                return _polecenie_maly_podatnik_zerowa_potwierdz(args)
+            if args.maly_zerowa_polecenie == "cofnij":
+                return _polecenie_maly_podatnik_zerowa_cofnij(args)
 
     if args.polecenie == "cit":
         # Cała grupa za bramą, bez wyjątków: nie ma tu ani jednego
