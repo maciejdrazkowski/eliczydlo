@@ -513,6 +513,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "wykonaj_ksef_pull",
         "sprawdz_rachunek_dostawcy",
         "uzupelnij_kurs_zakupu",
+        "uzupelnij_kurs_sprzedazy",
         "sprawdz_kontrahenta_gus",
         "sprawdz_vies_kontrahenta",
         "potwierdz_kurs_malego_podatnika",

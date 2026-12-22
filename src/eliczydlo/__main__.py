@@ -6279,11 +6279,11 @@ def _polecenie_kurs_uzupelnij_sprzedazy(args: argparse.Namespace) -> int:
     """`kurs uzupelnij --sprzedaz --faktura ID --z-nbp`: uzupełnia kurs KPiR faktury sprzedaży, którą wystawiono
     bez kursu (usługa okresowa przed końcem okresu). Wpis do KPiR dopisuje `faktury dokoncz-ksiegowanie`."""
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.uslugi import kursy as uslugi_kursy
+    from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
     try:
-        wynik = uslugi_kursy.uzupelnij_kurs_sprzedazy(
+        wynik = polecenia.uzupelnij_kurs_sprzedazy(
             cfg,
             conn,
             args.faktura,

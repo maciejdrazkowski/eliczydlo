@@ -67,6 +67,9 @@ class WierszFaktury:
     #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
     #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
     oznaczenia_brak: bool = False
+    #: Faktura w walucie bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Okno i strona pokazują
+    #: uzupełnienie tylko wtedy; ta sama reguła co usługa `uslugi.kursy.uzupelnij_kurs_sprzedazy`.
+    potrzebuje_kursu: bool = False
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -92,6 +95,12 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             sciezka_pdf=w["sciezka_pdf"],
             waluta=w["waluta"],
             oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
+            potrzebuje_kursu=bool(
+                w["waluta"] != "PLN"
+                and w["kurs_pit_nbp"] is None
+                and w["usluga_okresowa"]
+                and w["status"] in ("wyslana", "przyjeta", "offline")
+            ),
         )
         for w in wiersze
     )
