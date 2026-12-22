@@ -10905,15 +10905,10 @@ def odnotuj_zlozenie_dra_kedu(
     )
 
 
-# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA, ZPA ---
+# --- Zgłoszenia ZUS w KEDU 5.7: ZUA, ZZA, ZWUA ---
 
-#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór (ZPA tylko dla spółki).
+#: Rodzaje zgłoszeń, które okno i strona pokazują jako wybór.
 RODZAJE_ZGLOSZEN_ZUS = uslugi_zus.RODZAJE_ZGLOSZEN_ZUS
-
-
-def zpa_dostepne(cfg: Konfiguracja) -> bool:
-    """Czy okno i strona pokazują ZPA: ten sam warunek co odmowa usługi `zgloszenie_zus` (spółka z KRS)."""
-    return uslugi_zus.zpa_dostepne(cfg)
 
 
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie.
