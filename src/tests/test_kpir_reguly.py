@@ -707,11 +707,22 @@ def test_zakup_z_reguly_pojazd_86a_bez_rodzaju_odmawia_tylko_te_jedna_fakture(co
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (bez_rodzaju,)
     ).fetchone()[0] == 0
 
+    # Reguła sama nie księguje: drugi zakup dostaje prawo i podstawę tak jak z formularza (wartości reguły).
     z_rodzajem = _wstaw_fakture_zakupu(conn, nr_ksef="RG-Z")
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, z_rodzajem, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15",
+        odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="pojazd_86a",
         samochod=uslugi_kpir.samochod_zakupu_z_pol("bez_limitu", None),
     )
     assert wynik.wpis_id is not None
     kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)).fetchone()[0]
     assert Decimal(kol15) == Decimal("1115.00")
+
+    # Ten sam sprzedawca, zakup niebędący samochodem: jawnie podane pełne prawo jest decyzją człowieka i przechodzi.
+    # Ręcznie: VAT 230 zł odliczony w całości, więc koszt to samo netto 1 000 zł.
+    inny_zakup = _wstaw_fakture_zakupu(conn, nr_ksef="RG-P")
+    pelny = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, inny_zakup, kontekst=kontekst_testowy(), miesiac="2026-08", kolumna_kosztu="15", odliczenie="pelne",
+    )
+    kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (pelny.wpis_id,)).fetchone()[0]
+    assert Decimal(kol15) == Decimal("1000.00")

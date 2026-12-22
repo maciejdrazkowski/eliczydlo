@@ -1184,6 +1184,36 @@ def test_zaliczka_za_grudzien_jest_zalegla_mimo_zlozonego_pit_36l(tmp_path, conn
     ) == []
 
 
+def test_wczesne_zeznanie_zostawia_kwote_zaliczki_do_15_lutego(tmp_path, conn, monkeypatch):
+    # Art. 45 ust. 1 ustawy o PIT: zeznanie z 15.01.2027 uznaje się za złożone 15.02.2027. Dzień wcześniej zaliczka
+    # za grudzień (1 500 zł, termin 20.01.2027) jest zaległością w pełnej kwocie. Od 15.02 zostają same odsetki do tego
+    # dnia (art. 53a § 1 OP), a podatek ma termin zeznania.
+    # Odsetki: 1 500 × 10,50 % × 26 dni (20.01 do 15.02) / 365 = 11,22 zł, czyli 11 zł.
+    cfg = _cfg(tmp_path)
+    _profile_vat_od_wrzesnia(conn)
+    zlozenia_model.zapisz(conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono="2027-01-15 10:00",
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2026",
+    )
+    _nalezne_narastajaco(monkeypatch, {"2026-12": "1500"})
+
+    def grudzien(dzien: date) -> list[uslugi_zaleglosci.Zaleglosc]:
+        wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzien)
+        return [z for z in wynik.pozycje if (z.obowiazek, z.okres) == ("Zaliczka PIT-36L", "2026-12")]
+
+    dzien_przed = grudzien(date(2027, 2, 14))
+    assert [(z.czego_brak, z.brakuje) for z in dzien_przed] == [("wpłata", Decimal("1500"))]
+    assert "uznaje się za złożone 15.02.2027" in dzien_przed[0].zdanie
+    assert "Bez złożonego zeznania" not in dzien_przed[0].zdanie
+
+    w_dniu = grudzien(date(2027, 2, 15))
+    assert [(z.czego_brak, z.brakuje, z.odsetki) for z in w_dniu] == [("odsetki", Decimal("0"), Decimal("11"))]
+
+
 def test_zaliczka_w_roku_po_rozpoczeciu_liczy_sie_jak_w_pierwszym_roku(tmp_path, conn, monkeypatch
 ):
     # `dane_zaliczki` przycina start do stycznia roku okresu (art. 44 ust. 3f
