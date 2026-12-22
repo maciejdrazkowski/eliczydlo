@@ -35,7 +35,9 @@ from eliczydlo.ksiegi import dekretacja, model, plan_kont, rozrachunki, osoba
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -411,3 +413,78 @@ def test_storno_dokumentu_bez_dekretu_odmawia(conn: sqlite3.Connection):
             opis="Storno bez dekretu",
         )
     assert exc.value.kod == "ksiegi.dokument_bez_dekretu"
+
+
+# --- storno ogólne (CLI, okno, strona) domyka rozrachunek tak jak storno dokumentu ---
+
+
+def _wplata_na_odbiorce(conn: sqlite3.Connection, kwota: str) -> int:
+    """Wpłata odbiorcy: Wn 130, Ma konto rozrachunkowe odbiorcy. Zwraca id zapisu po stronie Ma."""
+    dekret_id = ksiegi_dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Wpłata FV/2027/1",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal(kwota)),
+            PozycjaDekretu(_KONTO_ODBIORCY, "Ma", Decimal(kwota)),
+        ],
+    )
+    wiersz = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_id, _KONTO_ODBIORCY),
+    ).fetchone()
+    return int(wiersz[0])
+
+
+def test_storno_ogolne_domyka_rozrachunek_i_pozwala_zadekretowac_ponownie(
+    conn: sqlite3.Connection,
+):
+    """Storno przez `uslugi.ksiegi.stornuj_dekret` (ścieżka CLI, okna i strony) zdejmuje
+    cały rozrachunek 1230,00 zł (1000,00 netto + 230,00 VAT). Bez domknięcia zostałby otwarty,
+    a ponowna dekretacja dałaby podwójne 1230,00 zł do wiekowania."""
+    dokument_id = _dowod(conn)
+    wynik = _zadekretuj_sprzedaz(conn, dokument_id=dokument_id)
+    assert wynik.rozrachunek_id is not None
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno dekretu sprzedaży"),
+        dekret_id=wynik.dekret_id,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="Storno FV/2027/1",
+    )
+
+    po_stornie = rozrachunki.rozrachunek(conn, wynik.rozrachunek_id)
+    assert po_stornie.rozliczony
+    assert po_stornie.rozliczono == Decimal("1230.00")
+    rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 4, 30)).sprawdz()
+
+    _zadekretuj_sprzedaz(conn, dokument_id=dokument_id, opis="Faktura FV/2027/1 (korekta)")
+    wiekowanie = rozrachunki.wiekowanie(conn, na_dzien=date(2027, 4, 30), rodzaj="naleznosc")
+    assert wiekowanie.razem == Decimal("1230.00"), "po stornie i ponownej dekretacji ma być jedna należność"
+
+
+def test_storno_ogolne_odmawia_przy_rozliczonym_rozrachunku(conn: sqlite3.Connection):
+    """Wpłata 400,00 zł już zdjęła część rozrachunku 1230,00 zł. Storno odmawia PRZED zapisem:
+    bez odmowy zdjęłoby resztę i ukryło nadpłatę, a rozliczenie 400,00 zł wisiałoby na zapisie
+    stornowanego dekretu."""
+    dokument_id = _dowod(conn)
+    wynik = _zadekretuj_sprzedaz(conn, dokument_id=dokument_id)
+    rozrachunki.rozlicz(
+        conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=_wplata_na_odbiorce(conn, "400.00")
+    )
+    dekretow_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno dekretu sprzedaży"),
+            dekret_id=wynik.dekret_id,
+            data_zaksiegowania=date(2027, 4, 1),
+            opis="Storno FV/2027/1",
+        )
+    assert exc.value.kod == "ksiegi.rozrachunek_rozliczony"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekretow_przed
+    assert rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczono == Decimal("400.00")
+    assert rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).pozostalo == Decimal("830.00")

@@ -58,7 +58,7 @@ odpowiedzią.
 Storno czerwone zeruje saldo konta rozrachunkowego, ale samo z siebie
 nie zamyka rozrachunku otwartego przez dekret pierwotny — a wtedy
 `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę: rozrachunek otwarty
-na kwotę, której na koncie już nie ma. Dlatego `stornuj_dokument`
+na kwotę, której na koncie już nie ma. Dlatego `stornuj_dekret`
 domyka rozrachunki zapisem storna. Jest to rozliczenie w pełni
 prawidłowe: kwota ujemna po tej samej stronie ma przeciwny wkład, czego
 pilnuje `trg_rozliczenie_konto_i_kierunek` (migracja 0034).
@@ -689,17 +689,7 @@ def stornuj_dokument(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu tego dokumentu wraz z domknięciem
-    rozrachunków, które ten dekret otworzył.
-
-    Zwraca identyfikator dekretu storna.
-
-    Domknięcie rozrachunku jest tu CZĘŚCIĄ storna, a nie osobną
-    uprzejmością: bez niego rozrachunek zostaje otwarty na kwotę, której
-    na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` — jedyna
-    kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w
-    księgach.
-    """
+    """Storno czerwone czynnego dekretu tego dokumentu; patrz `stornuj_dekret`."""
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
         if pierwotny is None:
@@ -708,8 +698,51 @@ def stornuj_dokument(
                 "stornować. Dokument, którego dekret już stornowano, wolno "
                 "zadekretować od nowa.", kod="ksiegi.dokument_bez_dekretu"
             )
-        dekret_id = int(pierwotny["id"])
+        return stornuj_dekret(
+            conn,
+            dekret_id=int(pierwotny["id"]),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+        )
+
+
+def stornuj_dekret(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu wraz z domknięciem rozrachunków, które ten dekret otworzył.
+
+    Zwraca identyfikator dekretu storna. Każda ścieżka storna (CLI, okno, strona, korekta
+    faktury) idzie tędy, nie przez samo `dziennik.stornuj_czerwonym`.
+
+    Domknięcie rozrachunku jest CZĘŚCIĄ storna: bez niego rozrachunek zostaje otwarty na kwotę,
+    której na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę bez błędu
+    w księgach. Storno odmawia PRZED zapisem, gdy rozrachunek jest już rozliczony wpłatą albo
+    gdy zapis tego dekretu sam zdejmuje czyjś rozrachunek: wtedy storno zostawiłoby rozliczenie
+    wiszące na zapisie, którego w księgach już nie ma. Najpierw trzeba cofnąć rozliczenie.
+    """
+    with transakcja(conn):
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
+        for rozrachunek_id, _konto in otwarte:
+            rozliczenia = rozrachunki.rozliczenia(conn, rozrachunek_id)
+            if rozliczenia:
+                raise KsiegiError(
+                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony "
+                    f"({len(rozliczenia)} rozliczeń). Storno zostawiłoby rozliczenie bez zapisu, "
+                    "który je wykazuje, a nadpłata by się ukryła. Najpierw cofnij rozliczenie "
+                    "tego rozrachunku, potem storno.",
+                    kod="ksiegi.rozrachunek_rozliczony",
+                )
+        if _zapis_dekretu_rozlicza(conn, dekret_id):
+            raise KsiegiError(
+                f"Dekret {dekret_id} rozlicza cudzy rozrachunek (zapis rozliczający). Storno "
+                "zdjęłoby z kont dług, który już został zdjęty rozliczeniem. Najpierw cofnij "
+                "rozliczenie, potem storno.",
+                kod="ksiegi.zapis_rozliczajacy",
+            )
 
         storno_id = dziennik.stornuj_czerwonym(
             conn,
@@ -726,6 +759,22 @@ def stornuj_dokument(
                 conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_storna, kwota=None
             )
     return storno_id
+
+
+def _zapis_dekretu_rozlicza(conn: sqlite3.Connection, dekret_id: int) -> bool:
+    """Czy któryś zapis tego dekretu wykorzystano w rozliczeniu innego rozrachunku."""
+    return (
+        conn.execute(
+            """
+            SELECT 1 FROM rozliczenie_rozrachunku AS r
+              JOIN zapis AS z ON z.id = r.zapis_id
+             WHERE z.dekret_id = ?
+             LIMIT 1
+            """,
+            (dekret_id,),
+        ).fetchone()
+        is not None
+    )
 
 
 def _rozrachunki_dekretu(
