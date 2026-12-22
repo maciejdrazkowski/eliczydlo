@@ -72,6 +72,9 @@ _DANE_V7M = SimpleNamespace(
     p_38_podatek_nalezny=Decimal("230.00"),
     p_48_podatek_naliczony=Decimal("115.00"),
     p_51_do_zaplaty=Decimal("115.00"),
+    # Bez wyboru zwrotu nadwyżki (jak `DaneOkresuJPK.zwrot_termin = None`): P_54 wynosi zero.
+    zwrot_termin=None,
+    p_54_zwrot=Decimal("0"),
     odmowy_pozycji=(),
 )
 

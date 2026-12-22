@@ -38,7 +38,7 @@ def repo(tmp_path: Path) -> Path:
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        "[dzialalnosc]\ndata_rozpoczecia = 2027-01-01\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n'
