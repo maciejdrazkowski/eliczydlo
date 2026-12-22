@@ -86,7 +86,7 @@ def _zal() -> DaneFaktury:
         data_sprzedazy=_ZALICZKA.data_otrzymania,
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE,
         zaliczka=_ZALICZKA,
@@ -119,7 +119,7 @@ def _roz(
         data_sprzedazy=date(2026, 4, 30),
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=pozycje,
         rozliczone_zaliczki=rozliczane,
@@ -286,7 +286,7 @@ def _wystawiona_zaliczka(
     szkic = zarezerwuj_numer(conn, 2026, "ZAL")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = ?, data_sprzedazy = ?, "
-        "sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', nabywca_nazwa = 'Nabywca Testowy', "
+        "sprzedawca_nip = '1234563218', nabywca_nip = '1111111111', nabywca_nazwa = 'Nabywca Testowy', "
         "tryb_vat = 'vat', netto = ?, vat = ?, brutto = ?, nr_ksef = ? WHERE id = ?",
         (
             data_wystawienia,
@@ -327,7 +327,7 @@ def _wystawiona_zaliczka(
             data_sprzedazy=zaliczka.data_otrzymania,
             miejsce_wystawienia="Testowo",
             sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-            nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+            nabywca=_podmiot("1111111111", "Nabywca Testowy"),
             tryb_vat="vat",
             pozycje=pozycje,
             zaliczka=zaliczka,
@@ -355,7 +355,7 @@ def test_rejestr_vat_roz_odejmuje_zaliczke_od_pelnego_zamowienia(conn, tmp_path)
     roz = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
-        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '1111111111', "
         "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '2000.00', vat = '460.00', "
         "brutto = '2460.00', netto_przychodu = '3000.00' WHERE id = ?",
         (roz.id,),
@@ -391,14 +391,14 @@ def test_zaliczka_nie_rozlicza_sie_dwa_razy(conn, tmp_path):
     )
     # Druga faktura rozliczająca tę samą zaliczkę zliczyłaby VAT dwa razy.
     with pytest.raises(FakturyError, match="już rozliczona"):
-        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+        faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1111111111")
 
 
 def test_zaliczka_innego_nabywcy_jest_odmowa(conn, tmp_path):
     zaliczka_id = _wystawiona_zaliczka(
         conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10"
     )
-    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1111111111")
 
     with pytest.raises(FakturyError) as blad:
         faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zaliczka_id,), nabywca_nip="1234563218")
@@ -458,7 +458,7 @@ def test_roz_odejmuje_zaliczke_netto_i_vat_w_jej_stawce():
         data_sprzedazy=date(2026, 4, 30),
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE_DWIE_STAWKI,
         rozliczone_zaliczki=(
@@ -562,7 +562,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     assert zaliczka.zaliczka.kwota_zaplaty == Decimal("30000.00")
     assert zaliczka.zaliczka.stawka == "8"
     # Po korekcie rozliczenie jest dozwolone (odmowa z poprzednich wersji została zdjęta).
-    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="5260250274")
+    faktury_wystaw.sprawdz_zaliczki_do_rozliczenia(conn, "ROZ", (zal_id,), nabywca_nip="1111111111")
     roz = DaneFaktury(
         jst=False, gv=False,
         numer="ROZ/2026/1",
@@ -570,7 +570,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         data_sprzedazy=date(2026, 4, 30),
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE_DWIE_STAWKI,
         rozliczone_zaliczki=(zaliczka,),
@@ -698,7 +698,7 @@ def test_korekta_roz_zachowuje_kolejnosc_zaliczek_z_xml(conn, tmp_path, cfg):
     roz = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
-        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '1111111111', "
         "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '1000.00', vat = '230.00', "
         "brutto = '1230.00', netto_przychodu = '3000.00', nr_ksef = ? WHERE id = ?",
         ("1234563218-20260430-0A0B0C0D0E0F-EF", roz.id),
@@ -780,7 +780,7 @@ def _roz_starej_reguly(conn, tmp_path: Path) -> int:
     roz = zarezerwuj_numer(conn, 2026, "ROZ")
     conn.execute(
         "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
-        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '5260250274', "
+        "data_sprzedazy = '2026-04-30', sprzedawca_nip = '1234563218', nabywca_nip = '1111111111', "
         "nabywca_nazwa = 'Nabywca Testowy', tryb_vat = 'vat', netto = '935.07', vat = '144.93', "
         "brutto = '1080.00', netto_przychodu = '2000.00', nr_ksef = ?, regula_sum = 1 WHERE id = ?",
         (_NR_KSEF_ROZ_STARA, roz.id),
@@ -814,7 +814,7 @@ def _roz_starej_reguly(conn, tmp_path: Path) -> int:
         data_sprzedazy=date(2026, 4, 30),
         miejsce_wystawienia="Testowo",
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
-        nabywca=_podmiot("5260250274", "Nabywca Testowy"),
+        nabywca=_podmiot("1111111111", "Nabywca Testowy"),
         tryb_vat="vat",
         pozycje=_ZAMOWIENIE_1000_23_I_8,
         rozliczone_zaliczki=(

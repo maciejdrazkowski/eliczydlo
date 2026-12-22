@@ -141,7 +141,7 @@ def test_migracja_na_bazie_z_danymi_zachowuje_dane_i_zasiewa_rachunki(tmp_path):
         "INSERT INTO dokument (rodzaj, sciezka, zrodlo, numer_dokumentu, "
         "poprzednia_wersja_id, wersja, nr_ksef, kontrahent_nip, data_dokumentu, kwota_brutto, "
         "hash_sha256, rozmiar_bajtow, encja_typ, encja_id, dodano_ts, entity_id) VALUES "
-        "('faktura_zakupu', 'b.xml', 'ksef', 'FZ/1', ?, 2, 'KSEF-1', '5260250274', '2026-03-05', "
+        "('faktura_zakupu', 'b.xml', 'ksef', 'FZ/1', ?, 2, 'KSEF-1', '1111111111', '2026-03-05', "
         "'1234.50', 'abc123', 4096, 'faktura_zakupu', 7, '2026-03-05T10:00:00Z', 'ent-7')",
         (pierwotny,),
     ).lastrowid

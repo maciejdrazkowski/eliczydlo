@@ -491,9 +491,9 @@ def test_zal_nabywca_z_listy_pracodawcow_z_potwierdzeniem_9a_idzie_do_kolejki(
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @JDG
 def test_roz_zaliczka_innego_nabywcy_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
-    """Zaliczka wystawiona innemu nabywcy (NIP 5260250274) nie pomniejsza faktury rozliczeniowej dla NIP 1111111111:
+    """Zaliczka wystawiona innemu nabywcy (NIP 2222222222) nie pomniejsza faktury rozliczeniowej dla NIP 1111111111:
     400 przed kolejką i zero zadań. ZAL 1 230,00 zł brutto."""
-    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00", nabywca_nip="5260250274")
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00", nabywca_nip="2222222222")
     numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(
