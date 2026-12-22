@@ -512,8 +512,36 @@ def test_korekta_bledu_przy_zamknietym_miesiacu_pierwotnym_wchodzi_w_otrzymania_
     assert wpis["miesiac"] == "2027-03"
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == ZERO
     assert Decimal(wpis["kol10_pozostale_przychody"]) == ZERO
-    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("1000.00")
+    # Ręcznie: koszt zakupu 1000,00 zł minus poprawka -300,00 zł da 700,00 zł do dochodu roku 2026. Wpis 12.2026
+    # zostaje 1000,00 zł, a poprawka liczy się do miesiąca pierwotnego jako 700,00 zł.
+    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("700.00")
     assert "zmniejsza koszt za 2026-12 o 300,00 zł" in wynik.opis_kosztu
+
+
+def test_korekta_bledu_zwiekszajacej_przy_zamknietym_miesiacu_dodaje_do_poprawy(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, tmp_path
+):
+    # Zakup 1000 zł netto w 12.2026, miesiąc zamknięty. Korekta błędu +300 zł przyjęta 10.03.2027 zwiększa koszt
+    # 12.2026 w poprawie do PIT: wpis idzie w 2027-03 z kosztem zero, a +300,00 zł wraca do miesiąca pierwotnego.
+    # Ręcznie: 1000 + 300 = 1300 zł.
+    _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
+    kpir_zamkniecie.zamknij_miesiac(conn_uslugi, "2026-12")
+    korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD-PLUS", korygowana="ZAK-PIER", netto="300.00")
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", odliczenie="pelne",
+        przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+    )
+
+    wpis = _kolumny(conn_uslugi, wynik.wpis_id)
+    assert wpis["miesiac"] == "2027-03"
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == ZERO
+    assert kpir_model.suma_kosztow_do_dochodu(conn_uslugi, "2026-12") == Decimal("1300.00")
+    poprawy = conn_uslugi.execute("SELECT miesiac_pierwotny, kwota FROM poprawa_kosztu_zakupu").fetchall()
+    assert [(m, Decimal(k)) for m, k in poprawy] == [("2026-12", Decimal("300.00"))]
 
 
 def test_korekta_bledu_z_poprzedniego_roku_odswieza_eksport_roku_otrzymania(
@@ -663,7 +691,7 @@ def test_korekta_wskazujaca_fakture_spoza_programu_odmawia_bez_bledu_typu(
             przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
         )
 
-    assert blad.value.kod == "kpir.korekta_bez_oryginalu"
+    assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
 
 
 def test_cli_korekta_wymaga_przyczyny_i_zna_flage(tmp_path, capsys):

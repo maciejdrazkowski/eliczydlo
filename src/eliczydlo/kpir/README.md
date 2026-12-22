@@ -62,7 +62,7 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
   Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia. Gdy korektę otrzymano po zakończeniu działalności,
   wchodzi ona do ostatniego miesiąca działalności (art. 22 ust. 7f ustawy o PIT), a inny miesiąc jest odmawiany.
-- `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
+- `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka, w obu kierunkach (korekta zmniejsza albo zwiększa koszt). Program czyta numer KSeF faktury korygowanej
   z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
   `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
   Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: korekta wchodzi w miesiąc otrzymania
@@ -91,8 +91,9 @@ Korekta z kwotą ujemną potrzebuje oryginału, który XML wskazuje w `DaneFaKor
   `--oryginal-spoza-programu` (`kpir.korekta_oryginal_spoza_programu`). Przy błędzie rachunkowym `--miesiac` to
   miesiąc pierwotnego kosztu, który podaje człowiek.
 
-Korekta zwiększająca nie potrzebuje oryginału i nie idzie jako błąd rachunkowy
-(`kpir.korekta_zwiekszajaca_z_bledem`).
+Korekta zwiększająca bez błędu rachunkowego wchodzi w miesiąc otrzymania. Program sprawdza tylko, czy jej oryginał
+nie jest pominięty ani reprezentacją (`kpir.korekta_zwieksza_oryginal_nie_kosztem`). Korekta zwiększająca z błędem
+rachunkowym idzie w miesiąc kosztu pierwotnego tak jak zmniejszająca: poprawa do PIT, gdy ten miesiąc jest zamknięty.
 
 Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
