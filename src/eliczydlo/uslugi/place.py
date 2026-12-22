@@ -6978,8 +6978,8 @@ def _wplacono_pit8ar_w_terminie(
         raise NieprawidloweDaneError(
             f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata PIT-8AR nie pokrywa podatku "
             "pomniejszonego o wynagrodzenie płatnika, a program nie wie, czy reszta wpłynęła w terminie, więc nie "
-            "przyjmuje wynagrodzenia 0. Podaj odpowiedź MM:tak (wpłacono w terminie) albo MM:nie (po terminie) dla "
-            "tych miesięcy (CLI: --terminowo).",
+            "przyjmuje wynagrodzenia 0. Dopisz brakującą wpłatę PIT-8AR, jeśli wpłynęła w terminie, albo podaj MM:nie "
+            "(po terminie) dla tych miesięcy (CLI: --terminowo).",
             kod="place.pit8ar_terminowosc",
         )
     return wynik

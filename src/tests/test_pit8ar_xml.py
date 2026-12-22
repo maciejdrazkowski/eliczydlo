@@ -749,6 +749,9 @@ def test_wplata_212_w_terminie_bez_odpowiedzi_to_odmowa_z_miesiacem(tmp_path, co
         )
     assert blad.value.kod == "place.pit8ar_terminowosc"
     assert "03 (zapisano 212.00 zł, do terminu potrzeba 213.00 zł)" in str(blad.value)
+    # Odpowiedź „tak” przy niepełnej wpłacie zawsze kończy się odmową, więc komunikat jej nie proponuje: mówi o dopisaniu wpłaty albo o „nie”.
+    assert "MM:nie" in str(blad.value)
+    assert "MM:tak" not in str(blad.value)
 
 
 def test_wplata_212_w_terminie_z_odpowiedzia_nie_daje_wynagrodzenie_0(tmp_path, conn):
