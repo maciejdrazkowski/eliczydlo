@@ -1130,19 +1130,19 @@ def _blok_e_wlasciciela(
     )
 
 
-def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> set[str] | None:
-    """Formy opodatkowania miesięcy roku składkowego, w których była działalność (od `cfg.data_rozpoczecia` do końca
-    działalności z configu). Zbiór pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
+def _formy_roku_skladkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok_skladkowy: int) -> dict[str, str] | None:
+    """Forma opodatkowania każdego miesiąca roku składkowego, w którym była działalność (od `cfg.data_rozpoczecia` do
+    końca działalności z configu). Słownik pusty, gdy działalności w tym roku nie było; `None`, gdy któryś miesiąc nie ma
     profilu, bo wtedy program nie wie, czy rozliczenie jest."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
     koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
-    formy: set[str] = set()
+    formy: dict[str, str] = {}
     for miesiac in miesiace:
         profil = podatki_profil.na_dzien_albo_brak(conn, date(int(miesiac[:4]), int(miesiac[5:7]), 1))
         if profil is None:
             return None
-        formy.add(profil.forma_opodatkowania)
+        formy[miesiac] = profil.forma_opodatkowania
     return formy
 
 
@@ -1152,7 +1152,7 @@ def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_
     więc rok na ryczałcie nie jest tu zwolniony. Brak obowiązku to `True`, a nie odmowa. Miesiąc bez profilu zostaje
     przy rozliczeniu."""
     formy = _formy_roku_skladkowego(cfg, conn, rok_skladkowy)
-    return formy is not None and formy <= {"karta"}
+    return formy is not None and set(formy.values()) <= {"karta"}
 
 
 def _kod_jdg_z_dzialalnosci_w_roku(conn: sqlite3.Connection, rok_skladkowy: int) -> None:
@@ -1194,7 +1194,9 @@ def _roczne_rozliczenie_wlasciciela(
     if _brak_rocznego_rozliczenia(cfg, conn, int(okres[:4]) - 1):
         return None
     formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
-    if formy is not None and "ryczalt" in formy:
+    # Sam styczeń na ryczałcie (zmiana formy od nowego roku) nie czyni roku ryczałtowym: ma niżej własną odmowę.
+    styczen = f"{okres[:4]}-01"
+    if formy is not None and "ryczalt" in ({f for m, f in formy.items() if m != styczen} or set(formy.values())):
         raise NieprawidloweDaneError(
             f"DRA za {okres} nie powstaje: rok składkowy {int(okres[:4]) - 1}/{int(okres[:4])} był na ryczałcie, a "
             "jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach) ma "
