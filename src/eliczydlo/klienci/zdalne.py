@@ -501,6 +501,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_szablon_cykliczny",
     "zatrzymaj_szablon_cykliczny",
     "wznow_szablon_cykliczny",
+    "ustaw_znaczniki_szablonu_cyklicznego",
     "dodaj_wyposazenie",
     "dodaj_umowe",
     "dodaj_umowe_z_bajtow",

@@ -411,9 +411,15 @@ def dodaj_szablon(
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
-    """Nowy szablon cykliczny + wpis w dzienniku. Kody GTU sprawdzane
+    """Nowy szablon cykliczny + wpis w dzienniku. Odpowiedzi JST i GV są wymagane (brak to odmowa). Kody GTU sprawdzane
     tym samym czytnikiem co przy wystawieniu (`rejestr_vat.model
     .kody_gtu`) — zła lista to odmowa zapisu, nie cisza w rejestrze."""
     try:
@@ -445,6 +451,12 @@ def dodaj_szablon(
             co_ile_miesiecy=co_ile_miesiecy,
             dzien_wystawienia=dzien_wystawienia,
             od=od,
+            jst=jst,
+            jst_nip=jst_nip,
+            jst_nazwa=jst_nazwa,
+            gv=gv,
+            gv_nip=gv_nip,
+            gv_nazwa=gv_nazwa,
         )
         dziennik.zapisz(
             conn,
@@ -462,9 +474,63 @@ def dodaj_szablon(
                 "usluga_budowlana": usluga_budowlana,
                 "usluga_art19a_5pkt4": usluga_art19a_5pkt4,
                 "usluga_okresowa": usluga_okresowa,
+                "jst": jst,
+                "gv": gv,
             },
         )
     return szablon_id
+
+
+def ustaw_znaczniki_szablonu(
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+    kontekst: Kontekst,
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Ta sama usluga dla CLI,
+    okna i strony; odmowa, gdy brakuje odpowiedzi albo podmiotu przy „tak”."""
+    with operacja(conn, kontekst), transakcja(conn):
+        szablon = _szablon_lub_odmowa(conn, szablon_id)
+        fak_kartoteka.ustaw_znaczniki(
+            conn,
+            szablon_id,
+            jst=jst,
+            jst_nip=jst_nip,
+            jst_nazwa=jst_nazwa,
+            gv=gv,
+            gv_nip=gv_nip,
+            gv_nazwa=gv_nazwa,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="szablon_cykliczny_znaczniki",
+            encja="szablon_cykliczny",
+            encja_id=szablon_id,
+            dane_przed={"jst": szablon.jst, "gv": szablon.gv},
+            dane_po={"jst": jst, "gv": gv},
+        )
+        return _szablon_lub_odmowa(conn, szablon_id)
+
+
+def znaczniki_planu(
+    conn: sqlite3.Connection, szablon_id: int, pola: dict[str, Any]
+) -> dict[str, Any]:
+    """Nagłówek planu z odpowiedziami JST i GV. Plan zapisuje je przy przygotowaniu; gdy wtedy szablon ich jeszcze
+    nie miał (szablon sprzed uzupełnienia), wziąć je z szablonu w chwili wystawienia. Nic nie zgaduje: brak w obu
+    miejscach zostaje `None`, a odmawia wołający."""
+    szablon = _szablon_lub_odmowa(conn, szablon_id)
+    wynik = dict(pola)
+    if wynik.get("jst") is None:
+        wynik.update(jst=szablon.jst, jst_nip=szablon.jst_nip, jst_nazwa=szablon.jst_nazwa)
+    if wynik.get("gv") is None:
+        wynik.update(gv=szablon.gv, gv_nip=szablon.gv_nip, gv_nazwa=szablon.gv_nazwa)
+    return wynik
 
 
 def zatrzymaj_szablon(
@@ -608,6 +674,13 @@ def przygotuj_plany_cykliczne(
                             "usluga_budowlana": szablon.usluga_budowlana,
                             "usluga_art19a_5pkt4": szablon.usluga_art19a_5pkt4,
                             "usluga_okresowa": szablon.usluga_okresowa,
+                            # Odpowiedzi na JST i GV z szablonu; brak (`None`) odmawia wystawienia planu.
+                            "jst": szablon.jst,
+                            "jst_nip": szablon.jst_nip,
+                            "jst_nazwa": szablon.jst_nazwa,
+                            "gv": szablon.gv,
+                            "gv_nip": szablon.gv_nip,
+                            "gv_nazwa": szablon.gv_nazwa,
                             # Szablon cykliczny jest krajowy (tryb_vat zna tylko
                             # 'vat' i 'zwolniony_113'), więc nagłówek walutowy
                             # ma te same wartości, które `faktury wystaw`

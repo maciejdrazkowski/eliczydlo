@@ -914,7 +914,7 @@ def _przygotuj_dane_z_formularza(
             raise BladFormularzaFakturyError(
                 "znaczniki JST i GV",
                 "brak odpowiedzi „tak” albo „nie” na pytanie o jednostkę JST i członka grupy VAT. Program tego "
-                "nie zgaduje. Szablon cykliczny tych odpowiedzi nie zapisuje: wystaw fakturę z formularza.",
+                "nie zgaduje: wskaż je w formularzu faktury.",
             )
         raise BladFormularzaFakturyError(
             "faktura", f"brakuje pól nagłówka: {', '.join(brak)}."
@@ -1549,6 +1549,21 @@ def wystaw_fakture_z_planu(
 
     if data_sprzedazy_nadpisana is not None:
         pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
+    if plan.szablon_id is not None:
+        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma. Brak w obu miejscach to
+        # odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje, plan też nie).
+        pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
+        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
+        if brak:
+            raise BladFormularzaFakturyError(
+                "znaczniki JST i GV",
+                f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
+                "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
+                f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
+                "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: Szablony cykliczne, przycisk „Znaczniki JST i GV”. "
+                "Na stronie: szablon nr "
+                f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
+            )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
@@ -8577,6 +8592,12 @@ def dodaj_szablon_cykliczny(
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     gtu: str = "",
     tp: bool = False,
     usluga_budowlana: bool = False,
@@ -8584,7 +8605,8 @@ def dodaj_szablon_cykliczny(
     usluga_okresowa: bool = False,
 ) -> int:
     """`faktury cykliczne dodaj`: nowy szablon faktury powtarzanej. Pozycje przychodza gotowa lista
-    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU)."""
+    wierszy (CLI sklada je z `ID:ILOSC` albo `--pozycja`); odmowy robi usluga (np. kody GTU).
+    Odpowiedzi „tak”/„nie” na JST i GV sa wymagane, tak jak w formularzu faktury."""
     del cfg
     return uslugi_kartoteka.dodaj_szablon(
         conn,
@@ -8607,8 +8629,47 @@ def dodaj_szablon_cykliczny(
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,
+        jst=_odpowiedz_znacznika("JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=_odpowiedz_znacznika("GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
         kontekst=kontekst,
     )
+
+
+def ustaw_znaczniki_szablonu_cyklicznego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    kontekst: Kontekst,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+) -> fak_kartoteka.SzablonCykliczny:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona). Zakres i odmowy robi usluga."""
+    del cfg
+    return uslugi_kartoteka.ustaw_znaczniki_szablonu(
+        conn,
+        szablon_id,
+        jst=_odpowiedz_znacznika("JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=_odpowiedz_znacznika("GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
+        kontekst=kontekst,
+    )
+
+
+def _odpowiedz_znacznika(pole: str, wartosc: str | bool | None) -> bool | None:
+    """„tak”/„nie” z napisu (CLI, okno, strona) na bool; pusty albo `None` zostaje `None`, czyli brak odpowiedzi."""
+    return formularze_faktury._tak_nie(f"znacznik {pole}", wartosc)
 
 
 def lista_szablonow_cyklicznych(

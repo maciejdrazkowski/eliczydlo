@@ -625,6 +625,27 @@ class PodmiotTrzeci:
             raise ValueError(f"NIP podmiotu trzeciego {self.nip!r} ma 10 cyfr, bez myślników i prefiksu.")
         if not self.nazwa.strip():
             raise ValueError("Podmiot trzeci wymaga nazwy.")
+        if len(self.nazwa) > _MAKS_NAZWA_PODMIOTU_TRZECIEGO:
+            raise ValueError(
+                f"Nazwa podmiotu trzeciego ma najwyżej {_MAKS_NAZWA_PODMIOTU_TRZECIEGO} znaków (TZnakowy512)."
+            )
+
+
+#: Długość nazwy podmiotu trzeciego w FA(3) (`TZnakowy512`).
+_MAKS_NAZWA_PODMIOTU_TRZECIEGO = 512
+
+
+def podmioty_znacznika(tak: bool | None, nip: str, nazwa: str, rola: int, opis: str) -> tuple[PodmiotTrzeci, ...]:
+    """Podmiot3 jednego znacznika (JST albo GV) z odpowiedzi „tak”/„nie”. Jedna reguła dla formularza faktury
+    i szablonu cyklicznego: `None` to brak odpowiedzi (odmowa, nie „nie”); „tak” wymaga NIP i nazwy, a „nie”
+    nie dopuszcza ich wpisania, bo dotyczą wyłącznie faktury dla tej jednostki."""
+    if tak is None:
+        raise ValueError(f"czy faktura dotyczy {opis}: podaj „tak” albo „nie”. Program tego nie zgaduje.")
+    if not tak:
+        if nip.strip() or nazwa.strip():
+            raise ValueError(f"NIP i nazwa dotyczą wyłącznie faktury dla: {opis}. Przy „nie” wyczyść te pola.")
+        return ()
+    return (PodmiotTrzeci(rola=rola, nip=nip.strip(), nazwa=nazwa.strip()),)
 
 
 @dataclass(frozen=True)

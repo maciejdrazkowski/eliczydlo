@@ -47,6 +47,7 @@ from eliczydlo.faktury.model import (
     KursNbp,
     ROLA_PODMIOT3_GV,
     ROLA_PODMIOT3_JST,
+    podmioty_znacznika,
     Podmiot,
     PodmiotTrzeci,
     PozycjaFaktury,
@@ -187,21 +188,16 @@ def _znacznik_podmiotu(
         raise BladFormularzaFakturyError(
             f"znacznik {znacznik}",
             f"czy faktura dotyczy {opis}: podaj „tak” albo „nie”. Program tego nie zgaduje.")
-    if not wybor:
-        if (nip or "").strip() or (nazwa or "").strip():
-            raise BladFormularzaFakturyError(
-                f"podmiot trzeci ({znacznik})",
-                f"NIP i nazwa dotyczą wyłącznie faktury dla: {opis}. Przy „nie” wyczyść te pola.")
-        return False, ()
+    # Pola z napisami nazywa ten formularz (błąd wskazuje pole); regułę tak/nie stosuje `podmioty_znacznika`,
+    # tą samą co szablon cykliczny.
+    if wybor:
+        nip = _tekst(f"NIP podmiotu trzeciego ({znacznik})", nip or "")
+        nazwa = _tekst(f"nazwa podmiotu trzeciego ({znacznik})", nazwa or "", maks=_MAKS_512)
     try:
-        podmiot = PodmiotTrzeci(
-            rola=rola,
-            nip=_tekst(f"NIP podmiotu trzeciego ({znacznik})", nip or ""),
-            nazwa=_tekst(f"nazwa podmiotu trzeciego ({znacznik})", nazwa or "", maks=_MAKS_512),
-        )
+        podmioty = podmioty_znacznika(wybor, nip or "", nazwa or "", rola, opis)
     except ValueError as e:
         raise BladFormularzaFakturyError(f"podmiot trzeci ({znacznik})", str(e)) from e
-    return True, (podmiot,)
+    return wybor, podmioty
 
 
 def _tak_nie(pole: str, wartosc: str | bool | None) -> bool | None:
