@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import KpirError, PodatkiError
@@ -1382,6 +1382,24 @@ class PozycjaPlanuOdpisow:
     kpir_wpis_id: int | None
 
 
+def _miesiace_planu(
+    conn: sqlite3.Connection, rok: int, miesiac: int, zaksiegowane: Iterable[str]
+) -> Iterator[str]:
+    """Kolejne miesiące, za które plan ma ratę: pomija te, za które odpis jest zakazany przez
+    zawieszenie (art. 22c pkt 5 ustawy o PIT), chyba że odpis już jest w księdze. Rata z pominiętego
+    miesiąca przechodzi na następny, więc suma planu nadal zrównuje się z wartością początkową
+    (art. 22h ust. 1 pkt 1). Zawieszenie bez końca nie daje nieskończonego planu: po
+    `MAKS_MIESIECY_PLANU` miesiącach kalendarzowych generator się kończy, a reszta rat wraca,
+    gdy zawieszenie dostanie koniec."""
+    zaksiegowane_zbior = set(zaksiegowane)
+    r, m = rok, miesiac
+    for _ in range(amortyzacja_stawki.MAKS_MIESIECY_PLANU):
+        miesiac_str = f"{r:04d}-{m:02d}"
+        if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
+            yield miesiac_str
+        r, m = _nastepny_miesiac(r, m)
+
+
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:
     """Pełny harmonogram odpisów miesięcznych od miesiąca przyjęcia do
     pełnego zamortyzowania środka `srodek_trwaly_id`, z oznaczeniem,
@@ -1427,8 +1445,10 @@ def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[Pozyc
         rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK,
     )
 
+    miesiace = _miesiace_planu(conn, rok, miesiac_nr, juz_zaksiegowane)
     pozycje: list[PozycjaPlanuOdpisow] = []
-    for miesiac_str, kwota_planowana in rozklad:
+    # Miesiąc z rozkładu niesie tylko kolejność kwot; właściwy miesiąc daje `_miesiace_planu`.
+    for miesiac_str, (_, kwota_planowana) in zip(miesiace, rozklad):
 
         wpis = juz_zaksiegowane.get(miesiac_str)
         if wpis is not None:
