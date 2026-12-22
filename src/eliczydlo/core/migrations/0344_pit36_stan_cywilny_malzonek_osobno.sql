@@ -40,6 +40,19 @@ SELECT
     dochod, zaliczka, skladki_spoleczne, uwagi, utworzono, entity_id
   FROM informacja_pit;
 
+-- Licznik AUTOINCREMENT starej tabeli przechodzi na nową przed `DROP` (jak w 0047): `DROP TABLE` kasuje
+-- jej wiersz w `sqlite_sequence`, a bez tego id usuniętej informacji PIT wróciłoby do obiegu. Nowa tabela
+-- dostaje licznik równy najwyższemu z obu: UPDATE, gdy INSERT założył już wiersz, INSERT, gdy go nie ma.
+UPDATE sqlite_sequence
+   SET seq = max(seq, coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'informacja_pit'), 0))
+ WHERE name = 'informacja_pit_nowa';
+
+INSERT INTO sqlite_sequence (name, seq)
+SELECT 'informacja_pit_nowa', seq
+  FROM sqlite_sequence
+ WHERE name = 'informacja_pit'
+   AND NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'informacja_pit_nowa');
+
 DROP TABLE informacja_pit;
 
 ALTER TABLE informacja_pit_nowa RENAME TO informacja_pit;
