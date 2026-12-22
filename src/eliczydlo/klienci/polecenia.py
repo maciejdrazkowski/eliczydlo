@@ -11061,20 +11061,6 @@ def pobierz_informacje_vat_ue(
     return uslugi_vat_ue.stan(conn, okres)
 
 
-def ustaw_posrednika_vat_ue(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    faktura_id: int,
-    posrednik: bool,
-    *,
-    kontekst: Kontekst,
-) -> None:
-    """Flaga pośrednika w trójstronnej procedurze uproszczonej (P_Dd=2) na WDT."""
-    uslugi_vat_ue.ustaw_posrednika(
-        conn, kontekst=kontekst, faktura_id=faktura_id, posrednik=posrednik
-    )
-
-
 def zapisz_przemieszczenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

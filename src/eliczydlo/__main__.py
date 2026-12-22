@@ -8459,7 +8459,7 @@ def _polecenie_zus_dra_rca_kedu_zlozenie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_vat_ue(args: argparse.Namespace) -> int:
-    """`vat-ue generuj|zloz|lista|posrednik`: informacja VAT-UE/VAT-UEK za okres.
+    """`vat-ue generuj|zloz|lista`: informacja VAT-UE/VAT-UEK za okres.
     Ta sama funkcja co w oknie i na stronie (`klienci.polecenia`). Program
     niczego nie wysyła; składa właściciel, a `zloz` odnotowuje złożenie."""
     from eliczydlo.klienci import polecenia
@@ -8491,16 +8491,8 @@ def _polecenie_vat_ue(args: argparse.Namespace) -> int:
             for wpis in stan_okresu:
                 stan = "złożona" if wpis.zlozono else "nie złożona"
                 print(f"{wpis.id}  {wpis.rodzaj}  {stan}  sha256={wpis.sha256}  {wpis.sciezka_xml}")
-        elif args.vat_ue_polecenie == "posrednik":
-            uslugi_vat_ue.ustaw_posrednika(
-                conn,
-                kontekst=_kontekst(cfg, f"vat-ue posrednik faktura {args.faktura}"),
-                faktura_id=args.faktura,
-                posrednik=args.stan == "tak",
-            )
-            print(f"Faktura id={args.faktura}: pośrednik w procedurze trójstronnej = {args.stan}.")
         else:
-            print("BŁĄD: podaj polecenie: generuj, zloz, lista albo posrednik.")
+            print("BŁĄD: podaj polecenie: generuj, zloz albo lista.")
             return 2
     except (ValueError, RuntimeError) as e:
         print(f"BŁĄD: {e}")
@@ -20373,12 +20365,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_ue_zloz_parser.add_argument("--identyfikator", default=None, help="numer z potwierdzenia, jeśli jest")
     vat_ue_lista_parser = vat_ue_sub.add_parser("lista", help="informacje za okres i czy złożone")
     vat_ue_lista_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
-    vat_ue_posrednik_parser = vat_ue_sub.add_parser(
-        "posrednik",
-        help="oznacz WDT jako dostawę pośrednika w uproszczonej procedurze trójstronnej (P_Dd=2)",
-    )
-    vat_ue_posrednik_parser.add_argument("--faktura", required=True, type=int, metavar="ID")
-    vat_ue_posrednik_parser.add_argument("--stan", required=True, choices=["tak", "nie"])
 
     # --- OSS: sprzedaż na odległość do konsumentów w UE (handler: _polecenie_oss) ---
     oss_parser = subparsers.add_parser(

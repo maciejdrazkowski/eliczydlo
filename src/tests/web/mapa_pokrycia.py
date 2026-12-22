@@ -278,7 +278,6 @@ MAPA: dict[str, Wpis] = {
     "potwierdz_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "cofnij_brak_sprzedazy_ioss": Wpis("oss", "4"),
     "odnotuj_zlozenie_vat_ue": Wpis("vat_ue", "4"),
-    "ustaw_posrednika_vat_ue": Wpis("vat_ue", "4"),
     "zapisz_wnt_ue": Wpis("vat_ue", "4"),
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
