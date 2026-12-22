@@ -339,25 +339,22 @@ def test_reprezentacja_nie_daje_pozycji_kosztu(conn, cfg, tmp_path, w_kpir):
     assert koszt == []
 
 
-def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_nie_podaje_kwoty(conn, cfg, tmp_path):
-    """Faktura w PLN, rachunek w EUR: zapłata i brutto są w dwóch walutach, więc proporcja 12300/24600
-    liczyłaby się z kwot różnych walut. Kursu płatności program nie zna, więc kwoty korekty nie podaje."""
+def test_zaplata_z_rachunku_w_innej_walucie_niz_faktura_odmawia_bez_zapisu(conn, cfg, tmp_path):
+    """Faktura w PLN, rachunek w EUR: przypisanie jest odmową (`bank.waluta_nie_zgadza`), bo zapłata i brutto
+    są w dwóch walutach, a kursu płatności program nie zna. Odmowa nie zostawia pozycji, więc nie ma też
+    pozycji kosztu bez kwoty."""
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR' WHERE iban = 'PL0'")
     conn.commit()
     faktura = _zakup(conn, tmp_path, numer="FZ-WAL", data="2026-12-20")
     _ksieguj(conn, cfg, faktura, odliczenie="pelne")
     pozycja = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
-    _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
 
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij(conn, pozycja, faktura, zaplata_mpp=False)
+
+    assert blad.value.kod == "bank.waluta_nie_zgadza"
     koszt = [p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if "koszt" in p.identyfikator]
-
-    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pozycja}"]
-    assert koszt[0].tytul.endswith("koszt do zmniejszenia")
-    assert "walucie rachunku (EUR)" in koszt[0].zdanie
-    assert "pozycji z załącznika nr 15" in koszt[0].zdanie
-    assert "nie podaje kwoty" in koszt[0].zdanie
-    assert not _kwota_w_tekscie(koszt[0].tytul, "10000,00")
-    assert not _kwota_w_tekscie(koszt[0].zdanie, "10000,00")
+    assert koszt == []
 
 
 def test_koszt_bez_wpisu_w_kpir_daje_pozycje_bez_kwoty(conn, tmp_path):
@@ -462,3 +459,101 @@ def test_oznaczenie_mpp_przy_fakturze_sprzedazy_odmawia(conn, tmp_path):
         )
 
     assert blad.value.kod == "bank.mpp_nie_dotyczy"
+
+
+# --- faktura w walucie obcej: próg, /VAT/ i sankcja w złotych ---
+
+
+def _zakup_w_euro(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    *,
+    numer: str,
+    netto: str,
+    vat: str,
+    brutto: str,
+    kurs: str | None,
+) -> int:
+    """Zakup w EUR z P_18A = 1, wystawiony i wykonany 15.12.2026. Kurs NBP z dnia 14.12.2026 jest kursem PIT
+    i VAT, więc wystarczy `kurs_nbp`. `kurs=None` to brak kursu w bazie."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, data_wykonania, netto, vat, brutto, waluta,
+            kurs_nbp, tabela_nbp, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca GmbH', '1122003017', ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?)
+        """,
+        (
+            f"KSEF-{numer}", numer, _NIP, "2026-12-15", "2026-12-15", "2026-12-15", "2026-12-15",
+            "2026-12-15", netto, vat, brutto, kurs, "114/A/NBP/2026" if kurs else None,
+            _xml(tmp_path, f"{numer}.xml", "1"),
+        ),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def _rozstrzygnij_bez_roznicy(conn, pozycja_id: int, faktura_id: int, zaplata_mpp: bool | None) -> None:
+    """Zatwierdzenie bez różnicy kursowej: te testy badają znacznik MPP, a nie KPiR."""
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja_id, faktura_id=faktura_id, typ="zakup", zaplata_mpp=zaplata_mpp, roznica_w_kpir=False
+    )
+
+
+def test_vat_w_opisie_w_zlotych_daje_mpp_dla_faktury_w_euro(conn, tmp_path):
+    # VAT 920,00 EUR po kursie 4,2000 to 3 864,00 zł. Bank w /VAT/ podaje złote, więc dowodem jest 3864,00.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E1", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-20664.00", opis="/VAT/3864,00/IDC/1112223344")
+
+    _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert _znacznik(conn, pozycja) == 1
+
+
+def test_eur_powyzej_progu_w_zlotych_bez_odpowiedzi_odmawia(conn, tmp_path):
+    # Brutto 4 920,00 EUR × 4,2000 = 20 664,00 zł przekracza 15 000 zł. Sama liczba 4 920 progu nie przekracza.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E2", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-20664.00")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+
+
+def test_eur_bez_kursu_bez_odpowiedzi_odmawia_i_mowi_co_uzupelnic(conn, tmp_path):
+    # Bez kursu nie wiadomo, czy 4 920,00 EUR to ponad 15 000 zł. Program pyta, zamiast zgadywać.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E3", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
+    )
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-4920.00")
+
+    with pytest.raises(BankError) as blad:
+        _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=None)
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+    assert "kurs" in str(blad.value)
+
+
+def test_sankcja_za_zaplate_poza_mpp_w_euro_liczy_30_procent_w_zlotych(conn, tmp_path):
+    # VAT 920,00 EUR × 4,2000 = 3 864,00 zł; sankcja 30 % = 1 159,20 zł. Liczba 920 × 30 % = 276,00 to kwota
+    # w euro podpisana jako złote, czyli błąd, którego ta asercja szuka.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E4", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-20664.00")
+    _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=False)
+
+    sankcja = [
+        p for p in skrzynka._pozycje_zaplat_poza_mpp(conn) if p.identyfikator == f"zaplata-poza-mpp-sankcja:{pozycja}"
+    ]
+
+    assert len(sankcja) == 1
+    assert "1159,20" in sankcja[0].tytul
+    assert not _kwota_w_tekscie(sankcja[0].tytul, "276,00")

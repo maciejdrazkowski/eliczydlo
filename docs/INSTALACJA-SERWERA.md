@@ -67,8 +67,11 @@ sed -i "s/eliczydlo\.kowalski\.example/$DOMENA/g" /var/lib/eliczydlo/config.toml
 ```
 
 Potem w edytorze wpisz dane swojej firmy w miejsce fikcyjnych: `[firma]` (nazwa, NIP bez kresek, REGON,
-PKD, adres), `[faktura] kontakt`, `[podatnik]`, `[dzialalnosc]` i pola oznaczone `DO UZUPEŁNIENIA`.
-Pozostałe sekcje zostaw, jak są. `[ksef] srodowisko_domyslne` zostaje `"test"` do czasu świadomego
+PKD, adres), `[faktura] kontakt`, `[podatnik]` (imię, nazwisko, data urodzenia, e-mail, adres zamieszkania),
+`[dzialalnosc]` (data rozpoczęcia, status VAT: `czynny` dopiero po przyjęciu VAT-R) i pola oznaczone
+`DO UZUPEŁNIENIA`, w tym `[jpk]` (kwota przychodu za 2024 r. i kod urzędu skarbowego). Pole puste to odmowa
+programu, nie wartość domyślna: krok, którego dotyczy (np. JPK_V7M, faktura), odmawia do czasu uzupełnienia. Logo i znak
+wodny faktury są nieobowiązkowe (puste to faktura w czerni). Pozostałe sekcje zostaw, jak są. `[ksef] srodowisko_domyslne` zostaje `"test"` do czasu świadomego
 przejścia na produkcję (punkt 9).
 
 ```sh

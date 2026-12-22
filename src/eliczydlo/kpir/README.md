@@ -149,7 +149,8 @@ Skutki w KPiR:
   albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
   31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG.
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
+  nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
@@ -296,9 +297,12 @@ dwie stawki (wiersz węższy albo dwie pozycje pokrywające rodzaj, np. 745 i 51
 z tych stawek (wąskiej albo ogólnej), a inna to odmowa. Symbol z jedną stawką dostaje stawkę z Wykazu.
 
 
+Zawieszenie działalności (art. 22c pkt 5) pomija raty miesięcy, za które odpis jest zakazany, a ich kwoty
+przechodzą na kolejne miesiące bez zawieszenia, więc plan dalej sumuje się do wartości początkowej.
+
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w każdym roku stawka razy 2,0 od wartości
 pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości początkowej, odpisy są
-liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu; współczynnik 2,0 jest od 1.01.2026, więc przyjęcie, którego pierwszy odpis wypada w wcześniejszym roku, odmawia: kod `kpir.degresywna_brak_wspolczynnika`), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
 środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
 z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
 do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),
