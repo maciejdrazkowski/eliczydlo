@@ -494,7 +494,7 @@ def _ocena_w_roku(
     d = przekroczenie.data
     indeks = next((i for i, p in enumerate(profile) if p.obowiazuje(d)), None)
     if indeks is None:
-        if cfg.status_vat == "niezarejestrowany":
+        if podatki_profil.status_vat_z_configu(cfg) == "niezarejestrowany":
             # Config mówi wprost: VAT-R na dzień przekroczenia nie było. Profil
             # może jednak zaczynać VAT później, więc `zadeklarowany_od` czyta
             # to samo wyszukiwanie co gałąź zwolniona niżej; inaczej skrzynka
@@ -691,7 +691,7 @@ def _deklarowany(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> st
     okres = podatki_status_vat.na_dzien(conn, dzien)
     if okres is not None:
         return okres.status_vat
-    if cfg.status_vat == "niezarejestrowany":
+    if podatki_profil.status_vat_z_configu(cfg) == "niezarejestrowany":
         return "niezarejestrowany"
     return None
 
