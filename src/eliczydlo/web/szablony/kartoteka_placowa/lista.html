@@ -64,6 +64,8 @@
       {{ pole("obowiazuje_do", "Obowiązuje do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa") }}
       {{ wybierz_kup(opcje_kup) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wymagane=False, podpowiedz="licznik/mianownik, np. 1/2") }}
+      {{ pole("kwota_naleznosci", "Kwota należności z umowy (tylko zlecenie i dzieło)", wymagane=False, podpowiedz="np. 1200,00; puste = brak odpowiedzi") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="nie_okresla_kwoty" value="1"> Umowa nie określa kwoty należności (np. stawka godzinowa)</label></p>
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, wymagane=False) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, wymagane=False) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2) }}
@@ -95,6 +97,8 @@
       {{ pole("obowiazuje_do", "Obowiązuje do", wartosc=wartosci_umowy.obowiazuje_do, wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy trwa", prefiks="skoryguj-") }}
       {{ wybierz_kup(opcje_kup, prefiks="skoryguj-", biezaca=wartosci_umowy.kup, dozwolone=kup_korekty_umowy) }}
       {{ pole("wymiar_etatu", "Wymiar etatu (tylko umowa o pracę, wymagane)", wartosc=wartosci_umowy.wymiar_etatu, wymagane=False, prefiks="skoryguj-", podpowiedz="licznik/mianownik, np. 1/2") }}
+      {{ pole("kwota_naleznosci", "Kwota należności z umowy (tylko zlecenie i dzieło)", wartosc=wartosci_umowy.kwota_naleznosci, wymagane=False, prefiks="skoryguj-", podpowiedz="np. 1200,00; puste = brak odpowiedzi") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="nie_okresla_kwoty" value="1"{% if wartosci_umowy.nie_okresla_kwoty %} checked{% endif %}> Umowa nie określa kwoty należności (np. stawka godzinowa)</label></p>
       {{ wybierz("zarzad_inny_platnik", "Członek zarządu także u innego płatnika (tylko powołanie)", opcje_zarzadu_inny, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.zarzad_inny_platnik) }}
       {{ wybierz("dzielo_na_rzecz_pracodawcy", "Dzieło wykonywane na rzecz własnego pracodawcy (tylko umowa o dzieło, wymagane)", opcje_dzielo_na_rzecz, prefiks="skoryguj-", wymagane=False, biezaca=wartosci_umowy.dzielo_na_rzecz_pracodawcy) }}
       {{ wybierz("pit2", "PIT-2", opcje_pit2, prefiks="skoryguj-", biezaca=wartosci_umowy.pit2) }}

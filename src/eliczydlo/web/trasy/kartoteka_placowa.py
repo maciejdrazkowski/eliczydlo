@@ -197,6 +197,8 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "ppk": u.ppk,
         "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
         "wymiar_etatu": u.wymiar_etatu or "",
+        "kwota_naleznosci": "" if u.kwota_naleznosci is None else f"{u.kwota_naleznosci:.2f}",
+        "nie_okresla_kwoty": "1" if u.nie_okresla_kwoty else "",
         "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
         "oswiadczenie": u.oswiadczenie or "",
         "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
@@ -387,6 +389,8 @@ def dodaj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    kwota_naleznosci: str = Form(""),
+    nie_okresla_kwoty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -429,6 +433,8 @@ def dodaj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            kwota_naleznosci_tekst=kwota_naleznosci.strip() or None,
+            nie_okresla_kwoty=nie_okresla_kwoty == "1",
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -465,6 +471,8 @@ def skoryguj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
+    kwota_naleznosci: str = Form(""),
+    nie_okresla_kwoty: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -502,6 +510,8 @@ def skoryguj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
+            kwota_naleznosci_tekst=kwota_naleznosci.strip() or None,
+            nie_okresla_kwoty=nie_okresla_kwoty == "1",
         )
         return f"Skorygowano umowę nr {umowa_id}."
 

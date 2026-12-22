@@ -217,6 +217,9 @@ class _DodajUmoweDialog(QDialog):
         self._ppk_rezygnacja.setPlaceholderText("RRRR-MM-DD, tylko przy „nie uczestniczy”")
         self._wymiar = QLineEdit()
         self._wymiar.setPlaceholderText("licznik/mianownik, np. 1/2 — tylko umowa o pracę")
+        self._kwota_naleznosci = QLineEdit()
+        self._kwota_naleznosci.setPlaceholderText("tylko zlecenie i dzieło: np. 1200,00; puste, gdy brak odpowiedzi")
+        self._nie_okresla_kwoty = QCheckBox("Umowa nie określa kwoty należności (np. stawka godzinowa)")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Imię:", self._imie)
@@ -229,6 +232,8 @@ class _DodajUmoweDialog(QDialog):
         uklad_formularza.addRow("Obowiązuje do:", self._do)
         uklad_formularza.addRow("KUP:", self._kup)
         uklad_formularza.addRow("Wymiar etatu:", self._wymiar)
+        uklad_formularza.addRow("Kwota należności (zlecenie, dzieło):", self._kwota_naleznosci)
+        uklad_formularza.addRow("", self._nie_okresla_kwoty)
         uklad_formularza.addRow("Członek zarządu u innego płatnika:", self._zarzad_inny)
         uklad_formularza.addRow("Dzieło na rzecz własnego pracodawcy:", self._dzielo_na_rzecz)
         uklad_formularza.addRow("PIT-2:", self._pit2)
@@ -321,6 +326,8 @@ class _DodajUmoweDialog(QDialog):
             "oswiadczenie": _wybrane(self._oswiadczenie),
             "oswiadczenie_data_tekst": self._oswiadczenie_data.text().strip() or None,
             "wymiar_etatu": self._wymiar.text().strip() or None,
+            "kwota_naleznosci_tekst": self._kwota_naleznosci.text().strip() or None,
+            "nie_okresla_kwoty": self._nie_okresla_kwoty.isChecked(),
         }
 
 
@@ -357,6 +364,8 @@ class _SkorygujUmoweDialog(_DodajUmoweDialog):
         self._ustaw_combo(self._ppk, umowa.ppk)
         self._ppk_rezygnacja.setText(umowa.ppk_rezygnacja.isoformat() if umowa.ppk_rezygnacja else "")
         self._wymiar.setText(umowa.wymiar_etatu or "")
+        self._kwota_naleznosci.setText("" if umowa.kwota_naleznosci is None else f"{umowa.kwota_naleznosci:.2f}")
+        self._nie_okresla_kwoty.setChecked(umowa.nie_okresla_kwoty)
         self._chorobowe.setChecked("chorobowe" in umowa.zakres and umowa.rodzaj == "umowa_zlecenia")
         self._ustaw_combo(self._oswiadczenie, umowa.oswiadczenie or "")
         self._oswiadczenie_data.setText(

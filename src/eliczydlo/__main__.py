@@ -14130,6 +14130,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
+            kwota_naleznosci_tekst=args.kwota_naleznosci,
+            nie_okresla_kwoty=args.umowa_nie_okresla_kwoty,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14803,6 +14805,13 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
+        # Kwota należności i „nie określa” zostają jak były, gdy opcji nie podano i rodzaj się nie zmienił.
+        kwota = args.kwota_naleznosci or (
+            f"{umowa.kwota_naleznosci:.2f}" if ten_sam and umowa.kwota_naleznosci is not None else None
+        )
+        nie_okresla = args.umowa_nie_okresla_kwoty or (
+            ten_sam and umowa.nie_okresla_kwoty and args.kwota_naleznosci is None
+        )
         polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
@@ -14838,6 +14847,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
                 if umowa.oswiadczenie_data is not None and oswiadczenie == umowa.oswiadczenie
                 else None
             ),
+            kwota_naleznosci_tekst=kwota,
+            nie_okresla_kwoty=nie_okresla,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21809,6 +21820,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
     )
     place_umowa_dodaj.add_argument(
+        "--kwota-naleznosci", default=None, metavar="KWOTA",
+        help="tylko umowa zlecenia i dzieła: kwota należności z umowy w złotych i groszach; od niej zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a)",
+    )
+    place_umowa_dodaj.add_argument(
+        "--umowa-nie-okresla-kwoty", action="store_true",
+        help="tylko umowa zlecenia i dzieła: umowa nie określa kwoty (np. stawka godzinowa), wtedy zasady ogólne; bez kwoty i bez tej flagi program odmawia pozycji w progu",
+    )
+    place_umowa_dodaj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
@@ -21902,6 +21921,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
         help="tylko powołanie, wymagane: członek zarządu także u innego płatnika",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--kwota-naleznosci", default=None, metavar="KWOTA",
+        help="tylko umowa zlecenia i dzieła: kwota należności z umowy w złotych i groszach; bez tej opcji zostaje obecna",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--umowa-nie-okresla-kwoty", action="store_true",
+        help="tylko umowa zlecenia i dzieła: umowa nie określa kwoty (np. stawka godzinowa); wybiera zasady ogólne zamiast kwoty",
     )
     place_umowa_skoryguj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],

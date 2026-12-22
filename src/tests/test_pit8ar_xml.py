@@ -477,21 +477,39 @@ def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
 
 def test_czy_ryczalt_zlecenia_granica_progu_i_rodzaj():
     prog = Decimal("200.00")
-    assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=False)
-    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), prog, pracownik_platnika=False)
-    assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), prog, pracownik_platnika=False)
-    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), prog, pracownik_platnika=False)
+    # Kwota należności z umowy (art. 30 ust. 1 pkt 5a): do progu włącznie ryczałt, powyżej albo „nie określa” zasady ogólne.
+    assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=False,
+                                           kwota_naleznosci=Decimal("200.00"), nie_okresla_kwoty=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=Decimal("200.01"), nie_okresla_kwoty=False)
+    assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), prog, pracownik_platnika=False,
+                                           kwota_naleznosci=Decimal("150"), nie_okresla_kwoty=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=None, nie_okresla_kwoty=False)
     # Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK): nie idzie ryczałtem.
-    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("0"), prog, pracownik_platnika=False)
-    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("0.00"), prog, pracownik_platnika=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("0"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=None, nie_okresla_kwoty=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("0.00"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=None, nie_okresla_kwoty=False)
+    # Pozycja w progu przy kwocie umowy powyżej progu albo przy „nie określa kwoty”: zasady ogólne.
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=Decimal("1200"), nie_okresla_kwoty=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), prog, pracownik_platnika=False,
+                                               kwota_naleznosci=None, nie_okresla_kwoty=True)
+    # Brak kwoty i brak odpowiedzi przy pozycji w progu to wyjątek, nie zgadywanie.
+    with pytest.raises(ValueError):
+        obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), prog, pracownik_platnika=False,
+                                        kwota_naleznosci=None, nie_okresla_kwoty=False)
 
 
 def test_czy_ryczalt_zlecenia_pracownik_platnika_dostaje_skale():
     # Art. 30 ust. 1 pkt 5a PIT: ryczałt tylko dla osoby niebędącej pracownikiem płatnika. Zlecenie 200 zł
     # pracownika (na progu) idzie skalą, a to samo zlecenie osoby spoza etatu idzie ryczałtem 12 %.
     prog = Decimal("200.00")
-    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=True)
-    assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=True,
+                                               kwota_naleznosci=Decimal("200.00"), nie_okresla_kwoty=False)
+    assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), prog, pracownik_platnika=False,
+                                           kwota_naleznosci=Decimal("200.00"), nie_okresla_kwoty=False)
 
 
 # --- wiersze 14 i 17 z zapisanych odsetek i dywidend (art. 30a ust. 1 pkt 1 i 4 ustawy o PIT) ---

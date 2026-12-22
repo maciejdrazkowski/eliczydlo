@@ -544,6 +544,8 @@ def _slownik_umowy(
     zakres: tuple[str, ...],
     pit2_platnikow: int,
     wniosek_31c: bool,
+    kwota_naleznosci: str | None = None,
+    nie_okresla_kwoty: bool = False,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
     return {
@@ -561,6 +563,8 @@ def _slownik_umowy(
         "oswiadczenie_data": None if oswiadczenie_data is None else oswiadczenie_data.isoformat(),
         "zarzad_inny_platnik": zarzad_inny_platnik,
         "dzielo_na_rzecz_pracodawcy": dzielo_na_rzecz_pracodawcy,
+        "kwota_naleznosci": kwota_naleznosci,
+        "nie_okresla_kwoty": nie_okresla_kwoty,
         "wymiar_etatu": wymiar_etatu,
         "zakres": list(zakres),
         "pit2_platnikow": pit2_platnikow,
@@ -669,6 +673,33 @@ def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
     return umowa.wymiar_etatu
 
 
+def _sprawdz_kwote_naleznosci(rodzaj: str, tekst: str | None, *, nie_okresla_kwoty: bool) -> tuple[str | None, bool]:
+    """Kwota należności z umowy zlecenia albo dzieła (art. 30 ust. 1 pkt 5a ustawy o PIT): kwota, „umowa nie określa
+    kwoty” albo brak odpowiedzi (`None`, `False`). Kwota i „nie określa” się wykluczają, a obie odpowiedzi dotyczą
+    tylko zlecenia i dzieła. Kwota zapisywana z dwoma miejscami po przecinku, jak pozostałe kwoty kartoteki."""
+    podana = tekst is not None and tekst.strip() != ""
+    if not podana and not nie_okresla_kwoty:
+        return None, False
+    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+        raise NieprawidloweDaneError(
+            "Kwota należności i „umowa nie określa kwoty” dotyczą wyłącznie umowy zlecenia i umowy o dzieło "
+            "(art. 30 ust. 1 pkt 5a ustawy o PIT).",
+            kod="place.kwota_naleznosci",
+        )
+    if podana and nie_okresla_kwoty:
+        raise NieprawidloweDaneError(
+            "Umowa nie może mieć kwoty należności i jednocześnie „nie określa kwoty”: wpisz kwotę albo "
+            "zaznacz, że umowa jej nie określa.",
+            kod="place.kwota_naleznosci",
+        )
+    if not podana:
+        return None, True
+    kwota = _kwota(tekst or "", "Kwota należności")
+    if kwota <= 0:
+        raise NieprawidloweDaneError("Kwota należności musi być większa od zera.", kod="place.kwota_naleznosci")
+    return f"{kwota:.2f}", False
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -694,6 +725,8 @@ def zapisz_umowe_placowa(
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci_tekst: str | None = None,
+    nie_okresla_kwoty: bool = False,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -720,6 +753,7 @@ def zapisz_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    kwota, nie_okresla = _sprawdz_kwote_naleznosci(rodzaj, kwota_naleznosci_tekst, nie_okresla_kwoty=nie_okresla_kwoty)
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
         _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
@@ -762,6 +796,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                kwota_naleznosci=kwota,
+                nie_okresla_kwoty=nie_okresla,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -789,6 +825,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                kwota_naleznosci=kwota,
+                nie_okresla_kwoty=nie_okresla,
             ),
         )
         return id_nowy
@@ -817,6 +855,8 @@ def skoryguj_umowe_placowa(
     wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    kwota_naleznosci_tekst: str | None = None,
+    nie_okresla_kwoty: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -842,6 +882,7 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    kwota, nie_okresla = _sprawdz_kwote_naleznosci(rodzaj, kwota_naleznosci_tekst, nie_okresla_kwoty=nie_okresla_kwoty)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
@@ -878,6 +919,8 @@ def skoryguj_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                kwota_naleznosci=kwota,
+                nie_okresla_kwoty=nie_okresla,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -888,6 +931,8 @@ def skoryguj_umowe_placowa(
             encja_id=umowa_id,
             dane_przed=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
+                kwota_naleznosci=None if stara.kwota_naleznosci is None else f"{stara.kwota_naleznosci:.2f}",
+                nie_okresla_kwoty=stara.nie_okresla_kwoty,
                 dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
                 rodzaj=stara.rodzaj,
                 od=stara.obowiazuje_od,
@@ -908,6 +953,8 @@ def skoryguj_umowe_placowa(
             ),
             dane_po=_slownik_umowy(
                 ubezpieczony_id=stara.ubezpieczony_id,
+                kwota_naleznosci=kwota,
+                nie_okresla_kwoty=nie_okresla,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
                 rodzaj=rodzaj,
                 od=pola.od,
@@ -2203,10 +2250,9 @@ def _licz_pozycje(
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
     # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
     nierezydent = _ryczalt_nierezydenta(conn, umowa)
-    ryczalt = not nierezydent and kartoteka.pozycja_idzie_ryczaltem(
+    ryczalt = not nierezydent and kartoteka.ryczalt_przy_liczeniu(
         conn,
-        ubezpieczony_id=umowa.ubezpieczony_id,
-        rodzaj=umowa.rodzaj,
+        umowa=umowa,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
         przychod=przychod,
     )
@@ -2632,6 +2678,7 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                ryczalt_zlecenia=wynik.ryczalt_zlecenia,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -4407,6 +4454,31 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             )
 
 
+def _sprawdz_ryczalt_zlecenia_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Ryczałt 12 % zlecenia albo dzieła liczy się przy dodaniu z kwoty należności umowy, a pozycja zapisuje flagę.
+    Gdy umowa potem się zmieniła (kwota, rodzaj, rezydencja), zapisana flaga nie pasuje do niej: odmowa, jak przy
+    podstawie zaliczki. Pozycja sprzed migracji 0345 (flaga NULL) nie ma czego porównać i przechodzi."""
+    for pozycja in pozycje:
+        if pozycja.ryczalt_zlecenia is None:
+            continue
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        biezacy = not _ryczalt_nierezydenta(conn, umowa) and kartoteka.ryczalt_przy_liczeniu(
+            conn, umowa=umowa, miesiac_naleznosci=lista.miesiac_naleznosci, przychod=pozycja.brutto
+        )
+        if biezacy != pozycja.ryczalt_zlecenia:
+            zapisany = "z ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "bez ryczałtu 12 %"
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzona {zapisany}, a umowa teraz daje "
+                "co innego (kwota należności, rodzaj albo rezydencja). Usuń pozycję (`place lista pozycja-usun`) "
+                "i dodaj ją ponownie.",
+                kod="place.kwota_naleznosci",
+            )
+
+
 def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
 ) -> None:
@@ -4616,6 +4688,7 @@ def zatwierdz_liste_plac(
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_ryczalt_zlecenia_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.
@@ -5889,6 +5962,7 @@ def zbuduj_pit4r(
                     rodzaj=umowa.rodzaj,
                     miesiac_naleznosci=lista.miesiac_naleznosci,
                     przychod=pozycja.brutto,
+                    zapisany=pozycja.ryczalt_zlecenia,
                 ):
                     # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
                     continue
@@ -6593,6 +6667,7 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
             rodzaj=poz.rodzaj,
             miesiac_naleznosci=poz.miesiac_naleznosci,
             przychod=poz.brutto,
+            zapisany=poz.ryczalt_zlecenia,
         ):
             miesiac = poz.data_wyplaty.month
             sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto

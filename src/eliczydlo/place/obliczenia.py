@@ -349,6 +349,9 @@ class WynikPozycji:
     #: Pomniejszenie zaliczki z art. 31b ust. 1 wykorzystane w tej pozycji (najwyżej jej zaliczka i reszta
     #: miesięcznego pomniejszenia po poprzednich pozycjach tej osoby). Zapisywany przy pozycji.
     pomniejszenie_pit2: Decimal
+    #: Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywana przy pozycji, bo odczyt wstecz nie może
+    #: wyliczyć jej od nowa z umowy, której kwota mogła się od tamtej chwili zmienić.
+    ryczalt_zlecenia: bool = False
 
 
 #: Silniki samochodu służbowego z art. 12 ust. 2a: do 60 kW i elektryczny (albo wodorowy) wchodzą w
@@ -356,14 +359,37 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność jest większa od zera i nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
-    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem.
-    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
-    wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
-    zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
+def w_progu_ryczaltu(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
+    """Pozycja zlecenia albo dzieła, której przychód mieści się w progu z rejestru (art. 30 ust. 1 pkt 5a ustawy
+    o PIT), wypłacona osobie NIEBĘDĄCEJ pracownikiem płatnika. O tym, czy taka pozycja naprawdę idzie ryczałtem,
+    decyduje kwota należności z umowy (`czy_ryczalt_zlecenia`). Zero to pozycja bez wynagrodzenia (sam zasiłek
+    płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa
+    o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
     return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < przychod <= prog and not pracownik_platnika
+
+
+def czy_ryczalt_zlecenia(
+    rodzaj: str,
+    przychod: Decimal,
+    prog: Decimal,
+    *,
+    pracownik_platnika: bool,
+    kwota_naleznosci: Decimal | None,
+    nie_okresla_kwoty: bool,
+) -> bool:
+    """Ryczałt 12 % z pozycji w progu rozstrzyga kwota należności określona w umowie (art. 30 ust. 1 pkt 5a
+    ustawy o PIT: „jeżeli kwota należności określona w umowie … nie przekracza 200 zł”). Do progu włącznie
+    ryczałt; powyżej progu albo „umowa nie określa kwoty” to zasady ogólne, niezależnie od wysokości pozycji.
+    Pozycja powyżej progu nie idzie ryczałtem przy żadnej kwocie: należność umowy nie jest mniejsza od jej
+    jednej pozycji. Brak kwoty i brak odpowiedzi (`None` i `nie_okresla_kwoty=False`) to wyjątek: program
+    nie zgaduje, a odmowę przed zapisem listy wydaje kartoteka."""
+    if not w_progu_ryczaltu(rodzaj, przychod, prog, pracownik_platnika=pracownik_platnika):
+        return False
+    if nie_okresla_kwoty:
+        return False
+    if kwota_naleznosci is None:
+        raise ValueError("Brak kwoty należności: ryczałt pozycji w progu nie jest rozstrzygnięty.")
+    return kwota_naleznosci <= prog
 
 
 def natura_samochodu(
@@ -874,4 +900,5 @@ def wylicz(
         ppk_przychod=ppk_przychod,
         kup_staly=kup_staly,
         pomniejszenie_pit2=pomniejszenie_pit2,
+        ryczalt_zlecenia=ryczalt,
     )

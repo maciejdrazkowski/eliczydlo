@@ -132,7 +132,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
         "p.zasilek_platnika, "
         "p.ppk_przychod, p.kup, p.emerytalne_ubezpieczonego, p.rentowe_ubezpieczonego, "
         "p.chorobowe_ubezpieczonego, p.zdrowotna, p.zaliczka, p.zwolniony_art21, p.zwolniony_152_154, "
-        "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, "
+        "p.zwolniony_zasilek_148, p.zwolniony_zasilek_152_154, p.ryczalt_zlecenia, "
         "z.rodzaj AS rodzaj_152_154, l.miesiac_naleznosci AS miesiac_naleznosci "
         "FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -153,6 +153,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
             rodzaj=w["rodzaj"],
             miesiac_naleznosci=w["miesiac_naleznosci"],
             przychod=Decimal(w["brutto"]),
+            zapisany=w["ryczalt_zlecenia"],
         )
     ]
     zasilki = _zasilki_pozycji(conn, rok)
