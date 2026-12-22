@@ -685,7 +685,7 @@ def test_faktura_sek_bez_kursu_ebc_nie_blokuje_reszty_obrotu(cfg, conn):
     assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
     stan = uslugi_sme.stan_roku(conn, 2026)
     assert stan.obrot is None
-    assert stan.brak_obrotu is not None and "FV/2026/1 w SEK" in stan.brak_obrotu
+    assert stan.brak_obrotu is not None and "FV/2026/1 z 01.06.2026 w SEK" in stan.brak_obrotu
 
 
 def test_kurs_ebc_waluty_przelicza_fakture_na_euro_i_wchodzi_do_obrotu(cfg, conn):
