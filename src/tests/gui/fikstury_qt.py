@@ -759,3 +759,38 @@ def _domkniecie_obiektow_qt(request: pytest.FixtureRequest, _czyste_qsettings):
     for _ in range(2):
         app.processEvents()
         app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
+def _zaden_watek_okna_nie_zostaje(request: pytest.FixtureRequest, _domkniecie_obiektow_qt):
+    """Test, który uruchomił wątek bazy i go nie zatrzymał, kończy się błędem ze swoją nazwą.
+
+    Żywy `QThread` niszczony przy końcu procesu przerywa Pythona kodem 134 („QThread: Destroyed while thread is
+    still running”) już po zielonym raporcie i bez wskazania testu. Kontrola biegnie po fiksturach testu (autouse
+    zakłada się pierwsza, więc sprząta się po nich) i przed `_domkniecie_obiektow_qt`. Wątek po nieudanym starcie
+    kończy się sam, dlatego dostaje chwilę, zanim zostanie uznany za porzucony."""
+    if not {"qtbot", "qapp"} & set(request.fixturenames):
+        yield
+        return
+    from shiboken6 import isValid
+
+    from eliczydlo.gui import watek_bazy
+
+    # W trybie okna zdalnego `conftest` podmienia nazwę w module na podklasę, a `start` liczy się w klasie bazowej.
+    klasa = next(k for k in watek_bazy.WatekBazy.__mro__ if k.__name__ == "WatekBazy")
+    uruchomione: list = []
+
+    def start(self, *argumenty) -> None:
+        uruchomione.append(self)
+        super(klasa, self).start(*argumenty)
+
+    klasa.start = start
+    yield
+    del klasa.start
+    porzucone = [watek for watek in uruchomione if isValid(watek) and not watek.wait(5000)]
+    uruchomione.clear()
+    for watek in porzucone:
+        watek.zatrzymaj()
+        watek.wait(30000)
+    if porzucone:
+        pytest.fail(f"Test zostawił żywe wątki okna: {len(porzucone)}. Zatrzymaj je w teście: `zatrzymaj()` i `wait()`.")

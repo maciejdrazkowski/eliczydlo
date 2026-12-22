@@ -145,6 +145,16 @@ def _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=None):
 
 
 @pytest.fixture
+def zamknij_watek():
+    """Zatrzymuje wątki, które test uruchomił sam: żywy wątek przy końcu procesu przerywa Pythona kodem 134."""
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+@pytest.fixture
 def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     yield cfg, watek, sciezka_bazy
@@ -893,13 +903,14 @@ def test_zatwierdzony_zapis_koncowego_trafia_do_bazy_z_data_31_12_i_pozycja(
         watek.wait()
 
 
-def _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, monkeypatch):
+def _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     """Ekran z jednym remanentem miesięcznym na czerwiec 2026, zapisanym przez okno (ta sama usługa co CLI)."""
 
     def przygotuj(conn):
         _wstaw_remanent(conn, typ="poczatkowy", data="2025-12-31", wartosc="0")
 
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    zamknij_watek.append(watek)
     ekran = _zbuduj_ekran(qtbot, cfg, watek)
     _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(
@@ -915,13 +926,15 @@ def _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, monkeypatch):
     return ekran
 
 
-def test_ponowne_wczytanie_czysci_liste_remanentow_miesiecznych(qtbot, tmp_path, pomost_zadan, monkeypatch):
+def test_ponowne_wczytanie_czysci_liste_remanentow_miesiecznych(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
     """Lista remanentów miesięcznych nie zostaje z poprzedniego odczytu, gdy ekran wczytuje rok od nowa: wybór
     wycofania nie może wskazywać pozycji, której odpowiedź jeszcze nie potwierdziła.
 
     MUTACJA-DOWÓD: usunięcie `self._wybor_miesieczny.clear()` z `_pokaz` zostawia pozycję i asercja w bloku
     czekania czerwieni się."""
-    ekran = _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, monkeypatch)
+    ekran = _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_remanenty._POL_LISTA):
         ekran._pokaz()
@@ -931,13 +944,13 @@ def test_ponowne_wczytanie_czysci_liste_remanentow_miesiecznych(qtbot, tmp_path,
 
 
 def test_blad_wczytania_czysci_liste_remanentow_miesiecznych(
-    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch, zapadka_okien_bledu
 ):
     """Po błędzie odczytu lista remanentów miesięcznych jest pusta, a przycisk wycofania wyłączony: pozycja z udanego
     odczytu nie może wyglądać jak odpowiedź na bieżące żądanie.
 
     MUTACJA-DOWÓD: usunięcie czyszczenia w gałęzi `_POL_LISTA` w `_blad` zostawia pozycję i asercja czerwieni się."""
-    ekran = _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, monkeypatch)
+    ekran = _ekran_z_remanentem_miesiecznym(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch)
 
     def _wybuchnij(*_a, **_k):
         raise RuntimeError("baza zwróciła błąd")
@@ -950,7 +963,9 @@ def test_blad_wczytania_czysci_liste_remanentow_miesiecznych(
     assert not ekran._przycisk_wycofaj_miesieczny.isEnabled()
 
 
-def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(qtbot, tmp_path, pomost_zadan, monkeypatch):
+def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
     """Okno ma ten sam skutek co CLI i stronę: zapis remanentu na koniec czerwca zostawia wiersz, a wycofanie go
     usuwa i lista wyboru gaśnie. Potwierdzenie dialogu przepuszczone."""
 
@@ -958,6 +973,7 @@ def test_okno_zapisuje_i_wycofuje_remanent_miesieczny_przez_usluge(qtbot, tmp_pa
         _wstaw_remanent(conn, typ="poczatkowy", data="2025-12-31", wartosc="0")
 
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    zamknij_watek.append(watek)
     ekran = _zbuduj_ekran(qtbot, cfg, watek)
     _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(
