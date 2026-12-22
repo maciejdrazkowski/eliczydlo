@@ -11686,10 +11686,8 @@ def wydruk_ioss(
 def ewidencja_ioss(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
 ) -> str:
-    """Zestawienie IOSS za rok: faktury i wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
-    return uslugi_oss.wydruk_ewidencji_ioss(
-        uslugi_oss.ewidencja_ioss(conn, rok), uslugi_oss.zestawienia_ioss(conn, rok), rok
-    )
+    """Zestawienie IOSS za rok: wpisy zestawienia miesięcznego, tekstem. Tylko odczyt."""
+    return uslugi_oss.wydruk_ewidencji_ioss(uslugi_oss.zestawienia_ioss(conn, rok), rok)
 
 
 def stan_ioss(

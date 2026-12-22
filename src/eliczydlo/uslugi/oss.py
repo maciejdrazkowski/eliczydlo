@@ -280,28 +280,15 @@ def stan_ioss(conn: sqlite3.Connection, na_dzien: date) -> tuple[sprzedaz.Zglosz
     return zgloszenie, prog
 
 
-def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[sprzedaz.WpisEwidencjiIoss, ...]:
-    return sprzedaz.ewidencja_ioss(conn, rok)
-
-
-def wydruk_ewidencji_ioss(
-    wpisy: tuple[sprzedaz.WpisEwidencjiIoss, ...],
-    zestawienia: tuple[sprzedaz.ZestawienieIoss, ...],
-    rok: int,
-) -> str:
-    """Zestawienie IOSS za rok, tekstem: jedna linia na fakture i jedna na wpis zestawienia miesięcznego.
+def wydruk_ewidencji_ioss(zestawienia: tuple[sprzedaz.ZestawienieIoss, ...], rok: int) -> str:
+    """Zestawienie IOSS za rok, tekstem: jedna linia na wpis zestawienia miesięcznego.
     To nie jest ewidencja z art. 138h ust. 1 ustawy o VAT: ta wymaga pól z art. 63c ust. 2 rozporządzenia
-    282/2011, których program nie prowadzi."""
+    282/2011, których program nie prowadzi, a zestawienie ich nie niesie. Faktur IOSS program nie wystawia."""
     linie = [
         f"Zestawienie IOSS za {rok} (pomocnicze, nie ewidencja z art. 138h; kwoty w walucie wpisu, netto)."
     ]
-    if not wpisy and not zestawienia:
+    if not zestawienia:
         linie.append("Brak transakcji IOSS w tym roku.")
-    for wpis in wpisy:
-        linie.append(
-            f"{wpis.data_sprzedazy.isoformat()} {wpis.numer_faktury} {wpis.kraj}, "
-            f"stawka {wpis.stawka_panstwa}%: netto {wpis.netto} {wpis.waluta}"
-        )
     for zapis in zestawienia:
         kurs = "" if zapis.kurs_pln is None else f", kurs {zapis.kurs_pln} zł za euro"
         linie.append(
@@ -477,9 +464,9 @@ def potwierdz_brak_sprzedazy_ioss(
         )
     with operacja(conn, kontekst), transakcja(conn):
         _sprawdz_okres_zapisu(conn, rok, miesiac)
-        if sprzedaz.zestawienia_ioss(conn, rok, miesiac) or sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac):
+        if sprzedaz.zestawienia_ioss(conn, rok, miesiac):
             raise OssError(
-                f"Za {miesiac:02d}.{rok} są wpisy IOSS (zestawienie albo faktury), więc sprzedaż była. "
+                f"Za {miesiac:02d}.{rok} są wpisy zestawienia IOSS, więc sprzedaż była. "
                 "Brak sprzedaży nie da się potwierdzić.",
                 kod="ioss.sa_wpisy",
             )

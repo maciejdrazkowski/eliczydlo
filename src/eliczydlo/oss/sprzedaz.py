@@ -14,7 +14,6 @@ from decimal import Decimal
 from eliczydlo.bledy import OssError
 from eliczydlo.faktury.model import KRAJE_UE, DaneFaktury, PozycjaFaktury
 from eliczydlo.oss.model import (
-    RODZAJ_IOSS,
     RODZAJ_IOSS_AKCYZA,
     RODZAJ_POZA_OSS,
     RODZAJE_IOSS,
@@ -361,18 +360,6 @@ class DeklaracjaIoss:
 
 
 @dataclass(frozen=True)
-class WpisEwidencjiIoss:
-    """Jedna transakcja w ewidencji IOSS (art. 138h ust. 1 ustawy o VAT), netto w walucie faktury."""
-
-    numer_faktury: str
-    data_sprzedazy: date
-    kraj: str
-    stawka_panstwa: str
-    netto: Decimal
-    waluta: str
-
-
-@dataclass(frozen=True)
 class ZestawienieIoss:
     """Wpis zestawienia miesięcznego IOSS: sprzedaż z miesiąca w jednym państwie i stawce. Netto w walucie
     wpisu; kurs złotego do euro tylko dla PLN."""
@@ -430,20 +417,6 @@ def brak_sprzedazy_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> dat
         "SELECT potwierdzono FROM ioss_brak_sprzedazy WHERE rok = ? AND miesiac = ?", (rok, miesiac)
     ).fetchone()
     return None if wiersz is None else date.fromisoformat(wiersz[0])
-
-
-def sprzedaz_ioss_na_fakturach(conn: sqlite3.Connection, rok: int, miesiac: int) -> bool:
-    """Czy w miesiącu jest choć jedna faktura IOSS (ta sama reguła co w `deklaracja_ioss`)."""
-    koniec = koniec_miesiaca(rok, miesiac)
-    znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    wiersz = conn.execute(
-        "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
-        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        "WHERE p.oss_rodzaj = ? AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
-        f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ? LIMIT 1",
-        [RODZAJ_IOSS, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE, date(rok, miesiac, 1).isoformat(), koniec.isoformat()],
-    ).fetchone()
-    return wiersz is not None
 
 
 def zgloszenie_ioss(conn: sqlite3.Connection) -> ZgloszenieIoss | None:
@@ -569,36 +542,22 @@ def _sprawdz_ioss(
 
 def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> DeklaracjaIoss:
     """Deklaracja IOSS za miesiąc (art. 138g ust. 1-4): per państwo konsumpcji i stawka, netto i VAT
-    w euro. Liczy się sprzedaż z faktur IOSS (kod `np I` i wpisana stawka państwa) i zestawienie
-    miesięczne. Miesiąc bez wpisów i bez potwierdzenia braku sprzedaży to odmowa: brak wpisów nie jest
-    dowodem zera. Kurs złotego do euro jest jeden za miesiąc (art. 138g ust. 7), z ostatniego dnia
-    miesiąca albo z pierwszego dnia publikacji po nim, gdy wtedy nie publikowano."""
+    w euro, z zestawienia miesięcznego. Program nie wystawia faktur IOSS (`_sprawdz_ioss`), więc
+    zestawienie to jedyne źródło sprzedaży. Miesiąc bez wpisów i bez potwierdzenia braku sprzedaży to
+    odmowa: brak wpisów nie jest dowodem zera. Kurs złotego do euro jest jeden za miesiąc (art. 138g ust. 7),
+    z ostatniego dnia miesiąca albo z pierwszego dnia publikacji po nim, gdy wtedy nie publikowano."""
     koniec = koniec_miesiaca(rok, miesiac)
-    poczatek = date(rok, miesiac, 1)
-    znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    faktury = conn.execute(
-        "SELECT f.waluta, f.nabywca_kod_kraju, p.oss_stawka_panstwa, p.wartosc_netto "
-        "FROM pozycja_faktury_sprzedazy AS p "
-        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        "WHERE p.oss_rodzaj = ? AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
-        f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
-        [RODZAJ_IOSS, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
-         poczatek.isoformat(), koniec.isoformat()],
-    ).fetchall()
     zestawienie = zestawienia_ioss(conn, rok, miesiac)
-    if not faktury and not zestawienie and brak_sprzedazy_ioss(conn, rok, miesiac) is None:
+    if not zestawienie and brak_sprzedazy_ioss(conn, rok, miesiac) is None:
         raise OssError(
             f"Brak wpisów IOSS za {miesiac:02d}.{rok}: wpisz sprzedaż zestawieniem "
             "(`oss ioss-zestawienie-dodaj`), a gdy sprzedaży nie było, potwierdź to "
             "(`oss ioss-brak-sprzedazy`). Program nie składa deklaracji zerowej bez jednego z nich.",
             kod="ioss.brak_zestawienia",
         )
-    # Faktura w złotych nie niesie kursu wpisu: jej kurs to kurs EBC z `_kurs_miesiaca`. Ten kurs trafia do
+    # Wpisy w złotych niosą kurs wpisu; `_kurs_miesiaca` sprawdza go z kursem EBC. Ten kurs trafia do
     # każdej pozycji przed przeliczeniem, bo `w_euro` dla złotych wymaga kursu.
     pozycje: list[tuple[str, str, str, str, Decimal | None]] = [
-        (waluta, kraj, stawka, netto, None) for waluta, kraj, stawka, netto in faktury
-    ]
-    pozycje += [
         (wpis.waluta, wpis.kraj, str(wpis.stawka_panstwa), str(wpis.netto), wpis.kurs_pln)
         for wpis in zestawienie
     ]
@@ -646,27 +605,3 @@ def _kurs_miesiaca(
     return dzien_ebc, ebc
 
 
-def ewidencja_ioss(conn: sqlite3.Connection, rok: int) -> tuple[WpisEwidencjiIoss, ...]:
-    """Transakcje IOSS w roku, każda z numerem faktury (art. 138h ust. 1 ustawy o VAT). To zestawienie
-    z bazy; przechowywanie przez 10 lat od końca roku (art. 138h ust. 3) to obowiązek podatnika."""
-    znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
-    wiersze = conn.execute(
-        "SELECT f.numer, f.data_sprzedazy, f.nabywca_kod_kraju, p.oss_stawka_panstwa, "
-        "p.wartosc_netto, f.waluta "
-        "FROM pozycja_faktury_sprzedazy AS p "
-        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj = ? AND f.status IN ({znaki}) AND substr(f.data_sprzedazy, 1, 4) = ? "
-        "ORDER BY f.data_sprzedazy, f.numer, p.lp",
-        [RODZAJ_IOSS, *STATUSY_WYSTAWIONE, f"{rok:04d}"],
-    ).fetchall()
-    return tuple(
-        WpisEwidencjiIoss(
-            numer_faktury=numer,
-            data_sprzedazy=date.fromisoformat(data),
-            kraj=kraj,
-            stawka_panstwa=stawka,
-            netto=Decimal(netto),
-            waluta=waluta,
-        )
-        for numer, data, kraj, stawka, netto, waluta in wiersze
-    )
