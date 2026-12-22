@@ -439,7 +439,7 @@ def test_cli_potwierdzenie_braku_wyplat_odmawia_dla_spolki(tmp_path, capsys):
     kod = main(["--config", str(wynik.plik_config), "zus", "potwierdz-brak-wyplat", "--okres", "2026-12"])
 
     assert kod == 1
-    assert "Potwierdzenie braku wypłat dotyczy JDG" in capsys.readouterr().err
+    assert "Spółka nie ma w 2026-12 osoby z umową z obowiązkiem" in capsys.readouterr().err
     conn = db.polacz(wynik.sciezka_bazy)
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
     conn.close()
@@ -958,10 +958,12 @@ def test_jdg_z_umowa_w_miesiacu_dra_bez_listy_odmawia_nie_zgadujac_wyplaty(tmp_p
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
-def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlasciciela(tmp_path, conn, kontekst):
+def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlasciciela_i_zerowym_blokiem(
+    tmp_path, conn, kontekst
+):
     # Ta sama kartoteka: Anna od 1.12.2026, płaca za grudzień wypłacona 10.01.2027, więc w DRA 12/2026 nie ma wypłaty.
-    # Właściciel potwierdza brak wypłat w 12/2026 i DRA niesie sam blok właściciela. Pusty RCA nie przechodzi XSD
-    # (`t_RCA`, element III z co najmniej jednym blokiem), więc Anny w RCA nie ma. Ręcznie: właściciel 05 10,
+    # Właściciel potwierdza brak wypłat w 12/2026. Anna nie ma pozycji ani nieobecności, więc dostaje zerowy blok RCA
+    # (`_dodaj_osoby_bez_wyplaty`, bez III.C): III.01 = 2, a sumy nie zmieniają się. Ręcznie: właściciel 05 10,
     # podstawa 5652,00: E 1103,27 + R 452,16 + chorobowe 138,47 + wypadkowe 94,39 = IV.37 1788,29; zdrowotna
     # 9 % x 4806,00 = 432,54 (VI.07); FP+FS 2,45 % = 138,47 (VII.03, FGSP płaci płatnik tylko za pracownika: 0,00).
     # IX.02 = 1788,29 + 432,54 + 138,47 = 2359,30; do zapłaty bez zdrowotnej (osobna wpłata) = 2359,30 - 432,54 = 1926,76.
@@ -975,7 +977,7 @@ def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlas
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     assert wynik.sciezka.exists()
-    assert wynik.liczba_osob == 1
+    assert wynik.liczba_osob == 2  # właściciel i Anna z zerowym blokiem
     assert wynik.skladki_spoleczne == Decimal("1788.29")  # IV.37
     assert wynik.zdrowotna == Decimal("432.54")  # VI.07
     assert wynik.fp_fs_fgsp == Decimal("138.47")  # VII.03
@@ -983,14 +985,40 @@ def test_jdg_z_umowa_w_miesiacu_po_potwierdzeniu_braku_wyplat_dra_z_blokiem_wlas
     assert wynik.do_zaplaty == Decimal("1926.76")
 
     xml = etree.fromstring(wynik.xml)
-    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "2359.30"
     wlasciciel = _blok_rca(xml, PESEL_WLASCICIEL)
     assert _pole(wlasciciel, "k:B/k:p4") == "5652.00"
     assert _pole(wlasciciel, "k:B/k:p29") == "1788.29"
     assert _pole(wlasciciel, "k:C/k:p4") == "432.54"
-    assert xml.xpath(f"/k:KEDU/k:ZUSRCA/k:III[k:A/k:p4='{PESEL_PRACOWNIK}']", namespaces=NS) == []
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p29") == "0.00"
+    assert anna.xpath("k:C", namespaces=NS) == []
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 1
+
+
+def test_jdg_nowa_osoba_bez_pozycji_przy_zatwierdzonej_liscie_dostaje_zerowy_blok(tmp_path, conn, kontekst):
+    # Anna ma płatę za listopad na liście zatwierdzonej z wypłatą 10.12.2026, więc lista istnieje i potwierdzenie nie jest
+    # potrzebne. Ewa od 1.12.2026 nie ma pozycji ani nieobecności, więc idzie do RCA jako zerowy blok (III.01 = 3), a nie znika
+    # po cichu. Sumy jak w `test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra`: Ewa nie wnosi składek, więc IV.37 = 1788,29 +
+    # 1898,40 = 3686,69, a VI.07 = 432,54 + 465,97 = 898,51.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    _osoba(cfg, conn, kontekst, 7, imie="Ewa", nazwisko="Nowa", obowiazuje_od_tekst="2026-12-01")
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 3
+    assert wynik.skladki_spoleczne == Decimal("3686.69")
+    assert wynik.zdrowotna == Decimal("898.51")
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "3"
+    ewa = _blok_rca(xml, _pesel_nr(7))
+    assert _pole(ewa, "k:B/k:p29") == "0.00"
+    assert ewa.xpath("k:C", namespaces=NS) == []
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
 
 
 def test_potwierdzenie_braku_wyplat_odmawia_przy_liscie_z_wyplata_w_tym_miesiacu(tmp_path, conn, kontekst):
@@ -1005,15 +1033,39 @@ def test_potwierdzenie_braku_wyplat_odmawia_przy_liscie_z_wyplata_w_tym_miesiacu
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
 
 
-def test_potwierdzenie_braku_wyplat_tylko_dla_jdg(tmp_path, conn, kontekst):
-    cfg = _cfg(tmp_path)  # spółka
+def test_potwierdzenie_braku_wyplat_spolka_bez_umowy_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)  # spółka bez osoby z umową w grudniu: nie ma czego potwierdzać
     _stopa(cfg, conn, kontekst)
-    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
-    assert blad.value.kod == "zus.brak_wyplat_nie_jdg"
+    assert blad.value.kod == "zus.brak_wyplat_bez_umowy"
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = 'zus_brak_wyplat'").fetchone()[0] == 0
+
+
+def test_spolka_po_potwierdzeniu_sklada_dra_z_zerowym_blokiem_osoby(tmp_path, conn, kontekst):
+    # Spółka, Anna od 1.12.2026 bez listy: potwierdzenie przechodzi, a DRA ma jeden blok III (Anna, zero), bez ZUSDRA II,
+    # bo spółka nie ma osoby fizycznej w II. Bez wypłaty nie ma składek, więc sumy są zerowe: IV.37, VI.07, VII.03 i IX.02
+    # to 0,00 (brak podstawy, brak zdrowotnej, brak FP i FS, brak kwoty do zapłaty).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-12-01")
+
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, "2026-12", kontekst=kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("0")
+    assert wynik.zdrowotna == Decimal("0")
+    assert wynik.fp_fs_fgsp == Decimal("0")
+    assert wynik.do_zaplaty == Decimal("0")
+    xml = etree.fromstring(wynik.xml)
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "1"
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:II/k:p3", namespaces=NS) == []
+    anna = _blok_rca(xml, PESEL_PRACOWNIK)
+    assert _pole(anna, "k:B/k:p29") == "0.00"
+    assert anna.xpath("k:C", namespaces=NS) == []
 
 
 def test_potwierdzenie_braku_wyplat_nie_powtarza_sie(tmp_path, conn, kontekst):
