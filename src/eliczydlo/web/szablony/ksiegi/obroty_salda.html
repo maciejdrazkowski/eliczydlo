@@ -32,6 +32,7 @@
     <input type="hidden" name="token_operacji" value="{{ tokeny_wydrukow.ksiega }}">
     <input type="hidden" name="okres_id" value="{{ okres_wybrany }}">
     <label>Numer konta <input name="konto" required autocomplete="off"></label>
+    <label><input type="checkbox" name="z_analityka" value="1"> z analityką (konta podrzędne)</label>
     <button type="submit" id="przycisk-ksiega-csv">Zapisz i pobierz księgę konta (CSV)</button>
   </form>
   {% else %}

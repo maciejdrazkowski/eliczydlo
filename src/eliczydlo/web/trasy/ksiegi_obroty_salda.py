@@ -98,9 +98,14 @@ def zestawienie_csv(request: Request, token_operacji: str = Form(""), okres_id: 
 
 @router.post("/ksiegi/obroty-salda/ksiega-csv")
 def ksiega_konta_csv(
-    request: Request, konto: str = Form(""), token_operacji: str = Form(""), okres_id: str = Form("")
+    request: Request,
+    konto: str = Form(""),
+    z_analityka: bool = Form(False),
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
 ) -> Response:
-    """Księga główna jednego konta wybranego okresu do pobrania (CSV). Ta sama funkcja co CLI `ksiegi ksiega --csv`."""
+    """Księga główna jednego konta wybranego okresu do pobrania (CSV). Ta sama funkcja co CLI `ksiegi ksiega --csv`,
+    z `--z-analityka` gdy pole zaznaczone."""
     numer = konto.strip()
     if not numer:
         raise HTTPException(status_code=400, detail="Brak numeru konta.")
@@ -113,6 +118,7 @@ def ksiega_konta_csv(
                 kontekst=kon.kontekst(f"strona: księga konta {numer} CSV"),
                 konto_numer=numer,
                 okres_id=okres_id_z_napisu(okres_id),
+                z_analityka=z_analityka,
             )
         )
         return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))

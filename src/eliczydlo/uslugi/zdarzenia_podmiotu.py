@@ -184,6 +184,14 @@ def zapisz_zdarzenie(
         oplaty_grosze=oplaty_grosze,
         bilans=bilans,
     )
+    # Ten sam wpis drugi raz podwoiłby terminy liczone z dziennika, a z okna i strony nie da się
+    # go zabrać bez wycofania. Porównanie pól, a nie samego rodzaju i daty: inna kwota to inny wpis.
+    if zdarzenie in odczytaj(conn):
+        raise NieprawidloweDaneError(
+            f"Takie zdarzenie już jest zapisane: {RODZAJE[rodzaj]} z {data.isoformat()}, a pozostałe pola są te same. "
+            "Drugi wpis podwoiłby terminy. Jeśli zapisany wpis jest błędny, wycofaj go (`zdarzenia wycofaj`).",
+            kod="podmiot.zdarzenie_istnieje",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         dziennik.zapisz(
             conn,

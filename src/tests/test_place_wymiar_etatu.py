@@ -295,6 +295,27 @@ def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
     uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
 
 
+def test_koniec_umowy_w_styczniu_przy_dra_za_luty_odmawia(tmp_path, conn, kontekst):
+    """Umowa 1.01-31.01.2026, wypłacona 10.02 w liście za styczeń; DRA za 2026-02 złożona. Zmiana końca umowy na
+    15.01 dotyka należności stycznia, które DRA za luty niesie, więc odmowa. Przed poprawką przedział 1.01-31.01 nie
+    nachodzi na 2026-02 i zmiana przechodziła."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-01-31"
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-01", [(umowa_id, "5000.00")])
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-02", zlozono="2026-02-20"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
+        _skoryguj(
+            cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-01-15"
+        )
+    assert blad.value.kod == "place.dra"
+    assert conn.execute("SELECT obowiazuje_do FROM umowa_placowa").fetchone() == ("2026-01-31",)
+
+
 def test_korekta_bez_wymiaru_na_pol_etatu_przy_zlozonej_dra_odmawia(tmp_path, conn, kontekst):
     # 1/2 nie zgadza się z DRA złożoną jako 1/1: zmiana wraca pod regułę DRA i jest odmową.
     cfg = _cfg(tmp_path)

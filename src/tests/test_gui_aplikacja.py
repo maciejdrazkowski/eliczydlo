@@ -34,7 +34,7 @@ import pytest
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config
 from eliczydlo.gui import logowanie
-from eliczydlo.gui.aplikacja import _wskazany_config, _zaloguj_i_zbuduj_ekran_awaryjny
+from eliczydlo.gui.aplikacja import _pokaz_okno_glowne, _wskazany_config, _zaloguj_i_zbuduj_ekran_awaryjny
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -196,3 +196,21 @@ def test_config_wskazany_flaga_otwiera_watek_bazy_na_tmp_path(qtbot, tmp_path):
     watek.wait()
 
     assert sciezka_bazy.is_file()
+
+
+def test_pokazanie_okna_glownego_zostawia_wpis_w_logu(tmp_path, logger_wyczyszczony):
+    """Test dymny instalatora sprawdza wpis w gui.log, a nie sam żywy proces.
+    Bez wpisu proces bez okna wyglądałby tak samo jak okno."""
+    sciezka_log = logowanie.skonfiguruj_logowanie(tmp_path / "logi")
+    pokazane: list[bool] = []
+
+    class _Okno:
+        def show(self) -> None:
+            pokazane.append(True)
+
+    _pokaz_okno_glowne(_Okno())
+
+    assert pokazane == [True]
+    tresc = sciezka_log.read_text(encoding="utf-8")
+    assert "INFO" in tresc
+    assert "Okno główne pokazane." in tresc

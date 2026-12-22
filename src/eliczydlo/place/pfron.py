@@ -16,7 +16,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
 
-_GROSZ = Decimal("0.01")
+#: Wpłata zaokrąglana do pełnych złotych: art. 49 ust. 1 ustawy o rehabilitacji odsyła do przepisów OP, a art. 63 § 1 OP
+#: zaokrągla kwoty do pełnych złotych (końcówka poniżej 50 gr pomijana, 50 gr i więcej podwyższana).
+_PELNY_ZLOTY = Decimal("1")
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,7 @@ def oblicz(
     brakujace = wymagane - niepelnosprawni
     przecietne = rejestr_regul.wartosc(rejestr_regul.PRZECIETNE_KWARTALNE_PFRON, dzien)
     stawka = rejestr_regul.wartosc(rejestr_regul.PFRON_STAWKA_WPLATY, dzien)
-    kwota = (przecietne * stawka * brakujace).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    kwota = (przecietne * stawka * brakujace).quantize(_PELNY_ZLOTY, rounding=ROUND_HALF_UP)
     return WplataPfron(
         okres=okres,
         etaty_zatrudnienia=etaty_zatrudnienia,

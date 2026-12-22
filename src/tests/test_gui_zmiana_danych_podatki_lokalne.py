@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import json
 from datetime import date
 
 from eliczydlo.core import db, dziennik
@@ -55,10 +56,14 @@ def watek(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _wpisy(sciezka, operacja: str) -> int:
+def _daty_zmian(sciezka) -> list[str]:
     conn = db.polacz(sciezka)
     try:
-        return len([w for w in dziennik.wpisy(conn) if w["operacja"] == operacja])
+        return [
+            json.loads(w["dane_po"])["data_zmiany"]
+            for w in dziennik.wpisy(conn)
+            if w["operacja"] == "podmiot.zmiana_danych"
+        ]
     finally:
         conn.close()
 
@@ -80,7 +85,8 @@ def test_zmiana_danych_w_ustawieniach_firmy_wpisuje_dzien_w_dzienniku(qtbot, wat
 
     ekran._zapisz_zmiane_danych()
 
-    qtbot.waitUntil(lambda: _wpisy(sciezka, "podmiot.zmiana_danych") == 1, timeout=5000)
+    # Termin 7 dni liczy się od dnia z pola, a nie od dzisiaj: sprawdzamy dzień zapisany w dzienniku.
+    qtbot.waitUntil(lambda: _daty_zmian(sciezka) == ["2027-03-03"], timeout=5000)
 
 
 def test_podatki_lokalne_zapisuja_rate_z_ekranu(qtbot, watek):

@@ -177,3 +177,37 @@ def test_cli_serwis_migruj(tmp_path, capsys):
     assert main(["--config", str(plik), "serwis", "migruj"]) == 0
     assert "Baza aktualna" in capsys.readouterr().out
     assert len(list((tmp_path / "dane" / "backup").glob("eliczydlo-*.db"))) == 1
+
+
+def test_cli_serwis_migruj_z_wzglednym_configiem(tmp_path, capsys, monkeypatch):
+    """Config podany jako względna ścieżka daje względną ścieżkę bazy (`katalog_glowny` = `.`). Zrzut
+    musi ją rozwiązać przed `as_uri()`, bo ta funkcja odrzuca ścieżkę względną (ValueError)."""
+    brakujace = _baza_bez_dwoch_ostatnich(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.toml").write_text(
+        "[firma]\n"
+        'nazwa = "Testowa Firma"\n'
+        f'nip = "{NIP_TESTOWY}"\n'
+        'forma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\n'
+        'nazwisko = "Testowy"\n'
+        "[dzialalnosc]\n"
+        "data_rozpoczecia = 2026-07-14\n"
+        "[sciezki]\n"
+        'baza_danych = "dane/eliczydlo.db"\n'
+        'eksport = "dane/eksport"\n'
+        "[ksef]\n"
+        'srodowisko_domyslne = "test"\n'
+        "[baza]\n"
+        "migracja_przy_starcie = false\n"
+        "[backup]\n"
+        'zrzuty_katalog_lokalny = "dane/backup"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert main(["--config", "config.toml", "serwis", "migruj"]) == 0
+    assert "Zastosowano migracji: 2" in capsys.readouterr().out
+    assert set(brakujace) <= _migracje_w(_baza(tmp_path))
+    assert len(list((tmp_path / "dane" / "backup").glob("eliczydlo-*.db"))) == 1

@@ -213,3 +213,33 @@ def test_dziennik_i_obroty_pokazuja_okres_z_zapytania(klient, konto, csrf_sesji,
 
     obroty = tekst_widoczny(klient.get(f"/ksiegi/obroty-salda?okres_id={okresy[2028].id}").text)
     assert f"Okres obrotowy: {okresy[2028].nazwa}" in obroty
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ksiega_konta_csv_przekazuje_zaznaczona_analityke(klient, csrf_sesji, konto, ustawienia, monkeypatch, forma_prawna):
+    """Pole `z_analityka` ze strony idzie do tej samej funkcji co `ksiegi ksiega --z-analityka`.
+    Bez zaznaczenia pole nie przychodzi i funkcja dostaje `False`."""
+    wolania: list[dict] = []
+
+    def _spy(cfg, conn, *, kontekst, **kwargs):
+        wolania.append(kwargs)
+        plik = cfg.sciezka("eksport") / "ksiega-spy.csv"
+        plik.parent.mkdir(parents=True, exist_ok=True)
+        plik.write_text("x", encoding="utf-8")
+        return plik
+
+    monkeypatch.setattr(polecenia, "zapisz_ksiege_glowna_csv", _spy)
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "200", "z_analityka": "1", "okres_id": "7"},
+    )
+    assert odp.status_code == 200, odp.text
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "200"},
+    )
+    assert odp.status_code == 200, odp.text
+    assert wolania == [
+        {"konto_numer": "200", "okres_id": 7, "z_analityka": True},
+        {"konto_numer": "200", "okres_id": None, "z_analityka": False},
+    ]

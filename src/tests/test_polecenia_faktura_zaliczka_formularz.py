@@ -238,12 +238,12 @@ def test_termin_rozliczenia_idzie_do_xml_faktury(cfg, conn):
             srodowisko="test",
             pola={**POLA, "data_sprzedazy": ""},
             pozycje=POZYCJE,
-            zaliczki=zal.numer,
+            zaliczki=zal.wystawienie.numer,
             termin="2026-10-15",
             tryb="offline",
             http=klient,
         )
-    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (roz.numer,)).fetchone()[0]
+    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (roz.wystawienie.numer,)).fetchone()[0]
     assert "<Termin>2026-10-15</Termin>" in Path(sciezka).read_text(encoding="utf-8")
 
 

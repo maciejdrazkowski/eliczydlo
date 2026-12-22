@@ -7,7 +7,9 @@ dwukrotne wywołanie eksportu i porównanie hashy oraz surowych bajtów."""
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -155,3 +157,40 @@ def test_eksport_wszystko_tworzy_cztery_pliki(conn: sqlite3.Connection, tmp_path
     assert len(pliki) == 4
     for p in pliki:
         assert p.exists()
+
+
+# --- Formuły w eksporcie CSV: tekst z zewnątrz nie może wykonać się w arkuszu ---
+
+
+def test_pisarz_csv_dokleja_apostrof_tylko_tekstom_formul():
+    from eliczydlo.core.pliki import pisarz_csv
+
+    bufor = io.StringIO(newline="")
+    pisarz_csv(bufor, lineterminator="\n").writerow(
+        ["=1+1", "-12.00", "-2+3", "+48 22", "\tx", "@SUM", 5, Decimal("-0.50"), ""]
+    )
+    # Kwoty z minusem (`-12.00`, `-0.50`) i liczby zostają; `-2+3` to już formuła, więc dostaje apostrof.
+    assert bufor.getvalue() == "'=1+1,-12.00,'-2+3,'+48 22,'\tx,'@SUM,5,-0.50,\n"
+
+
+def test_eksport_kpir_nie_zostawia_opisu_jako_formuly(conn: sqlite3.Connection, tmp_path):
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 5),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent A",
+        opis="=2+3",
+        kwota_netto=Decimal("5000"),
+        nip_pracodawcow=[],
+    )
+    sciezka = kpir_eksport.eksportuj_kpir(conn, 2026, tmp_path / "kpir-2026.csv")
+    wiersze = list(csv.reader(sciezka.read_text(encoding="utf-8").splitlines()))
+    # Wiersz 0 to nagłówek, wiersz 1 remanent, wiersz 2 przychód; kol. 8 (indeks 7) to opis zdarzenia.
+    assert wiersze[2][0] == "2"
+    assert wiersze[2][7] == "'=2+3"

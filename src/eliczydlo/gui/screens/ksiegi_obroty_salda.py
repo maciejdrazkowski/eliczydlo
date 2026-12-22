@@ -30,6 +30,7 @@ ten ekran istnieje, więc nie może zniknąć w żadnym układzie."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -207,12 +208,15 @@ class EkranObrotySalda(QWidget):
         self._konto = QLineEdit()
         self._konto.setObjectName("obroty_konto_pole")
         self._konto.setPlaceholderText("numer konta")
+        self._z_analityka = QCheckBox("z analityką (konta podrzędne)")
+        self._z_analityka.setObjectName("obroty_ksiega_z_analityka")
         self._przycisk_ksiega = QPushButton("Zapisz księgę konta (CSV)")
         self._przycisk_ksiega.setObjectName("obroty_ksiega_przycisk")
         self._przycisk_ksiega.clicked.connect(self._zapisz_ksiege)
         pasek_eksportu = QHBoxLayout()
         pasek_eksportu.addWidget(self._przycisk_csv)
         pasek_eksportu.addWidget(self._konto, 1)
+        pasek_eksportu.addWidget(self._z_analityka)
         pasek_eksportu.addWidget(self._przycisk_ksiega)
         karta_tabeli.uklad.addLayout(pasek_eksportu)
 
@@ -290,6 +294,7 @@ class EkranObrotySalda(QWidget):
             polecenia.zapisz_ksiege_glowna_csv,
             konto_numer=konto,
             okres_id=self._wybrany_okres_id(),
+            z_analityka=self._z_analityka.isChecked(),
             opis=f"Księga konta {konto} (CSV)",
         )
 
