@@ -1401,6 +1401,16 @@ def jpk_kwartalny(
     return metody == {"kwartalna"}
 
 
+def jpk_kwartalny_na_dzien(conn: sqlite3.Connection, dzien: date) -> bool | None:
+    """Metoda JPK z profilu czynnego w `dzien`: `True` — kwartalna, `False` — miesięczna, `None` — brak profilu
+    albo dzień nieczynny. Po zakończeniu działalności profil kończy się jej datą, więc za miesiąc 3 kwartału metodę
+    bierze się z ostatniego dnia działalności (`zaleglosci`), a nie z miesiąca, którego już nie obejmuje."""
+    metody = _metody_czynnych_dni(conn, (dzien,))
+    if metody is None or len(metody) != 1:
+        return None
+    return metody == {"kwartalna"}
+
+
 def obowiazujacy_dla_okresu(
     conn: sqlite3.Connection,
     pierwszy_dzien_okresu: date,

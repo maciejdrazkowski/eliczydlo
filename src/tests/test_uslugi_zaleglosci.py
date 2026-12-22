@@ -2672,6 +2672,57 @@ def test_osoba_w_kartotece_po_koncu_dzialalnosci_zostawia_zlozenie_dra(tmp_path,
     assert po_koncu == [("ZUS DRA", "złożenie", "2026-03")]
 
 
+def _profil_do_konca(conn, *, status_vat: str, czestotliwosc_jpk: str) -> None:
+    # Profil kończy się 28.02.2026, dniem zakończenia działalności (`_cfg_z_koncem`), i nie obejmuje marca.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 2, 28),
+        forma_opodatkowania="liniowy",
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=False,
+        zaliczki_sposob=None,
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_vat_kwartalny_po_zamknieciu_profilu_bierze_metode_z_dnia_konca(tmp_path, baza, monkeypatch):
+    # Profil kwartalny czynny do 28.02.2026. Marzec, miesiąc 3 kwartału po końcu, nie ma profilu, więc metodę bierze się
+    # z dnia 28.02.2026 (kwartalna). Wpłata VAT za kwartał jest jedna: P_51 ręcznie 500 zł. Wcześniej `jpk_kwartalny` dawało
+    # None i pozycja znikała po cichu.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    _profil_do_konca(baza, status_vat="czynny", czestotliwosc_jpk="kwartalna")
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        jpk_dane,
+        "zbierz_kwartal",
+        lambda *_a, **_k: SimpleNamespace(kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("500"))),
+    )
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", lambda *_a, **_k: Decimal("500"))
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    vat = [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == "VAT (kwartał)"]
+    assert vat == [("2026-03", Decimal("500"))]
+
+
+def test_vat_po_zamknieciu_bez_metody_z_dnia_konca_idzie_do_nie_sprawdzono(tmp_path, baza, monkeypatch):
+    # Ten sam profil, ale niezarejestrowany: dzień końca nie ma metody JPK (status nie jest czynny), więc za marzec
+    # ma być pozycja w `nie_sprawdzono`, a nie cisza i nie zgadywana metoda. Wpłaty VAT za kwartał nie ma w liście.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    _profil_do_konca(baza, status_vat="niezarejestrowany", czestotliwosc_jpk="kwartalna")
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    assert [z for z in wynik.pozycje if z.obowiazek == "VAT (kwartał)"] == []
+    assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M" and n.okres == "2026-03"] == ["2026-03"]
+
+
 def test_vat_kwartalny_za_marzec_jest_raz_po_koncu(tmp_path, baza, monkeypatch):
     # Wpłata VAT za kwartał jest jedna, za marzec. P_51 ręcznie: 500 zł. Rachunek VAT jest podmieniony, bo
     # sprzedaż nie jest przedmiotem tego testu.

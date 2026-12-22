@@ -1639,12 +1639,12 @@ def zaleglosci(
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_JPK_VAT):
         # Po końcu zostaje tylko miesiąc 3 kwartału zakończenia u rozliczającego VAT kwartalnie: jego deklaracja i
         # wpłata obejmują miesiące sprzed końca (art. 99 ust. 2 i art. 103 ust. 2 ustawy o VAT).
-        if koniec is not None and okres_po_koncu(okres, koniec) and not (
-            okres == zaliczki_sposob.miesiac_3_kwartalu(koniec)
-            and podatki_profil.jpk_kwartalny(conn, okres, start)
-        ):
+        po_koncu = koniec is not None and okres_po_koncu(okres, koniec)
+        if koniec is not None and po_koncu and okres != zaliczki_sposob.miesiac_3_kwartalu(koniec):
             continue
-        dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
+        # Profil po końcu nie obejmuje miesiąca 3, więc JPK za niego dotyczy, a metodę czyta się z dnia końca. Odmowa
+        # metody idzie niżej do `nie_sprawdzono`, nie znika tutaj.
+        dotyczy = True if po_koncu else podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
         if dotyczy is None:
             nie_sprawdzono.append(
                 Nieustalone(
@@ -1664,7 +1664,11 @@ def zaleglosci(
         # .jpk_kwartalny`). `None` = metody nie wolno wybrać (brak profilu
         # obejmującego okres) — złożenie i wpłata trafiają do
         # `nie_sprawdzono`, nigdy cicho na tor miesięczny.
-        metoda = podatki_profil.jpk_kwartalny(conn, okres, start)
+        metoda = (
+            podatki_profil.jpk_kwartalny_na_dzien(conn, koniec)
+            if koniec is not None and po_koncu
+            else podatki_profil.jpk_kwartalny(conn, okres, start)
+        )
         if metoda is None:
             nie_sprawdzono.append(
                 Nieustalone(
@@ -1677,6 +1681,9 @@ def zaleglosci(
                     "ponownie. " + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
                 )
             )
+            continue
+        if po_koncu and not metoda:
+            # Miesięczny podatnik po końcu nie składa JPK za miesiąc 3: ostatnim jest miesiąc końca.
             continue
         if metoda:
             # Plik JPK_V7K jest obowiązkowy za KAŻDY miesiąc kwartału (ewidencja;
