@@ -16,6 +16,9 @@ import contextlib
 import sqlite3
 from pathlib import Path
 
+from PySide6.QtWidgets import QMessageBox
+
+from eliczydlo.gui.dialogi_wspolnik import _ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
@@ -178,3 +181,63 @@ def test_odswiezenie_listy_po_zapisie_zostawia_potwierdzenie(qtbot, tmp_path, po
 
     panel._przycisk_odswiez.click()
     qtbot.waitUntil(lambda: panel._komunikat.text() == "Okresy wspólnika: 1.", timeout=10000)
+
+
+def _zaloz_okres_do_wykreslenia(qtbot, panel) -> None:
+    panel._pole_wpis.setText("2027-03-01")
+    panel._przycisk_wpis.click()
+    qtbot.waitUntil(lambda: "Zapisano wpis wspólnika" in panel._komunikat.text(), timeout=10000)
+    panel._pole_wykreslenie.setText("2027-06-30")
+    panel._przycisk_wykreslenie.click()
+    qtbot.waitUntil(lambda: "Zapisano wykreślenie wspólnika z KRS" in panel._komunikat.text(), timeout=10000)
+    qtbot.waitUntil(lambda: panel._wybor_okresu.count() == 1, timeout=10000)
+
+
+def test_chorobowa_bez_wyboru_odpowiedzi_nie_zapisuje_nie(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Pierwsza pozycja listy to „wybierz”: zapis bez wyboru nie wysyła odpowiedzi „nie”.
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    _zaloz_okres_do_wykreslenia(qtbot, panel)
+
+    zlecenia: list[object] = []
+    monkeypatch.setattr("eliczydlo.gui.polecenia.ustaw_chorobowa_wspolnika", lambda *a, **k: zlecenia.append(k))
+    assert panel._wybor_chorobowej.currentData() == ""
+    panel._przycisk_chorobowej.click()
+
+    assert panel._komunikat.text() == _ZDANIE_BEZ_ODPOWIEDZI_CHOROBOWEJ
+    qtbot.wait(300)
+    assert zlecenia == []
+
+
+def test_usuniecie_okresu_wymaga_potwierdzenia(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    _zaloz_okres_do_wykreslenia(qtbot, panel)
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    panel._przycisk_usun.click()
+    qtbot.wait(300)
+    assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", "2027-06-30")]
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    panel._przycisk_usun.click()
+    qtbot.waitUntil(lambda: "Usunięto okres wspólnika" in panel._komunikat.text(), timeout=10000)
+    assert _wiersze_okresow(sciezka_bazy) == []
+
+
+def test_wybor_okresu_wstawia_jego_daty_do_poprawki(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_wspolnik
+    _zaloz_okres_do_wykreslenia(qtbot, panel)
+
+    assert panel._pole_popraw_od.text() == "2027-03-01"
+    assert panel._pole_popraw_do.text() == "2027-06-30"
+
+    # Koniec zostaje z wybranego okresu, więc poprawka samego początku nie zamienia zamkniętego okresu w trwający.
+    panel._pole_popraw_od.setText("2027-03-02")
+    panel._przycisk_popraw.click()
+    qtbot.waitUntil(lambda: "Poprawiono okres wspólnika" in panel._komunikat.text(), timeout=10000)
+    assert _wiersze_okresow(sciezka_bazy) == [("2027-03-02", "2027-06-30")]
