@@ -3053,6 +3053,10 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
+    #: Suma płatności poza MPP już wziętych do kosztu, osobno dla każdej faktury.
+    poza_mpp: dict[int, Decimal] = {}
+    #: Faktury, dla których sankcja już wyszła: art. 108a ust. 7 liczy się raz od faktury, nie od płatności.
+    sankcja_wydana: set[int] = set()
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
         "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
@@ -3088,7 +3092,23 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             continue
         vat_pln, _brutto_pln = kwoty_pln_zakupu(conn, wiersz["faktura_id"])
         zaplata = abs(Decimal(wiersz["kwota"]))
-        if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
+        brutto = Decimal(wiersz["brutto"])
+        faktura_id = wiersz["faktura_id"]
+        powod_braku_kwoty = _powod_braku_kwoty_waluty(
+            waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
+        )
+        # Koszt wyłącza się z wpłat razem co najwyżej do brutto faktury: płatność ponad brutto nie dokłada
+        # części kosztu. Przy różnych walutach płatności i brutto nie ma wspólnej miary, więc limitu nie liczy się
+        # (kwoty i tak nie są podawane, patrz `powod_braku_kwoty`).
+        if powod_braku_kwoty is None:
+            zaplata_koszt = min(zaplata, brutto - poza_mpp.get(faktura_id, Decimal("0")))
+            poza_mpp[faktura_id] = poza_mpp.get(faktura_id, Decimal("0")) + max(zaplata_koszt, Decimal("0"))
+        else:
+            zaplata_koszt = zaplata
+        if faktura_id not in sankcja_wydana and rejestr_regul.obowiazuje_klucz(
+            rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc
+        ):
+            sankcja_wydana.add(faktura_id)
             sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
                 Decimal("0.01")
             )
@@ -3116,6 +3136,8 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     ),
                 )
             )
+        if zaplata_koszt <= 0:
+            continue
         data_wystawienia = date.fromisoformat(wiersz["data_wystawienia"])
         if (
             rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
@@ -3127,11 +3149,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 continue
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
-            brutto = Decimal(wiersz["brutto"])
-            zaplata_w_brutto = min(zaplata, brutto)
-            powod_braku_kwoty = _powod_braku_kwoty_waluty(
-                waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
-            )
+            zaplata_w_brutto = min(zaplata_koszt, brutto)
             # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
             srodek = uslugi_kpir.czy_zakup_srodkiem(conn, wiersz["faktura_id"])
             if powod_braku_kwoty is None:
@@ -3216,13 +3234,13 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     )
                 else:
                     waluta = wiersz["waluta"]
-                    czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
+                    czesc = koszt_zaksiegowany * min(zaplata_koszt, brutto) / brutto
                     tytul_koszt = (
                         f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
                     )
                     opis_kwoty = (
                         f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
-                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
+                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata_koszt, brutto), waluta)} z "
                         f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
                         f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno. "
                         f"Korekta idzie w miesiącu zapłaty {miesiac}. Gdy kosztu nie da się zmniejszyć, zwiększ "
