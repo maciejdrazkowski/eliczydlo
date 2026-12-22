@@ -3249,6 +3249,8 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)
     )
     wniosek_30a, porod = _sprawdz_wniosek_30a(wariant_wniosku, wniosek_30a_data_tekst, data_porodu_tekst)
+    if kod_swiadczenia == "311":
+        _sprawdz_wniosek_przy_311(conn, umowa_id, porod, okres_od, pola_macierzynskiego.wyrownanie_do_100)
     place_zasilki.sprawdz_pola_macierzynskiego(kod_swiadczenia, wariant_wniosku, dni_zasilku, pola_macierzynskiego)
     wyrownanie_kandydaci: list[tuple[int, Decimal, int]] = []
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
@@ -3813,6 +3815,32 @@ def _sprawdz_brak_wniosku_przy_319(conn: sqlite3.Connection, umowa_id: int, okre
                 "więc 319 w tym roku odmawia.",
                 kod="place.nieobecnosci",
             )
+
+
+def _sprawdz_wniosek_przy_311(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date | None, okres_od: date, wyrownanie_do_100: bool | None
+) -> None:
+    """Zasiłek 311 z pierwszego roku życia dodany po wniosku o wyrównanie za ten poród nie dostaje wyrównania: wniosek
+    wyrównuje tylko zasiłki, które były w programie w chwili złożenia. Odmawia przed zapisem, z drogą. Wpis z flagą
+    wniosku ma własną odmowę (`_sprawdz_wyrownanie_macierzynskiego`), a zasiłek po pierwszym roku nie należy do wniosku."""
+    if data_porodu is None or wyrownanie_do_100:
+        return
+    wniosek = place_zasilek_zus.wniosek_dla_porodu(conn, umowa_id, data_porodu)
+    if wniosek is None or not data_porodu <= okres_od < place_zasilki.koniec_pierwszego_roku_zycia(data_porodu):
+        return
+    if wniosek.zasilek_id is None:
+        droga = f"cofnij wniosek nr {wniosek.id} (`place zasilek-zus wniosek-wyrownania-usun --id {wniosek.id}`)"
+    else:
+        droga = (
+            f"cofnij wniosek przez usunięcie wpisu 311 nr {wniosek.zasilek_id}, z którym go złożono "
+            f"(`place zasilek-zus usun --id {wniosek.zasilek_id}`)"
+        )
+    raise NieprawidloweDaneError(
+        f"Wniosek o wyrównanie do 100 % za poród {data_porodu.isoformat()} jest już złożony i nie obejmie tego zasiłku 311: "
+        "wyrównuje tylko zasiłki z pierwszego roku, które były w programie w chwili złożenia. "
+        f"Droga: {droga}, dodaj zasiłek, złóż wniosek ponownie.",
+        kod="place.nieobecnosci",
+    )
 
 
 def _sprawdz_wyrownanie_macierzynskiego(

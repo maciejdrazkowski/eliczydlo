@@ -1284,6 +1284,69 @@ def test_wyrownanie_798_18_ta_sama_kwota_w_liscie_pit_i_odmowie_rsa_dra(tmp_path
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
 
 
+def _wniosek_bez_wpisu_na_grudzien(cfg, conn, kontekst, umowa_id: int) -> int:
+    # Zasiłek 311 art. 30a za 1–10.11.2026 (poród 20.11.2025, pierwszy rok do 20.11.2026) bez wniosku, potem wniosek
+    # bez wpisu za grudzień 2026. Wniosek wyrównuje ten zasiłek, a kwotę 18,5 % idzie na listę grudnia.
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-10",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-11-20",
+    ).id
+
+
+def test_311_dodany_po_wniosku_za_ten_porod_odmawia_z_droga_bez_wiersza(tmp_path, conn, kontekst):
+    # Wniosek bez wpisu objął zasiłek z 1–10.11.2026. Drugi zasiłek 311 z 15–16.11.2026 (w pierwszym roku, bez nakładania)
+    # nie dostałby wyrównania, więc program odmawia przed zapisem i podaje drogę: cofnij wniosek, dodaj, złóż ponownie.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wniosek_bez_wpisu_na_grudzien(cfg, conn, kontekst, umowy[0])
+    with pytest.raises(NieprawidloweDaneError, match="cofnij wniosek nr 1") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="311",
+                wariant_wniosku="art_30a",
+                okres_od_tekst="2026-11-15",
+                okres_do_tekst="2026-11-16",
+                data_porodu_tekst="2025-11-20",
+                wniosek_30a_data_tekst="2025-11-25",
+            ),
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
+
+
+def test_wniosek_nie_odmawia_311_po_pierwszym_roku_ani_311_z_flaga_wniosku(tmp_path, conn, kontekst):
+    # Odmowa z drogą dotyczy tylko 311 w pierwszym roku bez flagi. Zasiłek od 20.11.2026 (koniec roku) i wpis z flagą
+    # wniosku mają własne reguły, więc przechodzą przez tę kontrolę.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wniosek_bez_wpisu_na_grudzien(cfg, conn, kontekst, umowy[0])
+    uslugi_place._sprawdz_wniosek_przy_311(conn, umowy[0], date(2025, 11, 20), date(2026, 11, 20), None)
+    uslugi_place._sprawdz_wniosek_przy_311(conn, umowy[0], date(2025, 11, 20), date(2026, 11, 15), True)
+
+
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
     # Poród 1.06.2026: pierwszy rok kończy się 1.06.2027, a zasiłek jest w listopadzie 2026. Wyrównanie wcześniej odmawia.
     cfg = _cfg(tmp_path)
