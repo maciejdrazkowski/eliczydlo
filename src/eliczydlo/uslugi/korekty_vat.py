@@ -1718,11 +1718,12 @@ def _zwolnione_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
 def _dzien_skutku_zmiany_pojazdu(dzien_zmiany: date, zlozenie_vat26: str | None) -> date:
     """Dzień, od którego zmiana na pełne z ewidencją działa. Informacja VAT-26 złożona po końcu miesiąca
     zmiany (art. 86a ust. 14) odsuwa skutek do pierwszego dnia miesiąca złożenia (art. 86a ust. 13). Dla zmian
-    bez daty złożenia skutek jest w dniu zmiany."""
+    bez daty złożenia skutek jest w dniu zmiany. Termin to koniec miesiąca przesunięty na dzień roboczy (art. 12 § 5
+    Ordynacji podatkowej), więc złożenie w pierwszym dniu roboczym po weekendzie czy święcie jest w terminie."""
     if zlozenie_vat26 is None:
         return dzien_zmiany
     zlozenie = date.fromisoformat(zlozenie_vat26)
-    if zlozenie > _koniec_miesiaca(_okres_dnia(dzien_zmiany)):
+    if zlozenie > terminarz_model.przesun_na_dzien_roboczy(_koniec_miesiaca(_okres_dnia(dzien_zmiany))):
         return date(zlozenie.year, zlozenie.month, 1)
     return dzien_zmiany
 

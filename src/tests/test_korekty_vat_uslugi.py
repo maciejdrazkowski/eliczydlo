@@ -3192,6 +3192,20 @@ def test_pojazd_zmiana_na_pelne_ze_spozniona_vat26_przesuwa_k44_na_miesiac_zloze
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-08": Decimal("7858.33")}
 
 
+def test_pojazd_vat26_w_pierwszym_dniu_roboczym_po_niedzieli_jest_w_terminie(conn):
+    # Zmiana 10.05.2026 na pełne z ewidencją, VAT-26 złożony 01.06.2026. Koniec maja to 31.05.2026, niedziela, więc
+    # termin z art. 12 § 5 Ordynacji przesuwa się na poniedziałek 01.06.2026. Złożenie jest w terminie, skutek idzie od maja.
+    # Miesiące od 01.2025 do 05.2026: 16, pozostało 60 − 16 = 44. K_44 = 23 000 × (1 − 0,5) × 44 / 60 = 8 433,33 zł.
+    faktura = _pojazd_50_proc_nabyty_01_2025(conn)
+
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 5, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 1),
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-05": Decimal("8433.33")}
+
+
 def test_pojazd_zmiana_na_pelne_z_ewidencja_bez_daty_vat26_to_odmowa(conn):
     # Bez daty złożenia VAT-26 program nie wie, od którego miesiąca pojazd jest wyłącznie firmowy (art. 86a ust. 13
     # ustawy o VAT), więc odmawia i nie zapisuje zmiany ani K_44.
