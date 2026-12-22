@@ -17,15 +17,28 @@ ODLICZENIA = ("pelne", "pojazd-50", "proporcja-art90", "brak")
 
 
 def prawo_do_odliczenia(
-    conn: sqlite3.Connection, wybor: str | None, rok: int
+    conn: sqlite3.Connection,
+    wybor: str | None,
+    rok: int,
+    *,
+    proporcja_szacunkowa: Decimal | None = None,
 ) -> tuple[rv.PrawoDoOdliczenia, Decimal | None]:
     """Prawo i proporcja zapisywane w rejestrze według wyboru z formularza.
 
     `pojazd-50` to połowa VAT z art. 86a ust. 1, mnożona przez proporcję z art. 90, gdy program ją zna
     (pojazd w użyciu mieszanym przy sprzedaży mieszanej). Bez proporcji zostaje sama połowa.
     `proporcja-art90` to współczynnik z obrotu roku poprzedniego (`korekty_vat.proporcja_roku`).
-    Gdy program go nie ma, odmawia: nie zgaduje.
+    Gdy program go nie ma (obrót zerowy albo poniżej 30 000 zł), podatnik przyjmuje proporcję
+    wyliczoną szacunkowo (art. 90 ust. 8): podaje ją człowiek w `proporcja_szacunkowa`. Bez niej
+    program odmawia: nie zgaduje. Gdy program zna proporcję, szacunkowa jest odmową, a nie cichym
+    zastąpieniem.
     """
+    if proporcja_szacunkowa is not None and wybor != "proporcja-art90":
+        raise NieprawidloweDaneError(
+            "Proporcja szacunkowa dotyczy tylko prawa do odliczenia „proporcja-art90”. "
+            "Usuń ją albo wybierz to prawo.",
+            kod="rejestr_vat.proporcja_szacunkowa_bez_art90",
+        )
     if wybor == "pelne":
         return "pelne", None
     if wybor == "brak":
@@ -40,13 +53,27 @@ def prawo_do_odliczenia(
         return "czesciowe", udzial
     if wybor == "proporcja-art90":
         proporcja = korekty_vat.proporcja_roku(conn, rok).proporcja
-        if proporcja is None:
+        if proporcja is not None and proporcja_szacunkowa is not None:
             raise NieprawidloweDaneError(
-                f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest zerowy albo poniżej "
-                "30 000 zł, a wtedy prewspółczynnik szacunkowy podaje podatnik (art. 90 ust. 8). "
-                "Wybierz pelne, pojazd-50 albo brak.",
-                kod="rejestr_vat.nabycie_proporcja",
+                f"Za {rok} program zna proporcję z art. 90 ({proporcja}), więc proporcja szacunkowa "
+                "nie jest potrzebna. Usuń ją.",
+                kod="rejestr_vat.proporcja_szacunkowa_zbedna",
             )
+        if proporcja is None:
+            if proporcja_szacunkowa is None:
+                raise NieprawidloweDaneError(
+                    f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest zerowy albo "
+                    "poniżej 30 000 zł. Wtedy podatnik przyjmuje proporcję wyliczoną szacunkowo "
+                    "(art. 90 ust. 8): podaj ją jako proporcję szacunkową, np. 60 %, albo wybierz "
+                    "pelne, pojazd-50 albo brak.",
+                    kod="rejestr_vat.nabycie_proporcja",
+                )
+            if not Decimal("0") <= proporcja_szacunkowa <= Decimal("1"):
+                raise NieprawidloweDaneError(
+                    f"Proporcja szacunkowa {proporcja_szacunkowa} jest poza przedziałem 0–1 (0–100 %).",
+                    kod="rejestr_vat.proporcja_szacunkowa_zakres",
+                )
+            proporcja = proporcja_szacunkowa
         if proporcja == 1:
             return "pelne", None
         if proporcja == 0:

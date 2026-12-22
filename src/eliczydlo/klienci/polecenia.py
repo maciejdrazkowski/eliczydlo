@@ -2403,6 +2403,7 @@ def dodaj_zakup_zagraniczny(
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
     towar_art17: bool = False,
+    proporcja_szacunkowa: str | None = None,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
     adres_dostawcy: str | None = None,
@@ -2441,6 +2442,7 @@ def dodaj_zakup_zagraniczny(
         srodek_trwaly=srodek_trwaly,
         odliczenie=odliczenie,
         towar_art17=towar_art17,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
         potwierdzam_art_28b=potwierdzam_art_28b,
@@ -2456,6 +2458,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     kontekst: Kontekst,
     rodzaj_zmiany: str | None = None,
     vat_zaksiegowany: str | None = None,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
@@ -2469,6 +2472,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
         odliczenie=odliczenie,
         rodzaj_zmiany=rodzaj_zmiany,
         vat_zaksiegowany=vat_zaksiegowany,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -11632,6 +11636,7 @@ def zapisz_wnt_ue(
     odliczenie: str | None,
     *,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -11649,6 +11654,7 @@ def zapisz_wnt_ue(
         odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -11663,6 +11669,7 @@ def zapisz_import_ue(
     odliczenie: str | None,
     *,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -11674,6 +11681,7 @@ def zapisz_import_ue(
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -11684,10 +11692,15 @@ def ustaw_odliczenie_nabycia_ue(
     odliczenie: str | None,
     *,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        odliczenie=odliczenie,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 

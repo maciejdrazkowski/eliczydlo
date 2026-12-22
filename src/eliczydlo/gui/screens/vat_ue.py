@@ -82,6 +82,8 @@ class _Formularz:
     stawka: QComboBox
     rodzaj: QComboBox
     odliczenie: QComboBox
+    #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
+    proporcja_szacunkowa: QLineEdit | None = None
 
 
 def _formularz(
@@ -119,8 +121,13 @@ def _formularz(
         uklad.addRow(QLabel("Stawka VAT (%)"), wybor_stawki)
     if rodzaj:
         uklad.addRow(QLabel("Rodzaj dowodu"), wybor_rodzaju)
+    edycja_proporcji: QLineEdit | None = None
     if odliczenie:
         uklad.addRow(QLabel("Prawo do odliczenia VAT"), wybor_odliczenia)
+        # Gdy program nie zna proporcji z art. 90, podatnik podaje szacunkową (art. 90 ust. 8). Puste to brak.
+        edycja_proporcji = QLineEdit()
+        edycja_proporcji.setPlaceholderText("np. 0,6, gdy program nie zna proporcji z art. 90")
+        uklad.addRow(QLabel("Proporcja szacunkowa (art. 90 ust. 8), ułamek"), edycja_proporcji)
     return _Formularz(
         widget=widget,
         uklad=uklad,
@@ -128,6 +135,7 @@ def _formularz(
         stawka=wybor_stawki,
         rodzaj=wybor_rodzaju,
         odliczenie=wybor_odliczenia,
+        proporcja_szacunkowa=edycja_proporcji,
     )
 
 
@@ -376,6 +384,7 @@ class EkranVatUe(QWidget):
             f["kurs"].text().strip() or None,
             f["tabela"].text().strip() or None,
             self._wnt.odliczenie.currentData(),
+            proporcja_szacunkowa=self._wnt.proporcja_szacunkowa.text().strip() or None,
             opis="Nabycie WNT",
         )
 
@@ -392,6 +401,7 @@ class EkranVatUe(QWidget):
             f["kwota"].text().strip(),
             self._import.stawka.currentText(),
             self._import.odliczenie.currentData(),
+            proporcja_szacunkowa=self._import.proporcja_szacunkowa.text().strip() or None,
             opis="Import towarów",
         )
 
@@ -492,6 +502,7 @@ class EkranVatUe(QWidget):
             polecenia.ustaw_odliczenie_nabycia_ue,
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
+            proporcja_szacunkowa=self._odliczenie_nabycia.proporcja_szacunkowa.text().strip() or None,
             opis="Prawo do odliczenia nabycia",
         )
 

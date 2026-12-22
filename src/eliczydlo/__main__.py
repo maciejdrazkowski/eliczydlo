@@ -891,6 +891,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
             adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
     except (
         ValueError,
@@ -9644,6 +9645,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -9670,6 +9672,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             stawka_vat=args.stawka,
             odliczenie=args.odliczenie,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -9692,6 +9695,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
             nabycie_id=args.id,
             odliczenie=args.odliczenie,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
     finally:
@@ -9715,6 +9719,17 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dodaj_proporcje_szacunkowa(parser: argparse.ArgumentParser) -> None:
+    """Proporcja szacunkowa (art. 90 ust. 8) dla wyboru `proporcja-art90`. Podatnik bez obrotu roku poprzedniego
+    podaje ją sam; bez niej usługa odmawia, bo program nie zgaduje."""
+    parser.add_argument(
+        "--proporcja-szacunkowa",
+        default=None,
+        metavar="UŁAMEK",
+        help="proporcja szacunkowa z art. 90 ust. 8, gdy program nie ma proporcji (np. 0,6); tylko z proporcja-art90",
+    )
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -9729,6 +9744,7 @@ def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> 
             odliczenie=args.odliczenie,
             rodzaj_zmiany=args.rodzaj.replace("-", "_") if args.rodzaj else None,
             vat_zaksiegowany=args.vat_zaksiegowany,
+            proporcja_szacunkowa=args.proporcja_szacunkowa,
         )
         print(f"Prawo do odliczenia importu usług zapisane dla faktury zakupu id={args.faktura}: {args.odliczenie}.")
     finally:
@@ -16294,6 +16310,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT z importu (art. 86, 86a, 88, 90): wymagane, gdy import ma VAT",
     )
+    _dodaj_proporcje_szacunkowa(zagraniczny_parser)
     zagraniczny_parser.add_argument(
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
     )
@@ -20455,6 +20472,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    _dodaj_proporcje_szacunkowa(nabycie_wnt_parser)
     nabycie_import_parser = rejestr_vat_sub.add_parser(
         "nabycie-import",
         help="import towarów rozliczany w deklaracji (art. 33a): K_25/K_26, K_42/K_43",
@@ -20473,6 +20491,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
+    _dodaj_proporcje_szacunkowa(nabycie_import_parser)
     nabycie_odliczenie_parser = rejestr_vat_sub.add_parser(
         "nabycie-odliczenie",
         help="prawo do odliczenia dla nabycia z UE zapisanego bez niego: bez tego JPK za jego okres odmawia",
@@ -20486,6 +20505,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
     )
+    _dodaj_proporcje_szacunkowa(nabycie_odliczenie_parser)
     nabycie_usun_parser = rejestr_vat_sub.add_parser(
         "nabycie-usun",
         help="usuwa nabycie z UE zapisane po błędzie (np. z numerem VAT UE spoza XSD); odmawia, gdy VAT-UE albo JPK za okres złożone",
@@ -20520,6 +20540,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="VAT nieodliczony, który przy księgowaniu wszedł do kosztu KPiR (0 albo kwota do VAT importu); "
         "podaj tylko wtedy, gdy polecenie o to poprosi",
     )
+    _dodaj_proporcje_szacunkowa(import_uslug_odliczenie_parser)
     dowod_wdt_parser = rejestr_vat_sub.add_parser(
         "dowod-wdt",
         help="dowód wywozu dla faktury WDT albo eksportu: stawka 0 %% w deklaracji tylko z dowodem do terminu",
