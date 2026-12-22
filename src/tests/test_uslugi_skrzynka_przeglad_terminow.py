@@ -172,6 +172,21 @@ def test_zaliczka_za_grudzien_zostaje_gdy_spolka_od_2027_jest_na_ryczalcie(spolk
     assert cit8[0].termin == date(2027, 3, 31)
 
 
+def test_odnotowane_zeznanie_nie_zdejmuje_zaliczki_za_ostatni_miesiac(spolka_maly_2026):
+    """CIT-8 za 2026 złożony 10.01.2027, a podatek jeszcze nie zapłacony. Zaliczka za grudzień (termin 20.01.2027)
+    zostaje, a jej zdanie podaje warunek z art. 25 ust. 1a ustawy o CIT: nie wpłaca się jej tylko przy złożeniu zeznania
+    przed terminem i zapłacie podatku. Program zapłaty nie widzi, więc pozycja nie znika po samym złożeniu."""
+    zlozenia_model.zapisz(
+        spolka_maly_2026.conn, kanal="inny", rodzaj="CIT-8", zlozono="2027-01-10", okres="2026"
+    )
+
+    pozycje = _skrzynka_w_dniu(spolka_maly_2026, date(2027, 1, 12)).pozycje
+
+    zaliczka = [p for p in pozycje if p.termin == date(2027, 1, 20) and "za 2026-12" in p.tytul]
+    assert len(zaliczka) == 1
+    assert "art. 25 ust. 1a ustawy o CIT" in zaliczka[0].zdanie
+
+
 def test_cit8_za_rok_ryczaltowy_nie_wraca_po_wyjsciu_z_ryczaltu(spolka_ryczalt_od_2025):
     """Spółka na ryczałcie w 2025 i 2026, klasyczna od 1.01.2027. Rok 2026 rozlicza ryczałt, więc dnia 5.01.2027
     Skrzynka nie pokazuje CIT-8 za 2026 ani zaliczki za grudzień 2026 (termin 20.01.2027), chociaż dziś spółka jest klasyczna."""

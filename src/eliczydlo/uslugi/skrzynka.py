@@ -1149,15 +1149,17 @@ def _termin_zaliczki_cit(
     """`(termin, None)` albo `(None, brak)` dla najbliższej zaliczki CIT.
 
     Zaliczka za ostatni miesiąc albo kwartał roku podatkowego ma termin już w następnym roku, więc
-    najpierw liczą się miesiące okresu, który skończył się przed `dzisiaj`. Odpada on, gdy odnotowano
-    złożenie CIT-8 za ten okres: zaliczki za ostatni miesiąc wtedy się nie wpłaca (art. 25 ust. 1a ustawy o CIT)."""
+    najpierw liczą się miesiące okresu, który skończył się przed `dzisiaj`. Odnotowane złożenie CIT-8 za ten okres
+    nie zdejmuje zaliczki: zaliczki za ostatni miesiąc nie wpłaca się tylko przy zapłacie podatku (art. 25 ust. 1a
+    ustawy o CIT), a program zapłaty nie widzi, więc termin zostaje z warunkiem w zdaniu."""
     zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
-        if not _spolka_ryczalt(conn, poprzedni.data_do) and poprzedni.id not in _okresy_zlozone(
-            conn, zlozenia_model.WARUNEK_CIT8
-        ):
-            termin, _ = _termin_zaliczki_okresu(cfg, conn, poprzedni, dzisiaj, koniec)
+        if not _spolka_ryczalt(conn, poprzedni.data_do):
+            zeznanie = poprzedni.id in _okresy_zlozone(conn, zlozenia_model.WARUNEK_CIT8)
+            termin, _ = _termin_zaliczki_okresu(
+                cfg, conn, poprzedni, dzisiaj, koniec, zeznanie_zlozone=zeznanie
+            )
             if termin is not None:
                 return termin, None
     okres = ksiegi_model.okres_dla_daty(conn, dzisiaj)
@@ -1172,12 +1174,22 @@ def _termin_zaliczki_cit(
     return _termin_zaliczki_okresu(cfg, conn, okres, dzisiaj, koniec)
 
 
+#: Warunek z art. 25 ust. 1a ustawy o CIT dopisany do terminu zaliczki, gdy zeznanie za okres już odnotowano.
+_DOPISEK_ZEZNANIE_ZLOZONE = (
+    "Zeznanie za ten okres odnotowano, ale zaliczki za ostatni miesiąc nie wpłaca się tylko wtedy, gdy zeznanie "
+    "złożono przed tym terminem i zapłacono podatek (art. 25 ust. 1a ustawy o CIT). Program nie widzi zapłaty, "
+    "więc pozycja zostaje do terminu."
+)
+
+
 def _termin_zaliczki_okresu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     okres: ksiegi_model.OkresObrotowy,
     dzisiaj: date,
     koniec: date | None,
+    *,
+    zeznanie_zlozone: bool = False,
 ) -> tuple[tuple[date, str] | None, _BrakTerminu | None]:
     """Najbliższy niemniony termin zaliczki CIT z miesięcy jednego okresu obrotowego.
 
@@ -1206,7 +1218,8 @@ def _termin_zaliczki_okresu(
         )
         ustawowa = date(rok_t, numer_t, dzien)
         if terminarz_model.przesun_na_dzien_roboczy(ustawowa) >= dzisiaj:
-            return (ustawowa, f"{opis} za {miesiac} (narastająco)"), None
+            dopisek = f"\n{_DOPISEK_ZEZNANIE_ZLOZONE}" if zeznanie_zlozone else ""
+            return (ustawowa, f"{opis} za {miesiac} (narastająco){dopisek}"), None
     return None, _brak_dalszych_zaliczek(okres.nazwa)
 
 
