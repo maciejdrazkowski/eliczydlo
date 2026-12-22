@@ -647,12 +647,22 @@ def test_zestawienie_pokazuje_zawiadomienie_i_pozycje(conn):
         kwota=Decimal("5000"), rok_zysku=None, opis="x",
     )
     zestawienie = uslugi_estonski.zestawienie(conn, rok=2027)
-    assert zestawienie.zawiadomienia == ()
+    # ZAW-RD od 1.01.2026 obowiązuje w 2027 (art. 28f ust. 1 CIT): to zawiadomienie, a nie brak.
+    assert [z.okres_od for z in zestawienie.zawiadomienia] == [_OKRES]
     assert len(zestawienie.podstawy) == 1
     assert zestawienie.podstawy[0].ryczalt_grosze == 50000
     zestawienie_2026 = uslugi_estonski.zestawienie(conn, rok=2026)
     assert [z.okres_od for z in zestawienie_2026.zawiadomienia] == [_OKRES]
     assert zestawienie_2026.oswiadczenia[_OKRES.isoformat()] == _WSZYSTKIE_TAK
+
+
+def test_zawiadomienie_obowiazuje_w_latach_ryczałtu_i_przedluzeniu(conn):
+    _ryczalt(conn)
+    # Ryczałt od 2026 trwa 4 lata i przedłuża się (art. 28f ust. 1–2 CIT): 2027 i 2030 mają to samo zawiadomienie.
+    for rok in (2026, 2027, 2030):
+        assert [z.okres_od for z in uslugi_estonski.zestawienie(conn, rok=rok).zawiadomienia] == [_OKRES]
+    # Przed pierwszym rokiem ryczałtu zawiadomienia nie ma.
+    assert uslugi_estonski.zestawienie(conn, rok=2025).zawiadomienia == ()
 
 
 def _podzial_2027(conn):

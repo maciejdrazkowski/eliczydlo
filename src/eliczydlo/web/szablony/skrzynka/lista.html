@@ -36,6 +36,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
     <label>Rodzaj <select name="rodzaj" required>
+      <option value="" disabled selected>— wybierz rodzaj —</option>
       <option value="wpis_krs">wpis do KRS</option>
       <option value="zbycie_udzialow">zbycie udziałów</option>
       <option value="zmiana_krs">zmiana w KRS</option>
@@ -60,6 +61,7 @@
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
     <label>Dzień otwarcia <input type="date" name="data" required></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <label>Potwierdzenie: wpisz dokładnie „OTWORZ LIKWIDACJE” i dzień otwarcia (np. OTWORZ LIKWIDACJE 2027-09-30) <input type="text" name="potwierdzenie" required autocomplete="off"></label>
     <button class="przycisk" type="submit">Otwórz likwidację</button>
   </form>
 </section>

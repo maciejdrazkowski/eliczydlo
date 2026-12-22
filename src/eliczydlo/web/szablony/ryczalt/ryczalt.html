@@ -105,8 +105,8 @@
 
 <section aria-labelledby="naglowek-jpk">
   <div class="karta-naglowek"><h2 id="naglowek-jpk">JPK_EWP(4) za okres</h2></div>
-  <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików i przed zapisem przechodzi walidację wobec schematu MF. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
-  {% if wynik_jpk %}{{ komunikat("blad" if wynik_jpk.blad else "ok", wynik_jpk.tekst) }}{% endif %}
+  <p class="przytlumiony">Plik powstaje lokalnie w katalogu bieżących plików, przed zapisem przechodzi walidację wobec schematu MF i jest pobierany od razu. Okres bez wpisów jest odmową: schemat nie przyjmuje pustego pliku.</p>
+  {% if wynik_jpk %}{{ komunikat("blad", wynik_jpk.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/jpk-ewp">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_jpk }}">
@@ -116,7 +116,7 @@
     <input type="date" id="jpk-do" name="do" required>
     <label><input type="checkbox" id="jpk-pierwsze" name="pierwsze_zlozenie" value="on"> Pierwsze złożenie (CelZlozenia 1): tylko za pełny, zakończony rok, za który podatnik ma obowiązek JPK_EWP</label>
     <label><input type="checkbox" id="jpk-korekta" name="korekta" value="on"> Korekta (CelZlozenia 2): tylko za rok z pierwszym plikiem w dzienniku</label>
-    <button type="submit" id="przycisk-jpk">Wygeneruj JPK_EWP(4)</button>
+    <button type="submit" id="przycisk-jpk">Wygeneruj i pobierz JPK_EWP(4)</button>
   </form>
 </section>
 
@@ -135,7 +135,7 @@
 
 <section aria-labelledby="naglowek-zaliczka-kwartalna">
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka-kwartalna">Zaliczka za kwartał</h2></div>
-  <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z ostatniego dnia roku poprzedniego podaje użytkownik.</p>
+  <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego podaje użytkownik.</p>
   {% if wynik_kwartalnej %}{{ komunikat("blad" if wynik_kwartalnej.blad else "ok", wynik_kwartalnej.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/zaliczka-kwartalna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -144,7 +144,7 @@
     <input type="text" id="kwartalna-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2027">
     <label for="kwartalna-kwartal">Kwartał (1 do 4)</label>
     <input type="text" id="kwartalna-kwartal" name="kwartal" required inputmode="numeric" autocomplete="off" placeholder="1">
-    <label for="kwartalna-kurs">Kurs NBP euro z ostatniego dnia roku poprzedniego (wymagany poza rokiem rozpoczęcia działalności)</label>
+    <label for="kwartalna-kurs">Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (wymagany poza rokiem rozpoczęcia działalności)</label>
     <input type="text" id="kwartalna-kurs" name="kurs_euro" inputmode="decimal" autocomplete="off" placeholder="4,3770">
     <button type="submit" id="przycisk-kwartalna">Policz zaliczkę za kwartał</button>
   </form>
@@ -180,7 +180,7 @@
 
 <section aria-labelledby="naglowek-pit28">
   <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
-  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu.</p>
+  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu i jest pobierane od razu; sumy, które w nim są, pokazuje wydruk powyżej.</p>
   {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
   <form method="post" action="/ryczalt/pit28">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -189,13 +189,13 @@
     <input type="text" id="pit28-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
     <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
   </form>
-  {% if wynik_pit28_xml %}{% if wynik_pit28_xml.blad %}{{ komunikat("blad", wynik_pit28_xml.tekst) }}{% else %}<pre id="zeznanie-pit28-xml">{{ wynik_pit28_xml.tekst }}</pre>{% endif %}{% endif %}
+  {% if wynik_pit28_xml %}{{ komunikat("blad", wynik_pit28_xml.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/pit28-xml">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28_xml }}">
     <label for="pit28-xml-rok">Rok</label>
     <input type="text" id="pit28-xml-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
-    <button type="submit" id="przycisk-pit28-xml">Zapisz zeznanie PIT-28 (XML)</button>
+    <button type="submit" id="przycisk-pit28-xml">Zapisz i pobierz zeznanie PIT-28 (XML)</button>
   </form>
 </section>
 {% endblock %}

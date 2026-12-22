@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+from pathlib import Path
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
@@ -36,6 +37,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
     NakladkaZajetosci,
@@ -101,8 +103,8 @@ class _PrzychodDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Dopisz przychód ryczałtowca")
 
-        self._data = QDateEdit(QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD")
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("1234,56")
         self._punkt = QComboBox()
@@ -136,8 +138,8 @@ class _PrzychodDialog(QDialog):
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
 
-    def data(self) -> date:
-        return _data_z_pola(self._data)
+    def data(self) -> date | None:
+        return _data_z_tekstu(self._data)
 
     def kwota(self) -> str:
         return self._kwota.text().strip()
@@ -259,7 +261,7 @@ class _KwartalnaDialog(QDialog):
         formularz.addRow("Rok", self._rok)
         formularz.addRow("Kwartał", self._kwartal)
         formularz.addRow(
-            "Kurs NBP euro z ostatniego dnia roku poprzedniego (puste, gdy działalność zaczęła się w tym roku)",
+            "Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku)",
             self._kurs,
         )
 
@@ -381,8 +383,8 @@ class _KorektaDialog(QDialog):
         self._nr.setPlaceholderText("np. 12")
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("1234,56")
-        self._data = QDateEdit(QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD")
         self._dowod = QLineEdit()
         self._wpis_inny, self._data_wpisu = _pole_daty_wpisu()
 
@@ -409,8 +411,8 @@ class _KorektaDialog(QDialog):
     def kwota(self) -> str:
         return self._kwota.text().strip()
 
-    def data(self) -> date:
-        return _data_z_pola(self._data)
+    def data(self) -> date | None:
+        return _data_z_tekstu(self._data)
 
     def dowod(self) -> str:
         return self._dowod.text().strip()
@@ -465,6 +467,15 @@ class _OkresJpkDialog(QDialog):
         return self._korekta.isChecked()
 
 
+def _data_z_tekstu(pole: QLineEdit) -> date | None:
+    """Data RRRR-MM-DD z pola tekstowego. Pusta albo zła data to `None`: okno nie podstawia dzisiejszej
+    daty za człowieka, a wołający odmawia z komunikatem."""
+    try:
+        return date.fromisoformat(pole.text().strip())
+    except ValueError:
+        return None
+
+
 def _data_z_pola(pole: QDateEdit) -> date:
     """`QDate.toPython()` w stubach PySide6 to `object` (jedna sygnatura dla QDate, QDateTime
     i QTime). `assert` zawęża to do `date` w runtime, tak jak w `gui/kreator_faktury.py`."""
@@ -473,11 +484,12 @@ def _data_z_pola(pole: QDateEdit) -> date:
     return wynik
 
 
-def tekst_jpk_zapisany(plik: WynikJpkEwp) -> str:
+def tekst_jpk_zapisany(plik: WynikJpkEwp, *, miejsce: str) -> str:
     """Komunikat po zapisie pliku: wiersze, suma i CelZlozenia, żeby użytkownik widział,
-    czy plik jest pierwszym złożeniem, czy na żądanie. Program niczego nie wysyła."""
+    czy plik jest pierwszym złożeniem, czy na żądanie. `miejsce` to `opis_pliku`: w oknie
+    zdalnym nazwa z dopiskiem „na serwerze”. Program niczego nie wysyła."""
     return (
-        f"Plik {plik.sciezka.name}: wierszy {plik.liczba_wierszy}, suma przychodów "
+        f"Plik {miejsce}: wierszy {plik.liczba_wierszy}, suma przychodów "
         f"{formatuj_kwote(plik.suma)}, CelZlozenia {plik.cel_zlozenia}. "
         "Plik nie został wysłany do urzędu."
     )
@@ -597,11 +609,16 @@ class EkranRyczalt(QWidget):
         pasek_akcji.addWidget(self._przycisk_pit28_xml)
         pasek_akcji.addStretch()
 
+        self._panel_jpk = PanelPlikowSerwera(watek, self, nazwa_rodzaju="JPK_EWP(4)")
+        self._panel_pit28_xml = PanelPlikowSerwera(watek, self, nazwa_rodzaju="zeznanie PIT-28")
+
         karta = Karta(f"Ewidencja {self._rok}")
         self.tytul_karty = karta.tytul
         karta.dodaj(_owin(pasek_akcji))
         karta.dodaj(self._tabela)
         karta.dodaj(self._suma)
+        karta.dodaj(self._panel_jpk)
+        karta.dodaj(self._panel_pit28_xml)
 
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
@@ -678,12 +695,16 @@ class EkranRyczalt(QWidget):
         dialog = _PrzychodDialog(parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        data_uzyskania = dialog.data()
+        if data_uzyskania is None:
+            QMessageBox.warning(self, "Dopisz przychód", "Podaj datę uzyskania przychodu w formacie RRRR-MM-DD.")
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_DODAJ,
             polecenia.dodaj_przychod_ryczalt,
-            data_uzyskania=dialog.data(),
+            data_uzyskania=data_uzyskania,
             kwota=dialog.kwota(),
             punkt=dialog.punkt(),
             numer_dowodu=dialog.dowod(),
@@ -781,6 +802,10 @@ class EkranRyczalt(QWidget):
         except ValueError:
             QMessageBox.warning(self, "Skoryguj wpis", "Nr wpisu musi być liczbą z kolumny „Nr”.")
             return
+        data_uzyskania = dialog.data()
+        if data_uzyskania is None:
+            QMessageBox.warning(self, "Skoryguj wpis", "Podaj datę uzyskania korekty w formacie RRRR-MM-DD.")
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -789,7 +814,7 @@ class EkranRyczalt(QWidget):
             id_wpisu=nr,
             kwota=dialog.kwota(),
             numer_dowodu=dialog.dowod(),
-            data_uzyskania=dialog.data(),
+            data_uzyskania=data_uzyskania,
             data_wpisu=dialog.data_wpisu(),
         )
 
@@ -903,7 +928,10 @@ class EkranRyczalt(QWidget):
         elif id_polecenia == _POL_JPK:
             plik: WynikJpkEwp = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "JPK_EWP(4) zapisany", tekst_jpk_zapisany(plik))
+            self._panel_jpk.ustaw_pliki([plik.sciezka])
+            QMessageBox.information(
+                self, "JPK_EWP(4) zapisany", tekst_jpk_zapisany(plik, miejsce=self._opis(plik.sciezka))
+            )
         elif id_polecenia == _POL_ZALICZKA:
             zaliczka: ZaliczkaRyczaltu = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
@@ -927,13 +955,23 @@ class EkranRyczalt(QWidget):
         elif id_polecenia == _POL_PIT28_XML:
             zeznanie: ZeznaniePit28Xml = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Zeznanie PIT-28 zapisane", tekst_zeznania_pit28(zeznanie))
+            self._panel_pit28_xml.ustaw_pliki([zeznanie.sciezka])
+            QMessageBox.information(
+                self,
+                "Zeznanie PIT-28 zapisane",
+                tekst_zeznania_pit28(zeznanie, miejsce=self._opis(zeznanie.sciezka)),
+            )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _opis(self, sciezka: Path) -> str:
+        """Plik wyniku w komunikacie: na zdalnym oknie nazwa z dopiskiem „na serwerze”, bo ścieżka serwera
+        nic na laptopie nie mówi (`opis_pliku`)."""
+        return opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._przycisk_przychod.setEnabled(not zajety)

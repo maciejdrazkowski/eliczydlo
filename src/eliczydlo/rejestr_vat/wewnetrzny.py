@@ -279,7 +279,25 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int,
                 dokument.powod_braku_vat,
             ),
         )
-        return wymagany_lastrowid(cur), dowod
+        rejestr_id = wymagany_lastrowid(cur)
+        # Dokument nie jest poprawiany, tylko anulowany: ślad zapisu w dzienniku pozwala ustalić,
+        # kto i kiedy wpisał dokument do JPK. Wpis idzie w tej samej transakcji co INSERT.
+        dziennik.zapisz(
+            conn,
+            "rejestr_vat.dokument_wewnetrzny.zapis",
+            "rejestr_vat_wewnetrzny",
+            dane_po={
+                "dowod_sprzedazy": dowod,
+                "okres": dokument.okres,
+                "data_zdarzenia": dokument.data_zdarzenia.isoformat(),
+                "rodzaj": dokument.rodzaj,
+                "wartosc": str(dokument.wartosc),
+                "stawka": dokument.stawka,
+                **kolumny_k,
+            },
+            encja_id=rejestr_id,
+        )
+        return rejestr_id, dowod
 
 
 #: Kolumny dokumentu WEW zapisywane w dzienniku przy anulowaniu (kwoty K zostają w śladzie).

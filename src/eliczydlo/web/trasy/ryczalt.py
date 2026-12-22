@@ -12,6 +12,7 @@ wraca jako treść strony, nie jako 500.
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Form, Request, Response
@@ -22,6 +23,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.web import ekrany, formaty, operacje
 from eliczydlo.web.ekrany import otworz
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
 EKRAN = ekrany.Ekran(klucz="ryczalt", sciezka="/ryczalt")
@@ -343,7 +345,8 @@ def post_jpk_ewp(
     korekta: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """JPK_EWP(4) za okres: generowanie, walidacja wobec schematu MF i zapis pliku."""
+    """JPK_EWP(4) za okres: generowanie, walidacja wobec schematu MF, zapis pliku i jego pobranie.
+    Plik zapisany w dzienniku oddaje się od razu, bo kolejne wygenerowanie zmieniłoby CelZlozenia."""
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -357,19 +360,17 @@ def post_jpk_ewp(
                 korekta=korekta == "on",
                 kontekst=kon.kontekst("strona: JPK_EWP(4)"),
             )
-            return {
-                "tekst": f"JPK_EWP(4) zapisany jako {wynik.sciezka.name}: "
-                f"wierszy {wynik.liczba_wierszy}, suma przychodów {formaty.kwota(wynik.suma)}, "
-                f"CelZlozenia {wynik.cel_zlozenia}."
-            }
+            return {"plik": str(wynik.sciezka)}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_jpk_ewp", token_operacji, wykonaj)
-        return _strona(
-            request,
-            kon,
-            wynik_jpk=_widok_wyniku(wynik, stan),
-            status=409 if stan == "w_toku" else 200,
-        )
+        if "plik" not in wynik:
+            return _strona(
+                request,
+                kon,
+                wynik_jpk=_widok_wyniku(wynik, stan),
+                status=409 if stan == "w_toku" else 200,
+            )
+        return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/ryczalt/zaliczka")
@@ -519,7 +520,8 @@ def post_pit28_xml(
     rok: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Zeznanie PIT-28(28) w XML za rok do `dane/eksport` (ta sama usługa co CLI `ryczalt pit28 --xml`)."""
+    """Zeznanie PIT-28(28) w XML za rok: zapis do `dane/eksport` i pobranie tego pliku (ta sama usługa co
+    CLI `ryczalt pit28 --xml`). Sumy, które trafiają do pliku, są na wydruku PIT-28 tej strony."""
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -530,15 +532,17 @@ def post_pit28_xml(
                 rok=_liczba(rok, "Rok"),
                 kontekst=kon.kontekst("strona: zeznanie PIT-28 ryczałtu"),
             )
-            return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie)}
+            return {"plik": str(zeznanie.sciezka)}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj)
-        return _strona(
-            request,
-            kon,
-            wynik_pit28_xml=_widok_wyniku(wynik, stan),
-            status=409 if stan == "w_toku" else 200,
-        )
+        if "plik" not in wynik:
+            return _strona(
+                request,
+                kon,
+                wynik_pit28_xml=_widok_wyniku(wynik, stan),
+                status=409 if stan == "w_toku" else 200,
+            )
+        return odpowiedz_plikiem(Path(wynik["plik"]), korzenie=dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/ryczalt/pit28")

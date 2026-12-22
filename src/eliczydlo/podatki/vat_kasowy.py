@@ -28,9 +28,16 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 
 _GROSZ = Decimal("0.01")
 
+#: Stawki faktury, które metoda kasowa rozkłada na zapłaty (23, 8, 5, 0 i zw). `faktury.wystaw` odmawia przed
+#: rezerwacją numeru faktury z innymi stawkami, a `wiersze_okresu` odmawia wierszom, które je już nioszą.
+STAWKI_KASOWE: tuple[str, ...] = ("23", "8", "5", "0", "zw")
+
+#: Kolumny rejestru sprzedaży poza `PARY_KOLUMN`: WDT (K_21), eksport (K_22), np I (K_11) i np II (K_11, K_12).
+#: Kwota w nich na metodzie kasowej to odmowa, bo zapłaty by ją pominęły, a `calosc` by jej nie liczył.
+_KOLUMNY_BEZ_METODY_KASOWEJ: tuple[str, ...] = ("k_11", "k_12", "k_21", "k_22")
+
 #: Pary kolumn rejestru sprzedaży objęte metodą kasową: (kolumna podstawy, kolumna VAT).
-#: Stawki 0 % i zw nie mają kolumny VAT. Faktury z innymi stawkami (np I, np II, 0 WDT,
-#: 0 EX) nie wchodzą na metodę kasową, bo `faktury.wystaw` ich nie wystawia w tym trybie.
+#: Stawki 0 % i zw nie mają kolumny VAT.
 PARY_KOLUMN: tuple[tuple[str, str | None], ...] = (
     ("k_10", None),
     ("k_13", None),
@@ -191,6 +198,14 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
     ).fetchall()
     wynik: list[tuple[dict, dict]] = []
     for faktura in faktury:
+        for kolumna in _KOLUMNY_BEZ_METODY_KASOWEJ:
+            if faktura[kolumna] is not None and Decimal(str(faktura[kolumna])) != Decimal("0"):
+                raise NieprawidloweDaneError(
+                    f"Faktura {faktura['dowod_sprzedazy']} na metodzie kasowej ma kwotę w {kolumna.upper()}, a metoda "
+                    "kasowa nie rozkłada tej stawki (np I, np II, WDT, eksport). JPK nie powstaje, dopóki faktura "
+                    "nie zostanie poprawiona.",
+                    kod="podatki.vat_kasowy_stawka",
+                )
         zaplaty = zaplaty_sprzedazy(conn, faktura["faktura_sprzedazy_id"])
         data_wykonania = date.fromisoformat(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         kwoty_faktury = {k: Decimal(faktura[k]) for k in KOLUMNY_KWOT if faktura[k] is not None}
