@@ -179,7 +179,10 @@ wołający:
   nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie. Zakup z połową VAT
   i zapisanym udziałem 50 % (bez wpisu pojazdu) liczy się w K_45 jak każdy wiersz z udziałem. Pozycja do wyjaśnień dla korekty
   z proporcji (udział nieznany, brak danych środka, zmiana przeznaczenia, zbycie) powstaje tylko wtedy, gdy korekta może być
-  różna od zera: różnica proporcji albo rok bez obrotu. Gdy proporcja roku równa się wstępnej, pozycji nie ma. Przy udziale
+  różna od zera: różnica proporcji albo rok bez obrotu. Gdy proporcja roku równa się wstępnej, pozycji nie ma. Brak danych
+  środka (rok oddania albo rodzaj) daje pozycję w pierwszym okresie każdego roku od roku po zakupie, gdy różnica za rok
+  poprzedni jest niezerowa albo nieznana: bez rodzaju przez najdłuższe 10 lat (art. 91 ust. 2), z rodzajem przez okres z
+  tego rodzaju. Uzupełnienie danych zastępuje pozycje wyliczoną kwotą. Zbyty środek po roku zbycia pozycji nie daje. Przy udziale
   nieznanym zera nie da się stwierdzić (zapisana proporcja to już kwota po udziale), więc pozycja zostaje.
   Środek z WNT albo importu towarów z częściowym prawem liczy się tym samym wzorem z danych wpisanych poleceniem
   `korekty-vat dane-srodka-nabycia` (rok oddania, miesiąc, rodzaj); bez nich albo przy udziale `nieznany` idzie do wyjaśnień
