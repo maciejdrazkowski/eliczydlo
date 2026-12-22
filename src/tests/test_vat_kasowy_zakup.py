@@ -114,7 +114,7 @@ def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawi
     )
     (zaplata_id,) = conn.execute("SELECT id FROM vat_kasowy_zaplata_zakup").fetchone()
 
-    polecenia.cofnij_zaplate_kasowo(
+    polecenia.cofnij_zaplate_kasowa(
         cfg, conn, kontekst=kontekst_testowy(), rodzaj="zakup", zaplata_id=zaplata_id,
     )
 

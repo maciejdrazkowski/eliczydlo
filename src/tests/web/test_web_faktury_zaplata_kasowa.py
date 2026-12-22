@@ -19,7 +19,6 @@ from tests.web.pomocnicze_miesiaca import wiersze
 TOKEN_SPRZEDAZ = "token-zaplata-kasowa-sprzedaz-0123456789"
 TOKEN_SPRZEDAZ_ODMOWA = "token-zaplata-kasowa-odmowa-0123456789"
 TOKEN_ZAKUP = "token-zaplata-kasowa-zakup-0123456789"
-TOKEN_COFNIJ = "token-cofnij-zaplate-kasowa-0123456789"
 
 
 def _profil_kasowy(conn) -> None:
@@ -152,21 +151,29 @@ def test_zaplata_zakupu_bez_dnia_wraca_400_i_nic_nie_zapisuje(klient, csrf_sesji
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata_zakup") == [(0,)]
 
 
-@pokrywa_mutacje("cofnij_zaplate_kasowo")
-def test_cofniecie_recznej_zaplaty_sprzedazy_usuwa_wiersz_i_zostawia_slad(klient, csrf_sesji, baza_ksiegowa):
-    _profil_kasowy(baza_ksiegowa)
-    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
-    klient.post(
+TOKEN_COFNIJ = "token-cofnij-zaplate-sprzedaz-0123456789"
+
+
+def _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id: int, kwota: str) -> None:
+    odp = klient.post(
         "/faktury-sprzedaz/zaplata-kasowa",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN_SPRZEDAZ,
             "faktura_id": str(faktura_id),
             "data_zaplaty": "2027-05-10",
-            "kwota": "4000,00",
+            "kwota": kwota,
         },
     )
-    ((zaplata_id,),) = wiersze(baza_ksiegowa, "SELECT id FROM vat_kasowy_zaplata")
+    assert odp.status_code == 200
+
+
+@pokrywa_mutacje("cofnij_zaplate_kasowa")
+def test_cofniecie_zaplaty_sprzedazy_usuwa_wiersz_i_zostawia_slad(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+    _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id, "4000,00")
+    zaplata_id = wiersze(baza_ksiegowa, "SELECT id FROM vat_kasowy_zaplata")[0][0]
 
     odp = klient.post(
         "/faktury-sprzedaz/zaplata-kasowa/cofnij",
@@ -175,13 +182,67 @@ def test_cofniecie_recznej_zaplaty_sprzedazy_usuwa_wiersz_i_zostawia_slad(klient
             "token_operacji": TOKEN_COFNIJ,
             "rodzaj": "sprzedaz",
             "zaplata_id": str(zaplata_id),
+            "potwierdzenie": f"COFNIJ sprzedaz {zaplata_id}",
         },
     )
-
     assert odp.status_code == 200
-    assert "Cofnięto zapłatę" in tekst_widoczny(odp.text)
+    # Brutto faktury 12 300,00 zł; wpisana zapłata 4 000,00 zł znika, zapłacone wracają do zera.
+    assert "4000.00 zł" in tekst_widoczny(odp.text)
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata") == [(0,)]
     assert wiersze(
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'",
     ) == [(1,)]
+
+
+@pokrywa_mutacje("cofnij_zaplate_kasowa")
+def test_odmowa_cofniecia_zwalnia_token_i_poprawione_id_wykonuje_sie_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+    _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id, "4000,00")
+    zaplata_id = wiersze(baza_ksiegowa, "SELECT id FROM vat_kasowy_zaplata")[0][0]
+
+    # Pierwsza próba z nieistniejącym numerem: usługa odmawia przed zapisem.
+    odp_zla = klient.post(
+        "/faktury-sprzedaz/zaplata-kasowa/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_COFNIJ,
+            "rodzaj": "sprzedaz",
+            "zaplata_id": "999",
+            "potwierdzenie": "COFNIJ sprzedaz 999",
+        },
+    )
+    assert odp_zla.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
+
+    # Poprawiony formularz tym samym tokenem: odmowa zwolniła token, więc operacja się wykonuje.
+    odp = klient.post(
+        "/faktury-sprzedaz/zaplata-kasowa/cofnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_COFNIJ,
+            "rodzaj": "sprzedaz",
+            "zaplata_id": str(zaplata_id),
+            "potwierdzenie": f"COFNIJ sprzedaz {zaplata_id}",
+        },
+    )
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM vat_kasowy_zaplata") == [(0,)]
+
+
+@pokrywa_mutacje("cofnij_zaplate_kasowa")
+def test_strona_pokazuje_zaplate_wpisana_recznie_z_frazami_cofniecia(klient, csrf_sesji, baza_ksiegowa):
+    _profil_kasowy(baza_ksiegowa)
+    faktura_id = _faktura_sprzedazy_kasowa(baza_ksiegowa)
+    _zapisz_zaplate_sprzedazy(klient, csrf_sesji, faktura_id, "4000,00")
+    zaplata_id = wiersze(baza_ksiegowa, "SELECT id FROM vat_kasowy_zaplata")[0][0]
+
+    odp = klient.get("/faktury-sprzedaz?rok=2027")
+    assert odp.status_code == 200
+    tekst = tekst_widoczny(odp.text)
+    assert "Zapłaty wpisane ręcznie" in tekst
+    assert "000,00 zł" in tekst
+    assert f"COFNIJ sprzedaz {zaplata_id}" in tekst

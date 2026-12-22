@@ -40,6 +40,7 @@ import re
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -170,6 +171,7 @@ def faktury_sprzedaz(request: Request) -> Response:
         )
         proby = polecenia.pobierz_otwarte_proby_ksef(kon.cfg, kon.conn, kontekst=kon.kontekst("przerwane wysyłki KSeF"))
         plany = polecenia.pobierz_plany_faktur(kon.cfg, kon.conn, kontekst=kon.kontekst("plany faktur do zatwierdzenia"))
+        zaplaty = polecenia.lista_zaplat_kasowych(kon.cfg, kon.conn, kontekst=kon.kontekst("zapłaty kasowe"))
         widok = [widok_wiersza(w, str(rok)) for w in wiersze if w_miesiacu(w.data_wystawienia, miesiac)]
         zakladki = zakladki_miesiecy([w.data_wystawienia for w in wiersze], EKRAN.sciezka, str(rok), miesiac)
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
@@ -191,10 +193,18 @@ def faktury_sprzedaz(request: Request) -> Response:
             "token_raport_kasy": operacje.nowy_token(),
             "token_usun_raport_kasy": operacje.nowy_token(),
             "token_zaplata_kasowa": operacje.nowy_token(),
-            "token_cofnij_zaplate_kasowa": operacje.nowy_token(),
-            "zaplaty_reczne": [
-                {"rodzaj": z.rodzaj, "id": str(z.id), "faktura": z.numer_faktury, "data": z.data_zaplaty, "kwota": z.kwota_brutto}
-                for z in polecenia.lista_zaplat_kasowych(kon.conn)
+            "zaplaty": [
+                {
+                    "rodzaj": z.rodzaj,
+                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "id": str(z.id),
+                    "data": z.data_zaplaty,
+                    "kwota": kwota(Decimal(z.kwota_brutto)),
+                    "faktura": z.numer_faktury,
+                    "fraza": f"COFNIJ {z.rodzaj} {z.id}",
+                    "token": operacje.nowy_token(),
+                }
+                for z in zaplaty
             ],
             "token_dosylka": operacje.nowy_token(),
             "srodowisko": srodowisko.upper(),
@@ -256,7 +266,10 @@ def dodaj_raport_kasy(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy", token_operacji, wykonaj)
+        # Odmowa domeny przed zapisem zwalnia token: poprawiony formularz tym samym tokenem ma się wykonać.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
 
 
@@ -281,7 +294,9 @@ def usun_raport_kasy(
             )
             return {"wynik": f"Usunięto raport {usuniety}. Ślad zostaje w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "raport_kasy_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
 
 
@@ -308,7 +323,9 @@ def zaplata_kasowa(
             )
             return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
@@ -318,25 +335,35 @@ def cofnij_zaplate_kasowa(
     token_operacji: str = Form(""),
     rodzaj: str = Form(""),
     zaplata_id: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
-    """Cofnięcie ręcznej zapłaty kasowej (sprzedaż albo zakup): ta sama usługa co `podatki vat-kasowy cofnij`.
-    Pusty albo nieznany numer to odmowa usługi, nic nie zostaje usunięte."""
+    """Cofnięcie błędnie wpisanej zapłaty kasowej (sprzedaż albo zakup): ta sama funkcja co
+    `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
+    przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
+    operacje.sprawdz_token(token_operacji)
+    if rodzaj not in ("sprzedaz", "zakup"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
+    sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            zaplata = polecenia.cofnij_zaplate_kasowo(
+            usunieta = polecenia.cofnij_zaplate_kasowa(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: cofnięcie zapłaty kasowej nr {zaplata_id.strip()} ({rodzaj.strip()})"),
-                rodzaj=rodzaj.strip(),
-                zaplata_id=numer_z_formularza(zaplata_id, "Numer zapłaty"),
+                kontekst=kon.kontekst("strona: cofnięcie zapłaty kasowej"),
+                rodzaj=rodzaj,
+                zaplata_id=nr,
             )
             return {
-                "wynik": f"Cofnięto zapłatę nr {zaplata.id} ({zaplata.kwota_brutto} zł z dnia {zaplata.data_zaplaty}). Ślad zostaje w dzienniku zdarzeń."
+                "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
+                f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_cofnij_zaplate_kasowa", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty na metodzie kasowej", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -813,7 +840,9 @@ def zaplanuj_podobna_plan(
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_podobna", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
 
 
@@ -852,7 +881,9 @@ def uruchom_cykliczne(
             liczba = sum(len(w.plany) for w in wyniki)
             return {"wynik": f"Przygotowano {liczba} planów (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane."}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_cykliczne", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "plany_cykliczne", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Faktury cykliczne: plany", wynik, stan_operacji)
 
 
@@ -936,7 +967,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
         "data_sprzedazy": dzis,
-        "tryb_vat": TRYBY_VAT[0],
+        # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
+        "tryb_vat": "",
         "usluga_budowlana": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
@@ -975,6 +1007,7 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_adres_l2"] = szkic.nabywca_adres_l2
             if szkic.tryb_vat:
                 pola["tryb_vat"] = szkic.tryb_vat
+            pola["data_wystawienia"] = szkic.data_wystawienia or pola["data_wystawienia"]
             pola["data_sprzedazy"] = szkic.data_sprzedazy or pola["data_sprzedazy"]
             pola["waluta"] = szkic.waluta or pola["waluta"]
             pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
@@ -1003,7 +1036,7 @@ def kreator_formularz(request: Request) -> Response:
                 f"WZNOWIENIE: istnieje przerwana faktura {szkic.numer} — poprzednia próba wystawienia nie "
                 "została dokończona. Numer zostanie zachowany, gdy wystawisz fakturę teraz. Dane poniżej "
                 "wypełniono treścią przerwanego szkicu — sprawdź je przed wysyłką, w szczególności znaczniki "
-                "„Zał. 15”, które nigdy nie są domyślne."
+                "„Zał. 15”, które nigdy nie są domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
             )
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         kontekst = _ctx_kreatora(
@@ -1540,7 +1573,9 @@ def wystaw_wezwanie(
             )
             return {"wynik": _opis_wezwania(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Wystawienie wezwania do zapłaty", wynik, stan)
 
 
@@ -1583,7 +1618,9 @@ def dokoncz_ksiegowanie(
             )
             return {"wynik": _opis_dokonczenia(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Dokończenie księgowania", wynik, stan)
 
 
@@ -1618,7 +1655,9 @@ def zadekretuj(
             )
             return {"wynik": f"Zadekretowano: dekret {wynik.dekret_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zadekretowanie faktury sprzedaży", wynik, stan)
 
 

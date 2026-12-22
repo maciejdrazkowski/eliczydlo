@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import teka as uslugi_teka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -99,7 +101,7 @@ def _dodaj_fakture(
     return id_faktury
 
 
-def _dodaj_zakup(conn: sqlite3.Connection, *, okres: str, numer: str) -> None:
+def _dodaj_zakup(conn: sqlite3.Connection, *, okres: str, numer: str, sciezka_xml: Path) -> int:
     id_zakupu = int(
         conn.execute(
             """
@@ -108,11 +110,11 @@ def _dodaj_zakup(conn: sqlite3.Connection, *, okres: str, numer: str) -> None:
                  data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, waluta,
                  sciezka_xml, status_walidacji_xsd, status_ksiegowania,
                  sprzedawca_nip, sprzedawca_nazwa)
-            VALUES (?, ?, ?, ?, ?, ?, 100.00, 23.00, 123.00, 'PLN', 'x.xml',
+            VALUES (?, ?, ?, ?, ?, ?, 100.00, 23.00, 123.00, 'PLN', ?,
                     'ok', 'zaksiegowana', '2222222222', 'Dostawca')
             """,
             (f"62850123-{okres.replace('-', '')}-{numer}", numer, f"{okres}-10",
-             f"{okres}-10", f"{okres}-10", f"{okres}-10"),
+             f"{okres}-10", f"{okres}-10", f"{okres}-10", str(sciezka_xml)),
         ).lastrowid
         or 0
     )
@@ -126,6 +128,7 @@ def _dodaj_zakup(conn: sqlite3.Connection, *, okres: str, numer: str) -> None:
         (okres, id_zakupu, numer, f"{okres}-10"),
     )
     conn.commit()
+    return id_zakupu
 
 
 def _dodaj_deklaracje(conn: sqlite3.Connection, *, okres: str, sciezka_xml: str) -> None:
@@ -152,12 +155,18 @@ def grudzien(conn: sqlite3.Connection, tmp_path: Path) -> dict[str, object]:
     _dodaj_fakture(
         conn, tmp_path, numer="FV/2026/11/1", rok=2026, nr_w_roku=2, data="2026-11-20"
     )
-    _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/1")
-    _dodaj_zakup(conn, okres="2026-11", numer="FZ/2026/11/1")
+    xml_grudzien = tmp_path / "FZ_2026_12_1.xml"
+    xml_grudzien.write_bytes(b"<Faktura>zakup grudzien</Faktura>")
+    xml_listopad = tmp_path / "FZ_2026_11_1.xml"
+    xml_listopad.write_bytes(b"<Faktura>zakup listopad</Faktura>")
+    id_zakupu_grudzien = _dodaj_zakup(
+        conn, okres="2026-12", numer="FZ/2026/12/1", sciezka_xml=xml_grudzien
+    )
+    _dodaj_zakup(conn, okres="2026-11", numer="FZ/2026/11/1", sciezka_xml=xml_listopad)
     jpk = tmp_path / "JPK_V7M_2026-12.xml"
     jpk.write_bytes(b"<JPK_V7M>grudzien</JPK_V7M>")
     _dodaj_deklaracje(conn, okres="2026-12", sciezka_xml=str(jpk))
-    return {"id_grudzien": id_grudzien, "jpk": jpk}
+    return {"id_grudzien": id_grudzien, "id_zakupu_grudzien": id_zakupu_grudzien, "jpk": jpk}
 
 
 def test_teka_zawiera_wlasciwy_okres_i_zostawia_wpis(
@@ -172,13 +181,14 @@ def test_teka_zawiera_wlasciwy_okres_i_zostawia_wpis(
         assert nazwy == [
             "faktury/FV_2026_12_1.xml",
             "faktury/FV_2026_12_1.pdf",
+            f"faktury-zakupu/zakup-{grudzien['id_zakupu_grudzien']}-FZ_2026_12_1.xml",
             "rejestry/rejestr-vat-sprzedaz-2026-12.csv",
             "rejestry/rejestr-vat-zakup-2026-12.csv",
             "jpk/JPK_V7M_2026-12.xml",
             "spis.csv",
         ]
         spis = teka.read("spis.csv").decode("utf-8").strip().splitlines()
-        assert len(spis) == 6  # nagłówek + pięć plików
+        assert len(spis) == 7  # nagłówek + sześć plików
         wiersz_jpk = next(
             linia
             for linia in spis
@@ -286,3 +296,60 @@ def test_teka_kwartalnika_niesie_jpk_v7k(conn: sqlite3.Connection, tmp_path: Pat
     assert braki == []
     assert wpis is not None and (wpis.zrodlo, wpis.rodzaj) == (plik, "JPK_V7K")
     assert uslugi_teka._wpis_jpk(conn, "2027-06")[0] is None
+
+
+def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connection) -> None:
+    """Profil kwartalny od 1.01.2027 r. (bez metody kasowej): brak V7K za 2027-05 wskazuje
+    `jpk v7k --okres 2027-05`, a `jpk v7m` nie pada. Przed poprawką zdanie wymieniało oba
+    polecenia, a kwartalnik dostał też polecenie miesięczne."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        metoda_kasowa=False,
+    )
+    conn.row_factory = sqlite3.Row
+
+    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+
+    assert wpis is None
+    assert len(braki) == 1
+    assert "`jpk v7k --okres 2027-05`" in braki[0]
+    assert "jpk v7m" not in braki[0]
+
+
+def test_zakup_bez_pliku_xml_wpada_do_brakow(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura zakupu w rejestrze zakupu bez pliku XML na dysku: brak na liście i brak w ZIP-ie.
+    Przed poprawką teka czytała tylko faktury sprzedaży i zakup znikał po cichu."""
+    _dodaj_zakup(
+        conn, okres="2026-12", numer="FZ/2026/12/2", sciezka_xml=tmp_path / "nie-ma-go.xml"
+    )
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert any("FZ/2026/12/2" in brak and "XML" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        assert not any("FZ_2026_12_2" in n for n in teka.namelist())
+
+
+def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -> None:
+    """Bez profilu na 2027-05 teka nie wie, czy podatnik jest miesięczny, czy kwartalny,
+    więc wymienia oba polecenia."""
+    conn.row_factory = sqlite3.Row
+
+    wpis, braki = uslugi_teka._wpis_jpk(conn, "2027-05")
+
+    assert wpis is None
+    assert len(braki) == 1
+    assert "`jpk v7m --okres 2027-05`" in braki[0]
+    assert "`jpk v7k --okres 2027-05`" in braki[0]

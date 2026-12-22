@@ -29,7 +29,9 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
+from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
 _POL_KORYGUJ = "faktury_korekty_koryguj"
 
@@ -47,6 +49,8 @@ class EkranFakturyKorekty(QWidget):
         self._numer = QLineEdit()
         self._numer.setPlaceholderText("np. FV/2026/2")
         self._typ = QComboBox()
+        # Bez domyślnego wyboru: typ decyduje o okresie VAT i PIT, więc wybiera go człowiek.
+        self._typ.addItem("— wybierz typ korekty —", None)
         self._typ.addItem("1 — skutek w dacie ujęcia faktury pierwotnej", 1)
         self._typ.addItem("2 — skutek w dacie wystawienia korekty", 2)
         self._przyczyna = QLineEdit()
@@ -89,6 +93,11 @@ class EkranFakturyKorekty(QWidget):
 
     def _koryguj(self) -> None:
         numer = self._numer.text().strip()
+        self._komunikat.setText("")
+        typ_korekty = self._typ.currentData()
+        if typ_korekty not in (1, 2):
+            self._komunikat.setText("Wybierz typ korekty: 1 albo 2. Program nie wybiera go za Ciebie.")
+            return
         if not potwierdz_nieodwracalne(
             self,
             f"Wysłać korektę faktury {numer} do KSeF?",
@@ -101,29 +110,48 @@ class EkranFakturyKorekty(QWidget):
         self._kontekst.wyslij(
             self._watek,
             _POL_KORYGUJ,
-            polecenia.koryguj_fakture_z_formularza,
+            potwierdzone_w_dialogu(self._watek, polecenia.koryguj_fakture_z_formularza),
             numer_korygowanej=numer,
             srodowisko=self._stan.ksef_srodowisko,
             pozycje=pozycje or None,
             kwota_zaplaty=self._kwota_zaplaty.text() or None,
             przyczyna=self._przyczyna.text(),
-            typ_korekty=self._typ.currentData(),
+            typ_korekty=typ_korekty,
             data_wystawienia=self._data_wystawienia.text(),
             termin=self._termin.text() or None,
             opis=f"Korekta faktury {numer}.",
         )
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if not self._kontekst.przyjmij(id_polecenia):
+        # Watek rozgłasza wyniki wszystkich poleceń: bez porównania id przyjmij przepuściłoby obce wyniki.
+        if id_polecenia != _POL_KORYGUJ or not self._kontekst.przyjmij(id_polecenia):
             return
+        # Adapter korekty zwraca jeden z dwóch wyników wystawienia; oba niosą `wystawienie`.
+        assert isinstance(wynik, (WynikWystawieniaIZaksiegowania, WynikWystawieniaIZadekretowania))
+        wystawienie = wynik.wystawienie
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         # Korekta jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.
         self._przycisk_koryguj.setEnabled(zastrzezenie is None)
-        if zastrzezenie is None:
-            self._komunikat.setText("Korekta wystawiona.")
-            return
-        self._komunikat.setText("Korekta jest w KSeF, ale zapis nie jest pełny. Nie wysyłaj jej ponownie.")
-        QMessageBox.warning(self, "Korekta w KSeF: zapis niedokończony", zastrzezenie)
+        linie = [f"Korekta wystawiona: {wystawienie.numer}, status: {wystawienie.status}."]
+        if wystawienie.nr_ksef:
+            linie.append(f"Numer KSeF: {wystawienie.nr_ksef}.")
+        if wystawienie.status == "wyslana":
+            linie.append("KSeF jeszcze nie potwierdził przyjęcia korekty.")
+        if zastrzezenie is not None:
+            linie.insert(0, "Korekta jest w KSeF, ale zapis nie jest pełny. Nie wysyłaj jej ponownie.")
+        self._komunikat.setText("\n".join(linie))
+        ostrzezenia = [
+            *wystawienie.ostrzezenia_bialej_listy,
+            *wystawienie.ostrzezenia_bezpieczenstwa,
+            *wystawienie.ostrzezenia_vat_ue,
+            *wystawienie.ostrzezenia_terminu,
+        ]
+        if isinstance(wynik, WynikWystawieniaIZaksiegowania) and wynik.ostrzezenie_zapisu:
+            ostrzezenia.append(wynik.ostrzezenie_zapisu)
+        if ostrzezenia:
+            QMessageBox.warning(self, "Korekta wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
+        if zastrzezenie is not None:
+            QMessageBox.warning(self, "Korekta w KSeF: zapis niedokończony", zastrzezenie)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         self._przycisk_koryguj.setEnabled(True)

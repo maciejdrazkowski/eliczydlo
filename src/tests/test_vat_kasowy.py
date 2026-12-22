@@ -219,3 +219,29 @@ def test_nadplata_w_rozkladzie_nazywa_fakture_zeby_mozna_ja_poprawic(tmp_path):
         assert str(blad.value).startswith("Faktura FV/2027/7: ")
     finally:
         conn.close()
+
+
+def test_wiersz_kasowy_z_np_I_odmawia_zamiast_zgubic_kwoty(tmp_path):
+    # Faktura z np I na metodzie kasowej (sprzed odmowy przy wystawianiu): 1 000 zł w K_11, zapłacone 10.05.2027.
+    # Metoda kasowa nie rozkłada K_11, więc `calosc` = 0 i zapłata wypadłaby z JPK po cichu. Program odmawia.
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, "
+        "nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_11, "
+        "kasowa, nabywca_czynny) VALUES ('2027-03', 8, 'BRAK', 'Kontrahent UE', 'FV/2027/8', "
+        "'2027-03-15', '2027-03-15', '1000.00', 1, 0)"
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (8, '2027-05-10', '1000.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            vat_kasowy.wiersze_okresu(conn, "2027-05")
+        assert blad.value.kod == "podatki.vat_kasowy_stawka"
+    finally:
+        conn.close()
