@@ -163,7 +163,10 @@ def zaliczki_miesieczne(
     ustawy o PIT); zapłacona = wpłaty ZA okres (ewidencja wpłat, reguła
     per okres jak w `pit36l_roczny`). Miesiące przed startem nie mają
     pozycji w zeznaniu."""
-    miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
+    # Wszystkie miesiące od startu do grudnia: wpłata za okres po zakończeniu działalności (kwartał
+    # zamknięty w połowie, zapłacony później) też należy do roku, więc musi mieć swój wiersz.
+    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    koniec = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -173,14 +176,26 @@ def zaliczki_miesieczne(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=poprzedni
         )
     for miesiac in miesiace:
-        w = deklaracja.wylicz_narastajaco(conn, start, miesiac, rok=rok, od_dzialalnosci=od_dzialalnosci)
+        # Po zakończeniu działalności nic nie przybywa do należnych: przebieg kończy się miesiącem remanentu.
+        if miesiac > koniec:
+            nalezna = _ZERO
+        else:
+            w = deklaracja.wylicz_narastajaco(
+                conn,
+                start,
+                miesiac,
+                rok=rok,
+                od_dzialalnosci=od_dzialalnosci,
+                koniec_przebiegu=miesiac == koniec,
+            )
+            nalezna = w.zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )
         wynik.append(
             ZaliczkaMiesiaca(
                 miesiac=int(miesiac[5:7]),
-                nalezna=w.zaliczka_biezaca,
+                nalezna=nalezna,
                 zaplacona=zaplacone - zaplacone_poprzednio,
             )
         )

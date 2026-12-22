@@ -759,3 +759,78 @@ def test_liniowy_rok_zamkniety_w_czerwcu_odlicza_tylko_szesc_skladek(conn_bez_zb
     dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
 
     assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
+
+
+def test_zdrowotna_za_czerwiec_zaplacona_w_lipcu_wchodzi_do_skladek_zaplaconych_w_roku(conn_bez_zbiegu):
+    """Uwaga 2 (recenzja W44), PIT-36: koniec działalności 30.06, zdrowotna za czerwiec 1 000 zł zapłacona 20.07.2026.
+    Składka zapłacona w roku (art. 30c ust. 2 ustawy o PIT, a w XML `skladki_do_zwrotu`) to 1 000 zł, nie 0 zł:
+    wpłata nie zależy od tego, czy przebieg kończy się w czerwcu."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="skala")
+    wplaty.zapisz(
+        conn_bez_zbiegu,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 7, 20),
+        okres="2026-06",
+        kwota=Decimal("1000"),
+    )
+
+    dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.skladka_zdrowotna_zaplacona_w_roku == Decimal("1000")
+
+
+def test_kwartalne_skala_zaliczka_za_niepelny_kwartal_i_wplata_w_lipcu_wchodzi_do_rozliczenia(conn_bez_zbiegu):
+    """Uwaga 2 (recenzja W44), PIT-36 na skali, zaliczki kwartalne, koniec działalności 31.05.
+    Przychód 50 000 zł w stycznia i 20 000 zł w kwietniu. Zaliczka za I kwartał: 12 % × 50 000 − 3 600 = 2 400 zł
+    (okres 2026-03, wpłacona 20.04). Narastająco do 31.05: 12 % × 70 000 − 3 600 = 4 800 zł, więc zaliczka za niepełny II
+    kwartał = 2 400 zł (okres 2026-06, wpłacona 20.07). Należne 4 800 zł, zapłacone 4 800 zł, do dopłaty 0 zł.
+    Przed poprawką należne 2 400 zł, a wpłata za okres 2026-06 była odcięta: do dopłaty 2 400 zł."""
+    rok = 2026
+    podatki_profil.zapisz(
+        conn_bez_zbiegu,
+        obowiazuje_od=date(rok, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        zaliczki_sposob="kwartalne",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn_bez_zbiegu, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-01", "50000.00", 1)
+    _zaksieguj_przychod(conn_bez_zbiegu, f"{rok}-04", "20000.00", 2)
+    for m in range(1, 6):
+        zamkniecie.zamknij_miesiac(conn_bez_zbiegu, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn_bez_zbiegu,
+        rok=rok,
+        data_spisu=date(rok, 5, 31),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(rok, 5, 31)}),
+        ze_spisu_zakonczenia=True,
+    )
+    wplaty.zapisz(
+        conn_bez_zbiegu,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("2400"),
+    )
+    wplaty.zapisz(
+        conn_bez_zbiegu,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 7, 20),
+        okres="2026-06",
+        kwota=Decimal("2400"),
+    )
+
+    dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok, od_dzialalnosci=date(rok, 1, 1))
+
+    assert dane.zaliczki_nalezne_rocznie == Decimal("4800")
+    assert dane.zaliczki_zaplacone_rocznie == Decimal("4800")
+    assert dane.podatek_nalezny_roczny == Decimal("4800")
+    assert dane.kwota_do_doplaty == Decimal("0")

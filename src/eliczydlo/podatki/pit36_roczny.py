@@ -64,7 +64,7 @@ from decimal import Decimal
 
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 
 
@@ -217,7 +217,12 @@ def wylicz(
     # zmiennej używanej niżej, a znaczy wynik na koniec roku z KPiR.
     miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, miesiac_koncowy, rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn,
+        miesiac_startowy,
+        miesiac_koncowy,
+        rok=rok,
+        od_dzialalnosci=od_dzialalnosci,
+        koniec_przebiegu=True,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -286,8 +291,17 @@ def wylicz(
     # Suma zaliczek NALEŻNYCH za rok (art. 44 ust. 3 pkt 3 ustawy o PIT), nie
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
     zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
-    zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
-    skladka_zdrowotna_zaplacona_w_roku = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
+    # Wpłaty do 31.12 tego roku, także po zakończeniu działalności (art. 44 ust. 6 i art. 30c ust. 2 ustawy o PIT).
+    zaliczki_zaplacone_rocznie = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+    skladka_zdrowotna_zaplacona_w_roku = wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="skala",
+    )
     kwota_do_doplaty = (
         podatek_nalezny_roczny - zaliczki_zaplacone_rocznie - skladnik.zaliczki
     )

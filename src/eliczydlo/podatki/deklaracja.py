@@ -603,6 +603,7 @@ def wylicz_narastajaco(
     *,
     rok: int | None = None,
     od_dzialalnosci: date | None = None,
+    koniec_przebiegu: bool = False,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -916,7 +917,12 @@ def wylicz_narastajaco(
                 zaliczka_narastajaco_calk - suma_naleznych_poprzednich, Decimal("0")
             )
             if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
-                if not zaliczki_sposob.koniec_kwartalu(miesiac):
+                # Koniec przebiegu w środku kwartału zamyka kwartał niepełny: jego zaliczka jest należna
+                # (art. 44 ust. 3g pkt 2–3 ustawy o PIT, podatek od dochodu od początku roku do zakończenia).
+                kwartal_zamkniety = zaliczki_sposob.koniec_kwartalu(miesiac) or (
+                    koniec_przebiegu and miesiac == miesiac_docelowy
+                )
+                if not kwartal_zamkniety:
                     # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
                     zaliczka_biezaca = Decimal("0")
                 # Skala (art. 44 ust. 3g): obowiązek zaczyna się od kwartału, w którym dochód przekroczył kwotę
@@ -976,7 +982,7 @@ def wylicz_narastajaco(
                 not zawieszony
                 and not (
                     sposob == zaliczki_sposob.SPOSOB_KWARTALNE
-                    and not zaliczki_sposob.koniec_kwartalu(miesiac)
+                    and not (zaliczki_sposob.koniec_kwartalu(miesiac) or koniec_przebiegu)
                 )
                 and obliczenia.podlega_wplacie_zaliczki(do_wplaty_narastajaco)
             )
