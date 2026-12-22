@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KsiegiError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
 from eliczydlo.uslugi import inicjacja
@@ -43,21 +44,37 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
+PREFIKS_POZYCJI_POLITYKI = "kontrola:polityka-rowna:"
+
 _START = date(2027, 1, 1)
 
 
-@pytest.fixture
-def spolka(tmp_path: Path):
-    wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
+def _zaloz_spolke(katalog: Path):
+    return inicjacja.zaloz_podmiot(
+        katalog,
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
         data_rozpoczecia=_START,
         forma_prawna="sp_zoo",
     )
+
+
+@pytest.fixture
+def spolka(tmp_path: Path):
+    wynik = _zaloz_spolke(tmp_path / "spolka")
     conn = db.polacz(wynik.sciezka_bazy)
     yield conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_z_cfg(tmp_path: Path):
+    """Ta sama spółka co `spolka`, z konfiguracją: `skrzynka_pracy` bierze `cfg`."""
+    wynik = _zaloz_spolke(tmp_path / "spolka")
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    yield cfg, conn
     conn.close()
 
 
@@ -285,11 +302,12 @@ def test_trigger_odrzuca_zmiane_kolumny_na_rowna_podatkowej(spolka) -> None:
     conn.rollback()
 
 
-def test_wiersz_sprzed_zakazu_zostaje_do_odczytu_i_daje_pozycje_skrzynki(spolka) -> None:
+def test_wiersz_sprzed_zakazu_zostaje_do_odczytu_i_daje_pozycje_skrzynki(spolka_z_cfg) -> None:
     """Wiersz zapisany przed migracją 0170 czyta się bez zmian, nowa polityka
-    domyka go bez ruszania kolumny amortyzacji, a skrzynka pokazuje pozycję
-    dopóki ta polityka obowiązuje albo jest zamknięta w bieżącym roku."""
-    conn = spolka
+    domyka go bez ruszania kolumny amortyzacji, a skrzynka pracy pokazuje pozycję
+    dopóki ta polityka obowiązuje albo obowiązuje od przyszłości. Po dniu, w którym
+    jej `obowiazuje_do` minęło, pozycja znika (zapytanie: `obowiazuje_do >= dzisiaj`)."""
+    cfg, conn = spolka_z_cfg
     _okres(conn, "2027", _START, date(2027, 12, 31))
     _okres(conn, "2028", date(2028, 1, 1), date(2028, 12, 31))
     conn.execute("DROP TRIGGER trg_polityka_amortyzacja_nie_rowna_insert")
@@ -315,9 +333,13 @@ def test_wiersz_sprzed_zakazu_zostaje_do_odczytu_i_daje_pozycje_skrzynki(spolka)
     assert historia[0].obowiazuje_do == date(2027, 12, 31)
     assert historia[1].amortyzacja_bilansowa == "wlasna"
 
-    pozycje = uslugi_skrzynka._pozycje_polityki_rowna_podatkowej(conn, date(2027, 6, 1))
-    assert [p.identyfikator for p in pozycje] == [f"kontrola:polityka-rowna:{stary_id}"]
-    assert uslugi_skrzynka._pozycje_polityki_rowna_podatkowej(conn, date(2028, 6, 1)) == ()
+    # Pozycję podaje `skrzynka_pracy` (ta sama funkcja, co okno, strona i CLI), nie funkcja prywatna.
+    w_obowiazku = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 6, 1)).pozycje
+    assert [p.identyfikator for p in w_obowiazku if p.identyfikator.startswith(PREFIKS_POZYCJI_POLITYKI)] == [
+        f"{PREFIKS_POZYCJI_POLITYKI}{stary_id}"
+    ]
+    po_obowiazywaniu = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2028, 6, 1)).pozycje
+    assert [p for p in po_obowiazywaniu if p.identyfikator.startswith(PREFIKS_POZYCJI_POLITYKI)] == []
 
 
 def test_schemat_nie_ma_wartosci_domyslnych(spolka) -> None:
