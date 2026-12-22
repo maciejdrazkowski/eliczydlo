@@ -2133,6 +2133,9 @@ def zgloszenie_wspolnika(
                 "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
                 kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
             )
+        if tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
+            # Zgłoszenie z emerytalnymi i rentowymi to obowiązek, którego przy etacie co najmniej minimalnym nie ma (art. 9 ust. 1).
+            podatki_skladki_spoleczne.wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, okres.obowiazuje_od)
         zakres = (
             ZAKRES_WSPOLNIKA if tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
         )

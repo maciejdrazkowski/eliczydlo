@@ -134,7 +134,7 @@ ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik
 
 Okres wspólnika (`okres_wspolnika`, kolumna `tytul_skladek`, migracja 0195) nachodzący na miesiąc DRA właściciela:
 
-- `tytul_skladek = wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą.
+- `tytul_skladek = wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą. Gdy właściciel ma za ten miesiąc podstawę z etatu co najmniej minimalnej, składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.): DRA, płatności i ZUA odmawiają (`podatki.wspolnik_dobrowolny_przy_etacie`), a program nie zgłasza ich z tego tytułu. Bez podstawy z etatu i przy etacie poniżej minimum (art. 9 ust. 1a) składki są obowiązkowe.
 - `tytul_skladek = jdg`: składki z działalności jak dotychczas; zmienia się tylko zdrowotna wspólnika.
 - `tytul_skladek` pusty przy zbiegu z JDG: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
 

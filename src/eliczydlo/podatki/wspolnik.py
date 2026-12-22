@@ -55,6 +55,8 @@ KOD_TYTUL_PO_OKRESIE = "podatki.wspolnik_tytul_po_okresie"
 KOD_OKRES_ZGLOSZONY = "podatki.wspolnik_okres_zgloszony"
 KOD_CHOROBOWA_NIEUSTALONA = "podatki.wspolnik_chorobowa_nieustalona"
 KOD_CHOROBOWA_WARTOSC = "podatki.wspolnik_chorobowa_wartosc"
+#: Składki społeczne z tytułu wspólnika przy etacie co najmniej minimalnym: dobrowolne (art. 9 ust. 1 u.s.u.s.).
+KOD_WSPOLNIK_DOBROWOLNY = "podatki.wspolnik_dobrowolny_przy_etacie"
 
 #: Tytuł składek właściciela w okresie wspólnika (art. 9 ust. 3 u.s.u.s.): składki z JDG albo składki wspólnika.
 TYTUL_JDG = "jdg"
