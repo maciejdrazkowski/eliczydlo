@@ -239,7 +239,7 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
                     kod="jpk.upo_przeniesienie_brak_pliku",
                 )
             # Plik już pod nową nazwą: poprzednie uruchomienie przerwało się po `replace`, przed
-            # UPDATE. Wtedy tylko wiersz dostaje brakującą ścieżkę; odmowa wstrzymałaby całą naprawy.
+            # UPDATE. Wtedy tylko wiersz dostaje brakującą ścieżkę; odmowa wstrzymałaby całą naprawę.
             with transakcja(conn):
                 conn.execute(
                     "UPDATE jpk_v7m_wysylka SET sciezka_upo = ? WHERE id = ?",
