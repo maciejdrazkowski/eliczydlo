@@ -86,6 +86,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     Rozrachunek,
     Wiekowanie,
     ZgodnoscZKsiega,
+    zapis_z_dekretu_storna,
 )
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
@@ -1099,8 +1100,18 @@ def rozlicz_rozrachunek(
     wyciag_pozycja_id: int | None = None,
 ) -> int:
     """Zdejmuje z rozrachunku część albo całość kwoty. `kwota=None` znaczy
-    „ile się da" — mniejszą z dwóch pozostałych wielkości."""
+    „ile się da" — mniejszą z dwóch pozostałych wielkości.
+
+    Zapis dekretu storna odmawia tu, przed rozliczeniem: ręczne rozliczenie nie zastępuje domknięcia
+    z `stornuj_dekret`, które wykonuje się razem ze stornem."""
     with operacja(conn, kontekst):
+        if zapis_z_dekretu_storna(conn, zapis_id):
+            raise KsiegiError(
+                f"Zapis {zapis_id} należy do dekretu storna. Storno już zdjęło dług z rozrachunku przy "
+                "domknięciu dekretu, a ręczne rozliczenie tym zapisem zdjęłoby go drugi raz. Wybierz wpłatę "
+                "albo zapis z listy zapisów do rozliczenia.",
+                kod="ksiegi.zapis_storna",
+            )
         return ksiegi_rozrachunki.rozlicz(
             conn,
             rozrachunek_id=rozrachunek_id,
