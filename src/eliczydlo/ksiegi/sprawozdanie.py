@@ -403,11 +403,33 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
     return tuple(reguly)
 
 
+def _nazwy_wzorcowe() -> dict[str, str]:
+    """Numer i nazwa konta z planu wzorcowego. Nazwa rozstrzyga tylko dla numerów z `_NUMERY_Z_NAZWA`."""
+    return {w["numer"]: w["nazwa"] for w in plan_kont.wczytaj_seed()}
+
+
+#: Numery, przy których nazwa konta rozstrzyga, czy jest wzorcowe: jednostka zakłada własne konta pod tymi
+#: numerami (246 „Pożyczki dla pracowników”, 821 „Zaliczka własna”), a plan mapuje je na inne pozycje.
+#: Pozostałe numery mapuje się po samym numerze, tak jak na scal-08, więc zmiana nazwy w planie wzorcowym
+#: (np. 139) nie odbiera pozycji sprawozdania.
+_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"246", "821"})
+
+
+def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
+    """Czy konto jest wzorcowe, czyli wiąże je plik mapowania. Dla numerów spoza `_NUMERY_Z_NAZWA` liczy się sam
+    numer. Dla 246 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
+    if konto.numer not in _NUMERY_Z_NAZWA:
+        return True
+    return _nazwy_wzorcowe().get(konto.numer) == konto.nazwa
+
+
 def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
     """Konto dodane przez jednostkę idzie w sprawozdaniu do tych samych pozycji co konto wzorcowe `jak`.
 
     Wskazuje się konto, a nie pozycję: konto dwustronne ma dwie pozycje, a stronę, znak i wpływ na wynik
-    niesie już mapowanie. Przypisanie dotyczy całej syntetyki, analityka idzie za nią."""
+    niesie już mapowanie. Przypisanie dotyczy całej syntetyki, analityka idzie za nią. Konto własne, którego
+    numer plik mapowania wiąże z innym kontem wzorcowym (np. 246), też dostaje to wskazanie; konto wzorcowe
+    zostaje na swojej pozycji."""
     reguly = wczytaj_mapowanie()
     znane = {konto for r in reguly for konto in r.konta}
     with transakcja(conn):
@@ -425,7 +447,7 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} jest pozabilansowe, więc nie wchodzi do bilansu ani do RZiS.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if numer in znane:
+        if numer in znane and _jest_wzorcowe(konto):
             raise KsiegiError(
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
@@ -444,7 +466,16 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"{'rachunku zysków i strat' if 'rzis' in czesci else 'bilansu'}. Wskaż konto tego samego rodzaju.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        conn.execute("UPDATE konto SET sprawozdanie_jak = ? WHERE numer = ?", (jak, numer))
+        if jak == numer:
+            # Konto własne o numerze wzorcowym jest samą swoją pozycją. CHECK z migracji 0295 nie przyjmuje własnego
+            # numeru w `sprawozdanie_jak`, więc wskazanie niesie znacznik `sprawozdanie_wzorcowe` (migracja 0355).
+            conn.execute(
+                "UPDATE konto SET sprawozdanie_jak = NULL, sprawozdanie_wzorcowe = 1 WHERE numer = ?", (numer,)
+            )
+        else:
+            conn.execute(
+                "UPDATE konto SET sprawozdanie_jak = ?, sprawozdanie_wzorcowe = 0 WHERE numer = ?", (jak, numer)
+            )
         core_dziennik.zapisz(
             conn,
             operacja="konto_w_sprawozdaniu",
@@ -459,15 +490,42 @@ def _konta_jednostki(conn: sqlite3.Connection) -> dict[str, str]:
     return {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
 
 
+def _konta_wiersza(konta: tuple[str, ...], jak: dict[str, str]) -> tuple[str, ...]:
+    """Konta reguły z pliku albo wiersza „w tym” po uwzględnieniu kont jednostki (`jak` z `_konta_jednostki`).
+
+    Konto własne dochodzi tam, gdzie jest jego konto wzorcowe. Konto wskazane jako inne niż jego numer wychodzi
+    z miejsca, które wiąże z nim ten numer, więc kwota nie wchodzi dwa razy."""
+    zostaja = tuple(k for k in konta if jak.get(k, k) == k)
+    return zostaja + tuple(numer for numer, wzor in jak.items() if wzor in konta and numer not in zostaja)
+
+
 def _z_kontami_jednostki(
     conn: sqlite3.Connection, reguly: tuple[ReguleMapowania, ...]
 ) -> tuple[ReguleMapowania, ...]:
-    """Reguły z pliku poszerzone o konta, którym jednostka wskazała konto wzorcowe."""
+    """Reguły z pliku poszerzone o konta jednostki.
+
+    Konto ze wskazaniem `sprawozdanie_jak` idzie do pozycji konta wzorcowego `jak` (`_konta_wiersza`). Konto bez
+    wskazania, którego numer plik wiąże z innym kontem wzorcowym, nie jest przejmowane po cichu: program odmawia
+    i podaje, jak je wskazać (`ksiegi konto sprawozdanie`)."""
+    znane = {konto for r in reguly for konto in r.konta}
+    wzorcowe = _nazwy_wzorcowe()
+    for konto in plan_kont.konta(conn):
+        if (
+            konto.sprawozdanie_jak is None
+            and not konto.analityczne
+            and konto.numer in znane
+            and not _jest_wzorcowe(konto)
+        ):
+            raise KsiegiError(
+                f"Konto {konto.numer} („{konto.nazwa}”) ma numer, który plan mapuje na "
+                f"„{wzorcowe.get(konto.numer, '?')}” w zał. 5. Program nie przejmuje go po cichu. Wskaż pozycję: "
+                f"`ksiegi konto sprawozdanie --numer {konto.numer} --jak <konto wzorcowe tej pozycji>`. "
+                f"Gdy to konto ma być wzorcowym kontem {konto.numer} („{wzorcowe.get(konto.numer, '?')}”), "
+                f"wpisz `--jak {konto.numer}`.",
+                kod="ksiegi.numer_zajety",
+            )
     jak = _konta_jednostki(conn)
-    return tuple(
-        replace(r, konta=r.konta + tuple(numer for numer, wzor in jak.items() if wzor in r.konta))
-        for r in reguly
-    )
+    return tuple(replace(r, konta=_konta_wiersza(r.konta, jak)) for r in reguly)
 
 
 def _wtym_z_kontami_jednostki(conn: sqlite3.Connection, wtym: tuple[_WTym, ...]) -> tuple[_WTym, ...]:
@@ -476,10 +534,7 @@ def _wtym_z_kontami_jednostki(conn: sqlite3.Connection, wtym: tuple[_WTym, ...])
     Konto własne liczy się do wiersza tak samo jak konto wzorcowe: jego kwota trafia i do pozycji
     nadrzędnej, i do wiersza „w tym”, więc przypisanie konta z wierszem „w tym” nie wymaga osobnej drogi."""
     jak = _konta_jednostki(conn)
-    return tuple(
-        replace(w, konta=w.konta + tuple(numer for numer, wzor in jak.items() if wzor in w.konta))
-        for w in wtym
-    )
+    return tuple(replace(w, konta=_konta_wiersza(w.konta, jak)) for w in wtym)
 
 
 @dataclass(frozen=True)
@@ -977,20 +1032,21 @@ def sporzadz(
         "rzis", reguly=reguly, biezaca=biezaca, poprzednia=poprzednia, uklad_wtym=uklad_wtym
     )
 
-    # Wynik netto wchodzi do pasywów za ostatnią pozycją kapitału
-    # własnego (oznaczenia „A.…”), a nie na koniec listy: w załączniku
-    # nr 5 zysk netto jest pozycją kapitału własnego, więc doklejony po
-    # zobowiązaniach czytałby się jak zobowiązanie.
+    # Wynik netto wchodzi do pasywów wśród pozycji kapitału własnego
+    # (oznaczenia „A.…”), a nie na koniec listy: w załączniku nr 5 zysk
+    # netto jest pozycją kapitału własnego, więc doklejony po
+    # zobowiązaniach czytałby się jak zobowiązanie. Stoi przed A.VII
+    # (odpisy z zysku netto), które są za nim w załączniku.
     wiersz_wyniku = _wiersz(
         POZYCJA_WYNIK_NETTO,
         TYTUL_WYNIK_NETTO,
         biezaca.wynik_netto,
         None if poprzednia is None else poprzednia.wynik_netto,
     )
-    ostatni_kapitalowy = [
-        i for i, w in enumerate(pasywa) if w.pozycja.startswith("A.")
-    ]
-    wstaw = ostatni_kapitalowy[-1] + 1 if ostatni_kapitalowy else len(pasywa)
+    kapitalowe = [i for i, w in enumerate(pasywa) if w.pozycja.startswith("A.")]
+    # Oznaczenia „A.…” porządkują się leksykograficznie zgodnie z numeracją rzymską (A.V < A.VI < A.VII).
+    za_wynikiem = [i for i in kapitalowe if pasywa[i].pozycja > POZYCJA_WYNIK_NETTO]
+    wstaw = za_wynikiem[0] if za_wynikiem else (kapitalowe[-1] + 1 if kapitalowe else len(pasywa))
     pasywa.insert(wstaw, wiersz_wyniku)
 
     return Sprawozdanie(
