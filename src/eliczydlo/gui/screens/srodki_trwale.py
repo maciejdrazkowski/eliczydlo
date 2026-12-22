@@ -576,6 +576,7 @@ class EkranSrodkiTrwale(QWidget):
             kategoria_samochodu=dialog.kategoria_samochodu(),
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
+            potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
         )
 
     def _otworz_wyposazenie(self) -> None:

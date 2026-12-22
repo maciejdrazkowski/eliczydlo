@@ -1583,6 +1583,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
+    potwierdzam_niemieszkalny: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1650,6 +1651,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_wnip=rodzaj_wnip,
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
+            potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)

@@ -246,6 +246,7 @@ def przyjmij(
     uzywany: str = Form(""),
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
+    potwierdzam_niemieszkalny: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -344,6 +345,7 @@ def przyjmij(
                 kategoria_samochodu=kategoria_samochodu or None,
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
+                potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 

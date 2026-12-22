@@ -110,6 +110,9 @@ class PrzyjmijSrodekDialog(QDialog):
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
         )
+        self._niemieszkalny = QCheckBox(
+            "Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -126,6 +129,7 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
         formularz.addRow("", self._uzywany)
         formularz.addRow("", self._uprawnienie)
+        formularz.addRow("", self._niemieszkalny)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -179,6 +183,9 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def uprawnienie_jednorazowe(self) -> bool:
         return self._uprawnienie.isChecked()
+
+    def potwierdzam_niemieszkalny(self) -> bool:
+        return self._niemieszkalny.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()

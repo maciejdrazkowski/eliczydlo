@@ -10393,6 +10393,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             uprawnienie_jednorazowe=args.potwierdzam_uprawnienie_jednorazowe,
             rodzaj_wnip=args.rodzaj_wnip,
             rodzaj_stawki=args.rodzaj_stawki,
+            potwierdzam_niemieszkalny=args.potwierdzam_niemieszkalny,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -11078,6 +11079,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         help=(
             "obnizona: stawka niższa od Wykazu (art. 22i ust. 5), zmienialna na rok; "
             "indywidualna: stawka art. 22j, bez zmiany na rok. Dotyczy stawki podanej wprost"
+        ),
+    )
+    srodek_przyjmij.add_argument(
+        "--potwierdzam-niemieszkalny",
+        action="store_true",
+        help=(
+            "składnik z grupy 1 KŚT (budynki i lokale): potwierdzam, że nie jest to budynek ani lokal "
+            "mieszkalny (art. 22c pkt 2 ustawy o PIT)"
         ),
     )
     srodek_przyjmij.add_argument(
