@@ -1490,7 +1490,7 @@ def _terminy_spolki(
                 (
                     _termin_cit8(zamkniety.data_do),
                     f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
-                    f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {rok}')}",
+                    f"urzędu skarbowego\n{_zdanie_z_generatorem(f'python -m eliczydlo cit cit8 eksport --rok {zamkniety.data_do.year}')}",
                     _polecenie_zlozenia("CIT-8", rok),
                 )
             )

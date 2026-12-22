@@ -13,12 +13,15 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.ksiegi import osoba
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka_spolka import (
     _skrzynka_w_dniu,
     _spolka_po_pierwszym_roku,
     _ustal_kartoteke,
+    _zaloz,
 )
 
 
@@ -36,6 +39,24 @@ def conn(tmp_path: Path):
 def spolka_maly_2026(tmp_path: Path):
     """Spółka klasyczna: zamknięty 2025, otwarty 2026, kartoteka ze statusem małego podatnika od 2025."""
     yield from _spolka_po_pierwszym_roku(tmp_path, "przeglad-maly", "maly")
+
+
+@pytest.fixture
+def spolka_rok_obrotowy(tmp_path: Path):
+    """Spółka z rokiem obrotowym 1.07.2026-30.06.2027 i jednym okresem, bez zamkniętych lat."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "przeglad-rok-obrotowy", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn,
+        kontekst=kontekst,
+        nazwa="2026/2027",
+        data_od=date(2026, 7, 1),
+        data_do=date(2027, 6, 30),
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2026, 7, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2026, 7, 1))
+    yield podmiot
+    podmiot.conn.close()
 
 
 @pytest.fixture
@@ -133,3 +154,16 @@ def test_cit8_za_rok_ryczaltowy_nie_wraca_po_wyjsciu_z_ryczaltu(spolka_ryczalt_o
 
     assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026")]
     assert not [p for p in pozycje if p.termin == date(2027, 1, 20)]
+
+
+def test_cit8_okresu_do_30_06_2027_eksportuje_rok_konca_okresu(spolka_rok_obrotowy):
+    """Rok obrotowy 1.07.2026-30.06.2027: `cit cit8 eksport` wybiera okres po roku jego końca, więc polecenie
+    to `--rok 2027`. Klucz rejestru złożeń zostaje rokiem początku (2026), więc odnotowanie idzie z `--okres 2026`.
+    Termin: koniec trzeciego miesiąca po 30.06.2027, czyli 30.09.2027 (art. 27 ust. 1 ustawy o CIT)."""
+    pozycje = _skrzynka_w_dniu(spolka_rok_obrotowy, date(2027, 8, 10)).pozycje
+
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026/2027")]
+    assert len(cit8) == 1
+    assert cit8[0].termin == date(2027, 9, 30)
+    assert "`python -m eliczydlo cit cit8 eksport --rok 2027`" in cit8[0].zdanie
+    assert "--okres 2026" in cit8[0].naprawa
