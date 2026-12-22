@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).

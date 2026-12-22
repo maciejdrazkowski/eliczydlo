@@ -3874,16 +3874,41 @@ def _zaliczka_ryczaltu_kroku6(
     termin: str,
     odbiorca: str,
     rachunek: str,
-) -> ZobowiazanieDoZaplaty:
-    """Zaliczka ryczałtu za miesiąc na ryczałcie (art. 21 ust. 1, symbol PPE) w kroku 6.
+) -> ZobowiazanieDoZaplaty | None:
+    """Zaliczka ryczałtu za `okres` w kroku 6 (art. 21 ust. 1, symbol PPE).
 
-    Kwotę liczy ta sama usługa co `ryczalt zaliczka`. Odmowa (np. profil z wpłatami kwartalnymi)
-    idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
-    nazwa = "Zaliczka ryczałtu (PIT-28)"
+    Przy wpłatach miesięcznych to zaliczka miesiąca. Przy wpłatach kwartalnych (art. 21 ust. 1a) zobowiązanie
+    ma tylko miesiąc 3 kwartału i niesie kwotę, termin i tytuł całego kwartału. Miesiące 1 i 2 nie mają
+    pozycji (`None`), bo wtedy nic nie jest należne. Kwotę liczy ta sama usługa co `ryczalt zaliczka` i
+    `ryczalt zaliczka-kwartalna`. Odmowa idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
     ).get(okres, Decimal("0"))
+    if uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        if miesiac % 3 != 0:
+            return None
+        nazwa = "Zaliczka ryczałtu za kwartał (PIT-28)"
+        try:
+            kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+                cfg, conn, rok=rok, kwartal=miesiac // 3, kurs_euro=None
+            )
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_RYCZALTU, nazwa, str(blad), zaplacono)
+        return ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            nazwa=nazwa,
+            kwota_tekst=f"{formatuj_kwote(kwartalna.zaliczka)} zł",
+            termin=kwartalna.termin.isoformat(),
+            odbiorca=odbiorca,
+            rachunek=rachunek,
+            tytul_przelewu=kwartalna.tytul_przelewu,
+            zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+            status=_status_zobowiazania(kwartalna.zaliczka, zaplacono),
+            kwota=kwartalna.zaliczka,
+            zaplacono=zaplacono,
+        )
+    nazwa = "Zaliczka ryczałtu (PIT-28)"
     try:
         zaliczka = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres)
     except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
@@ -3936,6 +3961,18 @@ def _skladka_zdrowotna_jdg(
     if skladka_pit is None:
         return None, powod_pit
     return skladka_pit, ""
+
+
+def _informacja_ryczaltu_kwartalnej(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Zdanie informacyjne dla ryczałtu płaconego kwartalnie w miesiącu 1 i 2 kwartału: tego miesiąca nie ma
+    zobowiązania, a kwotę, termin i tytuł kwartału pokazuje pozycja miesiąca 3 (art. 21 ust. 1a)."""
+    miesiac = int(okres[5:7])
+    if miesiac % 3 == 0 or not _forma_ryczalt_okresu(cfg, conn, okres):
+        return ()
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return ()
+    koniec = (miesiac - 1) // 3 * 3 + 3
+    return (f"Zaliczkę ryczałtu wpłaca się za kwartał: kwotę, termin i tytuł pokazuje pozycja miesiąca {koniec}.",)
 
 
 def _platnosci_miesiaca_jdg(
@@ -4115,7 +4152,7 @@ def _platnosci_miesiaca_jdg(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat(conn, cfg, okres),
+        informacje=_informacja_vat(conn, cfg, okres) + _informacja_ryczaltu_kwartalnej(cfg, conn, okres),
     )
 
 

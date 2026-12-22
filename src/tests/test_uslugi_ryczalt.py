@@ -1084,6 +1084,49 @@ def test_zarejestrowano_liczy_wplate_zaliczki_ryczaltu(baza):
     assert platnosci.zarejestrowano == Decimal("1200")
 
 
+def test_krok_6_kwartalnika_pokazuje_kwote_kwartalu_tylko_w_miesiacu_3(tmp_path):
+    # Ryczałt z wpłatami kwartalnymi (art. 21 ust. 1a), 2026 r. (działalność z 2026 r., więc bez kursu NBP).
+    # Pkt 1 = 17 %, po 1 000 zł przychodu w każdym miesiącu I kwartału: 3 × 170,00 zł = 510,00 zł.
+    # Miesiące 1 i 2 nie mają zobowiązania, zdanie informacyjne to mówi. W marcu: kwota kwartału, termin
+    # 20.04.2026 i tytuł PPE 26K01. Wpłata 200 zł zostawia 310 zł, a kod QR niesie ten tytuł kwartalny.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        styczen = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
+        assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU for p in styczen.pozycje)
+        assert any("miesięcu 3" in zdanie for zdanie in styczen.informacje)
+
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.termin == "2026-04-20"
+        assert pozycja.tytul_przelewu.startswith("PPE 26K01")
+
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 15),
+            okres="2026-03",
+            kwota=Decimal("200"),
+        )
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("310")
+        assert "PPE 26K01" in kod.lancuch
+    finally:
+        conn.close()
+
+
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     # Ryczałt, VAT miesięczny czynny. Jedna faktura sierpniowa 1000,00 zł netto i 230,00 zł VAT, więc
     # P_51 za 2026-08 to 230,00 zł. Zaliczka PIT i składka nie mają wyliczenia dla ryczałtu: zostają
