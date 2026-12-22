@@ -300,6 +300,7 @@ def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_wykonania: str = Form(""),
     data_zaplaty: str = Form(""),
+    niezaplacona: str = Form(""),
     cel: str = Form("pit"),
 ) -> Response:
     """Kurs NBP do formularza faktury zagranicznej: ZLECENIE workerowi
@@ -322,9 +323,9 @@ def pobierz_kurs_nbp(
         raise HTTPException(status_code=400, detail="Kurs: wybierz cel pit albo vat.")
     try:
         if cel == "vat":
-            dzien = polecenia.dzien_obowiazku_importu(
-                data_wykonania, data_wystawienia, data_zaplaty
-            ).isoformat()
+            # Ta sama kontrola daty zapłaty co przy zapisie: pusta data bez znacznika to odmowa, a nie niezapłacona.
+            zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+            dzien = polecenia.dzien_obowiazku_importu(data_wykonania, data_wystawienia, zaplata).isoformat()
         else:
             dzien = data_wystawienia.strip()
             if not dzien:
@@ -461,15 +462,11 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    # Pusta data zapłaty to odmowa, chyba że faktura jest jawnie „niezapłacona” (checkbox): dzień obowiązku VAT z tego zależy.
-    if data_zaplaty.strip() and niezaplacona.strip():
-        raise HTTPException(status_code=400, detail="Podaj albo datę zapłaty, albo „niezapłacona”, nie oba naraz.")
-    if not data_zaplaty.strip() and not niezaplacona.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona (obowiązek VAT zależy od tej decyzji).",
-        )
-    zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
+    try:
+        zaplata = polecenia.zaplata_zakupu_zagranicznego(data_zaplaty, niezaplacona=niezaplacona.strip() != "")
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=str(blad)) from None
+    zaplacona = data_iso(zaplata, "data zapłaty") if zaplata else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")

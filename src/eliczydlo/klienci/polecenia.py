@@ -2447,6 +2447,25 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
+def zaplata_zakupu_zagranicznego(data_zaplaty: str, *, niezaplacona: bool) -> str:
+    """Data zapłaty faktury spoza KSeF z formularza albo "" przy jawnym znaczniku „niezapłacona”.
+
+    Pusta data bez znacznika i data razem ze znacznikiem to odmowa: od tego wyboru zależy dzień obowiązku
+    VAT (art. 19a ust. 1 i 8 ustawy o VAT), a program nie zgaduje. Zapis faktury i kurs VAT ze strony idą
+    tą samą kontrolą."""
+    zaplata = data_zaplaty.strip()
+    if zaplata and niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj albo datę zapłaty, albo „niezapłacona”, nie oba naraz.", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    if not zaplata and not niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona (obowiązek VAT zależy od tej decyzji).",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return "" if niezaplacona else zaplata
+
+
 def uzupelnij_adres_dostawcy_zakupu(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str) -> None:
     """Adres dostawcy (K_5B) faktury spoza KSeF: ta sama funkcja, którą woła `kpir zaksieguj adres-dostawcy`
     (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza."""
