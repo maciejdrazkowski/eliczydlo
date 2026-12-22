@@ -11873,7 +11873,7 @@ def zloz_viu_do(
         rok=rok,
         kwartal=kwartal,
         zlozono=_data_oss(zlozono, "zlozono"),
-        dzisiaj=dzisiaj or date.today(),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
         identyfikator=identyfikator,
     )
 
@@ -11943,7 +11943,7 @@ def zloz_ioss(
         rok=rok,
         miesiac=miesiac,
         zlozono=_data_oss(zlozono, "zlozono"),
-        dzisiaj=dzisiaj or date.today(),
+        dzisiaj=zegar.teraz().date() if dzisiaj is None else dzisiaj,
         identyfikator=identyfikator,
     )
 

@@ -172,20 +172,12 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
     ekran._rok_zlozenia.setText("2027")
     ekran._kwartal_zlozenia.setCurrentIndex(1)  # I kwartał; pozycja 0 to pusty wybór
     ekran._dzien_zlozenia.setText("2027-04-20")
-    # Zegar komputera 25.04.2027: po końcu I kwartału i po dacie złożenia (art. 130c), bo okno bierze dzień z zegara.
-    from datetime import date as _Data
+    # Zegar programu 25.04.2027: po końcu I kwartału i po dacie złożenia (art. 130c), bo okno bierze dzień z zegara.
+    from datetime import datetime, timezone
     from unittest import mock
 
-    from eliczydlo.klienci import polecenia as klienci_polecenia
-
-    class _DzisiajWiosna(_Data):
-        @classmethod
-        def today(cls):
-            return _Data(2027, 4, 25)
-
-    with mock.patch.object(klienci_polecenia, "date", _DzisiajWiosna), pomost_zadan.czekaj_na(
-        qtbot, _POL_ZLOZENIE, timeout=5000
-    ):
+    zegar = mock.patch("eliczydlo.core.zegar.teraz", return_value=datetime(2027, 4, 25, 10, 0, tzinfo=timezone.utc))
+    with zegar, pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
         ekran.odnotuj_zlozenie()
     assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in ekran._wynik.toPlainText()
 
