@@ -28563,6 +28563,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "mk":
+            if args.mk_polecenie == "uzupelnij":
+                return _polecenie_korekty_vat(args)
+            # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 2.
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
