@@ -20,7 +20,12 @@ from eliczydlo.bledy import DokumentyError
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksiegi import dekretacja, model, osoba, plan_kont
+from eliczydlo.core import config as core_config
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 _START = date(2027, 1, 1)
@@ -129,20 +134,77 @@ def test_dekret_jest_zapisem_a_storno_go_zdejmuje(conn):
     assert tuple(wskazanie) == ("faktura_zakupu", faktura)
 
 
-def test_dwa_zapisy_blokuja_a_storno_jednego_zdejmuje_blokade(conn):
-    """Dwie faktury z prawdziwymi dekretami, dwa dokumenty o tym samym numerze i kontrahencie. Werdykt `duplikat`
-    nie zdejmuje blokady, bo podwójny koszt już jest w księdze. Storno jednego go zdejmuje."""
+@pytest.fixture
+def spolka(tmp_path: Path):
+    """Spółka z o.o. z konfiguracją i otwartym okresem: dekret zakupu z wierszem rejestru VAT idzie tą samą drogą
+    co okno i strona (`zadekretuj_fakture_zakupu`), a nie przez goły `dekretacja.zadekretuj`."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=_START,
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    polaczenie = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    uslugi_ksiegi.otworz_okres_obrotowy(polaczenie, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC)
+    osoba.ustal(polaczenie, nazwa="Anna Testowa", od=_START)
+    uslugi_ksiegi.zasiej_plan_kont(polaczenie, kontekst=kontekst, obowiazuje_od=_START)
+    yield cfg, polaczenie
+    polaczenie.close()
+
+
+def _zadekretuj_zwykla_droga(cfg, conn: sqlite3.Connection, faktura_id: int) -> int:
+    """Dekret zakupu tak, jak robi to okno i strona: dekret i wiersz rejestru VAT w jednym wywołaniu."""
+    return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    ).dekret_id
+
+
+def test_dwa_zapisy_blokuja_a_storno_jednego_bez_wycofania_wiersza_vat(spolka):
+    """Dwie faktury zakupu zadekretowane zwykłą drogą (z wierszem rejestru VAT), dwa dokumenty o tym samym numerze
+    i kontrahencie. Werdykt `duplikat` nie zdejmuje blokady, bo podwójny koszt jest w księdze. Storno jednego dekretu
+    zostawia jego wiersz VAT, więc blokada zostaje. Dopiero wycofanie wiersza ją zdejmuje."""
+    cfg, conn = spolka
     fa = _faktura_zakupu(conn, numer="FZ/2027/3")
     fb = _faktura_zakupu(conn, numer="FZ/2027/3-kopia")
     dok_a = _dokument_wskazujacy(conn, faktura_id=fa, hash_="hash-para-a", numer="FZ/2027/3")
     dok_b = _dokument_wskazujacy(conn, faktura_id=fb, hash_="hash-para-b", numer="FZ/2027/3")
-    _zadekretuj(conn, dokument_id=dok_a, opis="Faktura zakupu FZ/2027/3")
-    _zadekretuj(conn, dokument_id=dok_b, opis="Faktura zakupu FZ/2027/3 kopia")
+    dekret_a = _zadekretuj_zwykla_droga(cfg, conn, fa)
+    _zadekretuj_zwykla_droga(cfg, conn, fb)
     uslugi_dokumenty.oznacz_duplikat(conn, dok_a, dok_b, kontekst=kontekst_testowy())
 
     assert len(uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03")) == 1
 
-    dekretacja.stornuj_dokument(conn, dokument_id=dok_a, data_zaksiegowania=date(2027, 4, 1), opis="Storno")
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno"),
+        dekret_id=dekret_a,
+        data_zaksiegowania=date(2027, 4, 1),
+        opis="Storno FZ/2027/3",
+    )
+
+    assert len(uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03")) == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fa,)
+    ).fetchone()[0] == 1
+    problemy = uslugi_rozliczenie._problemy_duplikatow(conn, "2027-03")
+    assert len(problemy) == 1
+    assert "python -m eliczydlo ksiegi dekret wycofaj-vat --dekret <id dekretu>" in problemy[0].rozwiazanie
+
+    ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("wycofanie wiersza VAT"), dekret_id=dekret_a
+    )
 
     assert uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres="2027-03") == []
 

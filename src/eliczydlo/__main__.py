@@ -1375,6 +1375,27 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_dekret_wycofaj_vat(args: argparse.Namespace) -> int:
+    """`ksiegi dekret wycofaj-vat` — usuwa wiersz rejestru VAT zakupu po stornie dekretu. Ta sama usługa co okno
+    i strona (`uslugi.ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj`)."""
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    cfg, conn = _otworz_baze(args)
+    wiersz_id, eksport = uslugi_ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret wycofaj-vat {args.dekret}"),
+        dekret_id=args.dekret,
+    )
+    print(
+        f"Wiersz rejestru VAT zakupu {wiersz_id} usunięty po stornie dekretu {args.dekret}. "
+        "Treść wiersza została zapisana w dzienniku."
+    )
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
     """`ksiegi dekret sprzedaz` — sklejka faktury sprzedaży z dziennikiem
     ksiąg handlowych.
@@ -17496,6 +17517,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
 
+    ksiegi_dekret_wycofaj_vat = ksiegi_dekret_sub.add_parser(
+        "wycofaj-vat",
+        help=(
+            "usuń wiersz rejestru VAT zakupu po stornie dekretu (ten sam numer dekretu co `storno`); "
+            "bez tego kroku storno nie zdejmuje blokady duplikatu"
+        ),
+    )
+    ksiegi_dekret_wycofaj_vat.add_argument("--dekret", type=int, required=True)
+
     ksiegi_rozrachunki_parser = ksiegi_sub.add_parser(
         "rozrachunki", help="rozrachunki ksiąg handlowych po dopasowaniu bankowym"
     )
@@ -24056,6 +24086,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_dekret_lista(args)
             if args.ksiegi_dekret_polecenie == "storno":
                 return _polecenie_ksiegi_dekret_storno(args)
+            if args.ksiegi_dekret_polecenie == "wycofaj-vat":
+                return _polecenie_ksiegi_dekret_wycofaj_vat(args)
             if args.ksiegi_dekret_polecenie == "sprzedaz":
                 return _polecenie_ksiegi_dekret_sprzedaz(args)
             if args.ksiegi_dekret_polecenie == "zakup":

@@ -449,6 +449,8 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    # Wycofanie wiersza VAT zakupu po stornie dekretu: ten sam ekran co storno, okno, strona i CLI `ksiegi dekret wycofaj-vat`.
+    "wycofaj_wiersz_vat_zakupu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),

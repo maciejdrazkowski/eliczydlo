@@ -825,7 +825,7 @@ def _podwojony_wpis_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksie
     )
     return (
         f" Oba są już w księdze, więc koszt jest podwojony (kwota brutto {kwota} zł). "
-        "Blokada zostaje, dopóki jeden wpis nie zostanie wystornowany."
+        "Blokada zostaje, dopóki jeden wpis nie zostanie wystornowany (przy zakupie także wycofany jego wiersz VAT)."
     )
 
 
@@ -833,11 +833,19 @@ def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegac
     """Wskazówka do blokady `duplikat_dokumentu`. Przy dwóch zapisach w księdze nie odsyła do wersji
     (korekta by nie pomogła), tylko do decyzji właściciela."""
     if oba_w_ksiegach:
+        wycofanie = (
+            ", potem wycofanie wiersza rejestru VAT zakupu: "
+            "`python -m eliczydlo ksiegi dekret wycofaj-vat --dekret <id dekretu>`"
+            if pierwszy.rodzaj == "faktura_zakupu"
+            else ""
+        )
         return (
-            "oba dokumenty mają wpis w księdze — jeden z nich trzeba wystornować "
-            "(`ksiegi dekret storno` w księgach rachunkowych; KPiR nie ma storna zakupu, "
-            "więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
-            "i `--uzasadnienie`)"
+            "oba dokumenty mają wpis w księdze — jeden z nich trzeba zdjąć: najpierw storno dekretu "
+            "`python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> --data-ksiegowania RRRR-MM-DD "
+            "--opis \"...\"`"
+            f"{wycofanie}. Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
+            "KPiR nie ma storna zakupu, więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
+            "i `--uzasadnienie`"
         )
     return (
         "obejrzyj łańcuch wersji obu:\n"

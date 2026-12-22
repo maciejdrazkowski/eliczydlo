@@ -22,6 +22,7 @@ TOKEN_DRUGI = "token-operacji-0f1e2d3c4b5a6978"
 TOKEN_TRZECI = "token-operacji-8899aabbccddeeff"
 TOKEN_CZWARTY = "token-operacji-1122334455667788"
 TOKEN_PIATY = "token-operacji-99aabbccddeeff00"
+TOKEN_WYCOFAJ = "token-operacji-5a4b3c2d1e0f9a8b"
 
 
 def _dekrety(ustawienia) -> int:
@@ -146,6 +147,30 @@ def test_storno_zapisuje_nowy_dekret_i_odmawia_bez_zapisu(
     assert odp.status_code == 200
     assert "Storno zapisane" in odp.text
     assert _dekrety(ustawienia) == dekrety_przed + 1
+
+
+@pokrywa_mutacje("wycofaj_wiersz_vat_zakupu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wycofaj_vat_odmawia_dekretu_bez_storna_i_nic_nie_zapisuje(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """G-1. Wycofanie wiersza VAT jest tylko po stornie. Dekret zatwierdzony (nie stornowany) odmawia: 400, bez wpisu
+    `rejestr_vat_zakup_wycofany` w dzienniku. Formularz jest na stronie dziennika."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    dekret = int(wiersze(ustawienia, "SELECT min(id) FROM dekret WHERE status = 'zatwierdzony'")[0][0])
+
+    strona = klient.get(ADRES)
+    assert 'action="/ksiegi/dziennik/wycofaj-vat"' in strona.text
+
+    odp = klient.post(
+        f"{ADRES}/wycofaj-vat",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_WYCOFAJ, "dekret": str(dekret)},
+    )
+    assert odp.status_code == 400, odp.text
+    assert "nie jest stornowany" in odp.text
+    assert int(
+        wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_zakup_wycofany'")[0][0]
+    ) == 0
 
 
 @pokrywa_mutacje("wprowadz_bilans_otwarcia")

@@ -310,6 +310,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
+    "wycofaj_wiersz_vat_zakupu",
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
@@ -804,6 +805,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Wycofanie wiersza VAT zakupu zdejmuje go z rejestru, z którego liczy się JPK, więc potwierdza się je przed zapisem.
+        "wycofaj_wiersz_vat_zakupu",
         # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
         # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
         "korekta_przeksztalcenia",

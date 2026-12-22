@@ -105,6 +105,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
 from eliczydlo.rejestr_vat import model as rv_model
@@ -135,6 +136,7 @@ __all__ = [
     "wymagaj_terminu_platnosci",
     "wystaw_zadekretuj_i_zasil_rejestr",
     "sprawdz_przed_numerem",
+    "wycofaj_wiersz_vat_zakupu_i_eksportuj",
     "zadekretuj_fakture_sprzedazy",
     "zadekretuj_fakture_zakupu",
 ]
@@ -1408,6 +1410,76 @@ def zadekretuj_fakture_zakupu(
 # ---------------------------------------------------------------------
 # Kompozycja: wystaw -> KSeF -> zadekretuj -> zasil rejestr VAT
 # ---------------------------------------------------------------------
+
+
+def wycofaj_wiersz_vat_zakupu_i_eksportuj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
+) -> tuple[int, list[Path]]:
+    """Wycofuje wiersz rejestru VAT zakupu faktury, której dekret `dekret_id` został stornowany.
+
+    Storno dekretu (`ksiegi dekret storno`) zostawia wiersz rejestru, bo JPK za jego okres mógł już pójść. Ten
+    krok zdejmuje go osobno, po stornie, i to jest jedyna droga do wycofania (CLI `ksiegi dekret wycofaj-vat`,
+    okno i strona). Numer dekretu jest ten sam, który podano przy stornie.
+
+    Odmowy przed zapisem, każda z kodem `ksiegi.wycofanie_vat_*`: dekret nie jest stornowany (albo jest samym
+    storno), nie ma dokumentu albo dokument nie wskazuje faktury zakupu, faktura ma czynny dekret, faktura nie ma
+    wiersza, okres wiersza jest zamknięty w księgach, oraz to, co zostawia `_odmow_jesli_wiersz_zamkniety`
+    (złożony JPK, wysyłka bez wyniku, KPiR, środek trwały, korekta przeznaczenia, pojazd).
+
+    Treść wiersza idzie do dziennika przed usunięciem, a eksport roku wiersza odświeża się tak jak po każdej mutacji
+    księgi. Ponowne zadekretowanie po wycofaniu tworzy wiersz od nowa (`zadekretuj_fakture_zakupu`).
+    Zwraca id usuniętego wiersza i listę zapisanych plików eksportu."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        dekret = conn.execute(
+            "SELECT dokument_id, status, storno_do_dekretu_id FROM dekret WHERE id = ?", (dekret_id,)
+        ).fetchone()
+        if dekret is None:
+            raise KsiegiError(f"Nie ma dekretu nr {dekret_id}.", kod="ksiegi.wycofanie_vat_dekret_nieznany")
+        dokument_id, status, storno_do_id = dekret[0], dekret[1], dekret[2]
+        if status != "stornowany" or storno_do_id is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} nie jest stornowany. Wiersz VAT zostaje, dopóki dekret jest czynny: najpierw "
+                f"`ksiegi dekret storno --dekret {dekret_id}`, potem wycofanie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_storna",
+            )
+        dokument = dokumenty_model.po_id(conn, dokument_id) if dokument_id is not None else None
+        if dokument is None or dokument.encja_typ != "faktura_zakupu" or dokument.encja_id is None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} nie wskazuje faktury zakupu, więc nie ma wiersza rejestru VAT do wycofania. "
+                "Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_faktury",
+            )
+        faktura_id = int(dokument.encja_id)
+        if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id):
+            raise KsiegiError(
+                f"Faktura zakupu nr {faktura_id} ma czynny dekret, więc jej wiersz VAT zostaje. Najpierw storno "
+                "tego dekretu (`ksiegi dekret storno --dekret <id dekretu>`), potem wycofanie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_dekret_czynny",
+            )
+        wiersz = conn.execute(
+            "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise KsiegiError(
+                f"Faktura zakupu nr {faktura_id} nie ma wiersza rejestru VAT zakupu, więc nie ma czego wycofać. "
+                "Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_wiersza",
+            )
+        okres = str(wiersz[0])
+        if any(miesiac.status == "zamkniety" for miesiac in ksiegi_model.okresy_miesiaca(conn, okres)):
+            raise KsiegiError(
+                f"Okres {okres} wiersza VAT jest w zamkniętym okresie obrotowym, więc wiersz zostaje. Korekta "
+                "idzie poza programem. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_okres_zamkniety",
+            )
+        wiersz_id = rv_model.wycofaj_zakup(conn, faktura_id)
+        if wiersz_id is None:
+            raise KsiegiError(
+                f"Wiersz rejestru VAT faktury zakupu nr {faktura_id} zniknął w trakcie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_wiersza",
+            )
+    return wiersz_id, eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
 
 
 @dataclass(frozen=True)

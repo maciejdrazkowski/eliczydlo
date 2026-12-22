@@ -9355,6 +9355,17 @@ def stornuj_dekret(
     return storno_id
 
 
+def wycofaj_wiersz_vat_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id_tekst: str
+) -> int:
+    """Wycofuje wiersz rejestru VAT zakupu po stornie dekretu; ten sam zapis co `ksiegi dekret wycofaj-vat`, okno i strona.
+    Zwraca id usuniętego wiersza rejestru."""
+    wiersz_id, _eksport = uslugi_ksiegi_dokumenty.wycofaj_wiersz_vat_zakupu_i_eksportuj(
+        cfg, conn, kontekst=kontekst, dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret")
+    )
+    return wiersz_id
+
+
 def wprowadz_bilans_otwarcia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

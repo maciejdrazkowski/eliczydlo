@@ -903,6 +903,34 @@ def _popraw_wiersz_po_stornie(
     )
 
 
+def wycofaj_zakup(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
+    """Usuwa wiersz rejestru VAT zakupu faktury po stornie jej dekretu.
+
+    Storno dekretu zostawia wiersz, bo JPK za jego okres mógł już pójść. Wycofanie to osobna decyzja
+    wołającego, nie skutek storna, więc storno i zdjęcie VAT są dwoma świadomymi krokami. Wiersz wolno
+    usunąć tylko wtedy, gdy `_odmow_jesli_wiersz_zamkniety` go puszcza. Pełna treść wiersza idzie do
+    dziennika (`dane_przed`), żeby ślad VAT został. Zwraca id usuniętego wiersza albo `None`, gdy go nie ma.
+    Ponowne zadekretowanie po wycofaniu tworzy wiersz od nowa (`zasilanie_zakup`)."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if wiersz is None:
+            return None
+        _odmow_jesli_wiersz_zamkniety(conn, _faktura_zakupu(conn, faktura_zakupu_id), wiersz["okres"])
+        conn.execute("DELETE FROM rejestr_vat_zakup WHERE id = ?", (wiersz["id"],))
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_zakup_wycofany",
+            encja="rejestr_vat_zakup",
+            encja_id=int(wiersz["id"]),
+            dane_przed={k: wiersz[k] for k in wiersz.keys()},
+        )
+        return int(wiersz["id"])
+
+
 def dzien_i_okres_wplywu(faktura: sqlite3.Row) -> tuple[date, str]:
     """Dzień wpływu zakupu i okres jego odliczenia (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Jedna reguła dla
     rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
