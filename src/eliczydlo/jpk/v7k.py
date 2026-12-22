@@ -448,16 +448,19 @@ def ostrzezenie_kasowe_bez_zaplaty(conn: sqlite3.Connection, okres: str) -> str:
             data_zaplaty=None if zaplata is None else date.fromisoformat(zaplata),
         ):
             numery.append(numer)
-    # Nabycie WNT i importu towarów nie ma daty zapłaty w programie, więc każde z prawem innym niż `brak` na metodzie
-    # kasowej jest naruszeniem. Korekta nie dokłada odliczenia, więc liczy się tylko wiersz pierwotny.
-    for dowod, dzien, prawo in conn.execute(
-        "SELECT n.dowod, n.data_obowiazku, n.prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow n "
+    # Nabycie WNT i importu towarów ma datę zapłaty na wierszu pierwotnym, tę samą regułę kwartału co zakup. Korekta nie
+    # dokłada odliczenia, więc liczy się tylko wiersz pierwotny.
+    for dowod, dzien, zaplata, prawo in conn.execute(
+        "SELECT n.dowod, n.data_obowiazku, n.data_zaplaty, n.prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow n "
         "WHERE n.okres BETWEEN ? AND ? AND n.koryguje_id IS NULL AND n.wycofane_dnia IS NULL "
         "AND n.prawo_do_odliczenia IS NOT NULL AND n.prawo_do_odliczenia <> 'brak' ORDER BY n.id",
         (pierwszy, ostatni),
     ).fetchall():
         if import_uslug.kasowy_bez_zaplaty(
-            conn, prawo=prawo, dzien_obowiazku=date.fromisoformat(dzien), data_zaplaty=None
+            conn,
+            prawo=prawo,
+            dzien_obowiazku=date.fromisoformat(dzien),
+            data_zaplaty=None if zaplata is None else date.fromisoformat(zaplata),
         ):
             numery.append(f"{dowod} (nabycie)")
     if not numery:

@@ -164,6 +164,23 @@ def _vat_do_odliczenia(
     return podatek - rv.vat_nieodliczony(podatek, prawo, proporcja)
 
 
+def _odliczenie_lub_zero(prawo: str | None, proporcja: Decimal | None, podatek: Decimal) -> Decimal:
+    """VAT do odliczenia z tej samej funkcji co zapis, a brak prawa i `brak` to zero. Służy do porównania zmiany."""
+    if prawo is None or prawo == "brak":
+        return Decimal("0")
+    vat = _vat_do_odliczenia(prawo, proporcja, podatek)
+    return Decimal("0") if vat is None else vat
+
+
+def _opcja_daty_nabycia(rodzaj: str, *, zmiana: bool) -> str:
+    """Gdzie podać datę zapłaty, gdy jej brak. Tekst odmowy, więc wskazuje polecenie, które wykonuje zapis albo zmianę."""
+    pole = "pole „Data zapłaty (przy metodzie kasowej)” w oknie i na stronie"
+    if zmiana:
+        return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat nabycie-odliczenie, albo {pole}"
+    polecenie = "nabycie-wnt" if rodzaj == "WNT" else "nabycie-import"
+    return f"podaj datę zapłaty: --data-zaplaty RRRR-MM-DD w poleceniu rejestr-vat {polecenie}, albo {pole}"
+
+
 #: Stawki, z których liczy się VAT od nabycia: 23 i 8 z rejestru reguł, 5 jako stała (patrz
 #: `faktury.model.procent_stawki`).
 _STAWKI_Z_VAT = (*KLUCZE_STAWEK_VAT, "5")
@@ -233,18 +250,21 @@ def _sprawdz_dokument_z_innymi_stawkami(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     udzial_pojazdu: Decimal | str | None,
-) -> None:
+    data_zaplaty: date | None,
+) -> date | None:
     """Druga stawka tego samego dokumentu idzie do tego samego wiersza JPK, więc musi mieć te same daty,
-    walutę, kurs i prawo do odliczenia. Inne dane to dwa różne dokumenty pod jednym numerem: odmowa."""
+    walutę, kurs, prawo do odliczenia i datę zapłaty, gdy ją podano. Inne dane to dwa różne dokumenty pod jednym
+    numerem: odmowa. Zwraca datę zapłaty zapisaną na dokumencie, żeby druga stawka bez podanej daty wzięła tę zapisaną."""
     wiersz = conn.execute(
         "SELECT data_wystawienia, data_obowiazku, waluta, kurs, tabela_nbp, prawo_do_odliczenia, "
-        "proporcja_odliczenia, udzial_pojazdu FROM rejestr_vat_nabycie_towarow "
+        "proporcja_odliczenia, udzial_pojazdu, data_zaplaty FROM rejestr_vat_nabycie_towarow "
         "WHERE rodzaj = ? AND nr_kontrahenta = ? AND dowod = ? AND koryguje_id IS NULL AND wycofane_dnia IS NULL "
         "LIMIT 1",
         (rodzaj, nr_kontrahenta, dowod),
     ).fetchone()
     if wiersz is None:
-        return
+        return None
+    zapisana = None if wiersz[8] is None else date.fromisoformat(wiersz[8])
     inne = (
         wiersz[0] != data_wystawienia.isoformat()
         or wiersz[1] != data_obowiazku.isoformat()
@@ -254,13 +274,15 @@ def _sprawdz_dokument_z_innymi_stawkami(
         or wiersz[5] != prawo_do_odliczenia
         or not _rowne(wiersz[6], proporcja)
         or wiersz[7] != (None if udzial_pojazdu is None else str(udzial_pojazdu))
+        or (data_zaplaty is not None and zapisana != data_zaplaty)
     )
     if inne:
         raise NieprawidloweDaneError(
-            f"Dokument {dowod} od kontrahenta {nr_kontrahenta} ma już wiersz z innymi datami, walutą, kursem "
-            "albo prawem do odliczenia. Druga stawka tego dokumentu musi mieć te same dane.",
+            f"Dokument {dowod} od kontrahenta {nr_kontrahenta} ma już wiersz z innymi datami, walutą, kursem, "
+            "prawem do odliczenia albo datą zapłaty. Druga stawka tego dokumentu musi mieć te same dane.",
             kod="rejestr_vat.nabycie_dokument",
         )
+    return zapisana
 
 
 def _pola_naleznego(rodzaj: str) -> str:
@@ -290,6 +312,7 @@ def _zapisz(
     udzial_pojazdu: Decimal | str | None = None,
     potwierdzono_korekte_jpk: bool = False,
     zamyka_korekte: tuple[Decimal, Decimal] | None = None,
+    data_zaplaty: date | None = None,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
     kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
@@ -298,7 +321,10 @@ def _zapisz(
     Bramka (`rv.jpk_blokuje_wiersz`) sprawdza się w tej samej transakcji co zapis. Wpis przechodzi dopiero po jawnym
     potwierdzeniu korekty ewidencji; wtedy wynik niesie `zlozony_okres`.
 
-    `zamyka_korekte` to netto i VAT (złote) nocie, która zamyka kwotę w walucie do zera: wtedy nie liczą się z kwoty."""
+    `zamyka_korekte` to netto i VAT (złote) nocie, która zamyka kwotę w walucie do zera: wtedy nie liczą się z kwoty.
+
+    `data_zaplaty` dotyczy dokumentu pierwotnego (korekta jej nie niesie). Bez podanej daty druga stawka bierze zapisaną
+    na pierwszej; zapłata na metodzie kasowej decyduje, czy zakup z prawem do odliczenia wolno wpisać."""
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę kontrahenta.", kod="rejestr_vat.nabycie_dane")
@@ -317,8 +343,9 @@ def _zapisz(
     vat_do_odliczenia = None if vat_abs is None else vat_abs * znak
     okres = okres_miesieczny(data_obowiazku)
     kod_waluty = waluta.strip().upper()
+    skuteczna_zaplata: date | None = None
     if koryguje_id is None:
-        _sprawdz_dokument_z_innymi_stawkami(
+        zapisana_zaplata = _sprawdz_dokument_z_innymi_stawkami(
             conn,
             rodzaj=rodzaj,
             nr_kontrahenta=nr_kontrahenta,
@@ -331,16 +358,17 @@ def _zapisz(
             prawo_do_odliczenia=prawo_do_odliczenia,
             proporcja=proporcja,
             udzial_pojazdu=udzial_pojazdu,
+            data_zaplaty=data_zaplaty,
         )
-        # Nabycie nie ma daty zapłaty w programie, więc przy metodzie kasowej z prawem innym niż `brak` odmawia.
+        skuteczna_zaplata = data_zaplaty if data_zaplaty is not None else zapisana_zaplata
         # Korekta tylko zmniejsza VAT wiersza pierwotnego, więc tej reguły nie dotyczy.
         sprawdz_kasowy_zakup(
             conn,
             prawo=prawo_do_odliczenia,
             dzien_obowiazku=data_obowiazku,
-            data_zaplaty=None,
+            data_zaplaty=skuteczna_zaplata,
             pola_naleznego=_pola_naleznego(rodzaj),
-            zaplata_w_programie=False,
+            opcja_daty=_opcja_daty_nabycia(rodzaj, zmiana=False),
         )
 
     with transakcja(conn):
@@ -361,8 +389,8 @@ def _zapisz(
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
                     prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
-                    koryguje_id, udzial_pojazdu
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    koryguje_id, udzial_pojazdu, data_zaplaty
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -374,6 +402,7 @@ def _zapisz(
                     _bool_na_kolumne(srodek_trwaly),
                     koryguje_id,
                     str(udzial_pojazdu) if udzial_pojazdu is not None else None,
+                    skuteczna_zaplata.isoformat() if skuteczna_zaplata is not None else None,
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -402,6 +431,7 @@ def _zapisz(
                 "waluta": kod_waluty,
                 "kwota_waluty": str(kwota * znak),
                 "kurs": str(kurs) if kurs is not None else None,
+                "data_zaplaty": skuteczna_zaplata.isoformat() if skuteczna_zaplata is not None else None,
                 # Potwierdzenie liczy się tylko przy zamkniętym okresie: bez niego wpis w ogóle by nie przeszedł.
                 "potwierdzono_korekte_jpk": zamkniety and potwierdzono_korekte_jpk,
             },
@@ -445,6 +475,7 @@ def zapisz_wnt(
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: date | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -485,6 +516,7 @@ def zapisz_wnt(
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        data_zaplaty=data_zaplaty,
     )
 
 
@@ -501,6 +533,7 @@ def zapisz_import(
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: date | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -527,6 +560,7 @@ def zapisz_import(
         srodek_trwaly=srodek_trwaly,
         udzial_pojazdu=udzial_pojazdu,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        data_zaplaty=data_zaplaty,
     )
 
 
@@ -566,6 +600,7 @@ def ustaw_odliczenie(
     proporcja: Decimal | None,
     srodek_trwaly: bool | None = None,
     udzial_pojazdu: Decimal | None = None,
+    data_zaplaty: date | None = None,
 ) -> tuple[str, ...]:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
@@ -574,24 +609,19 @@ def ustaw_odliczenie(
     Prawo obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty tych wierszy dostają to samo
     prawo, bo korekta dziedziczy prawo nabycia, a VAT każdej korekty liczy się z jej własnego podatku (z minusem).
     Znacznik środka trwałego dotyczy towaru, więc dostaje go tylko wskazany wiersz z własnymi korektami: na jednej
-    fakturze może być maszyna i materiały. Zwraca okresy zmienionych wierszy, rosnąco."""
+    fakturze może być maszyna i materiały. Zwraca okresy zmienionych wierszy, rosnąco.
+
+    Data zapłaty (przy metodzie kasowej) idzie na wszystkie pierwotne wiersze dokumentu; bez niej zostaje zapisana.
+    Odmowa pada tylko przy zwiększeniu VAT do odliczenia: zmiana w dół nic nie odlicza przed zapłatą."""
     with transakcja(conn):
         sprawdz_aktywne(conn, nabycie_id=nabycie_id)
-        # Reguła idzie za dokumentem pierwotnym: korekty dziedziczą prawo, więc jego dzień obowiązku decyduje.
+        # Reguła idzie za dokumentem pierwotnym: korekty dziedziczą prawo, więc jego dzień obowiązku i zapłata decydują.
         korzen = conn.execute(
-            "SELECT p.data_obowiazku, p.rodzaj FROM rejestr_vat_nabycie_towarow n "
+            "SELECT p.data_obowiazku, p.rodzaj, p.data_zaplaty, p.prawo_do_odliczenia, p.proporcja_odliczenia "
+            "FROM rejestr_vat_nabycie_towarow n "
             "JOIN rejestr_vat_nabycie_towarow p ON p.id = COALESCE(n.koryguje_id, n.id) WHERE n.id = ?",
             (nabycie_id,),
         ).fetchone()
-        sprawdz_kasowy_zakup(
-            conn,
-            prawo=prawo_do_odliczenia,
-            dzien_obowiazku=date.fromisoformat(korzen[0]),
-            data_zaplaty=None,
-            pola_naleznego=_pola_naleznego(korzen[1]),
-            zaplata_w_programie=False,
-            zmiana_prawa=True,
-        )
         objete = _rodzina_nabycia(conn, nabycie_id)
         wiersze = conn.execute(
             "SELECT id, podatek_pln, koryguje_id, srodek_trwaly, prawo_do_odliczenia, proporcja_odliczenia, "
@@ -600,6 +630,25 @@ def ustaw_odliczenie(
             objete,
         ).fetchall()
         wiersz = next(w for w in wiersze if w[0] == nabycie_id)
+        # Zmiana w dół przechodzi: odmowa tylko, gdy VAT do odliczenia rośnie. Oba liczy ta sama funkcja z podatku
+        # pierwotnych wierszy (suma wartości bezwzględnych dokumentu), a brak prawa i `brak` to zero.
+        podatek_dokumentu = sum((abs(Decimal(w[1])) for w in wiersze if w[2] is None), Decimal("0"))
+        skuteczna_zaplata = data_zaplaty if data_zaplaty is not None else (
+            None if korzen[2] is None else date.fromisoformat(korzen[2])
+        )
+        stara_proporcja = None if korzen[4] is None else Decimal(korzen[4])
+        if _odliczenie_lub_zero(prawo_do_odliczenia, proporcja, podatek_dokumentu) > _odliczenie_lub_zero(
+            korzen[3], stara_proporcja, podatek_dokumentu
+        ):
+            sprawdz_kasowy_zakup(
+                conn,
+                prawo=prawo_do_odliczenia,
+                dzien_obowiazku=date.fromisoformat(korzen[0]),
+                data_zaplaty=skuteczna_zaplata,
+                pola_naleznego=_pola_naleznego(korzen[1]),
+                opcja_daty=_opcja_daty_nabycia(korzen[1], zmiana=True),
+                zmiana_prawa=True,
+            )
         korzen_wiersza = wiersz[2] if wiersz[2] is not None else nabycie_id
         nowa_proporcja = str(proporcja) if proporcja is not None else None
         nowy_udzial = None if udzial_pojazdu is None else str(udzial_pojazdu)
@@ -624,6 +673,12 @@ def ustaw_odliczenie(
                     w[0],
                 ),
             )
+        if data_zaplaty is not None:
+            pierwotne = [w[0] for w in wiersze if w[2] is None]
+            conn.execute(
+                f"UPDATE rejestr_vat_nabycie_towarow SET data_zaplaty = ? WHERE id IN ({', '.join('?' * len(pierwotne))})",
+                (data_zaplaty.isoformat(), *pierwotne),
+            )
         przed_srodek = None if wiersz[3] is None else bool(wiersz[3])
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, abs(Decimal(wiersz[1])))
@@ -639,6 +694,7 @@ def ustaw_odliczenie(
                 "vat_do_odliczenia_pln": wiersz[6],
                 "srodek_trwaly": przed_srodek,
                 "udzial_pojazdu": wiersz[7],
+                "data_zaplaty": korzen[2],
                 "objete": [
                     {
                         "id": w[0],
@@ -657,6 +713,7 @@ def ustaw_odliczenie(
                 "proporcja_odliczenia": nowa_proporcja,
                 "udzial_pojazdu": nowy_udzial,
                 "vat_do_odliczenia_pln": nowy_vat,
+                "data_zaplaty": skuteczna_zaplata.isoformat() if skuteczna_zaplata is not None else None,
                 "objete_id": list(objete),
             },
         )

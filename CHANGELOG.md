@@ -4,6 +4,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Zmienione
+
+- Metoda kasowa VAT: WNT i import towarów z prawem do odliczenia zapłacone w kwartale dnia obowiązku wpisują się z datą zapłaty (`--data-zaplaty`, pole „Data zapłaty (przy metodzie kasowej)” w oknie i na stronie); bez daty program odmawia jak dotychczas. Import usług, dostawa z art. 17, WNT i import towarów mają tę samą regułę kwartału. Zmiana prawa zmniejszająca odliczenie przechodzi bez daty, a zwiększająca wymaga daty zapłaty. Ostrzeżenie JPK_V7K nie wymienia nabyć zapłaconych w kwartale.
+
 ## 0.2.0 (2026-12-XX)
 
 ### Najważniejsze zmiany

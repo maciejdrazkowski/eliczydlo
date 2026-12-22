@@ -2,8 +2,9 @@
 
 Mały podatnik na metodzie kasowej odlicza VAT dopiero w rozliczeniu za okres zapłaty. Program wpisuje odliczenie
 w miesiącu dnia obowiązku, więc przy zakupie bez zapłaty w tym samym kwartale odmawia przed zapisem: import usług,
-dostawa z art. 17 ust. 1 pkt 5 i WNT. Kwoty policzone ręcznie: 1 000,00 zł netto × 23 % = 230,00 zł VAT, prawo
-pełne, więc K_42 = 1 000,00 i K_43 = 230,00; po stronie sprzedaży dla dostawcy z UE K_30 = 230,00. Dane fikcyjne.
+dostawa z art. 17 ust. 1 pkt 5, WNT i import towarów. Datę zapłaty WNT i importu towarów podaje się przy zapisie albo
+przy zmianie prawa, a odmowa bez niej wskazuje opcję `--data-zaplaty`. Kwoty policzone ręcznie: 1 000,00 zł netto × 23 % =
+230,00 zł VAT, prawo pełne, więc K_42 = 1 000,00 i K_43 = 230,00; po stronie sprzedaży dla dostawcy z UE K_30 = 230,00. Dane fikcyjne.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from eliczydlo.bledy import VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
@@ -272,7 +274,7 @@ def test_dostawa_art17_z_zaplata_w_kwartale_wpisuje_k31_k32_i_k42_k43(cfg, conn)
     assert _kwoty(conn, "SELECT k_42, k_43 FROM rejestr_vat_zakup") == [(Decimal("10000.00"), Decimal("2300.00"))]
 
 
-# --- WNT (nabycie bez daty zapłaty w programie) ---
+# --- WNT i import towarów: data zapłaty podawana przy zapisie albo zmianie prawa ---
 
 
 def test_wnt_przy_metodzie_kasowej_z_prawem_odmawia_bez_zapisu(cfg, conn):
@@ -284,6 +286,7 @@ def test_wnt_przy_metodzie_kasowej_z_prawem_odmawia_bez_zapisu(cfg, conn):
 
     assert blad.value.kod == _KOD
     assert "K_23/K_24" in str(blad.value)
+    assert "--data-zaplaty" in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)
     assert _liczniki(conn) == przed
 
@@ -308,6 +311,7 @@ def test_zmiana_prawa_wnt_na_pelne_przy_metodzie_kasowej_odmawia_bez_zmian(cfg, 
 
     assert blad.value.kod == _KOD
     assert "trzeba wykazać" not in str(blad.value)
+    assert "--data-zaplaty" in str(blad.value)
     assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
         (Decimal("230.00"), None)
     ]
@@ -330,3 +334,183 @@ def test_ostrzezenie_jpk_podaje_numer_faktury_zapisanej_przed_metoda_kasowa(cfg,
     assert "Program ich nie zmienia i nie przelicza" in tekst
     assert _liczniki(conn) == przed
     assert v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-07") == ""
+
+
+def _import_towarow(conn, **zmiany):
+    """Import towarów z 15.02.2027, podstawa 1 000 zł, stawka 23 %, prawo pełne, bez środka trwałego."""
+    dane = dict(
+        dowod="MRN-2027-001",
+        nazwa_dostawcy="Dostawca Beta",
+        data_dopuszczenia=date(2027, 2, 15),
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
+    )
+    dane.update(zmiany)
+    return rv_nabycie.zapisz_import(conn, **dane)
+
+
+def _dziennik_odliczenia_nabycia(conn) -> list[tuple[str | None, str | None]]:
+    """`data_zaplaty` przed i po zmianie prawa do odliczenia nabycia, z dziennika zdarzeń."""
+    return conn.execute(
+        "SELECT json_extract(dane_przed, '$.data_zaplaty'), json_extract(dane_po, '$.data_zaplaty') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_odliczenie' ORDER BY id"
+    ).fetchall()
+
+
+def test_wnt_zaplacony_w_kwartale_wpisuje_sie_z_data(cfg, conn):
+    # WNT z 15.02.2027, 1 000,00 zł netto, 23 % = 230,00 zł VAT, zapłacony 20.03.2027 w tym samym kwartale.
+    _metoda_kasowa(conn, True)
+
+    wynik = _wnt(conn, data_zaplaty=date(2027, 3, 20))
+
+    assert wynik.okres == "2027-02"
+    assert wynik.netto_pln == Decimal("1000.00")
+    assert wynik.podatek_pln == Decimal("230.00")
+    assert wynik.vat_do_odliczenia_pln == Decimal("230.00")
+    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [("2027-03-20",)]
+    dane = jpk_dane.zbierz(conn, "2027-02")
+    assert (dane.k_23, dane.k_24) == (Decimal("1000.00"), Decimal("230.00"))
+    assert (dane.k_42, dane.k_43) == (Decimal("1000.00"), Decimal("230.00"))
+
+
+def test_wnt_zaplacony_w_nastepnym_kwartale_odmawia_bez_zapisu(cfg, conn):
+    # Zapłata 02.04.2027 przypada w II kwartale, a dzień obowiązku 15.02.2027 w I: odliczenie przed zapłatą, odmowa.
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wnt(conn, data_zaplaty=date(2027, 4, 2))
+
+    assert blad.value.kod == _KOD
+    assert "późniejszym kwartale" in str(blad.value)
+    assert _liczniki(conn) == przed
+
+
+def test_import_towarow_zaplacony_w_kwartale_przechodzi(cfg, conn):
+    # Import 1 000,00 zł, 23 % = 230,00 zł, zapłacony 20.03.2027: K_25/K_26 i K_42/K_43 po 1 000,00 i 230,00 zł.
+    _metoda_kasowa(conn, True)
+
+    wynik = _import_towarow(conn, data_zaplaty=date(2027, 3, 20))
+
+    assert wynik.okres == "2027-02"
+    assert wynik.vat_do_odliczenia_pln == Decimal("230.00")
+    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [("2027-03-20",)]
+    dane = jpk_dane.zbierz(conn, "2027-02")
+    assert (dane.k_25, dane.k_26) == (Decimal("1000.00"), Decimal("230.00"))
+    assert (dane.k_42, dane.k_43) == (Decimal("1000.00"), Decimal("230.00"))
+
+
+def test_import_towarow_bez_daty_odmawia_bez_zapisu(cfg, conn):
+    _metoda_kasowa(conn, True)
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        _import_towarow(conn)
+
+    assert blad.value.kod == _KOD
+    assert "--data-zaplaty" in str(blad.value)
+    assert "K_25/K_26" in str(blad.value)
+    assert _liczniki(conn) == przed
+
+
+def test_zmiana_brak_na_pelne_wnt_z_data_w_kwartale_przechodzi_i_zapisuje_date(cfg, conn):
+    _metoda_kasowa(conn, False)
+    wynik = _wnt(conn, prawo_do_odliczenia="brak")
+    _metoda_kasowa(conn, True)
+
+    okresy = rv_nabycie.ustaw_odliczenie(
+        conn, nabycie_id=wynik.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2027, 3, 20)
+    )
+
+    assert okresy == ("2027-02",)
+    assert conn.execute("SELECT prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow").fetchall() == [
+        ("pelne", "2027-03-20")
+    ]
+    assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
+        (Decimal("230.00"), Decimal("230.00"))
+    ]
+    assert _dziennik_odliczenia_nabycia(conn) == [(None, "2027-03-20")]
+
+
+def test_zmiana_w_dol_wnt_bez_daty_przechodzi(cfg, conn):
+    # Pełne 230,00 zł VAT na `brak`: odliczenie spada do zera, więc przed zapłatą nic nie odlicza i odmowy nie ma.
+    _metoda_kasowa(conn, False)
+    wynik = _wnt(conn)
+    _metoda_kasowa(conn, True)
+
+    rv_nabycie.ustaw_odliczenie(conn, nabycie_id=wynik.id, prawo_do_odliczenia="brak", proporcja=None)
+
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow").fetchone()[0] == "brak"
+    assert _kwoty(conn, "SELECT podatek_pln, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [
+        (Decimal("230.00"), None)
+    ]
+
+
+def test_wnt_pelne_na_czesciowe_60_przechodzi_bez_daty_a_60_na_80_odmawia(cfg, conn):
+    # 230,00 zł VAT: 60 % odlicza 138,00 zł (K_43), 80 % odlicza 184,00 zł. Zmiana w dół przechodzi bez daty,
+    # zmiana w górę przy metodzie kasowej bez zapłaty odmawia i nic nie zmienia.
+    _metoda_kasowa(conn, False)
+    wynik = _wnt(conn)
+    _metoda_kasowa(conn, True)
+
+    rv_nabycie.ustaw_odliczenie(conn, nabycie_id=wynik.id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.6"))
+
+    assert _kwoty(conn, "SELECT vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow") == [(Decimal("138.00"),)]
+    assert jpk_dane.zbierz(conn, "2027-02").k_43 == Decimal("138.00")
+    przed = _kwoty(conn, "SELECT vat_do_odliczenia_pln, proporcja_odliczenia FROM rejestr_vat_nabycie_towarow")
+
+    with pytest.raises(VatJpkError) as blad:
+        rv_nabycie.ustaw_odliczenie(conn, nabycie_id=wynik.id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.8"))
+
+    assert blad.value.kod == _KOD
+    assert _kwoty(conn, "SELECT vat_do_odliczenia_pln, proporcja_odliczenia FROM rejestr_vat_nabycie_towarow") == przed
+
+
+def test_import_uslug_pelne_na_czesciowe_60_przechodzi_bez_daty_a_60_na_80_odmawia(cfg, conn):
+    # Import usług: K_43 230,00 zł przy prawie pełnym; 60 % to 138,00 zł, 80 % to 184,00 zł. Zmiana w dół przechodzi,
+    # zmiana w górę odmawia przed korektą KPiR, więc nic nie zostaje zapisane.
+    _metoda_kasowa(conn, False)
+    wynik = _zakup(cfg, conn)
+    _metoda_kasowa(conn, True)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg,
+        conn,
+        kontekst=_kontekst(),
+        faktura_zakupu_id=wynik.faktura_zakupu_id,
+        odliczenie="proporcja-art90",
+        rodzaj_zmiany="poprawa_bledu",
+        proporcja_szacunkowa="0,6",
+    )
+
+    assert _kwoty(conn, "SELECT k_43 FROM rejestr_vat_zakup") == [(Decimal("138.00"),)]
+    przed = _liczniki(conn)
+
+    with pytest.raises(VatJpkError) as blad:
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="proporcja-art90",
+            rodzaj_zmiany="poprawa_bledu",
+            proporcja_szacunkowa="0,8",
+        )
+
+    assert blad.value.kod == _KOD
+    assert _kwoty(conn, "SELECT k_43 FROM rejestr_vat_zakup") == [(Decimal("138.00"),)]
+    assert _liczniki(conn) == przed
+
+
+def test_ostrzezenie_jpk_wymienia_nabycie_bez_daty_a_z_data_w_kwartale_nie(cfg, conn):
+    _metoda_kasowa(conn, False)
+    _wnt(conn)
+    _wnt(conn, dowod="DE-FV/2027/2", data_zaplaty=date(2027, 3, 20))
+    _metoda_kasowa(conn, True)
+
+    tekst = v7k.ostrzezenie_kasowe_bez_zaplaty(conn, "2027-03")
+
+    assert "DE-FV/2027/1 (nabycie)" in tekst
+    assert "DE-FV/2027/2" not in tekst

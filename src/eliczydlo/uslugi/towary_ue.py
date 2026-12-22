@@ -107,9 +107,11 @@ def zapisz_wnt(
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
-    (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
+    (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2).
+    `data_zaplaty` (RRRR-MM-DD, pusta to brak) decyduje przy metodzie kasowej, czy zakup z prawem do odliczenia wolno wpisać."""
     with operacja(conn, kontekst):
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
@@ -137,6 +139,7 @@ def zapisz_wnt(
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
         )
 
 
@@ -153,8 +156,10 @@ def zapisz_import(
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
-    """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
+    """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia.
+    `data_zaplaty` (RRRR-MM-DD, pusta to brak) decyduje przy metodzie kasowej, czy zakup z prawem do odliczenia wolno wpisać."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
         wybor = prawo_do_odliczenia(
@@ -175,6 +180,7 @@ def zapisz_import(
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
         )
 
 
@@ -186,8 +192,12 @@ def ustaw_odliczenie(
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
+    data_zaplaty: str | None = None,
 ) -> str:
-    """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
+    """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana. `data_zaplaty`
+    (pusta to brak) zapisuje się na dokumencie; bez niej zostaje zapisana. Odmowa przy metodzie kasowej pada tylko,
+    gdy VAT do odliczenia rośnie; zmiana zmniejszająca odliczenie przechodzi bez daty.
+
     Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         wybor = prawo_do_odliczenia(
@@ -205,6 +215,7 @@ def ustaw_odliczenie(
             proporcja=wybor.proporcja,
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
+            data_zaplaty=_opcjonalna_data("Data zapłaty", data_zaplaty),
         )
         zlozone = [okres for okres in okresy if rv_model.jpk_blokuje_wiersz(conn, okres)]
     if not zlozone:

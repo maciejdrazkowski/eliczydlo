@@ -11934,6 +11934,7 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
             potwierdzono_korekte_jpk=args.potwierdzam_korekte_jpk,
+            data_zaplaty=args.data_zaplaty,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -11963,6 +11964,7 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
             potwierdzono_korekte_jpk=args.potwierdzam_korekte_jpk,
+            data_zaplaty=args.data_zaplaty,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
@@ -11987,6 +11989,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
+            data_zaplaty=args.data_zaplaty,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.{uwaga}")
     finally:
@@ -25329,6 +25332,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_wnt_parser.add_argument(
+        "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
+        help="data zapłaty faktury. Przy metodzie kasowej zakup z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
+        "przypada w kwartale dnia obowiązku albo wcześniej (art. 86 ust. 10e ustawy o VAT). Bez daty odmowa; zapłatę "
+        "można podać też przy nabycie-odliczenie, gdy zmiana zwiększa odliczenie",
+    )
     _dodaj_proporcje_szacunkowa(nabycie_wnt_parser)
     nabycie_wnt_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
@@ -25354,6 +25363,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88). Gdy program nie zna proporcji, "
         "pojazd-50 i proporcja-art90 wymagają --proporcja-szacunkowa",
     )
+    nabycie_import_parser.add_argument(
+        "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
+        help="data zapłaty towaru. Przy metodzie kasowej import z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
+        "przypada w kwartale dnia obowiązku albo wcześniej (art. 86 ust. 10e ustawy o VAT). Bez daty odmowa; zapłatę "
+        "można podać też przy nabycie-odliczenie, gdy zmiana zwiększa odliczenie",
+    )
     _dodaj_proporcje_szacunkowa(nabycie_import_parser)
     nabycie_import_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
@@ -25377,6 +25392,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_odliczenie_parser.add_argument(
         "--srodek-trwaly", required=True, choices=["tak", "nie"],
         help="czy nabycie jest środkiem trwałym (jak przy nabycie-wnt); bez tego JPK za jego okres odmawia",
+    )
+    nabycie_odliczenie_parser.add_argument(
+        "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
+        help="data zapłaty nabycia, gdy nie podano przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); zapisuje "
+        "się na wszystkich wierszach dokumentu. Bez niej zostaje data z zapisu; zmiana zmniejszająca odliczenie przechodzi bez daty",
     )
     nabycie_usun_parser = rejestr_vat_sub.add_parser(
         "nabycie-usun",

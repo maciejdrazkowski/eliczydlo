@@ -74,6 +74,8 @@ def _wnt(
     kwota: str = "1000",
     potwierdzono_korekte_jpk: bool = False,
     kurs: Decimal = Decimal("4.30"),
+    stawka: str = "23",
+    data_zaplaty: date | None = None,
 ):
     """WNT z 10.09.2026, domyślnie 1000 EUR po kursie 4,30 (fikstura NBP, bez sieci)."""
     return nabycie.zapisz_wnt(
@@ -86,12 +88,13 @@ def _wnt(
         data_wystawienia=date(2026, 9, 10),
         waluta="EUR",
         kwota=Decimal(kwota),
-        stawka_vat="23",
+        stawka_vat=stawka,
         prawo_do_odliczenia="pelne",
         kurs=kurs,
         tabela_nbp="173/A/NBP/2026",
         srodek_trwaly=False,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        data_zaplaty=data_zaplaty,
     )
 
 
@@ -1106,6 +1109,50 @@ def _wnt_kwargs(conn, *, kraj: str = "DE", nr_vat: str = "DE123456789", kurs=Dec
         kurs=kurs,
         tabela_nbp="173/A/NBP/2026" if kurs is not None else None,
     )
+
+
+def test_druga_stawka_bez_daty_bierze_date_zapisana_na_dokumencie(cfg_i_baza):
+    # Jedna faktura, dwie stawki: data zapłaty z pierwszej stawki idzie na drugą, która jej nie podaje.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn, data_zaplaty=date(2026, 9, 20))
+    _wnt(conn, stawka="8", kwota="500")
+
+    assert conn.execute("SELECT stawka_vat, data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("23", "2026-09-20"),
+        ("8", "2026-09-20"),
+    ]
+
+
+def test_druga_stawka_z_inna_data_zaplaty_odmawia_bez_zapisu(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _wnt(conn, data_zaplaty=date(2026, 9, 20))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, stawka="8", kwota="500", data_zaplaty=date(2026, 9, 21))
+
+    assert blad.value.kod == "rejestr_vat.nabycie_dokument"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+
+def test_zmiana_prawa_zapisuje_date_na_wszystkich_stawkach_dokumentu(cfg_i_baza):
+    # Dwie stawki jednej faktury bez daty: data podana przy zmianie prawa trafia na obie pierwotne pozycje,
+    # a dziennik zmiany ma stan przed (brak) i po (data).
+    _cfg, conn = cfg_i_baza
+    pierwsza = _wnt(conn)
+    _wnt(conn, stawka="8", kwota="500")
+
+    nabycie.ustaw_odliczenie(
+        conn, nabycie_id=pierwsza.id, prawo_do_odliczenia="pelne", proporcja=None, data_zaplaty=date(2026, 9, 20)
+    )
+
+    assert conn.execute("SELECT data_zaplaty FROM rejestr_vat_nabycie_towarow ORDER BY id").fetchall() == [
+        ("2026-09-20",),
+        ("2026-09-20",),
+    ]
+    assert conn.execute(
+        "SELECT json_extract(dane_przed, '$.data_zaplaty'), json_extract(dane_po, '$.data_zaplaty') "
+        "FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_nabycie_odliczenie'"
+    ).fetchall() == [(None, "2026-09-20")]
 
 
 def test_wnt_zapisany_drugi_raz_odmawia(cfg_i_baza):
