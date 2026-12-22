@@ -271,6 +271,8 @@ def zapisz_dekret_roboczy(
     typ_dowodu: TypDowodu | None = None,
     uzasadnienie_dowodu: str | None = None,
     wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
 ) -> int:
     """Dekret roboczy — wolno mieć niezbilansowany, wolno poprawiać."""
     with operacja(conn, kontekst):
@@ -284,6 +286,8 @@ def zapisz_dekret_roboczy(
             typ_dowodu=typ_dowodu,
             uzasadnienie_dowodu=uzasadnienie_dowodu,
             wykaz_dowodow=wykaz_dowodow,
+            numer_dowodu=numer_dowodu,
+            data_dowodu=data_dowodu,
         )
 
 
@@ -307,6 +311,8 @@ def zaksieguj_dekret(
     typ_dowodu: TypDowodu | None = None,
     uzasadnienie_dowodu: str | None = None,
     wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
 ) -> int:
     """Dekret i jego zatwierdzenie w jednej operacji.
 
@@ -323,6 +329,8 @@ def zaksieguj_dekret(
             typ_dowodu=typ_dowodu,
             uzasadnienie_dowodu=uzasadnienie_dowodu,
             wykaz_dowodow=wykaz_dowodow,
+            numer_dowodu=numer_dowodu,
+            data_dowodu=data_dowodu,
         )
 
 

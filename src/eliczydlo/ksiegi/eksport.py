@@ -75,6 +75,9 @@ _POLA_KSIEGI: tuple[str, ...] = (
     "storno",
     "opis_dekretu",
     "opis_zapisu",
+    "numer_dowodu",
+    "data_dowodu",
+    "wykaz_dowodow",
 )
 
 
@@ -182,9 +185,14 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
                 "",
                 "bilans otwarcia",
                 "",
+                "",
+                "",
+                "",
             ]
         )
         for w in ksiega.wiersze:
+            # Wykaz zbiorczy bywa wieloliniowy; wiersz pliku ma zostać jednym wierszem, jak na wydruku.
+            wykaz = "" if w.wykaz_dowodow is None else " ".join(w.wykaz_dowodow.split())
             writer.writerow(
                 [
                     w.data_operacji.isoformat(),
@@ -197,6 +205,9 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
                     "storno" if w.storno else "",
                     w.opis_dekretu,
                     "" if w.opis_zapisu is None else w.opis_zapisu,
+                    "" if w.numer_dowodu is None else w.numer_dowodu,
+                    "" if w.data_dowodu is None else w.data_dowodu,
+                    wykaz,
                 ]
             )
     return sciezka
@@ -311,9 +322,9 @@ class WierszDziennika:
     zapisu włącznie. Bilans otwarcia nie wchodzi do obrotów, tak jak nie
     wchodzi do obrotów zestawienia, więc jego wiersz niesie poprzednią sumą.
 
-    `numer_dowodu` i `data_dowodu` to numer i data dokumentu z kartoteki,
-    powiązanego z dekretem. Pusty numer znaczy brak dokumentu w kartotece,
-    a nie brak dowodu. `wykaz_dowodow` niesie wykaz dekretu zbiorczego."""
+    `numer_dowodu` i `data_dowodu` to numer i data dowodu: z kartoteki, gdy dekret
+    ma dokument, a w przeciwnym razie wpisane przy księgowaniu. Pusty numer znaczy,
+    że dowodu nie podano, a nie że go nie ma. `wykaz_dowodow` niesie wykaz dekretu zbiorczego."""
 
     numer_dekretu: int
     data_operacji: date
@@ -386,7 +397,8 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
         SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
                d.osoba_odpowiedzialna, d.typ_dowodu, d.wykaz_dowodow,
                d.opis AS opis_dekretu,
-               dk.numer_dokumentu AS numer_dowodu, dk.data_dokumentu AS data_dowodu,
+               COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
+               COALESCE(dk.data_dokumentu, d.data_dowodu) AS data_dowodu,
                z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id

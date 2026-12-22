@@ -8635,8 +8635,12 @@ def zaksieguj_dekret(
     typ_dowodu: str = "",
     uzasadnienie_dowodu: str = "",
     wykaz_dowodow: str = "",
+    numer_dowodu: str = "",
+    data_dowodu_tekst: str = "",
 ) -> int:
     """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    `numer_dowodu` i `data_dowodu_tekst` tylko dla dekretu bez dokumentu w kartotece: pusty znaczy brak wpisu.
 
     Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
     Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
@@ -8652,6 +8656,8 @@ def zaksieguj_dekret(
         typ_dowodu=_typ_dowodu(typ_dowodu),
         uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
         wykaz_dowodow=wykaz_dowodow.strip() or None,
+        numer_dowodu=numer_dowodu.strip() or None,
+        data_dowodu=None if not data_dowodu_tekst.strip() else _data_z_napisu(data_dowodu_tekst, "data dowodu"),
     )
 
 
