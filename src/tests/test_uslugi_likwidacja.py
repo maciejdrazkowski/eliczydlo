@@ -853,6 +853,35 @@ def test_koniec_roku_sprzeczny_z_zapisami_odmawia_bez_zapisu(zaloz_spolke):
     assert uslugi_likwidacja.stan(conn) is None
 
 
+def test_okres_konczacy_sie_po_dniu_przed_otwarciem_ma_koniec_przyjetego_roku_bez_podawania(zaloz_spolke):
+    """Pierwszy okres spółki 15.03.2027 do 31.12.2027 nie ma zapisanego początku roku i nie zaczyna się 1 stycznia,
+    ale sięga poza dzień przed otwarciem 1.10.2027, więc zostanie skrócony. Jego koniec 31.12.2027 jest końcem
+    przyjętego roku: otwarcie przechodzi bez `koniec_roku`, a likwidacja trwa 1.10 do 31.12.2027."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 12, 31))])
+    wynik = _otworz(cfg, conn, data="2027-10-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2027, 12, 31)
+    assert _okresy(conn) == [
+        ("2027/I", "2027-03-15", "2027-09-30", "otwarty"),
+        ("Likwidacja od 01.10.2027 do 31.12.2027", "2027-10-01", "2027-12-31", "otwarty"),
+    ]
+
+
+def test_okres_konczacy_sie_po_dniu_przed_otwarciem_odrzuca_inny_koniec_roku(zaloz_spolke):
+    """Ten sam okres 15.03.2027 do 31.12.2027: podany koniec 30.06.2028 nie zgadza się z końcem zapisanym na okresie,
+    więc odmowa `likwidacja.koniec_roku_sprzeczny` bez zapisu. Okresy i brak likwidacji zostają jak były."""
+    cfg, conn = zaloz_spolke([("2027/I", date(2027, 3, 15), date(2027, 12, 31))])
+    okresy_przed = _okresy(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_likwidacja.otworz(
+            cfg, conn, _kontekst(), data_tekst="2027-10-01", podstawa=_PODSTAWA,
+            koniec_roku_tekst="2028-06-30", dzis=_DZIS_TESTU,
+        )
+    assert blad.value.kod == "likwidacja.koniec_roku_sprzeczny"
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+
+
 def test_numeracja_dziennika_po_podziale_okresu_jest_ciagla_w_obu_okresach(spolka):
     """Dekrety A (nr 1, 10.09), B (nr 2, 5.10, po otwarciu) i C (nr 3, 20.09). Otwarcie 30.09 przenosi B do
     likwidacji. Zapisane numery zostają (1, 2, 3). Numer w dzienniku liczy się chronologicznie od 1 w każdym okresie:

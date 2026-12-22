@@ -199,9 +199,22 @@ def _koniec_przyjetego_roku(
     (CIT art. 8 ust. 6). Rok zaczyna się w dniu z `_wzor_przyjetego_roku`, a jego koniec to dzień przed tym samym dniem
     rok później. Nie jest to dzień przed otwarciem plus dwanaście miesięcy: ten dzień może wypadać w środku roku.
 
-    Gdy zapisy nie wskazują początku roku, koniec podaje człowiek (`koniec_roku`), a program sprawdza, czy jego rok
-    obejmuje dzień otwarcia. Gdy zapisy go wskazują, program nie przyjmuje innego końca niż ten z zapisów."""
+    Gdy zapisy nie wskazują początku roku, a okres przed otwarciem sięga poza dzień przed otwarciem, jego zapisany
+    koniec jest końcem przyjętego roku: właściciel ustalił go przy zakładaniu okresu, a okres i tak zostanie skrócony.
+    Gdy okres kończy się dniem przed otwarciem, nie wskazuje on końca roku i koniec podaje człowiek (`koniec_roku`),
+    a program sprawdza, czy jego rok obejmuje dzień otwarcia. Gdy zapisy wskazują koniec, program nie przyjmuje innego."""
+    dzien_przed = data - timedelta(days=1)
     wzor = _wzor_przyjetego_roku(conn, okres_przed)
+    if wzor is None and okres_przed.data_do > dzien_przed:
+        if koniec_roku is not None and koniec_roku != okres_przed.data_do:
+            raise NieprawidloweDaneError(
+                f"Okres „{okres_przed.nazwa}” kończy się {okres_przed.data_do.isoformat()} i sięga poza dzień przed "
+                f"otwarciem {data.isoformat()}, więc ten koniec jest końcem przyjętego roku obrotowego. Podano "
+                f"{koniec_roku.isoformat()}, a program nie przyjmuje innego końca niż ten z zapisów: popraw podany "
+                "koniec albo go pomiń.",
+                kod="likwidacja.koniec_roku_sprzeczny",
+            )
+        return okres_przed.data_do
     if wzor is None:
         if koniec_roku is None:
             raise NieprawidloweDaneError(
