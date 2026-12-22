@@ -332,8 +332,7 @@ def test_usuniecie_pozycji_roboczej_listy_i_odmowa_dla_zatwierdzonej(klient, kon
 def test_rodzaj_pozycji_z_strony_odmawia_gdy_rodzaj_jest_zapisany(klient, konto, csrf_sesji, ustawienia):
     """Pozycja ma rodzaj z chwili naliczenia, więc strona go nie nadpisuje: odmowa, a rodzaj w bazie zostaje."""
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
-    odp = _pozycja(klient, csrf_sesji, TOKEN + "rp1", lista_id, _id_umowy(ustawienia))
-    assert "Dodano pozycję" in odp.text, odp.text
+    # Pozycja z `_przygotuj_liste` jest jedyna: druga pozycja tej samej umowy na tej liście to odmowa (UNIQUE).
     pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
     rodzaj_przed = wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
 
