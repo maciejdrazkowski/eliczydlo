@@ -1380,6 +1380,146 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text
 
 
+@pokrywa_mutacje("dopytaj_status_jpk")
+def test_dopytanie_statusu_v7m_zleca_zadanie_z_okresem_i_bramka_z_jpk(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Przycisk „Dopytaj bramkę o status wysyłki” zleca `jpk_dopytaj_status` do kolejki workera z okresem
+    i bramką z `[jpk]`. To ta sama usługa co `jpk dopytaj-status` i okno. Nic nie idzie do urzędu,
+    więc bez potwierdzenia. Test zapisu pokrywa tę trasę w mapie pokrycia strony."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
+
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_dopytaj_status"
+    parametry = json.loads(wiersz[1])
+    assert parametry["okres"] == OKRES
+    assert parametry["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+
+
+@pokrywa_mutacje("dopytaj_status_jpk")
+def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Podatnik kwartalny ma przycisk dopytania na stronie, a nie tylko w CLI i oknie. Formularz celuje w swój
+    kontener wysyłki (`#zadanie-wysylki-v7k`), a POST zleca to samo zadanie `jpk_dopytaj_status` co V7M."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert 'action="/vat-jpk/dopytaj-status"' in strona.text
+    assert 'hx-target="#zadanie-wysylki-v7k"' in strona.text
+    odp = klient.post("/vat-jpk/dopytaj-status", data={"csrf": csrf, "token_operacji": TOKEN, "okres": OKRES})
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_dopytaj_status"
+    assert json.loads(wiersz[1])["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
+    """Formularz dopytania stoi w bloku osoby fizycznej przy wysyłce. Spółka czynna nie wysyła z programu,
+    więc nie ma czego dopytywać i formularza nie dostaje. Przycisk dla osoby fizycznej sprawdza test niżej."""
+    csrf = zaloguj(klient, zegar)
+    assert 'id="przycisk-dopytaj-status"' not in klient.get(f"/vat-jpk?okres={OKRES}").text
+
+    kartoteka = klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "2026-01-01",
+            "status_vat": "czynny",
+            "podstawa": "VAT-R przyjęty 20.02.2027",
+        },
+    )
+    assert kartoteka.status_code == 200, kartoteka.text[:300]
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
+    assert 'id="przycisk-dopytaj-status"' not in strona.text
+
+
+def test_dopytanie_na_stronie_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
+    """Osoba fizyczna (JDG) wysyła z programu, więc przy wysyłce stoi formularz dopytania z przyciskiem, a bloku
+    danych spółki bez autoryzacji nie ma."""
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert 'id="przycisk-dopytaj-status"' in strona.text
+    assert 'id="wysylka-bez-danych-autoryzujacych"' not in strona.text
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
+def test_zamkniecie_na_stronie_przy_dwoch_probach_wymaga_rodzaju(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Za okres i bramkę wiszą próby V7M i V7K. Zamknięcie bez wskazanego rodzaju odmawia (409) i nic nie zamyka.
+    Z polem `rodzaj` zamyka tylko próbę V7K. Ta sama usługa co `jpk zamknij-probe --rodzaj`. Bez profilu w kartotece:
+    profil czynnego czytałby zapisany plik V7M, a test wstawia wiersze deklaracji bez plików."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    srodowisko = srodowisko_wysylki_jpk(ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (OKRES,),
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES (?, 1, 'v7k.xml')", (OKRES,)
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES (?, ?, 'dane_autoryzujace')",
+        (OKRES, srodowisko),
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) VALUES (?, ?, 'dane_autoryzujace')",
+        (OKRES, srodowisko),
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres": OKRES,
+        "potwierdzenie": f"ZAMKNIJ PROBE JPK {OKRES}",
+        "numer_referencyjny": "",
+    }
+
+    bez_rodzaju = klient.post("/vat-jpk/zamknij-probe", data=dane)
+
+    assert bez_rodzaju.status_code == 409
+    assert "nierozstrzygnięte próby JPK_V7M i JPK_V7K" in bez_rodzaju.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk WHERE zakonczono_ts IS NULL") == 1
+
+    z_rodzajem = klient.post("/vat-jpk/zamknij-probe", data={**dane, "rodzaj": "JPK_V7K"})
+
+    assert z_rodzajem.status_code == 200, z_rodzajem.text[:300]
+    zamknieta = baza_ksiegowa.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k").fetchone()
+    assert tuple(zamknieta) == ("odrzucone", 1)
+    assert baza_ksiegowa.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0] is None
+
+
 @pokrywa_mutacje("ustaw_nadwyzke_otwarcia_jpk")
 def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odmawia(
     klient, konto, zegar, ustawienia, baza_ksiegowa

@@ -5687,6 +5687,7 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
             okres=args.okres,
             srodowisko=args.srodowisko,
             numer_referencyjny=numer,
+            rodzaj=args.rodzaj,
         )
     except VatJpkError as e:
         print(f"BŁĄD (JPK): {e}")
@@ -5695,6 +5696,44 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
         conn.close()
     wynik = f"przyjęta, numer referencyjny {numer}" if numer else "odrzucona"
     print(f"Próba wysyłki id={proba_id} za {args.okres} ({args.srodowisko}) zamknięta jako {wynik}.")
+    return 0
+
+
+def _polecenie_jpk_dopytaj_status(args: argparse.Namespace) -> int:
+    """`jpk dopytaj-status` — dopytuje bramkę o status wysyłki, która przerwała się po otwarciu sesji,
+    tym numerem referencyjnym, który zapisała próba. Zapisuje wynik i UPO albo odrzucenie. Gdy bramka
+    wciąż przetwarza, próba zostaje otwarta i polecenie wolno powtórzyć. Ta sama funkcja co okno i strona."""
+    import httpx
+
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.dopytaj_status_jpk(
+            cfg, conn, kontekst=_kontekst(cfg, "jpk dopytaj-status"), okres=args.okres, srodowisko=args.srodowisko
+        )
+    except httpx.RequestError as e:
+        # Awaria sieci nie rozstrzyga wyniku: próba zostaje otwarta, więc polecenie wolno ponowić.
+        print(
+            f"BŁĄD (JPK): nie udało się połączyć z bramką MF ({type(e).__name__}: {e}). "
+            f"Próba wysyłki za {args.okres} ({args.srodowisko}) zostaje otwarta; ponów `jpk dopytaj-status` "
+            "później albo sprawdź w e-Urzędzie Skarbowym, czy deklaracja jest zarejestrowana."
+        )
+        return 1
+    except (VatJpkError, TimeoutError) as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Próba wysyłki za {args.okres} ({args.srodowisko}): status {wynik.status}, "
+        f"numer referencyjny {wynik.wynik.numer_referencyjny}."
+    )
+    if wynik.sciezka_upo is not None:
+        print(f"UPO: {wynik.sciezka_upo}")
+    if args.srodowisko == "test":
+        print(uslugi_jpk.UWAGA_SRODOWISKO_TEST)
     return 0
 
 
@@ -20654,6 +20693,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     jpk_zamknij_probe_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_zamknij_probe_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
     jpk_zamknij_probe_parser.add_argument(
+        "--rodzaj",
+        choices=["JPK_V7M", "JPK_V7K"],
+        help="rodzaj zamykanej próby; wymagany, gdy za okres są dwie nierozstrzygnięte (V7M i V7K)",
+    )
+    jpk_zamknij_probe_parser.add_argument(
         "--przyjeta",
         metavar="NUMER_REFERENCYJNY",
         help="urząd przyjął deklarację pod tym numerem (sprawdzone w e-Urzędzie Skarbowym)",
@@ -20664,6 +20708,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="bez --przyjeta: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
     )
+
+    jpk_dopytaj_status_parser = jpk_sub.add_parser(
+        "dopytaj-status",
+        help="dopytaj bramkę o status wysyłki przerwanej po otwarciu sesji (numer referencyjny z próby)",
+    )
+    jpk_dopytaj_status_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_dopytaj_status_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
 
     jpk_nadwyzka_parser = jpk_sub.add_parser(
         "nadwyzka-otwarcia",
@@ -24528,6 +24579,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "dopytaj-status":
+            return _polecenie_jpk_dopytaj_status(args)
         if args.jpk_polecenie == "nadwyzka-otwarcia":
             return _polecenie_jpk_nadwyzka_otwarcia(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":

@@ -1305,7 +1305,9 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
+                    "gdy próba ma numer referencyjny: `python -m eliczydlo jpk dopytaj-status "
+                    f"--okres {okres} --srodowisko prod` (zapisuje wynik i UPO); "
+                    "w innym razie sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
                     f"(`jpk zamknij-probe --okres {okres} --srodowisko <test|prod>`, "
                     "z `--przyjeta NUMER_REFERENCYJNY` gdy urząd przyjął deklarację, "
                     "z `--potwierdzam-odrzucenie` gdy deklaracji nie ma w urzędzie)"

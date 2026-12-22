@@ -4682,12 +4682,32 @@ def zamknij_probe_jpk(
     okres: str,
     srodowisko: str,
     numer_referencyjny: str,
+    rodzaj: str | None = None,
 ) -> int:
     """Zamknięcie nierozstrzygniętej próby wysyłki JPK za `okres`: ta sama funkcja co CLI
     `jpk zamknij-probe`, okno i strona. `numer_referencyjny` niepusty znaczy, że urząd przyjął deklarację,
     pusty, że deklaracji nie ma w urzędzie. Wolno po sprawdzeniu w e-Urzędzie Skarbowym; okno i strona pytają
     o to przed wywołaniem. Zwraca id zamkniętej próby."""
-    return uslugi_jpk.zamknij_probe(conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst)
+    return uslugi_jpk.zamknij_probe(
+        conn, okres, srodowisko, numer_referencyjny=numer_referencyjny, kontekst=kontekst, rodzaj=rodzaj
+    )
+
+
+def dopytaj_status_jpk(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    srodowisko: str,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Dopytanie bramki o status wysyłki JPK za `okres`, która przerwała się po otwarciu sesji:
+    ta sama funkcja co CLI `jpk dopytaj-status`, okno i strona (kolejka workera). Zapisuje wynik
+    i UPO albo zostawia próbę otwartą, gdy bramka wciąż przetwarza."""
+    return uslugi_jpk.dopytaj_status_wysylki(
+        cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
+    )
 
 
 def otwarte_proby_wysylki_jpk(

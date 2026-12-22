@@ -674,6 +674,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7k": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Dopytanie o status przerwanej wysyłki: odpytuje bramkę, więc klienta HTTP dokłada wykonawca.
+    "dopytaj_status_jpk": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),

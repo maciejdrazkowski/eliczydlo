@@ -194,6 +194,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
     # Zamknięcie próby JPK (przyjętej albo odrzuconej): okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
     "zamknij_probe_jpk": Wpis("vat_jpk", "4"),
+    # Dopytanie o status przerwanej wysyłki JPK: okno i strona wołają tę samą funkcję co `jpk dopytaj-status`.
+    "dopytaj_status_jpk": Wpis("vat_jpk", "4"),
     # Nadwyżka z poprzedniej deklaracji (P_39) wpisana przez człowieka: okno i strona wołają tę samą funkcję co `jpk nadwyzka-otwarcia`.
     "ustaw_nadwyzke_otwarcia_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
