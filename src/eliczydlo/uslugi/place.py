@@ -2520,10 +2520,15 @@ def _licz_pozycje(
         # nie ma KUP, więc przychód u innego płatnika go nie rusza.
         _sprawdz_zarzad_u_innego_platnika(umowa)
     if (ryczalt or nierezydent) and zasilek_platnika:
+        stawka, podstawa = (
+            ("12 %", "art. 30 ust. 1 pkt 5a ustawy o PIT")
+            if ryczalt
+            else ("20 % nierezydenta", "art. 29 ust. 1 pkt 1 ustawy o PIT")
+        )
         raise NieprawidloweDaneError(
-            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, a w tej samej "
-            f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
-            "z ryczałtem: program nie rozdzieli tej pozycji.",
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem {stawka}, a w tej samej pozycji jest zasiłek "
+            f"płatnika {zasilek_platnika} zł. Program nie rozlicza w jednej pozycji zasiłku płatnika i należności "
+            f"z ryczałtem {stawka} ({podstawa}), więc tę osobę za ten miesiąc trzeba rozliczyć poza programem.",
             kod="place.ryczalt",
         )
     if (ryczalt or nierezydent) and autorskie:
@@ -5186,6 +5191,15 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
             )
         if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
             continue
+        if oczekiwany and pozycja.zasilek_platnika:
+            # Dodanie pozycji z zasiłkiem i ryczałtem odmawia, więc „usuń i dodaj ponownie” prowadzi w koło.
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zasiłek płatnika "
+                f"{pozycja.zasilek_platnika} zł, a umowa daje teraz ryczałt 12 %. Program nie rozlicza w jednej "
+                "pozycji zasiłku płatnika i należności z ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), "
+                "więc tę osobę za ten miesiąc trzeba rozliczyć poza programem.",
+                kod="place.ryczalt",
+            )
         zapisane = "ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "skalą"
         teraz = "skalą" if pozycja.ryczalt_zlecenia else "ryczałtem 12 %"
         raise NieprawidloweDaneError(

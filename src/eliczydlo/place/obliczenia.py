@@ -378,8 +378,10 @@ def czy_ryczalt_zlecenia(
     `naleznosc_umowy` to `None`, gdy umowa nie określa kwoty (odpowiedź „nieokreślona”): warunku ustawowego
     nie da się wtedy stwierdzić, więc pozycja idzie skalą. Brak odpowiedzi i kwotę mniejszą od wynagrodzenia
     pozycji rozstrzyga wołający, nie ta funkcja. `przychod` to cały przychód pozycji z naturą: od niego liczy się
-    12 % (`wylicz`), więc świadczenie w naturze bez gotówki też idzie ryczałtem. Zero to pozycja bez wynagrodzenia
-    (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika
+    12 % (`wylicz`). Samej natury bez gotówki program w pozycji z ryczałtem nie przyjmuje: wejście wymaga brutto
+    większego od zera, a brutto 0 zostaje dopuszczone tylko przy zasiłku płatnika albo przychodzie PPK, które z ryczałtem
+    się nie łączą (`uslugi/place.py`: `_kwota` i `_licz_pozycje`). Zero w tym predykacie to pozycja bez
+    wynagrodzenia, a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika
     (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
     if rodzaj not in RODZAJE_RYCZALTU_ZLECEN or pracownik_platnika:
         return False
