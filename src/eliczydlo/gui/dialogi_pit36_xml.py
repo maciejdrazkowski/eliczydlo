@@ -154,6 +154,18 @@ _SPOSOBY_MALZONKA: tuple[tuple[str, str], ...] = (
 )
 
 
+#: Pola dochodu małżonka rozliczającego się osobno; klucze to parametry usługi (bez wartości domyślnej).
+_POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
+    ("malzonek_osobno_dochod", "Dochód małżonka osobno przed składkami (zł, z groszami)"),
+    ("malzonek_osobno_skladki_spoleczne", "Składki społeczne małżonka osobno (zł, z groszami)"),
+)
+#: Stan cywilny za rok; pierwsza pozycja to „bez zmiany”, czyli zostaje zapisana wartość.
+_STANY_CYWILNE_OPCJE: tuple[tuple[str, str], ...] = (
+    ("malzenstwo_caly_rok", "w małżeństwie przez cały rok"),
+    ("inny", "inny"),
+)
+
+
 class DialogDanePit36(QDialog):
     """Formularz danych zeznania PIT-36. Puste pola małżonka znaczą rozliczenie
     indywidualne; częściowo wypełnione pola odrzuca usługa, nie dialog."""
@@ -176,6 +188,20 @@ class DialogDanePit36(QDialog):
             self._sposob.addItem(etykieta, wartosc)
         self._sposob.setCurrentIndex(max(self._sposob.findData(self._zapisane.get("malzonek_sposob_zaliczek", "")), 0))
         formularz.addRow("Sposób wpłacania zaliczek małżonka", self._sposob)
+        self._stan = QComboBox()
+        self._stan.setObjectName("pit36_dane_stan_cywilny")
+        self._stan.addItem("bez zmiany (zostaje zapisana wartość)", "")
+        for wartosc, etykieta in _STANY_CYWILNE_OPCJE:
+            self._stan.addItem(etykieta, wartosc)
+        self._stan.setCurrentIndex(max(self._stan.findData(self._zapisane.get("stan_cywilny", "")), 0))
+        formularz.addRow("Stan cywilny za rok (ulga na dzieci go wymaga)", self._stan)
+        formularz.addRow(QLabel("Małżonek rozliczający się osobno (wszystkie pola puste = bez zmiany):"))
+        for klucz, etykieta in _POLA_MALZONKA_OSOBNO:
+            formularz.addRow(etykieta, self._pole(klucz))
+        self._usun_osobno = QCheckBox("Usuń zapisany dochód małżonka rozliczającego się osobno")
+        self._usun_osobno.setObjectName("pit36_dane_usun_malzonka_osobno")
+        formularz.addRow(self._usun_osobno)
+        self._usun_osobno.toggled.connect(self._przy_usunieciu_osobno)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -191,10 +217,20 @@ class DialogDanePit36(QDialog):
         self._pola[klucz] = pole
         return pole
 
+    def _przy_usunieciu_osobno(self, usun: bool) -> None:
+        """Usunięcie dochodu osobno kasuje też jego pola: usługa odmawia, gdy usunięcie idzie razem z wartościami,
+        więc pola wysyłają się puste. Odznaczenie przywraca zapisane wartości."""
+        for klucz, _etykieta in _POLA_MALZONKA_OSOBNO:
+            pole = self._pola[klucz]
+            pole.setText("" if usun else self._zapisane.get(klucz, ""))
+            pole.setEnabled(not usun)
+
     def wartosci(self) -> dict[str, str]:
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""
         wartosci = {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
         wartosci["malzonek_sposob_zaliczek"] = self._sposob.currentData() or ""
+        wartosci["stan_cywilny"] = self._stan.currentData() or ""
+        wartosci["usun_malzonka_osobno"] = "tak" if self._usun_osobno.isChecked() else ""
         return wartosci
 
 

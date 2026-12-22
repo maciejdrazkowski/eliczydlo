@@ -22,6 +22,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -315,8 +316,12 @@ def dodaj_obnizenie(
     if stopa >= 100:
         raise NieprawidloweDaneError("Stopa r podana w procentach, np. 5,75.", kod="rachunek_vat.kwota")
     if not zrodlo_stopy.strip():
+        # Stopa r obowiązuje na dwa dni robocze przed dniem zapłaty (art. 108d ust. 1 ustawy o VAT), więc
+        # ta data idzie do komunikatu: wiadomo, za który dzień szukać stopy w komunikacie NBP.
+        data_stopy = ostatni_dzien_roboczy_przed(ostatni_dzien_roboczy_przed(data_dec))
         raise NieprawidloweDaneError(
-            "Podaj źródło stopy r (np. komunikat NBP z datą), bez niego wpis nie zostaje zapisany.",
+            "Podaj źródło stopy r: stopa referencyjna NBP obowiązuje na dwa dni robocze przed zapłatą, "
+            f"czyli na {data_stopy:%d.%m.%Y}. Wpisz komunikat NBP z tą datą, bez źródła wpis nie zostaje zapisany.",
             kod="rachunek_vat.zrodlo",
         )
     dni = podatki_rachunek_vat.dni_do_terminu(data_dec, termin_dec)
@@ -434,7 +439,8 @@ def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
 class UdzialMpp:
     okres: str
     #: Podatek naliczony (P_48) z tego samego zbioru faktur co licznik: z deklaracji okresu, a bez niej z danych.
-    naliczony: Decimal
+    #: `None`, gdy P_39 okresu nie jest znane: wtedy P_48 nie ma wartości i `powod_braku` mówi, czego brakuje.
+    naliczony: Decimal | None
     #: Część podatku naliczonego z faktur zapłaconych w MPP (VAT z `/VAT/` tych zapłat, w części K_41 i K_43 faktury).
     z_mpp: Decimal
     #: Największy możliwy licznik: zapłaty bez rozstrzygnięcia liczone jak MPP. Równy `z_mpp`, gdy ich nie ma.
@@ -456,7 +462,7 @@ class UdzialMpp:
     def procent_najwyzej(self) -> Decimal | None:
         """Udział przy najwyższym liczniku (wszystkie zapłaty bez rozstrzygnięcia jako MPP). `None` bez naliczonego
         albo gdy deklaracja nie zgadza się z danymi."""
-        if self.p48_z_danych is not None:
+        if self.p48_z_danych is not None or self.naliczony is None:
             return None
         return podatki_rachunek_vat.udzial_mpp_procent(self.naliczony, self.z_mpp_najwyzej)
 
@@ -466,18 +472,30 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
     kwartału. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
     okres, a gdy jej nie ma, podatek z danych. Gdy P_48 deklaracji różni się od danych, udziału się nie liczy
-    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK."""
+    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK. Gdy P_39 okresu nie jest znane, zwraca `UdzialMpp`
+    z `powod_braku` (nie cichy `None`): odmowę niesie opis, a skrzynka i podgląd pokazują ten sam powód."""
     kwartalny = okres_kwartalny(conn, okres)
     klucz = _ostatni_miesiac_kwartalu(okres) if kwartalny else okres
     try:
         if kwartalny:
             dane = jpk_dane.zbierz_kwartal(
-                conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
+                conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
             ).kwartal_dane
         else:
-            dane = jpk_dane.zbierz(conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
+            dane = jpk_dane.zbierz(conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
     except NieprawidloweDaneError:
         return None
+    if dane.p_39_powod:
+        return UdzialMpp(
+            okres=okres,
+            naliczony=None,
+            z_mpp=dane.vat_naliczony_zaplacony_mpp,
+            z_mpp_najwyzej=dane.vat_naliczony_zaplacony_mpp_najwyzej,
+            procent=None,
+            spelniony=None,
+            nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
+            powod_braku=dane.p_39_powod,
+        )
     # Podstawa mianownika, art. 108c ust. 2 ustawy o VAT: „Do zaległości w podatku powstałej za okres rozliczeniowy, za
     # który podatnik w złożonej deklaracji podatkowej wykazał kwotę podatku naliczonego, której co najmniej 95 % wynika
     # z otrzymanych przez podatnika faktur, które zostały zapłacone z zastosowaniem mechanizmu podzielonej płatności,
@@ -563,6 +581,8 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
     prefiks = "Udział zapłat MPP (art. 108c ust. 2 ustawy o VAT)"
     if udzial is None:
         return f"{prefiks}: z danych okresu nie da się policzyć udziału zapłat MPP."
+    if udzial.naliczony is None:
+        return f"{prefiks}: {udzial.powod_braku or 'podatku naliczonego nie da się ustalić.'}"
     if udzial.p48_z_danych is not None:
         return (
             f"{prefiks}: dane okresu dają podatek naliczony {formatuj_kwote(udzial.p48_z_danych)} zł, a deklaracja za "

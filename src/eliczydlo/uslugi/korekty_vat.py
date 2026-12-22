@@ -34,6 +34,7 @@ from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.uslugi.zakup_kwarantanna import wymagaj_xsd_zakupu
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
@@ -220,6 +221,8 @@ def wejscie_pojazdu(
     bez ewidencji (ust. 5 pkt 1). Bez żadnej program odmawia, zamiast przyjąć deklarację. Podstawy
     z pojazdu deklaruje człowiek, a program ich nie sprawdza: pojazd z ust. 9 ma dokument z ust. 10.
 
+    Faktura z KSeF w kwarantannie (XSD bez `ok`) odmawia, tak jak przy księgowaniu.
+
     Pojazd wpisuje się PRZED zaksięgowaniem faktury: wpis rejestru tworzy się tu, a
     księgowanie w KPiR albo w księgach musi zgadzać się z nim (wpis VAT nieodliczonego w
     koszcie zależy od tego samego udziału)."""
@@ -269,6 +272,7 @@ def wejscie_pojazdu(
             raise NieprawidloweDaneError(
                 f"Brak faktury zakupu #{faktura_zakupu_id}.", kod="korekty.faktura_nieznana"
             )
+        wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
         if faktura["status_ksiegowania"] == "zaksiegowana":
             raise NieprawidloweDaneError(
                 f"Faktura #{faktura_zakupu_id} jest już zaksięgowana: udział z pojazdu musi "

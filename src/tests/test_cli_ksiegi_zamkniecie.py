@@ -15,11 +15,15 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
+_NIP_ODBIORCY = "1111111111"
+_NIP_DOSTAWCY = "2222222222"
 
 
 @pytest.fixture
@@ -41,6 +45,17 @@ def spolka(tmp_path: Path) -> Path:
     main(["--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", _START.isoformat()])
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
                  "--od", _START.isoformat()]) == 0
+    # Należność i zobowiązanie idą na podkonta kontrahentów, a kontrola zamknięcia wymaga, żeby każdy
+    # taki zapis miał otwarty rozrachunek. Podkonta zakłada program przy pierwszym użyciu (tu przez usługę).
+    conn = db.polacz(wynik.sciezka_bazy)
+    kontekst = kontekst_testowy("rozrachunki spółki testowej")
+    konto_odbiorcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_ODBIORCY, obowiazuje_od=_START
+    )
+    konto_dostawcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_DOSTAWCY, obowiazuje_od=_START, konto_syntetyczne="210"
+    )
+    conn.close()
     assert main([
         "--config", str(plik), "ksiegi", "polityka", "ustal",
         "--od", _START.isoformat(),
@@ -66,7 +81,7 @@ def spolka(tmp_path: Path) -> Path:
         "--config", str(plik), "ksiegi", "dekret", "ksieguj",
         "--data-operacji", "2027-03-10",
         "--data-ksiegowania", "2027-03-10", "--opis", "Faktura sprzedaży 1/2027",
-        "--pozycja", "200:Wn:1230,00",
+        "--pozycja", f"{konto_odbiorcy}:Wn:1230,00",
         "--pozycja", "700:Ma:1000,00",
         "--pozycja", "221:Ma:230,00",
     ]) == 0
@@ -76,8 +91,19 @@ def spolka(tmp_path: Path) -> Path:
         "--data-ksiegowania", "2027-04-05", "--opis", "Faktura zakupu",
         "--pozycja", "402:Wn:400,00",
         "--pozycja", "222:Wn:92,00",
-        "--pozycja", "210:Ma:492,00",
+        "--pozycja", f"{konto_dostawcy}:Ma:492,00",
     ]) == 0
+    conn = db.polacz(wynik.sciezka_bazy)
+    for konto, opis, termin in (
+        (konto_odbiorcy, "Faktura sprzedaży 1/2027", date(2027, 4, 10)),
+        (konto_dostawcy, "Faktura zakupu", date(2027, 5, 5)),
+    ):
+        zapis_id = int(conn.execute(
+            "SELECT z.id FROM zapis z JOIN dekret d ON d.id = z.dekret_id WHERE z.konto_numer = ? AND d.opis = ?",
+            (konto, opis),
+        ).fetchone()[0])
+        uslugi_ksiegi.otworz_rozrachunek(conn, kontekst=kontekst, zapis_id=zapis_id, termin=termin)
+    conn.close()
     return plik
 
 

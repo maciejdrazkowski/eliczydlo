@@ -236,8 +236,19 @@ def test_zakup_w_walucie_na_metodzie_kasowej_odmawia_wpisu(conn):
     assert _krotki(conn, "SELECT count(*) FROM rejestr_vat_zakup") == [(0,)]
 
 
+def _sprzedaz_2026_w_ewidencji(conn) -> None:
+    # Działalność zaczęła się przed 2027 r., więc limit małego podatnika za 2026 r. wymaga ewidencji sprzedaży.
+    # Jeden raport kasy 1 000,00 zł netto (1 230,00 zł brutto) to obrót daleko pod limitem, bez wpływu na JPK 2027.
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-12', 'RO/2026/0001', '2026-12-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+
+
 def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
     faktura_id = _zakup_kasowy(conn)
+    _sprzedaz_2026_w_ewidencji(conn)
     uslugi_vat_kasowy.zaplac_zakup(
         cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
@@ -284,6 +295,7 @@ def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cf
     # Netto 10 000,00 zł, VAT 2 300,00 zł, brutto 12 300,00 zł. Zapłata 6 150,00 zł to połowa:
     # K_40 = 10 000 × 6 150 / 12 300 = 5 000,00 zł, K_41 = 2 300 × 6 150 / 12 300 = 1 150,00 zł.
     faktura_id = _zakup_kasowy_srodek(conn)
+    _sprzedaz_2026_w_ewidencji(conn)
     uslugi_vat_kasowy.zaplac_zakup(
         cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
@@ -291,6 +303,7 @@ def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cf
     wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
     assert [kwoty for _, kwoty in wiersze] == [{"k_40": Decimal("5000.00"), "k_41": Decimal("1150.00")}]
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-05", Decimal("0"))
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     (wiersz,) = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert wiersz.find(f"{_NS}DokumentZakupu").text == "MK"
@@ -323,6 +336,11 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
     # Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany.
     # Suma zapłat ma być czytana w BEGIN IMMEDIATE razem z INSERT, tak jak przy zakupie (C226#6).
     faktura_id = _dodaj_fakture_sprzedazy(conn)
+    # Nagłówek faktury niesie sumę (zapłata sprawdza brutto nagłówka), a fikstura zostawia zera.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
+        (faktura_id,),
+    )
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",

@@ -8,6 +8,7 @@ zatwierdzony; trasa niczego nie pobiera z sieci."""
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -138,7 +139,16 @@ def test_wystawienie_zapisuje_pdf_i_wpis_dziennika_jeden_raz_na_token(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'wezwanie_wystawiono' "
         "ORDER BY id DESC LIMIT 1"
     ).fetchone()[0]
-    assert '"kurs_tabela": "103/A/NBP/2026"' in wpis
+    dane = json.loads(wpis)
+    # Liczone ręcznie: 1000 zł x 14 % x 1 dzień / 365 = 0,38 zł (30.06) i 1000 zł x 13,75 % x 19 dni / 365 = 7,16 zł
+    # (01.07-19.07), razem 7,54 zł. Rekompensata: 40 euro x 4,2322 = 169,288 zł, co do grosza 169,29 zł.
+    assert dane["zaleglosc"] == "1000.00"
+    assert dane["odsetki"] == "7.54"
+    assert dane["od_do"] == "2026-06-30..2026-07-19"
+    assert dane["rekompensata"] == "169.29"
+    assert dane["kurs"] == "4.2322"
+    assert dane["kurs_tabela"] == "103/A/NBP/2026"
+    assert dane["kurs_dzien"] == "2026-05-29"
 
     # Powtórka tego samego tokena NIE wystawia drugiego dokumentu.
     powtorka = _post(
@@ -214,6 +224,29 @@ def test_rekompensata_bez_zatwierdzonego_kursu_to_400(
 
     assert odp.status_code == 400
     assert "kursu" in odp.text
+
+
+@pokrywa_mutacje("wystaw_wezwanie_do_zaplaty")
+def test_wystawienie_bez_potwierdzenia_zalozen_to_400_bez_pliku_i_dziennika(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path
+):
+    faktura_id = _zasiej_nieoplacona(ustawienia, baza_ksiegowa, tmp_path)
+    przed = liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono")
+
+    # Pole `zalozenia` nie przychodzi z formularza: trasa podaje `zalozenia_potwierdzone=False`.
+    odp = _post(
+        klient,
+        csrf_sesji,
+        f"/faktury-sprzedaz/{faktura_id}/wezwanie/wystaw",
+        na_dzien=NA_DZIEN,
+        termin_dni="7",
+    )
+
+    assert odp.status_code == 400
+    assert "potwierdzenia założeń" in odp.text
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "wezwania"
+    assert not katalog.exists() or not any(katalog.iterdir())
+    assert liczba_dziennika(baza_ksiegowa, "wezwanie_wystawiono") == przed
 
 
 def test_przycisk_wezwania_jest_na_szczegolach_faktury(

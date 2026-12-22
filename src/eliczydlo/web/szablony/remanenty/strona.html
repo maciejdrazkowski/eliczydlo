@@ -24,6 +24,32 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-miesieczny">
+  <div class="karta-naglowek"><h2 id="naglowek-miesieczny"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Remanent na koniec miesiąca</h2></div>
+  <p class="podtytul">Stan spisu na koniec miesiąca (art. 44 ust. 2 ustawy o PIT): różnica z remanentem początkowym roku wchodzi do dochodu narastającego tylko za ten miesiąc. Bez spisu na koniec miesiąca różnica wynosi zero. Grudzień wpisuje się jako remanent roczny powyżej.</p>
+  <form method="post" action="/remanenty/miesieczny" class="remanent-miesieczny">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <p class="pole"><label for="miesiac-remanentu">Miesiąc (RRRR-MM)</label>
+    <input type="text" id="miesiac-remanentu" name="miesiac" required autocomplete="off" spellcheck="false"></p>
+    <p class="pole"><label for="wartosc-remanentu-miesiecznego">Wartość spisu (zł)</label>
+    <input type="text" id="wartosc-remanentu-miesiecznego" name="wartosc" required autocomplete="off" spellcheck="false"></p>
+    <p class="pole"><label for="potwierdzenie-miesieczny">Aby potwierdzić, wpisz: <code>ZAPISZ REMANENT MIESIECZNY</code></label>
+    <input type="text" id="potwierdzenie-miesieczny" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Zapisz remanent miesięczny</button>
+  </form>
+  {{ tabela(kolumny_miesieczne, miesieczne, "Brak zapisanych remanentów miesięcznych tego roku.", "remanenty-miesieczne") }}
+  <form method="post" action="/remanenty/miesieczny/wycofanie" class="remanent-miesieczny-wycofanie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="rok" value="{{ rok }}">
+    <p class="pole"><label for="miesiac-wycofania">Miesiąc do wycofania (RRRR-MM)</label>
+    <input type="text" id="miesiac-wycofania" name="miesiac" required autocomplete="off" spellcheck="false"></p>
+    <p class="pole"><label for="potwierdzenie-wycofania">Aby potwierdzić, wpisz: <code>WYCOFAJ REMANENT</code> i ten miesiąc, np. <code>WYCOFAJ REMANENT 2026-06</code></label>
+    <input type="text" id="potwierdzenie-wycofania" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Wycofaj remanent miesięczny</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-eksport">
   <div class="karta-naglowek"><h2 id="naglowek-eksport"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Eksport</h2></div>
   {% if brak_eksportu %}{{ komunikat("uwaga", brak_eksportu) }}{% else %}
@@ -82,7 +108,7 @@
   <form method="post" action="/remanenty/przeksztalcenie/data" class="przeksztalcenie-data nieodwracalne">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_przeksztalcenia }}">
-    <p class="przytlumiony"><strong>Wpis daty do KRS jest NIEODWRACALNY.</strong> Program nie ma funkcji cofającej wpis, a druga data jest odmawiana.</p>
+    <p class="przytlumiony"><strong>Wpisu daty do KRS nie da się usunąć.</strong> Błędną datę poprawia osobna korekta, a błędny wpis zostaje w dzienniku zdarzeń.</p>
     <p class="pole"><label for="data-wpisu-przeksztalcenia">Dzień wpisu spółki do KRS</label>
     <input type="date" id="data-wpisu-przeksztalcenia" name="data" required></p>
     <p class="pole"><label for="potwierdzenie-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_przeksztalcenia }}</code></label>
@@ -100,6 +126,17 @@
     <p class="pole"><label for="potwierdzenie-spisu-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_spisu }}</code></label>
     <input type="text" id="potwierdzenie-spisu-przeksztalcenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
     <button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień wpisu</button>
+  </form>
+  {% endif %}
+  {% if przeksztalcenie.data %}
+  <form method="post" action="/remanenty/przeksztalcenie/korekta" class="przeksztalcenie-korekta">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_korekty }}">
+    <p class="pole"><label for="korekta-wpisu-przeksztalcenia">Poprawna data wpisu do KRS (błędny wpis zostaje w dzienniku)</label>
+    <input type="date" id="korekta-wpisu-przeksztalcenia" name="data" required></p>
+    <p class="pole"><label for="potwierdzenie-korekty-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_korekty }}</code></label>
+    <input type="text" id="potwierdzenie-korekty-przeksztalcenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Popraw datę wpisu</button>
   </form>
   {% endif %}
 </section>

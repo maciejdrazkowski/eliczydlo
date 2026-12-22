@@ -3,6 +3,7 @@ ewidencja osobna od remanentu."""
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -130,10 +131,10 @@ def test_srodek_trwaly_nie_wchodzi_do_remanentu(conn: sqlite3.Connection):
     srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 20),
         wartosc_poczatkowa=Decimal("3000"),
-        stawka_amortyzacji_roczna=Decimal("0.30"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     liczba_remanentow = conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0]
     assert liczba_remanentow == 1  # tylko remanent początkowy z fixture
@@ -246,33 +247,175 @@ def test_odpis_po_ostatniej_racie_jest_odmowa(conn: sqlite3.Connection):
         srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-08")
 
 def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection):
-    # 500 * 1.00 / 12 = 41,666... -> rata 41,67. Dwanaście pełnych rat
-    # dałoby 500,04 zł, czyli o 4 grosze więcej niż wartość początkowa.
-    # Plan musi zamknąć się dokładnie na 500,00, a `zaksieguj_odpis` musi
-    # zaksięgować RATĘ Z PLANU, nie ratę ze stawki.
+    # 500 * 20 % / 12 = 8,333... -> rata 8,33. Sześćdziesiąt pełnych rat daje 499,80 zł, zostaje 0,20 zł.
+    # Plan kończy się resztą 0,20 zł (61. rata), a nie pełną ratą 8,33 (61 pełnych rat dałoby 508,13 zł).
+    # Plan musi zamknąć się dokładnie na 500,00, a `zaksieguj_odpis` musi brać RATĘ Z PLANU.
+    # Stawka 20 % jest w Wykazie dla KŚT 8 (pełny wiersz), więc przyjęcie jej nie jest odmową.
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Drukarka",
-        kst="491",
+        kst="8",
         data_przyjecia=date(2026, 1, 20),
         wartosc_poczatkowa=Decimal("500"),
-        stawka_amortyzacji_roczna=Decimal("1.00"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert len(plan) == 61
     assert plan[0].miesiac == "2026-02"
-    assert plan[-1].miesiac == "2027-01"
-    assert plan[-1].kwota == Decimal("41.63")
+    assert plan[-2].kwota == Decimal("8.33")
+    assert plan[-1].miesiac == "2031-02"
+    assert plan[-1].kwota == Decimal("0.20")
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("500.00")
 
-    # Ostatnia rata wypada w 2027 r., więc do jej zaksięgowania potrzeba
-    # remanentu tamtego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
+    # Ostatnia rata (61., 2031-02) wypada w 2031 r., więc do jej zaksięgowania potrzeba
+    # remanentu tego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
     kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+        conn, rok=2031, data_spisu=date(2031, 1, 1), wartosc=Decimal("0")
     )
-    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-01")
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-02")
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
-    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("0.20")
+
+
+# Budynki i lokale mieszkalne nie podlegają amortyzacji (art. 22c pkt 2 ustawy o PIT), więc
+# program ich nie przyjmuje, nawet z jawnie podaną stawką, i nie liczy dla nich odpisu.
+# Ręcznie: 500 000 zł * 2,5 % = 12 500,00 zł rocznie, czyli 1 041,67 zł miesięcznie, to koszt,
+# którego program wcześniej nie odmawiał (przed poprawką test przyjmował środek).
+# KST 110 nie jest tu, bo to placówka opiekuńczo-wychowawcza, a nie mieszkalny budynek: ma własne potwierdzenie.
+@pytest.mark.parametrize("kst", ["111", "122"])
+def test_budynek_lub_lokal_mieszkalny_nie_przyjmuje_sie_do_ewidencji(conn: sqlite3.Connection, kst: str):
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa="Mieszkanie wynajmowane",
+            kst=kst,
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("500000"),
+            stawka_amortyzacji_roczna=Decimal("0.025"),
+        )
+    assert blad.value.kod == "kpir.kst_nieamortyzowany"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_lokal_niemieszkalny_bez_potwierdzenia_jest_odmowa(conn: sqlite3.Connection):
+    # KŚT 121 to lokal niemieszkalny z Wykazu, ale symbol nie mówi, czy lokal nie jest mieszkalny,
+    # więc bez potwierdzenia (art. 22c pkt 2) program odmawia i nic nie zapisuje.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa="Lokal biurowy",
+            kst="121",
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("500000"),
+            stawka_amortyzacji_roczna=Decimal("0.025"),
+        )
+    assert blad.value.kod == "kpir.budynek_bez_potwierdzenia"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_lokal_niemieszkalny_z_potwierdzeniem_przyjmuje_sie_z_podana_stawka(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Lokal biurowy",
+        kst="121",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_niemieszkalny=True,
+    )
+    assert srodek_id > 0
+
+
+def test_przyjecie_110_bez_potwierdzenia_placowki_jest_odmowa(conn: sqlite3.Connection):
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa="Placówka",
+            kst="110",
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("500000"),
+            stawka_amortyzacji_roczna=Decimal("0.025"),
+        )
+    assert blad.value.kod == "kpir.placowka_bez_potwierdzenia"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_odpis_dla_starego_wiersza_110_bez_potwierdzenia_jest_odmowa(conn: sqlite3.Connection):
+    # Wiersz sprzed migracji 0351: środek przyjęty pod KST 491, potem symbol zmieniony na 110. Nie ma
+    # potwierdzenia placówki, więc odpis nie wchodzi do KPiR, a komunikat mówi, jak potwierdzić.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Dom",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek_id,))
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.placowka_bez_potwierdzenia"
+    assert "--potwierdzam-placowke" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+# Ręcznie: 500 000 zł × 2,5 % = 12 500,00 zł rocznie, czyli 1 041,67 zł miesięcznie (1041,666… zaokrąglone do grosza).
+def test_placowka_110_z_potwierdzeniem_zapisuje_flage_i_daje_odpis(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Placówka",
+        kst="110",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_placowke=True,
+    )
+    flaga = conn.execute("SELECT potwierdzenie_placowki FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert flaga[0] == 1
+
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("1041.67")
+
+
+def test_uzupelnienie_potwierdza_placowke_starego_wiersza_i_odpis_idzie(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Dom",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek_id,))
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.placowka_bez_potwierdzenia"
+
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, potwierdzam_placowke=True)
+    flaga = conn.execute("SELECT potwierdzenie_placowki FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert flaga[0] == 1
+
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 1
+
+
+def test_potwierdzenie_placowki_przy_innym_symbolu_jest_odmowa(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Maszyna",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, potwierdzam_placowke=True)
+    assert blad.value.kod == "kpir.placowka_nie_110"
+    flaga = conn.execute("SELECT potwierdzenie_placowki FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+    assert flaga[0] is None
 
 
 def test_wykaz_darowizny_podaje_zero_wydatkow_a_nie_wartosc_poczatkowa(conn: sqlite3.Connection):
@@ -456,3 +599,29 @@ def test_storno_odpisu_za_przyszly_miesiac_zwalnia_plan_i_odblokowuje_zbycie(con
         przychod=Decimal("500"),
     )
     assert wynik.zbycie.wartosc_niezamortyzowana == Decimal("11800")
+
+
+def test_migracja_0351_zostawia_stare_wiersze_bez_potwierdzenia(tmp_path):
+    """0351 dodaje kolumnę bez wartości dla wierszy sprzed niej: środek przyjęty przed migracją zostaje
+    z pustym potwierdzeniem placówki (nie zgadujemy, czy podatnik je złożył), a CHECK odrzuca wartość inną niż 1."""
+    katalog = tmp_path / "przed0351"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0351_":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0351.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna) "
+        "VALUES ('Dom', '110', '2026-07-15', '500000', '0.025')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT nazwa, kst, stawka_amortyzacji_roczna, potwierdzenie_placowki FROM srodek_trwaly"
+    ).fetchall() == [("Dom", "110", "0.025", None)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE srodek_trwaly SET potwierdzenie_placowki = 2")
+    conn.close()

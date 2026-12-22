@@ -93,6 +93,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "token_pliku": operacje.nowy_token(),
         "token_wplaty": operacje.nowy_token(),
         "token_zasilku": operacje.nowy_token(),
+        "token_wniosku": operacje.nowy_token(),
         "token_nkupu": operacje.nowy_token(),
         "token_qr": operacje.nowy_token(),
         "zasilek_umowy": [
@@ -109,6 +110,12 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "termin_30a_dni": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_TERMIN_WNIOSKU_30A_DNI, kon.teraz.date()),
         "stopa_chorobowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_CHOROBOWY_STOPA, kon.teraz.date()),
         "stopa_wypadkowa": rejestr_regul.procent_tekst(rejestr_regul.ZASILEK_WYPADKOWY_STOPA, kon.teraz.date()),
+        "stopa_100_chorobowa": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_CHOROBOWY_STOPA_100, kon.teraz.date()
+        ),
+        "stopa_100_macierzynska": rejestr_regul.procent_tekst(
+            rejestr_regul.ZASILEK_MACIERZYNSKI_STOPA_100, kon.teraz.date()
+        ),
         "miesiecy_podstawy": rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, kon.teraz.date()),
     }
 
@@ -401,6 +408,42 @@ def zasilek_zus_platnika(
             kon.ust, "dra_rca_zasilek", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
+
+
+@router.post(f"{EKRAN.sciezka}/wniosek-wyrownania")
+def wniosek_wyrownania_platnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    umowa_id: str = Form(""),
+    miesiac_naleznosci: str = Form(""),
+    data_porodu: str = Form(""),
+) -> Response:
+    """Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku 311: ta sama usługa co `place zasilek-zus
+    wniosek-wyrownania` i okno. Napisy idą prosto do usługi; odmowa wraca jako komunikat."""
+    okres_formularza(okres)
+    id_umowy = _id_umowy(umowa_id)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_wniosku = polecenia.zloz_wniosek_wyrownania_macierzynskiego(
+                kon.cfg,
+                kon.conn,
+                umowa_id=id_umowy,
+                miesiac_naleznosci=miesiac_naleznosci.strip(),
+                data_porodu_tekst=data_porodu.strip(),
+                kontekst=kon.kontekst(f"strona: wniosek o wyrównanie za {miesiac_naleznosci.strip()}"),
+            )
+            return {
+                "tekst": f"Złożono wniosek o wyrównanie do 100 % nr {id_wniosku} za {miesiac_naleznosci.strip()}."
+            }
+
+        # Odmowa przed zapisem zwalnia token, jak przy zasiłku: poprawione pole wysłane tym tokenem się wykonuje.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_wniosek_wyrownania", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_wyniku(request, "Wniosek o wyrównanie do 100 %", wynik, stan, odswiez_widok=True)
 
 
 def _id_wpisu(tekst: str) -> int:

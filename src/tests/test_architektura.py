@@ -63,6 +63,7 @@ domenowy staje się zakazany automatycznie."""
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import inspect
 import re
@@ -100,6 +101,7 @@ PACKAGE_ROOT = SRC_ROOT / "eliczydlo"
 GUI_ROOT = PACKAGE_ROOT / "gui"
 KLIENCI_ROOT = PACKAGE_ROOT / "klienci"
 USLUGI_ROOT = PACKAGE_ROOT / "uslugi"
+KONTA_ROOT = PACKAGE_ROOT / "konta"
 KSEF_ROOT = PACKAGE_ROOT / "ksef"
 BANK_ROOT = PACKAGE_ROOT / "bank"
 CORE_ROOT = PACKAGE_ROOT / "core"
@@ -341,6 +343,147 @@ def _funkcje_mutujace() -> set[tuple[str, str]]:
     return znalezione
 
 
+#: Literały SQL zapisu do tabel domeny. `dziennik_zdarzen` pominięty celowo: każdą operację kończy
+#: zapis dziennika w tej samej transakcji, więc jego wykluczenie nie otwiera nowego wejścia do danych.
+_METODY_SQL = frozenset({"execute", "executemany", "executescript"})
+_ZAPIS_SQL_DOMENY = re.compile(
+    r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|DELETE\s+FROM|UPDATE\s+(?:OR\s+\w+\s+)?)"
+    r"\s*(?!dziennik_zdarzen\b)\w+",
+    re.IGNORECASE,
+)
+
+
+def _tryb_zapisu(wezel: ast.Call, pozycja: int) -> bool:
+    """Tryb `w`/`a`/`x` z argumentu na `pozycja` albo z `mode=`. Brak trybu to odczyt."""
+    if len(wezel.args) > pozycja:
+        tryb: ast.expr | None = wezel.args[pozycja]
+    else:
+        tryb = next((k.value for k in wezel.keywords if k.arg == "mode"), None)
+    return isinstance(tryb, ast.Constant) and isinstance(tryb.value, str) and tryb.value[:1] in ("w", "a", "x")
+
+
+def _zapisuje_plik_szeroko(funkcja: ast.AST) -> bool:
+    """Zapis trwały w ciele funkcji, szerzej niż `_zapisuje_plik`: `<x>.open(tryb)` w/a/x (`Path.open`),
+    wbudowane `open(sciezka, tryb)` (tryb na drugiej pozycji), `os.replace` oraz literał SQL zapisu
+    do tabeli domeny podany do `execute`/`executemany`/`executescript`. Sam `_zapisuje_plik` nie
+    widział trzech pierwszych, a zapis SQL bez `transakcja` zatwierdza się od razu (`isolation_level=None`)."""
+    if _zapisuje_plik(funkcja):
+        return True
+    for node in ast.walk(funkcja):
+        if not isinstance(node, ast.Call):
+            continue
+        cel = node.func
+        if isinstance(cel, ast.Attribute) and cel.attr == "open" and _tryb_zapisu(node, 0):
+            return True
+        if isinstance(cel, ast.Name) and cel.id == "open" and _tryb_zapisu(node, 1):
+            return True
+        if (
+            isinstance(cel, ast.Attribute)
+            and cel.attr == "replace"
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id == "os"
+        ):
+            return True
+        if isinstance(cel, ast.Attribute) and cel.attr in _METODY_SQL and node.args:
+            for czesc in ast.walk(node.args[0]):
+                if (
+                    isinstance(czesc, ast.Constant)
+                    and isinstance(czesc.value, str)
+                    and _ZAPIS_SQL_DOMENY.search(czesc.value)
+                ):
+                    return True
+    return False
+
+
+def _otwiera_operacje_lub_transakcje(funkcja: ast.AST) -> bool:
+    """`with transakcja(...)` albo `with operacja(...)`: `operacja` otwiera transakcję, więc jest
+    tym samym znacznikiem mutacji."""
+    if _otwiera_transakcje(funkcja):
+        return True
+    for node in ast.walk(funkcja):
+        if not isinstance(node, ast.With):
+            continue
+        for pozycja in node.items:
+            wyrazenie = pozycja.context_expr
+            if isinstance(wyrazenie, ast.Call):
+                cel = wyrazenie.func
+                nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
+                if nazwa == "operacja":
+                    return True
+    return False
+
+
+def _domknij_mutujace(
+    moduly: dict[str, ast.Module], znalezione: set[tuple[str, str]]
+) -> set[tuple[str, str]]:
+    """Domknięcie przechodnie: funkcja jest mutująca, gdy woła funkcję mutującą (przez import
+    albo z tego samego modułu), także gdy ta z kolei woła kolejną. Bez tego zapis schowany za
+    jedną warstwą pomocniczą byłby niewidoczny dla reguły. Wywołania liczone są raz, przed
+    pętlą, bo domknięcie chodzi po zbiorach, a nie po drzewie AST."""
+    wywolania: dict[tuple[str, str], tuple[set[str], set[str]]] = {}
+    for modul, drzewo in moduly.items():
+        mapa = _mapa_importow(drzewo)
+        lokalne = {w.name for w in drzewo.body if isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for wezel in drzewo.body:
+            if not isinstance(wezel, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            cele = {cel for _, cel in _cele_wywolan(wezel, mapa)}
+            lokalne_wolane = {
+                node.func.id
+                for node in ast.walk(wezel)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in lokalne
+            }
+            wywolania[(modul, wezel.name)] = (cele, lokalne_wolane)
+    wynik = set(znalezione)
+    zmieniono = True
+    while zmieniono:
+        zmieniono = False
+        for (modul, nazwa), (cele, lokalne_wolane) in wywolania.items():
+            if (modul, nazwa) in wynik:
+                continue
+            if any(tuple(cel.rpartition(".")[::2]) in wynik for cel in cele) or any(
+                (modul, n) in wynik for n in lokalne_wolane
+            ):
+                wynik.add((modul, nazwa))
+                zmieniono = True
+    return wynik
+
+
+@functools.lru_cache(maxsize=None)
+def _funkcje_mutujace_szeroko(z_uslugami: bool) -> set[tuple[str, str]]:
+    """Zbiór mutacji dla reguły 1 (`z_uslugami=False`: domena bez `uslugi/`) i dla reguły 14
+    (`True`: także `uslugi/`). Rozszerza `_funkcje_mutujace` o `_zapisuje_plik_szeroko` i o
+    domknięcie przechodnie. `_funkcje_mutujace` zostaje bez zmian dla klasyfikatora pokrycia
+    strony i dla reguły 4: ich zbiór ma osobne skutki (mapa pokrycia, `_mutatory_kpir`), które
+    wymagają osobnego przeglądu."""
+    moduly: dict[str, ast.Module] = {}
+    for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT):
+        if GUI_ROOT in sciezka.parents or KLIENCI_ROOT in sciezka.parents:
+            continue
+        # `konta/` pisze do `web.db` (konta, sesje, tokeny, dziennik logowań), osobnego pliku,
+        # a nie do bazy księgowej. Funkcje strony, które go wołają, nie mutują księgi, więc
+        # zapis do `web.db` nie może ich zaliczać do mutatorów domeny (reguły 1 i 14).
+        if KONTA_ROOT in sciezka.parents:
+            continue
+        if USLUGI_ROOT in sciezka.parents and not z_uslugami:
+            continue
+        if sciezka.name == "transakcja.py":
+            continue
+        modul = ".".join(sciezka.relative_to(SRC_ROOT).with_suffix("").parts)
+        moduly[modul] = _parsuj(sciezka)
+    znalezione = {
+        (modul, wezel.name)
+        for modul, drzewo in moduly.items()
+        for wezel in drzewo.body
+        if isinstance(wezel, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (
+            _otwiera_operacje_lub_transakcje(wezel)
+            or _zapisuje_plik_szeroko(wezel)
+        )
+    }
+    return _domknij_mutujace(moduly, znalezione)
+
+
 def _nazwa_pelna(wezel: ast.AST) -> str:
     """`a.b.c` dla łańcucha `Attribute` o głowie `Name`; pusty napis, gdy głową
     jest coś innego (np. wynik wywołania)."""
@@ -428,10 +571,10 @@ def test_regula_1_klienci_mutuja_baze_wylacznie_przez_uslugi():
     MUTACJA-DOWOD: dopisz do `klienci/sesja.py`
     `from eliczydlo.kpir.model import zaksieguj_przychod` i wywołanie tej
     funkcji — ten test wskazuje `klienci/sesja.py`, pozostałe milczą."""
-    mutujace = _funkcje_mutujace()
+    mutujace = _funkcje_mutujace_szeroko(False)
     assert mutujace, (
-        "Nie znaleziono ANI JEDNEJ funkcji mutującej — oba znaczniki "
-        "(`with transakcja(conn):` i `Path.write_bytes`/`write_text`) "
+        "Nie znaleziono ANI JEDNEJ funkcji mutującej — znaczniki "
+        "(`with transakcja`/`operacja`, zapis pliku, `os.replace`, SQL zapisu) "
         "przestały działać i reguła jest ślepa."
     )
 
@@ -511,6 +654,79 @@ def test_wywolania_mutacji_nie_zglasza_funkcji_odczytowej(tmp_path):
         encoding="utf-8",
     )
     assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == set()
+
+
+@pytest.mark.parametrize(
+    ("zrodlo", "zapis"),
+    [
+        ("def f(p):\n    with p.open('w', encoding='utf-8') as f:\n        f.write('x')\n", True),
+        ("def f(p):\n    with open(p, mode='xb') as f:\n        f.write(b'x')\n", True),
+        ("def f(a, b):\n    os.replace(a, b)\n", True),
+        ("def f(conn):\n    conn.execute('UPDATE rachunek_bankowy SET domyslny = 0')\n", True),
+        ("def f(p):\n    return p.open('r').read()\n", False),
+        ("def f(p):\n    return open('a.txt').read()\n", False),
+        ("def f(conn):\n    conn.execute('INSERT INTO dziennik_zdarzen (operacja) VALUES (?)', ('x',))\n", False),
+        (
+            "def f(conn):\n    '''Opis: UPDATE rachunek_bankowy SET domyslny = 0.'''\n"
+            "    return conn.execute('SELECT 1 FROM rachunek_bankowy').fetchone()\n",
+            False,
+        ),
+    ],
+)
+def test_zapis_pliku_szeroki_rozpoznaje_zapis_i_pomija_odczyt(zrodlo, zapis):
+    """Cztery zapisy (`Path.open("w")`, `open(.., "xb")`, `os.replace`, `UPDATE .. SET` w `execute`)
+    rozpoznane; cztery odczyty i zapis do `dziennik_zdarzen` (pomijany celowo) nie."""
+    assert _zapisuje_plik_szeroko(ast.parse(zrodlo).body[0]) is zapis
+
+
+def test_regula_1_zbior_pomija_web_db_i_zawiera_domene():
+    """Regresja: `konta/` pisze do `web.db` strony (konta, sesje, tokeny, dziennik logowań), osobnego
+    pliku, a nie do bazy księgowej. Funkcje strony, które go wołają (`web.operacje.jednorazowo`,
+    `web.akcje.uruchom`, `web.auth.konto.zaloz`), nie mogą trafić do zbioru reguł 1 i 14. Prawdziwa
+    mutacja domenowa (`bank.rachunki.ustaw_domyslny_rachunek`) musi w nim zostać, bo inaczej zbiór
+    byłby pusty przez błąd i reguły milczałyby."""
+    for zbior in (_funkcje_mutujace_szeroko(False), _funkcje_mutujace_szeroko(True)):
+        assert ("eliczydlo.web.operacje", "jednorazowo") not in zbior
+        assert ("eliczydlo.web.akcje", "uruchom") not in zbior
+        assert ("eliczydlo.web.auth.konto", "zaloz") not in zbior
+        assert ("eliczydlo.bank.rachunki", "ustaw_domyslny_rachunek") in zbior
+
+
+def test_regula_1_zbior_widzi_trzy_zapisy_z_recenzji():
+    """Zapisy wskazane w recenzji, sprawdzone `grep`em, nie funkcją testowaną:
+    `bank/eksport.py:48` (`sciezka.open("w")` w `eksportuj_wyciagi`), `core/backup.py:190`
+    (`os.replace` w `zrob_snapshot`), `bank/rachunki.py:343-344` (`UPDATE rachunek_bankowy SET`
+    w `ustaw_domyslny_rachunek`, poza `transakcja`, czyli zatwierdzany od razu)."""
+    mutujace = _funkcje_mutujace_szeroko(False)
+    assert {
+        ("eliczydlo.bank.eksport", "eksportuj_wyciagi"),
+        ("eliczydlo.core.backup", "zrob_snapshot"),
+        ("eliczydlo.bank.rachunki", "ustaw_domyslny_rachunek"),
+    } <= mutujace
+
+
+def test_domkniecie_przechodnie_przenosi_zapis_przez_import_i_nazwe_lokalna():
+    """`pomost` woła `zapisz` przez `from ... import ... as z` (cel importowany), a `glebiej`
+    woła `pomost` (nazwa lokalna). Oba są mutujące przechodnio. `obojetna` woła tylko
+    nierozwiązaną nazwę `czytaj`, więc zostaje poza zbiorem."""
+    moduly = {
+        "pakiet.zapis": ast.parse(
+            "def zapisz(p):\n    with open(p, 'w') as f:\n        f.write('x')\n\n\n"
+            "def czytaj(p):\n    return p\n"
+        ),
+        "pakiet.posrednik": ast.parse(
+            "from pakiet.zapis import zapisz as z\n\n\n"
+            "def pomost(p):\n    z(p)\n\n\n"
+            "def glebiej(p):\n    return pomost(p)\n\n\n"
+            "def obojetna(p):\n    return czytaj(p)\n"
+        ),
+    }
+    wynik = _domknij_mutujace(moduly, {("pakiet.zapis", "zapisz")})
+    assert wynik == {
+        ("pakiet.zapis", "zapisz"),
+        ("pakiet.posrednik", "pomost"),
+        ("pakiet.posrednik", "glebiej"),
+    }
 
 
 def test_regula_2_zaden_modul_domenowy_nie_importuje_gui():
@@ -1179,6 +1395,18 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         nazwa_urzedu="Urząd Skarbowy",
         adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
     ),
+    "popraw_profil": lambda cfg, conn: uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        profil_id=1,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy",
+        adres_urzedu="ul. Testowa 1, 80-000 Gdańsk",
+    ),
     "ustaw_metode_kasowa": lambda cfg, conn: uslugi_podatki.ustaw_metode_kasowa(
         cfg,
         conn,
@@ -1326,6 +1554,8 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
+    # Tytuł przelewu zaliczki PIT czyta symbol z `symbol_zaliczki_pit`, a ten odmawia spółce przez bramę JDG.
+    "tytul_zaliczki_pit": lambda cfg, conn: uslugi_podatki.tytul_zaliczki_pit(cfg, conn, _R8_OKRES, "1122003017"),
 }
 
 #: Funkcje z listy A, które spółce cywilnej NIE odmawiają kodem PIT. `dane_platnosci` zostawia jej VAT
@@ -1454,6 +1684,8 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "prog_uzasadnienia_korekty": lambda cfg, conn: uslugi_podatki.prog_uzasadnienia_korekty(
         cfg, conn, na_dzien=date(2027, 2, 1)
     ),
+    # Ewidencja wpłat jest jedna dla obu form: lista zaliczek CIT czekających na okres czyta ją bez formy prawnej.
+    "zaliczki_cit_bez_okresu": lambda cfg, conn: uslugi_podatki.zaliczki_cit_bez_okresu(conn),
 }
 
 
@@ -1694,8 +1926,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 43 and len(_R8_JAWNIE_WSPOLNE) == 17, (
-        "Zestawienie wylicza 43 funkcje pod bramą i 17 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 45 and len(_R8_JAWNIE_WSPOLNE) == 18, (
+        "Zestawienie wylicza 45 funkcji pod bramą i 18 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -1852,9 +2084,18 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
     "eksportuj_remanenty": "zrzut istniejących wierszy do dane/eksport/",
+    "eksportuj_ksiege": (
+        "zrzut istniejących wierszy KPiR do dane/eksport/, nic nie księguje; bramę toru w CLI stawia "
+        "`_brama_ksiege_kpir`"
+    ),
     "dni_spisow_zakonczenia": (
         "odczyt dni spisu zakończenia z configu i wpisu przekształcenia, nic nie zapisuje; blokada przycisku "
         "remanentu na 31.12 czyta je przed zapisem, a sam zapis odmawia przez `wymagaj_ksiege_podatkowej`"
+    ),
+    "blokada_remanentu_koncowego": (
+        "odczyt: zdanie, dlaczego remanentu końcowego nie da się zapisać na 31.12 (data w przyszłości albo odmowa "
+        "`kpir.zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12`), nic nie zapisuje; ekran Zamknięcia czyta je, "
+        "żeby gasić przycisk, a zapis odmawia tym samym kryterium"
     ),
     "eksportuj_srodki_trwale": (
         "zrzut EWIDENCJI ŚRODKÓW TRWAŁYCH, która jest jedna dla obu form "
@@ -1901,7 +2142,7 @@ _R8_FAKTURY_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], ob
         cfg, conn, 1, kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "zaksieguj_wykonanie_zaliczki": lambda cfg, conn: uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, 1, data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
+        cfg, conn, (1,), data_wykonania=date(2027, 1, 31), kontekst=kontekst_testowy("reguła 8 faktury")
     ),
     "koryguj_i_zaksieguj": lambda cfg, conn: uslugi_faktury.koryguj_i_zaksieguj(
         cfg,
@@ -1954,6 +2195,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "odczyt informacyjny zaliczek bez wpisu KPiR, bez zapisu; CLI pokazuje go tylko na torze "
         "KPiR (`faktury niezaksiegowane`), a na księgach spółki nie woła go nikt"
     ),
+    "sprawdz_zaliczki_przed_numerem": (
+        "odmowy ZAL i ROZ przed kolejką, tylko odczyt bez numeru; brama toru stoi przy wystawieniu "
+        "(`wystaw_zaliczke_lub_rozliczenie`), a tu te same odmowy co w `wystaw`"
+    ),
     "nie_dokonczono_po_wysylce": (
         "zapis zdania i śladu PO wysyłce do KSeF (faktura już w KSeF); nie odmawia przed krokiem nieodwracalnym"
     ),
@@ -1963,6 +2208,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     ),
     "faktura_do_domkniecia_po_zatwierdzeniu": (
         "odczyt z dziennika, czy po zatwierdzeniu zostało coś do domknięcia; bez zapisu i bez wysyłki"
+    ),
+    "braki_po_zatwierdzeniu": (
+        "odczyt z dziennika, które faktury czekają na PDF albo eksport, do listy braków; bez zapisu i bez "
+        "wysyłki, wspólny dla obu torów"
     ),
 }
 
@@ -2510,7 +2759,7 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te dziesięć, z numerami.
+#: nagłówek tamtego modułu wymienia dokładnie te szesnaście, z numerami.
 #: Ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
 _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
     {
@@ -2524,6 +2773,12 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "wystaw_zaliczke_lub_rozliczenie",
         "koryguj_fakture",
         "pobierz_zrodla_wyliczen",
+        "lista_interpretacji",
+        "zapisz_zmiane_interpretacji",
+        "sprawdz_zaliczke_z_formularza",
+        "_odmow_9a_w_spolce",
+        "pobierz_plan_odpisow",
+        "stornuj_odpis",
     }
 )
 
@@ -2558,7 +2813,7 @@ def test_lista_rozgalezien_w_poleceniach_okna_jest_zupelna():
     """Zupełność w OBIE strony: żaden adapter nie wybiera toru poza
     listą, i żaden wpis listy nie jest martwy.
 
-    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z dziesięcioma
+    `klienci/polecenia.py` deklaruje w nagłówku „zero decyzji" z szesnastoma
     nazwanymi wyjątkami. Bez tej asercji szósty wyjątek wchodził do
     pliku wraz z jego docstringiem i nikt się o tym nie dowiadywał —
     dokładnie tak powstał rozjazd zmierzony w.
@@ -2882,25 +3137,68 @@ def _trasy_post(drzewo: ast.Module) -> list[tuple[str, ast.AST]]:
     return trasy
 
 
+_KOLEJKA_ZLEC = "eliczydlo.uslugi.kolejka.zlec"
+
+
+def _cele_z_domknieciem(
+    funkcja: ast.AST, mapa: dict[str, str], lokalne: dict[str, ast.AST]
+) -> set[str]:
+    """Cele wywołań trasy oraz funkcji tego samego modułu, które trasa woła, przechodnio.
+    Trasa, która chowa zapis w prywatnej funkcji z tego samego pliku, nie omija przez to reguły."""
+    cele: set[str] = set()
+    odwiedzone = {getattr(funkcja, "name", "")}
+    do_zbadania: list[ast.AST] = [funkcja]
+    while do_zbadania:
+        wezel = do_zbadania.pop()
+        cele.update(cel for _, cel in _cele_wywolan(wezel, mapa))
+        for node in ast.walk(wezel):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in lokalne
+                and node.func.id not in odwiedzone
+            ):
+                odwiedzone.add(node.func.id)
+                do_zbadania.append(lokalne[node.func.id])
+    return cele
+
+
 def _naruszenia_14(korzen: Path) -> list[str]:
     """Każda trasa POST w `web/**` woła funkcję z `klienci/polecenia.py`
     albo `uslugi.kolejka.zlec` — strona niczego nie wykonuje sama, a
-    operacje sieciowe idą przez kolejkę do workera."""
+    operacje sieciowe idą przez kolejkę do workera.
+
+    Dodatkowo trasa POST (także przez funkcję pomocniczą z tego samego pliku) nie woła
+    wprost żadnej funkcji mutującej z `uslugi/` ani z domeny. Odczyty z `uslugi/` są dozwolone:
+    nie zmieniają stanu. Zapis musi przejść przez adapter (`klienci/polecenia.py`).
+    Zbiór mutacji bierze się z `_funkcje_mutujace_szeroko(True)`, tego samego detektora co
+    reguła 1, tyle że z `uslugi/`."""
+    mutujace = _funkcje_mutujace_szeroko(True)
     naruszenia = []
     for sciezka in _wszystkie_pliki_py(korzen / "web"):
         drzewo = _parsuj(sciezka)
         mapa = _mapa_importow(drzewo)
+        lokalne = {
+            w.name: w for w in drzewo.body if isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
         wzgledna = sciezka.relative_to(korzen).as_posix()
         for trasa, funkcja in _trasy_post(drzewo):
             if f"{wzgledna}:{trasa}" in _WEB_POST_BEZ_POLECENIA:
                 continue
-            cele = {cel for _, cel in _cele_wywolan(funkcja, mapa)}
-            if not any(
-                cel.startswith("eliczydlo.klienci.polecenia.")
-                or cel == "eliczydlo.uslugi.kolejka.zlec"
+            cele = _cele_z_domknieciem(funkcja, mapa, lokalne)
+            adapter = any(
+                cel.startswith("eliczydlo.klienci.polecenia.") or cel == _KOLEJKA_ZLEC for cel in cele
+            )
+            wprost = sorted(
+                cel
                 for cel in cele
-            ):
-                naruszenia.append(f"{wzgledna}: POST {trasa!r} ({funkcja.name})")
+                if cel != _KOLEJKA_ZLEC and tuple(cel.rpartition(".")[::2]) in mutujace
+            )
+            if not adapter or wprost:
+                opis = "" if adapter else " bez wywołania adaptera"
+                if wprost:
+                    opis += f" woła wprost mutator {wprost}"
+                naruszenia.append(f"{wzgledna}: POST {trasa!r} ({funkcja.name}){opis}")
     return naruszenia
 
 
@@ -3052,6 +3350,24 @@ _MUTACJE_WEB: dict[str, tuple[str, str]] = {
         "def zbuduj():\n    return DaneFaktury()\n",
     ),
     "13": ("web/tor.py", "def tor(cfg):\n    return cfg.rodzaj_ksiegi == 'ksiegi_handlowe'\n"),
+    "14-uslugi": (
+        "web/trasy.py",
+        "from fastapi import APIRouter\nfrom eliczydlo.klienci import polecenia\n"
+        "from eliczydlo.uslugi import backup as uslugi_backup\n\nrouter = APIRouter()\n\n\n"
+        "@router.post('/kopia')\ndef kopia(cfg, conn, kontekst):\n"
+        "    polecenia.stan_kopii(cfg, conn)\n"
+        "    return uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)\n",
+    ),
+    "14-domkniecie": (
+        "web/trasy.py",
+        "from fastapi import APIRouter\nfrom eliczydlo.klienci import polecenia\n"
+        "from eliczydlo.uslugi import backup as uslugi_backup\n\nrouter = APIRouter()\n\n\n"
+        "def _zapisz(cfg, conn, kontekst):\n"
+        "    return uslugi_backup.zrob_kopie(cfg, conn, kontekst=kontekst)\n\n\n"
+        "@router.post('/kopia')\ndef kopia(cfg, conn, kontekst):\n"
+        "    polecenia.stan_kopii(cfg, conn)\n"
+        "    return _zapisz(cfg, conn, kontekst)\n",
+    ),
     "14": (
         "web/trasy.py",
         "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n"
@@ -3963,6 +4279,9 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
 #: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
 _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dywidenda.wyplaty_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, 2026),
+    "dywidenda.wyplaty_wspolnikow_miedzy": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow_miedzy(
+        cfg, conn, date(2026, 1, 1), date(2026, 12, 31)
+    ),
     "dywidenda.zapisz_dywidende": lambda cfg, conn: uslugi_dywidenda.zapisz_dywidende(
         cfg,
         conn,

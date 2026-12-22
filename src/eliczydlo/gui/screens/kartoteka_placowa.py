@@ -75,6 +75,7 @@ _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
+_POL_DANE_OSOBY_STAN = "kartoteka_placowa_dane_osoby_stan"
 _POL_ZNACZNIK = "kartoteka_placowa_znacznik"
 _POL_ZNACZNIK_ZAMKNIJ = "kartoteka_placowa_znacznik_zamknij"
 _POL_ZNACZNIK_USUN = "kartoteka_placowa_znacznik_usun"
@@ -512,8 +513,9 @@ _STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
 
 
 class _ZnacznikZmianaDialog(QDialog):
-    """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu. Numer znacznika to
-    numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie zgaduje, który wpis jest właściwy."""
+    """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu z powodem, który idzie do
+    dziennika. Numer znacznika to numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie
+    zgaduje, który wpis jest właściwy."""
 
     def __init__(self, tytul: str, *, z_data: bool, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -523,11 +525,15 @@ class _ZnacznikZmianaDialog(QDialog):
         self._numer.setPlaceholderText("numer z listy znaczników")
         self._do = QLineEdit()
         self._do.setPlaceholderText("RRRR-MM-DD")
+        self._powod = QLineEdit()
+        self._powod.setPlaceholderText("dlaczego wpis był błędny")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Numer znacznika:", self._numer)
         if z_data:
             uklad_formularza.addRow("Ostatni dzień okna:", self._do)
+        else:
+            uklad_formularza.addRow("Powód usunięcia:", self._powod)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -545,6 +551,8 @@ class _ZnacznikZmianaDialog(QDialog):
             brakujace.append("numer znacznika (liczba)")
         if self._z_data and not self._do.text().strip():
             brakujace.append("ostatni dzień okna")
+        if not self._z_data and not self._powod.text().strip():
+            brakujace.append("powód usunięcia")
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -554,6 +562,8 @@ class _ZnacznikZmianaDialog(QDialog):
         dane: dict[str, object] = {"znacznik_id": int(self._numer.text().strip())}
         if self._z_data:
             dane["do_tekst"] = self._do.text().strip()
+        else:
+            dane["powod"] = self._powod.text()
         return dane
 
 
@@ -719,6 +729,7 @@ def _opis_pfron(wplata: WplataPfron) -> str:
         f"(z nich z orzeczeniem: {wplata.wylaczone_z_orzeczeniem}), niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
         f"brakujące do 6 %: {wplata.brakujace_etaty}\n"
         f"Przeciętne wynagrodzenie: {wplata.przecietne_wynagrodzenie} zł"
+        + (f"\nZastrzeżenie: {wplata.zastrzezenie}" if wplata.zastrzezenie else "")
     )
 
 
@@ -726,17 +737,19 @@ def _opis_zfss(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}"
-    planowana = (
-        "\nKwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
-        "Po końcu roku skoryguj do faktycznej przeciętnej."
-        if zestawienie.planowana
-        else ""
-    )
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł\n"
-        f"Do 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
-        f"{planowana}"
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł"
+    if odpis.terminy_ustawowe:
+        wynik += f"\nDo 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
+    else:
+        wynik += "\nRaty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)"
+    if odpis.zastrzezenie:
+        wynik += f"\nZastrzeżenie: {odpis.zastrzezenie}"
+    if zestawienie.planowana:
+        wynik += (
+            "\nKwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+            "Po końcu roku skoryguj do faktycznej przeciętnej."
+        )
+    return wynik
 
 
 class _StatusOsobyDialog(QDialog):
@@ -792,7 +805,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
     do ZUA i ZZA. Program ich nie zgaduje: wpisuje je człowiek z dokumentów osoby. Dotyczy pracownika z umową
     i właściciela. Adres zamieszkania i do korespondencji zostawia się pusty, gdy jest taki jak zameldowania."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, pesel: str, stan: dict[str, str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Dane osoby do zgłoszenia")
         self._pesel = QLineEdit()
@@ -825,6 +838,18 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         )
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
+
+        # Formularz startuje z zapisanymi danymi z kartoteki: pusty zapis kasuje pole tylko wtedy, gdy użytkownik je wyczyści.
+        self._pesel.setText(pesel)
+        for pole, klucz in (
+            (self._nazwisko_rodowe, "nazwisko_rodowe"),
+            (self._obywatelstwo, "obywatelstwo"),
+            (self._kod_zawodu, "kod_zawodu"),
+            (self._kod_oddzialu_nfz, "kod_oddzialu_nfz"),
+        ):
+            pole.setText(stan.get(klucz, ""))
+        for klucz, pole_adresu in self._pola_adresu.items():
+            pole_adresu.setText(stan.get(klucz, ""))
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
@@ -990,8 +1015,12 @@ class _ZwolnienieArt21Dialog(QDialog):
         super().accept()
 
     def dane(self) -> dict[str, object]:
+        rodzaj = self._rodzaj.currentData()
+        if rodzaj is None:
+            # Kasowanie nie przyjmuje danych: pola z zapisanego stanu nie mogą zostać w zapytaniu.
+            return {"rodzaj": None, "data_tekst": "", "rok_od_tekst": "", "dzieci_tekst": ""}
         return {
-            "rodzaj": self._rodzaj.currentData(),
+            "rodzaj": rodzaj,
             "data_tekst": self._data.text().strip(),
             "rok_od_tekst": self._rok_od.text().strip(),
             "dzieci_tekst": self._dzieci.text().strip(),
@@ -1236,6 +1265,10 @@ class EkranKartotekaPlacowa(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_DANE_OSOBY_STAN:
+            assert isinstance(wynik, dict), "odczyt danych osoby zwraca słownik tekstów"
+            self._pokaz_dane_osoby(wynik)
             return
         if id_polecenia == _POL_ZESTAWIENIE_PFRON:
             assert isinstance(wynik, WplataPfron), "zestawienie PFRON zwraca WplataPfron"
@@ -1561,8 +1594,24 @@ class EkranKartotekaPlacowa(QWidget):
         )
 
     def _dane_osoby(self) -> None:
-        dialog = _DaneZgloszeniaOsobyDialog(parent=self)
+        pesel, ok = QInputDialog.getText(self, "Dane osoby do zgłoszenia", "PESEL osoby w kartotece:")
+        if not ok or not pesel.strip():
+            return
+        # Najpierw odczyt zapisanych danych: pusty formularz nie może skasować zapisanych adresów.
+        self._pesel_danych = pesel.strip()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DANE_OSOBY_STAN,
+            polecenia.dane_zgloszenia_osoby_stan,
+            opis="Odczyt zapisanych danych osoby do zgłoszenia ZUA i ZZA.",
+            pesel_tekst=self._pesel_danych,
+        )
+
+    def _pokaz_dane_osoby(self, stan: dict[str, str]) -> None:
+        dialog = _DaneZgloszeniaOsobyDialog(self._pesel_danych, stan, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._ustaw_zajety(False)
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(

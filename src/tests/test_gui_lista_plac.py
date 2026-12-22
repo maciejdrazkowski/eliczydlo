@@ -706,17 +706,27 @@ def test_nieobecnosc_z_okna_wola_usluge_z_polami_dialogu(qtbot, tmp_path, pomost
             _dni_u_innych="30",
         )
         wywolania: list[dict[str, object]] = []
+        komunikaty: list[tuple] = []
 
         def dodaj(cfg_, conn_, *, kontekst, **dane):
             wywolania.append(dane)
+            return uslugi_place.WynikNieobecnosci(
+                id=1,
+                dni_platnika=30,
+                dni_zasilku=0,
+                okres_do_platnika=date(2026, 11, 11),
+                kwota=Decimal("0.00"),
+            )
 
         monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_listy_plac", dodaj)
+        monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
         ekran._dodaj_nieobecnosc()
-        qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+        qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
         assert wywolania[0]["lista_id"] == lista_id
         assert wywolania[0]["umowa_id"] == umowa_id
         assert wywolania[0]["okres_od_tekst"] == "2026-11-02"
         assert wywolania[0]["dni_u_innych_platnikow_tekst"] == "30"
+        assert "Dopisano na listę: 30 dni płaci płatnik" in komunikaty[0][2]
     finally:
         watek.zatrzymaj()
         watek.wait()

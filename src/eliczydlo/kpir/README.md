@@ -72,7 +72,9 @@ VAT powstają wyłącznie z decyzji użytkownika.
 Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
-nie sprzedawcy.
+nie sprzedawcy. Jedna propozycja na NIP: gdy sprzedawca ma dwie decyzje powyżej progu,
+wygrywa częstsza, a remis nie daje propozycji. Odrzucenie zdejmuje tę jedną; druga
+staje się propozycją dopiero wtedy.
 
 ## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
 
@@ -174,6 +176,11 @@ baza JDG i baza spółki, a rodzaj ksiąg bazy wybiera skutki:
 Okno i strona zapisują wpis tą samą funkcją co CLI (`klienci.polecenia.zapisz_przeksztalcenia`). W bazie
 JDG sekcja jest na ekranie Remanenty, razem z wykazem i spisem; w bazie spółki na Skrzynce pracy, w sekcji
 „Przekształcenie w spółkę”. Druga data to odmowa w każdym kliencie.
+
+Błędną datę poprawia `python -m eliczydlo przeksztalcenie korekta --data RRRR-MM-DD --potwierdz "KORYGUJ WPIS PRZEKSZTAŁCENIA"`.
+Ta sama usługa stoi za oknem (przycisk „Popraw datę wpisu…”) i stroną (formularz pod wpisem). Korekta sprawdza nową
+datę jak zapis (przyszłość, start działalności, wpisy KPiR) i odmawia, gdy na dotychczasowej dacie jest zapisany
+spis z natury, bo remanent końcowy się nie przesuwa. Poprzednia data zostaje w dzienniku zdarzeń razem z nową.
 
 - Podatek od spisu z natury (art. 14 ust. 5 ustawy o VAT) wchodzi do P_33 deklaracji za miesiąc (JPK_V7M)
   albo kwartał (JPK_V7K) dnia zakończenia. Kwartalna deklaracja sumuje P_33 z trzech miesięcy.

@@ -67,7 +67,7 @@ def dodaj_fakture_sprzedazy_powiazany(
     tabelach faktur i zwraca jej id.
 
     Pozycja to `(stawka, netto, vat, wiersz „przed”)`: korekta ma wiersze
-    „przed” i „po”, do rejestru VAT idzie ich różnica.
+    „przed” i „po”. Do rejestru VAT i do nagłówka faktury idzie ich różnica „po minus przed”.
 
     Faktura trafia do bazy z pominięciem wystawienia w KSeF. Golden sprawdza
     księgę i rejestr VAT, a nie dokument: wystawienie wymaga numeru rachunku
@@ -77,9 +77,9 @@ def dodaj_fakture_sprzedazy_powiazany(
     rok, nr_w_roku = int(numer.split("/")[1]), int(numer.split("/")[2])
     sumy = [Decimal("0"), Decimal("0")]
     for _, netto, vat, stan_przed in pozycje:
-        if not stan_przed:
-            sumy[0] += Decimal(netto)
-            sumy[1] += Decimal(vat)
+        znak = -1 if stan_przed else 1
+        sumy[0] += znak * Decimal(netto)
+        sumy[1] += znak * Decimal(vat)
     cur = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (

@@ -32,8 +32,9 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
-from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikPrzeksztalcenia
+from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikKorekty, WynikPrzeksztalcenia
 from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WynikSpisu, WynikZakonczenia
 
 _POL_STAN = "zakonczenie_stan"
@@ -46,7 +47,8 @@ _POL_PRZ_STAN = "przeksztalcenie_stan"
 _POL_PRZ_ZAPISZ = "przeksztalcenie_zapisz"
 _POL_PRZ_SPIS = "przeksztalcenie_spis"
 _POL_PRZ_WYKAZ = "przeksztalcenie_wykaz"
-_IDY_PRZ = (_POL_PRZ_STAN, _POL_PRZ_ZAPISZ, _POL_PRZ_SPIS, _POL_PRZ_WYKAZ)
+_POL_PRZ_KOREKTA = "przeksztalcenie_korekta"
+_IDY_PRZ = (_POL_PRZ_STAN, _POL_PRZ_ZAPISZ, _POL_PRZ_SPIS, _POL_PRZ_WYKAZ, _POL_PRZ_KOREKTA)
 
 _PODPOWIEDZ_SPISU = (
     "Jedna pozycja w wierszu: NAZWA:ILOSC:JM:CENA_JEDNOSTKOWA:STAWKA_VAT:ZBIOR, stawka 23, 8, 5, 0 albo zw "
@@ -335,7 +337,13 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._przycisk_zapisz = QPushButton("Zapisz wpis do KRS…")
         self._przycisk_wykaz = QPushButton("Wykaz składników…")
         self._przycisk_spis = QPushButton("Spis na dzień wpisu…")
-        for przycisk in (self._przycisk_zapisz, self._przycisk_wykaz, self._przycisk_spis):
+        self._przycisk_korekta = QPushButton("Popraw datę wpisu…")
+        for przycisk in (
+            self._przycisk_zapisz,
+            self._przycisk_wykaz,
+            self._przycisk_spis,
+            self._przycisk_korekta,
+        ):
             wiersz.addWidget(przycisk)
         wiersz.addStretch(1)
         uklad.addLayout(wiersz)
@@ -343,6 +351,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._przycisk_zapisz.clicked.connect(self._zapisz_wpis)
         self._przycisk_wykaz.clicked.connect(self._pokaz_wykaz)
         self._przycisk_spis.clicked.connect(self._zapisz_spis)
+        self._przycisk_korekta.clicked.connect(self._korekta_wpisu)
 
         self._idy = tuple(self._id(pole) for pole in _IDY_PRZ)
         for id_polecenia in self._idy:
@@ -369,6 +378,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._przycisk_zapisz.setToolTip(
             "Wpis jest już w bazie. Druga data to decyzja, której program nie podejmuje." if ma_wpis else ""
         )
+        self._przycisk_korekta.setEnabled(gotowe and ma_wpis)
         self._przycisk_wykaz.setEnabled(jdg_z_wpisem)
         self._przycisk_wykaz.setToolTip("" if jdg_z_wpisem else "Wykaz liczy się w bazie JDG, na dzień wpisu.")
         self._przycisk_spis.setEnabled(jdg_z_wpisem)
@@ -413,6 +423,32 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             polecenia.zapisz_przeksztalcenia,
             dzien,
             opis=f"Wpis przekształcenia {dzien.isoformat()}.",
+        )
+
+    def _korekta_wpisu(self) -> None:
+        dialog = _DialogDaty(
+            self,
+            etykieta="Poprawna data wpisu spółki do KRS (włącznie):",
+            tytul="Popraw datę wpisu przekształcenia",
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        dzien = dialog.data()
+        odpowiedz = QMessageBox.question(
+            self,
+            "Poprawić datę wpisu?",
+            f"Ustawić {dzien.isoformat()} jako dzień wpisu spółki do KRS? Poprzednia data zostaje w dzienniku "
+            "zdarzeń razem z nową.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_przyciski(zajety=True)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_PRZ_KOREKTA),
+            potwierdzone_w_dialogu(self._watek, polecenia.korekta_przeksztalcenia),
+            dzien,
+            opis=f"Korekta wpisu przekształcenia na {dzien.isoformat()}.",
         )
 
     def _zapisz_spis(self) -> None:
@@ -467,6 +503,16 @@ class SekcjaPrzeksztalcenia(QGroupBox):
                 self,
                 "Wpis zapisany",
                 f"Wpis przekształcenia {wynik.data_wpisu.isoformat()} zapisany w dzienniku zdarzeń.\n\n"
+                + "\n".join(wynik.konsekwencje),
+            )
+            self.zapisano.emit()
+        elif id_polecenia == self._id(_POL_PRZ_KOREKTA):
+            assert isinstance(wynik, WynikKorekty)
+            QMessageBox.information(
+                self,
+                "Wpis poprawiony",
+                f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} na "
+                f"{wynik.data_wpisu.isoformat()}. Obie daty są w dzienniku zdarzeń.\n\n"
                 + "\n".join(wynik.konsekwencje),
             )
             self.zapisano.emit()

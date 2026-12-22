@@ -57,6 +57,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wezwania import opis_wyniku
 
@@ -407,9 +408,17 @@ class EkranFakturySprzedazy(QWidget):
             self._selekcja_zmieniona()
         if id_polecenia == _POL_DOKONCZ:
             self.odswiez()
-            odmowa = getattr(wynik, "odmowa_kpir", None)
-            if odmowa:
-                QMessageBox.warning(self, "Wpisu w KPiR nie ma", odmowa)
+            # Zapis po zatwierdzeniu bywa niepełny (KPiR, eksport, PDF). Każdy powód idzie do okna, nie tylko KPiR.
+            powody = [
+                tekst
+                for tekst in (
+                    zastrzezenie_po_wysylce(wynik),
+                    getattr(getattr(wynik, "wizualizacja", None), "powod_odmowy", None),
+                )
+                if tekst
+            ]
+            if powody:
+                QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
@@ -429,11 +438,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
         if id_polecenia == _POL_USUN_RAPORT_KASY:
-            QMessageBox.information(
-                self,
-                "Usunięcie raportu kasy (RO)",
-                f"Usunięto raport {wynik}. Ślad zostaje w dzienniku zdarzeń.",
-            )
+            # `polecenia.usun_raport_kasy` zwraca komunikat z numerem raportu (napis).
+            assert isinstance(wynik, str)
+            QMessageBox.information(self, "Usunięcie raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_STORNO_RAPORT_KASY:
             # `polecenia.storno_raportu_kasy` zwraca komunikat z numerem storna (napis).
@@ -490,22 +497,53 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Doślij do KSeF", "Brak faktur w trybie offline czekających na dosłanie."
             )
             return
-        wiersze = []
+        QMessageBox.information(self, "Doślij do KSeF", self._tekst_wyniku_dosylki(pozycje))
+
+    @staticmethod
+    def _tekst_wyniku_dosylki(pozycje) -> str:
+        """Tekst okna po dosyłce. Czyta te same pola co CLI (`__main__._wypisz_pozycje_dosylki`):
+        brak wpisu KPiR, brak dekretu, błąd domknięcia, odmowa odświeżenia PDF i ostrzeżenia o sekretach
+        są widoczne. Zdanie o kolumnie 3 pada tylko przy pozycji, w której kolumnę faktycznie uzupełniono."""
+        linie: list[str] = []
+        ostrzezenia = next(
+            (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+            (),
+        )
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in ostrzezenia]
         for pozycja in pozycje:
             wynik = pozycja.dosylka
+            if wynik.status == "pominieta":
+                linie.append(f"{wynik.numer}: POMINIĘTA ({wynik.powod_pominiecia})")
+                continue
             zdanie = f"{wynik.numer}: {wynik.status}"
             if wynik.nr_ksef:
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
-            if wynik.powod_pominiecia:
-                zdanie += f" (pominięta: {wynik.powod_pominiecia})"
             if wynik.powod_odrzucenia:
-                zdanie += f" ({wynik.powod_odrzucenia})"
-            wiersze.append(zdanie)
-        QMessageBox.information(
-            self,
-            "Doślij do KSeF",
-            "\n".join(wiersze) + "\nDowód: wpisy w dzienniku zdarzeń i numery KSeF w kolumnie 3 KPiR.",
-        )
+                zdanie += f" (odrzucona przez KSeF: {wynik.powod_odrzucenia})"
+            linie.append(zdanie)
+            if pozycja.blad_domkniecia:
+                linie.append(
+                    f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów dosyłkę."
+                )
+            elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
+                linie.append(
+                    "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
+                    "Dopisz wpisy przyciskiem „Dokończ księgowanie”."
+                )
+            elif wynik.nr_ksef and pozycja.brak_dekretu:
+                linie.append(
+                    "  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
+                    "Dokończ przyciskiem „Dokończ księgowanie”."
+                )
+            elif pozycja.uzupelniono_teraz:
+                linie.append(f"  Kolumna 3 KPiR uzupełniona numerem KSeF {wynik.nr_ksef}.")
+            elif pozycja.kolumna_juz_wypelniona:
+                linie.append("  Kolumna 3 KPiR była już uzupełniona.")
+            if pozycja.wizualizacja.zapisano:
+                linie.append("  PDF odświeżony numerem KSeF.")
+            elif pozycja.wizualizacja.powod_odmowy:
+                linie.append(f"  UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {pozycja.wizualizacja.powod_odmowy}")
+        return "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
 
     def _przypadek_offline(self) -> None:
         """Przypadek i data zakończenia przyczyny dla zaznaczonej faktury offline:
@@ -519,6 +557,7 @@ class EkranFakturySprzedazy(QWidget):
             return
         przypadek = dialog.przypadek()
         zakonczono = dialog.zakonczono()
+        poczatek = dialog.poczatek()
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -529,6 +568,7 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Przypadek trybu offline faktury {wiersz.numer}",
             offline_przypadek=przypadek,
             zakonczono=zakonczono,
+            poczatek=poczatek,
         )
 
     def _srodowisko_offline(self) -> None:

@@ -1084,6 +1084,23 @@ def test_zakup_poza_ksef_z_ue_ma_prefiks_kraju_i_nazwe_z_faktury(cfg, conn):
     assert element.findtext("K_5B") == "Unit 4, Dublin 2, Irlandia"
 
 
+# Usługodawca z Grecji: numer VAT UE „EL123456789” (prefiks EL), a kod kraju w JPK_PKPiR to ISO „GR”. Dane syntetyczne.
+_FAKTURA_GR = ("2026-10-05", "GR-2026/10", ("Hellas Services AE", "GR", "EL123456789"), "PLN", "500.00", None, None, None, None)
+_ADRES_GR = "Ermou 10, 10563 Athens, Grecja"
+
+
+def test_zakup_poza_ksef_z_grecji_ma_kod_iso_a_nie_prefiks_vat_ue(cfg, conn):
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _FAKTURA_GR, adres_dostawcy=_ADRES_GR)
+
+    element = _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
+    # K_4A przyjmuje tylko kody z TKodKraju (GR), a „EL” to prefiks numeru VAT UE, więc nie może tu trafić.
+    assert element.findtext("K_4A") == "GR"
+    assert element.findtext("K_4B") == "123456789"
+    assert element.findtext("K_5A") == "Hellas Services AE"
+    assert element.findtext("K_5B") == _ADRES_GR
+
+
 def test_zakup_poza_ksef_bez_adresu_odmawia_jpk_z_poleceniem(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURA_USA)

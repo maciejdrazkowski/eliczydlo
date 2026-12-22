@@ -510,9 +510,12 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "usun_raport_kasy",
         "storno_raportu_kasy",
         "cofnij_zaplate_kasowa",
+        "wycofaj_czynnosc_cywilnoprawna",
+        "wycofaj_remanent_miesieczny",
         "zasiej_plan_kont",
         "stornuj_dekret",
         "anuluj_dokument_wewnetrzny",
+        "korekta_przeksztalcenia",
     }
 
 
@@ -1413,3 +1416,32 @@ def test_stan_czyta_baze_tylko_do_odczytu(repo: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(sesja, "otworz_baze", zakazane)
     assert _stan(repo, str(uuid.uuid4()))["stan"] == "brak"
+
+
+def test_odmowa_adaptera_daje_w_historii_wpis_nieudany(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prawdziwe wpisy po odmowie adaptera: rezerwacja (udana) i zakończenie z wynikiem blad.
+    Filtr nieudanych ma łapać dokładnie zakończenie. Ręcznie: 2 wpisy polecenia, 1 nieudany."""
+    from eliczydlo.uslugi import historia
+
+    def pada(cfg, conn, *, kontekst):  # noqa: ANN001
+        raise RuntimeError("odmowa domenowa")
+
+    monkeypatch.setattr(polecenia, "sprawdz_integralnosc_bazy", pada)
+    _, naglowek = _wykonaj(repo, "sprawdz_integralnosc_bazy")
+    assert naglowek["ok"] is False and naglowek["kod"] == KOD_WYJATEK
+
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        wszystkie = historia.strona(conn, filtr=historia.FiltrHistorii(encja="polecenie_zdalne")).wpisy
+        nieudane = historia.strona(
+            conn, filtr=historia.FiltrHistorii(encja="polecenie_zdalne", status="nieudane")
+        ).wpisy
+    finally:
+        conn.close()
+
+    assert {(w.operacja, w.udana) for w in wszystkie} == {
+        (wykonawca_zdalny.OPERACJA_REZERWACJI, True),
+        (wykonawca_zdalny.OPERACJA_ZAKONCZENIA, False),
+    }
+    assert [w.operacja for w in nieudane] == [wykonawca_zdalny.OPERACJA_ZAKONCZENIA]

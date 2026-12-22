@@ -195,6 +195,10 @@ def przygotuj(
         raise _odmowa("Podaj, komu przekazano albo kto skorzystał nieodpłatnie.")
     if wartosc <= 0:
         raise _odmowa("Wartość (cena nabycia albo koszt świadczenia) musi być większa od zera.")
+    if wartosc != _zaokr(wartosc):
+        # Podstawa wchodzi do K_xx tak jak podana, więc kwota z trzecim miejscem po przecinku
+        # odrzuciłaby cały JPK_V7M (TKwotowy: dwa miejsca). Zaokrąglenie po cichu to zgadywanie.
+        raise _odmowa(f"Wartość {wartosc} zł ma więcej niż dwa miejsca po przecinku. Wpisz kwotę co do grosza.")
     if stawka not in STAWKI:
         raise _odmowa(f"Stawka VAT {stawka!r} nie jest obsługiwana. Dopuszczone: 23, 8, 5.")
 
