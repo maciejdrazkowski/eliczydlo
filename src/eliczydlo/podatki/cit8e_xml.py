@@ -59,7 +59,7 @@ class DaneCit8E:
     data_wypelnienia: date
     #: D.1: suma podziału zysku i pokrycia straty z uchwał tego roku, w groszach.
     podzial_grosze: int
-    #: D.1: należny ryczałt od podziału, w groszach (suma zaokrąglonych pozycji).
+    #: D.1: należny ryczałt od podziału, w groszach: stawka do dochodu podziału, zaokrąglona do złotych.
     podzial_ryczalt_grosze: int
     #: D.1: zapłacony ryczałt od podziału, w groszach.
     podzial_zaplacono_grosze: int
