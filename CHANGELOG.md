@@ -7,7 +7,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Naprawiono
 - Faktura podatnika na ryczałcie (FV, ROZ, korekta) nie jest już odmawiana: idzie do KSeF i rejestru VAT, a przychód wpisuje się w ewidencji ryczałtu, nie w KPiR; wynik wystawienia o tym przypomina.
 - Zdjęcie ujęcia odrzuconej faktury nie omija JPK: wiersz rejestru, którego okres niesie złożony albo wysłany bez wyniku JPK, blokuje zastępczą i dokończenie przed zapisem.
-- Wykonanie zaliczki: kilka zaliczek jednego zamówienia (`--zaliczka ID [ID ...]`) pokrywa je razem, gdy suma brutto równa się brutto zamówienia; zaliczka z otwartą wysyłką korekty albo ROZ jest odmawiana.
+- Wykonanie zaliczki: kilka zaliczek jednego zamówienia pokrywa je razem, gdy suma brutto równa się brutto zamówienia; w CLI podajesz je jako `--zaliczka ID [ID ...]`, w oknie i na stronie zaznaczasz je na liście. Zaliczka z otwartą wysyłką korekty albo ROZ jest odmawiana.
 - Dokończenie księgowania: błąd eksportu albo PDF-u zostaje w dzienniku, więc kolejne `faktury dokoncz-ksiegowanie` go domyka; okno i strona pokazują błąd PDF-u i eksportu, a nie tylko odmowę KPiR.
 - Zapis śladu po wysyłce do KSeF nie wyrzuca wyjątku, gdy sama baza jest przyczyną; zdanie z numerem KSeF zawsze wraca.
 - Korekta JPK: zmiana faktury nie przechodzi, gdy wysyłka JPK za jej okres nie ma wyniku (tak jak złożony plik).
