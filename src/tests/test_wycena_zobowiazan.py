@@ -91,6 +91,21 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
         conn, kontekst=kontekst_testowy("przygotowanie"), nazwa="2027", data_od=_START, data_do=_KONIEC
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy("przygotowanie"), obowiazuje_od=_START)
+    # Zamknięcie sprawdza politykę rachunkowości na ostatni dzień okresu, więc bez niej nie przejdzie.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
     osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     wstaw_rachunek_wlasny_domyslny(conn)
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN' WHERE iban_znormalizowany = ?", (_KLUCZ_IBAN,))
@@ -353,11 +368,9 @@ def test_zamkniecie_przed_wycena_odmawia_a_po_niej_nie_blokuje_wycenionej_pozycj
     uslugi_ksiegi.wycen_zobowiazania_walutowe(
         conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
     )
-    try:
-        ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id)
-    except KsiegiError as po:
-        # Inne warunki zamknięcia (np. polityka rachunkowości) mogą odmówić, ale nie ta blokada.
-        assert po.kod != "ksiegi.zamkniecie_waluta"
+    # Po wycenie zamknięcie przechodzi wprost: bez wyjątku i z pieczęcią okresu.
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id)
+    assert ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
 
 
 def test_ewidencja_cit_wyceny_i_odwrocenia_poza_podstawa_w_obu_latach(spolka) -> None:
