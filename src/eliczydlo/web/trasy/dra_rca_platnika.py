@@ -254,7 +254,9 @@ def odnotuj_dra_rca(
             )
             return {"tekst": f"{odnotowanie.zdanie} SHA-256 pliku: {sha256}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
 
 
@@ -307,7 +309,9 @@ async def zaplac_skladki_platnika_strona(
                     )
                 return {"tekst": wplata.komunikat}
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
+            wynik, stan = operacje.jednorazowo(
+                kon.ust, "platnik_wplata", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            )
         return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
 
     return await run_in_threadpool(zapisz)
@@ -396,7 +400,9 @@ def zasilek_zus_platnika(
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_zasilek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
 
 
@@ -437,6 +443,7 @@ def usun_nieobecnosc_listy(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -470,6 +477,7 @@ def usun_nieobecnosc_zus(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -490,7 +498,9 @@ def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres:
             )
             return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_nkup", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "platnik_nkup", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
 
 

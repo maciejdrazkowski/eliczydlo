@@ -146,6 +146,7 @@ def testuj_odtworzenie(request: Request, token_operacji: str = Form(""), potwier
         operacja="backup_odtworzenie",
         tytul="Próbne odtworzenie",
         token=token_operacji,
+        odmowa_zwalnia_token=True,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )

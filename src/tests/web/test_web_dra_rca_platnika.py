@@ -382,6 +382,28 @@ def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, cs
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
+def test_zasilek_zus_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Zasiłek wychodzący poza listopad to odmowa bez wiersza, więc ten sam token wraca do poprawionego
+    wysyłania (okres do 4.11), a nie dostaje starej odmowy. Jan jest sam w 2026-01, więc ZUS wypłaca."""
+    kontekst = kontekst_testowy("odmowa zasiłku i poprawka")
+    jan = _umowa(ustawienia.cfg, baza_ksiegowa, kontekst, imie="Jan", nazwisko="Poprawny", pesel=_pesel_nr(1))
+    baza_ksiegowa.commit()
+    pola = dict(
+        okres=OKRES, umowa_id=str(jan), miesiac_naleznosci="2026-11", okres_od="2026-11-02",
+        przyczyna_100="brak",
+    )
+
+    odmowa = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres_do="2026-12-01", **pola)
+    assert "wychodzi poza miesiąc 2026-11" in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+    poprawka = _post(klient, csrf_sesji, "/dra-rca-platnika/zasilek", token=TOKEN_2, okres_do="2026-11-04", **pola)
+    assert poprawka.status_code == 200, poprawka.text
+    assert "Dopisano zasiłek ZUS nr 1 za należności 2026-11." in tekst_strony(poprawka)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+
+
 def test_zasilek_zus_312_z_formularza_zapisuje_rodzaj_i_odmawia_bez_oswiadczenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
 ):
