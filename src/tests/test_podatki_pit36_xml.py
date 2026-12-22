@@ -26,6 +26,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
+from tests.test_podatki_danina_solidarnosciowa import _wplac_zdrowotna
 
 NIP_PODATNIKA = "1122003017"
 NIP_MALZONKA = "5260250274"
@@ -185,6 +186,47 @@ def test_wspolne_rozliczenie_200000_i_0_daje_podatek_16800(conn: sqlite3.Connect
     assert _pozycja(xml, "P_296") == "16800.00"
     assert _pozycja(xml, "P_306") == "16800"
     assert _pozycja(xml, "P_141") == "0.00"
+
+
+def test_wspolne_rozliczenie_nieparzysta_polowa_zachowuje_grosze_w_poz_296(conn: sqlite3.Connection):
+    # Łącznie 100 010 zł, połowa 50 005 zł (P_295). Podatek od połowy: 0,12 × 50 005 − 3 600 = 2 400,60 zł,
+    # razy dwa: 4 801,20 zł w P_296 (z groszami). P_306 zaokrągla się raz, po ulgach: 4 801 zł.
+    # Przed poprawką podatek od połowy był zaokrąglany do 2 401 zł, więc P_296 wychodziło 4 802,00.
+    _rok_z_przychodem(conn, "100010.00")
+
+    xml = _xml(conn, _malzonek())
+
+    assert _pozycja(xml, "P_295") == "50005"
+    assert _pozycja(xml, "P_296") == "4801.20"
+    assert _pozycja(xml, "P_306") == "4801"
+
+
+def test_rozliczenie_indywidualne_zachowuje_grosze_w_poz_296(conn: sqlite3.Connection):
+    # Dochód 50 005 zł bez małżonka: 0,12 × 50 005 − 3 600 = 2 400,60 zł. P_296 = 2 400,60 zł, a P_306 = 2 401 zł.
+    # Przed poprawką P_296 wychodziło 2 401,00 zł, bo podatek był zaokrąglany do złotego przed P_306.
+    _rok_z_przychodem(conn, "50005.00")
+
+    xml = _xml(conn, None)
+
+    assert _pozycja(xml, "P_296") == "2400.60"
+    assert _pozycja(xml, "P_306") == "2401"
+
+
+def test_zwrot_z_ulgi_na_dzieci_wykazuje_p_414_i_p_416(conn: sqlite3.Connection):
+    # Dochod 10 000 zł, podatek 0 (0,12 × 10 000 − 3 600 < 0). Jedno dziecko, 12 miesięcy: ulga 92,67 × 12 = 1 112,04 zł,
+    # cała nadwyżką ponad podatek. Składka zdrowotna 100 zł × 12 = 1 200 zł (limit zwrotu, ust. 9).
+    # Zwrot: min(1 112,04; 1 200) = 1 112,04 zł w P_418. P_414 = 1 200 zł, P_416 = 1 112,04 zł.
+    # Przed poprawką P_414 i P_416 nie było w zeznaniu, a P_418 wychodziło samo.
+    _rok_z_przychodem(conn, "10000.00")
+    _wplac_zdrowotna(conn, ROK, "100.00")
+    ulgi = pit36_ulgi.UlgiZeznania(dzieci=(_dziecko(),), ikze=(), darowizny=(), internet=None)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, ROK)
+    obl = pit36_xml.wylicz(conn, ROK, zaliczki, malzonek=None, ulgi=ulgi)
+    xml = pit36_xml.buduj_xml(obl, _podatnik(), None, rok=ROK, katalog_xsd=SCHEMATY_XSD_DOMYSLNE)
+
+    assert _pozycja(xml, "P_414") == "1200.00"
+    assert _pozycja(xml, "P_416") == "1112.04"
+    assert _pozycja(xml, "P_418") == "1112.04"
 
 
 def test_strata_w_roku_odmawia_zeznania(conn: sqlite3.Connection):
@@ -1009,3 +1051,22 @@ def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
 
     with pytest.raises(PodatkiError, match="16956 zł"):
         pit36_ulgi.ikze_do_odliczenia(ulgi, ROK)
+
+
+def test_wplaty_ikze_2027_maja_limit_18059_40():
+    # Limit 2027 z obwieszczenia MRPiPS (M.P. 2026 poz. 1062, pkt 2): 18 059,40 zł. Wpłata 17 500,00 zł mieści
+    # się w limicie, a 18 059,41 zł przekracza go o grosz. Limit z 2026 (16 956 zł) odmówiłby obu.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("17500.00")),))
+    assert pit36_ulgi.ikze_do_odliczenia(ulgi, 2027) == Decimal("17500.00")
+
+    ponad = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("18059.41")),))
+    with pytest.raises(PodatkiError, match="18059.40 zł"):
+        pit36_ulgi.ikze_do_odliczenia(ponad, 2027)
+
+
+def test_wplaty_ikze_po_2027_bez_reguly_odmawiaja():
+    # Okno limitu kończy się 31.12.2027: na 2028 program nie przenosi kwoty z 2027, tylko odmawia.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2028, 3, 1), kwota=Decimal("1000.00")),))
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ikze_do_odliczenia(ulgi, 2028)
+    assert blad.value.kod == "podatki.brak_reguly"

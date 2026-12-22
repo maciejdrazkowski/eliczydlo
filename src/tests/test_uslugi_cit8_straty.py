@@ -334,3 +334,55 @@ def test_zmiana_wpisanej_straty_podaje_lata_odliczen_do_usuniecia(spolka):
     assert "--rok-powstania 2023 --rok 2024" in str(blad.value)
     assert "--rok-powstania 2023 --rok 2025" in str(blad.value)
     assert _liczba_odliczen(conn) == 2
+
+
+def _dziennik(conn, operacja: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_usuniecie_straty_bez_odliczen_usuwa_wiersz_i_zapisuje_dziennik(spolka):
+    # Strata 100 000 zł wpisana za zły rok: usunięcie zostawia pustą ewidencję i jeden wpis w dzienniku.
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst_testowy("usunięcie straty CIT"), rok_powstania=2026)
+    assert _straty(conn) == []
+    assert _dziennik(conn, "cit_strata_usunieta") == 1
+
+
+def test_usuniecie_straty_z_odliczeniem_odmawia_i_wskazuje_usuniecie_odliczenia(spolka):
+    # Strata 100 000 zł, odliczenie 50 000 zł za 2027 r.: strata nie znika, dopóki odliczenie stoi.
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    _odlicz(conn, cfg, rok_powstania=2026, rok=2027, kwota="50000,00")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2026)
+    assert blad.value.kod == "podatki.cit_strata_ma_odliczenia"
+    assert "cit cit8 strata usun-odliczenie --rok-powstania 2026 --rok 2027" in str(blad.value)
+    assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]
+    assert _liczba_odliczen(conn) == 1
+
+    uslugi_cit8.usun_odliczenie_straty(
+        cfg, conn, kontekst=kontekst_testowy("usunięcie odliczenia CIT"), rok_powstania=2026, rok=2027
+    )
+    uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2026)
+    assert _straty(conn) == []
+
+
+def test_usuniecie_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
+    # Strata 30 000 zł z 2026 r. przyszła z eksportu zamkniętego zeznania: usunięcie ręczne odmawia.
+    conn, _cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.usun_strate(_cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2026)
+    assert blad.value.kod == "podatki.cit_strata_zamknieta"
+    assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
+    assert _dziennik(conn, "cit_strata_usunieta") == 0
+
+
+def test_usuniecie_nieistniejacej_straty_odmawia(spolka):
+    conn, cfg = spolka
+    _zapisz(conn, cfg, 2026, "100000,00")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst_testowy("usunięcie"), rok_powstania=2025)
+    assert blad.value.kod == "podatki.cit_strata_brak"
+    assert _straty(conn) == [(2026, 10000000, "wpis_czlowieka")]
