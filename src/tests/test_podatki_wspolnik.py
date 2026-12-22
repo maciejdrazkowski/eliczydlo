@@ -458,3 +458,113 @@ def test_tytul_skladek_spoza_listy_odmawia_bez_zapisu(tmp_path, conn):
         podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik", dzis=date(2026, 9, 1))
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_WARTOSC
     assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
+
+
+def _tytuly(conn, okres_id: int) -> list[tuple[str, str]]:
+    return conn.execute(
+        "SELECT od_miesiaca, tytul_skladek FROM wspolnik_tytul_skladek WHERE okres_id = ? ORDER BY od_miesiaca",
+        (okres_id,),
+    ).fetchall()
+
+
+def _okres_jdg_potem_wspolnik(conn) -> int:
+    """JDG od 1.01.2027, a od 1.03.2027 wybór `wspolnik` (ustawiony 10.03.2027): dwa wiersze tytułu, styczeń i marzec."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_JDG
+    )
+    conn.commit()
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK, dzis=date(2027, 3, 10))
+    conn.commit()
+    assert _tytuly(conn, okres_id) == [("2027-01-01", "jdg"), ("2027-03-01", "wspolnik")]
+    return okres_id
+
+
+def test_przesuniecie_poczatku_w_przod_na_polowe_miesiaca_zwija_tytul(conn):
+    """Początek z 1.01 na 15.03.2027: wiersz stycznia zwija się w marcowy i zostaje `wspolnik`. Przed poprawką
+    wiersz stycznia wpadał na zajęty marzec (UNIQUE), więc poprawka odmawiała surowym błędem bazy."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-03-01", "wspolnik")]
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "wspolnik"
+
+
+def test_przesuniecie_poczatku_w_przod_na_maj_bierze_tytul_z_marca(conn):
+    """Początek z 1.01 na 1.05.2027: zmiana z marca obowiązuje też w maju, więc tytuł od maja to `wspolnik`.
+    Przed poprawką wiersz stycznia przeskakiwał na maj i w maju wygrywał `jdg` złego okresu."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 5, 1), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-05-01", "wspolnik")]
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 5, 1)) == "wspolnik"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 6, 1)) == "wspolnik"
+
+
+def test_przesuniecie_poczatku_wstecz_przenosi_tytul_jak_dotad(conn):
+    """Początek z 1.03 wstecz na 10.02.2027: wiersz tytułu idzie na luty, tak jak przed poprawką."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_JDG
+    )
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 2, 10), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-02-01", "jdg")]
+
+
+def test_zmiana_samego_konca_okresu_nie_rusza_zapisow_tytulu(conn):
+    """Zmienia się tylko wykreślenie (30.06.2027): początek i oba wiersze tytułu zostają bez zmian."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 6, 30))
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-01-01", "jdg"), ("2027-03-01", "wspolnik")]
+    okres = podatki_wspolnik.okresy(conn)[0]
+    assert okres.obowiazuje_do == date(2027, 6, 30)
+
+
+def test_przesuniecie_poczatku_w_przod_zwija_zmiany_chorobowej(conn):
+    """Odpowiedź z początku `nie`, zmiana na `tak` od 1.02, zmiana na `nie` od 1.04.2027. Początek na 15.03:
+    odpowiedź z początku staje się `tak` (ta z lutego), wiersz lutego znika, kwietniowy zostaje. Miesiące od marca
+    mają te same odpowiedzi co przedtem: marzec tak, kwiecień nie."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+    conn.commit()
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
+    podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres_id, od=date(2027, 2, 1), chorobowa=True)
+    podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres_id, od=date(2027, 4, 1), chorobowa=False)
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    conn.commit()
+
+    okres = podatki_wspolnik.okresy(conn)[0]
+    assert okres.chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ((date(2027, 4, 1), False),)
+    assert podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, date(2027, 3, 1)) is True
+    assert podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, date(2027, 4, 1)) is False
+
+
+def test_usluga_poprawy_zapisuje_okres_zwiniety_tytul_i_dziennik(tmp_path, conn, kontekst):
+    """Usługa (CLI, okno i strona): poprawka początku w przód zwija tytuł i zostawia ślad `okres_wspolnika_poprawiony`."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    uslugi_podatki.popraw_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_od_tekst="2027-03-15", obowiazuje_do_tekst=""
+    )
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-03-01", "wspolnik")]
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
+    ).fetchone()[0]
+    assert wpisy == 1

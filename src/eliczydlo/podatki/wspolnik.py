@@ -339,7 +339,8 @@ def _okres_po_id(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika:
 
 def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | None:
     """Co stoi na przeszkodzie poprawce okresu: ZUA/ZWUA przygotowane przez program (wiersz `wspolnik_zgloszenie`)
-    albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi."""
+    albo DRA złożona za miesiąc okresu (rejestr złożeń, kanał `zus_dra`, bez odrzuconych). `None`, gdy nic nie stoi.
+    Wiersze `wspolnik_zgloszenie` sprzed tej tabeli odtwarza z dziennika migracja 0360, po dacie w nazwie pliku."""
     zgloszenie = conn.execute(
         "SELECT rodzaj, sciezka FROM wspolnik_zgloszenie WHERE okres_id = ? ORDER BY id LIMIT 1", (okres.id,)
     ).fetchone()
@@ -356,13 +357,48 @@ def _zgloszony_okres(conn: sqlite3.Connection, okres: OkresWspolnika) -> str | N
     return None
 
 
+def _przesun_poczatek(conn: sqlite3.Connection, *, okres: OkresWspolnika, obowiazuje_od: date) -> None:
+    """Przenosi zapisy odpowiedzi (tytuł składek i dobrowolną chorobową) na nowy początek okresu. Koniec okresu
+    ich nie rusza. Przesunięcie wstecz przenosi wiersz tytułu z miesiąca starego początku na nowy. Przesunięcie
+    w przód zwija wszystko do nowego miesiąca włącznie w jeden zapis z odpowiedzią obowiązującą w tym miesiącu:
+    wiersz starego początku nie może wskoczyć na miesiąc już zajęty (UNIQUE) ani zostać przed początkiem, gdzie
+    tytuł już nie obowiązuje. Miesiące od nowego początku dalej mają tę samą odpowiedź."""
+    stary = okres.obowiazuje_od.replace(day=1)
+    nowy = obowiazuje_od.replace(day=1)
+    if nowy == stary:
+        return
+    if nowy < stary:
+        conn.execute(
+            "UPDATE wspolnik_tytul_skladek SET od_miesiaca = ? WHERE okres_id = ? AND od_miesiaca = ?",
+            (nowy.isoformat(), okres.id, stary.isoformat()),
+        )
+        return
+    # Odpowiedzi czytamy przed usunięciem wierszy: po nim nie ma już czego czytać.
+    tytul = tytul_skladek_na_miesiac(conn, okres.id, nowy)
+    chorobowa = chorobowa_po_zmianach(okres.chorobowa, zmiany_chorobowej(conn, okres.id), nowy)
+    conn.execute(
+        "DELETE FROM wspolnik_tytul_skladek WHERE okres_id = ? AND od_miesiaca <= ?",
+        (okres.id, nowy.isoformat()),
+    )
+    if tytul is not None:
+        _zapisz_tytul(conn, okres_id=okres.id, od_miesiaca=nowy, tytul_skladek=tytul)
+    conn.execute(
+        "DELETE FROM okres_wspolnika_chorobowa WHERE okres_wspolnika_id = ? AND od <= ?",
+        (okres.id, nowy.isoformat()),
+    )
+    conn.execute(
+        "UPDATE okres_wspolnika SET chorobowa = ? WHERE id = ?",
+        (None if chorobowa is None else int(chorobowa), okres.id),
+    )
+
+
 def popraw_okres(
     conn: sqlite3.Connection, *, okres_id: int, obowiazuje_od: date, obowiazuje_do: date | None
 ) -> int:
     """Poprawia daty okresu wspólnika po błędnym wpisie (zły dzień wpisu albo wykreślenia) i zwraca jego id.
 
     Odmawia, gdy za ten okres przygotowano ZUA/ZWUA albo złożono DRA: takie dokumenty trzeba korygować w ZUS.
-    Gdy zmienia się początek, pierwszy tytuł składek przesuwa się razem z nim."""
+    Zapisy tytułu składek i chorobowej idą za nowym początkiem (`_przesun_poczatek`); zmiana samego końca ich nie rusza."""
     okres = _okres_po_id(conn, okres_id)
     przeszkoda = _zgloszony_okres(conn, okres)
     if przeszkoda is not None:
@@ -390,15 +426,7 @@ def popraw_okres(
             if _PODPIS_NAKLADANIE not in str(kolizja):
                 raise
             raise PodatkiError(str(kolizja), kod=KOD_NAKLADANIE) from kolizja
-        if obowiazuje_od != okres.obowiazuje_od:
-            conn.execute(
-                "UPDATE wspolnik_tytul_skladek SET od_miesiaca = ? WHERE okres_id = ? AND od_miesiaca = ?",
-                (
-                    obowiazuje_od.replace(day=1).isoformat(),
-                    okres_id,
-                    okres.obowiazuje_od.replace(day=1).isoformat(),
-                ),
-            )
+        _przesun_poczatek(conn, okres=okres, obowiazuje_od=obowiazuje_od)
     return okres_id
 
 
