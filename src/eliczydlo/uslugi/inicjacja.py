@@ -932,13 +932,25 @@ def zaloz_podmiot(
         ) from e
 
     katalog = Path(katalog)
-    for wpis in rejestr_podmiotow.wczytaj(rejestr):
+    plik_config_nowy = (katalog / "config.toml").resolve()
+    plik_rejestru = rejestr if rejestr is not None else rejestr_podmiotow.sciezka_rejestru()
+    for wpis in rejestr_podmiotow.wczytaj(plik_rejestru):
         if wpis.entity_id == nip_znormalizowany:
             raise InicjacjaError(
                 f"Podmiot {nip_znormalizowany} jest już w rejestrze — jego "
                 f"config.toml to {wpis.plik_config}.\n"
                 "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
                 "Jeden NIP to jedna baza.", kod="inicjacja.podmiot_juz_w_rejestrze"
+            )
+        if wpis.plik_config == plik_config_nowy:
+            raise InicjacjaError(
+                f"W rejestrze {plik_rejestru} jest już podmiot {wpis.entity_id} "
+                f"({wpis.nazwa}) z config.toml w tym samym miejscu: {wpis.plik_config}.\n"
+                "ZAŁOŻENIE ODMOWIONE, zanim cokolwiek powstało na dysku. Wpis został "
+                "po usunięciu katalogu poprzedniego podmiotu, a rejestr nie ma polecenia "
+                "usunięcia. CO ZROBĆ: jeśli to pomyłka w NIP-ie, usuń ten wpis [[podmiot]] "
+                "z pliku rejestru (zwykły TOML) albo wskaż inny katalog.",
+                kod="inicjacja.config_juz_w_rejestrze",
             )
 
     _zapewnij_wolny_katalog(katalog)

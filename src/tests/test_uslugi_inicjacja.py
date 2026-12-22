@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import shutil
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -523,6 +524,35 @@ def test_podmiot_juz_w_rejestrze_konczy_sie_odmowa_przed_zapisem(
     assert NIP_NOWY in str(e.value)
     assert not (tmp_path / "podmioty" / "nowa-bis").exists()
     assert len(rejestr_podmiotow.wczytaj(rejestr)) == 1
+
+
+def test_config_w_rejestrze_pod_innym_nip_konczy_sie_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Pomyłka w NIP-ie: właściciel zakładał podmiot pod NIP_NOWY, usunął katalog
+    i zakłada od nowa pod NIP_OBCY w tym samym miejscu. Stary wpis wskazuje ten sam
+    `config.toml`, a NIP jest inny, więc sprawdzenie samego NIP-u przepuszczało
+    zapis configu i bazy, a dopiero `dopisz` odmawiał (`RejestrError`) i zostawia
+    katalog. Odmowa musi być przed `mkdir`.
+
+    MUTACJA-DOWOD: bez sprawdzenia `plik_config_nowy` w pętli rejestru katalog
+    powstaje, a wyjątek nie jest `InicjacjaError`; test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+    _zaloz(tmp_path, rejestr, katalog=katalog)
+    shutil.rmtree(katalog)
+
+    with pytest.raises(InicjacjaError, match="w tym samym miejscu") as e:
+        _zaloz(
+            tmp_path,
+            rejestr,
+            katalog=katalog,
+            nip=NIP_OBCY,
+            kontekst=_koperta(NIP_OBCY),
+        )
+
+    assert NIP_NOWY in str(e.value)
+    assert not katalog.exists()
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj(rejestr)] == [NIP_NOWY]
 
 
 def test_pusta_nazwa_konczy_sie_odmowa(tmp_path: Path, rejestr: Path) -> None:
