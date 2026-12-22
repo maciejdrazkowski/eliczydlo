@@ -1952,7 +1952,8 @@ def test_dokonczenie_podane_sprzeczne_z_zapisanymi_odmawia_przed_dekretem(
     assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
-    # `db.polacz` ustawia `sqlite3.Row`, a wiersz Row nie jest równy krotce: porównujemy wartości.
+    # Kod księgowy zmienia `row_factory` tego połączenia na `sqlite3.Row`, a wiersz Row nie jest równy
+    # krotce: porównujemy wartości.
     assert tuple(conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()) == ("12", 1)
 
 
