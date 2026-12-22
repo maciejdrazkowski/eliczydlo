@@ -43,8 +43,9 @@ Pola pomijane i dlaczego:
 
 * blok X i XI (deklaracja dochodu i forma opodatkowania) — dotyczą osoby
   opłacającej składki wyłącznie za siebie, a płatnik spółki takiej nie ma;
-* RCA III.D oraz pola budżetu i PFRON — program ich nie liczy,
-  a XSD ich nie wymaga (minOccurs=0);
+* RCA III.D oraz pola PFRON i Fundusza Kościelnego — program ich nie liczy,
+  a XSD ich nie wymaga (minOccurs=0). Składki z budżetu za wakacje składkowe (III.B p15–p18)
+  niesie osobny raport ZUSRCA z kodem wakacyjnym (`DaneDraRca.osoby_budzetowe`), art. 47 ust. 2fa u.s.u.s.;
 * RCA III.E (forma, dochód, podstawa i składka zdrowotna właściciela JDG z pracownikami, poradnik ZUS RCA)
   jest wpisywane dla właściciela: skala p1–p4, liniowy p5–p8, ryczałt p12–p17 (układ jak w bloku XI DRA,
   EWD 2.27, przychód narastająco w p13);
@@ -153,9 +154,17 @@ class OsobaRca:
     #: III.B p2 = 2: podstawa E i R osoby w tym miesiącu ograniczona rocznym limitem (30-krotność), więc
     #: płatnik informuje o przekroczeniu. Ustawia `uslugi.zus`, gdy zatwierdzona lista obcięła podstawę E i R.
     przekroczenie_limitu: bool = False
+    #: III.B p15–p18: składki finansowane przez budżet państwa za wakacje składkowe (art. 16 ust. 4a u.s.u.s.).
+    #: Niesie je raport z kodem wakacyjnym; poza wakacjami zero.
+    budzet_emerytalne: Decimal = _ZERO
+    budzet_rentowe: Decimal = _ZERO
+    budzet_chorobowe: Decimal = _ZERO
+    budzet_wypadkowe: Decimal = _ZERO
+    #: III.C i ubezpieczenie zdrowotne: raport z kodem wakacyjnym jej nie niesie (idzie w raporcie właściciela).
+    ma_zdrowotna: bool = True
 
     def skladki_spoleczne(self) -> Decimal:
-        """III.B p29: łączna kwota składek społecznych, ubezpieczonego i płatnika."""
+        """III.B p29: suma od p. 07 do p. 26 (poradnik ZUS RCA): składki ubezpieczonego, płatnika i budżetu."""
         return (
             self.emerytalne_ub
             + self.rentowe_ub
@@ -164,6 +173,10 @@ class OsobaRca:
             + self.emerytalne_pl
             + self.rentowe_pl
             + self.wypadkowe_pl
+            + self.budzet_emerytalne
+            + self.budzet_rentowe
+            + self.budzet_chorobowe
+            + self.budzet_wypadkowe
         )
 
 
@@ -235,6 +248,9 @@ class DaneDraRca:
     zasilki_wypadkowe: Decimal = Decimal("0")
     #: Nieobecności z zatwierdzonych list za okres; pusta krotka = brak ZUSRSA w pliku.
     nieobecnosci: tuple[NieobecnoscRsa, ...] = ()
+    #: Osoby z raportem wakacyjnym (kod z 05 14, 05 74 albo 05 94, III.B p15–p18). Osobny ZUSRCA przed raportem
+    #: `osoby`; ich składki nie wchodzą do IV.37 ani IX.02, tylko do IV.10–IV.12 i IV.28–IV.30 (budżet).
+    osoby_budzetowe: tuple[OsobaRca, ...] = ()
     #: ZUSRCA2 (RCA cz. II): właściciel JDG na Małym ZUS Plus w styczniu albo w pierwszym miesiącu MZP,
     #: gdy płatnik zgłasza osoby w RCA (art. 18c ust. 9 pkt 1 u.s.u.s.). Bez osób w RCA blok nie ma sensu.
     cz2: DaneDraCz2 | None = None
@@ -272,6 +288,15 @@ def _kontrola_sum(root: etree._Element) -> None:
     v_03 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p3")
     v_05 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:V/k:p5")
     rca_29 = _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29")
+    # Składki z budżetu: III.B p15–p18 po wszystkich raportach idą do DRA IV.12 (em+rent) i IV.30 (chor+wyp).
+    iv_12 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p12")
+    iv_30 = _dziesietna(root, "/k:KEDU/k:ZUSDRA/k:IV/k:p30")
+    rca_bud = (
+        _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p15")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p16")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p17")
+        + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p18")
+    )
     # VI.02 = składka zdrowotna z III.C p4 plus dopłata z rocznego rozliczenia: III.F p19 przy liniowym,
     # p11 przy skali (w bloku jest jedna forma, więc jedna z tych pól).
     rca_zdr = (
@@ -280,14 +305,16 @@ def _kontrola_sum(root: etree._Element) -> None:
         + _suma_wezlow(root, "/k:KEDU/k:ZUSRCA/k:III/k:F/k:p11")
     )
     if (
-        rca_29 != iv_37
+        rca_29 != iv_37 + iv_12 + iv_30
+        or rca_bud != iv_12 + iv_30
         or rca_zdr != vi_02
         or vi_07 != vi_02
         or v_05 != v_01 + v_02 + v_03
         or ix_02 != iv_37 + vi_07 + vii_03 + viii_03 - v_05
     ):
         raise NieprawidloweDaneError(
-            f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł, "
+            f"Sumy płatnika nie zgadzają się: RCA składki {rca_29} zł, DRA IV.37 {iv_37} zł + budżet IV.12 {iv_12} zł "
+            f"i IV.30 {iv_30} zł (RCA budżet p15–p18 {rca_bud} zł), "
             f"RCA zdrowotna {rca_zdr} zł, DRA VI.07 {vi_07} zł, V.05 {v_05} zł (V.01 + V.02 + V.03), "
             f"IX.02 {ix_02} zł. "
             "Plik nie powstał.",
@@ -389,6 +416,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             f"Brak osób zgłaszanych w DRA za {dane.okres}: ani RCA, ani RSA nie ma czego nieść.",
             kod="zus.dra_rca_brak_osob",
         )
+    if dane.osoby_budzetowe and not dane.osoby:
+        raise NieprawidloweDaneError(
+            "Raport wakacyjny (składki z budżetu) idzie obok raportu właściciela, a w tym pliku go brakuje.",
+            kod="zus.dra_rca_brak_osob",
+        )
     if not dane.nazwa_skrocona:
         raise NieprawidloweDaneError(
             "Płatnik DRA i RCA musi mieć nazwę skróconą (II.p6) z [zus] nazwa_skrocona_platnika.",
@@ -435,6 +467,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     e_razem = ub_em + pl_em
     r_razem = ub_re + pl_re
     spol_razem = e_razem + r_razem + ub_ch + ub_wy + pl_wy
+    # Składki z budżetu (wakacje składkowe) są poza IV.37 i IX.02: idą tylko do IV.10–IV.12 i IV.28–IV.30.
+    bud_em = _suma(o.budzet_emerytalne for o in dane.osoby_budzetowe)
+    bud_re = _suma(o.budzet_rentowe for o in dane.osoby_budzetowe)
+    bud_ch = _suma(o.budzet_chorobowe for o in dane.osoby_budzetowe)
+    bud_wy = _suma(o.budzet_wypadkowe for o in dane.osoby_budzetowe)
     fp_fgsp = dane.fp_fs + dane.fgsp
     ix_02 = kwota_do_zaplaty(dane)
 
@@ -486,24 +523,30 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # p37 to kwota do przekazania. Wypadkowa właściciela idzie do p23 (art. 16 ust. 4 pkt 1),
     # wypadkowa pracownika do p26 (art. 16 ust. 3); p20 i p21 to sumy obu części.
     wartosci_iv: dict[str, Decimal] = {
-        "p1": e_razem,
-        "p2": r_razem,
-        "p3": e_razem + r_razem,
+        "p1": e_razem + bud_em,
+        "p2": r_razem + bud_re,
+        "p3": e_razem + r_razem + bud_em + bud_re,
         "p4": ub_em,
         "p5": ub_re,
         "p6": ub_em + ub_re,
         "p7": pl_em,
         "p8": pl_re,
         "p9": pl_em + pl_re,
-        "p19": ub_ch,
-        "p20": ub_wy + pl_wy,
-        "p21": ub_ch + ub_wy + pl_wy,
+        "p10": bud_em,
+        "p11": bud_re,
+        "p12": bud_em + bud_re,
+        "p19": ub_ch + bud_ch,
+        "p20": ub_wy + pl_wy + bud_wy,
+        "p21": ub_ch + bud_ch + ub_wy + pl_wy + bud_wy,
         "p22": ub_ch,
         "p23": ub_wy,
         "p24": ub_ch + ub_wy,
         "p25": _ZERO,
         "p26": pl_wy,
         "p27": pl_wy,
+        "p28": bud_ch,
+        "p29": bud_wy,
+        "p30": bud_ch + bud_wy,
         "p37": spol_razem,
     }
     blok_iv = el(dra, "IV")
@@ -551,7 +594,11 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # ZUSRCA tylko gdy są osoby z pozycją na liście: XSD wymaga w RCA co najmniej jednego
     # bloku III, więc pusty RCA nie przejdzie. Numer dokumentu idzie po kolei, bez dziury.
     nastepny_id = 2
-    if dane.osoby:
+    # Raport wakacyjny (składki z budżetu) idzie przed raportem właściciela; każdy to osobny ZUSRCA
+    # (art. 47 ust. 2fa u.s.u.s.). Pusty pomijany.
+    for osoby_raportu in (dane.osoby_budzetowe, dane.osoby):
+        if not osoby_raportu:
+            continue
         rca = el(root, "ZUSRCA", id_dokumentu=str(nastepny_id))
         nastepny_id += 1
         blok_rca_i = el(rca, "I")
@@ -560,7 +607,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         el(identyfikator_rca, "p2", dane.okres)
         identyfikacja_platnika(el(rca, "II"))
 
-        for nr, osoba in enumerate(dane.osoby, start=1):
+        for nr, osoba in enumerate(osoby_raportu, start=1):
             blok = el(rca, "III", id_bloku=str(nr))
             dane_osoby = el(blok, "A")
             el(dane_osoby, "p1", osoba.nazwisko.upper())
@@ -596,11 +643,20 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             ):
                 if kwota:
                     el(skladki, pole, _kwota(nazwa, kwota))
+            for pole, kwota, nazwa in (
+                ("p15", osoba.budzet_emerytalne, "III.B p15"),
+                ("p16", osoba.budzet_rentowe, "III.B p16"),
+                ("p17", osoba.budzet_chorobowe, "III.B p17"),
+                ("p18", osoba.budzet_wypadkowe, "III.B p18"),
+            ):
+                if kwota:
+                    el(skladki, pole, _kwota(nazwa, kwota))
             el(skladki, "p29", _kwota("III.B p29", osoba.skladki_spoleczne()))
 
-            zdrowotna_osoby = el(blok, "C")
-            el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
-            el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
+            if osoba.ma_zdrowotna:
+                zdrowotna_osoby = el(blok, "C")
+                el(zdrowotna_osoby, "p1", _kwota("III.C p1", osoba.podstawa_zdrowotna))
+                el(zdrowotna_osoby, "p4", _kwota("III.C p4", osoba.zdrowotna))
 
             if osoba.zdrowotna_e is not None:
                 _zapisz_blok_e(el(blok, "E"), osoba.zdrowotna_e)
@@ -612,7 +668,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         el(blok_rca_iv, "p1", dane.data_wypelnienia.isoformat())
 
         # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA.
-        if dane.cz2 is not None:
+        if dane.cz2 is not None and osoby_raportu is dane.osoby:
             rca2 = etree.SubElement(root, f"{{{ns}}}ZUSRCA2", id_dokumentu=str(nastepny_id))
             nastepny_id += 1
             zapisz_blok_cz2(

@@ -916,6 +916,16 @@ class _ZbiorOsoby:
     roczna: kedu.RocznaSkladkaWlasciciela | None = None
     #: III.E: forma i składka zdrowotna właściciela JDG z pracownikami; None dla pracowników.
     zdrowotna_e: kedu_platnika.ZdrowotnaWlascicielaRca | None = None
+    #: Wakacje składkowe (art. 17a) tylko u właściciela: składki z budżetu (III.B p15–p18), podstawy raportu
+    #: wakacyjnego i jego kod (05 14, 05 74, 05 94). Poza wakacjami zero i pusty kod.
+    budzet_emerytalne: Decimal = _ZERO
+    budzet_rentowe: Decimal = _ZERO
+    budzet_chorobowe: Decimal = _ZERO
+    budzet_wypadkowe: Decimal = _ZERO
+    budzet_podstawa_er: Decimal = _ZERO
+    budzet_podstawa_chorobowa: Decimal = _ZERO
+    budzet_podstawa_wypadkowa: Decimal = _ZERO
+    kod_budzetowy: str = ""
 
 
 def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
@@ -1026,6 +1036,11 @@ def _zbierz_osoby(
     return zbiory, fp_fs, fgsp
 
 
+#: Kod raportu z budżetem za wakacje składkowe dla kodu zwykłego właściciela (poradnik ZUS RCA i zwolnienie.txt,
+#: 05 14 / 05 74 / 05 94). Inny kod nie ma tu wpisu, więc wakacje dla niego odmawiają zamiast zgadywać.
+_KOD_WAKACYJNY = {"051000": "051400", "057000": "057400", "059000": "059400"}
+
+
 def _platnik_jdg(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> tuple[kedu_platnika.PlatnikOsoba, _ZbiorOsoby, Decimal, Decimal, kedu.DaneDraCz2 | None]:
@@ -1061,12 +1076,23 @@ def _platnik_jdg(
     wynik, podstawa, przychod = _zdrowotna_wlasciciela(
         conn, okres, minimalna, cfg.data_rozpoczecia
     )
+    kod_wakacyjny = ""
     if tryb.budzet_suma != 0:
-        raise NieprawidloweDaneError(
-            f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). "
-            "Blok właściciela w RCA płatnika nie ma kolumny budżetu, więc program "
-            "nie zbuduje tego zestawienia.", kod="zus.dra_kedu"
-        )
+        if tryb.kod_tytulu not in _KOD_WAKACYJNY:
+            raise NieprawidloweDaneError(
+                f"Za {okres} są wakacje składkowe przy kodzie {tryb.kod_tytulu}. Kod wakacyjny raportu RCA program "
+                "zna tylko dla kodów 05 10, 05 70 i 05 90 (05 14, 05 74, 05 94). Dla innych nie zgaduje, więc "
+                "raportów nie zbuduje. Plik nie powstał.",
+                kod="zus.dra_wakacje_rca",
+            )
+        if tryb.podstawa != tryb.podstawa_chorobowej:
+            raise NieprawidloweDaneError(
+                f"Za {okres} są wakacje składkowe, a podstawa emerytalna i rentowa różni się od podstawy chorobowej "
+                "(przekroczenie rocznego limitu 30-krotności). Program nie wpisuje tu III.B p2 ani podstawy "
+                "wypadkowej osobno, więc raportów nie zbuduje. Plik nie powstał.",
+                kod="zus.dra_wakacje_limit",
+            )
+        kod_wakacyjny = _KOD_WAKACYJNY[tryb.kod_tytulu]
     tozsamosc = kedu_platnika.PlatnikOsoba(
         pesel=platnik.pesel, nazwisko=nazwisko, imie=imie, data_urodzenia=data_urodzenia
     )
@@ -1079,16 +1105,34 @@ def _platnik_jdg(
         podstawa_er=tryb.podstawa,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
-        emerytalne_ub=tryb.emerytalne,
-        rentowe_ub=tryb.rentowe,
-        chorobowe_ub=tryb.chorobowe,
+        emerytalne_ub=tryb.emerytalne - tryb.budzet_emerytalne,
+        rentowe_ub=tryb.rentowe - tryb.budzet_rentowe,
+        chorobowe_ub=tryb.chorobowe - tryb.budzet_chorobowe,
         # Wypadkową właściciela finansuje sam (art. 16 ust. 4 pkt 1 u.s.u.s.), więc idzie do
         # III.B p10 i IV.23, a nie do p14 (płatnik) jak wypadkowa pracownika.
-        wypadkowe_ub=tryb.wypadkowe,
+        wypadkowe_ub=tryb.wypadkowe - tryb.budzet_wypadkowe,
         podstawa_zdrowotna=podstawa,
         zdrowotna=wynik.skladka,
         zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
+    if kod_wakacyjny:
+        # Raport właściciela niesie składki za siebie, raport wakacyjny resztę z budżetu (III.B p15–p18).
+        # Podstawa idzie do raportu tylko tam, gdzie jest składka z tej kieszeni.
+        wlasciciel.budzet_emerytalne = tryb.budzet_emerytalne
+        wlasciciel.budzet_rentowe = tryb.budzet_rentowe
+        wlasciciel.budzet_chorobowe = tryb.budzet_chorobowe
+        wlasciciel.budzet_wypadkowe = tryb.budzet_wypadkowe
+        wlasciciel.budzet_podstawa_er = tryb.podstawa if tryb.budzet_emerytalne or tryb.budzet_rentowe else _ZERO
+        wlasciciel.budzet_podstawa_chorobowa = tryb.podstawa_chorobowej if tryb.budzet_chorobowe else _ZERO
+        wlasciciel.budzet_podstawa_wypadkowa = tryb.podstawa if tryb.budzet_wypadkowe else _ZERO
+        wlasciciel.kod_budzetowy = kod_wakacyjny
+        wlasciciel.podstawa_er = (
+            tryb.podstawa if (tryb.emerytalne - tryb.budzet_emerytalne) or (tryb.rentowe - tryb.budzet_rentowe) else _ZERO
+        )
+        wlasciciel.podstawa_chorobowa = (
+            tryb.podstawa_chorobowej if tryb.chorobowe - tryb.budzet_chorobowe else _ZERO
+        )
+        wlasciciel.podstawa_wypadkowa = tryb.podstawa if tryb.wypadkowe - tryb.budzet_wypadkowe else _ZERO
     if okres.endswith("-04"):
         wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
@@ -1463,6 +1507,34 @@ def _dane_platnika(
         (z.kwota for z in zasilki if z.kwota is not None and z.kod_swiadczenia == "314"),
         Decimal("0"),
     )
+    # Raport wakacyjny właściciela (składki z budżetu) idzie osobno, bo to inny raport niż ten z jego składkami.
+    osoby_budzetowe: tuple[kedu_platnika.OsobaRca, ...] = ()
+    if cfg.forma_prawna == "jdg" and wlasciciel.kod_budzetowy:
+        osoby_budzetowe = (
+            kedu_platnika.OsobaRca(
+                nazwisko=wlasciciel.nazwisko,
+                imie=wlasciciel.imie,
+                pesel=wlasciciel.pesel,
+                kod_tytulu=wlasciciel.kod_budzetowy,
+                wymiar=None,
+                podstawa_emerytalna=wlasciciel.budzet_podstawa_er,
+                podstawa_chorobowa=wlasciciel.budzet_podstawa_chorobowa,
+                podstawa_wypadkowa=wlasciciel.budzet_podstawa_wypadkowa,
+                emerytalne_ub=_ZERO,
+                rentowe_ub=_ZERO,
+                chorobowe_ub=_ZERO,
+                emerytalne_pl=_ZERO,
+                rentowe_pl=_ZERO,
+                wypadkowe_pl=_ZERO,
+                podstawa_zdrowotna=_ZERO,
+                zdrowotna=_ZERO,
+                budzet_emerytalne=wlasciciel.budzet_emerytalne,
+                budzet_rentowe=wlasciciel.budzet_rentowe,
+                budzet_chorobowe=wlasciciel.budzet_chorobowe,
+                budzet_wypadkowe=wlasciciel.budzet_wypadkowe,
+                ma_zdrowotna=False,
+            ),
+        )
     fep_suma, fep_liczba = _fep_zatwierdzonych(conn, okres)
     return kedu_platnika.DaneDraRca(
         okres=okres,
@@ -1474,6 +1546,7 @@ def _dane_platnika(
         fp_fs=fp_fs,
         fgsp=fgsp,
         osoby=osoby,
+        osoby_budzetowe=osoby_budzetowe,
         data_wypelnienia=dzis,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,

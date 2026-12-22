@@ -2453,6 +2453,119 @@ def test_limit_er_w_pozycji_ustawia_przekroczenie_tylko_gdy_e_lub_r_w_zakresie()
     assert bez_er.przekroczenie_limitu is False
 
 
+def _dane_wakacje_wlasciciela(osoby, osoby_budzetowe) -> kedu_platnika.DaneDraRca:
+    # Dane jak `_dane_jdg_kwiecien`, bez innych kwot (zasiłki, FEP, FP/FS, nieobecności), żeby IX.02 było tylko
+    # składką właściciela i jego wakacji.
+    return dataclasses.replace(
+        _dane_jdg_kwiecien(None),
+        osoby=osoby,
+        osoby_budzetowe=osoby_budzetowe,
+        fp_fs=Decimal("0.00"),
+        fgsp=Decimal("0.00"),
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
+        nieobecnosci=(),
+        zasilki_z_ubezpieczenia_chorobowego=Decimal("0.00"),
+        wynagrodzenie_od_zasilkow=Decimal("0.00"),
+        zasilki_wypadkowe=Decimal("0.00"),
+    )
+
+
+def _wlasciciel_za_siebie(**skladki: Decimal) -> kedu_platnika.OsobaRca:
+    # Raport właściciela za siebie (kod zwykły 05 10 00). Zdrowotna 9 % × 4806,00 = 432,54 zł, jak w `_wlasciciel_kwiecien`.
+    # Składki E, R, W i chorobowe zostają zerowe, gdy idą z budżetu; `skladki` nadpisuje to, co właściciel płaci sam.
+    return kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel="44051401458", kod_tytulu="051000", wymiar=None,
+        podstawa_emerytalna=Decimal("0.00"), podstawa_wypadkowa=Decimal("0.00"),
+        emerytalne_ub=skladki.get("emerytalne_ub", Decimal("0.00")),
+        rentowe_ub=skladki.get("rentowe_ub", Decimal("0.00")),
+        chorobowe_ub=skladki.get("chorobowe_ub", Decimal("0.00")),
+        emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"), wypadkowe_pl=Decimal("0.00"),
+        podstawa_zdrowotna=Decimal("4806.00"), zdrowotna=Decimal("432.54"),
+        podstawa_chorobowa=skladki.get("podstawa_chorobowa", Decimal("0.00")),
+    )
+
+
+def _raport_budzetowy_wlasciciela(**skladki: Decimal) -> kedu_platnika.OsobaRca:
+    # Raport z kodem wakacyjnym 05 14 00 (budżet, III.B p15–p18). Bez zdrowotnej: ta idzie w raporcie za siebie.
+    return kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel="44051401458", kod_tytulu="051400", wymiar=None,
+        podstawa_emerytalna=skladki.get("podstawa_emerytalna", Decimal("0.00")),
+        podstawa_chorobowa=skladki.get("podstawa_chorobowa", Decimal("0.00")),
+        podstawa_wypadkowa=skladki.get("podstawa_wypadkowa", Decimal("0.00")),
+        emerytalne_ub=Decimal("0.00"), rentowe_ub=Decimal("0.00"), chorobowe_ub=Decimal("0.00"),
+        emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"), wypadkowe_pl=Decimal("0.00"),
+        podstawa_zdrowotna=Decimal("0.00"), zdrowotna=Decimal("0.00"),
+        budzet_emerytalne=skladki.get("budzet_emerytalne", Decimal("0.00")),
+        budzet_rentowe=skladki.get("budzet_rentowe", Decimal("0.00")),
+        budzet_chorobowe=skladki.get("budzet_chorobowe", Decimal("0.00")),
+        budzet_wypadkowe=skladki.get("budzet_wypadkowe", Decimal("0.00")),
+        ma_zdrowotna=False,
+    )
+
+
+def test_wakacje_chorobowa_z_budzetu_dwa_raporty_rca_i_dra_sumuja_sie():
+    # Przykład z instrukcji ZUS (wakacje, pełny ZUS 05 10 00 → 05 14 00), przeliczony na stawki 2026 (podstawa 5652,00 zł,
+    # jak w `_wlasciciel_kwiecien`). Ręcznie: E 19,52 % = 1103,27 zł, R 8 % = 452,16 zł, chorobowe 2,45 % = 138,47 zł,
+    # wypadkowe 1,67 % = 94,39 zł; razem 1788,29 zł. Zwolnienie obejmuje wszystko, więc właściciel nie płaci nic z tego,
+    # a zdrowotna 432,54 zł idzie w jego raporcie.
+    # Oczekiwane: raport budżetowy niesie 1788,29 zł w III.B p15–p18 i p29, DRA IV.10 1103,27, IV.11 452,16, IV.12 1555,43,
+    # IV.28 138,47, IV.29 94,39, IV.30 232,86; IV.37 = 0,00; IX.02 = 432,54 (sama zdrowotna).
+    budzet = _raport_budzetowy_wlasciciela(
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_chorobowa=Decimal("5652.00"),
+        podstawa_wypadkowa=Decimal("5652.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"), budzet_wypadkowe=Decimal("94.39"),
+    )
+    dane = _dane_wakacje_wlasciciela(osoby=(_wlasciciel_za_siebie(),), osoby_budzetowe=(budzet,))
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 2
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p4") == "5652.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p15") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p16") == "452.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p18") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1788.29"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA[1]/k:III/k:C", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p29") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:C/k:p4") == "432.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p11") == "452.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p28") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wakacje_chorobowa_placona_samodzielnie_budzet_tylko_eir_i_wypadkowa():
+    # Ten sam miesiąc, ale właściciel sam płaci chorobowe 138,47 zł (dobrowolne, poza zwolnieniem). Budżet niesie E, R i W:
+    # 1103,27 + 452,16 + 94,39 = 1649,82 zł. Raport właściciela: podstawa chorobowa 5652,00, p9 = 138,47 zł, p29 = 138,47 zł.
+    # Ręcznie: IV.37 = 138,47 (tylko składka właściciela), IV.12 = 1555,43, IV.30 = 94,39, IX.02 = 138,47 + 432,54 = 571,01 zł.
+    budzet = _raport_budzetowy_wlasciciela(
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_wypadkowa=Decimal("5652.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_wypadkowe=Decimal("94.39"),
+    )
+    za_siebie = _wlasciciel_za_siebie(chorobowe_ub=Decimal("138.47"), podstawa_chorobowa=Decimal("5652.00"))
+    dane = _dane_wakacje_wlasciciela(osoby=(za_siebie,), osoby_budzetowe=(budzet,))
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1649.82"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p5") == "5652.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p9") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p29") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "571.01"
+
+
 def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path, conn, kontekst):
     # DRA 12/2026 złożona 15.01.2027 z datą wypełnienia z pierwszego wygenerowania (10.12.2026). Dzień później
     # ponowne wygenerowanie tych samych danych ma dać te same bajty, a nie odmowę „innego pliku”.
