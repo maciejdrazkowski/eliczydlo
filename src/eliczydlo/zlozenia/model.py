@@ -73,6 +73,8 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "CIT8": "CIT-8",
     "PIT11": "PIT-11",
     "PIT4R": "PIT-4R",
+    "PIT8AR": "PIT-8AR",
+    "IFT1R": "IFT-1R",
 }
 
 
