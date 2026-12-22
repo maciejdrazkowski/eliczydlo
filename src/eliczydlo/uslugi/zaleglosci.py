@@ -1646,8 +1646,8 @@ def zaleglosci(
                 nie_sprawdzono.append(
                     Nieustalone(
                         f"{rok_zaliczek}-12",
-                        obowiazek,
-                        f"{obowiazek}: podatek roczny za {rok_zaliczek} nieustalony: {nazwa_bledu(blad)}: {blad}",
+                        obowiazek_doplaty,
+                        f"{obowiazek_doplaty}: podatek roczny za {rok_zaliczek} nieustalony: {nazwa_bledu(blad)}: {blad}",
                     )
                 )
                 # Bez podatku z zeznania nie ma pełnej należności, ale zaliczki niezapłacone w terminie zostają na liście: wpłaty po
