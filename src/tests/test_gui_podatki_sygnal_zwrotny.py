@@ -36,7 +36,6 @@ from eliczydlo.gui.screens.podatki import (
     _POL_PIT36L,
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
-    _POL_WPLATA_OKRES,
     _POL_WPLATA_PRZEKLASYFIKUJ,
     _POL_WPLATA_USUN,
     _POL_WPLATA_ZAPISZ,
@@ -166,7 +165,7 @@ def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
     przygotowania (wybór rodzaju wpłaty / zaznaczony wiersz) zanim
     kliknięcie w ogóle coś zleci."""
     ekran._pokaz_ewidencje_wplat(
-        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": (), "okresy": ()})()
+        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": ()})()
     )
     ekran._pole_kwota_wplaty.setText("100,00")
     ekran._przycisk_zapisz_wplate.click()
@@ -177,18 +176,6 @@ def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
 
     assert okna == []
     assert ekran._przycisk_zapisz_wplate.isEnabled() is True
-
-
-def test_wskazanie_okresu_wplaty_wraca_do_zycia_po_odmowie(ekran):
-    """Odmowa wskazania okresu (np. numer spoza miesiąca wpłaty) idzie przez `RouterBledow` do
-    ekranu, który wysłał polecenie. Bez rejestracji `_POL_WPLATA_OKRES` błąd trafiał do
-    domyślnego odbiorcy, a przycisk „Wskaż okres” zostawał wyłączony do restartu programu.
-    MUTACJA: usuń `router.zarejestruj(_POL_WPLATA_OKRES, ...)` z `EkranPodatki.__init__`."""
-    ekran._przycisk_uzupelnij_okres.setEnabled(False)
-
-    ekran._watek.router_bledow.obsluz(_POL_WPLATA_OKRES, RuntimeError("odmowa okresu"))
-
-    assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
 
 
 def test_przeklasyfikacja_na_ryczalt_wraca_do_zycia_po_odmowie(ekran):
@@ -203,18 +190,15 @@ def test_przeklasyfikacja_na_ryczalt_wraca_do_zycia_po_odmowie(ekran):
     assert ekran._przycisk_na_ryczalt.isEnabled() is True
 
 
-def test_zmiana_podmiotu_odblokowuje_przyciski_wplat_z_ewidencji(ekran):
-    """Przycisk przeklasyfikowania i „Wskaż okres” są przyciskami odczytu ewidencji, więc po przełączeniu
-    podmiotu mają wrócić do życia tak jak „Zapisz wpłatę” i „Usuń”, a nie zostać wyłączone po zleceniu z
-    poprzedniego podmiotu.
-    MUTACJA: usuń linie `setEnabled(True)` tych dwóch przycisków z `_podmiot_zmieniony`."""
+def test_zmiana_podmiotu_odblokowuje_przeklasyfikacje_wplaty(ekran):
+    """Przycisk przeklasyfikowania jest przyciskiem ewidencji wpłat, więc po przełączeniu podmiotu ma wrócić
+    do życia tak jak „Zapisz wpłatę” i „Usuń”, a nie zostać wyłączony po zleceniu z poprzedniego podmiotu.
+    MUTACJA: usuń linię `setEnabled(True)` tego przycisku z `_podmiot_zmieniony`."""
     ekran._przycisk_na_ryczalt.setEnabled(False)
-    ekran._przycisk_uzupelnij_okres.setEnabled(False)
 
     ekran._podmiot_zmieniony(NIP_B)
 
     assert ekran._przycisk_na_ryczalt.isEnabled() is True
-    assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
 
 
 def test_pit36l_wraca_do_zycia(ekran, okno_z_powloka, okna, monkeypatch):

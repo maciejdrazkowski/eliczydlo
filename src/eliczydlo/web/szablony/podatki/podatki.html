@@ -171,20 +171,6 @@
                 <td data-label="Uwagi">{{ w.uwagi }}</td>
                 <td data-label="Okres obrotowy">{{ w.okres_obrotowy }}</td>
                 <td>
-                  {% if w.wymaga_okresu %}
-                  <form method="post" action="/podatki/wplata/okres" hx-post="/podatki/wplata/okres" hx-target="#wynik-okresu-{{ w.id }}">
-                    <input type="hidden" name="csrf" value="{{ csrf }}">
-                    <input type="hidden" name="token_operacji" value="{{ w.token_okresu }}">
-                    <input type="hidden" name="id_wplaty" value="{{ w.id }}">
-                    <label for="okres-wplaty-{{ w.id }}">Okres obrotowy</label>
-                    <select id="okres-wplaty-{{ w.id }}" name="okres_obrotowy" required>
-                      <option value="">— wybierz —</option>
-                      {% for numer, opis in wplaty.okresy %}<option value="{{ numer }}">nr {{ numer }}: {{ opis }}</option>{% endfor %}
-                    </select>
-                    <button type="submit" class="drugorzedny">Wskaż okres</button>
-                  </form>
-                  <div id="wynik-okresu-{{ w.id }}" aria-live="polite"></div>
-                  {% endif %}
                   <form method="post" action="/podatki/wplata/usun" hx-post="/podatki/wplata/usun" hx-target="#wynik-usuniecia-{{ w.id }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
                     <input type="hidden" name="token_operacji" value="{{ w.token }}">
@@ -231,13 +217,6 @@
           <div class="pole">
             <label for="okres-wplaty">Okres, którego dotyczy wpłata</label>
             <input type="month" id="okres-wplaty" name="okres" value="{{ miesiac }}" required>
-          </div>
-          <div class="pole">
-            <label for="okres-obrotowy-wplaty">Okres obrotowy (zaliczka CIT)</label>
-            <select id="okres-obrotowy-wplaty" name="okres_obrotowy">
-              <option value="">ustala program</option>
-              {% for numer, opis in wplaty.okresy %}<option value="{{ numer }}">nr {{ numer }}: {{ opis }}</option>{% endfor %}
-            </select>
           </div>
           <div class="pole">
             <label for="kwota-wplaty">Kwota (zł)</label>
