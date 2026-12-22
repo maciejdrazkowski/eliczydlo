@@ -617,7 +617,8 @@ PPK_WPLATA_UCZESTNIKA_STAWKA = "ppk_wplata_uczestnika_stawka"
 # żeby cudza stawka nie poszła po cichu na inny rodzaj.
 # Pary, które razem pokrywają cały rodzaj (745: 14 % i 18 %; 511: 20 % i 25 %; 581: 20 %), nie są węższe:
 # ich stawki są jedynymi dla symbolu, więc to odmowa niejednoznaczna. Wiersze 2, 46, 47 są ogólne z wyjątkami
-# (`reszta`): obejmują resztę rodzaju, a wyjątki (np. 473, 469, 479) mają własne wiersze.
+# (`reszta`): obejmują resztę rodzaju. Wyjątek wyłączony w całości (472, 473, 461) dostaje resztę z wiersza 4;
+# wyjątek wyłączony tylko w części (469, 475, 479) zostaje w rodzaju ogólnym, więc resztą jest 14 % z 46 albo 47.
 WYKAZ_STAWEK_OBOWIAZUJE_OD = date(2026, 1, 1)
 
 
@@ -679,8 +680,8 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
     WierszWykazu("4", Decimal("0.1"), "Maszyny, urządzenia i aparaty ogólnego zastosowania"),
     WierszWykazu("41", Decimal("0.14"), "Obrabiarki do metali"),
     WierszWykazu("44", Decimal("0.14"), "Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów"),
-    WierszWykazu("46", Decimal("0.14"), "Aparaty do wymiany ciepła (z wyjątkiem wymienników", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("461", "469")),
-    WierszWykazu("47", Decimal("0.14"), "Maszyny, urządzenia i aparaty do operacji i procesów", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("472", "473", "475", "479")),
+    WierszWykazu("46", Decimal("0.14"), "Aparaty do wymiany ciepła (z wyjątkiem wymienników", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("461",)),
+    WierszWykazu("47", Decimal("0.14"), "Maszyny, urządzenia i aparaty do operacji i procesów", wezszy_niz_rodzaj=True, reszta=True, wyjatki=("472", "473")),
     WierszWykazu("449", Decimal("0.18"), "Urządzenia dystrybucyjne do benzyny i olejów elektryczne", wezszy_niz_rodzaj=True),
     WierszWykazu("461", Decimal("0.18"), "Wymienniki płynów obiegowych przy produkcji sody", wezszy_niz_rodzaj=True),
     WierszWykazu("469", Decimal("0.18"), "Chłodnice odmulin i prób kołowych rozkładni gazu", wezszy_niz_rodzaj=True),

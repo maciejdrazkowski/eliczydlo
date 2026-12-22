@@ -201,17 +201,34 @@ def test_symbol_pod_wierszem_z_wyjatkami_dostaje_jego_stawke():
     assert blad_47.value.kod == "kpir.kst_wezszy_wyjatek"
 
 
-def test_wyjatek_od_47_bierze_residuum_z_wiersza_4_nie_14_procent():
-    # 479 (odbieralnice) jest wyłączony z 47 w tekście wykazu, więc 14 % z 47 do niego nie należy.
-    # Reszta to wiersz 4: 10 %. Zbiór dopuszczalny: 18 % (479) i 10 % (4).
+@pytest.mark.parametrize(("kst", "stawka_wezsza"), [("469", "0.18"), ("475", "0.07"), ("479", "0.18")])
+def test_wyjatek_w_czesci_rodzaju_zostaje_w_rodzaju_ogolnym(kst, stawka_wezsza):
+    # 469 (chłodnice odmulin), 475 (suszarki z półkami obrotowymi poza komorowymi) i 479 (odbieralnice)
+    # są wyłączone z 46 albo 47 tylko w części. Pozostałe aparaty tego symbolu to rodzaj ogólny
+    # 46 albo 47: 14 %. Wiersz węższy i rodzaj ogólny to dwie stawki, więc stawkę podaje się wprost.
     with pytest.raises(KpirError) as blad:
-        kst_slownik.stawka_z_wykazu("479", DZIEN)
+        kst_slownik.stawka_z_wykazu(kst, DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "14 %" in str(blad.value)
+    assert "10 %" not in str(blad.value)
+    assert kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal("0.14"), DZIEN) == Decimal("0.14")
+    assert kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal(stawka_wezsza), DZIEN) == Decimal(stawka_wezsza)
+    with pytest.raises(KpirError) as blad_10:
+        kst_slownik.stawka_do_zmiany_na_rok(kst, Decimal("0.10"), DZIEN)
+    assert blad_10.value.kod == "kpir.kst_wezszy_wyjatek"
+
+
+def test_wyjatek_w_calosci_dostaje_reszte_z_wiersza_4():
+    # 472 (kolumny nitracyjne) jest w całości wyłączony z 47, więc 14 % z 47 do niego nie należy.
+    # Reszta to wiersz 4: 10 %. Zbiór dopuszczalny: 18 % (472) i 10 % (4).
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu("472", DZIEN)
     assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
     assert "10 %" in str(blad.value) and "14 %" not in str(blad.value)
-    assert kst_slownik.stawka_do_zmiany_na_rok("479", Decimal("0.10"), DZIEN) == Decimal("0.10")
-    assert kst_slownik.stawka_do_zmiany_na_rok("479", Decimal("0.18"), DZIEN) == Decimal("0.18")
+    assert kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.10"), DZIEN) == Decimal("0.10")
+    assert kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.18"), DZIEN) == Decimal("0.18")
     with pytest.raises(KpirError) as blad_14:
-        kst_slownik.stawka_do_zmiany_na_rok("479", Decimal("0.14"), DZIEN)
+        kst_slownik.stawka_do_zmiany_na_rok("472", Decimal("0.14"), DZIEN)
     assert blad_14.value.kod == "kpir.kst_wezszy_wyjatek"
 
 
