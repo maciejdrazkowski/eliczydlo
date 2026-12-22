@@ -395,6 +395,47 @@ def test_korekta_eksportu_0_ex_do_nabywcy_z_ue_niesie_potwierdzenie_wywozu():
     buduj_fa3(korekta)
 
 
+def test_korekta_faktury_z_zalacznikiem_15_rozstrzyga_mpp_po_korekcie():
+    # Ręcznie: FV 20000,00 zł netto z załącznika 15, stawka 23%, brutto 24600,00 zł (ponad próg 15000,00 zł).
+    # Korekta do 18000,00 zł netto to brutto 22140,00 zł, nadal MPP. Korekta do 10000,00 zł netto to brutto
+    # 12300,00 zł, poniżej progu, więc P_18A = 2. Rozstrzyga kwota po korekcie, jak przy ZAL i ROZ.
+    korygowana = DaneFaktury(
+        numer="FV/2027/3",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_POWIAZANY,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Maszyna", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("20000.00"), stawka_vat="23",
+                zalacznik_15=True,
+            ),
+        ),
+    )
+
+    def korekta(nowe: str):
+        zbuduj = faktury_korekta.przygotuj_korekte(
+            korygowana,
+            nr_ksef_korygowanej="1122003017-20270310-8B7671800000-23",
+            nowe_netto={1: Decimal(nowe)},
+            przyczyna=_PRZYCZYNA,
+            typ_korekty=2,
+            data_wystawienia=date(2027, 3, 19),
+            termin_platnosci=date(2027, 3, 23),
+        )
+        return zbuduj("FK/2027/3")
+
+    na_18000 = korekta("18000.00")
+    assert na_18000.czy_mpp_obowiazkowy is True
+    assert b"<P_18A>1</P_18A>" in buduj_fa3(na_18000)
+
+    na_10000 = korekta("10000.00")
+    assert na_10000.czy_mpp_obowiazkowy is False
+    assert b"<P_18A>2</P_18A>" in buduj_fa3(na_10000)
+
+
 def test_odtworzenie_xml_korekty_bajt_w_bajt():
     dane = _dane_korekty()
     xml = buduj_fa3(dane)

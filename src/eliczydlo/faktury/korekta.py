@@ -37,11 +37,6 @@ _DOKLADNOSC_CENY = Decimal("0.00000001")
 
 
 def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tuple[PozycjaFaktury, ...]:
-    if any(p.zalacznik_15 for p in korygowana.pozycje):
-        raise FakturyError(
-            f"Faktura {korygowana.numer} ma pozycje z załącznika nr 15 (MPP). Korekty "
-            "takiej faktury program jeszcze nie wystawia — próg MPP dla korekty "
-            "(P_18A) wymaga osobnej decyzji.", kod="faktury.korekta_niedozwolona")
     if not nowe_netto:
         raise FakturyError("Podaj co najmniej jedną pozycję do korekty (LP:NETTO).", kod="faktury.korekta_niedozwolona")
     pozycje: list[PozycjaFaktury] = []

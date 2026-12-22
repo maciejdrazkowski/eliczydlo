@@ -13,6 +13,7 @@ Rachunki (ręczne, stawka 23%):
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import (
     DaneFaktury,
     DaneZaliczki,
@@ -102,6 +103,13 @@ def test_zaliczka_powyzej_progu_z_zalacznikiem_15_ma_mpp():
     assert dane.brutto == Decimal("16000.00")
     assert dane.czy_mpp_obowiazkowy is True
     assert "obowiązkowy" in dane.sumy.mpp_obowiazkowy_opis
+
+
+def test_zaliczka_z_zalacznikiem_15_powyzej_progu_niesie_p_18a_1_w_xml():
+    # Zaliczka z pozycją z załącznika 15 nie jest odrzucana (art. 108a ust. 1c stosuje MPP do zaliczki), a P_18A = 1
+    # idzie do XML tak jak dla FV.
+    xml = buduj_fa3(_zal("16000.00"))
+    assert b"<P_18A>1</P_18A>" in xml
 
 
 def test_zaliczka_ponizej_progu_nie_ma_mpp_mimo_zamowienia_powyzej():

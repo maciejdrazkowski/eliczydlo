@@ -292,7 +292,12 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs, nabywca_bez_id=nabywca_bez_id)
+    # MPP liczy się od kwoty należności PO korekcie, jak przy ZAL i ROZ, a nie od różnicy sum: wiersze
+    # „stan przed” nie są należnością faktury. Dla faktury podstawowej to ta sama kwota co `brutto`.
+    brutto_po = sum(
+        (p.wartosc_brutto(na_dzien) for p in pozycje if not p.stan_przed), Decimal("0.00")
+    )
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto_po, na_dzien, kurs, nabywca_bez_id=nabywca_bez_id)
     mpp_obowiazkowy_opis = _opis_mpp(mpp_obowiazkowy)
 
     return Sumy(
@@ -865,11 +870,6 @@ class DaneFaktury:
                 raise ValueError(
                     f"Zaliczka ma stawkę {self.zaliczka.stawka}, a zamówienie: {', '.join(sorted(stawki_zamowienia))}. "
                     "Zaliczkę opodatkowuje się stawką towaru albo usługi, na którą wpłynęła."
-                )
-            if any(p.zalacznik_15 for p in self.pozycje):
-                raise ValueError(
-                    "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
-                    "której program jeszcze nie prowadzi."
                 )
         if self.korekta is not None and (self.korekta.rodzaj_korygowanej == "ZAL") != (self.zaliczka is not None):
             raise ValueError("Korekta zaliczki (KOR_ZAL) niesie nową zaliczkę, a inna korekta nie.")
