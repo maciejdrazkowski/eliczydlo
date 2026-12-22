@@ -225,7 +225,7 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-03-faktury-sprzedazy.png"><img src="docs/zrzuty/strona-03-faktury-sprzedazy.png" alt="Faktury sprzedaży na stronie" width="400"></a><br><sub>Faktury sprzedaży z podziałem na miesiące, statusem w KSeF i stanem ksiąg.</sub></td>
-<td width="50%" valign="top"><a href="docs/zrzuty/strona-04-wystawienie-faktury.png"><img src="docs/zrzuty/strona-04-wystawienie-faktury.png" alt="Wystawienie faktury" width="400"></a><br><sub>Wystawienie faktury: nabywca, sprawdzenie NIP na białej liście VAT, daty i status VAT sprzedawcy.</sub></td>
+<td width="50%" valign="top"><a href="docs/zrzuty/strona-04-wystawienie-faktury.png"><img src="docs/zrzuty/strona-04-wystawienie-faktury.png" alt="Wystawienie faktury" width="400"></a><br><sub>Wystawienie faktury: początek formularza, nabywca i sprawdzenie NIP na białej liście VAT.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png"><img src="docs/zrzuty/strona-04b-wystawienie-faktury-pozycje.png" alt="Pozycje faktury" width="400"></a><br><sub>Pozycje faktury ze stawką VAT i znacznikiem załącznika 15; wysyłka do KSeF następuje dopiero po podsumowaniu.</sub></td>
