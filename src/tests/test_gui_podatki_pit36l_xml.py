@@ -59,7 +59,7 @@ def _cfg(tmp_path: Path, *, adres: bool = True) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, adres: bool = True, zbuduj=_zbuduj_rok_2026):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, adres: bool = True, zbuduj=_zbuduj_rok_2026, watek_klasa=WatekBazy):
     cfg = _cfg(tmp_path, adres=adres)
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
@@ -67,7 +67,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, adres: bool = True, zbuduj=_z
     zbuduj(conn)
     conn.close()
 
-    watek = WatekBazy(cfg, sciezka_bazy)
+    watek = watek_klasa(cfg, sciezka_bazy)
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
@@ -414,3 +414,32 @@ def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(
     assert panel._uzasadnienie.placeholderText() == (
         "Uzasadnienie korekty (przy nadpłacie ponad 12345,67 zł)"
     )
+
+
+def test_plik_serwera_pobiera_sie_z_wymuszonym_watkiem_zdalnym(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """R068#2: zdalna gałąź testu wyżej nie biegnie w CI, bo `ELICZYDLO_TEST_WATEK=zdalny` obejmuje tylko
+    `test_gui_kreator_faktury_zdalny.py`, a na wątku lokalnym tamten test kończy się przed pobraniem.
+    Ten test podstawia `WatekZdalnyTestowy` jawnie, więc pobranie XML PIT-36L z serwera biegnie zawsze.
+    Asercja: plik pobrany do katalogu podręcznego ma te same bajty co plik na serwerze."""
+    from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan, watek_klasa=WatekZdalnyTestowy)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    otwarte: list[str] = []
+    monkeypatch.setattr(
+        pliki_zdalne.QDesktopServices, "openUrl", staticmethod(lambda url: otwarte.append(url.toLocalFile()) or True)
+    )
+    assert watek.tryb_zdalny
+
+    panel._selektor_rok.setValue(2026)
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+
+    assert not panel._otworz_plik.isHidden()
+    panel._otworz_plik.click()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
