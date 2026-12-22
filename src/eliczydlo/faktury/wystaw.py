@@ -657,7 +657,7 @@ def _sprawdz_metode_kasowa_faktury(
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
-        zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+        zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
@@ -673,7 +673,7 @@ def _sprawdz_metode_kasowa_faktury(
     # podaje ją jako funkcję czytaną dopiero tutaj: firma bez metody kasowej nie musi mieć jej w configu.
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(
-            conn, dzien=dzien, od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
+            conn, dni=(dzien, dzien), od_dzialalnosci=None if od_dzialalnosci is None else od_dzialalnosci()
         )
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
@@ -1421,6 +1421,8 @@ class WynikPonowienia:
     numer: str
     status: str
     nr_ksef: str | None
+    #: Środowisko, do którego poszła ponowiona wysyłka (z próby), żeby wynik je nazywał.
+    srodowisko: str
     sciezka_xml: Path
     sciezka_upo: Path | None
     ostrzezenie_pliku_upo: str | None
@@ -1430,12 +1432,62 @@ class WynikPonowienia:
     plan_do_wznowienia: int | None = None
 
 
+@dataclass(frozen=True)
+class PodsumowaniePonowienia:
+    """Co ponowienie wyśle: numer, środowisko pierwszej próby i data wystawienia (P_1) z zapisanej treści.
+    Okno, strona i CLI czytają to samo przed potwierdzeniem, a `ostrzezenie_daty` mówi, gdy data nie jest dzisiejsza."""
+
+    faktura_id: int
+    numer: str
+    srodowisko: str | None
+    data_wystawienia: date | None
+    ostrzezenie_daty: str | None
+
+
+def podsumowanie_ponowienia(conn: sqlite3.Connection, faktura_id: int, *, dzisiaj: date) -> PodsumowaniePonowienia:
+    """Odczyt bez zapisu: numer, środowisko ostatniej próby i data wystawienia z wiersza faktury."""
+    wiersz = conn.execute(
+        "SELECT numer, data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise FakturyError(f"Nie ma faktury #{faktura_id}.", kod="faktury.wystaw_faktury")
+    proba = conn.execute(
+        "SELECT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ? ORDER BY id DESC LIMIT 1", (faktura_id,)
+    ).fetchone()
+    data = date.fromisoformat(str(wiersz[1])) if wiersz[1] else None
+    ostrzezenie = None
+    if data is not None and data != dzisiaj:
+        ostrzezenie = (
+            f"Ponowienie wyśle datę wystawienia {data.isoformat()} z pierwszej próby, a dziś jest "
+            f"{dzisiaj.isoformat()}. Treść nie zmienia się: data idzie do KSeF tak, jak była w pierwszej próbie."
+        )
+    return PodsumowaniePonowienia(
+        faktura_id=faktura_id,
+        numer=str(wiersz[0]),
+        srodowisko=None if proba is None else str(proba[0]),
+        data_wystawienia=data,
+        ostrzezenie_daty=ostrzezenie,
+    )
+
+
+@dataclass(frozen=True)
+class PrzygotowanePonowienie:
+    """Szkic po próbie bez wyniku, sprawdzony i gotowy do wysyłki tą samą treścią. Dostaje go punkt kontroli
+    (`sprawdz_przed_wysylka`) PRZED logowaniem do KSeF, żeby kontrole księgowe widziały to, co poszłoby do urzędu."""
+
+    szkic: numeracja.SzkicFaktury
+    seria: str
+    xml_bytes: bytes
+    srodowisko: str
+
+
 def ponow_wysylke_zapisanej(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     faktura_id: int,
     *,
     http: httpx.Client | None = None,
+    sprawdz_przed_wysylka: Callable[[PrzygotowanePonowienie], None] | None = None,
 ) -> WynikPonowienia:
     """Wysyła do KSeF DOKŁADNIE tę treść, która była w ostatniej próbie szkicu bez wyniku, bez zmian.
 
@@ -1444,12 +1496,12 @@ def ponow_wysylke_zapisanej(
     wychodzi z tą samą treścią, jeśli formularz nie odtwarza wszystkich pól (np. GTU i TP nie wracają przy wznowieniu).
     Księgowanie po przyjęciu domyka osobno `faktury dokoncz-ksiegowanie`, jak przy każdej przyjętej fakturze bez wpisu."""
     wiersz = conn.execute(
-        "SELECT numer, status, rok, nr_w_roku, sciezka_xml FROM faktura_sprzedazy WHERE id = ?",
+        "SELECT numer, status, rok, nr_w_roku, sciezka_xml, seria FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if wiersz is None:
         raise FakturyError(f"Nie ma faktury #{faktura_id}.", kod="faktury.wystaw_faktury")
-    numer, status, rok, nr_w_roku, sciezka_xml = wiersz[0], wiersz[1], wiersz[2], wiersz[3], wiersz[4]
+    numer, status, rok, nr_w_roku, sciezka_xml, seria = wiersz[0], wiersz[1], wiersz[2], wiersz[3], wiersz[4], wiersz[5]
     if status != "robocza":
         raise FakturyError(
             f"Faktura {numer} ma status '{status}'. Ponowić wysyłkę można tylko szkic, który czeka na wysłanie "
@@ -1466,6 +1518,9 @@ def ponow_wysylke_zapisanej(
     xml_bytes = zapisany_xml(conn, faktura_id)
     srodowisko = proba[0]
     szkic = numeracja.SzkicFaktury(id=faktura_id, numer=numer, rok=rok, nr_w_roku=nr_w_roku)
+    # Kontrole księgowe przed wysyłką i logowaniem (usługa). Odmowa wyjątkiem, zanim cokolwiek wyjdzie do KSeF.
+    if sprawdz_przed_wysylka is not None:
+        sprawdz_przed_wysylka(PrzygotowanePonowienie(szkic=szkic, seria=seria, xml_bytes=xml_bytes, srodowisko=srodowisko))
     wynik = _wyslij_szkic(
         cfg,
         conn,
@@ -1485,6 +1540,7 @@ def ponow_wysylke_zapisanej(
         numer=numer,
         status=wynik.status,
         nr_ksef=wynik.nr_ksef,
+        srodowisko=srodowisko,
         sciezka_xml=Path(sciezka_xml),
         sciezka_upo=wynik.sciezka_upo,
         ostrzezenie_pliku_upo=wynik.ostrzezenie_pliku_upo,

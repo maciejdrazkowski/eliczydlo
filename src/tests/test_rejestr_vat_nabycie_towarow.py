@@ -822,6 +822,16 @@ def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_
     assert "JPK" not in uwagi_vat_ue[0]
 
 
+def _kurs_malego_podatnika_2026(conn) -> None:
+    """Limit VAT roku 2026 liczy się potwierdzonym kursem (art. 2 pkt 25 ustawy o VAT), a bez niego JPK_V7K z obrotem
+    odmawia. Kurs 4,2000 z 1.10.2025: 2 000 000 euro × 4,2000 = 8 400 000 zł."""
+    conn.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn.commit()
+
+
 def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baza):
     # Eksport 2000,00 zł z 15.09.2026, bez dowodu, stawka do potwierdzenia. Kwartalnie dostawa bez dowodu wchodzi ze
     # stawką krajową w następnym kwartale, czyli za grudzień (`wykazania`). Plik za październik i listopad niesie tylko
@@ -829,6 +839,7 @@ def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baz
     # sumuje cały kwartał, więc niesie odmowę z poleceniem potwierdzenia. VAT-UE za grudzień nie wspomina eksportu.
     cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _kurs_malego_podatnika_2026(conn)
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
@@ -876,6 +887,7 @@ def test_wysylka_v7k_bez_stawki_krajowej_odmawia_przed_proba(cfg_i_baza):
     # Wysyłka odmawia kodem `jpk.brak_stawki_krajowej` przed wierszem próby i przed bramką: nie ma śladów próby ani wysyłki.
     cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _kurs_malego_podatnika_2026(conn)
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
@@ -2640,6 +2652,27 @@ def test_wdt_ze_stycznia_bez_dowodu_miesieczny_wchodzi_raz_w_marcu(cfg_i_baza):
     assert _wywozy_faktury_w_roku(conn, 2027, faktura) == [
         ("2027-03", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
     ]
+
+
+def test_wdt_bez_metody_za_miesiac_obowiazku_odmawia_z_numerem_dokumentu(cfg_i_baza):
+    # WDT 20 000 zł z 15.01.2027 bez dowodu. Kartoteka VAT zaczyna się dopiero 1.02.2027, więc metody za styczeń program
+    # nie zna i nie może jej zgadnąć. Stawka krajowa wypada w marcu 2027 przy metodzie miesięcznej (styczeń + 2 miesiące),
+    # a w czerwcu przy kwartalnej (koniec I kwartału + 3 miesiące), więc marzec jest możliwy i plik za marzec odmawia
+    # z numerem dokumentu. Za maj żadna metoda dostawy nie wpisuje, więc odmowy nie ma.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 2, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    dowod = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
+
+    wiersze, odmowy = nabycie.wywoz_do_okresu(conn, "2027-03")
+
+    assert wiersze == ()
+    assert len(odmowy) == 1
+    assert dowod in odmowy[0]
+    assert "2027-01" in odmowy[0]
+    assert nabycie.wywoz_do_okresu(conn, "2027-05") == ((), ())
 
 
 def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:

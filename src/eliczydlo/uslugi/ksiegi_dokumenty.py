@@ -1323,17 +1323,33 @@ def _rozlicz_zaliczki_zakupu(
         )
 
 
-def droga_korekty_zaliczki(faktura_id: int) -> str:
+def droga_korekty_zaliczki(conn: sqlite3.Connection, faktura_id: int) -> str:
     """Droga ręczna dla korekty zaliczki (KOR_ZAL), której program jeszcze nie księguje.
 
     Tę samą treść piszą odmowa dekretu, kontrola zamknięcia okresu i bramka miesiąca, żeby żadna nie
     odsyłała gdzie indziej. Dekret ręczny zachowuje kwotę korekty, ale nie zasila rejestru VAT zakupu.
-    Pominięcie nie księguje kwoty wcale, bo to tylko odnotowana decyzja."""
+    Pominięcie nie księguje kwoty wcale, bo to tylko odnotowana decyzja.
+
+    Dowód to wiersz rejestru dokumentów tej faktury. Dokument z KSeF jest od pobrania powiązany z fakturą,
+    więc nie ma go na liście dokumentów leżących; komunikat podaje jego id z tego samego rejestru."""
+    dowod = conn.execute(
+        """
+        SELECT id, numer_dokumentu FROM dokument
+         WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?
+         ORDER BY wersja DESC, id DESC
+         LIMIT 1
+        """,
+        (faktura_id,),
+    ).fetchone()
+    if dowod is None:
+        wskazanie = "ta faktura nie ma wiersza w rejestrze dokumentów"
+    else:
+        wskazanie = f"{dowod[0]} (numer {dowod[1] or 'brak'})"
     return (
         "Droga ręczna: (1) zaksięguj korektę własnym dekretem na dowód tej faktury: "
         "`python -m eliczydlo ksiegi dekret ksieguj --dokument-id D --data-operacji RRRR-MM-DD "
         "--data-ksiegowania RRRR-MM-DD --opis OPIS --pozycja KONTO:Wn:KWOTA --pozycja KONTO:Ma:KWOTA`, "
-        "gdzie D to id dokumentu tej faktury z `python -m eliczydlo dokumenty lezace`. Ten dekret nie zasila "
+        f"gdzie D to id dowodu tej faktury w rejestrze dokumentów: {wskazanie}. Ten dekret nie zasila "
         "rejestru VAT zakupu i nie otwiera rozrachunku z dostawcą, więc VAT korekty i rozliczenie z dostawcą "
         "trzeba uwzględnić osobno. "
         "Albo (2) odnotuj, że korekty nie księgujesz: "
@@ -1459,7 +1475,7 @@ def zadekretuj_fakture_zakupu(
         raise KsiegiError(
             f"Faktura zakupu {faktura['numer_faktury']} jest korektą zaliczki od dostawcy (KOR_ZAL). Korekta "
             "zmienia saldo zaliczki, a program takiej korekty jeszcze nie zdejmuje. Dekret NIE POWSTAŁ. "
-            + droga_korekty_zaliczki(faktura_id),
+            + droga_korekty_zaliczki(conn, faktura_id),
             kod="ksiegi.zakup_korekta_zaliczki_nieobslugiwana",
         )
     if rodzaj == "ZAL":
@@ -1786,8 +1802,17 @@ def _sprawdz_dekret_przed_numerem(
     for schemat, kwoty, data_operacji, data_zaksiegowania_kroku, nip in kroki:
         ksiegi_model.wymagaj_okres_otwarty(conn, data_operacji)
         ksiegi_osoba.wymagaj_obowiazujacej(conn, data_zaksiegowania_kroku)
+        wzor_kroku = ksiegi_dekretacja.schemat(schemat)
+        # Zakładanie konta kontrahenta odmawia PRZED numerem: to samo konto, które założy `zadekretuj`.
+        for wiersz in wzor_kroku.wiersze:
+            if wiersz.analityka_nip and wiersz.konto is not None and (nip or "").strip():
+                ksiegi_rozrachunki.sprawdz_konto_rozrachunkowe(
+                    conn,
+                    nip=str(nip),
+                    konto_syntetyczne=(konta or {}).get(wiersz.rola, wiersz.konto),
+                )
         for pozycja in ksiegi_dekretacja.zbuduj_pozycje(
-            ksiegi_dekretacja.schemat(schemat), kwoty, konta=konta, nip=nip
+            wzor_kroku, kwoty, konta=konta, nip=nip
         ):
             _wymagaj_konto_schematu(conn, pozycja.konto_numer, data_operacji)
 
@@ -2237,7 +2262,15 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 metoda_kasowa=wynik.metoda_kasowa,
             )
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            # Ten sam certyfikat i ta sama odmowa co w torze JDG (`uslugi.faktury.wystaw_i_zaksieguj`):
+            # faktura offline bez numeru KSeF i bez KOD II nie dostaje PDF-u, bo KOD II nie ma czym się podpisać.
+            kod_ii = uslugi_faktury.certyfikat_kod_ii_przy_wystawieniu(
+                cfg, srodowisko_pdf, offline=tryb == "offline"
+            )
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+            bez_pdf = wizualizacja.pdf_bez_kodu_ii(
+                offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
+            )
 
             # Ścieżka PDF, dekret i rejestr VAT w JEDNEJ transakcji — z tego
             # samego powodu, dla którego zrobiła to dla KPiR:
@@ -2259,7 +2292,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                    (str(sciezka_pdf), wynik.faktura_id),
+                    (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
                 )
                 dokument_id = _dowod_faktury(
                     conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
@@ -2289,29 +2322,32 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             # Zapis jest zatwierdzony: błąd PDF albo eksportu nie cofa dekretu ani rejestru VAT.
             # Wraca w `nie_dokonczono`, a zapisane pola zostają.
             niedokonczone: list[str] = []
-            sciezka_wynik: Path | None = sciezka_pdf
-            try:
-                wizualizacja.generuj_pdf(
-                    dane,
-                    wynik.sciezka_xml.read_bytes(),
-                    srodowisko=srodowisko_pdf,
-                    nr_ksef=wynik.nr_ksef,
-                    sciezka_wyjsciowa=sciezka_pdf,
-                    marka=marka,
-                )
-            except Exception as blad_pdf:
-                sciezka_wynik = None
-                niedokonczone.append(
-                    uslugi_faktury.nie_dokonczono_po_wysylce(
-                        conn,
-                        faktura_id=wynik.faktura_id,
-                        numer=wynik.numer,
+            sciezka_wynik: Path | None = None if bez_pdf else sciezka_pdf
+            if not bez_pdf:
+                try:
+                    wizualizacja.generuj_pdf(
+                        dane,
+                        wynik.sciezka_xml.read_bytes(),
+                        srodowisko=srodowisko_pdf,
                         nr_ksef=wynik.nr_ksef,
-                        slad="faktura_dekretacja",
-                        blad=blad_pdf,
-                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        sciezka_wyjsciowa=sciezka_pdf,
+                        marka=marka,
+                        offline=tryb == "offline",
+                        kod_ii=kod_ii,
                     )
-                )
+                except Exception as blad_pdf:
+                    sciezka_wynik = None
+                    niedokonczone.append(
+                        uslugi_faktury.nie_dokonczono_po_wysylce(
+                            conn,
+                            faktura_id=wynik.faktura_id,
+                            numer=wynik.numer,
+                            nr_ksef=wynik.nr_ksef,
+                            slad="faktura_dekretacja",
+                            blad=blad_pdf,
+                            polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        )
+                    )
 
             try:
                 eksportuj_po_zmianie(cfg, conn, rok)
@@ -2831,6 +2867,11 @@ def _dekret_wplaty_obcy(
                    AND a.faktura_sprzedazy_id = l.faktura_id
            )
            AND NOT EXISTS (
+                SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a
+                 WHERE a.pozycja_id = l.pozycja_id AND l.typ = 'zakup'
+                   AND a.faktura_zakupu_id = l.faktura_id
+           )
+           AND NOT EXISTS (
                 SELECT 1 FROM wyciag_pozycja AS w
                  WHERE w.id = l.pozycja_id
                    AND ((l.typ = 'sprzedaz' AND w.faktura_sprzedazy_id = l.faktura_id)
@@ -2862,6 +2903,69 @@ def _dekret_czynny(conn: sqlite3.Connection, dekret_id: int) -> bool:
         ).fetchone()
         is not None
     )
+
+
+def _zapamietaj_wplate_pozycji(
+    conn: sqlite3.Connection,
+    *,
+    pozycja_id: int,
+    typ: str,
+    faktura_id: int,
+    rozrachunek_id: int,
+    zapis_id: int,
+    dekret_id: int,
+    dekret_roznicy_id: int | None,
+    rozliczenie_id: int,
+) -> None:
+    """Powiązanie wpłaty z fakturą pozycji wyciągu, zapisywane w tej samej transakcji co dekret: bez niego kolejne
+    domknięcie po `cofnij` księgowałoby wpłatę drugi raz. Przy ponownym powstaniu po stornie wiersz zastępuje stary.
+    Kwota powiązania to kwota ROZLICZONA (z `rozliczenie_rozrachunku`), a nie kwota dekretu: rozrachunek może mieć
+    mniej do zdjęcia, a ponowne domknięcie rozlicza właśnie tę kwotę."""
+    rozliczona_g = int(
+        conn.execute(
+            "SELECT kwota_grosze FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
+        ).fetchone()[0]
+    )
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja_dekret_wplaty
+            (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id,
+             dekret_id, dekret_roznicy_id, kwota_grosze)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (pozycja_id, typ, faktura_id) DO UPDATE SET
+            rozrachunek_id = excluded.rozrachunek_id,
+            zapis_rozrachunkowy_id = excluded.zapis_rozrachunkowy_id,
+            dekret_id = excluded.dekret_id,
+            dekret_roznicy_id = excluded.dekret_roznicy_id,
+            kwota_grosze = excluded.kwota_grosze
+        """,
+        (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_id, dekret_id, dekret_roznicy_id, rozliczona_g),
+    )
+
+
+def waluta_pozycji_wyciagu(conn: sqlite3.Connection, pozycja_id: int) -> str | None:
+    """Waluta rachunku, z którego poszła pozycja wyciągu (kartoteka), albo `None`, gdy pozycji albo waluty nie ma.
+
+    Rozliczenie dostaje ją jako argument, bo tylko warstwa usług czyta kartotekę rachunków."""
+    wiersz = conn.execute(
+        "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()
+    if wiersz is None:
+        return None
+    return waluta_wyciagu(conn, str(wiersz[0]))
+
+
+def kwota_roznicy_zaplaty_zl(conn: sqlite3.Connection, dekret_roznicy_id: int | None) -> Decimal:
+    """Różnica kursowa już zaksięgowana dekretem `dekret_roznicy_id`, w złotych (dodatnia, koszt).
+
+    Zero, gdy dekretu nie ma albo jest stornowany: wtedy zapłata zdejmuje dług w całości. Dekret różnicy ma dwa
+    zapisy o tej samej kwocie (755 Wn i 130 Ma), więc wystarczy największy z nich."""
+    if dekret_roznicy_id is None or not _dekret_czynny(conn, dekret_roznicy_id):
+        return Decimal("0")
+    grosze = conn.execute(
+        "SELECT COALESCE(MAX(kwota_grosze), 0) FROM zapis WHERE dekret_id = ?", (dekret_roznicy_id,)
+    ).fetchone()[0]
+    return Decimal(int(grosze)) / Decimal(100)
 
 
 def _nip_faktury(
@@ -2897,7 +3001,8 @@ def _roznica_kursowa_zaplaty(
     ust. 4 każe uwzględnić kurs banku. Kwota mniejsza od zobowiązania w złotych nie da się
     odróżnić po kwocie od zapłaty częściowej (albo od przychodu kursowego), więc program nie
     zgaduje i zostawia ją człowiekowi, zamiast zamykać fakturę przed czasem. Rachunek w walucie
-    obcej wymaga kursu NBP z dnia poprzedzającego zapłatę, którego ta droga nie pobiera.
+    obcej odmawia wcześniej, w `domknij_rozrachunki_z_wyciagu`, bo kursu NBP z dnia poprzedzającego zapłatę
+    ta droga nie pobiera. Tu zostaje tylko rachunek bez waluty w kartotece.
     """
     if rozrachunek.rozliczono != 0:
         return (
@@ -2908,11 +3013,11 @@ def _roznica_kursowa_zaplaty(
         "SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja.pozycja_id,)
     ).fetchone()[0]
     waluta_rachunku = waluta_wyciagu(conn, str(rachunek_wlasny))
-    if waluta_rachunku != "PLN":
+    if waluta_rachunku is None:
         return (
-            f"Zapłata faktury w walucie obcej z rachunku w walucie "
-            f"{waluta_rachunku or 'nieznanej'}: program liczy różnicę kursową tylko z zapłaty "
-            "w złotych. Ustaw walutę rachunku w kartotece albo zadekretuj zapłatę ręcznie."
+            "Zapłata faktury w walucie obcej z rachunku bez waluty w kartotece: program nie wie, czy kwota "
+            "to złote, a liczy różnicę kursową tylko z zapłaty w złotych. Ustaw walutę rachunku w kartotece "
+            "albo zadekretuj zapłatę ręcznie."
         )
     roznica = abs(pozycja.kwota) - rozrachunek.pozostalo
     if roznica < 0:
@@ -2936,14 +3041,17 @@ def _zamknij_rozdzielona_zaplate(
     pozycja: ksiegi_rozrachunki.PozycjaWyciaguDoRozliczenia,
     *,
     konta: Mapping[str, str] | None,
+    waluta_pozycji: str | None,
 ) -> list[DomkniecieRozrachunku]:
     """Zdejmuje z ksiąg zapłatę wydatku rozdzieloną na kilka faktur zakupu (C001#9). Każdy przydział to osobny
     dekret zapłaty i osobne rozliczenie rozrachunku tej faktury, z kwotą przydziału. Odmowa jednego przydziału odmawia
-    całą pozycję: rozdział to jedna zapłata z wyciągu, więc nic nie zapisuje się w połowie."""
+    całą pozycję: rozdział to jedna zapłata z wyciągu, więc nic nie zapisuje się w połowie.
+
+    `waluta_pozycji` idzie do `rozlicz`: bez niej limit pozycji traktuje kwotę jak obcą walutę i odmawia drugiej faktury."""
     wzor = ksiegi_dekretacja.schemat("zaplata_dostawcy")
     domkniete: list[DomkniecieRozrachunku] = []
     with transakcja(conn):
-        for faktura_id, kwota in pozycja.przydzialy_zakupu:
+        for faktura_id, przydzial in pozycja.przydzialy_zakupu:
             znaleziony = _rozrachunek_faktury(conn, encja_typ="faktura_zakupu", faktura_id=faktura_id)
             if znaleziony is None:
                 raise KsiegiError(
@@ -2953,42 +3061,106 @@ def _zamknij_rozdzielona_zaplate(
                 )
             rozrachunek_id, _konto = znaleziony
             rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            # Rozliczenia tej faktury z tej pozycji (ręczne albo wcześniejsze domknięcie) zdjęły już część przydziału,
+            # więc domknięcie księguje tylko resztę, tak jak przy pojedynczej fakturze.
+            rozliczone_g = ksiegi_rozrachunki.rozliczone_z_pozycji(
+                conn, pozycja_id=pozycja.pozycja_id, encja_typ="faktura_zakupu", faktura_id=faktura_id
+            )
+            kwota = przydzial - Decimal(rozliczone_g) / Decimal(100)
+            if _dekret_wplaty_obcy(conn, pozycja_id=pozycja.pozycja_id, typ="zakup", faktura_id=faktura_id) is not None:
+                raise KsiegiError(
+                    "Wpłata tej pozycji ma czynny dekret, który zdjął dług innej faktury zakupu, a pozycja nie jest już "
+                    "do niej przypisana. Najpierw storno tego dekretu, potem domknięcie.",
+                    kod="ksiegi.rozdzial_dekret_obcy",
+                )
+            powiazana = _wplata_pozycji(conn, pozycja_id=pozycja.pozycja_id, typ="zakup", faktura_id=faktura_id)
             if rozrachunek.pozostalo < kwota:
                 raise KsiegiError(
                     f"Faktura zakupu #{faktura_id}: w księgach zostało {rozrachunek.pozostalo} zł, a przydział to {kwota} zł. "
                     "Zapłata nie zdejmie więcej, niż jest do zapłaty.",
                     kod="ksiegi.rozdzial_nadmiarowy",
                 )
-            nip = _nip_faktury(conn, tabela="faktura_zakupu", kolumna="sprzedawca_nip", faktura_id=faktura_id)
-            wplata = ksiegi_dekretacja.zadekretuj(
-                conn,
-                wzor=wzor,
-                kwoty=KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=kwota),
-                data_operacji=pozycja.data_waluty,
-                data_zaksiegowania=pozycja.data_waluty,
-                opis=f"Wyciąg: {pozycja.opis}".strip(),
-                nip=nip,
-                dokument_id=None,
-                konta=konta,
-            )
-            if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
-                raise RuntimeError(
-                    f"Schemat {wzor.nazwa!r} nie dał zapisu rozrachunkowego, więc nie ma czym rozliczyć "
-                    f"rozrachunku {rozrachunek_id}. Rozdział pozycji wyciągu {pozycja.pozycja_id} został wycofany."
+            if powiazana is not None and _dekret_czynny(conn, int(powiazana["dekret_id"])):
+                # Ta sama wpłata tej faktury już zdjęła dług. `ksiegi rozrachunki cofnij` zdjął tylko rozliczenie, zapis
+                # został, więc ponowne domknięcie rozlicza ten zapis. Drugi dekret zdjąłby dług ponownie.
+                if int(powiazana["rozrachunek_id"]) != rozrachunek_id:
+                    raise KsiegiError(
+                        f"Wpłata tej pozycji już zdjęła dług faktury zakupu #{faktura_id} z rozrachunku "
+                        f"{int(powiazana['rozrachunek_id'])}, a faktura ma dziś rozrachunek {rozrachunek_id}. "
+                        "Program nie wybiera, który dług zdjąć; sprawdź dekrety tej faktury.",
+                        kod="ksiegi.rozdzial_rozrachunek_zmieniony",
+                    )
+                zapis_id = int(powiazana["zapis_rozrachunkowy_id"])
+                zapis_g = int(conn.execute("SELECT kwota_grosze FROM zapis WHERE id = ?", (zapis_id,)).fetchone()[0])
+                uznane_inne = ksiegi_rozrachunki.rozliczone_z_pozycji(
+                    conn,
+                    pozycja_id=pozycja.pozycja_id,
+                    encja_typ="faktura_zakupu",
+                    faktura_id=faktura_id,
+                    pomin_zapis_id=zapis_id,
                 )
-            rozliczenie_id = ksiegi_rozrachunki.rozlicz(
-                conn,
-                rozrachunek_id=rozrachunek_id,
-                zapis_id=wplata.zapis_rozrachunkowy_id,
-                kwota=kwota,
-                wyciag_pozycja_id=pozycja.pozycja_id,
-            )
+                # Przydział zmieniony po zaksięgowaniu wpłaty nie może zdjąć długu z nową kwotą pod starą wpłatą.
+                if int(przydzial.scaleb(2)) - uznane_inne != zapis_g:
+                    raise KsiegiError(
+                        f"Przydział tej pozycji dla faktury zakupu #{faktura_id} ma {przydzial} zł, a wpłata zaksięgowana "
+                        f"dekretem {int(powiazana['dekret_id'])} ma {Decimal(zapis_g) / 100} zł. "
+                        f"Najpierw storno dekretu {int(powiazana['dekret_id'])}, potem domknięcie.",
+                        kod="ksiegi.rozdzial_przydzial_zmieniony",
+                    )
+                rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                    conn,
+                    rozrachunek_id=rozrachunek_id,
+                    zapis_id=zapis_id,
+                    kwota=kwota,
+                    wyciag_pozycja_id=pozycja.pozycja_id,
+                    waluta_pozycji=waluta_pozycji,
+                )
+                dekret_id = int(powiazana["dekret_id"])
+            else:
+                nip = _nip_faktury(conn, tabela="faktura_zakupu", kolumna="sprzedawca_nip", faktura_id=faktura_id)
+                wplata = ksiegi_dekretacja.zadekretuj(
+                    conn,
+                    wzor=wzor,
+                    kwoty=KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=kwota),
+                    data_operacji=pozycja.data_waluty,
+                    data_zaksiegowania=pozycja.data_waluty,
+                    opis=f"Wyciąg: {pozycja.opis}".strip(),
+                    nip=nip,
+                    dokument_id=None,
+                    konta=konta,
+                )
+                if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                    raise RuntimeError(
+                        f"Schemat {wzor.nazwa!r} nie dał zapisu rozrachunkowego, więc nie ma czym rozliczyć "
+                        f"rozrachunku {rozrachunek_id}. Rozdział pozycji wyciągu {pozycja.pozycja_id} został wycofany."
+                    )
+                rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                    conn,
+                    rozrachunek_id=rozrachunek_id,
+                    zapis_id=wplata.zapis_rozrachunkowy_id,
+                    kwota=kwota,
+                    wyciag_pozycja_id=pozycja.pozycja_id,
+                    waluta_pozycji=waluta_pozycji,
+                )
+                # Powiązanie w tej samej transakcji co dekret, żeby po `cofnij` domknięcie nie księgowało wpłaty drugi raz.
+                _zapamietaj_wplate_pozycji(
+                    conn,
+                    pozycja_id=pozycja.pozycja_id,
+                    typ="zakup",
+                    faktura_id=faktura_id,
+                    rozrachunek_id=rozrachunek_id,
+                    zapis_id=wplata.zapis_rozrachunkowy_id,
+                    dekret_id=wplata.dekret_id,
+                    dekret_roznicy_id=None,
+                    rozliczenie_id=rozliczenie_id,
+                )
+                dekret_id = wplata.dekret_id
             domkniete.append(
                 DomkniecieRozrachunku(
                     pozycja_id=pozycja.pozycja_id,
                     faktura_id=faktura_id,
                     rozrachunek_id=rozrachunek_id,
-                    dekret_id=wplata.dekret_id,
+                    dekret_id=dekret_id,
                     rozliczenie_id=rozliczenie_id,
                     kwota=kwota,
                 )
@@ -3037,9 +3209,27 @@ def domknij_rozrachunki_z_wyciagu(
         for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
             conn, od=od, do=do
         ):
+            # Kwota z rachunku w walucie obcej to nie złote, a program nie przelicza kursu. Odmowa stoi przed każdą
+            # ścieżką (pierwsze domknięcie, ponowne, przydział), więc żadna z nich nie zrobi z tej kwoty dekretu
+            # ani nie zdejmie nią długu.
+            waluta_pozycji = waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+            if waluta_pozycji not in (None, "PLN"):
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Pozycja wyciągu {pozycja.pozycja_id} to zapłata z rachunku w walucie obcej ({waluta_pozycji}), "
+                            f"na kwotę {abs(pozycja.kwota)} {waluta_pozycji}. Program nie przelicza kursu, więc nie księguje "
+                            "tej kwoty jako złotych i nie zdejmuje długu. Dekret NIE POWSTAŁ. Zadekretuj zapłatę ręcznie, "
+                            "w złotych po kursie z dnia zapłaty, a potem rozlicz rozrachunek ręcznie: "
+                            f"`ksiegi rozrachunki rozlicz --pozycja {pozycja.pozycja_id}`."
+                        ),
+                    )
+                )
+                continue
             if pozycja.przydzialy_zakupu:
                 try:
-                    domkniete.extend(_zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta))
+                    domkniete.extend(_zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta, waluta_pozycji=waluta_pozycji))
                 except KsiegiError as odmowa:
                     pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
                 continue
@@ -3082,7 +3272,7 @@ def domknij_rozrachunki_z_wyciagu(
                     )
                 )
                 continue
-            rozrachunek_id, _konto = znaleziony
+            rozrachunek_id, konto_rozrachunku = znaleziony
 
             # Ręczne rozliczenie tej wpłaty z `wyciag_pozycja_id` już zdjęło część przydziału. Domknięcie
             # księguje więc tylko resztę, a nie całą pozycję drugi raz.
@@ -3203,6 +3393,8 @@ def domknij_rozrachunki_z_wyciagu(
                             zapis_id=int(powiazana["zapis_rozrachunkowy_id"]),
                             kwota=kwota_powiazana,
                             wyciag_pozycja_id=pozycja.pozycja_id,
+                            roznica_kursowa=kwota_roznicy_zaplaty_zl(conn, powiazana["dekret_roznicy_id"]),
+                            waluta_pozycji=waluta_pozycji,
                         )
                 except KsiegiError as odmowa:
                     pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
@@ -3286,6 +3478,8 @@ def domknij_rozrachunki_z_wyciagu(
                         nip=nip,
                         dokument_id=None,
                         konta=konta,
+                        # Wpłata zdejmuje dług z konta, na którym leży rozrachunek faktury (może być założone starym kluczem).
+                        konto_rozrachunku=konto_rozrachunku,
                     )
                     if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
                         # Odmowa, nie `continue`: schemat wpłaty BEZ wiersza
@@ -3328,39 +3522,23 @@ def domknij_rozrachunki_z_wyciagu(
                         zapis_id=wplata.zapis_rozrachunkowy_id,
                         kwota=None,
                         wyciag_pozycja_id=pozycja.pozycja_id,
+                        roznica_kursowa=roznica_kursowa,
+                        waluta_pozycji=waluta_pozycji,
                     )
                     # Powiązanie zapisywane w tej samej transakcji co dekret: bez niego kolejne domknięcie po `cofnij`
                     # księgowałoby wpłatę drugi raz. Przy ponownym powstaniu po stornie wiersz zastępuje stary.
                     # Kwota powiązania to kwota ROZLICZONA (z `rozliczenie_rozrachunku`), a nie kwota dekretu: rozrachunek może
                     # mieć mniej do zdjęcia, a ponowne domknięcie rozlicza właśnie tę kwotę.
-                    rozliczona_g = int(
-                        conn.execute(
-                            "SELECT kwota_grosze FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
-                        ).fetchone()[0]
-                    )
-                    conn.execute(
-                        """
-                        INSERT INTO wyciag_pozycja_dekret_wplaty
-                            (pozycja_id, typ, faktura_id, rozrachunek_id, zapis_rozrachunkowy_id,
-                             dekret_id, dekret_roznicy_id, kwota_grosze)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT (pozycja_id, typ, faktura_id) DO UPDATE SET
-                            rozrachunek_id = excluded.rozrachunek_id,
-                            zapis_rozrachunkowy_id = excluded.zapis_rozrachunkowy_id,
-                            dekret_id = excluded.dekret_id,
-                            dekret_roznicy_id = excluded.dekret_roznicy_id,
-                            kwota_grosze = excluded.kwota_grosze
-                        """,
-                        (
-                            pozycja.pozycja_id,
-                            typ,
-                            faktura_id,
-                            rozrachunek_id,
-                            wplata.zapis_rozrachunkowy_id,
-                            wplata.dekret_id,
-                            roznica_dekret_id,
-                            rozliczona_g,
-                        ),
+                    _zapamietaj_wplate_pozycji(
+                        conn,
+                        pozycja_id=pozycja.pozycja_id,
+                        typ=typ,
+                        faktura_id=faktura_id,
+                        rozrachunek_id=rozrachunek_id,
+                        zapis_id=wplata.zapis_rozrachunkowy_id,
+                        dekret_id=wplata.dekret_id,
+                        dekret_roznicy_id=roznica_dekret_id,
+                        rozliczenie_id=rozliczenie_id,
                     )
             except KsiegiError as odmowa:
                 # Odmowa domenowa jednej pozycji (zamknięty okres, brak NIP-u, rozliczenie) nie
@@ -3515,8 +3693,10 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
          WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL)
         UNION ALL
         SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?
+        UNION ALL
+        SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?
         """,
-        (pozycja_id, pozycja_id),
+        (pozycja_id, pozycja_id, pozycja_id),
     ).fetchone()
     if przypisana is not None:
         raise KsiegiError(

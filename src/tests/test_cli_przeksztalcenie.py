@@ -140,7 +140,7 @@ def test_drugi_spis_tego_samego_roku_to_odmowa_z_komunikatem_a_nie_sladem_stosu(
 def _zasiej_srodki_trwale(repo: Path) -> None:
     _zasiej_remanent_poczatkowy(repo)
     conn = db.polacz(repo / "dane" / "k.db")
-    kpir_srodki_trwale.przyjmij_srodek_trwaly(
+    laptop = kpir_srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Laptop roboczy",
         kst="491",
@@ -149,7 +149,7 @@ def _zasiej_srodki_trwale(repo: Path) -> None:
         stawka_amortyzacji_roczna=Decimal("0.20"),
         data_nabycia=date(2026, 9, 10),
     )
-    kpir_srodki_trwale.przyjmij_srodek_trwaly(
+    drukarka = kpir_srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Drukarka",
         kst="491",
@@ -167,6 +167,9 @@ def _zasiej_srodki_trwale(repo: Path) -> None:
         stawka_amortyzacji_roczna=Decimal("0.20"),
         data_nabycia=date(2027, 7, 2),
     )
+    # Wykaz bierze wydatki na nabycie z osobnego pola, a nie z wartości początkowej. Kupione składniki mają obie kwoty równe.
+    kpir_srodki_trwale.uzupelnij_dane_jpk_st(conn, laptop, wydatki_nabycia=Decimal("12000"))
+    kpir_srodki_trwale.uzupelnij_dane_jpk_st(conn, drukarka, wydatki_nabycia=Decimal("3000"))
     conn.close()
 
 

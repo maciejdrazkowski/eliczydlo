@@ -480,6 +480,37 @@ def test_rozliczenie_wyniku_odmawia_przy_saldzie_zerowym(spolka) -> None:
     assert exc.value.kod == "ksiegi.brak_wyniku_do_rozliczenia"
 
 
+def test_drugi_podzial_z_wczesniejsza_data_odmawia_przed_dekretem(spolka) -> None:
+    """Przeniesienie 860 na 801 z 30.06 zdjęło 100 000 zł z 860. Drugi podział z 15.06 widzi na 860 nadal
+    100 000 zł (saldo na 15.06 nie zna przeniesienia z 30.06), więc bez tej odmowy zdjęłby je drugi raz.
+    Odmowa przychodzi przed dekretem: liczba dekretów i saldo 860 zostają bez zmian."""
+    conn, okres_1, okres_2 = spolka
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    uslugi_ksiegi.rozlicz_wynik_finansowy(
+        conn,
+        kontekst=kontekst_testowy("podział wyniku"),
+        data_operacji=date(2028, 6, 30),
+        konto_docelowe="801",
+        opis="Uchwała nr 1/2028 — zysk na kapitał zapasowy",
+    )
+    dekrety_przed = conn.execute("SELECT count(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as exc:
+        uslugi_ksiegi.rozlicz_wynik_finansowy(
+            conn,
+            kontekst=kontekst_testowy("podział wyniku"),
+            data_operacji=date(2028, 6, 15),
+            konto_docelowe="820",
+            opis="Uchwała nr 2/2028 — poprawiona data",
+        )
+    assert exc.value.kod == "ksiegi.podzial_wyniku_pozniejszy"
+    assert conn.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
+    zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres_2)
+    assert _saldo(zestawienie, "860") == Decimal("0")
+
+
 def test_rozliczenie_odmawia_konta_spoza_820_i_801_bez_dekretu(spolka) -> None:
     """Konto podziału wyniku to 820 albo 801. Inne konto nie jest rozliczeniem wyniku, więc
     odmowa przychodzi przed jakimkolwiek dekretem, także przed sprawdzeniem salda 860."""

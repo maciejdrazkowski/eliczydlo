@@ -87,6 +87,8 @@ RODZAJE: frozenset[str] = frozenset(
         "podsumowanie_email",
         "aktualizacja_sprawdz",
         "ksef_wniosek_certyfikat",
+        "bank_rozstrzygnij",
+        "bank_roznica_uzupelnij",
     }
 )
 
@@ -158,6 +160,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "plan_id": "int",
         "srodowisko": "str?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
         "data_wystawienia_nadpisana": "data?",
         "data_sprzedazy_nadpisana": "data?",
@@ -179,6 +182,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "gtu": "str?",
         "tp": "bool?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
@@ -216,6 +220,26 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Zapłata z rachunku w walucie faktury idzie przez kurs NBP, a strona nie ma sieci, więc zleca rozstrzygnięcie
+    # i uzupełnienie różnicy workerowi. Kwoty i kurs idą napisem z formularza (adapter je parsuje jak okno),
+    # a odmowa domeny kończy zadanie stanem `blad`.
+    "bank_rozstrzygnij": {
+        "pozycja_id": "int",
+        "faktura_id": "int",
+        "typ": "str",
+        "kurs_platnosci": "str?",
+        "zaplata_mpp": "bool?",
+        "kwota_waluty": "str?",
+        "data_zlecenia": "str?",
+        "zgoda_na_nadplate": "bool?",
+        "potwierdz_srodek_trwaly": "bool?",
+    },
+    "bank_roznica_uzupelnij": {
+        "pozycja_id": "int",
+        "kurs_platnosci": "str?",
+        "kwota_waluty": "str?",
+        "potwierdz_srodek_trwaly": "bool?",
+    },
     # Wycena zobowiązań na dzień bilansowy bierze kursy NBP z sieci (`kursy.nbp.kurs_obowiazujacy`), więc strona
     # tylko zleca. Okres wskazuje tylko identyfikator, a dzień bilansowy adapter bierze z okresu.
     "wycena_zobowiazan_walutowych": {"okres_id": "int"},

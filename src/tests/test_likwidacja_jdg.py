@@ -29,6 +29,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -470,6 +471,15 @@ def _profil_formy(conn: sqlite3.Connection, forma: str, zaliczki_sposob: str | N
     )
 
 
+def _maly_podatnik_2027(conn: sqlite3.Connection) -> None:
+    """Kwartalne za 2027 r. (poza rokiem startu 2026) przysługują małemu podatnikowi: limit 2 000 000 euro × 4,2500 =
+    8 500 000 zł, a przychód 2026 r. 100 000 zł się w nim mieści."""
+    podatki_maly.zapisz_kurs(
+        conn, rok=2027, kurs=Decimal("4.2500"), tabela="191/A/NBP/2026", data_publikacji=date(2026, 10, 1)
+    )
+    podatki_maly.zapisz_przychod(conn, rok=2026, kwota=Decimal("100000"))
+
+
 def test_konsekwencje_2026_to_vat_z_bez_terminu_i_informacja_o_spisie(tmp_path, conn: sqlite3.Connection):
     zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path), conn, date(2026, 12, 31))
 
@@ -523,6 +533,7 @@ def test_kwartalny_platnik_konczy_zaliczka_za_kwartal_zakonczenia(tmp_path, conn
     (środa, art. 44 ust. 6 ustawy o PIT). Zaliczki miesięczne za lipiec nie ma."""
     koniec = date(2027, 7, 15)
     _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+    _maly_podatnik_2027(conn)
 
     zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=koniec), conn, koniec)
 
@@ -530,16 +541,34 @@ def test_kwartalny_platnik_konczy_zaliczka_za_kwartal_zakonczenia(tmp_path, conn
     assert not any("2027-07" in z and "Zaliczka" in z for z in zdania)
 
 
+def test_kwartalne_bez_przychodu_za_poprzedni_rok_nie_daja_terminu_ostatniej_zaliczki(
+    tmp_path, conn: sqlite3.Connection
+):
+    """Bez przychodu za 2026 r. program nie wie, czy kwartalne przysługują (limit małego podatnika), więc zdanie o
+    ostatniej zaliczce podaje powód zamiast terminu 20.10.2027."""
+    koniec = date(2027, 7, 15)
+    _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+
+    zdania = uslugi_zakonczenie.konsekwencje_zakonczenia(_cfg(tmp_path, zakonczenie=koniec), conn, koniec)
+
+    zaliczka = next(z for z in zdania if z.startswith("Zaliczka PIT-36L"))
+    assert "program nie podaje terminu" in zaliczka
+    assert "wymagają przychodu za 2026 r." in zaliczka
+    assert "2027-10-20" not in zaliczka
+
+
 def test_skrzynka_zostawia_zaliczke_kwartalna_po_zakonczeniu_w_lipcu(tmp_path, conn: sqlite3.Connection):
     """Kwartalny płatnik kończy 15.07.2027. Skrzynka nie przerywa na lipcu: zaliczka za III kwartał (wrzesień
     zamyka kwartał) płatna do 20.10.2027 (środa) zostaje, a za IV kwartał już nie ma żadnej."""
     koniec = date(2027, 7, 15)
     _profil_formy(conn, "liniowy", zaliczki_sposob="kwartalne")
+    _maly_podatnik_2027(conn)
 
     terminy = uslugi_skrzynka.terminy_podmiotu(_cfg(tmp_path, zakonczenie=koniec), conn, date(2027, 8, 1))
 
     zaliczki = [(t.data, t.opis) for t in terminy if t.opis.startswith("Zaliczka PIT-36L")]
-    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za kwartał")]
+    # Wpłata 20.10.2027 to zaliczka za III kwartał 2027 (okres 2027-09), tak jak w opisie terminu.
+    assert zaliczki == [(date(2027, 10, 20), "Zaliczka PIT-36L za III kwartał 2027")]
 
 
 def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Connection):

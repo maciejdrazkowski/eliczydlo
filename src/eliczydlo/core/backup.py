@@ -5,7 +5,7 @@ Projekt — trzy zasady:
 1. Żywy `dane/eliczydlo.db` NIGDY nie jest synchronizowany bezpośrednio
    przez klienta chmury. Do celu idą wyłącznie zrzuty zrobione
    `VACUUM INTO` (bezpieczne przy otwartej bazie, SQLite ≥3.27) plus
-   eksporty tekstowe z `dane/eksport/`.
+   eksporty tekstowe z `dane/eksport/` i załączniki z `dane/zalaczniki/`.
 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem — transport
    to rclone, szyfrowanie to remote rclone typu `crypt` nałożony na cel
    docelowy. Ten program NIE zakłada tego remote'u i NIE zna hasła

@@ -17,9 +17,10 @@
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
   {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, wybrana="" if zmiana else "miesieczna", prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
-  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
+  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana or korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
+  {{ wybor("wczesniejsza_dzialalnosc", "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
   {% if zmiana %}{{ wybor("podstawa_przejscia", "Podstawa przejścia (powrót z kwartalnych na miesięczne, art. 99 ust. 3c–5 ustawy o VAT)", podstawy_przejscia, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— nie podano —") }}{% endif %}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
@@ -103,14 +104,14 @@
   </details>
   <details class="sekcja">
     <summary>Zaplanuj zmianę profilu</summary>
-    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia zakończonych miesięcy. W razie potrzeby skorzystaj z korekty deklaracji.</p>
+    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz rozliczeń zakończonych miesięcy. Zmiana formy od 1 stycznia przestawia też profile tego roku, a gdy za zamknięte miesiące złożono DRA, program ostrzega o korekcie.</p>
     {% call formularz("/profile-podatkowe/zaplanuj", "wynik-zaplanuj", token_zaplanuj, "Zaplanuj zmianę profilu") %}
       {{ pola_profilu("zaplanuj-", zmiana=True) }}
     {% endcall %}
   </details>
   <details class="sekcja">
     <summary>Popraw błędnie wpisany profil</summary>
-    <p class="przytlumiony">Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres obowiązywania, bez nowego wpisu. Odmowa, gdy za okres profilu jest już złożony JPK albo zeznanie PIT, bo złożony plik zostaje bez zmian. Zmiana od nowej daty to „Zaplanuj zmianę profilu”. Puste pole zostawia zapisaną wartość; NIP i odpowiedź o wyłączeniach czyści się osobnym zaznaczeniem. Metodę kasową korekta przyjmuje tylko wtedy, gdy zapisanej jeszcze nie ma; jej zmienia sekcja niżej.</p>
+    <p class="przytlumiony">Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres obowiązywania, bez nowego wpisu. Odmowa, gdy za okres profilu jest już złożony JPK albo zeznanie PIT, bo złożony plik zostaje bez zmian. Sama odpowiedź o wcześniejszej działalności przechodzi także po złożeniu, bo nie zmienia złożonego pliku. Zmiana od nowej daty to „Zaplanuj zmianę profilu”. Puste pole zostawia zapisaną wartość; NIP i odpowiedź o wyłączeniach czyści się osobnym zaznaczeniem. Metodę kasową korekta przyjmuje tylko wtedy, gdy zapisanej jeszcze nie ma; jej zmienia sekcja niżej.</p>
     {% call formularz("/profile-podatkowe/popraw", "wynik-popraw", token_popraw, "Popraw profil") %}
       {{ wybor("profil_id", "Profil do poprawienia", profile_do_popraw, pusta="— wybierz profil —") }}
       {{ pola_profilu("popraw-", zmiana=True, korekta=True) }}
@@ -155,6 +156,19 @@
       <button type="submit">Pokaż wpisaną podstawę</button>
     </form>
     <div id="wynik-podstawa-odczyt" aria-live="polite"></div>
+  </details>
+  <details class="sekcja">
+    <summary>Przychód roku poprzedniego dla limitu małego podatnika</summary>
+    <p class="przytlumiony">Gdy w programie nie ma ewidencji za rok poprzedni (KPiR, zamknięcia roku ani rejestru VAT), program nie zna przychodu i nie zgaduje limitu. Podatnik wpisuje przychód za ten rok wraz z należnym VAT (art. 5a pkt 20 ustawy o PIT); przy zwolnieniu z VAT przychód bez VAT. Do limitu liczy się większa z kwot: ewidencja albo wpisana. Wpisana kwota nie może być niższa od ewidencji; zawyżone potwierdzenie da się obniżyć, ale nie poniżej ewidencji.</p>
+    {% call formularz("/profile-podatkowe/przychod-malego", "wynik-przychod", token_przychod, "Zapisz przychód") %}
+      {{ pole("rok", "Rok przychodu (rok przed rokiem zaliczek)", rok_przychodu_domyslny, typ="number", prefiks="przychod-") }}
+      {{ pole("kwota", "Przychód wraz z należnym VAT (zł)", wymagane=True, podpowiedz="np. 120000,00", prefiks="przychod-") }}
+    {% endcall %}
+    <form method="get" action="/profile-podatkowe/przychod-odczyt" hx-get="/profile-podatkowe/przychod-odczyt" hx-target="#wynik-przychod-odczyt">
+      {{ pole("rok", "Rok przychodu (odczyt do limitu)", rok_przychodu_domyslny, typ="number", prefiks="przychod-odczyt-") }}
+      <button type="submit">Pokaż przychód</button>
+    </form>
+    <div id="wynik-przychod-odczyt" aria-live="polite"></div>
   </details>
   <details class="sekcja">
     <summary>Zerowa sprzedaż VAT za rok</summary>

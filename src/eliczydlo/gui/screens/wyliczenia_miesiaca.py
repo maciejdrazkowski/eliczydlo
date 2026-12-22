@@ -164,7 +164,7 @@ class EkranWyliczeniaMiesiaca(QWidget):
         self._baner = QLabel()
         self._baner.setWordWrap(True)
 
-        self._karta_pit = _KartaPozycji("PIT-36L")
+        self._karta_pit = _KartaPozycji("Zaliczka PIT")
         self._karta_skladka = _KartaPozycji("Składka zdrowotna")
         self._karta_vat = _KartaPozycji("VAT")
         #: Karty w kolejności rysowania — SLOTY, nie nazwane podatki.

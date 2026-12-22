@@ -1749,13 +1749,13 @@ def ustaw_zwolnienie_art21(
         if umowa.rodzaj == "umowa_o_dzielo":
             raise NieprawidloweDaneError(
                 "Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154 ustawy o PIT: te punkty "
-                "wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek "
+                "wymieniają stosunek pracy, pracę nakładczą, zlecenie z art. 13 pkt 8, pozarolniczą działalność i zasiłek "
                 "macierzyński, a dzieła nie. Oświadczenia nie zapisano.",
                 kod="place.zwolnienie",
             )
         if umowa.rodzaj == "powolanie":
             raise NieprawidloweDaneError(
-                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
+                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy i zlecenia (art. 13 pkt 8), "
                 "nie członka zarządu.",
                 kod="place.zwolnienie",
             )
@@ -4777,12 +4777,13 @@ def ustaw_autorskie_pozycji_listy_plac(
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT p.lista_plac_id, p.umowa_placowa_id, p.autorskie, p.kup_autorski, p.brutto, p.rodzaj_umowy, "
-            "l.status FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
+            "p.zwolniony_art21, p.zwolniony_152_154, l.status "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
             (pozycja_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
-        lista_id, umowa_id, obecny, kup_autorski, brutto, rodzaj, status = wiersz
+        lista_id, umowa_id, obecny, kup_autorski, brutto, rodzaj, zwolniony_21, zwolniony_152, status = wiersz
         if rodzaj == "umowa_o_dzielo":
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} to dzieło. Dzieło z przeniesieniem praw autorskich idzie do wiersza 9, "
@@ -4803,6 +4804,19 @@ def ustaw_autorskie_pozycji_listy_plac(
         if kwota > Decimal(brutto):
             raise NieprawidloweDaneError(
                 f"Brutto z praw autorskich ({kwota} zł) jest większe od brutto pozycji nr {pozycja_id} ({brutto} zł).",
+                kod="place.autorskie",
+            )
+        # KUP 50 % liczy się z przychodu z tych praw, więc nie może przekraczać połowy ich opodatkowanej części.
+        # Opodatkowana część kwoty to ta sama proporcja, co przy P_34 (`_autorski_opodatkowany`), bo zwolnienie z art. 21
+        # idzie z brutto pozycji. Tolerancja grosza mieści zaokrąglenie KUP.
+        brutto_dec = Decimal(brutto)
+        zwolniony = min(Decimal(zwolniony_21) + Decimal(zwolniony_152), brutto_dec)
+        opodatkowana = Decimal(0) if brutto_dec <= 0 else kwota * (brutto_dec - zwolniony) / brutto_dec
+        if 2 * Decimal(kup_autorski) - opodatkowana > Decimal("0.01"):
+            raise NieprawidloweDaneError(
+                f"Brutto z praw autorskich ({kwota} zł) jest za małe wobec KUP 50 % zapisanego przy naliczeniu "
+                f"({kup_autorski} zł): KUP nie może przekraczać połowy przychodu z tych praw, a opodatkowana część "
+                f"kwoty to {opodatkowana.quantize(Decimal('0.01'))} zł. Wpisz brutto z tych praw, z którego liczono KUP.",
                 kod="place.autorskie",
             )
         nowa = str(kwota.quantize(Decimal("0.01")))
@@ -5583,8 +5597,9 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
     - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`);
     - pozycja bez rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go
       nie zgaduje), dzieło z prawami autorskimi, którego przychód idzie do wiersza 9 (art. 18 ustawy o PIT), a program
-      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw (pozycja sprzed migracji 0343, kolumna
-      `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`).
+      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw przy stosunku pracy (wiersz 1; pozycja
+      sprzed migracji 0343, kolumna `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`). Zlecenie
+      i powołanie z KUP twórcy kwoty brutto nie potrzebują: ich wiersz nie ma P_34 ani P_35.
     Miesiące PPK po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
     blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
     granica = dzis.strftime("%Y-%m")
@@ -5624,7 +5639,8 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
             bez_rodzaju.setdefault(p.ubezpieczony_id, []).append(p)
         elif p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             dziela.setdefault(p.ubezpieczony_id, []).append(p)
-        elif p.kup_autorski and not p.autorskie:
+        elif p.rodzaj == "umowa_o_prace" and p.kup_autorski and not p.autorskie:
+            # Kwota z praw autorskich idzie tylko do wiersza 1; zlecenie i powołanie jej nie wpisują.
             bez_autorskich.setdefault(p.ubezpieczony_id, []).append(p)
     for pozycje in bez_rodzaju.values():
         _dodaj_blokade(
@@ -7869,8 +7885,9 @@ def _informacja(
             # KUP autorski bez brutto z tych praw (pozycja sprzed 0343) też wskazuje na prawa, więc odmowa idzie tą samą drogą.
             bez_wiersza_9.append(p)
             continue
-        if p.kup_autorski and not p.autorskie:
-            # KUP 50 % bez brutto z praw autorskich: P_35 bez P_34 zaniżałby przychód, a kwoty nie wylicza się z KUP.
+        if p.rodzaj == "umowa_o_prace" and p.kup_autorski and not p.autorskie:
+            # KUP 50 % bez brutto z praw autorskich w wierszu 1: P_35 bez P_34 zaniżałby przychód, a kwoty nie wylicza się z KUP.
+            # Zlecenie i powołanie z tym KUP idą do wiersza 6 bez P_34 i P_35, więc brak kwoty ich nie blokuje.
             bez_autorskich.append(p)
             continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:

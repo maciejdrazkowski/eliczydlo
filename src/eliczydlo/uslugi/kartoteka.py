@@ -36,6 +36,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     podmioty_znacznika,
 )
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -553,6 +554,15 @@ def dodaj_szablon(
     return szablon_id
 
 
+@dataclass(frozen=True)
+class WynikZnacznikow:
+    """Zapis odpowiedzi JST i GV szablonu: szablon po zapisie i plany czekające, których nagłówek dostał te same
+    odpowiedzi (numery, rosnąco). Pusta krotka znaczy, że szablon nie ma planu czekającego."""
+
+    szablon: fak_kartoteka.SzablonCykliczny
+    plany: tuple[int, ...]
+
+
 def ustaw_znaczniki_szablonu(
     conn: sqlite3.Connection,
     szablon_id: int,
@@ -564,9 +574,11 @@ def ustaw_znaczniki_szablonu(
     gv_nip: str | None,
     gv_nazwa: str | None,
     kontekst: Kontekst,
-) -> fak_kartoteka.SzablonCykliczny:
-    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Ta sama usluga dla CLI,
-    okna i strony; odmowa, gdy brakuje odpowiedzi albo podmiotu przy „tak”."""
+) -> WynikZnacznikow:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu z wpisem w dzienniku. Te same odpowiedzi idą do
+    nagłówków planów czekających tego szablonu, bo plan niesie podmioty na fakturę w sobie, a nie w szablonie.
+    Plany wystawiane, wystawione i odrzucone zostają jak były. Ta sama usluga dla CLI, okna i strony; odmowa, gdy
+    brakuje odpowiedzi albo podmiotu przy „tak”."""
     with operacja(conn, kontekst), transakcja(conn):
         przed = _szablon_lub_odmowa(conn, szablon_id)
         fak_kartoteka.ustaw_znaczniki(
@@ -579,8 +591,18 @@ def ustaw_znaczniki_szablonu(
             gv_nip=gv_nip,
             gv_nazwa=gv_nazwa,
         )
-        # „po” czytane z bazy po zapisie, nie z argumentów: wpis pokazuje to, co zostało w szablonie.
+        # „po” czytane z bazy po zapisie, nie z argumentów: wpis i plany dostają to, co zostało w szablonie.
         po = _szablon_lub_odmowa(conn, szablon_id)
+        plany = fak_kartoteka.ustaw_znaczniki_planow_czekajacych(
+            conn,
+            szablon_id,
+            jst=po.jst,
+            jst_nip=po.jst_nip,
+            jst_nazwa=po.jst_nazwa,
+            gv=po.gv,
+            gv_nip=po.gv_nip,
+            gv_nazwa=po.gv_nazwa,
+        )
         dziennik.zapisz(
             conn,
             operacja="szablon_cykliczny_znaczniki",
@@ -589,7 +611,17 @@ def ustaw_znaczniki_szablonu(
             dane_przed=_znaczniki_do_dziennika(przed),
             dane_po=_znaczniki_do_dziennika(po),
         )
-        return po
+        if plany:
+            # Numery planów czekających, których nagłówek dostał nowe odpowiedzi: bez tego wpisu zmiana planu nie miałaby śladu.
+            dziennik.zapisz(
+                conn,
+                operacja="szablon_cykliczny_plany_znaczniki",
+                encja="szablon_cykliczny",
+                encja_id=szablon_id,
+                dane_przed=None,
+                dane_po={"plany_czekajace": list(plany)},
+            )
+    return WynikZnacznikow(szablon=po, plany=plany)
 
 
 def _znaczniki_do_dziennika(szablon: fak_kartoteka.SzablonCykliczny) -> dict[str, Any]:
@@ -961,8 +993,19 @@ def cofnij_plan_do_czeka(
 ) -> None:
     """Jawny powrót planu `wystawiana` do `czeka`, gdy wiadomo, że faktura do
     KSeF nie doszła (albo nigdy nie wyszła): `wznow_plan_faktury` po
-    rozstrzygnięciu. Tylko z tym dowodem; bez niego plan zostaje `wystawiana`."""
+    rozstrzygnięciu. Tylko z tym dowodem; bez niego plan zostaje `wystawiana`.
+
+    Szkic z próbą wysyłki nie wraca do `czeka`: czyszczenie `faktura_id` zostawiłoby plan bez
+    związku z fakturą, którą można wysłać ponownie, a następne zatwierdzenie wystawiłoby drugą."""
     with operacja(conn, kontekst), transakcja(conn):
+        plan = _plan_lub_odmowa(conn, plan_id)
+        if plan.faktura_id is not None and ksef_proba.ma_probe(conn, plan.faktura_id):
+            raise FakturyError(
+                f"Plan nr {plan_id} ma szkic {plan.numer} z próbą wysyłki, więc nie wraca do `czeka`. "
+                f"Ponów wysyłkę: `python -m eliczydlo faktury ponow-wysylke --id {plan.faktura_id}`, "
+                f"a potem wznów plan: `faktury plan wznow --id {plan_id}`.",
+                kod="kartoteka.cofnij_z_proba",
+            )
         if not _zapisz_powrot_do_czeka(conn, plan_id, powod=powod):
             raise FakturyError(
                 f"Plan nr {plan_id} nie jest w trakcie wystawiania, więc nie ma czego cofnąć.",
@@ -1037,6 +1080,42 @@ def zwiaz_plan_z_faktura(conn: sqlite3.Connection, plan_id: int, numer: str) -> 
         )
 
 
+def _wymagaj_bez_szkicu_po_probie(conn: sqlite3.Connection, plan_id: int) -> None:
+    """Plan `czeka` nie niesie `faktura_id` (cofnięcie go czyści), więc powiązanie z fakturą zostaje tylko w dzienniku
+    (`plan_faktury_powiazany`). Gdy któraś z tych faktur wyszła albo ma próbę wysyłki, zatwierdzenie wystawiłoby
+    drugą fakturę tej samej sprzedaży, więc odmowa przed rezerwacją numeru.
+
+    Szkic `robocza` bez próby nie wyszedł, więc zatwierdzenie podejmuje ten sam numer i nie dubluje sprzedaży."""
+    for (faktura_id,) in conn.execute(
+        "SELECT DISTINCT json_extract(dane_po, '$.faktura_id') FROM dziennik_zdarzen "
+        "WHERE operacja = 'plan_faktury_powiazany' AND encja = 'plan_faktury' AND encja_id = ?",
+        (plan_id,),
+    ).fetchall():
+        if faktura_id is None:
+            continue
+        wiersz = conn.execute(
+            "SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()
+        if wiersz is None:
+            continue
+        numer, status = wiersz[0], wiersz[1]
+        if status == "robocza" and not ksef_proba.ma_probe(conn, int(faktura_id)):
+            continue
+        if status == "robocza":
+            opis = (
+                f"szkic {numer} (id={faktura_id}) ma próbę wysyłki bez wyniku. Ponów wysyłkę: "
+                f"`python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`"
+            )
+        else:
+            opis = f"faktura {numer} (id={faktura_id}) ma status {status!r} i jest już w obiegu"
+        raise FakturyError(
+            f"Plan nr {plan_id} ma już fakturę tej sprzedaży: {opis}. Druga faktura z tego planu "
+            "zdublowałaby sprzedaż. Plan nie zostanie zatwierdzony; odrzuć go (`faktury plan odrzuc --id "
+            f"{plan_id}`) po wyjaśnieniu tej faktury.",
+            kod="kartoteka.szkic_po_probie_planu",
+        )
+
+
 def oznacz_wystawiana(conn: sqlite3.Connection, plan_id: int, *, kontekst: Kontekst) -> None:
     """Przejście `czeka` -> `wystawiana` tuż PRZED krokiem, którego nie
     da się cofnąć (rezerwacja numeru i KSeF). Plan już `wystawiana`
@@ -1045,7 +1124,9 @@ def oznacz_wystawiana(conn: sqlite3.Connection, plan_id: int, *, kontekst: Konte
     (`WHERE status = 'czeka'`), więc wyścig dwóch poleceń przechodzi
     najwyżej raz."""
     with operacja(conn, kontekst), transakcja(conn):
-        _plan_lub_odmowa(conn, plan_id)
+        plan = _plan_lub_odmowa(conn, plan_id)
+        if plan.status == "czeka":
+            _wymagaj_bez_szkicu_po_probie(conn, plan_id)
         cur = conn.execute(
             "UPDATE plan_faktury SET status = 'wystawiana', "
             "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
