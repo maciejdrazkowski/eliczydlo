@@ -418,13 +418,22 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
 
 
 def _nazwy_wzorcowe() -> dict[str, str]:
-    """Numer i nazwa konta z planu wzorcowego. Konto w księgach jest wzorcowe, gdy ma te samą nazwę."""
+    """Numer i nazwa konta z planu wzorcowego. Nazwa rozstrzyga tylko dla numerów z `_NUMERY_Z_NAZWA`."""
     return {w["numer"]: w["nazwa"] for w in plan_kont.wczytaj_seed()}
 
 
+#: Numery, przy których nazwa konta rozstrzyga, czy jest wzorcowe: jednostka zakłada własne konta pod tymi
+#: numerami (246 „Pożyczki dla pracowników”, 821 „Zaliczka własna”), a plan mapuje je na inne pozycje.
+#: Pozostałe numery mapuje się po samym numerze, tak jak na scal-08, więc zmiana nazwy w planie wzorcowym
+#: (np. 139) nie odbiera pozycji sprawozdania.
+_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"246", "821"})
+
+
 def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
-    """Konto o numerze z planu wzorcowego i jego nazwie. Numer z pliku mapowania wiąże się tylko z takim kontem;
-    konto własne o tym samym numerze (np. 246 „Pożyczki dla pracowników”) nie idzie tam po numerze."""
+    """Czy konto jest wzorcowe, czyli wiąże je plik mapowania. Dla numerów spoza `_NUMERY_Z_NAZWA` liczy się sam
+    numer. Dla 246 i 821 liczy się też nazwa: konto własne o tym numerze nie idzie tam po numerze."""
+    if konto.numer not in _NUMERY_Z_NAZWA:
+        return True
     return _nazwy_wzorcowe().get(konto.numer) == konto.nazwa
 
 
@@ -505,7 +514,7 @@ def _z_kontami_jednostki(
             if konto.numer in znane:
                 odebrane.add(konto.numer)
             dopisywane.setdefault(konto.sprawozdanie_jak, []).append(konto.numer)
-        elif not konto.analityczne and konto.numer in znane and wzorcowe.get(konto.numer) != konto.nazwa:
+        elif not konto.analityczne and konto.numer in znane and not _jest_wzorcowe(konto):
             raise KsiegiError(
                 f"Konto {konto.numer} („{konto.nazwa}”) ma numer, który plan mapuje na "
                 f"„{wzorcowe.get(konto.numer, '?')}” w zał. 5. Program nie przejmuje go po cichu. Wskaż pozycję: "
