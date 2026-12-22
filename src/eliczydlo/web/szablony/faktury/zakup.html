@@ -27,10 +27,12 @@
     <input type="text" id="z_kraj" name="kraj_dostawcy" required>
     <label for="z_nr_vat">Numer VAT usługodawcy</label>
     <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
+    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza)</label>
+    <input type="text" id="z_adres" name="adres_dostawcy" placeholder="ulica, kod i miejscowość">
     <label for="z_wystawienia">Data wystawienia</label>
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
-    <label for="z_zaplaty">Data zapłaty</label>
-    <input type="date" id="z_zaplaty" name="data_zaplaty" required>
+    <label for="z_zaplaty">Data zapłaty (przy dostawie towaru art. 17 puste, gdy jeszcze nie zapłacono)</label>
+    <input type="date" id="z_zaplaty" name="data_zaplaty">
     <label for="z_wykonania">Data wykonania usługi</label>
     <input type="date" id="z_wykonania" name="data_wykonania" required>
     <label for="z_waluta">Waluta</label>
@@ -51,11 +53,12 @@
     <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "vat"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (VAT)</button>
     <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia (art. 11a ust. 2 ustawy o PIT). Kurs VAT: średni NBP z ostatniego dnia roboczego przed dniem obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); dzień obowiązku to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Od 1.01.2027 zwolnienie u usługodawcy wyłącza import (art. 17 ust. 1k ustawy o VAT); wtedy kurs VAT nie jest potrzebny.</p>
     <label><input type="checkbox" name="towar_art17" value="tak"> Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5; zamiast importu usług)</label>
-    <label for="z_stawka">Stawka VAT dostawy towaru (tylko przy art. 17 ust. 1 pkt 5; program nie zna klasyfikacji towaru)</label>
+    <label for="z_stawka">Stawka VAT (import usług: wymagana; dostawa towaru tylko przy art. 17 ust. 1 pkt 5, program nie zna klasyfikacji towaru)</label>
     <select id="z_stawka" name="stawka_vat">
       <option value="" selected>— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
+    <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
@@ -111,6 +114,18 @@
     <button type="submit">Zapisz prawo do odliczenia</button>
   </form>
   <div id="wynik-odliczenie-importu" aria-live="polite"></div>
+  <h3>Adres dostawcy zapisany bez niego</h3>
+  <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
+  <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <label for="ad-faktura">Id faktury zakupu</label>
+    <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
+    <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
+    <input type="text" id="ad-adres" name="adres" required>
+    <button type="submit">Zapisz adres dostawcy</button>
+  </form>
+  <div id="wynik-adres-dostawcy" aria-live="polite"></div>
 </section>
   <section id="reguly-zakupu" aria-labelledby="naglowek-reguly">
     <h2 id="naglowek-reguly">Reguły zakupu</h2>

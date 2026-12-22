@@ -90,9 +90,13 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     else:
         linie.append(f"Nowe faktury: {len(nowe)}. Kwarantanna (błąd XSD): {len(kwarantanna)}.")
     linie.append(f"Pominięte (już znane): {tekst(wynik.get('juz_znane_pominiete'))}.")
+    konflikty = _lista(wynik.get("konflikty_rejestru"))
+    linie.append(f"Konflikt z rejestrem dokumentów (nie wstawiono): {len(konflikty)}.")
     linie += [f"NOWA {numer}" for numer in nowe]
     linie += [f"KWARANTANNA {numer}" for numer in kwarantanna]
+    linie += [f"KONFLIKT {opis}" for opis in konflikty]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
+    linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie
 
 
@@ -153,6 +157,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
         linie.append(f"ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik['odmowa_kpir']}")
     if wynik.get("nie_dokonczono"):
         linie.append(f"NIE DOKOŃCZONO po wysyłce do KSeF: {wynik['nie_dokonczono']}")
+    if w.get("ostrzezenie_pliku_upo"):
+        linie.append(f"OSTRZEŻENIE (plik UPO, wystawienie zostaje): {w['ostrzezenie_pliku_upo']}")
     if wynik.get("ostrzezenie_zapisu"):
         linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:
@@ -221,6 +227,15 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
             f"Kurs VAT (art. 31a ustawy o VAT): {tekst(wynik.get('kurs_vat'))} "
             f"(z NBP, tabela {tekst(wynik.get('tabela_vat'))} z dnia {tekst(wynik.get('data_publikacji_vat'))})."
         )
+    return linie
+
+
+def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
+    linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
+    if wynik.get("rejestr_vat_id") is not None:
+        linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
+    else:
+        linie.append("Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl).")
     return linie
 
 
@@ -315,6 +330,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,
     "cit_kurs_art38ae": _cit_kurs_art38ae,

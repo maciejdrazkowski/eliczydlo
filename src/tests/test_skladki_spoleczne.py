@@ -577,11 +577,46 @@ def test_zbieg_bez_podstawy_z_etatu_w_miesiacu_otwartym_odmawia(tmp_path: Path):
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_zbieg_zamkniety_miesiac_bez_podstawy_zostaje_bez_zmian(tmp_path: Path):
-    """Miesiąc zamknięty w KPiR już wyszedł: zbieg bez podstawy z etatu daje zero,
-    bez odmowy, jak przed wprowadzeniem warunku."""
+def test_zbieg_zamkniety_miesiac_bez_podstawy_odmawia_jak_otwarty(tmp_path: Path):
+    """Zamknięcie miesiąca w KPiR nie potwierdza zbiegu. Grudzień 2026 zamknięty, zbieg, brak
+    podstawy z etatu: odmowa, tak jak w miesiącu otwartym. Zbiegu bez podstawy nie wolno przyjąć
+    za pokrycie, więc zero zł za ten miesiąc (dawne zachowanie) było błędem."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
+    conn.commit()
+
+    with pytest.raises(PodatkiError, match="podstawy emerytalnej i rentowej z etatu") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zbieg_zamkniety_miesiac_z_podstawa_ponizej_minimum_odmawia(tmp_path: Path):
+    """Grudzień 2026 zamknięty, zbieg, podstawa z etatu 2 403,00 zł to połowa minimum 2026 (4 806,00 zł).
+    Zbieg nie zachodzi, bo osoba podlega też emerytalnemu z działalności: odmowa, zero nie."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa_er_z_etatu="2403.00",
+    )
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
+    conn.commit()
+
+    with pytest.raises(PodatkiError, match="niższa niż minimalne wynagrodzenie 4806") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zbieg_zamkniety_miesiac_z_podstawa_rowna_minimum_potwierdza_zbieg(tmp_path: Path):
+    """Grudzień 2026 zamknięty, podstawa z etatu 4 806,00 zł (równa minimum 2026) potwierdza zbieg:
+    składki z działalności zero, bez odmowy."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa_er_z_etatu="4806.00",
+    )
     conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
     conn.commit()
 
@@ -1336,22 +1371,45 @@ def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
 
 
 def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
+    """C295#1: walidacja miesiąca i kwoty ma być sprawdzana na miesiącu, który program odmawia
+    (Mły ZUS Plus od 13.07.2026). Na miesiącu liczonym z kartoteki odmowa "program liczy sam"
+    zasłoniąaby brak walidacji, bo test przechodziłby bez niej. Każdy przypadek ma sprawdzoną treść
+    błędu: format RRRR-MM dla złego miesiąca, a dla kwoty dodatnią i z groszami."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
 
-    for miesiac, kwota in (
-        ("2026-7", Decimal("1234.56")),
-        ("2026-13", Decimal("1234.56")),
-        ("2026-07", Decimal("0")),
-        ("2026-07", Decimal("-10.00")),
-        ("2026-07", Decimal("1234.567")),
+    for miesiac, kwota, komunikat in (
+        ("2026-7", Decimal("1234.56"), "RRRR-MM"),
+        ("2026-13", Decimal("1234.56"), "RRRR-MM"),
+        ("2026-07", Decimal("0"), "dodatnia i podana z groszami"),
+        ("2026-07", Decimal("-10.00"), "dodatnia i podana z groszami"),
+        ("2026-07", Decimal("1234.567"), "dodatnia i podana z groszami"),
     ):
-        with pytest.raises(NieprawidloweDaneError):
+        with pytest.raises(NieprawidloweDaneError, match=komunikat):
             skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac=miesiac, kwota=kwota)
 
     wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
     conn.close()
     assert wierszy == 0
+
+
+def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):
+    """C064#12: pełny ZUS od 13.07.2026 z podstawą 6 000,00 zł, wyższą niż najniższa 5 652,00 zł.
+    Program nie ma reguły proporcji dla takiej podstawy za część miesiąca, więc odmawia jako
+    `OdmowaPierwszegoMiesiaca`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
+    Dni: 19 z 31 (13-31.07). Przed poprawką odmowa była zwykłym `PodatkiError`, którego kwota ręczna nie odblokowywała."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
+
+    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07")
+    conn.close()
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("1234.56")
 
 
 def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
@@ -1389,6 +1447,36 @@ def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path)
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
     conn.close()
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_preferencja_od_15_dnia_liczy_24_od_nastepnego_miesiaca(tmp_path: Path):
+    """C065#6: ulga od 15.03.2025 (start w trakcie miesiąca). Marzec 2025 nie jest pełnym miesiącem z limitu,
+    więc miesiąc nr 1 to kwiecień 2025, a miesiąc nr 24 to marzec 2027. Marzec 2027 przechodzi: podstawa
+    1 485,00 zł = 30% minimalnego 2027 (4 950 zł x 30%), E 1 485,00 x 19,52% = 289,87 zł, R 1 485,00 x 8% = 118,80 zł.
+    Kwiecień 2027 to miesiąc nr 25 i odmowa przed kwotami. Start 1.03.2025 daje odwrotnie: luty 2027 to miesiąc 24,
+    marzec 2027 to miesiąc 25."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 15), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 15), do=None)
+
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as kwiecien:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-04")
+    conn.close()
+    assert (marzec.podstawa, marzec.emerytalne, marzec.rentowe) == (
+        Decimal("1485.00"), Decimal("289.87"), Decimal("118.80"),
+    )
+    assert kwiecien.value.kod == "podatki.preferencja_24_miesiace"
+
+    (tmp_path / "pierwszy").mkdir()
+    conn, uid = _baza(tmp_path / "pierwszy")
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 1), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 1), do=None)
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-02")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    conn.close()
+    assert luty.podstawa == Decimal("1485.00")
 
 
 def test_podzial_okresu_preferencyjnego_ciagnie_ulge_i_24_miesiace(tmp_path: Path):
@@ -1914,6 +2002,44 @@ def test_poprawa_podstawy_z_potwierdzeniem_przelicza_oplacony_miesiac(tmp_path: 
     assert styczen.emerytalne == Decimal("1175.06")
 
 
+def test_dni_dzialalnosci_odejmuja_zawieszenie(tmp_path: Path):
+    """C064#6: okres otwarty od 1.01.2025, zawieszenie 1.07-31.12.2025. Działalność prowadzona
+    1.01-30.06: 31 + 28 + 31 + 30 + 31 + 30 = 181 dni. Mianownik art. 18c ust. 4 to 181, a nie 365
+    dni kartoteki."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _zawieszenie(conn, date(2025, 7, 1), date(2025, 12, 31))
+
+    dni = skladki_spoleczne.dni_dzialalnosci_w_roku(conn, 2025)
+    conn.close()
+    assert dni == 181
+
+
+def test_zawieszenie_poza_okresem_nie_odejmuje_dni(tmp_path: Path):
+    """Strażnik C064#6: okres zamknięty 1.01-30.06.2025, zawieszenie od 1.07.2025 leży poza okresem,
+    więc nic nie odejmuje: 181 dni. Odejmowanie całego zawieszenia roku (184 dni) dałoby -3."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1), do=date(2025, 6, 30))
+    _zawieszenie(conn, date(2025, 7, 1), date(2025, 12, 31))
+
+    dni = skladki_spoleczne.dni_dzialalnosci_w_roku(conn, 2025)
+    conn.close()
+    assert dni == 181
+
+
+def test_zawieszenie_zjada_60_dni_warunku_mzp(tmp_path: Path):
+    """C064#6: w 2025 okres 1.01 otwarty, zawieszenie 1.02-31.12.2025. Działalność trwa tylko
+    1-31.01, czyli 31 dni z 365 kalendarzowych. Warunek art. 18c ust. 11 pkt 3 (60 dni) odmawia.
+    Przed poprawką 365 dni przechodziło i odmowy nie było."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2025, 1, 1))
+    _zawieszenie(conn, date(2025, 2, 1), date(2025, 12, 31))
+
+    with pytest.raises(PodatkiError, match="co najmniej 60 dni"):
+        skladki_spoleczne._warunki_mzp_ust11(conn, uid, 2025, date(2026, 1, 1))
+    conn.close()
+
+
 def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
     """Wakacje 12.2026 przy składkach preferencyjnych (art. 18d w zw. z art. 18a): podstawa 30% z 4806 zł
     = 1441,80 zł, choć zadeklarowano 2000 zł. Emerytalna 1441,80 × 19,52% = 281,44 zł, rentowa × 8% = 115,34 zł.
@@ -1927,3 +2053,117 @@ def test_wakacje_przy_skladkach_preferencyjnych_z_budzetu(tmp_path: Path):
     assert wynik.podstawa == Decimal("1441.80")
     assert (wynik.budzet_emerytalne, wynik.budzet_rentowe) == (Decimal("281.44"), Decimal("115.34"))
     assert (wynik.suma, wynik.fp_fs) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_wyliczenie_dwoch_miesiecy_wakacji_w_roku_odmawia(tmp_path: Path):
+    """C064#9: wpisy wakacji za marzec i listopad 2026 sprzed kontroli zapisu (wstawione wprost do bazy)
+    za pełny ZUS 05 10 00, podstawa 5 652 zł. Marzec i listopad odmawiają, zanim zwolnienie trafi na budżet.
+    Luty 2026 bez wakacji liczy się normalnie: E 5 652,00 x 19,52% = 1 103,27 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    for od, do in ((date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 11, 1), date(2026, 11, 30))):
+        conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11") as marzec:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-02")
+    conn.close()
+    assert marzec.value.kod == "podatki.ulga_wakacje_drugi_miesiac"
+    assert (luty.podstawa, luty.emerytalne) == (Decimal("5652.00"), Decimal("1103.27"))
+
+
+def test_dwie_ulgi_preferencyjne_na_jednym_okresie_licza_od_pierwszej(tmp_path: Path):
+    """C064#8: jeden okres z dwiema ulgami preferencyjnymi, od 1.01.2025 i od 1.01.2026. Licznik idzie od
+    1.01.2025 (art. 18a ust. 1 u.s.u.s.): grudzień 2026 to miesiąc nr 24 i przechodzi, styczeń 2027 to nr 25
+    i odmawia. Podstawa 1 441,80 zł = 30% minimalnego 2026 (4 806 zł x 30%). Zerowanie licznika przez późniejszą
+    ulgę przepuściłoby styczeń 2027 jako miesiąc nr 13."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 1, 1), podstawa="1441.80")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 1, 1), do=None)
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=None)
+
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as styczen:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-01")
+    conn.close()
+    assert grudzien.podstawa == Decimal("1441.80")
+    assert styczen.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_roczna_podstawa_ponad_limit_przycina_emerytalne_i_rentowe(tmp_path: Path):
+    """C064#10: podstawa 30 000 zł przez cały 2026 rok (05 10). Kwota ograniczenia rocznej podstawy 2026 to
+    282 600 zł (30 x 9 420 zł, rejestr reguł). Wrzesień: 9 x 30 000 = 270 000 zł, wszystko w limicie: E 5 856,00,
+    R 2 400,00. Październik: zostało 282 600 - 270 000 = 12 600 zł, więc E 12 600 x 19,52% = 2 459,52 i
+    R 12 600 x 8% = 1 008,00. Listopad i grudzień: limit wyczerpany, E i R zero. Wypadkowa idzie od pełnej
+    podstawy w każdym miesiącu (art. 19 ust. 1 i 3 u.s.u.s. obejmują tylko emerytalne i rentowe), więc jest taka sama w listopadzie i we wrześniu."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="30000.00")
+
+    wrzesien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    pazdziernik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert (wrzesien.emerytalne, wrzesien.rentowe) == (Decimal("5856.00"), Decimal("2400.00"))
+    assert (pazdziernik.emerytalne, pazdziernik.rentowe) == (Decimal("2459.52"), Decimal("1008.00"))
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert (grudzien.emerytalne, grudzien.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert listopad.wypadkowe == wrzesien.wypadkowe > Decimal("0.00")
+
+
+def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
+    """C064#10: w rocznej podstawie liczy się też etat z kartoteki podstaw z etatu (art. 19 ust. 1 u.s.u.s.,
+    osoba, nie płatnik). Jan-wrzesień po 30 000 zł = 270 000 zł. Październik to zbieg z etatem 12 600 zł: z
+    działalności zdrowotna, a etat wchodzi do sumy. Listopad 30 000 zł ma wtedy 282 600 - 282 600 = 0 zł
+    do limitu, więc emerytalne i rentowe zero. Bez etatu w sumie zostałoby 12 600 zł: E 2 459,52."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 9, 30), podstawa="30000.00")
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 10, 1), do=date(2026, 10, 31),
+        zakres=("zdrowotne",), podstawa_er_z_etatu="12600.00",
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 11, 1), podstawa="30000.00")
+
+    zbieg = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    conn.close()
+    assert zbieg.emerytalne == Decimal("0.00")
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+
+
+def test_usuniecie_blednej_ulgi_wakacji_odblokowuje_miesiac(tmp_path: Path):
+    """C064#9 i C065#9: wpisy wakacji za marzec i listopad 2026 odmawiają obu miesięcy. Usunięcie wpisu
+    listopadowego (`usun_ulge`, bez rozliczonego miesiąca, więc bez potwierdzenia) przywraca liczenie. Marzec
+    idzie na budżet z podstawą 60% prognozy 5 652 zł: E 5 652 x 19,52% = 1 103,27 zł, suma 0,00 zł. Listopad
+    bez wakacji liczy się zwykle: E 1 103,27 zł, z budżetu 0,00 zł. Usunięcie ulgi, której nie ma, to odmowa."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00")
+    ids: dict[str, int] = {}
+    for miesiac, (od, do) in (
+        ("marzec", (date(2026, 3, 1), date(2026, 3, 31))),
+        ("listopad", (date(2026, 11, 1), date(2026, 11, 30))),
+    ):
+        kursor = conn.execute(
+            "INSERT INTO ulga_skladkowa (okres_ubezpieczenia_id, rodzaj, obowiazuje_od, obowiazuje_do, "
+            "podstawa_prawna, byly_pracodawca) VALUES (?, 'wakacje_skladkowe', ?, ?, 'test', NULL)",
+            (okres, od.isoformat(), do.isoformat()),
+        )
+        ids[miesiac] = kursor.lastrowid
+    with pytest.raises(PodatkiError, match="2026-03, 2026-11"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+
+    usunieta = podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    with pytest.raises(NieprawidloweDaneError, match="nie istnieje"):
+        podatki_ubezpieczenie.usun_ulge(conn, ulga_id=ids["listopad"])
+    conn.close()
+    assert usunieta.obowiazuje_od == date(2026, 11, 1)
+    assert (marzec.budzet_emerytalne, marzec.suma) == (Decimal("1103.27"), Decimal("0.00"))
+    assert (listopad.emerytalne, listopad.budzet_emerytalne) == (Decimal("1103.27"), Decimal("0.00"))

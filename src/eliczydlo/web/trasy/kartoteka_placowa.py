@@ -146,6 +146,14 @@ def _opcje_kup_z_uslugi(na_dzien: date) -> tuple[tuple[str, str, str], ...]:
     return tuple((kup, etykieta, " ".join(dla[kup])) for kup, etykieta in _kup(na_dzien))
 
 
+def _wybor_wymagany(wartosc: str, nazwa: str) -> str:
+    """Pole wyboru, którego brak w formularzu to odmowa, a nie wartość domyślna: pusty „— wybierz —”
+    nie staje się ani jednym płatnikiem PIT-2, ani „nie” przy wniosku z art. 31c."""
+    if not wartosc.strip():
+        raise ValueError(f"Wybierz: {nazwa}. Program nie zgaduje tej wartości.")
+    return wartosc.strip()
+
+
 def _tak_nie_z_formularza(wartosc: str) -> bool | None:
     """Pole tak/nie formularza: brak wyboru to `None`. Usługa decyduje, czy go brak jest odmową."""
     return {"tak": True, "nie": False}.get(wartosc)
@@ -411,8 +419,8 @@ def dodaj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
-            pit2_platnikow=int(pit2_platnikow or "1"),
-            wniosek_31c=wniosek_31c == "tak",
+            pit2_platnikow=int(_wybor_wymagany(pit2_platnikow, "liczba płatników PIT-2")),
+            wniosek_31c=_wybor_wymagany(wniosek_31c, "wniosek o niepobieranie zaliczek (art. 31c)") == "tak",
             zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
             dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
             ppk=ppk,
@@ -445,8 +453,8 @@ def skoryguj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
-    pit2_platnikow: str = Form("1"),
-    wniosek_31c: str = Form("nie"),
+    pit2_platnikow: str = Form(""),
+    wniosek_31c: str = Form(""),
     zarzad_inny_platnik: str = Form(""),
     dzielo_na_rzecz_pracodawcy: str = Form(""),
     ppk: str = Form(""),
@@ -466,6 +474,8 @@ def skoryguj_umowe(
                 "kod tytułu": kod_tytulu,
                 "KUP": kup,
                 "PIT-2": pit2,
+                "liczba płatników PIT-2": pit2_platnikow,
+                "wniosek o niepobieranie zaliczek": wniosek_31c,
                 "PPK": ppk,
                 "data początku": obowiazuje_od,
             }
@@ -482,7 +492,7 @@ def skoryguj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
-            pit2_platnikow=int(pit2_platnikow or "1"),
+            pit2_platnikow=int(pit2_platnikow),
             wniosek_31c=wniosek_31c == "tak",
             zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
             dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
@@ -689,16 +699,18 @@ def podstawa_etatu_strona(
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"miesiąc od": miesiac_od, "kwota": kwota})
+        koniec = koniec_miesiaca_okna(miesiac_do, bez_konca)
         okno_id = polecenia.zapisz_podstawe_etatu(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: podstawa z etatu osoby nr {ubezpieczony_id} od {miesiac_od.strip()}"),
             ubezpieczony_id=ubezpieczony_id,
             miesiac_od=miesiac_od.strip(),
-            miesiac_do=koniec_miesiaca_okna(miesiac_do, bez_konca),
+            miesiac_do=koniec,
             kwota_tekst=kwota.strip(),
         )
-        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} (okno nr {okno_id})."
+        # Komunikat podaje zapisany koniec, a nie tylko początek: użytkownik widzi, czy okno trwa.
+        return f"Zapisano podstawę z etatu od {miesiac_od.strip()} do {koniec or 'bez końca'} (okno nr {okno_id})."
 
     return uruchom(
         request,
@@ -1225,7 +1237,6 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             ("ZUA", "ZUA (ubezpieczenia społeczne i zdrowotne)"),
             ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
-            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
         "umowy": [
             {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
@@ -1233,5 +1244,4 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             if umowa.kod_tytulu is not None
         ],
         "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
-        "spolka": polecenia.zpa_dostepne(kon.cfg),
     }

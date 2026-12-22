@@ -18,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.core import db
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
@@ -27,7 +29,7 @@ _KONIEC = date(2027, 12, 31)
 
 @pytest.fixture
 def spolka_z_okresem(tmp_path: Path) -> Path:
-    """Spółka z okresem 2027 i bez żadnej polityki rachunkowości."""
+    """Spółka z okresem 2027, planem kont z analityką 405.EMER i bez żadnej polityki rachunkowości."""
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -41,6 +43,20 @@ def spolka_z_okresem(tmp_path: Path) -> Path:
         "--config", str(plik), "ksiegi", "okres", "otworz",
         "--nazwa", "2027", "--od", _START.isoformat(), "--do", _KONIEC.isoformat(),
     ]) == 0
+    conn = db.polacz(wynik.sciezka_bazy)
+    uslugi_ksiegi.zasiej_plan_kont(
+        conn, kontekst=kontekst_testowy("plan kont"), obowiazuje_od=_START
+    )
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("plan kont"),
+        numer="405.EMER",
+        nazwa="Składki emerytalne",
+        rodzaj="wynikowe",
+        typ_salda="Wn",
+        obowiazuje_od=_START,
+    )
+    conn.close()
     return plik
 
 
@@ -93,3 +109,9 @@ def test_konto_emerytalne_spoza_analityki_405_odmawia(spolka_z_okresem: Path, ca
 
 def test_konto_emerytalne_z_analityka_405_zapisuje(spolka_z_okresem: Path) -> None:
     assert _ustal(spolka_z_okresem, "--konto-emerytalne", "405.EMER") == 0
+
+
+def test_konto_emerytalne_spoza_planu_kont_odmawia(spolka_z_okresem: Path, capsys) -> None:
+    with pytest.raises(ValueError, match="nie ma w planie kont"):
+        _ustal(spolka_z_okresem, "--konto-emerytalne", "405.EMRE")
+    _brak_polityki_na_dzien(spolka_z_okresem, capsys)

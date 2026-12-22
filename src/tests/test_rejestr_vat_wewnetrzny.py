@@ -77,6 +77,21 @@ def test_towar_500_zl_daje_k19_500_i_k20_115(conn):
     assert tuple(wiersz) == ("500.00", "115.00", None, None, "WEW/2026/0001")
 
 
+def test_zapis_dokumentu_zostawia_wpis_w_dzienniku_z_kwotami(conn):
+    # Przekazanie 500,00 zł × 23 % = 115,00 zł (ręcznie): zapis idzie do dziennika w tej samej transakcji.
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.zapis'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, dane_po = wpisy[0]
+    po = json.loads(dane_po)
+    assert (encja, encja_id) == ("rejestr_vat_wewnetrzny", wynik.rejestr_id)
+    assert po["dowod_sprzedazy"] == "WEW/2026/0001"
+    assert (Decimal(po["k_19"]), Decimal(po["k_20"])) == (Decimal("500.00"), Decimal("115.00"))
+
+
 def test_numer_dokumentu_rosnie_w_roku(conn):
     _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")
     wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="10,00", stawka="23", odliczenie="tak")
@@ -222,6 +237,24 @@ def test_anulowanie_zostawia_slad_w_dzienniku_z_kwotami_i_powodem(conn):
     assert przed["anulowany_powod"] is None
     assert (przed["k_19"], przed["k_20"]) == ("5000.00", "1150.00")
     assert json.loads(po) == {"dowod_sprzedazy": "WEW/2026/0001", "anulowany_powod": "pomyłka: 5000 zamiast 500"}
+
+
+def test_zapis_dokumentu_zostawia_wpis_w_dzienniku_z_numerem_i_kwotami(conn):
+    """Zapis WEW wpisuje do dziennika numer, okres i kwoty K w tej samej transakcji (AGENTS, reguła 3).
+    Ręcznie: przekazanie 500,00 zł na 23 % z prawem do odliczenia: VAT 115,00 zł, K_19 500,00, K_20 115,00."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.zapis'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, po = wpisy[0]
+    assert (encja, encja_id) == ("rejestr_vat_wewnetrzny", wynik.rejestr_id)
+    po = json.loads(po)
+    assert po["dowod_sprzedazy"] == "WEW/2026/0001"
+    assert po["k_19"] == "500.00"
+    assert po["k_20"] == "115.00"
 
 
 def _zloz_jpk(conn, rodzaj: str, okres: str, status: str = "przyjete") -> None:

@@ -31,11 +31,21 @@
 {% endif %}
 <section aria-labelledby="naglowek-zdarzenia">
   <h2 id="naglowek-zdarzenia">Zdarzenia podmiotu</h2>
+  {% if zdarzenia_do_wycofania %}
+  <p>Zapisana data z błędem (np. zły rok) przestaje liczyć terminy po wycofaniu. Wpis zostaje w dzienniku.</p>
+  <form method="post" action="/skrzynka/zdarzenie/wycofanie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofanie }}">
+    <label>Zapisana data <select name="wpis" required>{% for z in zdarzenia_do_wycofania %}<option value="{{ z.id }}">{{ z.tekst }}</option>{% endfor %}</select></label>
+    <button class="przycisk" type="submit">Wycofaj datę</button>
+  </form>
+  {% endif %}
   <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki, uchwałę zatwierdzającą sprawozdanie albo wykreślenie z KRS. Program liczy terminy z tych dat, a od dnia wykreślenia nie rodzi okresów.</p>
   <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zdarzenie }}">
     <label>Rodzaj <select name="rodzaj" required>
+      <option value="" disabled selected>— wybierz rodzaj —</option>
       <option value="wpis_krs">wpis do KRS</option>
       <option value="zbycie_udzialow">zbycie udziałów</option>
       <option value="zmiana_krs">zmiana w KRS</option>
@@ -60,6 +70,7 @@
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
     <label>Dzień otwarcia <input type="date" name="data" required></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <label>Potwierdzenie: wpisz dokładnie „OTWORZ LIKWIDACJE” i dzień otwarcia (np. OTWORZ LIKWIDACJE 2027-09-30) <input type="text" name="potwierdzenie" required autocomplete="off"></label>
     <button class="przycisk" type="submit">Otwórz likwidację</button>
   </form>
 </section>

@@ -41,6 +41,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -285,7 +286,7 @@ class PanelXmlPit36(QGroupBox):
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, lambda _entity_id: self.wyczysc())
         self._selektor_rok = QSpinBox()
-        self._selektor_rok.setRange(2020, 2100)
+        self._selektor_rok.setRange(dolna_granica_roku(rok_domyslny), 2100)
         self._selektor_rok.setValue(rok_domyslny)
         self._przycisk = QPushButton("Plik XML PIT-36 za rok")
         self._przycisk.setObjectName("pit36_xml_przycisk")

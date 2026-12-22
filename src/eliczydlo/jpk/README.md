@@ -30,6 +30,11 @@ surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
 Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
 przy przejściu z metody miesięcznej, V7M.
 
+W pliku V7M P_39 to P_62 najnowszej deklaracji przed okresem, z V7M albo z V7K
+za koniec kwartału (`jpk.dane._p62_poprzedniej_deklaracji`). Tak działa przejście
+z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót w trakcie kwartału
+(art. 99 ust. 5), bo wtedy poprzedni miesiąc nie ma deklaracji.
+
 JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
@@ -97,7 +102,7 @@ rocznego. Za który rok, według art. 66 ust. 1 ustawy zmieniającej: od 2026 dl
 podatnika składającego JPK_V7M, od 2027 dla pozostałych. Termin i rok liczy
 `uslugi.skrzynka._termin_jpk_kpir`. `ZnacznikST=2`
 (ewidencja dla PKPiR); wariant `EWP` (`ZnacznikST=1`, ryczałt) nie jest
-obsługiwany.
+obsługiwany: podatnik na ryczałcie (forma na 31.12) dostaje odmowę `jpk.st_forma_ryczalt`, a nie plik z `ZnacznikST=2`.
 
 **Zwolnienie za lata 2026–2028.** JDG nie składa JPK_ST za te lata: rozporządzenia MFiG
 z Dz.U. 2026 poz. 1695 § 1 pkt 2 (księgi) i poz. 1697 § 1 (ryczałt), w rejestrze klucz
@@ -122,9 +127,12 @@ a `srodek_trwaly.stawka_amortyzacji_roczna` trzyma UŁAMEK (`0.20` = 20%).
 Wpisanie ułamka wprost deklaruje stawkę 0,20% i przechodzi walidację XSD
 bez błędu — osobny test tego pilnuje.
 
-Pola opcjonalne, których program świadomie nie wypełnia: `G_11`, `G_13`,
-`G_16`, `G_17` (aktualizacje wyceny i korekty stawki — program nie zna
-aktualizacji wyceny ani korekt stawki).
+`G_10` to stawka BAZOWA środka. `G_11` (stawka roku zmiany, art. 22i ust. 9 PIT)
+jest w pliku tylko za rok, w którym stawkę zmieniono.
+
+Pola opcjonalne, których program świadomie nie wypełnia: `G_13`, `G_16`,
+`G_17` (aktualizacje wartości początkowej i odpisów — program nie zna
+aktualizacji wyceny).
 
 Sekwencja `G_18`–`G_20` (wykreślenie z ewidencji: data zbycia, przyczyna,
 numer dokumentu) JEST wypełniana od migracji 0024 — nieaktualne od tego
@@ -189,6 +197,7 @@ kontroluje zgodność dwoma niezależnymi drogami: pola złożone P_37/P_38/P_48
 test pilnuje, że nie ma ich na liście kontrolowanych) oraz sumy kontrolne
 ewidencji (LiczbaWierszySprzedazy, PodatekNalezny = suma K_16..K_34 minus
 K_35, K_36, K_360 bez wierszy FP; PodatekNaliczony = suma K_41..K_47).
+W pliku JPK_V7K z deklaracją (za ostatni miesiąc kwartału) pola P_xx nie są porównywane z K_xx tego miesiąca, bo deklaracja obejmuje cały kwartał; kontrola zostaje przy P_37, P_38, P_48 i sumach kontrolnych.
 Rozbieżności wypisane po polsku, per pole. `przejrz_upo` wyciąga z UPO
 numer referencyjny, datę wpływu i skrót dokumentu — bez nich UPO nie
 da się pokazać (kod `jpk.podglad_nie_upo`).
@@ -232,7 +241,9 @@ python -m eliczydlo jpk v7k --okres 2026-12
     przyjętym złożeniu idzie do osobnego pliku `_korekta`. Kolejna korekta
     tego okresu, także ponowne wygenerowanie niewysłanej, dostaje pierwszy
     wolny numer (`_korekta2`, `_korekta3`, ...) i nie nadpisuje poprzedniego
-    pliku. Korekta z
+    pliku. Pierwotne złożenie, które już poszło na bramkę produkcyjną bez przyjętego
+    UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
+    generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
     nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
     `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).

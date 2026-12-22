@@ -1,5 +1,4 @@
-"""Generator XML zeznania PIT-36(32) wzór 3-1E: skala podatkowa z załącznikami PIT/B, PIT/D
-i PIT/O.
+"""Generator XML zeznania PIT-36(32) wzór 3-1E: skala podatkowa z załącznikami PIT/B i PIT/O.
 
 Kwoty pochodzą z `podatki.pit36_roczny.wylicz` (dochód i zaliczki podatnika), z danych
 małżonka wpisanych w programie (wspólne rozliczenie, art. 6 ust. 2 ustawy o PIT) i z
@@ -27,7 +26,13 @@ Pozycje, których program nie obsługuje, zeznania nie tworzą (odmowa z kodem
   ma tylko kwotę po składkach),
 * zbycie składnika majątku w roku (PIT/B poz. 36–37 wymagają rozdzielenia),
 * strata małżonka (poz. 142),
-* ulga na dzieci przypisana małżonkowi, gdy w zeznaniu nie ma małżonka.
+* ulga na dziecko przypisana małżonkowi, gdy w zeznaniu nie ma małżonka,
+* ulga na dzieci bez stanu cywilnego (`STAN_MALZENSTWO` albo `STAN_INNY`): próg zależy od małżeństwa,
+  więc program nie zgaduje; wspólne rozliczenie bez sposobu zaliczek małżonka (P_53, P_55) też odmawia.
+
+Załącznik PIT/D (ulga odsetkowa, wydatki mieszkaniowe) jest opcjonalny i program takiej ulgi nie
+obsługuje, więc go nie dołącza. Liczba załączników (P_516) to jeden PIT/B.
+Sposób zaliczek podatnika: kwartalny P_52, uproszczony P_54 (art. 44 ust. 3g i 6b); małżonka P_53 i P_55.
 
 Pozycje wzoru, których program jeszcze nie wypełnia: doliczenia i podatek zagraniczny
 (poz. 297–300), ulga na dzieci dla pełnoletnich (art. 27f ust. 6), darowizny małżonka
@@ -50,12 +55,11 @@ from lxml import etree
 
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.podatki import obliczenia, pit36_roczny, pit36_ulgi, rejestr_regul
-from eliczydlo.podatki.pit36l_xml import ZaliczkaMiesiaca
+from eliczydlo.podatki import obliczenia, pit36_roczny, pit36_ulgi, rejestr_regul, zaliczki_sposob
+from eliczydlo.podatki.pit36l_xml import ZaliczkaMiesiaca, sposob_zaliczek_roku
 
 NAMESPACE_PIT36 = "http://crd.gov.pl/wzor/2026/10/13/14405/"
 NAMESPACE_PIT_B = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITB36/"
-NAMESPACE_PIT_D = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITD/"
 NAMESPACE_PIT_O = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/24/eD/PITO3X/"
 #: Typy danych wspólne (NIP, imię, data), `xsd:import` schematów wzoru.
 NAMESPACE_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/DefinicjeTypy/"
@@ -65,6 +69,13 @@ ROK_WZORU = 2026
 _GROSZ = Decimal("0.01")
 _ZLOTY = Decimal("1")
 _ZERO = Decimal("0")
+
+#: Stan cywilny do progu ulgi na dzieci (art. 27f ust. 2 pkt 1). `malzenstwo_caly_rok`: próg 112 000 zł
+#: łącznie z dochodem małżonka. `inny`: próg 56 000 zł, a samotne wychowywanie (art. 6 ust. 4c) to flaga
+#: dziecka w `podatki.pit36_ulgi`. Program pyta o stan, gdy zeznanie ma ulgę na dzieci, i nie zgaduje.
+STAN_MALZENSTWO = "malzenstwo_caly_rok"
+STAN_INNY = "inny"
+STANY_CYWILNE: tuple[str, ...] = (STAN_MALZENSTWO, STAN_INNY)
 
 #: Miesiąc -> (należna zaliczka, zapłacona zaliczka) w pozycjach podatnika.
 #: Kolumny art. 30g (np. P_316) zostają puste, bo program ich nie prowadzi.
@@ -85,6 +96,10 @@ _POZ_ZALICZEK: dict[int, tuple[str, str]] = {
 
 #: Pozycje darowizn PIT/O części B dla podatnika w kolejności wzoru (art. 26 ust. 1 pkt 9).
 _POZ_DAROWIZN: tuple[str, ...] = tuple(sorted(set(pit36_ulgi.RODZAJE_DAROWIZNY.values()), key=lambda p: int(p[2:])))
+
+#: Pozycje-wybory schematu (jedna wartość „1”, a P_516 dwa kwadraty): sposób zaliczek podatnika
+#: (P_52 kwartalny, P_54 uproszczony), małżonka (P_53, P_55), liczba załączników PIT/B (P_516, jeden).
+_POZ_WYBOROW: tuple[str, ...] = ("P_516", "P_52", "P_53", "P_54", "P_55", "P_525")
 
 
 @dataclass(frozen=True)
@@ -127,6 +142,20 @@ class DaneMalzonkaP36:
     zaliczka_pobrana: Decimal
     #: `None` = składek nie wpisano; program ich nie zgaduje, więc zeznanie odmawia.
     skladki_spoleczne: Decimal | None
+    #: Sposób wpłacania zaliczek małżonka (`miesieczne`, `kwartalne`, `uproszczone`). Wybór
+    #: idzie do pozycji P_53 albo P_55; `None` = nie wpisano, a wspólne rozliczenie wtedy odmawia.
+    sposob_zaliczek: str | None = None
+
+
+@dataclass(frozen=True)
+class DochodMalzonkaOsobnoP36:
+    """Małżonek rozliczający się osobno: program nie wpisuje go do zeznania, ale jego dochód
+    i składki wchodzą do progu ulgi na dzieci (art. 27f ust. 2 pkt 1 lit. a, ust. 2a)."""
+
+    #: Dochód przed składkami społecznymi (przychód minus koszty) za rok.
+    dochod: Decimal
+    #: Składki społeczne zapłacone przez małżonka w roku (odejmowane od dochodu, ust. 2a).
+    skladki_spoleczne: Decimal
 
 
 def _element_identyfikatora(malzonek: DaneMalzonkaP36) -> str:
@@ -167,11 +196,12 @@ def _whole(kwota: Decimal) -> Decimal:
 
 
 def podatek_skali(podstawa_pelna: Decimal, rok: int) -> Decimal:
-    """Podatek od podstawy w pełnych złotych wg skali 12 % / 32 % (art. 27 ust. 1
-    ustawy o PIT): progi i kwota zmniejszająca z rejestru reguł na 1 grudnia roku,
-    ten sam dzień co w `pit36_roczny`."""
+    """Podatek od podstawy z groszami wg skali 12 % / 32 % (art. 27 ust. 1 ustawy o PIT):
+    progi i kwota zmniejszająca z rejestru reguł na 1 grudnia roku, ten sam dzień co w
+    `pit36_roczny`. Bez zaokrąglenia do złotego: P_296 ma grosze, a P_306 zaokrągla się dopiero
+    po odjęciu ulg."""
     dzien = date(rok, 12, 1)
-    return obliczenia.zaliczka_narastajaco_calkowita_skala(
+    return obliczenia.podatek_skali_z_groszami(
         podstawa_pelna,
         stawka_i=rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_I, dzien),
         stawka_ii=rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_STAWKA_II, dzien),
@@ -184,6 +214,33 @@ def podatek_skali(podstawa_pelna: Decimal, rok: int) -> Decimal:
 
 def _odmowa(komunikat: str) -> PodatkiError:
     return PodatkiError(komunikat, kod="podatki.zeznanie_nieobslugiwane")
+
+
+def _wybory_zaliczek(sposob: str, malzonek: DaneMalzonkaP36 | None) -> dict[str, Decimal]:
+    """Wybory sposobu zaliczek (art. 44 ust. 3i i 6d): podatnik P_52 (kwartalny) albo P_54
+    (uproszczony), małżonek P_53 albo P_55. Miesięczne nie mają pozycji. Sposobu małżonka program nie
+    zna poza wpisem, więc przy wspólnym rozliczeniu jego brak to odmowa, a nie domyślny miesięczny."""
+    wybory: dict[str, Decimal] = {}
+    if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
+        wybory["P_52"] = _ZLOTY
+    elif sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+        wybory["P_54"] = _ZLOTY
+    elif sposob != zaliczki_sposob.SPOSOB_MIESIECZNE:
+        raise AssertionError(f"nieznany sposob zaliczek {sposob!r}")
+    if malzonek is not None:
+        sposob_m = malzonek.sposob_zaliczek
+        if sposob_m is None:
+            raise _odmowa(
+                "Brak sposobu wpłacania zaliczek małżonka. Przy wspólnym rozliczeniu pozycja P_53 albo P_55 "
+                "wymaga tej informacji; wpisz `podatki pit36-dane ustaw --malzonek-sposob-zaliczek`."
+            )
+        if sposob_m == zaliczki_sposob.SPOSOB_KWARTALNE:
+            wybory["P_53"] = _ZLOTY
+        elif sposob_m == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+            wybory["P_55"] = _ZLOTY
+        elif sposob_m != zaliczki_sposob.SPOSOB_MIESIECZNE:
+            raise _odmowa(f"Nieznany sposob zaliczek małżonka {sposob_m!r}.")
+    return wybory
 
 
 def _darowizny_pozycje(ulgi: pit36_ulgi.UlgiZeznania) -> dict[str, Decimal]:
@@ -201,11 +258,17 @@ def wylicz(
     *,
     malzonek: DaneMalzonkaP36 | None,
     ulgi: pit36_ulgi.UlgiZeznania,
+    od_dzialalnosci: date | None = None,
+    stan_cywilny: str | None = None,
+    malzonek_osobno: DochodMalzonkaOsobnoP36 | None = None,
 ) -> Obliczenie:
     """Liczy wszystkie pozycje zeznania za `rok` dla podatnika i (opcjonalnie)
     małżonka we wspólnym rozliczeniu, z ulgami `ulgi`. Odmawia tam, gdzie program
-    nie ma danych do wiarygodnego wypełnienia pozycji (patrz docstring modułu)."""
-    dane = pit36_roczny.wylicz(conn, rok)
+    nie ma danych do wiarygodnego wypełnienia pozycji (patrz docstring modułu).
+
+    `stan_cywilny` (`STAN_MALZENSTWO` albo `STAN_INNY`) i `malzonek_osobno` (dochód i składki małżonka
+    rozliczającego się osobno) wchodzą do progu ulgi na dzieci. Przy dzieciach stan jest wymagany."""
+    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     if dane.korekta_remanentowa != _ZERO:
         raise _odmowa(
             f"Rok {rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł. Program nie "
@@ -239,6 +302,29 @@ def wylicz(
             "małżonka (`podatki pit36-dane ustaw`) albo przypisz ulgę podatnikowi "
             "(`podatki pit36-ulgi dziecko dodaj --odlicza podatnik`)."
         )
+    if stan_cywilny is not None and stan_cywilny not in STANY_CYWILNE:
+        raise _odmowa(f"Nieznany stan cywilny {stan_cywilny!r}.")
+    if ulgi.dzieci and stan_cywilny is None:
+        raise _odmowa(
+            f"Rok {rok} ma ulgę na dzieci, a program nie zna stanu cywilnego podatnika. Próg dochodu "
+            "zależy od małŽeństwa przez cały rok (art. 27f ust. 2 pkt 1). Wpisz stan "
+            "(`podatki pit36-dane ustaw --stan-cywilny malzenstwo_caly_rok` albo `inny`); program nie zgaduje."
+        )
+    if malzonek is not None and malzonek_osobno is not None:
+        raise _odmowa(
+            "Wpisano małżonka do wspólnego rozliczenia i dochód małżonka rozliczającego się osobno. "
+            "Zostaw jedno z tych wpisów."
+        )
+    if malzonek_osobno is not None and stan_cywilny != STAN_MALZENSTWO:
+        raise _odmowa("Dochód małżonka rozliczającego się osobno wymaga stanu `malzenstwo_caly_rok`.")
+    if stan_cywilny == STAN_INNY and malzonek is not None:
+        raise _odmowa("Stan cywilny `inny` przeczy wpisanemu małżonkowi. Popraw jeden z wpisów.")
+    if stan_cywilny == STAN_MALZENSTWO and malzonek is None and malzonek_osobno is None and ulgi.dzieci:
+        raise _odmowa(
+            "Podatnik pozostaje w związku małżeńskim przez cały rok, a program nie zna dochodu małżonka. "
+            "Próg ulgi (112 000 zł łącznie) wymaga go w każdym rozliczeniu: wpisz małżonka do wspólnego "
+            "rozliczenia albo jego dochód i składki przy rozliczeniu osobnym."
+        )
 
     przychod = dane.przychod_roczny
     koszty = dane.koszty_roczne
@@ -267,6 +353,16 @@ def wylicz(
         )
     dochod_podatnika = dochod_po_skladkach - odliczenia_od_dochodu
 
+    # Dochód małżonka do progu ulgi na dzieci: po składkach, we wspólnym i przy osobnym rozliczeniu.
+    dochod_malzonka_do_progu = _ZERO
+    if malzonek_osobno is not None:
+        if malzonek_osobno.skladki_spoleczne > malzonek_osobno.dochod:
+            raise _odmowa(
+                "Składki małżonka rozliczającego się osobno są większe od jego dochodu przed składkami, "
+                "a program nie obsługuje straty małżonka. Sprawdź wpis `podatki pit36-dane ustaw`."
+            )
+        dochod_malzonka_do_progu = malzonek_osobno.dochod - malzonek_osobno.skladki_spoleczne
+
     if malzonek is not None:
         skladki_malzonka = malzonek.skladki_spoleczne
         if skladki_malzonka is None:
@@ -283,6 +379,7 @@ def wylicz(
                 "straty małżonka (poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
             )
         dochod_malzonka = dochod_malzonka_przed - skladki_malzonka
+        dochod_malzonka_do_progu = dochod_malzonka
         zaliczka_malzonka = _whole_zaliczka(malzonek.zaliczka_pobrana)
         sposob = 2
         podstawa = dochod_podatnika + dochod_malzonka
@@ -304,14 +401,15 @@ def wylicz(
     dzieci = pit36_ulgi.ulga_na_dzieci(
         ulgi.dzieci,
         rok=rok,
-        malzonek_wpisany=malzonek is not None,
+        malzonek_wpisany=stan_cywilny == STAN_MALZENSTWO,
         dochod_podatnika=dochod_po_skladkach,
-        dochod_malzonka=dochod_malzonka,
+        dochod_malzonka=dochod_malzonka_do_progu,
     )
     ulga_p = min(dzieci.przysluguje_podatnik, podatek)
     ulga_m = min(dzieci.przysluguje_malzonek, podatek - ulga_p)
     nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (dzieci.przysluguje_malzonek - ulga_m)
     dodatkowy_zwrot = _ZERO
+    skladki_do_zwrotu = _ZERO
     if nadwyzka > _ZERO:
         if malzonek is not None:
             raise _odmowa(
@@ -319,7 +417,8 @@ def wylicz(
                 "dodatkowy zwrot (art. 27f ust. 8–10) wymaga składek obojga małżonków, których "
                 "program nie zna. Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
             )
-        dodatkowy_zwrot = min(nadwyzka, skladki + dane.skladka_zdrowotna_zaplacona_w_roku)
+        skladki_do_zwrotu = skladki + dane.skladka_zdrowotna_zaplacona_w_roku
+        dodatkowy_zwrot = min(nadwyzka, skladki_do_zwrotu)
 
     podatek_po_ulgach = podatek - ulga_p - ulga_m
     podatek_nalezny = _whole(podatek_po_ulgach)
@@ -331,6 +430,8 @@ def wylicz(
 
     poz: dict[str, Decimal] = {
         "P_6": Decimal(sposob),
+        "P_516": _ZLOTY,
+        **_wybory_zaliczek(sposob_zaliczek_roku(conn, rok, od_dzialalnosci), malzonek),
         "P_87": przychod,
         "P_88": koszty,
         "P_89": dochod_przed_skladkami,
@@ -364,6 +465,10 @@ def wylicz(
     if ulga_m != _ZERO:
         poz["P_303"] = ulga_m
     if dodatkowy_zwrot != _ZERO:
+        # P_418 to suma P_416 (ulga przysługująca minus odliczona) ograniczona do P_414 (składki
+        # z art. 27f ust. 9). Bez tych pozycji zwrot wychodzi bez wykazanej podstawy, a XSD tego wymaga.
+        poz["P_414"] = skladki_do_zwrotu
+        poz["P_416"] = nadwyzka
         poz["P_418"] = dodatkowy_zwrot
     if malzonek is not None:
         poz |= {
@@ -529,7 +634,6 @@ def buduj_xml(
         )
     ns = NAMESPACE_PIT36
     nsb = NAMESPACE_PIT_B
-    nsd = NAMESPACE_PIT_D
     nso = NAMESPACE_PIT_O
 
     def el(parent: etree._Element, nazwa: str, tekst: str | None = None, *, przestrzen: str = ns, **atr: str) -> etree._Element:
@@ -538,7 +642,7 @@ def buduj_xml(
             e.text = tekst
         return e
 
-    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap={None: ns, "zb36": nsb, "zd": nsd, "zo3x": nso})
+    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap={None: ns, "zb36": nsb, "zo3x": nso})
     naglowek = el(root, "Naglowek")
     el(
         naglowek,
@@ -594,9 +698,9 @@ def buduj_xml(
     for nazwa, pelne_zlote in pozycje:
         if nazwa == "P_6":
             el(szczegoly, "P_6", str(obl.sposob_rozliczenia))
-        elif nazwa == "P_525":
-            if "P_525" in poz:
-                el(szczegoly, "P_525", "1")
+        elif nazwa in _POZ_WYBOROW:
+            if nazwa in poz:
+                el(szczegoly, nazwa, "1")
         elif nazwa in poz:
             el(szczegoly, nazwa, _tekst(poz[nazwa], pelne_zlote=pelne_zlote))
 
@@ -621,19 +725,6 @@ def buduj_xml(
     el(szcz_b, "P_7", _tekst(przychod_b, pelne_zlote=False), przestrzen=nsb)
     el(szcz_b, "P_8", _tekst(koszty_b, pelne_zlote=False), przestrzen=nsb)
     el(szcz_b, "P_9", _tekst(dochod_b, pelne_zlote=False), przestrzen=nsb)
-
-    pitd = el(zalaczniki, "Zalacznik_PIT_D", przestrzen=nsd)
-    nag_d = el(pitd, "Naglowek", przestrzen=nsd)
-    el(nag_d, "KodFormularza", "PIT/D", przestrzen=nsd, kodSystemowy="PIT/D (31)", kodPodatku="PIT", wersjaSchemy="2-0E")
-    el(nag_d, "WariantFormularza", "31", przestrzen=nsd)
-    podmiot_d = el(pitd, "Podmiot1", przestrzen=nsd, rola="Podatnik")
-    el(podmiot_d, "NIP", podatnik.nip, przestrzen=NAMESPACE_ETD)
-    el(podmiot_d, "ImiePierwsze", podatnik.imie, przestrzen=NAMESPACE_ETD)
-    el(podmiot_d, "Nazwisko", podatnik.nazwisko, przestrzen=NAMESPACE_ETD)
-    el(podmiot_d, "DataUrodzenia", podatnik.data_urodzenia.isoformat(), przestrzen=NAMESPACE_ETD)
-    szcz_d = el(pitd, "PozycjeSzczegolowe", przestrzen=nsd)
-    for p in ("P_29", "P_30", "P_31"):
-        el(szcz_d, p, "0.00", przestrzen=nsd)
 
     if obl.pit_o is not None:
         _buduj_pit_o(zalaczniki, obl.pit_o, podatnik, malzonek, rok=rok)

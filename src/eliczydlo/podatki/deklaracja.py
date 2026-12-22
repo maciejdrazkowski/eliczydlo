@@ -214,13 +214,19 @@ def _suma_przychodu_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 
 
 def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    # Wynagrodzenie w naturze (tabela `wynagrodzenie_natura`) jest już w kol. 12, 13 albo 16, więc
+    # koszt do dochodu odejmuje się tu, jak w `kpir.kolumny.koszty_do_dochodu` (objaśnienie 22 pkt 2
+    # lit. b). Ten moduł czyta tabele SQL wprost, więc nie importuje `kpir`.
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE miesiac = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis k LEFT JOIN wynagrodzenie_natura n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
     return sum(
-        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) for r in rows), Decimal("0")
+        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) - Decimal(r[3]) for r in rows),
+        Decimal("0"),
     )
 
 
@@ -735,6 +741,7 @@ def wylicz_narastajaco(
     miesiac_poprzedni: str | None = None
     wynik_docelowy: WynikMiesiaca | None = None
     skladka_zaplacona_poprzednia = Decimal("0")
+    odliczenie_spol_poprzednie = Decimal("0")
 
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
         # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
@@ -758,8 +765,15 @@ def wylicz_narastajaco(
         zawieszony = _miesiac_zawieszony(conn, miesiac)
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
+        # Składki społeczne odliczane kasowo, jak w zeznaniu rocznym (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT):
+        # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
+        # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
+        odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=rok_efektywny, do_miesiaca=miesiac
+        )
+        odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         dochod_miesiac = obliczenia.dochod(
-            przychod, koszty, Decimal("0"), Decimal("0"), tryb_miesiaca.odliczenie_pit
+            przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
         )
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
@@ -921,6 +935,7 @@ def wylicz_narastajaco(
 
         suma_naleznych_poprzednich += zaliczka_biezaca
         skladka_zaplacona_poprzednia = skladka_zaplacona_narastajaco
+        odliczenie_spol_poprzednie = odliczenie_spol_narastajaco
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac
 

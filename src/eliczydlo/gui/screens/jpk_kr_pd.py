@@ -10,6 +10,7 @@ a pytanie o nadpisanie pliku pada dopiero po odmowie „plik istnieje”.
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -60,6 +61,7 @@ class EkranJpkKrPd(QWidget):
         self._przycisk_zakres = QPushButton("Potwierdź zakres spółki")
         self._przycisk_zakres.setEnabled(False)
         self._przycisk_zakres.clicked.connect(self._potwierdz_zakres)
+        self._checkbox_korekta = QCheckBox("Korekta złożonego pliku (CelZlozenia 2)")
         self._przycisk_generuj = QPushButton("Wygeneruj JPK_KR_PD")
         self._przycisk_generuj.setEnabled(False)
         self._przycisk_generuj.clicked.connect(self._generuj)
@@ -75,6 +77,7 @@ class EkranJpkKrPd(QWidget):
         pasek.addStretch()
         pasek.addWidget(self._przycisk_potwierdz)
         pasek.addWidget(self._przycisk_zakres)
+        pasek.addWidget(self._checkbox_korekta)
         pasek.addWidget(self._przycisk_generuj)
 
         uklad = QVBoxLayout(self)
@@ -122,7 +125,13 @@ class EkranJpkKrPd(QWidget):
         if self._okres_id is None:
             return
         self._zaslona.pokaz("Generowanie JPK_KR_PD…")
-        self._kontekst.wyslij(self._watek, _POL_GENERUJ, polecenia.generuj_jpk_kr_pd, self._okres_id)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_GENERUJ,
+            polecenia.generuj_jpk_kr_pd,
+            self._okres_id,
+            korekta=self._checkbox_korekta.isChecked(),
+        )
 
     def _potwierdz_zera(self) -> None:
         if self._okres_id is None or not self._ostatnie_pola:
@@ -147,7 +156,7 @@ class EkranJpkKrPd(QWidget):
             self,
             "Potwierdzenie zakresu",
             "Potwierdzasz, że spółka nie jest w zakresie, którego program nie wykrywa: "
-            "CIT estoński albo jednostka z Załącznika nr 3 (PPP). Zapis trafi do dziennika zdarzeń.\n"
+            "jednostka z Załącznika nr 3 (PPP). Zapis trafi do dziennika zdarzeń.\n"
             "Bez tego potwierdzenia plik nie powstanie. Kontynuować?",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
@@ -233,7 +242,12 @@ class EkranJpkKrPd(QWidget):
             if odpowiedz == QMessageBox.StandardButton.Yes and self._okres_id is not None:
                 self._zaslona.pokaz("Generowanie JPK_KR_PD…")
                 self._kontekst.wyslij(
-                    self._watek, _POL_GENERUJ, polecenia.generuj_jpk_kr_pd, self._okres_id, nadpisz=True
+                    self._watek,
+                    _POL_GENERUJ,
+                    polecenia.generuj_jpk_kr_pd,
+                    self._okres_id,
+                    nadpisz=True,
+                    korekta=self._checkbox_korekta.isChecked(),
                 )
             return
         pokaz_blad_domenowy(self, wyjatek)

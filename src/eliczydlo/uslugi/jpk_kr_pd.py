@@ -31,6 +31,7 @@ from eliczydlo.jpk import kr_pd as jpk_kr_pd
 from eliczydlo.ksiegi.model import OkresObrotowy, okres_po_id
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wejscie import operacja
 
 ENCJA_PLIKU = "jpk_kr_pd"
 ENCJA_ZER = "jpk_kr_pd_zera"
@@ -139,13 +140,14 @@ def generuj(
     *,
     kontekst: Kontekst,
     nadpisz: bool = False,
+    korekta: bool = False,
     data_wytworzenia: datetime | None = None,
 ) -> WynikGeneracjiKrPd:
     """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
     przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, zakres
     spółki bez potwierdzenia, plik istniejący bez `nadpisz`, błąd XSD."""
     _wymagaj_ksiag_handlowych(cfg)
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         dane = jpk_kr_pd.zbierz(
             conn,
@@ -177,7 +179,7 @@ def generuj(
 
         wytworzenie = data_wytworzenia or datetime.now(UTC)
         xml_bytes = jpk_kr_pd.buduj_xml(
-            dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie
+            dane, kod_urzedu=_kod_urzedu(cfg), data_wytworzenia=wytworzenie, korekta=korekta
         )
 
         wynik_xsd = WalidatorXSD(_sciezka_xsd(cfg)).waliduj(xml_bytes)
@@ -275,7 +277,7 @@ def potwierdz_zera(
             f"Nieznane pola RPD: {', '.join(nieznane)}. Dozwolone: {', '.join(jpk_kr_pd.POLA_RPD)}.",
             kod="ksiegi.jpk_kr_pd_nieznane_pole",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         if okres.status != "zamkniety":
             raise KsiegiError(
@@ -331,7 +333,7 @@ def potwierdz_zakres(
             f"Nieznany zakres: {', '.join(nieznane)}. Dozwolone: {', '.join(ZAKRESY_NIEWYKRYWALNE)}.",
             kod="ksiegi.jpk_kr_pd_nieznany_zakres",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
         if okres.status != "zamkniety":
             raise KsiegiError(
@@ -347,8 +349,8 @@ def potwierdz_zakres(
         )
 
 
-def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
-    """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+def sciezka_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> Path:
+    """Plik wygenerowany za okres, gotowy do pobrania. Odmawia, gdy go nie ma."""
     _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
     sciezka = _sciezka_pliku(cfg, okres)
@@ -357,7 +359,12 @@ def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: in
             f"Nie ma pliku JPK_KR_PD za okres „{okres.nazwa}”. Najpierw wygeneruj go.",
             kod="ksiegi.jpk_kr_pd_brak_pliku",
         )
-    return jpk_kr_pd.podglad(sciezka.read_bytes())
+    return sciezka
+
+
+def podglad_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> jpk_kr_pd.PodgladKrPd:
+    """Podgląd pliku wygenerowanego za okres: sumy liczone z samego pliku."""
+    return jpk_kr_pd.podglad(sciezka_zapisanego(cfg, conn, okres_id).read_bytes())
 
 
 def podglad_z_bajtow(bajty: bytes) -> jpk_kr_pd.PodgladKrPd:

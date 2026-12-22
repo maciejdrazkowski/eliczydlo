@@ -34,6 +34,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import BladProgramuError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
+from eliczydlo.core import nip as nip_core
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
@@ -1454,7 +1455,7 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok)
+    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -2708,6 +2709,36 @@ def ustaw_tytul_skladek_wspolnika(
         return id_okresu
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    chorobowa_tekst: str,
+) -> int:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
+    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    odpowiedz = chorobowa_tekst.strip().lower()
+    if odpowiedz not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"Odpowiedź o chorobową {chorobowa_tekst.strip()!r} nie istnieje. Wpisz 'tak' (zgłoszona) "
+            "albo 'nie'.",
+            kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
+        )
+    chorobowa = odpowiedz == "tak"
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_chorobowa",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"chorobowa": chorobowa},
+        )
+        return id_okresu
+
+
 def zamknij_okres_wspolnika(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2808,6 +2839,40 @@ def zapisz_ulge_skladkowa(
             },
         )
         return id_nowy
+
+
+def usun_ulge_skladkowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ulga_id: int,
+    potwierdzam_korekte_dra: bool,
+) -> str:
+    """Usuwa błędnie zapisaną ulgę składkową (CLI `podatki ulga-usun`, okno profilu, strona). Ulga
+    pokrywająca rozliczone miesiące przelicza je tylko z `potwierdzam_korekte_dra`; program nie składa
+    korekty DRA. Zwraca komunikat z miesiącami do korekty."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_ubezpieczenie.ulga_o_id(conn, ulga_id)
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_usuniecia(conn, ulga=przed)
+        podatki_ubezpieczenie.usun_ulge(
+            conn, ulga_id=ulga_id, potwierdzam_korekte_dra=potwierdzam_korekte_dra
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="ulga_skladkowa_usunieta",
+            encja="ulga_skladkowa",
+            encja_id=ulga_id,
+            dane_przed={
+                "okres_ubezpieczenia_id": przed.okres_ubezpieczenia_id,
+                "rodzaj": przed.rodzaj,
+                "obowiazuje_od": przed.obowiazuje_od.isoformat(),
+                "obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None,
+            },
+            dane_po={"miesiace_do_korekty_dra": list(do_korekty)},
+        )
+    return _komunikat_korekty(f"Usunięto ulgę składkową nr {ulga_id}.", do_korekty)
 
 
 def zapisz_skladke_reczna(
@@ -4042,7 +4107,7 @@ def _zeznanie_pit36l_xml_zapisz(
         dane,
         zaliczki,
         stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA,
-        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok),
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia),
     )
     podatnik = pit36l_xml.DanePodatnika(
         nip=nip,
@@ -4227,7 +4292,12 @@ def _zeznanie_pit36_xml_zapisz(
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
-        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, ulgi=ulgi
+        conn,
+        rok,
+        zaliczki,
+        malzonek=dane_zeznania.malzonek,
+        ulgi=ulgi,
+        od_dzialalnosci=cfg.data_rozpoczecia,
     )
     # Zobowiązanie zeznania to podatek należny (poz. P_306). Nadpłata z korekty liczy się od
     # zobowiązania złożonego pliku, tak jak w PIT-36L i JPK.
@@ -4435,7 +4505,7 @@ def _identyfikator_malzonka(tekst: str) -> tuple[str, str]:
     if tekst.isascii() and tekst.isdigit():
         if len(tekst) == 11 and _suma_kontrolna_pesel_ok(tekst):
             return tekst, "pesel"
-        if len(tekst) == 10 and _suma_kontrolna_nip_ok(tekst):
+        if len(tekst) == 10 and nip_core.suma_kontrolna_ok(tekst):
             return tekst, "nip"
     raise NieprawidloweDaneError(
         "Identyfikator małżonka: NIP (10 cyfr) albo PESEL (11 cyfr) z poprawną sumą kontrolną.",
@@ -4447,12 +4517,6 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     wagi = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
     kontrolna = (10 - sum(int(c) * w for c, w in zip(pesel, wagi)) % 10) % 10
     return kontrolna == int(pesel[10])
-
-
-def _suma_kontrolna_nip_ok(nip: str) -> bool:
-    wagi = (6, 5, 7, 2, 3, 4, 5, 6, 7)
-    reszta = sum(int(c) * w for c, w in zip(nip, wagi)) % 11
-    return reszta != 10 and reszta == int(nip[9])
 
 
 def zapisz_dane_pit36(
