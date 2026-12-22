@@ -125,6 +125,17 @@ def _zaokr(wartosc: Decimal) -> Decimal:
     return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
+#: Sprzedaż WSTO/TBE w kraju konsumenta w procedurze OSS (dział XII rozdział 6a ustawy o VAT) nie wchodzi
+#: do K_11: § 10 ust. 1 pkt 3 rozporządzenia MF z 19.12.2019 (DU 2019 poz. 1988) w brzmieniu DU 2021 poz. 2382
+#: wyłącza czynności objęte procedurami szczególnymi z rozdziału 6a. Taką pozycję poznaje się po stawce państwa
+#: konsumenta, którą `oss.sprzedaz.sprawdz_sprzedaz` wymaga tylko przy sprzedaży w tej procedurze.
+_RODZAJE_OSS_WSTO_TBE = ("wsto", "tbe")
+
+
+def _w_procedurze_oss(pozycja: sqlite3.Row) -> bool:
+    return pozycja["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and pozycja["oss_stawka_panstwa"] is not None
+
+
 def zasilanie_sprzedaz(
     conn: sqlite3.Connection,
     faktura_sprzedazy_id: int,
@@ -177,10 +188,14 @@ def zasilanie_sprzedaz(
             )
 
         pozycje = conn.execute(
-            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed "
+            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed, oss_rodzaj, oss_stawka_panstwa "
             "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
             (faktura_sprzedazy_id,),
         ).fetchall()
+        # Flagi wiersza: `oss_procedura` gdy cała sprzedaż idzie w procedurze OSS (wiersz bez kwot K jest poza JPK),
+        # `wsto_ee` gdy WSTO/TBE zostaje w ewidencji po polskiej stawce (oznaczenie procedury, § 10 ust. 4 pkt 2a).
+        oss_procedura = bool(pozycje) and all(_w_procedurze_oss(p) for p in pozycje)
+        wsto_ee = any(p["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and not _w_procedurze_oss(p) for p in pozycje)
 
         # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
         rodzaj = faktura["seria"]
@@ -206,6 +221,8 @@ def zasilanie_sprzedaz(
             # (`faktury.model.podsumuj_pozycje`), więc rejestr i dokument w KSeF
             # nie mogą się rozjechać. Faktura podstawowa nie ma takich wierszy.
             for p in pozycje:
+                if _w_procedurze_oss(p):
+                    continue
                 znak = Decimal("-1") if p["stan_przed"] else Decimal("1")
                 netto, vat = sumy.get(p["stawka_vat"], (Decimal("0"), Decimal("0")))
                 sumy[p["stawka_vat"]] = (
@@ -312,7 +329,7 @@ def zasilanie_sprzedaz(
         kolumny = [
             "okres", "faktura_sprzedazy_id", "nr_kontrahenta", "nazwa_kontrahenta",
             "dowod_sprzedazy", "data_wystawienia", "data_sprzedazy", "nr_ksef", "off",
-            "typ_dokumentu", "tp", "kasowa", "nabywca_czynny",
+            "typ_dokumentu", "tp", "kasowa", "nabywca_czynny", "oss_procedura", "wsto_ee",
             *_GTU_POLA,
             *wartosci_kolumn.keys(),
         ]
@@ -330,6 +347,8 @@ def zasilanie_sprzedaz(
             1 if tp else 0,
             1 if kasowa else 0,
             nabywca_czynny,
+            1 if oss_procedura else 0,
+            1 if wsto_ee else 0,
             *[gtu_wartosci[pole] for pole in _GTU_POLA],
             *wartosci_kolumn.values(),
         ]

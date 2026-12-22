@@ -229,13 +229,31 @@ def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
 
 
 def test_kurs_ebc_z_nastepnego_dnia_publikacji(cfg_i_baza):
-    """Art. 130c ust. 7: gdy 31.03 nie publikowano kursu, liczy się kurs następnej publikacji."""
+    """Art. 130c ust. 7: koniec kwartału 30.06.2024 to niedziela, dzień bez publikacji EBC, więc liczy się kurs
+    z 1.07.2024 (poniedziałek). Sprzedaż 8500,00 zł / kurs 4,25 = 2000,00 EUR."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2024-05-10", netto="8500.00")
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2024, 7, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    dekl = uslugi_oss.deklaracja(conn, 2024, 2)
+    assert dekl.kurs_ebc_dzien == date(2024, 7, 1)
+    assert dekl.kurs_ebc_pln == Decimal("4.25")
+    assert [(w.kraj, w.netto_eur) for w in dekl.wiersze] == [("DE", Decimal("2000.00"))]
+
+
+def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_kurs_z_nastepnego_dnia(cfg_i_baza):
+    """31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03, więc brak wpisu
+    z 31.03 to odmowa, a nie przeliczenie po kursie z 1.04."""
     cfg, conn = cfg_i_baza
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
-    assert uslugi_oss.deklaracja(conn, 2027, 1).kurs_ebc_pln == Decimal("4.25")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja(conn, 2027, 1)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    assert "z 2027-03-31" in str(blad.value)
 
 
 def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
@@ -579,25 +597,84 @@ def test_wiersz_z_samym_oss_bez_nazwy_i_ceny_to_odmowa_a_nie_pominiecie():
         formularze_faktury.pozycje_z_wierszy(wiersze, pomijaj_puste=True)
 
 
-def test_pozycja_wsto_idzie_w_k_11_rejestru_vat(cfg_i_baza):
-    """Sprzedaż WSTO w kraju konsumenta to dostawa towarów poza terytorium kraju (§ 10 ust. 1 pkt 2
-    lit. b rozporządzenia MF z 19.12.2019, DU/2019/1988), a w JPK_V7M to pole K_11. Pozycja niesie
-    `np I`, więc 1000,00 zł netto wpada w K_11 i nie wpada w K_10 ani K_19. Oczekiwane wartości
-    liczone ręcznie: netto 1000,00 zł, podstawa w K_11, zero w kolumnach stawek."""
-    cfg, conn = cfg_i_baza
-    faktura_id = _sprzedaz(
-        conn, 1, data="2027-02-10", netto="1000.00", waluta="PLN", kod="DE",
-        stawka_panstwa="19", zrodlo="DE: 19 %",
-    )
-    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
-    k_10, k_11, k_13, k_19 = conn.execute(
-        "SELECT k_10, k_11, k_13, k_19 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+def _wiersz_rejestru(conn, faktura_id: int):
+    return conn.execute(
+        "SELECT k_10, k_11, k_13, k_19, oss_procedura, wsto_ee FROM rejestr_vat_sprzedaz "
+        "WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     ).fetchone()
+
+
+def test_pozycja_wsto_w_procedurze_oss_nie_wchodzi_do_k_11(cfg_i_baza):
+    """Od 1.01.2022 czynności z procedur szczególnych z działu XII rozdziału 6a (OSS) nie wchodzą do K_11:
+    § 10 ust. 1 pkt 3 rozporządzenia MF z 19.12.2019 (DU 2019 poz. 1988) w brzmieniu DU 2021 poz. 2382.
+    Podatnik zarejestrowany od 1.01.2027 sprzedaje 10.02.2027 konsumentowi z DE 1000,00 zł netto (`np I`, 19 %).
+    Oczekiwane wartości liczone ręcznie: K_11 puste (zero), K_10, K_13 i K_19 puste, wiersz oznaczony jako OSS."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz(
+        conn, 1, data="2027-02-10", netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %",
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert Decimal(k_11 or "0") == 0
+    assert (k_10, k_13, k_19) == (None, None, None)
+    assert (oss, wsto_ee) == (1, 0)
+
+
+def test_sprzedaz_w_kraju_konsumenta_poza_oss_zostaje_w_k_11(cfg_i_baza):
+    """Sprzedaż bez procedury OSS (oznaczenie `poza_oss`, bez stawki państwa) idzie do K_11 jak dotychczas:
+    1000,00 zł netto, `np I`. Oczekiwane: K_11 = 1000,00, bez flag OSS."""
+    cfg, conn = cfg_i_baza
+    faktura_id = _sprzedaz(
+        conn, 2, data="2027-02-10", netto="1000.00", kod="FR", oss_rodzaj="poza_oss",
+        stawka_panstwa=None, zrodlo=None,
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
     assert Decimal(k_11) == Decimal("1000.00")
-    assert Decimal(k_10 or "0") == 0
-    assert Decimal(k_13 or "0") == 0
-    assert Decimal(k_19 or "0") == 0
+    assert (oss, wsto_ee) == (0, 0)
+
+
+def test_wsto_ponizej_progu_zostaje_w_k_19_z_oznaczeniem_wsto_ee(cfg_i_baza):
+    """WSTO bez rejestracji, poniżej progu: podatek w Polsce po stawce 23 %, wiersz w ewidencji. Procedura
+    wymaga oznaczenia WSTO_EE (§ 10 ust. 4 pkt 2a rozporządzenia). Oczekiwane: K_19 = 1000,00 zł netto,
+    K_11 puste, wsto_ee = 1."""
+    cfg, conn = cfg_i_baza
+    faktura_id = _sprzedaz(
+        conn, 3, data="2027-02-10", netto="1000.00", stawka_vat="23", kod="DE",
+        stawka_panstwa=None, zrodlo=None,
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert Decimal(k_19) == Decimal("1000.00")
+    assert k_11 is None
+    assert (oss, wsto_ee) == (0, 1)
+
+
+def test_wiersz_jpk_niesie_wsto_ee_przed_tp():
+    """WSTO_EE stoi w schemie JPK_V7M przed TP (sekwencja procedur, § 10 ust. 4). Bez flagi elementu nie ma."""
+    from lxml import etree
+
+    from eliczydlo.jpk import v7m
+    from eliczydlo.jpk.dane import WierszSprzedazy
+
+    def wiersz(wsto_ee: bool) -> WierszSprzedazy:
+        return WierszSprzedazy(
+            lp=1, nr_kontrahenta="BRAK", nazwa_kontrahenta="Klient", dowod_sprzedazy="FV/2027/3",
+            data_wystawienia="2027-02-10", data_sprzedazy=None, nr_ksef="KSEF-2027-3", typ_dokumentu=None,
+            gtu=(), tp=True, kwoty={"k_19": Decimal("1000.00")}, wsto_ee=wsto_ee,
+        )
+
+    z_flaga = etree.Element("Ewidencja")
+    v7m.wiersz_sprzedazy(z_flaga, wiersz(True))
+    tagi = [etree.QName(c).localname for c in z_flaga[0]]
+    assert tagi.index("WSTO_EE") + 1 == tagi.index("TP")
+    assert tagi.index("TP") < tagi.index("K_19")
+
+    bez_flagi = etree.Element("Ewidencja")
+    v7m.wiersz_sprzedazy(bez_flagi, wiersz(False))
+    assert "WSTO_EE" not in [etree.QName(c).localname for c in bez_flagi[0]]
 
 
 def _faktura_wsto() -> DaneFaktury:
@@ -655,3 +732,33 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
     assert [(p.strona, p.kwota) for p in pozycje] == [
         ("Wn", Decimal("172.50")), ("Ma", Decimal("150.00")), ("Ma", Decimal("22.50")),
     ]
+
+
+def test_rejestracja_oss_zostaje_w_dzienniku(cfg_i_baza):
+    import json
+
+    from eliczydlo.core import dziennik
+
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    wpisy = dziennik.wpisy(conn, "oss_rejestracja")
+    assert [w["operacja"] for w in wpisy] == ["oss_rejestracja_zapisana"]
+    assert json.loads(wpisy[0]["dane_po"]) == {"data_rejestracji": "2027-01-01"}
+
+
+def test_zmiana_kursu_ebc_zostaje_w_dzienniku_z_wartoscia_przed_i_po(cfg_i_baza):
+    import json
+
+    from eliczydlo.core import dziennik
+
+    cfg, conn = cfg_i_baza
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="EBC 1"
+    )
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.30"), zrodlo="EBC 2"
+    )
+    wpisy = dziennik.wpisy(conn, "oss_kurs_ebc")
+    assert [w["operacja"] for w in wpisy] == ["oss_kurs_ebc_zapisany", "oss_kurs_ebc_skorygowany"]
+    assert json.loads(wpisy[1]["dane_przed"])["kurs_pln"] == "4.25"
+    assert json.loads(wpisy[1]["dane_po"])["kurs_pln"] == "4.30"

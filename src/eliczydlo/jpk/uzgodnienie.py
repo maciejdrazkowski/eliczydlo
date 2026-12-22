@@ -206,14 +206,15 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             # w KPiR to błąd zapisu i zostaje niewyjaśniona, jak przy walucie.
             if kpir != f.pit:
                 wyjasnienia.append(
-                    f"faktura_sprzedazy_id={faktura_id} (SME, bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
+                    f"faktura_sprzedazy_id={faktura_id} (bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
                     f"z kwotą faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA."
                 )
                 continue
             suma_wyjasniona += kpir
             wyjasnienia.append(
                 f"faktura_sprzedazy_id={faktura_id}: KPiR {kpir} zł, bez kwot w JPK (zwolnienie SME poza "
-                "K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT) — wyjaśnione."
+                "K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT, albo sprzedaż w procedurze OSS, która "
+                "jest w VIU-DO) — wyjaśnione."
             )
             continue
         if f.waluta == "PLN":

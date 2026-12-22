@@ -22,4 +22,13 @@ ALTER TABLE pozycja_listy_plac ADD COLUMN rodzaj_152_154 TEXT
 ALTER TABLE pozycja_listy_plac ADD COLUMN autorskie TEXT NOT NULL DEFAULT '0'
     CHECK (autorskie GLOB '[0-9]*');
 
+-- Rejestr VAT sprzedaży: `oss_procedura` = 1, gdy cała faktura idzie w procedurze OSS w kraju konsumenta
+-- (§ 10 ust. 1 pkt 3 rozporządzenia): wiersz nie ma kwot K i jest poza JPK. `wsto_ee` = 1, gdy WSTO/TBE zostaje
+-- w ewidencji po polskiej stawce (oznaczenie procedury WSTO_EE, § 10 ust. 4 pkt 2a). Wiersze sprzed migracji mają 0.
+ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN oss_procedura INTEGER NOT NULL DEFAULT 0
+    CHECK (oss_procedura IN (0, 1));
+
+ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN wsto_ee INTEGER NOT NULL DEFAULT 0
+    CHECK (wsto_ee IN (0, 1));
+
 COMMIT;
