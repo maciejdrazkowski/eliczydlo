@@ -649,9 +649,10 @@ def test_poprawka_po_zlozeniu_jpk_odmawia_i_zostawia_dane_bez_zmian(conn):
 
     assert blad.value.kod == "korekty.dane_srodka_zablokowane"
     assert "2027-01" in str(blad.value)
-    assert conn.execute(
+    wiersz = conn.execute(
         "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
-    ).fetchone() == (2026, 0)
+    ).fetchone()
+    assert tuple(wiersz) == (2026, 0)
     assert _slady_srodka(conn, "rejestr_vat_srodek_korekty_poprawiony") == []
 
 

@@ -71,19 +71,21 @@ def test_odmowa_za_dlugiego_okresu_bez_podstawy_zwalnia_token_i_poprawiony_okres
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
     # Okres dłuższy niż 12 miesięcy bez podstawy odmawia przed zapisem, więc poprawiony okres z tym samym tokenem ma się otworzyć.
+    # Oba okresy zaczynają się dzień po końcu okresu 2026, żeby odmowa dotyczyła długości, a nie luki między okresami.
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
     csrf = zaloguj(klient, zegar)
-    zly = {"csrf": csrf, "token_operacji": TOKEN_2, "nazwa": "2030", "od": "2030-01-01", "do": "2031-06-30"}
+    zly = {"csrf": csrf, "token_operacji": TOKEN_2, "nazwa": "2027", "od": "2027-01-01", "do": "2028-06-30"}
 
     odmowa = klient.post("/zamkniecia/okres-otworz", data=zly)
 
     assert odmowa.status_code == 409
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 0
+    assert "przylegać bez luki" not in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2027'") == 0
 
-    poprawiony = klient.post("/zamkniecia/okres-otworz", data={**zly, "do": "2030-12-31"})
+    poprawiony = klient.post("/zamkniecia/okres-otworz", data={**zly, "do": "2027-12-31"})
 
     assert poprawiony.status_code == 200, poprawiony.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2027'") == 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -123,16 +125,16 @@ def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zega
 
     pierwszy = klient.post(
         "/zamkniecia/okres-otworz",
-        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2030", "od": "2030-01-01", "do": "2030-12-31"},
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2027", "od": "2027-01-01", "do": "2027-12-31"},
     )
     drugi = klient.post(
         "/zamkniecia/okres-otworz",
-        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2031", "od": "2031-01-01", "do": "2031-12-31"},
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2028", "od": "2028-01-01", "do": "2028-12-31"},
     )
 
     assert pierwszy.status_code == 200, pierwszy.text
     assert drugi.status_code == 200, drugi.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2030', '2031')") == 2
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2027', '2028')") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

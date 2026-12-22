@@ -264,7 +264,12 @@ def utworz_dekret_roboczy(
             plan_kont.wymagaj_konto_czynne(conn, pozycja.konto_numer, data_operacji)
             # Odmowa na kwocie drobniejszej niż grosz ma paść tutaj, przy
             # pozycji, którą da się wskazać — nie później, przy sumie.
-            na_grosze(pozycja.kwota)
+            if na_grosze(pozycja.kwota) == 0:
+                raise KsiegiError(
+                    f"Zapis na koncie „{pozycja.konto_numer}” ({pozycja.strona}) ma kwotę 0,00 zł. Zapis na zero nie jest "
+                    "ani operacją, ani korektą, więc dekret nie powstał. Podaj kwotę albo pomiń tę pozycję.",
+                    kod="ksiegi.zapis_zerowy",
+                )
 
         # Odmowa bez osoby pada przed numerem i INSERT-em: zapis bez osoby
         # odpowiedzialnej nie zostawia po sobie nawet dekretu roboczego.

@@ -14,6 +14,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Dekret i bilans otwarcia z kwotą 0,00 zł: program odmawia i wskazuje konto. Wcześniej polecenie kończyło się surowym błędem bazy.
 - Zakup od sprzedawcy, którego reguła ma źródło odliczenia `pojazd_86a` (samochód), bez podanego prawa do odliczenia: program odmawia i mówi, co podać. Wcześniej koszt samochodu wchodził do KPiR w całości, bez limitu z art. 23 ust. 1 pkt 46, 46a i 47 ustawy o PIT. Jawnie podane prawo nadal jest przyjmowane.
 - Księgi spółki: część zapłaty z wyciągu zaksięgowana jako różnica kursowa nie zdejmuje już długu przy kolejnym rozliczeniu tą samą pozycją. Limit pozycji czyta różnicę z dekretów, więc ręczne rozliczenie widzi to samo co domknięcie z wyciągu.
 - Lista zaległości: niezapłacona zaliczka PIT (także za grudzień) nie znika po złożeniu zeznania przed 15 lutego. Takie zeznanie uznaje się za złożone 15 lutego (art. 45 ust. 1 ustawy o PIT), więc do tego dnia pozycja pokazuje pełną kwotę zaliczki i mówi dlaczego.

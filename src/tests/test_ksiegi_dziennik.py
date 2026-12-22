@@ -171,6 +171,25 @@ def test_kwota_drobniejsza_niz_grosz_jest_odmowiona(conn: sqlite3.Connection):
     assert _ile(conn, "dekret") == 0
 
 
+def test_zapis_na_zero_odmawia_z_kodem_i_bez_dekretu(conn: sqlite3.Connection):
+    """Kwota 0,00 bilansuje się sama ze sobą (0 = 0), więc bez osobnej odmowy dochodziła do bazy i wracała
+    surowym `sqlite3.IntegrityError`."""
+    with pytest.raises(KsiegiError) as exc:
+        dziennik.zaksieguj(
+            conn,
+            data_operacji=_OPERACJA,
+            data_zaksiegowania=_OPERACJA,
+            opis="zapis na zero",
+            pozycje=[
+                PozycjaDekretu("130", "Wn", Decimal("0")),
+                PozycjaDekretu("800", "Ma", Decimal("0")),
+            ],
+        )
+    assert exc.value.kod == "ksiegi.zapis_zerowy"
+    assert "130" in str(exc.value)
+    assert _ile(conn, "dekret") == 0
+
+
 def test_kwoty_wracaja_z_bazy_bez_straty_cyfr(conn: sqlite3.Connection):
     dekret_id = dziennik.zaksieguj(
         conn,
