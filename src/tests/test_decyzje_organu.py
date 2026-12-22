@@ -742,3 +742,63 @@ def test_naprawa_nieustalonej_kwoty_korekty_wskazuje_zlozenia_dodaj_z_kwota(conn
         "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj --kanal edeklaracje "
         "--rodzaj JPK_V7M --okres 2026-12 --zlozono 2027-02-10 --kwota <P_51>."
     )
+
+
+def _wysylka_jpk_v7m(conn, wyslano_ts: str, p_51: str | None) -> None:
+    # Wysyłka programu ma w `zlozono` godzinę. P_51 bywa pusty, gdy wysyłka nie zapisała kwoty.
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "wyslano_ts, p_51_do_zaplaty) VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', 'REF-1', ?, ?)",
+        (wyslano_ts, p_51),
+    )
+
+
+def test_korekta_z_godzina_bez_kwoty_bierze_kwote_z_wpisu_z_tego_samego_dnia(conn):
+    # Korekta 10.02.2027 wysłana programem ma godzinę i brak P_51. Ręczny wpis z samym dniem niesie 800 zł.
+    # To ten sam dzień, więc ten sam dokument. Wpłacono 2000 zł: nadpłata 2000 − 800 = 1200 zł. Korekta 10.02.2027
+    # jest po terminie 25.01.2027 i po 1.10.2026, więc zwrot 2 mies. od korekty = 10.04.2027 (sobota), w poniedziałek 12.04.2027.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800,00")
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.termin == date(2027, 4, 12)
+
+
+def test_dwa_wpisy_z_tego_samego_dnia_z_roznymi_kwotami_daja_kwote_nieustalona(conn):
+    # Ten sam dzień, 800 zł i 900 zł: program nie wybiera między nimi, więc kwota i termin są nieustalone.
+    # Naprawa to odrzucenie błędnego wpisu, a nie kolejny wpis z kwotą, który tylko dokładałby trzecią wartość.
+    from eliczydlo.uslugi import skrzynka
+
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800")
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="900")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert pozycja.kwota_sprzeczna
+    assert "800,00 zł; 900,00 zł" in pozycja.opis
+    (naprawa,) = [
+        p.naprawa
+        for p in skrzynka._pozycje_nadplat(conn, date(2027, 4, 1))
+        if p.identyfikator == "nadplata-nieustalona:2026-12"
+    ]
+    assert "zlozenia status --id <id> --status odrzucone" in naprawa
+    assert "zlozenia dodaj" not in naprawa
+
+
+def test_odrzucone_zlozenie_z_ta_sama_data_nie_zmienia_kwoty(conn):
+    # Wpis odrzucony z tego samego dnia (900 zł) się nie liczy: zostaje kwota 800 zł z przyjętego wpisu.
+    # 2000 − 800 = 1200 zł.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", None)
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7M', '2026-12', '2027-02-10', 'odrzucone', 'recznie', '900')"
+    )
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")

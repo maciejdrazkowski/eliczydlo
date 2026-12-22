@@ -3432,11 +3432,19 @@ _KANAL_KOREKTY_JPK: dict[str, str] = {"JPK_V7M": "edeklaracje", "JPK_V7K": "jpk_
 
 def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
     """Kwota P_51 korekty idzie przez rejestr złożeń, a nie przez deklarację: `jpk v7m` nie niesie kwoty złożenia
-    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) wymaga poprawnego okresu, więc podpowiedzi zostaje miejsce."""
+    odnotowanego poza programem. Okres bez miesiąca (sam rok, brak) wymaga poprawnego okresu, więc podpowiedzi zostaje miejsce.
+    Różne kwoty z jednego dnia to błąd do odrzucenia, a nie brak do dopisania."""
+    kanal = _KANAL_KOREKTY_JPK[nadplata.rodzaj]
+    if nadplata.kwota_sprzeczna:
+        return (
+            f"Złożenia korekty z {nadplata.korekta_zlozona:%d.%m.%Y} podają różne kwoty P_51: sprawdź je poleceniem "
+            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
+            "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
+        )
     okres = nadplata.okres if len(nadplata.okres) == 7 else "<RRRR-MM>"
     return (
         "Odnotuj złożenie korekty z kwotą P_51: python -m eliczydlo zlozenia dodaj "
-        f"--kanal {_KANAL_KOREKTY_JPK[nadplata.rodzaj]} --rodzaj {nadplata.rodzaj} --okres {okres} "
+        f"--kanal {kanal} --rodzaj {nadplata.rodzaj} --okres {okres} "
         f"--zlozono {nadplata.korekta_zlozona.isoformat()} --kwota <P_51>."
     )
 

@@ -36,7 +36,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
@@ -66,6 +66,8 @@ class Nadplata:
     opis: str
     #: Pozycja bez kwoty przez nieaktualne obniżenie z art. 108d: naprawa to wpis obniżenia, nie deklaracja.
     obnizenie_nieaktualne: bool = False
+    #: Złożenia korekty z tego dnia podają różne kwoty P_51: naprawa to odrzucenie błędnego wpisu, a nie nowy wpis.
+    kwota_sprzeczna: bool = False
 
 
 def _dodaj_miesiace(dzien: date, miesiace: int) -> date:
@@ -146,6 +148,42 @@ def _kwota_zlozonej_korekty(
         return None
 
 
+def _kwoty_z_dnia(
+    conn: sqlite3.Connection,
+    tabela: str,
+    okres: str,
+    zlozenia: list[tuple[str, str, str | None]],
+    dzien: str,
+) -> set[Decimal]:
+    """Różne kwoty P_51 złożeń tego okresu z dnia `dzien`. Złożenie wysłane programem ma w `zlozono` godzinę,
+    a ręczne może mieć sam dzień, a to ten sam dokument: jego kwoty zbiera się razem, nie wybiera jednej z nich."""
+    kwoty: set[Decimal] = set()
+    for zlozono, zrodlo_wiersza, kwota_zlozenia in zlozenia:
+        if zlozono[:10] != dzien:
+            continue
+        kwota = _kwota_zlozonej_korekty(conn, tabela, okres, zlozono, zrodlo_wiersza, kwota_zlozenia)
+        if kwota is not None:
+            kwoty.add(kwota)
+    return kwoty
+
+
+def _opis_bez_kwoty(rodzaj: str, okres_opis: str, korekta: date, kwoty: set[Decimal]) -> str:
+    """Opis korekty, której kwoty nie da się ustalić. Różne kwoty z tego dnia mówią o tym wprost, bo wtedy
+    program nie wybiera żadnej z nich."""
+    if len(kwoty) > 1:
+        lista = "; ".join(f"{formatuj_kwote(k)} zł" for k in sorted(kwoty))
+        return (
+            f"Korekta {rodzaj} za {okres_opis} złożona {korekta:%d.%m.%Y}, a złożenia z tego dnia podają różne "
+            f"kwoty P_51 ({lista}). Nie wiadomo, która poszła do urzędu, więc kwota i termin zwrotu (art. 77 § 1 OP) "
+            "są nieustalone. Odrzuć błędny wpis."
+        )
+    return (
+        f"Korekta {rodzaj} za {okres_opis} złożona {korekta:%d.%m.%Y}, ale nie wiadomo, jaka kwota "
+        "P_51 w niej poszła: wysyłka programu jej nie zapisała, a złożenie odnotowane poza "
+        "programem nie ma kwoty. Kwota i termin zwrotu (art. 77 § 1 OP) nieustalone."
+    )
+
+
 #: Gałęzie złożeń z deklaracją VAT: rodzaj, warunek złożenia (`zlozenia.model`) i tabela wysyłek programu.
 _RODZAJE = (
     ("JPK_V7M", WARUNEK_JPK, "jpk_v7m_wysylka"),
@@ -211,16 +249,17 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
         if len(zlozenia) < 2:
             continue
         pierwotna = date.fromisoformat(zlozenia[0][0][:10])
-        korekta_zlozono, zrodlo_korekty, kwota_zlozenia = zlozenia[-1]
+        korekta_zlozono, _, _ = zlozenia[-1]
         korekta = date.fromisoformat(korekta_zlozono[:10])
         if korekta <= pierwotna:
             continue
         if not _OKRES_MIESIECZNY.fullmatch(okres):
             wynik.append(_nieznany_okres(rodzaj, okres, pierwotna, korekta))
             continue
-        kwota_korekty = _kwota_zlozonej_korekty(
-            conn, tabela, okres, korekta_zlozono, zrodlo_korekty, kwota_zlozenia
-        )
+        # Kwota korekty to P_51 złożenia, które poszło do urzędu. Często są dwa złożenia z tego samego dnia: program z godziną
+        # i ręczne z samym dniem. Program nie wybiera między różnymi kwotami z jednego dnia.
+        kwoty = _kwoty_z_dnia(conn, tabela, okres, zlozenia, korekta_zlozono[:10])
+        kwota_korekty = next(iter(kwoty)) if len(kwoty) == 1 else None
         okres_opis = _opis_okresu(rodzaj, okres)
         if kwota_korekty is None:
             wynik.append(
@@ -231,11 +270,8 @@ def _pozycje_rodzaju(conn: sqlite3.Connection, rodzaj: str, warunek: str, tabela
                     pierwotna_zlozona=pierwotna,
                     kwota=None,
                     termin=None,
-                    opis=(
-                        f"Korekta {rodzaj} za {okres_opis} złożona {korekta:%d.%m.%Y}, ale nie wiadomo, jaka kwota "
-                        "P_51 w niej poszła: wysyłka programu jej nie zapisała, a złożenie odnotowane poza "
-                        "programem nie ma kwoty. Kwota i termin zwrotu (art. 77 § 1 OP) nieustalone."
-                    ),
+                    opis=_opis_bez_kwoty(rodzaj, okres_opis, korekta, kwoty),
+                    kwota_sprzeczna=len(kwoty) > 1,
                 )
             )
             continue
