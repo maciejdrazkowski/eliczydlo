@@ -40,6 +40,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -1066,6 +1067,8 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
                 return date(ROK + 1, 1, 10)
 
         monkeypatch.setattr(ekran_modul, "date", _StyczenPoRoku)
+        # Grudzień jest w toku według zegara usługi (`_miesiac_trwa`), więc zegar przesuwamy też tam.
+        monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(ROK + 1, 1, 10))
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 

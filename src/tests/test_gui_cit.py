@@ -778,10 +778,8 @@ def test_przycisk_nkupu_bez_dra_przekazuje_pusty_dra_i_zwykly_komunikat(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        # Okres przychodzi z listy okresów asynchronicznie; bez niego ewidencja i przycisk czekają na okres.
-        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+        # Zakładka Różnice nie zgaduje okresu: właściciel wybiera go z listy, dopiero wtedy idzie odczyt.
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         wolania: list[dict] = []
 
@@ -825,9 +823,7 @@ def test_odmowa_nkupu_na_ekranie_nie_zostawia_wiersza(
     try:
         ekran = okno._ekran_cit
         assert ekran is not None
-        qtbot.waitUntil(lambda: ekran._okres_roznice_id is not None, timeout=10000)
-        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ROZNICE, timeout=10000):
-            ekran.odswiez_roznice()
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
 
         _wypelnij_nkup(ekran, data="2027-01-15", dra="2027-01")
         ekran._przycisk_dodaj_roznice.click()
@@ -1077,7 +1073,15 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         ):
             ekran._przycisk_zle_dlugi.click()
 
-        assert wolania == [{"rozrachunek_id": 3, "potwierdzam_warunki": True, "koszt_tekst": "1000,00"}]
+        # Pole złożenia zeznania puste: okno przekazuje brak daty, a usługa decyduje, czy go potrzebuje.
+        assert wolania == [
+            {
+                "rozrachunek_id": 3,
+                "potwierdzam_warunki": True,
+                "koszt_tekst": "1000,00",
+                "zlozenie_zeznania": None,
+            }
+        ]
         assert "nr 58" in ekran._etykieta_zle_dlugi_stan.text()
         assert ekran._pole_zle_dlugi.text() == ""
         assert not ekran._potwierdzenie_zle_dlugi.isChecked()
@@ -1154,6 +1158,8 @@ def test_dzialalnosc_art38ae_wola_adapter_z_odpowiedzia_wybrana_w_oknie(
         with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_PROFIL, timeout=10000):
             ekran.odswiez_profil()
         qtbot.waitUntil(lambda: ekran._profil_id is not None, timeout=10000)
+        # Zasłona wczytywania zostaje do odczytu historii, a ona blokuje przyciski; przycisk czeka na jej zdjęcie.
+        qtbot.waitUntil(ekran._przycisk_art38ae.isEnabled, timeout=10000)
         assert ekran._przycisk_art38ae.isEnabled()
 
         ekran._przycisk_art38ae.click()

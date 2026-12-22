@@ -484,6 +484,8 @@ def dokoncz_ksiegowanie(
     *,
     kontekst: Kontekst,
     termin: date | None = None,
+    gtu: frozenset[str] | None = None,
+    tp: bool | None = None,
 ) -> WynikDokonczenia | WynikDokonczeniaDekretacji:
     """WYJĄTEK 2 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu).
@@ -497,7 +499,10 @@ def dokoncz_ksiegowanie(
     się odmową Z USŁUGI (`wymagaj_terminu_platnosci`, to samo zdanie co
     w wierszu poleceń), nigdy podstawieniem dzisiejszej daty — reguła
     twarda 5. Tor KPiR ten argument ignoruje: `dokoncz_ksiegowanie`
-    nie zakłada rozrachunku i nie ma gdzie zapisać terminu."""
+    nie zakłada rozrachunku i nie ma gdzie zapisać terminu.
+
+    `gtu` i `tp` to oznaczenia dla rejestru VAT. Faktura z zapisanymi oznaczeniami bierze zapisane,
+    a podane inne są odmową. Faktura bez zapisanych oznaczeń wymaga podania obu (`None` to brak podania)."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
             cfg,
@@ -505,8 +510,10 @@ def dokoncz_ksiegowanie(
             faktura_id,
             kontekst=kontekst,
             termin=uslugi_ksiegi_dokumenty.wymagaj_terminu_platnosci(termin),
+            gtu=gtu,
+            tp=tp,
         )
-    return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+    return uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst, gtu=gtu, tp=tp)
 
 
 def lista_zaliczek_bez_przychodu(conn: sqlite3.Connection) -> list[uslugi_faktury.ZaliczkaNierozliczona]:
@@ -1356,8 +1363,8 @@ def koryguj_fakture_z_formularza(
 
 
 def kody_gtu_z_formularza(tekst: str) -> frozenset[str]:
-    """Kody GTU z pola okna (`"12"`, `"01,12"`, puste to brak oznaczeń). Odmowa przed rezerwacją
-    numeru i wysyłką, ten sam zapis co `--gtu` w CLI."""
+    """Kody GTU z pola okna (`"12"`, `"01,12"`). Pusty napis daje zbiór pusty, czyli „bez GTU”, więc okno
+    woła tę funkcję dopiero po jawnym wyborze. Odmowa przed rezerwacją numeru i wysyłką, ten sam zapis co `--gtu` w CLI."""
     try:
         return rv_model.kody_gtu(tekst or "")
     except ValueError as blad:
