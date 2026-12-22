@@ -816,7 +816,10 @@ class EkranPodatki(QWidget):
 
         self._wyczysc_pola()
 
-    def _wyczysc_pola(self) -> None:
+    def _wyczysc_zaliczke(self) -> None:
+        """Etykiety wyniku zaliczki PIT i składek z `_pokaz_dane_zaliczki`. Wołane przed każdym
+        przeliczeniem, więc wynik poprzedniego miesiąca nie zostaje pod polem nowego, także gdy
+        program odmówi."""
         for etykieta in (
             self._etykieta_przychod,
             self._etykieta_koszty,
@@ -832,6 +835,12 @@ class EkranPodatki(QWidget):
             self._etykieta_skladki_spoleczne,
             self._etykieta_zastrzezenie_skladka,
             self._etykieta_zastrzezenie_zaliczki,
+        ):
+            etykieta.setText("—")
+
+    def _wyczysc_pola(self) -> None:
+        self._wyczysc_zaliczke()
+        for etykieta in (
             self._etykieta_przychod_roczny,
             self._etykieta_koszty_roczne,
             self._etykieta_remanent_poczatkowy,
@@ -871,6 +880,7 @@ class EkranPodatki(QWidget):
     # --- akcje ---
 
     def _przelicz_zaliczke(self) -> None:
+        self._wyczysc_zaliczke()
         miesiac = self._pole_miesiac.text().strip()
         if not miesiac:
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")

@@ -40,7 +40,7 @@ def bez_okien(monkeypatch):
 def ekran_z_kodem(qtbot, tmp_path, pomost_zadan):
     watki: list[WatekBazy] = []
 
-    def zbuduj(kod: str | None):
+    def zbuduj(kod: str | None, kod_od_wrzesnia: str | None = None):
         cfg = _cfg(tmp_path)
         sciezka_bazy = tmp_path / "test.db"
         conn = db.polacz(sciezka_bazy)
@@ -62,7 +62,27 @@ def ekran_z_kodem(qtbot, tmp_path, pomost_zadan):
             nip_pracodawcow=[],
         )
         if kod is not None:
-            zasiej_zbieg_tytulow(conn, od=date(2026, 7, 14), kod_tytulu=kod)
+            okres_id = zasiej_zbieg_tytulow(conn, od=date(2026, 7, 14), kod_tytulu=kod)
+            if kod_od_wrzesnia is not None:
+                # Ten sam ubezpieczony od września ma inny tytuł: pierwszy okres kończy się w sierpniu.
+                conn.execute(
+                    "UPDATE okres_ubezpieczenia SET obowiazuje_do = ? WHERE id = ?",
+                    ("2026-08-31", okres_id),
+                )
+                conn.commit()
+                (uid,) = conn.execute(
+                    "SELECT ubezpieczony_id FROM okres_ubezpieczenia WHERE id = ?", (okres_id,)
+                ).fetchone()
+                podatki_ubezpieczenie.zapisz_okres(
+                    conn,
+                    ubezpieczony_id=uid,
+                    kod_tytulu=kod_od_wrzesnia,
+                    obowiazuje_od=date(2026, 9, 1),
+                    obowiazuje_do=None,
+                    podstawa_zdrowotnej="dochod",
+                    zakres_skladek=("zdrowotne",),
+                    podstawa_deklarowana=None,
+                )
         conn.close()
         watek = WatekBazy(cfg, sciezka_bazy)
         pomost_zadan.sledz(watek)
@@ -119,3 +139,32 @@ def test_przelicz_przy_kodzie_0510_liczy_bez_okna_odmowy(qtbot, ekran_z_kodem, b
     assert bez_okien == []
     assert ekran._etykieta_przychod.text() == f"{formatuj_kwote(oczekiwane.wynik.przychod_narastajaco)} zł"
     assert ekran._etykieta_skladki_spoleczne.text() == oczekiwane.skladki_spoleczne_wyjasnienie
+
+
+def test_odmowa_dla_innego_miesiaca_czysci_wynik_poprzedniego(
+    qtbot, ekran_z_kodem, bez_okien, pomost_zadan
+):
+    """Sierpień (05 10) liczy się, wrzesień (05 70) odmawia. Po odmowie pola zaliczki nie mogą pokazywać
+    kwot sierpnia pod miesiącem wrześniowym. Przychód sierpnia to 10 000 zł (jedna faktura netto)."""
+    cfg, watek, ekran = ekran_z_kodem("05 10 00", kod_od_wrzesnia="05 70 00")
+
+    ekran._pole_miesiac.setText("2026-08")
+    with pomost_zadan.czekaj_na(qtbot, podatki_modul._POL_ZALICZKA, timeout=5000):
+        ekran._przycisk_przelicz.click()
+    assert bez_okien == []
+    assert ekran._etykieta_przychod.text() == f"{formatuj_kwote(Decimal('10000.00'))} zł"
+    assert ekran._etykieta_zaliczka_do_zaplaty.text() != "—"
+
+    ekran._pole_miesiac.setText("2026-09")
+    ekran._przycisk_przelicz.click()
+    qtbot.waitUntil(lambda: len(bez_okien) == 1, timeout=10000)
+    qtbot.waitUntil(ekran._przycisk_przelicz.isEnabled, timeout=5000)
+
+    assert "preferencyjne_skladki" in bez_okien[0]
+    for etykieta in (
+        ekran._etykieta_przychod,
+        ekran._etykieta_koszty,
+        ekran._etykieta_dochod,
+        ekran._etykieta_zaliczka_do_zaplaty,
+    ):
+        assert etykieta.text() == "—"
