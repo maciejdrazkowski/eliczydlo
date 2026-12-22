@@ -5,13 +5,25 @@ widzi, i to, co zostaje w bazie i na dysku. Spółka z o.o. (JDG nie ma tego ekr
 
 from __future__ import annotations
 
+import hashlib
 import re
+from datetime import date
+from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksiegi import osoba
+from eliczydlo.podatki import cit8_odpowiedzi
+from eliczydlo.podatki.wzory_cit8 import wzor_dla_roku
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import cit8 as uslugi_cit8
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from eliczydlo.web import operacje
-from tests.web.dane_ekranow import liczba
+from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo
+from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 from tests.web.pomocnicze_miesiaca import TOKEN
@@ -66,7 +78,7 @@ def test_eksport_bez_wzoru_odmawia_i_nie_zostawia_pliku(klient, konto, zegar, us
     csrf = zaloguj(klient, zegar)
     odp = _post(klient, csrf, "/cit/cit8/eksport", rok="2025")
     assert odp.status_code == 409
-    assert "2025" in odp.text
+    assert "Program nie zna wzoru zeznania CIT-8 za rok 2025" in odp.text
     assert not list(ustawienia.cfg.sciezka("eksport").glob("*-cit8.xml"))
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 0
 
@@ -246,3 +258,97 @@ def test_usuniecie_straty_przez_strone_wymaga_napisu(klient, konto, zegar, ustaw
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_strata") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_usunieta'") == 1
+
+
+_ODPOWIEDZI_NIE = {pole: "2" for pole in cit8_odpowiedzi.POLA_WYMAGANE_DO_EKSPORTU}
+_ODPOWIEDZI_NIE.update({"blok_wolne": "1", "blok_doliczenia": "1", "blok_1994": "1"})
+
+
+def _zeznanie_spolki_za_rok(ustawienia, conn) -> None:
+    """Spółka za ROK: przychód 100 000 zł netto, koszt 60 000 zł netto, jak w
+    `test_uslugi_cit8_eksport.spolka_2026`. Ręcznie: 100 000 - 60 000 = 40 000 zł dochodu,
+    40 000 × 9 % = 3 600,00 zł podatku, zaliczek zero, brak strat."""
+    start, koniec = date(ROK, 1, 1), date(ROK, 12, 31)
+    cfg = ustawienia.cfg
+    kontekst = kontekst_testowy(reason="zeznanie CIT-8 na stronie", nip=cfg.firma_nip)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=start, data_do=koniec
+    )
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=start,
+        uchwala_data=date(ROK - 1, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.wprowadz_bilans_otwarcia(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        pozycje=[
+            PozycjaBilansuOtwarcia(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(ROK, 3, 10),
+        data_zaksiegowania=date(ROK, 3, 10),
+        opis="Sprzedaż usługi netto 100 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("123000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100000.00")),
+            PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("23000.00")),
+        ],
+    )
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(ROK, 4, 5),
+        data_zaksiegowania=date(ROK, 4, 5),
+        opis="Koszt usługi obcej netto 60 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("60000.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("60000.00")),
+        ],
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=start,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 poniżej limitu, protokół ZW nr 3/2026",
+    )
+    potwierdz_stawke_cit_testowo(conn, okres_id)
+    for pole, wartosc in _ODPOWIEDZI_NIE.items():
+        uslugi_cit8.odpowiedz(cfg, conn, kontekst=kontekst, rok=ROK, pole=pole, wartosc=wartosc)
+
+
+@SPOLKA
+@pokrywa_mutacje("zapisz_xml_cit8")
+def test_eksport_za_rok_ze_strony_zapisuje_plik_pokazuje_skrot_i_wpis_w_dzienniku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Eksport za ROK ze strony: plik XML na dysku, SHA-256 tego pliku na stronie, P_146 = 3600.00
+    (40 000 zł × 9 %), jeden wpis `cit8_eksport` w dzienniku."""
+    _zeznanie_spolki_za_rok(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = _post(klient, csrf, "/cit/cit8/eksport", rok=str(ROK))
+    assert odp.status_code == 200, odp.text
+    xml = (ustawienia.cfg.sciezka("eksport") / f"{ROK}-cit8.xml").read_bytes()
+    assert hashlib.sha256(xml).hexdigest() in odp.text
+    ns = {"d": wzor_dla_roku(ROK).przestrzen_nazw}
+    (podatek,) = etree.fromstring(xml).xpath("//d:PozycjeSzczegolowe/d:P_146", namespaces=ns)
+    assert podatek.text == "3600.00"
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 1
