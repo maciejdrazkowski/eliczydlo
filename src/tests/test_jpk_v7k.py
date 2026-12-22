@@ -682,6 +682,28 @@ def test_import_33a_w_oknie_kwartalu_odmawia_a_starszy_nie(conn):
     assert blad.value.kod == "jpk.v7k_import_33a"
 
 
+def test_korekta_importu_nie_wylacza_kwartalu(conn):
+    """Import z art. 33a w wrześniu 2025 jest poza oknem kwartału październik 2026 (okno zaczyna się w październiku 2025).
+    Jego korekta z przyczyną w sierpniu 2026 leży w oknie, ale to wiersz z kwotą ujemną i `koryguje_id`, a nie import,
+    więc kontrola go nie liczy. Przed poprawką ta korekta odmawiała jak import."""
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+        "stawka_vat, podatek_pln) VALUES ('2025-09', 'IMP', NULL, 'BRAK', 'Urząd Celny', 'MRN-STARY', "
+        "'2025-09-10', '2025-09-10', 'PLN', '1000.00', NULL, NULL, '1000.00', '23', '230.00')"
+    )
+    pierwotny = conn.execute("SELECT id FROM rejestr_vat_nabycie_towarow WHERE dowod = 'MRN-STARY'").fetchone()[0]
+    conn.execute(
+        "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+        "stawka_vat, podatek_pln, koryguje_id) VALUES ('2026-08', 'IMP', NULL, 'BRAK', 'Urząd Celny', 'MRN-STARY-KOR', "
+        "'2026-08-10', '2026-08-10', 'PLN', '-100.00', NULL, NULL, '-100.00', '23', '-23.00', ?)",
+        (pierwotny,),
+    )
+    conn.commit()
+    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+
+
 def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None:
     """Kwartalny profil od `obowiazuje_od`; do ostrzeżenia wystarczy wiersz profilu."""
     from tests.conftest import oznacz_podmiot
