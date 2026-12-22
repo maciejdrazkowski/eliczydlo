@@ -90,8 +90,12 @@
   <form method="post" action="/faktury-zakup/{{ f.id }}/zadekretuj" hx-post="/faktury-zakup/{{ f.id }}/zadekretuj" hx-target="#wynik-zadekretuj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zadekretuj }}">
-    <label for="konto_kosztu">Konto kosztu</label>
-    <input type="text" id="konto_kosztu" name="konto_kosztu" placeholder="np. 402" required>
+    <label for="konto_kosztu">Konto kosztu (zwykła faktura; przy fakturze zaliczkowej ZAL zostaw puste)</label>
+    <input type="text" id="konto_kosztu" name="konto_kosztu" placeholder="np. 402">
+    <label for="konto_zaliczek">Konto zaliczek (tylko faktura zaliczkowa ZAL)</label>
+    <input type="text" id="konto_zaliczek" name="konto_zaliczek" placeholder="np. 221">
+    <label for="zaliczki">Zaliczki tego dostawcy rozliczone tą fakturą (id, po przecinku; tylko faktura końcowa)</label>
+    <input type="text" id="zaliczki" name="zaliczki" placeholder="np. 12, 15">
     <label for="termin">Termin płatności</label>
     <input type="date" id="termin" name="termin" required>
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}

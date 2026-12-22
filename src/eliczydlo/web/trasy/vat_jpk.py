@@ -610,13 +610,18 @@ def korekty_harmonogram(request: Request, faktura_zakupu: str = "") -> Response:
     """Harmonogram K_44 zmiany przeznaczenia faktury. Ta sama usługa co okno i CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     with otworz(request, EKRAN) as kon:
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
+        zdania, odmowa = odczyt_lub_odmowa(
+            lambda: polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
+            )
         )
-    return _fragment_odczytu(request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania)
+    # Nieznany albo niejednoznaczny numer to odmowa domeny: pokazujemy jej treść w tym samym fragmencie.
+    return _fragment_odczytu(
+        request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania if zdania is not None else (odmowa,)
+    )
 
 
 @router.get("/vat-jpk/korekty/terminy-vat26")
@@ -1155,8 +1160,8 @@ def wyslij_v7k(
     tryb: str = Form("dane_autoryzujace"),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
-    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409),
-    dopóki firma nie jest czynnym podatnikiem VAT."""
+    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409), gdy metoda rozliczenia za okres
+    nie jest kwartalna (`stan_metody_jpk`)."""
     token = operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     if tryb not in TRYBY_AUTORYZACJI:

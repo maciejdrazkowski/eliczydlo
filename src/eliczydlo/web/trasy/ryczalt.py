@@ -132,6 +132,7 @@ def _strona(
         "token_kwartalna": operacje.nowy_token(),
         "token_pit28": operacje.nowy_token(),
         "token_pit28_xml": operacje.nowy_token(),
+        "token_pit28_xml_plik": operacje.nowy_token(),
         "pkt_4_powiazany_stawka": rejestr_regul.procent_tekst(
             rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY, rejestr_regul.poczatek(rejestr_regul.RYCZALT_STAWKA_PKT_4_POWIAZANY)
         ),
@@ -518,8 +519,8 @@ def post_pit28_xml(
     rok: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Zeznanie PIT-28(28) w XML za rok: zapis do `dane/eksport` i pobranie tego pliku (ta sama usługa co
-    CLI `ryczalt pit28 --xml`). Sumy, które trafiają do pliku, są na wydruku PIT-28 tej strony."""
+    """Zeznanie PIT-28(28) w XML za rok: zapis do `dane/eksport` (ta sama usługa co CLI `ryczalt pit28 --xml`)
+    i na stronie pozycje 232 do 238 z `tekst_zeznania_pit28`. Plik pobiera osobna trasa `/ryczalt/pit28-xml/plik`."""
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -530,9 +531,37 @@ def post_pit28_xml(
                 rok=_liczba(rok, "Rok"),
                 kontekst=kon.kontekst("strona: zeznanie PIT-28 ryczałtu"),
             )
-            return {"plik": str(zeznanie.sciezka)}
+            return {"tekst": uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=zeznanie.sciezka.name)}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml", token_operacji, wykonaj)
+        return _strona(
+            request,
+            kon,
+            wynik_pit28_xml=_widok_wyniku(wynik, stan),
+            status=409 if stan == "w_toku" else 200,
+        )
+
+
+@router.post("/ryczalt/pit28-xml/plik")
+def post_pit28_xml_plik(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Plik zeznania PIT-28(28) za rok z katalogu eksportu: ten sam, który zapisuje `/ryczalt/pit28-xml`."""
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zeznanie = polecenia.zeznanie_pit28_ryczalt_xml(
+                kon.cfg,
+                kon.conn,
+                rok=_liczba(rok, "Rok"),
+                kontekst=kon.kontekst("strona: plik zeznania PIT-28 ryczałtu"),
+            )
+            return {"plik": str(zeznanie.sciezka)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_pit28_xml_plik", token_operacji, wykonaj)
         if "plik" not in wynik:
             return _strona(
                 request,

@@ -618,6 +618,31 @@ def test_harmonogram_k44_na_stronie_po_zmianie_przeznaczenia(klient, csrf_sesji,
     assert "K_44 920.00 zł w deklaracji za 2028-01" in odp.text
 
 
+def test_harmonogram_k44_nieznany_numer_to_odmowa_na_stronie(klient, csrf_sesji, baza_ksiegowa):
+    """Literówka w numerze faktury to odmowa domeny w fragmencie wyniku, nie 500: wyjątek z `wskaz_fakture`
+    nie był łapany na stronie."""
+    odp = klient.get("/vat-jpk/korekty/harmonogram", params={"faktura_zakupu": "FV/12/2026"})
+
+    assert odp.status_code == 200
+    assert "Nie ma faktury" in odp.text
+    assert "FV/12/2026" in odp.text
+
+
+def test_harmonogram_k44_niejednoznaczny_numer_to_odmowa_z_lista_faktur(klient, csrf_sesji, baza_ksiegowa):
+    """Numer „F/1” jest na dwóch fakturach zakupu (`numer_faktury` nie jest unikalny, `nr_ksef` tak): odmowa
+    wymienia obie i nie wybiera jednej."""
+    for nr_ksef in ("9999999999-20260905-ABCDEF123456-A1", "9999999999-20260905-ABCDEF123456-A2"):
+        faktura = _dodaj_fakture_zakupu(
+            baza_ksiegowa, nr_ksef=nr_ksef, netto="20000.00", vat="4600.00", data="2026-12-10", przyjecie_ksef="2026-12-10"
+        )
+        rv.zasilanie_zakup(baza_ksiegowa, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+
+    odp = klient.get("/vat-jpk/korekty/harmonogram", params={"faktura_zakupu": "F/1"})
+
+    assert odp.status_code == 200
+    assert "pasuje do kilku faktur" in odp.text
+
+
 def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_sesji):
     strona = klient.get("/vat-jpk").text
 

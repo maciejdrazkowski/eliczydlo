@@ -29,6 +29,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
@@ -248,6 +249,13 @@ def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_z
         watek.wait()
 
 
+def _nadwyzka_zero_na_okres(conn: sqlite3.Connection) -> None:
+    """Działalność startuje 14.07, a w programie nie ma deklaracji za lipiec, więc P_39 za sierpień
+    program bierze tylko z wpisu człowieka (`jpk.brak_nadwyzki_otwarcia`, bez zgadywania). Scena nie ma
+    faktur VAT, więc wpisuje jawne zero; ta sama funkcja co `jpk nadwyzka-otwarcia`."""
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+
+
 def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zadan):
     """Dowód mutacyjny na poziomie ekranu, ale przez zmianę stanu bazy
     MIĘDZY dwoma kliknięciami (nie przez samą akcję ekranu, bo `Przelicz
@@ -266,6 +274,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         assert ekran._karta_pit._kwota.text() == "0,00 zł"
 
         conn = db.polacz(sciezka_bazy)
+        _nadwyzka_zero_na_okres(conn)
         _wpis_przychodowy(conn, rok=ROK, miesiac=OKRES, przychod="6000.00")
         conn.close()
 
@@ -284,6 +293,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
 
 def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypatch):
     def _przygotuj(conn):
+        _nadwyzka_zero_na_okres(conn)
         _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych")
         # Wpis z innego miesiąca: źródła sierpnia nie mogą go pokazać.
         _wpis_kosztowy(conn, rok=ROK, miesiac=f"{ROK}-07", opis="wpis lipcowy")

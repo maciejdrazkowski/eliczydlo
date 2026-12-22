@@ -1880,8 +1880,8 @@ def _sprzedaz_zle_dlugi(
     conn.row_factory = sqlite3.Row
     wiersze: list[WierszSprzedazy] = []
     ulgi = conn.execute(
-        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat, z.data_zastosowania "
-        "FROM rejestr_vat_zle_dlugi z WHERE z.okres <= ? ORDER BY z.id",
+        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat, z.data_zastosowania, "
+        "z.zaplacone_brutto_do_ulgi FROM rejestr_vat_zle_dlugi z WHERE z.okres <= ? ORDER BY z.id",
         (okres,),
     ).fetchall()
     for u in ulgi:

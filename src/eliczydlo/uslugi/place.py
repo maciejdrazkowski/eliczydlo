@@ -241,6 +241,28 @@ def _sprawdz_dra(conn: sqlite3.Connection, przedzialy: list[tuple[date, date | N
         )
 
 
+def _sprawdz_zatwierdzone_poza_okresem(
+    conn: sqlite3.Connection, umowa_id: int, stary: tuple[date, date | None], od: date, do: date | None
+) -> None:
+    """Odmowa, gdy zmiana okresu `stary` na `od`–`do` wycina miesiąc, w którym zatwierdzona lista ma pozycję tej
+    umowy. Miesiąc należności spoza starego okresu (np. przychód PPK po ustaniu umowy) nie jest wycinany.
+
+    Taka lista niesie składki do DRA za ten miesiąc. Po zmianie dat kartoteka przestaje wymagać DRA za ten
+    miesiąc (`place.kartoteka.czy_platnik_skladek`), więc składki z zatwierdzonej listy by przepadły. Zatwierdzonej
+    listy program nie zmienia, więc odmowa jest jedyną drogą."""
+    def w_okresie(miesiac: str, poczatek: date, koniec: date | None) -> bool:
+        return poczatek.strftime("%Y-%m") <= miesiac and (koniec is None or miesiac <= koniec.strftime("%Y-%m"))
+
+    for miesiac, lista_id in lista_plac.zatwierdzone_miesiace_umowy(conn, umowa_id):
+        if w_okresie(miesiac, *stary) and not w_okresie(miesiac, od, do):
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} jest zatwierdzona i ma pozycję tej umowy w miesiącu {miesiac} "
+                "(miesiąc należności). Zmiana dat wykluczy ten miesiąc, a składki z tej listy nie trafią "
+                "do DRA. Zatwierdzonej listy program nie zmienia, więc zmiana jest zablokowana.",
+                kod="place.dra",
+            )
+
+
 def _sprawdz_nakladanie(
     conn: sqlite3.Connection,
     ubezpieczony_id: int,
@@ -376,11 +398,19 @@ def _sprawdz_pola_umowy(
             f"PPK „{ppk}” nie jest znane. Dopuszczalne: " + ", ".join(kartoteka.PPK_ZNANE) + ".",
             kod="place.ppk",
         )
-    if ppk == "uczestniczy" and rodzaj != "umowa_o_prace":
+    if ppk == "uczestniczy" and not kartoteka.ppk_mozliwy(
+        rodzaj,
+        kartoteka.zakres_skladek_dla(
+            rodzaj,
+            wynagradzany=wynagradzany,
+            dobrowolne_chorobowe=dobrowolne_chorobowe,
+            oswiadczenie=oswiadczenie,
+        ),
+    ):
         raise NieprawidloweDaneError(
-            "Wpłaty PPK program liczy dla pracownika (umowa o pracę): podmiot zatrudniający "
-            "finansuje wpłatę od podstawy wymiaru składek (ustawa o PPK, art. 26 i 27). "
-            "Pozostałe rodzaje umów zostają z „nie_uczestniczy”.",
+            "Wpłaty PPK program liczy dla pracownika (umowa o pracę) i dla zleceniobiorcy podlegającego "
+            "obowiązkowo emerytalnemu i rentowym (ustawa o PPK, art. 2 ust. 1 pkt 18 lit. d). Ta umowa tych "
+            "składek nie ma, więc PPK jej nie dotyczy: zostaje z „nie_uczestniczy”.",
             kod="place.ppk",
         )
     ppk_rezygnacja: date | None = None
@@ -1078,6 +1108,9 @@ def skoryguj_umowe_placowa(
                 zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
             ),
         )
+    _sprawdz_zatwierdzone_poza_okresem(
+        conn, umowa_id, (stara.obowiazuje_od, stara.obowiazuje_do), pola.od, pola.do
+    )
 
     with operacja(conn, kontekst), transakcja(conn):
         try:
@@ -1142,6 +1175,7 @@ def zakoncz_umowe_placowa(
             "Data końca umowy jest wcześniejsza niż jej początek.", kod="place.okres"
         )
     _sprawdz_dra(conn, _odejmij((umowa.obowiazuje_od, None), (umowa.obowiazuje_od, do)))
+    _sprawdz_zatwierdzone_poza_okresem(conn, umowa_id, (umowa.obowiazuje_od, None), umowa.obowiazuje_od, do)
     with operacja(conn, kontekst), transakcja(conn):
         kartoteka.zakoncz_umowe(conn, umowa_id, do)
         dziennik.zapisz(
@@ -1232,8 +1266,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
+    od_dnia_tekst: str,
 ) -> None:
-    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Te dwa pola idą do
+    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Status obowiązuje od pierwszego dnia
+    miesiąca (jeden kod tytułu na miesiąc w DRA) i nie zmienia zatwierdzonych list tej osoby. Te dwa pola idą do
     piątego i szóstego znaku kodu tytułu w DRA i RCA. Osoba musi już być w kartotece (ma umowę),
     a stopnia nie wolno zgadywać: bez orzeczenia wpisuje się 0."""
     pesel = kartoteka.sprawdz_pesel(pesel_tekst)
@@ -1254,10 +1290,29 @@ def zapisz_status_osoby(
         raise NieprawidloweDaneError(
             "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
         )
+    od_dnia = _data(od_dnia_tekst, "Status obowiązuje od")
+    if od_dnia.day != 1:
+        raise NieprawidloweDaneError(
+            f"Status obowiązuje od pierwszego dnia miesiąca, a podano {od_dnia.isoformat()}: kod tytułu w DRA jest "
+            "jeden na miesiąc. Wpisz 1. dzień miesiąca, od którego status obowiązuje.",
+            kod="place.status",
+        )
     ubezpieczony_id, imie, nazwisko, _ = osoba
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_osoby_od(
+        conn, ubezpieczony_id, od_dnia.strftime("%Y-%m"), tylko_umowy_o_prace=False
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby policzoną ze starym statusem. Status od "
+            f"{od_dnia.isoformat()} nie zmieni tej listy ani jej DRA, a program ich nie koryguje. Ustaw status od miesiąca "
+            f"następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}).",
+            kod="place.status",
+        )
     with operacja(conn, kontekst), transakcja(conn):
-        przed = kartoteka.status_osoby(conn, ubezpieczony_id)
-        kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien)
+        przed = kartoteka.status_osoby(conn, ubezpieczony_id, od_dnia.strftime("%Y-%m"))
+        kartoteka.ustaw_status_osoby(
+            conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien, od_dnia=od_dnia
+        )
         dziennik.zapisz(
             conn,
             operacja="status_osoby_zapisany",
@@ -1266,6 +1321,7 @@ def zapisz_status_osoby(
             dane_przed={"prawo_emerytury_renty": przed[0], "stopien_niepelnosprawnosci": przed[1]},
             dane_po={
                 "osoba": f"{imie} {nazwisko}",
+                "od_dnia": od_dnia.isoformat(),
                 "prawo_emerytury_renty": znak_prawa,
                 "stopien_niepelnosprawnosci": stopien,
             },
@@ -1945,20 +2001,6 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
         )
 
 
-def _przychod_ppk_po_ustaniu_umowy(
-    umowa: UmowaPlacowa, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
-) -> bool:
-    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
-    miesiącem należności. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy."""
-    return (
-        brutto == 0
-        and natura == 0
-        and ppk_przychod > 0
-        and umowa.obowiazuje_do is not None
-        and umowa.obowiazuje_do < pierwszy
-    )
-
-
 def _sprawdz_dni_przepracowane(
     umowa: UmowaPlacowa,
     dni: int | None,
@@ -2258,7 +2300,7 @@ def _ppk_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -
     umowy na uczestnictwo (`ppk` uczestniczy); bez tego lista nie niesie wpłat, a uwaga to mówi wprost."""
     if umowa.ppk == "uczestniczy":
         return True, None
-    if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
+    if umowa.ppk_rezygnacja is None or not kartoteka.ppk_mozliwy(umowa.rodzaj, umowa.zakres):
         return False, None
     rezygnacja = umowa.ppk_rezygnacja
     wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
@@ -2341,8 +2383,8 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    przychod_ppk_po_ustaniu = samochod is None and _przychod_ppk_po_ustaniu_umowy(
-        umowa, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
+    przychod_ppk_po_ustaniu = samochod is None and kartoteka.przychod_ppk_po_ustaniu_umowy(
+        umowa.obowiazuje_do, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
     )
     _sprawdz_dni_przepracowane(
         umowa, dni_przepracowane, pierwszy, ostatni, przychod_ppk_po_ustaniu=przychod_ppk_po_ustaniu
@@ -3842,8 +3884,8 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
-    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
-        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_osoby_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m"), tylko_umowy_o_prace=True
     )
     if zatwierdzone:
         raise NieprawidloweDaneError(
@@ -5171,14 +5213,7 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
                 kod="place.ppk",
             )
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
-    przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres_wyplaty)
-    if not przychod:
-        return
-    ujete: set[int] = set()
-    for l in wszystkie:
-        if _okres_wyplaty(l.data_wyplaty) == okres_wyplaty:
-            ujete.update(p.umowa_id for p in lista_plac.pozycje_listy(conn, l.id))
-    brak = sorted(umowa for umowa in przychod if umowa not in ujete)
+    brak = _umowy_bez_listy_przychodu_ppk(conn, okres_wyplaty)
     if brak:
         raise NieprawidloweDaneError(
             "Umowy nr " + ", ".join(str(u) for u in brak) + f" mają w {okres_wyplaty} przychód z wpłat PPK "
@@ -5186,6 +5221,89 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
             "(z brutto 0, jeśli nie pracowały) zanim zatwierdzisz listę.",
             kod="place.ppk",
         )
+
+
+def _umowy_bez_listy_przychodu_ppk(conn: sqlite3.Connection, okres: str) -> list[int]:
+    """Umowy z przychodem PPK z przekazań w miesiącu `okres` ('RRRR-MM'), które nie mają pozycji na żadnej liście
+    z wypłatą w tym miesiącu. Przychód wchodzi tylko do pozycji takiej listy, więc bez niej przepada."""
+    przychod = lista_plac.przychod_ppk_z_przekazan(conn, okres)
+    if not przychod:
+        return []
+    ujete: set[int] = set()
+    for l in lista_plac.lista_list(conn):
+        if _okres_wyplaty(l.data_wyplaty) == okres:
+            ujete.update(p.umowa_id for p in lista_plac.pozycje_listy(conn, l.id))
+    return sorted(umowa for umowa in przychod if umowa not in ujete)
+
+
+def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[int, tuple[str, ZablokowanaPit11]]:
+    """Osoby, których PIT-11 za `rok` nie wykazałby całego przychodu: kod odmowy i wiersz z powodem.
+    Blokada dotyczy tylko osoby, której przychód się nie zgadza, nie całego roku:
+    - przychód PPK z przekazania w miesiącu bez pozycji tej osoby na liście z wypłatą w tym miesiącu (`place.ppk`);
+    - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`).
+    Miesiące po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
+    blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
+    granica = dzis.strftime("%Y-%m")
+    for miesiac in range(1, 13):
+        okres = f"{rok}-{miesiac:02d}"
+        if okres > granica:
+            break
+        for umowa_id in _umowy_bez_listy_przychodu_ppk(conn, okres):
+            _dodaj_blokade(
+                blokady,
+                _umowa_pit11(conn, umowa_id),
+                "place.ppk",
+                f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ma przychód z wpłat PPK z przekazania w {okres}, "
+                "a nie ma jej na liście z wypłatą w tym miesiącu. Dopisz pozycję (z brutto 0, jeśli nie pracowała), "
+                "zatwierdź listę i dopiero potem wystaw PIT-11.",
+            )
+    listy = [
+        lista.id
+        for lista in lista_plac.lista_list(conn)
+        if lista.status == STATUS_ZATWIERDZONA and lista.data_wyplaty.year == rok
+    ]
+    for ekwiwalent in lista_plac.ekwiwalenty_bez_podstawy(conn, listy):
+        _dodaj_blokade(
+            blokady,
+            _umowa_pit11(conn, ekwiwalent.umowa_id),
+            "place.ekwiwalent",
+            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop (lista nr {ekwiwalent.lista_plac_id}, "
+            f"umowa nr {ekwiwalent.umowa_id}) "
+            "zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, 12 razy za wysoko). "
+            "Zatwierdzonej listy program nie przelicza.",
+        )
+    return blokady
+
+
+def _umowa_pit11(conn: sqlite3.Connection, umowa_id: int) -> kartoteka.UmowaPlacowa:
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    return umowa
+
+
+def _dodaj_blokade(
+    blokady: dict[int, tuple[str, ZablokowanaPit11]],
+    umowa: kartoteka.UmowaPlacowa,
+    kod: str,
+    powod: str,
+) -> None:
+    """Jedna osoba może mieć kilka przyczyn: wtedy powody idą w jednym wierszu, a kod zostaje pierwszy."""
+    osoba_id = umowa.ubezpieczony_id
+    if osoba_id in blokady:
+        pierwszy_kod, wiersz = blokady[osoba_id]
+        blokady[osoba_id] = (pierwszy_kod, dataclasses.replace(wiersz, powod=f"{wiersz.powod} {powod}"))
+        return
+    blokady[osoba_id] = (
+        kod,
+        ZablokowanaPit11(
+            ubezpieczony_id=osoba_id,
+            imie=umowa.imie,
+            nazwisko=umowa.nazwisko,
+            pesel_zamaskowany=umowa.pesel_zamaskowany,
+            powod=powod,
+        ),
+    )
 
 
 def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
@@ -5370,10 +5488,10 @@ def zatwierdz_liste_plac(
                 f"Lista płac nr {lista_id} ma ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} liczony od sumy "
                 "12 miesięcy, sprzed poprawki. Kwota jest 12 razy za wysoka, więc lista się nie zatwierdza. "
                 "Jeśli pozycji tej umowy na liście jeszcze nie ma, wpisz ekwiwalent ponownie z miesięczną podstawą. "
-                "Jeśli pozycja już jest, program nie usuwa jej ani nie przelicza: otwórz nową listę za ten sam miesiąc "
-                "i wpisz na niej ekwiwalent oraz pozycję tej umowy. Starą listę zostaw roboczą i nie zatwierdzaj jej. "
-                "Nieobecności ze starej listy nie przechodzą na nową, a chorobowe z niej nadal liczą się do limitu dni roku: "
-                "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
+                "Jeśli pozycja już jest, program jej nie przelicza: usuń ją z roboczej listy (`place lista pozycja-usun`), "
+                "wpisz ekwiwalent ponownie na tej samej liście z miesięczną podstawą i dodaj pozycję tej umowy od nowa. "
+                "Nowa lista za ten sam miesiąc nie pomaga: dopóki stara robocza lista ma pozycję tej osoby, "
+                "zatwierdzenie nowej odmawia.",
                 kod="place.ekwiwalent",
             )
     # Ekwiwalent wchodzi do brutto pozycji tej umowy. Bez pozycji kwota nie trafi do DRA ani PIT, a ekwiwalentu
@@ -5439,8 +5557,8 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        if pozycja.dni_przepracowane is None and not _przychod_ppk_po_ustaniu_umowy(
-            umowa, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
+        if pozycja.dni_przepracowane is None and not kartoteka.przychod_ppk_po_ustaniu_umowy(
+            umowa.obowiazuje_do, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
         ):
             _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (
@@ -5513,7 +5631,8 @@ def ustaw_przekazanie_ppk_listy(
     """Wpisuje dzień, w którym wpłaty PPK pracodawcy tej listy przekazano do instytucji finansowej.
     Przychód PPK wchodzi do listy z wypłatą w miesiącu przekazania. Bez wpisu przyjmuje się termin
     z ustawy o PPK (art. 28 ust. 4). Odmowy: lista niezatwierdzona, lista sprzed migracji 0217, dzień nie
-    w miesiącu po wypłacie albo lista z wypłatą w tym miesiącu już istnieje."""
+    w miesiącu wypłaty albo wcześniej, rok przekazania dalszy niż rok po roku wypłaty (literówka w roku) albo
+    przekazanie, które zmieniłoby miesiąc przychodu zatwierdzonej listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
@@ -5530,6 +5649,13 @@ def ustaw_przekazanie_ppk_listy(
             kod="place.ppk",
         )
     dnia = _data(data_tekst, "Data przekazania PPK")
+    if dnia.year > lista.data_wyplaty.year + 1:
+        raise NieprawidloweDaneError(
+            f"Przekazanie w roku {dnia.year} wypada więcej niż rok po roku wypłaty tej listy "
+            f"({lista.data_wyplaty.year}). Wpłatę przekazuje się w miesiącu po wypłacie, więc to pewnie literówka w roku. "
+            "Popraw datę.",
+            kod="place.ppk",
+        )
     if (dnia.year, dnia.month) <= (lista.data_wyplaty.year, lista.data_wyplaty.month):
         raise NieprawidloweDaneError(
             f"Przekazanie {dnia.isoformat()} jest w miesiącu wypłaty tej listy ({_okres_wyplaty(lista.data_wyplaty)}) "
@@ -6064,6 +6190,7 @@ def zaplac_skladki_platnika(
             "Odmowa bez zapisu.",
             kod="place.zamkniety_miesiac",
         )
+    nieliczalne: str | None = None
     with operacja(conn, kontekst), transakcja(conn):
         dekret_id = ksiegi_dziennik.zaksieguj(
             conn,
@@ -6086,10 +6213,19 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id = _odwroc_nkup_po_wplacie(
-            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
-        )
-        zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
+        odwrocenie_id: int | None = None
+        zdjecie_nkup: str | None = None
+        try:
+            odwrocenie_id = _odwroc_nkup_po_wplacie(
+                cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
+            )
+            zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
+        except NieprawidloweDaneError as blad:
+            # Wpłata z banku zostaje z dekretem. Bez należności program nie wie, czy wpłata pokrywa całość,
+            # więc nkup nie odwraca ani nie zdejmuje. Inne odmowy nadal zatrzymują zapis, jak dotąd.
+            if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+                raise
+            nieliczalne = str(blad)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
@@ -6098,6 +6234,18 @@ def zaplac_skladki_platnika(
         )
     if zdjecie_nkup is not None:
         komunikat += f" {zdjecie_nkup}"
+    if nieliczalne is not None:
+        komunikat += (
+            f" Należności DRA za {okres} nie da się policzyć ({nieliczalne}), więc program nie wie, czy wpłata "
+            "pokrywa całość. "
+        )
+        if data > uslugi_zus.termin_dra(cfg, okres):
+            komunikat += f"Jeśli nkup za tę DRA był ujęty, odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
+        else:
+            komunikat += (
+                "Nkup za tę DRA jest ujęty: jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
+                "(art. 15 ust. 4h CIT)."
+            )
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6150,15 +6298,16 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data > termin:
         return None
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
-    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
-        return None
     nkup = conn.execute(
         "SELECT r.id, r.okres_id FROM nkup_dra AS n "
         "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
         (okres,),
     ).fetchone()
     if nkup is None:
+        return None
+    # Należność liczy się dopiero przy ujętym nkup: bez niego nie ma czego zdejmować.
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
     roznica_id, okres_id = nkup
     if conn.execute(
@@ -6339,10 +6488,42 @@ def _zaplac_skladki_jdg(
             "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
         )
 
-    naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
+    # Kol. 15 za DRA już stoi w KPiR: wpłata dopisuje tylko siebie. Sprawdzenie idzie przed liczeniem należności,
+    # bo wtedy ekwiwalent sprzed poprawki nie oznacza braku wpisu, tylko wpis już zrobiony.
+    wplaty = _wplaty_skladek(conn, okres)
+    if any(kpir is not None for _, _, kpir in wplaty):
+        with operacja(conn, kontekst), transakcja(conn):
+            wplata_id = _zapisz_wplate_skladek(
+                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
+            )
+        return WynikWplatyPlatnika(
+            wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
+        )
+    try:
+        naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, data)
+    except NieprawidloweDaneError as blad:
+        if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+            raise
+        # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawić z ekwiwalentem sprzed
+        # poprawki bez podstawy. Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
+        # Pozostałe odmowy nadal zatrzymują zapis wpłaty, jak dotąd.
+        return _zapisz_wplate_bez_wpisu(
+            cfg,
+            conn,
+            kontekst,
+            uwagi=uwagi,
+            plik=plik,
+            okres=okres,
+            data=data,
+            kwota=kwota,
+            przyczyna=(
+                f"należności DRA za {okres} nie da się policzyć ({blad}), więc program nie wie, czy wpłata pokrywa "
+                "całość. Ujęcie w KPiR to decyzja właściciela, po zestawieniu DRA"
+            ),
+        )
     wynik = _zaplac_skladki_jdg_z_listami(
         cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota, uwagi=uwagi, plik=plik,
-        listy=listy, nalezne=naleznosc.kwota,
+        listy=listy, wplaty=wplaty, nalezne=naleznosc.kwota,
     )
     # Dopłata roczna (ryczałt bez rocznego rozliczenia) nie wchodzi do należności: komunikat wpisuje to jawnie.
     if not naleznosc.uwaga:
@@ -6361,21 +6542,12 @@ def _zaplac_skladki_jdg_z_listami(
     uwagi: str | None,
     plik: Path | None,
     listy: list[ListaPlac],
+    wplaty: list[tuple[Decimal, date, int | None]],
     nalezne: Decimal,
 ) -> WynikWplatyPlatnika:
-    """Zapis wpłaty płatnika-JDG przy zatwierdzonych listach. `nalezne` to należność miesięczna z `naleznosc_dra`."""
+    """Zapis wpłaty płatnika-JDG przy zatwierdzonych listach bez wpisu kol. 15. `nalezne` to należność miesięczna
+    z `naleznosc_dra`, `wplaty` to wcześniejsze wpłaty za ten okres."""
     termin = uslugi_zus.termin_dra(cfg, okres)
-    wplaty = _wplaty_skladek(conn, okres)
-    if any(kpir is not None for _, _, kpir in wplaty):
-        with operacja(conn, kontekst), transakcja(conn):
-            wplata_id = _zapisz_wplate_skladek(
-                cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
-            )
-        return WynikWplatyPlatnika(
-            wplata_id, None, f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres "
-            "już jest w KPiR, drugi wpis nie powstaje."
-        )
-
     do_terminu = _zaplacono_do_terminu(wplaty, termin) + (
         kwota if data <= termin else Decimal("0")
     )
@@ -6493,6 +6665,45 @@ def _zaplac_skladki_jdg_z_listami(
             "ustawy o PIT."
         )
     return WynikWplatyPlatnika(wplata_id, kpir_id, komunikat)
+
+
+def _zaksiegowana_kol15_dra(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Suma kol. 15 już zaksięgowana za składki płatnika DRA `okres`: wpisy z numerem dowodu „DRA <okres>”,
+    po jednym na miesiąc (`kpir.model.zaksieguj_skladki_platnika_listy`). Wpisy DRA bez składek mają kol. 15 równe 0."""
+    return sum(
+        (
+            Decimal(str(kol15))
+            for (kol15,) in conn.execute(
+                "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE kol4_nr_dowodu = ?", (f"DRA {okres}",)
+            )
+        ),
+        Decimal("0"),
+    )
+
+
+def _komunikat_wplaty_przy_zaksiegowanej_kol15(
+    conn: sqlite3.Connection, listy: list[ListaPlac], okres: str, kwota: Decimal
+) -> str:
+    """Kol. 15 za DRA już stoi w KPiR, więc wpłata nie dopisuje drugiego wpisu. Składki z list zatwierdzonych
+    później nie wchodzą wtedy do KPiR: komunikat podaje sumę zaksięgowaną, sumę z list i różnicę, żeby nie zgubić kosztu."""
+    zaksiegowano = _zaksiegowana_kol15_dra(conn, okres)
+    skladki = _skladki_platnika_listy(conn, listy)
+    poczatek = (
+        f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres już jest w KPiR "
+        f"({formatuj_kwote(zaksiegowano)} zł)"
+    )
+    if skladki == zaksiegowano:
+        return poczatek + ", drugi wpis nie powstaje, a zgadza się z zatwierdzonymi listami."
+    if skladki > zaksiegowano:
+        return (
+            poczatek + f", a składki z zatwierdzonych list tego DRA wynoszą {formatuj_kwote(skladki)} zł. "
+            f"Różnica {formatuj_kwote(skladki - zaksiegowano)} zł nie jest w KPiR: program jej nie dopisuje, "
+            "trzeba ją ująć w kol. 15 ręcznie."
+        )
+    return (
+        poczatek + f", a składki z zatwierdzonych list tego DRA wynoszą {formatuj_kwote(skladki)} zł. "
+        f"KPiR ma o {formatuj_kwote(zaksiegowano - skladki)} zł więcej niż listy: sprawdź wpis kol. 15."
+    )
 
 
 def _sprawdz_warunki_nkup_dra(
@@ -6880,12 +7091,22 @@ def wydruk_listy_plac(
                 f"  przychód zwolniony z art. 21 ust. 1 pkt 152–154 "
                 f"{_kwota_tekst(pozycja.zwolniony_152_154)}"
             )
-        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154:
-            przychod = pozycja.brutto + pozycja.ppk_przychod
+        if pozycja.zwolniony_art21 or pozycja.zwolniony_152_154 or pozycja.zasilek_platnika:
+            # Zasiłek płatnika jest w netto i w zwolnieniu, ale nie w brutto: bez niego przychód wychodzi ujemny.
+            przychod = pozycja.brutto + pozycja.ppk_przychod + pozycja.zasilek_platnika
             linie.append(
                 f"  przychód opodatkowany "
                 f"{_kwota_tekst(przychod - pozycja.zwolniony_art21 - pozycja.zwolniony_152_154)}"
             )
+        for kwota, nazwa in (
+            (pozycja.zasilek_platnika, "zasiłek płatnika"),
+            (pozycja.natura, "natura"),
+            (pozycja.ppk_pracodawcy, "PPK pracodawcy"),
+            (pozycja.ppk_uczestnika, "PPK uczestnika"),
+            (pozycja.fep, "FEP"),
+        ):
+            if kwota:
+                linie.append(f"  {nazwa} {_kwota_tekst(kwota)}")
         if pozycja.naleznosc_od_uczestnika:
             linie.append(
                 f"  należność od uczestnika {_kwota_tekst(pozycja.naleznosc_od_uczestnika)} (zaliczka "
@@ -6903,6 +7124,17 @@ def wydruk_listy_plac(
         def suma(pole: str) -> str:
             return _kwota_tekst(sum((getattr(p, pole) for p in pozycje), Decimal(0)))
 
+        dodatki = "".join(
+            f", {nazwa} {suma(pole)}"
+            for pole, nazwa in (
+                ("zasilek_platnika", "zasiłek płatnika"),
+                ("natura", "natura"),
+                ("ppk_pracodawcy", "PPK pracodawcy"),
+                ("ppk_uczestnika", "PPK uczestnika"),
+                ("fep", "FEP"),
+            )
+            if any(getattr(p, pole) for p in pozycje)
+        )
         linie += [
             "",
             f"SUMA brutto {suma('brutto')}, netto {suma('netto')}, "
@@ -6911,7 +7143,7 @@ def wydruk_listy_plac(
             f"{suma('chorobowe_ubezpieczonego')}+{suma('zdrowotna')}, "
             f"składki płatnika {suma('emerytalne_platnika')}+{suma('rentowe_platnika')}"
             f"+{suma('wypadkowe_platnika')}+{suma('fp_fs')}+{suma('fgsp')}, "
-            f"koszt pracodawcy {suma('koszt_pracodawcy')}",
+            f"koszt pracodawcy {suma('koszt_pracodawcy')}" + dodatki,
         ]
     return "\n".join(linie)
 
@@ -7192,11 +7424,14 @@ def wystaw_pit11(
     pesel: str | None = None,
     korekta: bool = False,
     dzis: date | None = None,
-) -> list[WynikPit11]:
+) -> WynikWystawieniaPit11:
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
-    brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
-    niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w wyniku; po `pesel` to odmowa.
+    Przychód PPK z przekazania bez listy w swoim miesiącu i ekwiwalent sprzed poprawki bez podstawy blokują tylko
+    tę osobę (w wyniku `zablokowane` z powodem); pozostałe osoby wystawiają się normalnie. Gdy nie wystawiono żadnej
+    nowej informacji, a są zablokowane osoby, to odmowa z ich nazwiskami i powodami, nie wynik z zerem plików.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -7205,16 +7440,22 @@ def wystaw_pit11(
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
+    blokady = _blokady_pit11(conn, rok, dzis=dzis or date.today())
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+        if osoba[0] in blokady:
+            kod, wiersz = blokady[osoba[0]]
+            raise NieprawidloweDaneError(wiersz.powod, kod=kod)
         pozycje = [p for p in pozycje if p.ubezpieczony_id == osoba[0]]
     grupy: dict[int, list[place_pit11.PozycjaRoku]] = {}
     for p in pozycje:
-        grupy.setdefault(p.ubezpieczony_id, []).append(p)
-    if not grupy:
+        if p.ubezpieczony_id not in blokady:
+            grupy.setdefault(p.ubezpieczony_id, []).append(p)
+    zablokowane = () if pesel is not None else tuple(wiersz for _, wiersz in blokady.values())
+    if not grupy and not zablokowane:
         raise NieprawidloweDaneError(
             f"Za rok {rok} nie ma zatwierdzonych list płac z wypłatami. PIT-11 "
             "powstaje z zatwierdzonych list.",
@@ -7224,9 +7465,13 @@ def wystaw_pit11(
     koniec = cfg.data_zakonczenia
     rok_trwa = (dzis or date.today()) <= date(rok, 12, 31) and (koniec is None or koniec.year != rok)
     planowane: list[tuple[int, Path, bytes]] = []
+    pominiete_ids: list[int] = []
     numery: dict[int, int] = {}
     for osoba_id, grupa in sorted(grupy.items()):
         wydane = place_pit11.skroty_wydanych(conn, rok, osoba_id)
+        if wydane and not korekta and pesel is None:
+            pominiete_ids.append(osoba_id)
+            continue
         if wydane and not korekta:
             raise NieprawidloweDaneError(
                 f"PIT-11 za {rok} dla tej osoby jest już wydany (rejestr informacji). "
@@ -7265,6 +7510,14 @@ def wystaw_pit11(
             )
         planowane.append((osoba_id, sciezka, xml))
 
+    if not planowane and zablokowane:
+        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z nazwiskami i powodami.
+        raise NieprawidloweDaneError(
+            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. "
+            + " ".join(f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane),
+            kod=next(iter(blokady.values()))[0],
+        )
+
     katalog.mkdir(parents=True, exist_ok=True)
     zapisane: list[Path] = []
     wyniki: list[WynikPit11] = []
@@ -7298,7 +7551,8 @@ def wystaw_pit11(
             with contextlib.suppress(OSError):
                 sciezka.unlink(missing_ok=True)
         raise
-    return wyniki
+    pominiete = tuple(w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids) if pominiete_ids else ()
+    return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete, zablokowane=zablokowane)
 
 
 def zapisz_wniosek_pit11(
@@ -7721,6 +7975,30 @@ class WierszPit11:
     adres_wpisany: bool
     kod_urzedu: str | None
     wydana: bool
+
+
+@dataclass(frozen=True)
+class WynikWystawieniaPit11:
+    """Wynik „wystaw PIT-11”. `pominiete` to osoby z już wydaną informacją, które wystawienie zbiorcze (bez PESEL-u)
+    pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. Po PESEL-u taka osoba to odmowa.
+    `zablokowane` to osoby, dla których zbiorcze wystawienie nie wystawiło informacji z powodu blokady
+    (przychód PPK bez listy, ekwiwalent sprzed poprawki); z powodem, bez PESEL-u."""
+
+    wyniki: tuple[WynikPit11, ...]
+    pominiete: tuple[WierszPit11, ...]
+    zablokowane: tuple[ZablokowanaPit11, ...]
+
+
+@dataclass(frozen=True)
+class ZablokowanaPit11:
+    """Osoba, dla której zbiorcze wystawienie nie wystawiło PIT-11, bo jej przychód by się nie zgadza
+    (PPK z przekazania bez listy, ekwiwalent sprzed poprawki bez podstawy). `powod` mówi, co uzupełnić. Bez PESEL-u."""
+
+    ubezpieczony_id: int
+    imie: str
+    nazwisko: str
+    pesel_zamaskowany: str
+    powod: str
 
 
 def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:

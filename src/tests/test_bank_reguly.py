@@ -395,12 +395,9 @@ def test_propozycje_wykluczaja_dopasowane_i_rozstrzygniete(cfg, conn):
         conn,
         pozycja_decyzja,
         decyzja="odrzucona",
-        wplata_utworzona=False,
         rodzaj=None,
-        rodzaj_wplaty=None,
         okres=None,
         data_wplaty=None,
-        wplata_id=None,
     )
     pozycja_zycia = _pozycja(conn, kwota=Decimal("-555.00"), opis="PPL 26M12", rachunek=MIKRO)
     propozycje = bank_reguly.propozycje(cfg, conn)
@@ -457,10 +454,10 @@ def test_zatwierdzenie_ppe_tworzy_zaliczke_ryczaltu(cfg, conn):
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie propozycji ryczałtu")
     )
-    assert wynik.rodzaj_wplaty == "zaliczka_ryczaltu"
+    assert [w.rodzaj for w in wynik.wplaty] == ["zaliczka_ryczaltu"]
     assert wynik.okres == "2026-08"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU)[0]
-    assert wiersz.id == wynik.wplata_id
+    assert wiersz.id == wynik.wplaty[0].wplata_id
     assert wiersz.okres == "2026-08"
     assert wiersz.kwota == Decimal("1073.00")
 
@@ -478,10 +475,10 @@ def test_zatwierdzenie_pit8ar_z_podanym_rodzajem_tworzy_wplate(cfg, conn):
         okres="2026-08",
         rodzaj_wplaty=wplaty.RODZAJ_ZALICZKA_PIT8AR,
     )
-    assert wynik.rodzaj_wplaty == "zaliczka_pit8ar"
+    assert [w.rodzaj for w in wynik.wplaty] == ["zaliczka_pit8ar"]
     assert wynik.okres == "2026-08"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT8AR)[0]
-    assert wiersz.id == wynik.wplata_id
+    assert wiersz.id == wynik.wplaty[0].wplata_id
     assert wiersz.okres == "2026-08"
     assert wiersz.kwota == Decimal("200.00")
 
@@ -495,9 +492,8 @@ def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
         kontekst=kontekst_testowy("zatwierdzenie propozycji podatku"),
     )
     assert wynik.rodzaj == "podatek"
-    assert wynik.rodzaj_wplaty == "zaliczka_pit"
+    assert [w.rodzaj for w in wynik.wplaty] == ["zaliczka_pit"]
     assert wynik.okres == "2026-11"
-    assert wynik.wplata_id is not None
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)[0]
     assert wiersz.okres == "2026-11"
     assert wiersz.data_wplaty == date(2026, 11, 7)
@@ -505,7 +501,7 @@ def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
     assert "pozycja wyciągu" in (wiersz.uwagi or "")
     decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
     assert decyzja["decyzja"] == "zatwierdzona"
-    assert decyzja["wplata_id"] == wynik.wplata_id
+    assert [w["wplata_id"] for w in bank_reguly.wplaty_decyzji(conn, pozycja_id)] == [wynik.wplaty[0].wplata_id]
     assert pozycja_id not in [p.pozycja_id for p in bank_reguly.propozycje(cfg, conn)]
 
 
@@ -546,9 +542,8 @@ def test_zatwierdzenie_kwartalnego_vat_tworzy_wplate_za_miesiac_trzeciego_kwarta
         pozycja_id,
         kontekst=kontekst_testowy("zatwierdzenie kwartalnej wpłaty VAT"),
     )
-    assert wynik.rodzaj_wplaty == "vat"
+    assert [w.rodzaj for w in wynik.wplaty] == ["vat"]
     assert wynik.okres == "2026-09"
-    assert wynik.wplata_id is not None
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_VAT)[0]
     assert wiersz.okres == "2026-09"
     assert wiersz.kwota == Decimal("2540.00")
@@ -586,7 +581,7 @@ def test_zatwierdzenie_bez_okresu_w_tytule_odmawia_a_okres_w_pozycji_dziala(cfg,
         okres="2026-11",
         rodzaj_wplaty="zaliczka_pit",
     )
-    assert wynik.wplata_id is not None and wynik.okres == "2026-11"
+    assert len(wynik.wplaty) == 1 and wynik.okres == "2026-11"
 
 
 def test_zatwierdzenie_prowizji_zapisuje_tylko_klasyfikacje(cfg, conn):
@@ -595,7 +590,7 @@ def test_zatwierdzenie_prowizji_zapisuje_tylko_klasyfikacje(cfg, conn):
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie prowizji")
     )
-    assert wynik.wplata_id is None and wynik.rodzaj == "prowizja"
+    assert wynik.wplaty == () and wynik.rodzaj == "prowizja"
     assert wplaty.lista(conn) == []
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id)["rodzaj"] == "prowizja"
 
@@ -662,20 +657,19 @@ def test_zatwierdzenie_nieznanego_id_i_bez_propozycji_odmawia(cfg, conn):
         uslugi_bank.odrzuc_propozycje(cfg, conn, 99999, kontekst=kontekst_testowy("nieznane id"))
 
 
-def test_zus_bez_kwoty_zdrowotnej_odmawia_i_nie_zapisuje_nic(cfg, conn):
+def test_zus_bez_podzialu_odmawia_i_nie_zapisuje_nic(cfg, conn):
     """Uwaga 1 (HIGH): przelew na ZUS może obejmować również składki społeczne,
-    więc jego cała kwota nie jest składką zdrowotną. Bez podanej kwoty program odmawia."""
+    więc jego cała kwota nie jest składką zdrowotną. Bez podziału na rodzaje program odmawia."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
-    with pytest.raises(BankError, match="Podaj kwotę składki") as wyjatek:
+    with pytest.raises(BankError, match="Podaj, z jakich składek") as wyjatek:
         uslugi_bank.zatwierdz_propozycje(
             cfg,
             conn,
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna bez kwoty"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
         )
-    assert wyjatek.value.kod == "bank.propozycja_brak_kwoty_zdrowotnej"
+    assert wyjatek.value.kod == "bank.propozycja_brak_podzialu"
     assert wplaty.lista(conn) == []
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
 
@@ -690,8 +684,7 @@ def test_zus_kwota_inna_niz_przelew_odmawia_i_nie_zapisuje_nic(cfg, conn):
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna za mała"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="200,00",
+            podzial={"skladka_zdrowotna": "200,00"},
         )
     assert wyjatek.value.kod == "bank.propozycja_kwota_skladki"
     assert wplaty.lista(conn) == []
@@ -706,23 +699,22 @@ def test_zus_kwota_rownej_przelewowi_daje_wplate_skladki_zdrowotnej(cfg, conn):
         pozycja_id,
         kontekst=kontekst_testowy("zatwierdzenie zdrowotnej"),
         okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna",
-        kwota_zdrowotnej="314,96",
+        podzial={"skladka_zdrowotna": "314,96"},
     )
-    assert wynik.rodzaj == "zus" and wynik.rodzaj_wplaty == "skladka_zdrowotna"
+    assert wynik.rodzaj == "zus" and [w.rodzaj for w in wynik.wplaty] == ["skladka_zdrowotna"]
     assert wynik.okres == "2026-11"
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0]
     assert wiersz.kwota == Decimal("314.96")
 
 
-def test_przelew_zus_bez_rodzaju_nie_zgaduje_skladki_zdrowotnej(cfg, conn):
+def test_przelew_zus_bez_podzialu_nie_zgaduje_skladki_zdrowotnej(cfg, conn):
     """Przed poprawką brak rodzaju dawał domyślnie składkę zdrowotną i zapisywał wpłatę 314,96 zł. Teraz odmowa."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-314.96"), opis="ZUS składki za 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
-    with pytest.raises(BankError, match="Podaj rodzaj") as wyjatek:
+    with pytest.raises(BankError, match="Podaj, z jakich składek") as wyjatek:
         uslugi_bank.zatwierdz_propozycje(
-            cfg, conn, pozycja_id, kontekst=kontekst_testowy("zus bez rodzaju"), okres="2026-11", kwota_zdrowotnej="314,96"
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("zus bez podziału"), okres="2026-11"
         )
-    assert wyjatek.value.kod == "bank.propozycja_rodzaj_wplaty"
+    assert wyjatek.value.kod == "bank.propozycja_brak_podzialu"
     assert wplaty.lista(conn) == []
 
 
@@ -737,8 +729,7 @@ def test_przelew_zus_w_spolce_nie_zapisuje_skladki_zdrowotnej(cfg_spolki, conn):
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna w spółce"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="314,96",
+            podzial={"skladka_zdrowotna": "314,96"},
         )
     assert wyjatek.value.kod == "bank.propozycja_rodzaj_wplaty"
     assert wplaty.lista(conn) == []
@@ -751,14 +742,14 @@ def test_skladki_spoleczne_wlasciciela_wymagaja_kwoty_calego_przelewu(cfg, conn)
     with pytest.raises(BankError, match="różni się od przelewu"):
         uslugi_bank.zatwierdz_propozycje(
             cfg, conn, pozycja_id, kontekst=kontekst_testowy("społeczne za mała"), okres="2026-11",
-            rodzaj_wplaty="skladki_spoleczne_wlasciciela", kwota_zdrowotnej="600,00",
+            podzial={"skladki_spoleczne_wlasciciela": "600,00"},
         )
     assert wplaty.lista(conn) == []
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("społeczne całość"), okres="2026-11",
-        rodzaj_wplaty="skladki_spoleczne_wlasciciela", kwota_zdrowotnej="1000,00",
+        podzial={"skladki_spoleczne_wlasciciela": "1000,00"},
     )
-    assert wynik.rodzaj_wplaty == "skladki_spoleczne_wlasciciela"
+    assert [w.rodzaj for w in wynik.wplaty] == ["skladki_spoleczne_wlasciciela"]
     wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)[0]
     assert wiersz.kwota == Decimal("1000.00")
 
@@ -770,7 +761,7 @@ def test_pit4_na_mikrorachunku_zapisuje_zaliczke_pit4(cfg, conn):
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("pit4"), okres="2026-11", rodzaj_wplaty="zaliczka_pit4",
     )
-    assert wynik.rodzaj_wplaty == "zaliczka_pit4"
+    assert [w.rodzaj for w in wynik.wplaty] == ["zaliczka_pit4"]
     wiersze = wplaty.lista(conn, rodzaj="zaliczka_pit4")
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("1073.00")
 
@@ -781,12 +772,12 @@ def test_przelew_dra_idzie_przez_usluge_skladek_platnika(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-2000.00"), opis="ZUS DRA 11.2026", rachunek=NRS_CYFRY, data_waluty="2026-12-07")
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("DRA"), okres="2026-11",
-        rodzaj_wplaty="skladki_zus_platnika", kwota_zdrowotnej="2000,00",
+        podzial={"skladki_zus_platnika": "2000,00"},
     )
-    assert wynik.rodzaj_wplaty == "skladki_zus_platnika"
+    assert [w.rodzaj for w in wynik.wplaty] == ["skladki_zus_platnika"]
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
     assert len(wiersze) == 1 and wiersze[0].kwota == Decimal("2000.00") and wiersze[0].okres == "2026-11"
-    assert bank_reguly.decyzja_pozycji(conn, pozycja_id)["wplata_id"] == wiersze[0].id
+    assert [w["wplata_id"] for w in bank_reguly.wplaty_decyzji(conn, pozycja_id)] == [wiersze[0].id]
 
 
 def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
@@ -798,8 +789,7 @@ def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna wieksza"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="314,97",
+            podzial={"skladka_zdrowotna": "314,97"},
         )
     with pytest.raises(BankError) as zerowa:
         uslugi_bank.zatwierdz_propozycje(
@@ -808,8 +798,7 @@ def test_zus_kwota_zdrowotnej_wieksza_od_przelewu_odmawia(cfg, conn):
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna zero"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="0,00",
+            podzial={"skladka_zdrowotna": "0,00"},
         )
     assert zerowa.value.kod == "bank.propozycja_kwota_skladki"
     assert wplaty.lista(conn) == []
@@ -824,18 +813,18 @@ def test_zus_bez_okresu_odmawia_nawet_z_kwota_zdrowotnej(cfg, conn):
             conn,
             pozycja_id,
             kontekst=kontekst_testowy("zdrowotna bez okresu"),
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="314,96",
+            podzial={"skladka_zdrowotna": "314,96"},
         )
     assert wplaty.lista(conn) == []
 
 
-def test_kwota_zdrowotnej_niepotrzebna_dla_podatku_odmawia(cfg, conn):
+def test_podzial_skladek_dla_podatku_odmawia(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
-    with pytest.raises(BankError, match="wyłącznie przelewu na rachunek"):
+    with pytest.raises(BankError, match="wyłącznie przelewu na rachunek") as wyjatek:
         uslugi_bank.zatwierdz_propozycje(
-            cfg, conn, pozycja_id, kontekst=kontekst_testowy("podatek z kwota"), kwota_zdrowotnej="100,00"
+            cfg, conn, pozycja_id, kontekst=kontekst_testowy("podatek z podziałem"), podzial={"skladka_zdrowotna": "100,00"}
         )
+    assert wyjatek.value.kod == "bank.podzial_niepotrzebny"
     assert wplaty.lista(conn) == []
 
 
@@ -850,7 +839,7 @@ def test_prowizja_z_okresem_lub_kwota_odmawia_i_zapisuje_tylko_klasyfikacje(cfg,
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("prowizja czysta")
     )
-    assert wynik.wplata_id is None and wplaty.lista(conn) == []
+    assert wynik.wplaty == () and wplaty.lista(conn) == []
 
 
 def test_odrzucenie_zdejmuje_pozycje_z_listy_i_zostawia_slad_w_dzienniku(cfg, conn):
@@ -878,7 +867,7 @@ def test_reczna_wplata_tego_samego_przelewu_zostaje_dowiazana_bez_duplikatu(cfg,
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=kontekst_testowy("dowiązanie ręczne")
     )
-    assert wynik.wplata_id == reczna and wynik.dowiazana is True
+    assert [(w.wplata_id, w.dowiazana) for w in wynik.wplaty] == [(reczna, True)]
     assert len(wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)) == 1
     wiersz = conn.execute("SELECT wyciag_pozycja_id, pewnosc_uzgodnienia FROM wplata WHERE id = ?", (reczna,)).fetchone()
     assert wiersz[0] == pozycja_id
@@ -1142,8 +1131,7 @@ def test_reczna_skladka_innego_okresu_przy_zgodnej_kwocie_i_dacie_odmawia(cfg, c
             pozycja_id,
             kontekst=_kontekst("składka inny okres"),
             okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna",
-            kwota_zdrowotnej="200,00",
+            podzial={"skladka_zdrowotna": "200,00"},
         )
     assert wyjatek.value.kod == "bank.wplata_bliska"
     assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [reczna]
@@ -1199,9 +1187,9 @@ def test_reczna_skladka_zdrowotna_tego_samego_przelewu_zostaje_dowiazana(cfg, co
     )
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("zus dowiazanie"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="200,00",
+        podzial={"skladka_zdrowotna": "200,00"},
     )
-    assert wynik.wplata_id == reczna and wynik.dowiazana is True
+    assert [(w.wplata_id, w.dowiazana) for w in wynik.wplaty] == [(reczna, True)]
     assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [reczna]
 
 
@@ -1214,15 +1202,15 @@ def test_zus_kwota_zdrowotnej_rowna_przelewowi_jest_dozwolona(cfg, conn):
     with pytest.raises(BankError) as wyjatek:
         uslugi_bank.zatwierdz_propozycje(
             cfg, conn, pozycja_id, kontekst=_kontekst("o grosz za dużo"), okres="2026-11",
-            rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="314,97",
+            podzial={"skladka_zdrowotna": "314,97"},
         )
     assert wyjatek.value.kod == "bank.propozycja_kwota_skladki"
     assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("granica"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="314,96",
+        podzial={"skladka_zdrowotna": "314,96"},
     )
-    assert wynik.wplata_id is not None
+    assert len(wynik.wplaty) == 1
     assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)[0].kwota == Decimal("314.96")
 
 
@@ -1240,9 +1228,9 @@ def test_stala_skladka_zdrowotna_w_trzech_miesiacach_daje_trzy_wplaty(cfg, conn)
     )
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna listopad"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="200,00",
+        podzial={"skladka_zdrowotna": "200,00"},
     )
-    assert wynik.wplata_id is not None and wynik.okres == "2026-11" and wynik.dowiazana is False
+    assert len(wynik.wplaty) == 1 and wynik.okres == "2026-11" and wynik.wplaty[0].dowiazana is False
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert sorted(w.okres for w in wiersze) == ["2026-09", "2026-10", "2026-11"]
     assert all(w.kwota == Decimal("200.00") for w in wiersze)
@@ -1303,9 +1291,9 @@ def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_nie_dubluje(cf
     )
     pierwsze = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna 200"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="200,00",
+        podzial={"skladka_zdrowotna": "200,00"},
     )
-    assert pierwsze.wplata_id is not None and pierwsze.dowiazana is False
+    assert len(pierwsze.wplaty) == 1 and pierwsze.wplaty[0].dowiazana is False
     uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie 200"))
     assert wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA) == []
     # Konsument odliczenia, nie lista wpłat (uwaga 5a): po cofnięciu suma składki za rok wynosi zero.
@@ -1318,7 +1306,7 @@ def test_cofniecie_usuwa_wplate_utworzona_i_ponowne_zatwierdzenie_nie_dubluje(cf
     assert [p.pozycja_id for p in uslugi_bank.nierozliczone_pozycje(conn, "2026-12")] == [pozycja_id]
     ponowne = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna 200 ponownie"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="200,00",
+        podzial={"skladka_zdrowotna": "200,00"},
     )
     wiersze = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
     assert len(wiersze) == 1
@@ -1344,7 +1332,7 @@ def test_cofniecie_dowiazanej_wplaty_recznej_zostawia_wplate_i_odpina_ja(cfg, co
     )
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
     wynik = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("dowiązanie"))
-    assert wynik.dowiazana is True
+    assert wynik.wplaty[0].dowiazana is True
     uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie dowiązania"))
     wiersz = conn.execute("SELECT wyciag_pozycja_id, pewnosc_uzgodnienia FROM wplata WHERE id = ?", (reczna,)).fetchone()
     assert wiersz is not None
@@ -1365,12 +1353,13 @@ def test_wplata_z_decyzja_nie_da_sie_usunac_zwyklym_usunieciem(cfg, conn):
     )
     wynik = uslugi_bank.zatwierdz_propozycje(
         cfg, conn, pozycja_id, kontekst=_kontekst("zdrowotna do usunięcia"), okres="2026-11",
-        rodzaj_wplaty="skladka_zdrowotna", kwota_zdrowotnej="200,00",
+        podzial={"skladka_zdrowotna": "200,00"},
     )
+    wplata_id = wynik.wplaty[0].wplata_id
     with pytest.raises(NieprawidloweDaneError, match="cofnij") as wyjatek:
-        uslugi_podatki.usun_wplate(cfg, conn, wynik.wplata_id, kontekst=_kontekst("usunięcie wpłaty z decyzją"))
+        uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=_kontekst("usunięcie wpłaty z decyzją"))
     assert wyjatek.value.kod == "podatki.wplata_z_decyzji_bankowej"
-    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [wynik.wplata_id]
+    assert [w.id for w in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)] == [wplata_id]
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None
 
 
@@ -1430,7 +1419,7 @@ def test_cofniecie_zatwierdzonej_zaliczki_po_zlozeniu_odmawia_i_zostawia_decyzje
     decyzja i wpłata zostają (odmowa wewnątrz transakcji cofa też kasowanie decyzji)."""
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
     pierwsze = uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("przed złożeniem"))
-    assert pierwsze.wplata_id is not None
+    assert len(pierwsze.wplaty) == 1
     uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("cofnięcie przed złożeniem"))
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
     assert _id_wplat(conn, wplaty.RODZAJ_ZALICZKA_PIT) == []

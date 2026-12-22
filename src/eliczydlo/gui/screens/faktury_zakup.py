@@ -1387,6 +1387,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowa proporcja", str(e))
             return
+        try:
+            zaliczki = dialog.zaliczki()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowe zaliczki", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1401,6 +1406,8 @@ class EkranFakturyZakupu(QWidget):
             proporcja=proporcja,
             podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
+            konto_zaliczek=dialog.konto_zaliczek(),
+            zaliczki=zaliczki,
         )
 
     def _zaplata_kasowa(self) -> None:

@@ -67,7 +67,13 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.bledy import BladFormularzaFakturyError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_proporcje_ulamek
+from eliczydlo.core.kwoty import (
+    formatuj_kwote,
+    formatuj_procent,
+    parsuj_kwote,
+    parsuj_liste_id,
+    parsuj_proporcje_ulamek,
+)
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1744,7 +1750,11 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self.setWindowTitle(f"Zadekretuj fakturę zakupu {wiersz.numer_faktury}")
 
         self._pole_konto_kosztu = QLineEdit()
-        self._pole_konto_kosztu.setPlaceholderText("np. 402")
+        self._pole_konto_kosztu.setPlaceholderText("np. 402 (zwykła faktura, przy ZAL zostaw puste)")
+        self._pole_konto_zaliczek = QLineEdit()
+        self._pole_konto_zaliczek.setPlaceholderText("np. 221 (tylko faktura zaliczkowa ZAL)")
+        self._pole_zaliczki = QLineEdit()
+        self._pole_zaliczki.setPlaceholderText("id zaliczek tego dostawcy, po przecinku (tylko faktura końcowa)")
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()
 
@@ -1768,6 +1778,8 @@ class ZadekretujFaktureZakupuDialog(QDialog):
 
         formularz = QFormLayout()
         formularz.addRow("Konto kosztu:", self._pole_konto_kosztu)
+        formularz.addRow("Konto zaliczek:", self._pole_konto_zaliczek)
+        formularz.addRow("Zaliczki do rozliczenia (id):", self._pole_zaliczki)
         formularz.addRow("Termin płatności:", self._data_termin)
         formularz.addRow("Prawo do odliczenia VAT:", self._combo_odliczenie)
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
@@ -1795,6 +1807,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         uklad.addWidget(self._przyciski)
 
         self._pole_konto_kosztu.textChanged.connect(self._sprawdz_kompletnosc)
+        self._pole_konto_zaliczek.textChanged.connect(self._sprawdz_kompletnosc)
         self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
         self._combo_odliczenie.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._combo_srodek_trwaly.currentIndexChanged.connect(self._sprawdz_kompletnosc)
@@ -1812,8 +1825,9 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         return self._combo_podstawa.currentData() or None
 
     def _sprawdz_kompletnosc(self, *_a: object) -> None:
+        # Konto kosztu albo konto zaliczek: które z nich, rozstrzyga usługa po rodzaju faktury.
         kompletne = (
-            bool(self._pole_konto_kosztu.text().strip())
+            bool(self._pole_konto_kosztu.text().strip() or self._pole_konto_zaliczek.text().strip())
             and self._data_termin.wybrano()
             and self._combo_odliczenie.currentData() is not None
             and self._combo_srodek_trwaly.currentData() is not None
@@ -1821,8 +1835,16 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         )
         self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(kompletne)
 
-    def konto_kosztu(self) -> str:
-        return self._pole_konto_kosztu.text().strip()
+    def konto_kosztu(self) -> str | None:
+        """`None`, gdy pole puste: pusty napis usługa uznałaby za konto, a faktura ZAL go nie ma."""
+        return self._pole_konto_kosztu.text().strip() or None
+
+    def konto_zaliczek(self) -> str | None:
+        return self._pole_konto_zaliczek.text().strip() or None
+
+    def zaliczki(self) -> tuple[int, ...]:
+        """Id zaliczek do rozliczenia. Zły zapis to `NieprawidloweDaneError`, jak przy proporcji."""
+        return parsuj_liste_id(self._pole_zaliczki.text())
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()
