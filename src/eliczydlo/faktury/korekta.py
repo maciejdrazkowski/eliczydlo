@@ -196,6 +196,9 @@ def przygotuj_korekte_zaliczki(
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
+            # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
+            potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,
@@ -273,6 +276,9 @@ def przygotuj_korekte(
             usluga_budowlana=korygowana.usluga_budowlana,
             usluga_art19a_5pkt4=korygowana.usluga_art19a_5pkt4,
             usluga_okresowa=korygowana.usluga_okresowa,
+            # Eksport 0 EX do nabywcy z UE wymaga potwierdzenia wywozu (art. 2 pkt 8 lit. a ustawy o VAT); bez
+            # przeniesienia korekta tej samej sprzedaży pada na odmowie, choć pierwotna została wystawiona.
+            potwierdzenie_wywozu=korygowana.potwierdzenie_wywozu,
             # Korekta faktury do paragonu też jest FP: pierwotna nie zwiększyła sprzedaży ani podatku
             # należnego (art. 109 ust. 3d ustawy o VAT), więc różnica w dół też nie może ich zmniejszać.
             faktura_do_paragonu=korygowana.faktura_do_paragonu,

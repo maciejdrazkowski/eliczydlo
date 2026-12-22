@@ -355,6 +355,46 @@ def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
     assert b"<P_19A>" not in xml
 
 
+def test_korekta_eksportu_0_ex_do_nabywcy_z_ue_niesie_potwierdzenie_wywozu():
+    # Ręcznie: eksport 0 EX do nabywcy z UE z potwierdzeniem wywozu, cena 1000,00 zł obniżona do 900,00 zł
+    # (TypKorekty=2), więc różnica to -100,00 zł netto i 0,00 zł VAT. Bez przeniesienia flagi korekta
+    # wpada w odmowę eksportu, choć pierwotna faktura przeszła.
+    nabywca_ue = Podmiot(
+        nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="10115 Berlin",
+        kod_kraju="DE", rodzaj_id="vat_ue",
+    )
+    korygowana = DaneFaktury(
+        numer="FV/2027/2",
+        data_wystawienia=date(2027, 3, 10),
+        data_sprzedazy=date(2027, 3, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=nabywca_ue,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Towar", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="0 EX"
+            ),
+        ),
+        potwierdzenie_wywozu=True,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana,
+        nr_ksef_korygowanej="1122003017-20270310-8B7671800000-23",
+        nowe_netto={1: Decimal("900.00")},
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=2,
+        data_wystawienia=date(2027, 3, 19),
+        termin_platnosci=None,
+    )
+
+    korekta = zbuduj("FK/2027/2")
+
+    assert korekta.potwierdzenie_wywozu is True
+    assert korekta.sumy_per_stawka()["0 EX"] == (Decimal("-100.00"), Decimal("0.00"))
+    buduj_fa3(korekta)
+
+
 def test_odtworzenie_xml_korekty_bajt_w_bajt():
     dane = _dane_korekty()
     xml = buduj_fa3(dane)
