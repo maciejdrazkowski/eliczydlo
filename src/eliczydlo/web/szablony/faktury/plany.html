@@ -194,6 +194,13 @@
     <label for="poz-vat">Stawka VAT</label>
     <input type="text" id="poz-vat" name="stawka_vat" autocomplete="off" required>
     <label><input type="checkbox" name="zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
+    <label>Rodzaj z załącznika nr 15 (dla kwartalnego JPK_V7K)
+      <select name="towar_zal15">
+        <option value="">nie podano</option>
+        <option value="towar">towar</option>
+        <option value="usluga">usługa</option>
+      </select>
+    </label>
     <button type="submit">Dodaj pozycję</button>
   </form>
   <div id="pozycja-dodana" aria-live="polite"></div>
@@ -288,6 +295,13 @@
     <label for="sz-pvat">Pozycja: stawka VAT</label>
     <input type="text" id="sz-pvat" name="pozycja_stawka_vat" autocomplete="off" required>
     <label><input type="checkbox" name="pozycja_zalacznik_15" value="1"> Pozycja z załącznika nr 15</label>
+    <label>Rodzaj z załącznika nr 15 (dla kwartalnego JPK_V7K)
+      <select name="pozycja_towar_zal15">
+        <option value="">nie podano</option>
+        <option value="towar">towar</option>
+        <option value="usluga">usługa</option>
+      </select>
+    </label>
     <button type="submit">Dodaj szablon</button>
   </form>
   <div id="szablon-dodany" aria-live="polite"></div>

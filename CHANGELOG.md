@@ -5,13 +5,25 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
-- Faktura sprzedaży w procedurze OSS z wiersza poleceń: `faktury wystaw --pozycja` przyjmuje trzy końcowe człony `RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO` (wsto, tbe, poza_oss), a `--potwierdzam-przesuniecie-progu-oss` działa tak samo jak w oknie i na stronie. Faktury zaliczkowe, rozliczeniowe i z planu mają tę samą drogę potwierdzenia progu OSS.
+- Faktura sprzedaży w procedurze OSS z wiersza poleceń: `faktury wystaw --pozycja` przyjmuje po siódmym członie TOWAR trzy końcowe człony `RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO` (wsto, tbe, poza_oss), a `--potwierdzam-przesuniecie-progu-oss` działa tak samo jak w oknie i na stronie. Faktury zaliczkowe, rozliczeniowe i z planu mają tę samą drogę potwierdzenia progu OSS.
 - Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
 - Zamknięcie roku: dzień zakończenia działalności (z configu albo wpisu przekształcenia) jest jedną granicą dla ekranu i usługi. Rok zamyka się dopiero po tym dniu, a przekształcenie bez `data_zakonczenia` w configu nie blokuje już zamknięcia po jego dniu.
 - Potwierdzenie przesunięcia progu OSS: tekst jest neutralny („Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.”), a odmowa OSS w CLI wypisuje komunikat zamiast śladu stosu.
+- README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
+- Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
+- Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
+- Okno zdalne: zasiew planu kont idzie z potwierdzeniem z dialogu, więc nie kończy się odmową przed połączeniem.
+- Okno zdalne: zapis z plikiem z laptopa (e-Deklaracje testowe) idzie ze znacznikiem kopii pobranej po wgraniu pliku, a nie ze sprzed wgrania. Dotychczas kończył się odmową „Kopia nieaktualna”.
+- VIES: `userError` inny niż puste, VALID i INVALID to błąd usługi (np. MS_UNAVAILABLE), a nie brak rejestracji VAT UE kontrahenta.
+- Bramka JPK: odpowiedź 2xx bez obiektu JSON w InitUpload kończy się kodem „nie zgłoszono”, a nie surowym błędem dekodowania.
+- Zakończenie działalności: dla spółki cywilnej przycisk zapisu daty jest nieaktywny, a podpowiedź wskazuje config.toml, bo PIT płacą wspólnicy.
+- Pulpit bez połączenia z serwerem liczy się z kopii laptopa. Zaległości VAT, których XML zakupu nie ma na tym komputerze, są zgłoszone jako „nie sprawdzono” z powodem, a nie jako kwota wpłaty.
+- Odczyty ekranów bez połączenia (ile odłożyć, płatności miesiąca, wyliczenia, wysyłki, zamknięcia, prognoza gotówki, SME) pokazują baner „Wymaga połączenia z serwerem” zamiast okna błędu i nie pokazują starego wyniku jako aktualnego. Zapisy dalej pokazują okno.
+- Baner ekranów bez połączenia rozpoznaje brak połączenia po kodzie `okno.brak_polaczenia`. Wcześniej każdy błąd okna chował się za banerem zamiast pokazać okno.
+- Dokumentacja KPiR: program nie ma sprawdzonej stawki degresywnej sprzed 2026. Wcześniej README podawał datę 2,0 jako pewną.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.

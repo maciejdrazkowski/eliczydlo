@@ -271,6 +271,29 @@ def test_zwua_wspolnika_przy_trwajacym_okresie_to_odmowa(klient, csrf_sesji, ust
     assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))
 
 
+def test_formularze_wspolnika_ida_przez_htmx_do_wlasnego_pola_wyniku(klient, csrf_sesji):
+    """Każdy formularz wspólnika wysyła się przez htmx do własnej trasy i wpisuje wynik w istniejące pole na tej
+    stronie. Bez tego przeglądarka przechodzi na gołą odpowiedź (sam fragment `_wynik.html`), bez układu i nawigacji."""
+    tekst = klient.get("/podatki?karta=skladka").text
+    akcje = [
+        "/podatki/wspolnik/okres",
+        "/podatki/wspolnik/zamknij",
+        "/podatki/wspolnik/tytul",
+        "/podatki/wspolnik/chorobowa",
+        "/podatki/wspolnik/popraw",
+        "/podatki/wspolnik/usun",
+        "/podatki/wspolnik/skladka",
+    ]
+    for akcja in akcje:
+        formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', tekst)
+        assert formularz is not None, akcja
+        znacznik = formularz.group(0)
+        assert f'hx-post="{akcja}"' in znacznik, akcja
+        cel = re.search(r'hx-target="#([^"]+)"', znacznik)
+        assert cel is not None, akcja
+        assert f'id="{cel.group(1)}"' in tekst, akcja
+
+
 # --- C074#7 (r5): poprawka i usunięcie okresu wspólnika na stronie; numer okresu z listy na stronie ---
 
 

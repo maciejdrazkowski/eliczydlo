@@ -194,7 +194,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
-        ) VALUES ('KSEF-ODB-1', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
+        ) VALUES ('1111111111-20270115-A1B2C3-D4E5F6-A7', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior', 'ok')
         """,
         (

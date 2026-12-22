@@ -232,11 +232,37 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn, mon
     # Kontrakt: zamknięcie jest czynnością KSIĘGOWĄ, nie podatkową.
     assert podsumowanie.mozna_zamknac is True
 
-def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
+def _profil_podatkowy(conn, forma: str) -> None:
+    """Profil od 1.01.2026, niezarejestrowany VAT, w danej formie PIT. `oznacz_profil_vat` zapisuje zawsze liniowy."""
+    from eliczydlo.core.transakcja import transakcja
+    from eliczydlo.podatki import profil as podatki_profil
+
+    with transakcja(conn):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=date(ROK, 1, 1),
+            obowiazuje_do=None,
+            forma_opodatkowania=forma,
+            status_vat="niezarejestrowany",
+            czestotliwosc_jpk="miesieczna",
+            metoda_kasowa=False,
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+
+
+@pytest.mark.parametrize(
+    ("forma", "nazwa_pit"),
+    [("liniowy", "PIT-36L"), ("skala", "PIT-36")],
+    ids=["liniowy", "skala"],
+)
+def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn, forma, nazwa_pit):
     """Lista nazw wierszy nie może się zmieniać między stanem 2 a 9 —
     inaczej tabela podmienia wiersze przy przełączeniu roku i właściciel
-    czyta to jako zniknięcie pozycji, nie jako brak kwoty."""
-    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    czyta to jako zniknięcie pozycji, nie jako brak kwoty. Pierwsza nazwa idzie z formy profilu: przy skali
+    to PIT-36, nie sztywne PIT-36L, w obu stanach."""
+    _profil_podatkowy(conn, forma)
     cfg = _cfg(tmp_path)
     _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES)
 
@@ -248,6 +274,8 @@ def test_nazwy_kwot_sa_te_same_z_stawkami_i_bez(tmp_path, conn):
     assert [n.split(" — ")[0] for n, _ in ze_stawkami.kwoty] == [
         n.split(" — ")[0] for n, _ in bez_stawek.kwoty
     ]
+    assert bez_stawek.kwoty[0][0].split(" — ")[0] == nazwa_pit
+    assert ze_stawkami.kwoty[0][0].split(" — ")[0] == nazwa_pit
 
 # --- artefakty_miesiaca ------------------------------------------------
 

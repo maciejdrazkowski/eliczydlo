@@ -362,7 +362,7 @@ def test_pozycja_z_cli_dochodzi_do_progu_bez_flagi_odmawia_z_flaga_wystawia(cfg_
     cfg, conn = cfg_i_baza
     _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
               stawka_panstwa=None, zrodlo=None)
-    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:np I:nie:wsto:19:test: DE 19 %"])
+    pozycje = _parsuj_pozycje(["Ebook:1:szt:5000.00:np I:nie::wsto:19:test: DE 19 %"])
     assert pozycje[0].oss == OssPozycja("wsto", Decimal("19"), "test: DE 19 %")
     dostawa = _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 3, 1))
     with pytest.raises(OssError) as blad:

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from eliczydlo.faktury import numeracja
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.oss.model import OssPozycja
 
 #: status w `faktura_sprzedazy` -> opis dla użytkownika („robocza /
@@ -73,6 +74,12 @@ class WierszFaktury:
     #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
     #: Okno i strona pokazują je przed zmianą, żeby człowiek widział stare i nowe środowisko.
     srodowisko_offline: str | None = None
+    #: Szkic, którego ostatnia próba wysyłki została zamknięta jako „nie doszła” (wynik `WYNIK_NIE_DOSZLA`).
+    #: Tylko taki szkic można wysłać ponownie tą samą treścią. Okno i strona pokazują akcję wyłącznie wtedy.
+    ponowienie_mozliwe: bool = False
+    #: Środowisko ostatniej próby tej faktury (`proba_wysylki_ksef.srodowisko`). Ponowienie idzie tam, a potwierdzenie
+    #: na stronie i w oknie je nazywa. None, gdy faktura nie była wysyłana.
+    srodowisko_proby: str | None = None
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -81,8 +88,23 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
     górze, w tym ewentualny przerwany szkic, który wymaga uwagi)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM faktura_sprzedazy WHERE rok = ? ORDER BY nr_w_roku DESC",
-        (rok,),
+        """
+        SELECT f.*, (
+            f.status = 'robocza'
+            AND (
+                SELECT p.wynik FROM proba_wysylki_ksef AS p
+                WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
+            ) = ?
+        ) AS ponowienie_mozliwe,
+        (
+            SELECT p.srodowisko FROM proba_wysylki_ksef AS p
+            WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
+        ) AS srodowisko_proby
+        FROM faktura_sprzedazy AS f
+        WHERE f.rok = ?
+        ORDER BY f.nr_w_roku DESC
+        """,
+        (ksef_proba.WYNIK_NIE_DOSZLA, rok),
     ).fetchall()
     return tuple(
         WierszFaktury(
@@ -105,8 +127,33 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
                 and w["status"] in ("wyslana", "przyjeta", "offline")
             ),
             srodowisko_offline=w["srodowisko_offline"],
+            ponowienie_mozliwe=bool(w["ponowienie_mozliwe"]),
+            srodowisko_proby=w["srodowisko_proby"],
         )
         for w in wiersze
+    )
+
+
+@dataclass(frozen=True)
+class PozycjaZal15:
+    """Pozycja faktury z załącznikiem nr 15 i jej rodzaj: `True` towar, `False` usługa, `None` nie podano."""
+
+    lp: int
+    nazwa: str
+    towar_zal15: bool | None
+
+
+def pozycje_zal15(conn: sqlite3.Connection, faktura_id: int) -> tuple[PozycjaZal15, ...]:
+    """Pozycje faktury z załącznikiem nr 15 po numerze pozycji. Karta faktury pokazuje z nich sekcję rodzaju;
+    faktura bez takiej pozycji ma pusty wynik."""
+    wiersze = conn.execute(
+        "SELECT lp, nazwa, towar_zal15 FROM pozycja_faktury_sprzedazy "
+        "WHERE faktura_id = ? AND zalacznik_15 = 1 ORDER BY lp",
+        (faktura_id,),
+    ).fetchall()
+    return tuple(
+        PozycjaZal15(lp=lp, nazwa=nazwa, towar_zal15=None if towar is None else bool(towar))
+        for lp, nazwa, towar in wiersze
     )
 
 
@@ -132,6 +179,8 @@ class PozycjaSzkicu:
     zalacznik_15: bool
     #: Oznaczenie OSS z zapisu (rodzaj i stawka państwa z zapisem wprost); None to pozycja poza OSS.
     oss: OssPozycja | None
+    #: Rodzaj z załącznika nr 15 (towar `True`, usługa `False`), `None` gdy nie podano.
+    towar_zal15: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -206,7 +255,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         adres_l2 = czesci[1] if len(czesci) > 1 else ""
 
     wiersze_pozycji = conn.execute(
-        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, "
+        "SELECT lp, nazwa, ilosc, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15, "
         "oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki "
         "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
         (szkic.id,),
@@ -220,6 +269,7 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
             cena_netto=Decimal(p["cena_netto"]),
             stawka_vat=p["stawka_vat"],
             zalacznik_15=bool(p["zalacznik_15"]),
+            towar_zal15=None if p["towar_zal15"] is None else bool(p["towar_zal15"]),
             oss=_oss_z_wiersza(p["oss_rodzaj"], p["oss_stawka_panstwa"], p["oss_zrodlo_stawki"]),
         )
         for p in wiersze_pozycji
