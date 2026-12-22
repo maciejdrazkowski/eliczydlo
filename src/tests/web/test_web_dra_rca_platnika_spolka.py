@@ -18,7 +18,7 @@ from tests.test_zus_kedu_platnika import _anna_zatwierdzona
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
-from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony
+from tests.web.pomocnicze_miesiaca import TOKEN, tekst_strony, wiersze
 
 OKRES = "2026-12"
 PLIK = f"{OKRES}-dra-platnika-kedu.xml"
@@ -121,10 +121,11 @@ def test_nkup_spolki_po_terminie_ujmuje_skladki_z_listy_i_wiaze_dra(
 
     assert odp.status_code == 200, odp.text
     assert "Nkup składek płatnika ujęty" in tekst_strony(odp)
-    assert baza_ksiegowa.execute(
-        "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
-    ).fetchall() == [("2026-11-30", 122880)]
-    assert baza_ksiegowa.execute("SELECT dra_okres FROM nkup_dra").fetchall() == [(OKRES,)]
+    # `wiersze` zamienia sqlite3.Row w krotki: Row nie jest równy krotce, więc porownanie wprost zawsze by odmawia.
+    assert wiersze(
+        baza_ksiegowa, "SELECT data_ujecia, kwota_grosze FROM roznica_podatkowa WHERE rodzaj = 'nkup'"
+    ) == [("2026-11-30", 122880)]
+    assert wiersze(baza_ksiegowa, "SELECT dra_okres FROM nkup_dra") == [(OKRES,)]
 
 
 @pokrywa_mutacje("ujmij_nkup_skladek_spolki")

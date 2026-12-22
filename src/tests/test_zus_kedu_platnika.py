@@ -1392,12 +1392,36 @@ def _jan_caly_listopad_na_zasilku(cfg, conn, kontekst) -> int:
     )
 
 
+def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
+    """Jak `_jan_caly_listopad_na_zasilku`, plus cały grudzień 2026 na zasiłku (zasiłek za grudzień, miesiąc
+    należności 2026-12). Od `eba68896e` DRA za grudzień bez zatwierdzonej listy wymaga, żeby umowa z obowiązkiem
+    w miesiącu DRA też była cały czas na zasiłku, bo inaczej program nie wie, czy płaca za grudzień nie wypadła
+    w grudniu. Zwraca id zasiłku za listopad (ten, który DRA za grudzień niesie w ZUSRSA)."""
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    zasilek_listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"),
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            jan, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+        ),
+    )
+    return zasilek_listopadowy
+
+
 def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
     # Ręcznie: zasiłek płaci ZUS, więc płatnik nie odprowadza składek od tej osoby. IV.37, VI.07,
     # VII.03 i IX.02 są zerami. Jan nie ma pozycji na liście, więc nie wchodzi do RCA (ani z zerem,
-    # ani wcale); zasiłek 313 niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
+    # ani wcale); zasiłek 313 za listopad niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
     cfg = _cfg(tmp_path)
-    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
@@ -1437,24 +1461,37 @@ def test_wszyscy_na_zasilku_z_luka_w_miesiacu_odmawia_bez_pliku(tmp_path, conn, 
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_zasilek_tylko_za_listopad_nie_wystarcza_gdy_umowa_trwa_w_grudniu(tmp_path, conn, kontekst):
+    # Jan cały listopad na zasiłku, umowa trwa dalej, a za grudzień nie ma ani listy, ani zasiłku. Program nie wie,
+    # czy płaca za grudzień nie wypadła w grudniu, więc odmawia `zus.dra_rca_brak_listy` (reguła z `eba68896e`).
+    cfg = _cfg(tmp_path)
+    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 # --- punkt 2: usuwanie zasiłku ZUS przed złożeniem DRA ------------------------------------
 
 
 def test_usuniecie_zasilku_przed_zlozeniem_dra_oznacza_plik_nieaktualny(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek_id = _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
 
-    assert _liczba_zasilkow(conn) == 0
+    # Zostaje zasiłek za grudzień (miesiąc należności 2026-12), tylko listopadowy znika.
+    assert _liczba_zasilkow(conn) == 1
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
 
 def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek_id = _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
         cfg,
@@ -1469,7 +1506,7 @@ def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, ko
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
     assert blad.value.kod == "place.zasilek"
-    assert _liczba_zasilkow(conn) == 1
+    assert _liczba_zasilkow(conn) == 2
     assert wynik.sciezka.exists()
 
 
@@ -1477,7 +1514,7 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
     # Plik DRA za grudzień niesie zasiłek Jana z listopada. Dopisanie zasiłku Anny za listopad zmienia treść tej DRA
     # (ZUSRSA ma nową pozycję), więc plik na dysku dostaje nazwę `.nieaktualny`, jak przy usunięciu.
     cfg = _cfg(tmp_path)
-    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
 
@@ -1485,7 +1522,7 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
         cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
     )
 
-    assert _liczba_zasilkow(conn) == 2
+    assert _liczba_zasilkow(conn) == 3
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
@@ -2158,7 +2195,9 @@ def test_roczne_rozliczenie_bez_dzialalnosci_w_roku_skladkowym_to_brak(tmp_path,
     assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", DZIS) is None
 
 
-@pytest.mark.parametrize("kod", ["05 40 00", "05 70 00", "05 90 00"])
+# Baza trzyma kod tytułu w postaci kanonicznej (sześć cyfr, bez spacji, `kody_tytulu.znormalizuj`), a `05 40 00` to
+# tylko zapis do czytania. Parametr musi być kanoniczny, inaczej CHECK w migracji 0026 odrzuci zapis.
+@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
 def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
     # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
     # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
