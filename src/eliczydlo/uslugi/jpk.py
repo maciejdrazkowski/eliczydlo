@@ -402,7 +402,8 @@ _STATUSY_SPRZEDAZY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
 def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
     """Art. 99 ust. 3a pkt 2 ustawy o VAT: kwartalna metoda nie przysługuje, gdy w którymkolwiek miesiącu
     tego kwartału albo 4 poprzedzających kwartałów dostawy towarów z załącznika nr 15 przekroczyły
-    50 000 zł netto. Okno to 15 miesięcy: od pierwszego miesiąca najstarszego z tych kwartałów do `okres`.
+    50 000 zł netto. Przekroczenie w 1. albo 2. miesiącu kwartału zamyka kwartalne rozliczenia od tego
+    kwartału, w 3. miesiącu od następnego (art. 99 ust. 3c), więc 3. miesiąc samego `okres` nie blokuje. Okno to 15 miesięcy: od pierwszego miesiąca najstarszego z tych kwartałów do `okres`.
     Miesiąc dostawy to data sprzedaży, a bez niej data wystawienia, jak w rejestrze VAT. Korekta
     „przed i po” wchodzi ze znakiem minus. Pozycje bez oznaczenia rodzaju liczą się jak możliwe towary:
     program ich nie zgaduje."""
@@ -431,17 +432,18 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         else:
             nieznane += kwota
         sumy[miesiac_dostawy] = (towary, nieznane)
-    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy)
+    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy, okres)
     if naruszenie is None:
         return
     prog = jpk_v7k.PROG_TOWARY_ZAL15_NETTO
+    od_kwartalu = jpk_v7k.opis_kwartalu(naruszenie.od_miesiaca)
     if naruszenie.pewne:
         raise VatJpkError(
             f"Metoda kwartalna nie przysługuje za {okres}: w miesiącu {naruszenie.miesiac} dostawy towarów "
             f"z załącznika nr 15 wyniosły {naruszenie.towary} zł netto, a próg to {prog} zł w żadnym miesiącu "
             "kwartału i 4 poprzedzających kwartałów (art. 99 ust. 3a pkt 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            "CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” od kwartału, w którym próg "
-            f"przekroczono, i składaj JPK_V7M za ten okres.",
+            f"CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” od {od_kwartalu} "
+            "i składaj JPK_V7M za okresy od tego kwartału.",
             kod="jpk.v7k_zal15_towary",
         )
     raise VatJpkError(
@@ -449,7 +451,8 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         f"z załącznika nr 15 bez oznaczenia towar/usługa mają {naruszenie.nieznane} zł netto, a razem z towarami "
         f"{naruszenie.towary + naruszenie.nieznane} zł przekraczają próg {prog} zł (art. 99 ust. 3a pkt 2 ustawy "
         "o VAT, t.j. Dz.U. 2026 poz. 1263). Program nie zgaduje, które z nich są towarami.\n"
-        "CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” i składaj JPK_V7M za ten okres. "
+        f"CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” od {od_kwartalu} "
+        "i składaj JPK_V7M za okresy od tego kwartału. "
         "Oznaczenie towar/usługa podaje się przy wystawianiu faktury, w szablonie cyklicznym, planie, kartotece "
         "i fakturze zaliczkowej; wystawionych faktur program nie zmienia.",
         kod="jpk.v7k_zal15_nieznany_rodzaj",

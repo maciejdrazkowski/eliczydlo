@@ -2113,6 +2113,51 @@ def test_v7k_odmawia_gdy_rodzaj_nieznany_a_suma_moze_przekroczyc_prog(tmp_path, 
     assert info.value.kod == "jpk.v7k_zal15_nieznany_rodzaj"
 
 
+def test_v7k_trzeci_miesiac_kwartalu_nie_blokuje_jego_deklaracji(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 2: 60 000,00 zł netto towarów z zał. 15 we wrześniu 2026 (3. miesiąc III kwartału)
+    nie blokuje kwartalnej deklaracji za III kwartał 2026, którą bramka sprawdza za `_OKRES_ZAL15`."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+
+
+def test_v7k_trzeci_miesiac_zamyka_metode_od_nastepnego_kwartalu(tmp_path, conn):
+    """Ten sam wrzesień 2026 zamyka kwartalną metodę od IV kwartału 2026: za grudzień 2026 odmowa,
+    a komunikat podaje, od którego kwartału zaczynają się rozliczenia miesięczne."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/9", data="2026-09-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2026-12")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 4. kwartału 2026 r." in str(info.value)
+
+
+def test_v7k_drugi_miesiac_zamyka_metode_od_swojego_kwartalu(tmp_path, conn):
+    """Przekroczenie w 2. miesiącu I kwartału 2026 (luty, 60 000,00 zł netto) zamyka kwartalną metodę od tego
+    kwartału, więc odmawia też za III kwartał 2026; komunikat wskazuje „od 1. kwartału 2026 r.”."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2026/2", data="2026-02-10", netto="60000.00", towar=1)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, _OKRES_ZAL15)
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 1. kwartału 2026 r." in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("miesiac", "od"),
+    [("2026-01", "2026-01"), ("2026-02", "2026-01"), ("2026-03", "2026-04"), ("2026-12", "2027-01")],
+)
+def test_pierwszy_miesiac_rozliczen_miesiecznych_wedlug_ust_3c(miesiac, od):
+    """Art. 99 ust. 3c: 1. i 2. miesiąc kwartału zaczyna rozliczenia miesięczne od swojego kwartału,
+    3. miesiąc od następnego, także przez przełom roku."""
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    assert jpk_v7k.pierwszy_miesiac_rozliczen_miesiecznych(miesiac) == od
+
+
 @pytest.mark.parametrize(
     ("data", "kod"),
     [

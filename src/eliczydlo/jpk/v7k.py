@@ -93,20 +93,41 @@ class NaruszenieProguZal15:
     #: `True`: towary oznaczone jawnie przekraczają próg. `False`: przekracza go dopiero
     #: suma z pozycji bez rozstrzygniętego rodzaju, a program ich nie zgaduje.
     pewne: bool
+    #: Pierwszy miesiąc kwartału, od którego rozliczenia są miesięczne, jako `RRRR-MM` (art. 99 ust. 3c).
+    od_miesiaca: str
+
+
+def pierwszy_miesiac_rozliczen_miesiecznych(miesiac: str) -> str:
+    """Art. 99 ust. 3c: przekroczenie w 1. albo 2. miesiącu kwartału zaczyna rozliczenia miesięczne od tego
+    kwartału, w 3. miesiącu od następnego. Zwraca pierwszy miesiąc tego kwartału jako `RRRR-MM`."""
+    indeks = int(miesiac[:4]) * 12 + int(miesiac[5:7]) - 1
+    if indeks % 3 == 2:
+        indeks += 1
+    poczatek = indeks - indeks % 3
+    return f"{poczatek // 12:04d}-{poczatek % 12 + 1:02d}"
+
+
+def opis_kwartalu(miesiac: str) -> str:
+    """Kwartał, w którym leży `miesiac` (`RRRR-MM`), jak w komunikacie: „2. kwartału 2026 r.”."""
+    return f"{(int(miesiac[5:7]) - 1) // 3 + 1}. kwartału {miesiac[:4]} r."
 
 
 def przekroczenie_progu_zal15(
     sumy: Mapping[str, tuple[Decimal, Decimal]],
+    okres: str,
 ) -> NaruszenieProguZal15 | None:
-    """Pierwszy miesiąc okna, w którym próg z art. 99 ust. 3a pkt 2 jest przekroczony albo nie da się
-    tego wykluczyć. `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto.
-    Czysta decyzja bez bazy: sumy liczy wołający."""
+    """Pierwszy miesiąc okna, którego przekroczenie zamyka kwartalną metodę za `okres` (ostatni miesiąc kwartału),
+    albo `None`. Trzeci miesiąc samego `okres` nie blokuje jego deklaracji kwartalnej (art. 99 ust. 3c pkt 2),
+    więc go pomija. `sumy`: miesiąc: (towary jawnie, pozycje bez rodzaju), obie kwoty netto, liczy je wołający."""
     for miesiac in sorted(sumy):
+        if miesiac == okres:
+            continue
         towary, nieznane = sumy[miesiac]
+        od = pierwszy_miesiac_rozliczen_miesiecznych(miesiac)
         if towary > PROG_TOWARY_ZAL15_NETTO:
-            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=True)
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=True, od_miesiaca=od)
         if nieznane > 0 and towary + nieznane > PROG_TOWARY_ZAL15_NETTO:
-            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=False)
+            return NaruszenieProguZal15(miesiac, towary, nieznane, pewne=False, od_miesiaca=od)
     return None
 
 
