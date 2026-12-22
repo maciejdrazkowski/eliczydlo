@@ -128,7 +128,7 @@ class PolaFaktury:
     nabywca_kod_kraju: str = "PL"
     nabywca_rodzaj_id: str = "nip"
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
-    #: do sum deklaracji. Wymaga NIP nabywcy; odmowa przy `brak_id`.
+    #: do sum deklaracji. Dla nabywcy z NIP albo konsumenta (`brak_id`); nabywca zagraniczny to odmowa.
     faktura_do_paragonu: bool = False
     #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to
     #: zwykła faktura. Numer EX i zgodność z profilem sprawdza `uslugi.sme` przed numerem.
