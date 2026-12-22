@@ -153,6 +153,15 @@ class Konfiguracja:
         return regon
 
     @property
+    def bank_csv_sekcja(self) -> dict[str, Any] | None:
+        """Sekcja `[bank_csv]` config.toml: nazwy kolumn własnego profilu wyciągu CSV.
+
+        Brak sekcji to `None` i wtedy wyciąg idzie profilem domyślnym. Nazwy pól i ich
+        walidację zna `bank.csv_import.profil_z_sekcji`, nie ta właściwość."""
+        sekcja = self.dane_surowe.get("bank_csv")
+        return None if sekcja is None else dict(sekcja)
+
+    @property
     def firma_nazwa(self) -> str:
         """Pełna nazwa podmiotu — `Podmiot1/OsobaNiefizyczna/PelnaNazwa`
         w JPK_V7M spółki (schema: `TIdentyfikatorOsobyNiefizycznej`,

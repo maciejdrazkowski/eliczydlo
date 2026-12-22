@@ -23,8 +23,9 @@ from __future__ import annotations
 import csv
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from eliczydlo.bank.model import PozycjaWyciagu
 from eliczydlo.bank.rachunki import znormalizuj_rachunek_wlasny
@@ -111,6 +112,42 @@ PROFIL_DOMYSLNY = ProfilCSV(
     kolumna_referencja="Nr referencyjny",
     separator=";",
 )
+
+
+_POLA_PROFILU_Z_KONFIGURACJI = frozenset(f.name for f in fields(ProfilCSV) if f.name != "nazwa")
+_WYMAGANE_POLA_PROFILU = ("kolumna_data_waluty", "kolumna_opis")
+
+
+def profil_z_sekcji(sekcja: dict[str, Any] | None) -> ProfilCSV:
+    """Profil z sekcji `[bank_csv]` config.toml; bez sekcji — `PROFIL_DOMYSLNY`.
+
+    Nieznany klucz, zły typ wartości albo układ kolumn, którego `ProfilCSV` nie przyjmuje, to
+    odmowa z nazwą klucza (kod `bank.csv_profil`). Cicha zmiana na profil domyślny nie wchodzi w grę:
+    wyciąg z innymi kolumnami i tak byłby odrzucony, ale z mylniejszym komunikatem."""
+    if sekcja is None:
+        return PROFIL_DOMYSLNY
+    nieznane = sorted(set(sekcja) - _POLA_PROFILU_Z_KONFIGURACJI)
+    if nieznane:
+        raise NieprawidloweDaneError(
+            f"config.toml [bank_csv]: nieznane klucze {nieznane}. "
+            f"Dozwolone: {sorted(_POLA_PROFILU_Z_KONFIGURACJI)}.", kod="bank.csv_profil",
+        )
+    brakujace = [k for k in _WYMAGANE_POLA_PROFILU if k not in sekcja]
+    if brakujace:
+        raise NieprawidloweDaneError(
+            f"config.toml [bank_csv]: brak wymaganych kluczy {brakujace}.", kod="bank.csv_profil",
+        )
+    for klucz, wartosc in sekcja.items():
+        poprawny = isinstance(wartosc, bool) if klucz == "format_kwoty_przecinek" else isinstance(wartosc, str)
+        if not poprawny:
+            raise NieprawidloweDaneError(
+                f"config.toml [bank_csv] {klucz}: zły typ wartości {wartosc!r}.", kod="bank.csv_profil",
+            )
+    kwargs: dict[str, Any] = dict(sekcja)
+    try:
+        return ProfilCSV(nazwa="konfiguracja", **kwargs)
+    except ValueError as exc:
+        raise NieprawidloweDaneError(f"config.toml [bank_csv]: {exc}", kod="bank.csv_profil") from exc
 
 
 def _dekoduj(zawartosc: bytes | str) -> str:
