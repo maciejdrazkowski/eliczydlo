@@ -83,7 +83,7 @@ def _falszywe_rclone(wywolania: list[list[str]], *, kod_check: int = 0):
         assert argumenty[0] == "rclone-falszywy-na-testy", argumenty
         wywolania.append(list(argumenty))
         if argumenty[1] == "listremotes":
-            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt:\n", stderr="")
+            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt: crypt\n", stderr="")
         if argumenty[1] == "copy":
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
         if argumenty[1] == "check":
@@ -103,7 +103,7 @@ def test_kopiuje_oba_katalogi_weryfikuje_i_zapisuje_dziennik(repo, monkeypatch):
 
     gniazdo = f"gdrive-crypt:/{NIP_TESTOWY}"
     assert [w[1:] for w in wywolania] == [
-        ["listremotes"],
+        ["listremotes", "--long"],
         ["copy", str(repo / "20_BIEZACE"), f"{gniazdo}/biezace"],
         ["check", "--one-way", str(repo / "20_BIEZACE"), f"{gniazdo}/biezace"],
         ["copy", str(repo / "dane" / "eksport"), f"{gniazdo}/eksport"],

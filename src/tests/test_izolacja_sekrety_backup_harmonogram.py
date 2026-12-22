@@ -310,7 +310,7 @@ def _rclone_atrapa(zebrane: list[list[str]]):
     def uruchom(argumenty, **kwargs):  # noqa: ANN001, ANN003 — atrapa subprocess.run
         zebrane.append(list(argumenty))
         if argumenty[1] == "listremotes":
-            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt:\n", stderr="")
+            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt: crypt\n", stderr="")
         return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
 
     return uruchom

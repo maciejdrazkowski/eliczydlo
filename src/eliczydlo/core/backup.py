@@ -224,20 +224,22 @@ def _blad_rclone(kod: int, komunikat: str) -> BackupError:
     return BackupError(komunikat)
 
 
-def _rclone_remotes(cfg: Konfiguracja) -> set[str]:
-    """Nazwy remote'ów skonfigurowanych w rclone.conf (bez końcowego ':')."""
-    wynik = _rclone_uruchom(cfg, ["listremotes"])
+def _rclone_remotes(cfg: Konfiguracja) -> dict[str, str]:
+    """Remote'y z rclone.conf: nazwa (bez końcowego ':') i typ, np. `{"gdrive-crypt": "crypt"}`."""
+    wynik = _rclone_uruchom(cfg, ["listremotes", "--long"])
     if wynik.returncode != 0:
         raise _blad_rclone(
             wynik.returncode,
             f"rclone listremotes nie powiodło się (kod {wynik.returncode}): "
             f"{wynik.stderr.strip()}",
         )
-    return {
-        linia.strip().rstrip(":")
-        for linia in wynik.stdout.splitlines()
-        if linia.strip()
-    }
+    remotes: dict[str, str] = {}
+    for linia in wynik.stdout.splitlines():
+        nazwa, _, reszta = linia.strip().partition(":")
+        if nazwa:
+            # Po typie rclone może podać opis remote'u, więc typ to pierwsze słowo.
+            remotes[nazwa] = (reszta.split() or [""])[0]
+    return remotes
 
 
 def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
@@ -251,7 +253,8 @@ def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
             "wymaga szyfrowania po stronie klienta i nie "
             "wiadomo, jakiego remote'u crypt użyć.", kod="backup.brak_remote_crypt"
         )
-    if remote not in _rclone_remotes(cfg):
+    remotes = _rclone_remotes(cfg)
+    if remote not in remotes:
         raise BackupError(
             f"Remote rclone '{remote}' (typ crypt) nie jest skonfigurowany — "
             "wysyłka wstrzymana, bo backup MUSI być szyfrowany po stronie "
@@ -261,6 +264,13 @@ def _upewnij_remote_crypt_gotowy(cfg: Konfiguracja) -> str:
             "krok po kroku opisuje to dokumentacja backupu, rozdział "
             "„Konfiguracja crypt”. Hasło crypt wpisujesz tam interaktywnie — "
             "nigdy w pliku, nigdy w tym programie, nigdy w transkrypcie.", kod="backup.remote_crypt_nieskonfigurowany"
+        )
+    if remotes[remote] != "crypt":
+        raise BackupError(
+            f"Remote rclone '{remote}' ma typ '{remotes[remote]}', a nie crypt, więc nie szyfruje plików. "
+            "Wysyłka odmówiona. CO ZROBIĆ: w config.toml [backup] wpisz w rclone_remote_crypt nazwę "
+            "remote'u typu crypt (`rclone listremotes --long` pokazuje typy).",
+            kod="backup.remote_nie_szyfruje",
         )
     return remote
 

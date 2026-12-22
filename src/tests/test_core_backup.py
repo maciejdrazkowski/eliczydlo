@@ -151,7 +151,7 @@ def test_wyslij_do_celow_aktywny_cel_bez_remote_crypt_odmawia(cfg, tmp_path, mon
     def falszywe_rclone(argumenty, **kwargs):
         assert argumenty[0] == "rclone-falszywy-na-testy"
         assert argumenty[1] == "listremotes"
-        return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive:\n", stderr="")
+        return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive: drive\n", stderr="")
 
     monkeypatch.setattr(subprocess, "run", falszywe_rclone)
 
@@ -160,6 +160,23 @@ def test_wyslij_do_celow_aktywny_cel_bez_remote_crypt_odmawia(cfg, tmp_path, mon
 
     with pytest.raises(BackupError, match="gdrive-crypt"):
         backup.wyslij_do_celow(cfg, zrzut)
+
+
+def test_wyslij_do_celow_remote_innego_typu_niz_crypt_odmawia(cfg, tmp_path, monkeypatch):
+    """Remote o nazwie z configu istnieje, ale to zwykły dysk: kopia poszłaby jawnym tekstem, więc nic nie idzie."""
+    cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
+
+    def falszywe_rclone(argumenty, **kwargs):
+        assert argumenty[1] == "listremotes", argumenty
+        return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt: drive\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", falszywe_rclone)
+    zrzut = tmp_path / "falszywy.db"
+    zrzut.write_bytes(b"")
+
+    with pytest.raises(BackupError) as blad:
+        backup.wyslij_do_celow(cfg, zrzut)
+    assert blad.value.kod == "backup.remote_nie_szyfruje"
 
 
 def test_wyslij_do_celow_bez_nazwy_remote_crypt_w_configu_odmawia(cfg, tmp_path, monkeypatch):
@@ -257,7 +274,7 @@ def test_wyslij_do_celow_szczesliwa_sciezka_kopiuje_i_weryfikuje(cfg, tmp_path, 
         wywolania.append(argumenty)
         if argumenty[1] == "listremotes":
             return subprocess.CompletedProcess(
-                argumenty, 0, stdout="gdrive:\ngdrive-crypt:\n", stderr=""
+                argumenty, 0, stdout="gdrive: drive\ngdrive-crypt: crypt\n", stderr=""
             )
         if argumenty[1] in ("copy", "check"):
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
@@ -287,7 +304,7 @@ def test_wyslij_do_celow_check_wykrywa_niezgodnosc(cfg, tmp_path, monkeypatch):
     def falszywe_rclone(argumenty, **kwargs):
         if argumenty[1] == "listremotes":
             return subprocess.CompletedProcess(
-                argumenty, 0, stdout="gdrive-crypt:\n", stderr=""
+                argumenty, 0, stdout="gdrive-crypt: crypt\n", stderr=""
             )
         if argumenty[1] == "copy":
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
@@ -355,7 +372,7 @@ def _rclone_z_kodem(kod: int, *, gdzie: str):
     def _uruchom(argumenty, **kwargs):
         if argumenty[1] == "listremotes":
             return subprocess.CompletedProcess(
-                argumenty, 0, stdout="gdrive:\ngdrive-crypt:\n", stderr=""
+                argumenty, 0, stdout="gdrive: drive\ngdrive-crypt: crypt\n", stderr=""
             )
         if argumenty[1] == gdzie:
             return subprocess.CompletedProcess(
@@ -456,7 +473,7 @@ def test_check_jest_jednokierunkowy_zeby_kopia_zatrzymala_plik_usuniety_lokalnie
     def falszywe_rclone(argumenty, **kwargs):
         wywolania.append(argumenty)
         if argumenty[1] == "listremotes":
-            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt:\n", stderr="")
+            return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt: crypt\n", stderr="")
         return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", falszywe_rclone)
