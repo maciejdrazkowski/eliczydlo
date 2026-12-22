@@ -406,8 +406,6 @@ class WierszWplaty:
     #: Okres obrotowy zaliczki CIT za miesiąc dzielący granicę okresów (napis dla ekranu);
     #: pusty, gdy wpis go nie dotyczy.
     okres_obrotowy: str = ""
-    #: Zaliczka CIT czeka na wskazanie okresu: program odmawia, dopóki go nie wskazano.
-    wymaga_okresu: bool = False
 
 
 @dataclass(frozen=True)
@@ -419,8 +417,6 @@ class DaneEwidencjiWplat:
     #: (kod, nazwa) do wypełnienia listy wyboru rodzaju — okno nie ma
     #: powielać słownika kodów technicznych własnym literałem.
     rodzaje: tuple[tuple[str, str], ...]
-    #: (numer, opis) okresów obrotowych do wyboru przy zaliczce CIT (migracja 0287).
-    okresy: tuple[tuple[int, str], ...] = ()
 
 
 def _placi_cit(conn: sqlite3.Connection, cfg: Konfiguracja) -> bool:
@@ -503,7 +499,7 @@ def dane_ewidencji_wplat(
 
     wiersze: list[WierszWplaty] = []
     for w in pozycje:
-        okres_opis, wymaga = _okres_zaliczki_cit_opis(conn, w)
+        okres_opis = _okres_zaliczki_cit_opis(conn, w)
         wiersze.append(
             WierszWplaty(
                 id=w.id,
@@ -518,7 +514,6 @@ def dane_ewidencji_wplat(
                     and _miesiac_na_ryczalcie(conn, w.okres, cfg.data_rozpoczecia)
                 ),
                 okres_obrotowy=okres_opis,
-                wymaga_okresu=wymaga,
             )
         )
 
@@ -531,7 +526,6 @@ def dane_ewidencji_wplat(
         # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
         # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
         # Zaliczka CIT jest w formularzu tylko dla podmiotu, który ją płaci (księgi handlowe, `uslugi.cit`).
-        # Pole „Okres obrotowy (zaliczka CIT)” ma wtedy rodzaj, do którego się odnosi, a JDG go nie widzi.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (
@@ -541,27 +535,23 @@ def dane_ewidencji_wplat(
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
             )
         ),
-        okresy=tuple(
-            (o.id, f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()})")
-            for o in ksiegi_model.okresy(conn)
-        ),
     )
 
 
-def _okres_zaliczki_cit_opis(conn: sqlite3.Connection, w: wplaty.Wplata) -> tuple[str, bool]:
-    """Opis okresu obrotowego zaliczki CIT dla ewidencji i to, czy czeka na wskazanie.
+def _okres_zaliczki_cit_opis(conn: sqlite3.Connection, w: wplaty.Wplata) -> str:
+    """Opis okresu obrotowego zaliczki CIT dla ewidencji.
 
     Pusty opis znaczy, że wpis nie dotyczy okresów: inny rodzaj albo miesiąc w jednym okresie,
     którego okres ustala program."""
     if w.rodzaj != wplaty.RODZAJ_ZALICZKA_CIT:
-        return "", False
+        return ""
     okresy = ksiegi_model.okresy_miesiaca(conn, w.okres)
     if len(okresy) < 2:
-        return "", False
+        return ""
     if w.okres_obrotowy_id is None:
-        return "nie wskazano — zaliczka CIT stoi, dopóki nie wskażesz okresu", True
+        return "nie wskazano — zaliczka CIT stoi, dopóki nie wskażesz okresu"
     nazwa = next((o.nazwa for o in okresy if o.id == w.okres_obrotowy_id), "")
-    return f"nr {w.okres_obrotowy_id}" + (f" („{nazwa}”)" if nazwa else ""), False
+    return f"nr {w.okres_obrotowy_id}" + (f" („{nazwa}”)" if nazwa else "")
 
 
 def zapisz_wiersz_wplaty(

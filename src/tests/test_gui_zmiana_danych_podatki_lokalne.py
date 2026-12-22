@@ -99,3 +99,37 @@ def test_podatki_lokalne_zapisuja_rate_z_ekranu(qtbot, watek):
     ekran._zapisz()
 
     qtbot.waitUntil(lambda: _liczba_rat(sciezka) == 1, timeout=5000)
+
+
+def test_korekta_znika_po_zmianie_roku_podatku_i_dokumentu(qtbot, watek):
+    """Zaznaczona korekta dotyczy jednej decyzji (podatek za rok i dokument). Po zmianie któregokolwiek z tych pól
+    zaznaczenie z poprzedniej decyzji zostaje odznaczone, zanim właściciel zapisze nową.
+    MUTACJA: usuń `self._korekta.setChecked(False)` z `_decyzja_zmieniona` albo przywróć `valueChanged` na samo
+    `odswiez_stan` — test czerwienieje."""
+    cfg, watek_, _ = watek
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._rok.setValue(2027)
+
+    for zmiana in (
+        lambda: ekran._rok.setValue(2028),
+        lambda: ekran._podatek.setCurrentIndex((ekran._podatek.currentIndex() + 1) % ekran._podatek.count()),
+        lambda: ekran._dokument.setCurrentIndex((ekran._dokument.currentIndex() + 1) % ekran._dokument.count()),
+    ):
+        ekran._korekta.setChecked(True)
+        zmiana()
+        assert ekran._korekta.isChecked() is False
+
+
+def test_korekta_znika_po_zmianie_podmiotu(qtbot, watek):
+    """Korekta z poprzedniego podmiotu nie zostaje zaznaczona po przełączeniu firmy.
+    MUTACJA: usuń `self._korekta.setChecked(False)` z `_podmiot_zmieniony` — test czerwienieje."""
+    cfg, watek_, _ = watek
+    ekran = EkranPodatkiLokalne(cfg, watek_)
+    qtbot.addWidget(ekran)
+    ekran._korekta.setChecked(True)
+
+    ekran._podmiot_zmieniony("1234567890")
+
+    assert ekran._korekta.isChecked() is False
+

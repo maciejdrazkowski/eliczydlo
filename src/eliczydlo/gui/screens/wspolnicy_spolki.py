@@ -188,6 +188,7 @@ class EkranWspolnicySpolki(QWidget):
             _POL_USUN,
             _POL_ZALICZKI,
             _POL_POLICZ,
+            _POL_COFNIJ,
             _POL_SKLADKI_ZAPISZ,
             _POL_SKLADKI_LISTA,
         ):
@@ -367,10 +368,25 @@ class EkranWspolnicySpolki(QWidget):
         self._popraw_od.setText("" if w.obowiazuje_od is None else w.obowiazuje_od.isoformat())
 
     def _pokaz_wspolnikow(self, wspolnicy: tuple[uslugi_spolka.Wspolnik, ...]) -> None:
+        # Odświeżenie listy nie może po cichu przenieść wyboru na innego wspólnika: kwoty wpisane dla
+        # wybranego poszłyby wtedy na cudzy wpis. Wybór wraca po id, a gdy wspólnik zniknął, wybiera się pierwszy.
+        poprzedni = self._wybor.currentData()
         self._wspolnicy_po_id = {w.id: w for w in wspolnicy}
+        self._wybor.blockSignals(True)
         self._wybor.clear()
         for w in wspolnicy:
             self._wybor.addItem(f"{w.nazwa}, nr {w.id}, {_okres(w)}", userData=w.id)
+        indeks = self._wybor.findData(poprzedni) if poprzedni is not None else -1
+        if indeks < 0 and wspolnicy:
+            indeks = 0
+        self._wybor.setCurrentIndex(indeks)
+        self._wybor.blockSignals(False)
+        if self._wybor.currentData() != poprzedni:
+            # Kwoty składek i data „Do” należały do poprzedniego wspólnika, więc nie idą za nowym wyborem.
+            self._do.clear()
+            self._skladki_spoleczne.clear()
+            self._skladki_zdrowotna.clear()
+            self._wybrano_wspolnika(indeks)
         if not wspolnicy:
             self._lista.setPlainText("Spółka nie ma jeszcze wspólników. Dopisz ich poniżej.")
             return

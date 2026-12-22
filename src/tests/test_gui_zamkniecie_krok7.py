@@ -479,6 +479,46 @@ def test_anulowanie_dialogu_nie_mutuje(
     assert ekran._przycisk_zamknij.isEnabled()
     assert ekran._przycisk_pokaz.isEnabled()
 
+def test_mimo_ostrzezen_w_kpir_bez_potwierdzenia_nic_nie_wysyla(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Furtka w torze KPiR zamyka miesiąc nieodwracalnie, więc po uzasadnieniu pokazuje to samo ostrzeżenie co
+    zwykłe zamknięcie. Anulowanie go nie wysyła zlecenia domknięcia i nie zapisuje wiersza. Napis przycisku
+    nazywa tę operację „Zamknij”, jak w tym torze.
+
+    MUTACJA-DOWOD: usunięcie bloku `if podsumowanie.okres_obrotowy_id is None` z
+    `_zamknij_miesiac_mimo_ostrzezen` wysyła `polecenia.domknij_miesiac` mimo anulowania i asercja o wysyłkach
+    czerwienieje."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranZamkniecieKrok7(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText(OKRES)
+    with pomost_zadan.czekaj_na(qtbot, _POL_PODSUMOWANIE):
+        ekran._pokaz()
+    assert ekran._przycisk_mimo_ostrzezen.text() == "Zamknij mimo ostrzeżeń…"
+
+    monkeypatch.setattr(
+        modul_ekranu.ZamknijMimoOstrzezenDialog, "exec", lambda self: QDialog.DialogCode.Accepted
+    )
+    monkeypatch.setattr(modul_ekranu.ZamknijMimoOstrzezenDialog, "uzasadnienie", lambda self: "Sprawdziłem dekrety.")
+    monkeypatch.setattr(
+        modul_ekranu._PotwierdzZamkniecieKroku7Dialog,
+        "exec",
+        lambda self: QDialog.DialogCode.Rejected,
+    )
+    wyslane: list[object] = []
+    monkeypatch.setattr(
+        ekran._kontekst,
+        "wyslij",
+        lambda _watek, _pol, polecenie, opis="", **kw: wyslane.append(polecenie),
+    )
+
+    ekran._zamknij_miesiac_mimo_ostrzezen()
+
+    assert wyslane == []
+    assert _zamkniecia_w_bazie(sciezka_bazy) == []
+
+
 # --- higiena ekranu -----------------------------------------------------
 
 def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy, pomost_zadan):

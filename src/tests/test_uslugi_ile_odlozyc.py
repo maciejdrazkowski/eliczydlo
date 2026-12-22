@@ -1481,6 +1481,9 @@ def test_vat_kwartalny_z_koncem_28_02_liczy_caly_kwartal(tmp_path, conn):
     zestawienie dawało 0,00 zł, bo miesiące po końcu działalności nie były liczone."""
     cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
     zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    # Deklaracji za poprzedni kwartał w programie nie ma, więc P_39 kwartału (okres `2026-03`)
+    # wpisuje człowiek jako zero, jak w `test_vat_kwartalny_z_koncem_31_05_liczy_kwartal_kwietniowy`.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
     rv.zasilanie_sprzedaz(
         conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-01-10", nr_w_roku=1)
     )
@@ -1772,8 +1775,8 @@ def test_platnosci_po_koncu_marzec_ryczalt_kwartalny_bez_pit_i_skladek(tmp_path,
         adres_urzedu="ul. Testowa 1",
         wplaty_ryczaltu="kwartalna",
     )
-    _wpis_ryczaltu(conn, date(2026, 1, 10), "1000", "FV/1")
-    _wpis_ryczaltu(conn, date(2026, 2, 10), "2000", "FV/2")
+    _wpis_ryczaltu(cfg, conn, date(2026, 1, 10), "1000", "FV/1")
+    _wpis_ryczaltu(cfg, conn, date(2026, 2, 10), "2000", "FV/2")
 
     pozycje = _pozycje_marca(cfg, conn)
 

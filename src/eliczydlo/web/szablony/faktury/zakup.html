@@ -586,8 +586,9 @@
     </select>
     <label for="rr_z_adres">Adres zamieszkania rolnika</label>
     <input type="text" id="rr_z_adres" name="adres" required>
-    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia)</label>
+    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty zostawia zapisany rachunek)</label>
     <input type="text" id="rr_z_rachunek" name="rachunek">
+    <label><input type="checkbox" name="usun_rachunek" value="tak"> Usuń zapisany rachunek (wtedy zwrot nie wchodzi do odliczenia)</label>
     <label for="rr_z_ksef">Rolnik wskazał nabywcę w KSeF</label>
     <select id="rr_z_ksef" name="wskazany_w_ksef" required>
       <option value="" selected>wybierz</option>

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.rejestr_vat import model as rv_model
 
 
@@ -22,11 +23,25 @@ def data_operacji_zakupu(data_wystawienia: date, data_wykonania: date | None) ->
     Bez dnia wykonania operacja datuje się dniem wystawienia. Koszt należy do okresu wykonania
     (art. 6 ust. 1 ustawy o rachunkowości), ale dekret nie wyprzedza dowodu, więc wykonanie po
     wystawieniu nie przesuwa operacji. Dekret zakupu i obie kontrole zamknięcia (okresu i miesiąca)
-    biorą datę stąd, żeby żadna nie wybierała faktur według innej daty.
+    biorą dzień operacji stąd, a zamknięty okres przesuwa go na wystawienie w `data_ksiegowa_zakupu`.
     """
     if data_wykonania is None:
         return data_wystawienia
     return min(data_wystawienia, data_wykonania)
+
+
+def przesuwa_na_wystawienie(
+    conn: sqlite3.Connection, *, data_wystawienia: date, data_operacji: date, waluta: str
+) -> bool:
+    """Czy zakup w złotych, którego dzień operacji leży w okresie obrotowym już zamkniętym, wchodzi dniem wystawienia.
+
+    Dekret odmawia takiej faktury bez `--w-biezacym-okresie`, a z tą decyzją datuje ją wystawieniem. Kontrole
+    zamknięcia (okresu i miesiąca) liczą ją w tym samym okresie, w którym dekret ją postawi. Dzień spoza
+    żadnego okresu nie jest zamknięty."""
+    if waluta != "PLN" or data_operacji == data_wystawienia:
+        return False
+    okres = ksiegi_model.okres_dla_daty(conn, data_operacji)
+    return okres is not None and okres.status == "zamkniety"
 
 
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
@@ -120,6 +135,8 @@ class WierszFakturyZakupu:
     adres_dostawcy_brak: bool = False
     #: Data wykonania z kolumny `data_wykonania` (ISO), `None` gdy brak. Z niej liczy się `data_operacji`.
     data_wykonania: str | None = None
+    #: Rodzaj faktury z KSeF (`ZAL`, `KOR_ZAL`, ...), pusty w starych wierszach. Zaliczka datuje się wystawieniem.
+    rodzaj_faktury: str = ""
 
     @property
     def data_operacji(self) -> date:
@@ -135,6 +152,20 @@ class WierszFakturyZakupu:
         """Pominąć wolno tylko fakturę niezaksięgowaną w KPiR, bez czynnego dekretu. Ta sama reguła
         co `uslugi.ksef.pomin_fakture_zakupu`, która i tak odmówi."""
         return not self.pominieta and self.status_ksiegowania == "niezaksiegowana" and not self.ujeta_w_ksiegach
+
+
+def data_ksiegowa_zakupu(conn: sqlite3.Connection, faktura: WierszFakturyZakupu) -> date:
+    """Dzień, którym spółka ujmie zakup w księgach: ten sam, którym datuje go dekret.
+
+    Zaliczka (ZAL) idzie zawsze dniem wystawienia, bo jej dekret tak ją datuje. Pozostała faktura idzie dniem
+    operacji, a gdy ten leży w okresie zamkniętym, dniem wystawienia (`przesuwa_na_wystawienie`). Obie kontrole
+    zamknięcia (okresu i miesiąca) biorą datę stąd, żeby żadna nie liczyła zakupu według innej daty niż dekret."""
+    wystawienie = date.fromisoformat(faktura.data_wystawienia[:10])
+    if faktura.rodzaj_faktury == "ZAL" or przesuwa_na_wystawienie(
+        conn, data_wystawienia=wystawienie, data_operacji=faktura.data_operacji, waluta=faktura.waluta
+    ):
+        return wystawienie
+    return faktura.data_operacji
 
 
 def _status_ksiegowania(w: sqlite3.Row) -> str:
@@ -200,7 +231,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
-               f.data_obowiazku, f.sprzedawca_adres, p.powod AS powod_pominiecia,
+               f.data_obowiazku, f.sprzedawca_adres, f.rodzaj_faktury, p.powod AS powod_pominiecia,
                EXISTS (
                    SELECT 1
                      FROM dokument AS dok
@@ -256,6 +287,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
             data_wykonania=w["data_wykonania"],
+            rodzaj_faktury=w["rodzaj_faktury"] or "",
         )
         for w in wiersze
     )

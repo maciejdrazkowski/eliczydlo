@@ -766,6 +766,12 @@ def test_zmiana_rachunku_rolnika_przed_zaplata_kieruje_zwrot_na_nowy_rachunek(cf
     ).fetchone()) == ("pelne", "700.00")
 
 
+def test_lista_rolnikow_niesie_zapisany_rachunek(cfg, conn):
+    # Okno zmiany rolnika wpisuje rachunek z listy, więc lista musi go nieść: inaczej pusty zapis kasowałby go po cichu.
+    rolnik_id = _rolnik(conn)
+    assert [r.rachunek for r in vat_rr.lista_rolnikow(conn) if r.id == rolnik_id] == [RACHUNEK_ROLNIKA]
+
+
 def test_zmiana_rolnika_zostawia_nazwe_i_identyfikator_i_pisze_dziennik(cfg, conn):
     rolnik_id = _rolnik(conn, nip=NIP_ROLNIKA)
     vat_rr.zmien_rolnika(

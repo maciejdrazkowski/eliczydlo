@@ -1078,6 +1078,68 @@ def test_nkup_samochodu_z_okna_przekazuje_odpowiedzi_do_adaptera(
         watek.wait()
 
 
+def test_odmowa_nkupu_samochodu_zostaje_pod_przyciskiem(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odmowa kreatora „Nkup z limitu samochodu” zostaje w etykiecie pod przyciskiem, a nie w oknie
+    błędu zasłaniającym formularz. Bez tej trasy błąd szedł do `pokaz_blad_domenowy`, a zasłona zostawała."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy_dialogu: list[str] = []
+    monkeypatch.setattr(cit_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy_dialogu.append(str(wyjatek)))
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+
+        def _odmowa_adaptera(cfg, conn, *, kontekst, **kwargs):
+            raise RuntimeError("Brak kartoteki samochodu za ten okres.")
+
+        monkeypatch.setattr(polecenia, "ujmij_koszt_samochodu", _odmowa_adaptera)
+        _FalszywyDialog.wybor = [("uzywanie", True)]
+        _FalszywyDialog.teksty = [("2027-01-15", True), ("1000,00", True), ("Paliwo", True)]
+        monkeypatch.setattr(cit_modul, "QInputDialog", _FalszywyDialog)
+
+        ekran._ujmij_nkup_samochodu()
+        qtbot.waitUntil(lambda: "Odmowa:" in ekran._etykieta_roznica_stan.text(), timeout=10000)
+
+        assert "Brak kartoteki samochodu za ten okres." in ekran._etykieta_roznica_stan.text()
+        assert bledy_dialogu == []
+        assert not ekran._zaslona.isVisibleTo(ekran)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_podmiotu_czysci_pola_ulgi_art_18f(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Numer rozrachunku, potwierdzenie, koszt i dzień zeznania należą do podmiotu. Po przełączeniu
+    na inną firmę nie mogą zostać w formularzu art. 18f."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        ekran._pole_zle_dlugi.setText("3")
+        ekran._potwierdzenie_zle_dlugi.setChecked(True)
+        ekran._pole_koszt_zle_dlugi.setText("1000,00")
+        ekran._pole_zlozenie_zle_dlugi.setText("2027-03-01")
+        assert ekran._pole_zle_dlugi.text() == "3", "kontrola pozytywna: numer rozrachunku nie został wpisany"
+
+        okno.kontekst_powloki.przelacz_podmiot(dwa.jdg.entity_id)
+
+        assert ekran._pole_zle_dlugi.text() == "", "zmiana podmiotu zostawiła numer rozrachunku"
+        assert not ekran._potwierdzenie_zle_dlugi.isChecked(), "zmiana podmiotu zostawiła potwierdzenie"
+        assert ekran._pole_koszt_zle_dlugi.text() == "", "zmiana podmiotu zostawiła koszt"
+        assert ekran._pole_zlozenie_zle_dlugi.text() == "", "zmiana podmiotu zostawiła dzień zeznania"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_karta_zle_dlugi_nie_wpisuje_bez_numeru_i_potwierdzenia(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
 ):

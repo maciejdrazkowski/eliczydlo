@@ -967,6 +967,7 @@ class EkranBank(QWidget):
             _POL_ROZLICZ,
             _POL_COFNIJ_ROZLICZENIE,
             _POL_PROPOZYCJE,
+            _POL_POMINIETE,
             _POL_ZATWIERDZ,
             _POL_ODRZUC,
             _POL_DECYZJE,
@@ -1028,6 +1029,8 @@ class EkranBank(QWidget):
         if okres is None:
             return
         self._pokazano_wyniki(True)
+        # Pominięte z poprzedniego okresu nie mogą dopisać się do etykiety nowego, zanim przyjdzie odczyt.
+        self._pominiete = ()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
@@ -1223,7 +1226,8 @@ class EkranBank(QWidget):
             self._po_decyzji_reguly("Reguła tytułu usunięta.")
         elif id_polecenia in (_POL_IMPORT_CSV, _POL_IMPORT_MT940):
             self._ustaw_zajety(False)
-            self._pokaz_wynik_importu(wynik)  # type: ignore[arg-type]
+            tytul = "Import wyciągu CSV" if id_polecenia == _POL_IMPORT_CSV else "Import wyciągu MT940"
+            self._pokaz_wynik_importu(wynik, tytul)  # type: ignore[arg-type]
             self._pokaz()
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
@@ -1968,14 +1972,14 @@ class EkranBank(QWidget):
             QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
             return None
 
-    def _pokaz_wynik_importu(self, wynik: WynikImportu) -> None:
+    def _pokaz_wynik_importu(self, wynik: WynikImportu, tytul: str) -> None:
         tresc = (
             f"Pozycji w pliku: {wynik.liczba_pozycji}. Zaimportowane: {len(wynik.zaimportowane)}, "
             f"pominięte duplikaty: {wynik.pominiete_duplikaty}."
         )
         if wynik.ostrzezenie_eksportu:
             tresc += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
-        QMessageBox.information(self, "Import wyciągu CSV", tresc)
+        QMessageBox.information(self, tytul, tresc)
 
     def _domknij_rozrachunki(self) -> None:
         """Tor ksiąg handlowych: zamienia dopasowania bankowe na dekrety
@@ -1992,19 +1996,29 @@ class EkranBank(QWidget):
             opis="Domknięcie rozrachunków po dopasowaniu bankowym.",
         )
 
+    def _pytaj_o_id(self, pytanie: str) -> int | None:
+        """Numer wpisany przez człowieka. Pusty albo nie dodatni to odmowa, nie domyślne 1.
+        Anulowanie zwraca None bez komunikatu."""
+        tekst, ok = QInputDialog.getText(self, "Zwrot albo dopłata zaliczki", pytanie)
+        if not ok:
+            return None
+        czysty = tekst.strip()
+        if not czysty.isdecimal() or int(czysty) <= 0:
+            QMessageBox.warning(
+                self, "Zwrot albo dopłata zaliczki", "Podaj numer dodatni, np. 12. Program nie wybiera go za ciebie."
+            )
+            return None
+        return int(czysty)
+
     def _zaliczka_z_wyciagu(self) -> None:
         """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu: ta sama usługa co
         `ksiegi rozrachunki zaliczka-z-wyciagu` i strona. Pozycja zwrotu nie ma dopasowania
         bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost."""
-        pozycja, ok = QInputDialog.getInt(
-            self, "Zwrot albo dopłata zaliczki", "Id pozycji wyciągu (kwota ujemna to zwrot):", 1, 1, 2147483647
-        )
-        if not ok:
+        pozycja = self._pytaj_o_id("Id pozycji wyciągu (kwota ujemna to zwrot):")
+        if pozycja is None:
             return
-        faktura, ok = QInputDialog.getInt(
-            self, "Zwrot albo dopłata zaliczki", "Id faktury zaliczkowej ZAL albo jej korekty:", 1, 1, 2147483647
-        )
-        if not ok:
+        faktura = self._pytaj_o_id("Id faktury zaliczkowej ZAL albo jej korekty:")
+        if faktura is None:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
