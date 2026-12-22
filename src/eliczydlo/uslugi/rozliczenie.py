@@ -134,6 +134,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi.okres_dzialalnosci import tekst_po_zakonczeniu, zakonczenie_przed_okresem
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zlozenia import model as zlozenia_model
 
@@ -1523,12 +1524,16 @@ def stan_miesiaca(
     # PIT i wpisy KPiR, tylko o okres obrotowy, kartotekę podatkową spółki
     # (bez niej nie wiadomo, czy stawka CIT to 9% czy 19% — `podatki.cit
     # .profil_cit_nieustalony`) i o dekrety miesiąca.
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
     status_4: Status
     powod_4: str
     if ksiegi_handlowe:
         status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
     elif uslugi_spolka.jest_spolka_cywilna(cfg):
         # Tak jak `_wyliczenia_miesiaca_spolki_cywilnej`: brak KPiR w miesiącu nie dotyczy VAT spółki.
+        status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
+    elif koniec_dzialalnosci is not None:
+        # Po końcu działalności PIT i składki nie mają czego liczyć, więc krok 4 zostaje przy VAT, jak u spółki cywilnej.
         status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
     elif not stawki.czy_dostepne(rok):
         status_4 = "Zablokowane"
@@ -2290,6 +2295,26 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
     )
 
 
+def _wyliczenia_miesiaca_po_zakonczeniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, koniec: date
+) -> WyliczeniaMiesiaca:
+    """Krok 4 JDG za miesiąc po zakończeniu działalności: sam VAT i zdanie „nie dotyczy” za PIT i składkę,
+    jak u spółki cywilnej. Zaliczki i składki za taki miesiąc nie ma, więc ich kart nie ma: odmowa
+    `dane_zaliczki` nie zamienia się w kartę z myślnikiem, tylko zdaniem."""
+    kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
+    kwota_vat = kwoty_vat[0]
+    razem_tekst = _KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł"
+    return WyliczeniaMiesiaca(
+        okres=okres,
+        pozycje=(_vat_wyliczenie(kwoty_vat),),
+        nie_dotyczy=(tekst_po_zakonczeniu(koniec, okres),),
+        razem_tekst=razem_tekst,
+        wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
+        policzono_ts="",
+        razem=kwota_vat,
+    )
+
+
 def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> WyliczeniaMiesiaca:
     """Składa PIT-36L, składkę zdrowotną i VAT w jeden model widoku
     (ekran Wyliczenia).
@@ -2352,6 +2377,9 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         return _wyliczenia_miesiaca_spolki_cywilnej(cfg, conn, okres)
     if _prowadzi_ksiegi(cfg):
         return _wyliczenia_miesiaca_ksiegi(cfg, conn, okres)
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is not None:
+        return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
@@ -4030,7 +4058,12 @@ def _platnosci_miesiaca_jdg(
     z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
-    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is None:
+        dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    else:
+        # Po końcu działalności PIT nie ma wyliczenia, więc nie ma czego odmawiać: nie wołamy silnika.
+        dane, powod_pit = None, ""
     wynik = dane.wynik if dane is not None else None
     nip = cfg.firma_nip
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
@@ -4068,7 +4101,11 @@ def _platnosci_miesiaca_jdg(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU if ryczalt else wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
     ).get(okres, Decimal("0"))
     pit: ZobowiazanieDoZaplaty | None
-    if ryczalt:
+    if koniec_dzialalnosci is not None:
+        # Po końcu działalności pozycji PIT za ten miesiąc nie ma: suma czyta brak pozycji jako zero,
+        # a zdanie „nie dotyczy” idzie do `informacje`.
+        pit = None
+    elif ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
@@ -4092,15 +4129,22 @@ def _platnosci_miesiaca_jdg(
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
-    skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
-        cfg,
-        conn,
-        okres,
-        dzien_wytworzenia,
-        wynik.skladka_zdrowotna if wynik is not None else None,
-        powod_pit,
-    )
-    if skladka_kwota is None:
+    if koniec_dzialalnosci is None:
+        skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
+            cfg,
+            conn,
+            okres,
+            dzien_wytworzenia,
+            wynik.skladka_zdrowotna if wynik is not None else None,
+            powod_pit,
+        )
+    else:
+        # Po końcu działalności składki właściciela za ten miesiąc nie ma: zero w sumach, bez pozycji.
+        skladka_kwota, powod_skladki = Decimal("0"), ""
+    skladka: ZobowiazanieDoZaplaty | None
+    if koniec_dzialalnosci is not None:
+        skladka = None
+    elif skladka_kwota is None:
         skladka = _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_skladki, wplacono_skladka
         )
@@ -4192,7 +4236,11 @@ def _platnosci_miesiaca_jdg(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat(conn, cfg, okres) + _informacja_ryczaltu_kwartalnej(cfg, conn, okres),
+        informacje=(
+            ((tekst_po_zakonczeniu(koniec_dzialalnosci, okres),) if koniec_dzialalnosci is not None else ())
+            + _informacja_vat(conn, cfg, okres)
+            + _informacja_ryczaltu_kwartalnej(cfg, conn, okres)
+        ),
     )
 
 

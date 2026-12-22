@@ -42,6 +42,8 @@ from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_nie_po_zakonczeniu,
     sprawdz_okres_w_zakresie_dzialalnosci,
+    tekst_po_zakonczeniu,
+    zakonczenie_przed_okresem,
 )
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
@@ -1901,7 +1903,14 @@ def dane_platnosci(
     kwota_skladka: Decimal | None = None
     #: Powód odmowy PIT i składki (ich kwota zostaje „—”). Pusty, gdy wyliczenie się udało.
     powod_pit_skladki = ""
-    if not sp_cywilna:
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is not None and not sp_cywilna:
+        # Po końcu działalności nie ma zaliczki PIT ani składki za ten miesiąc: znane zero, które
+        # `_pozycja_kwotowa` pokaże jako „Nie dotyczy”, z tekstem w instrukcji. VAT liczy się dalej.
+        kwota_pit = Decimal("0")
+        kwota_skladka = Decimal("0")
+        powod_pit_skladki = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
+    elif not sp_cywilna:
         try:
             wynik = dane_zaliczki(cfg, conn, okres).wynik
             kwota_pit = wynik.zaliczka_biezaca

@@ -1,14 +1,15 @@
 """Sprawdzenie, że okres ('YYYY-MM') nie wypada przed startem działalności.
 
 Wspólne dla `uslugi.podatki` (PIT, składka zdrowotna) i `uslugi.zus` (DRA).
-Odmowa przed startem idzie jako `KonfiguracjaError` z kodem `konfiguracja.okres_poza_dzialalnoscia`,
-po zakończeniu z kodem `konfiguracja.okres_po_zakonczeniu`."""
+Odmowa przed startem idzie jako `KonfiguracjaError` z kodem `konfiguracja.okres_poza_dzialalnoscia`.
+Odmowa po zakończeniu idzie jako `PodatkiError` z kodem `podatki.okres_po_zakonczeniu`: PIT i składka
+za taki miesiąc to dziedzina podatków, a wołający już łapią `PodatkiError` (Płatności, krok 6, prognoza)."""
 
 from __future__ import annotations
 
 from datetime import date
 
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 
 
@@ -53,8 +54,8 @@ def sprawdz_okres_nie_po_zakonczeniu(cfg: Konfiguracja, okres: str) -> None:
     Brak daty zakończenia oznacza działalność trwającą i nic nie odmawia."""
     koniec = zakonczenie_przed_okresem(cfg, okres)
     if koniec is not None:
-        raise KonfiguracjaError(
+        raise PodatkiError(
             f"Działalność zakończyła się {koniec.isoformat()}, więc {okres} jest po jej końcu. "
             "Za ten miesiąc nie ma zobowiązań ani składki zdrowotnej.",
-            kod="konfiguracja.okres_po_zakonczeniu",
+            kod="podatki.okres_po_zakonczeniu",
         )

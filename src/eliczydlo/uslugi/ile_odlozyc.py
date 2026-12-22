@@ -58,6 +58,8 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.okres_dzialalnosci import (
     sprawdz_okres_w_zakresie_dzialalnosci,
+    tekst_po_zakonczeniu,
+    zakonczenie_przed_okresem,
 )
 
 #: Odmowy silnika zaliczki/składki, które ekran pokazuje jako „nieznana”
@@ -372,6 +374,11 @@ def _pit_i_zdrowotna_miesiaca(
                 "działalność, nie spółka"
             ),
         )
+    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    if koniec_dzialalnosci is not None:
+        # Za miesiąc po końcu działalności PIT i składka to prawdziwe zero, nie brak wiedzy: nic nie należy.
+        zdanie = tekst_po_zakonczeniu(koniec_dzialalnosci, okres)
+        return Skladnik.nie_dotyczy(zdanie), Skladnik.nie_dotyczy(zdanie)
     try:
         podatki_profil.obowiazujacy(
             conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
@@ -565,7 +572,14 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
     początku działalności (w roku rozpoczęcia) do `do_m` — miesiące
     sprzed działalności nie istnieją dla silnika zaliczki. Rok wcześniejszy
     niż rok rozpoczęcia daje pustą listę: należne zero jest wtedy faktem
-    (działalność nie istniała), nie brakiem wiedzy."""
+    (działalność nie istniała), nie brakiem wiedzy. Po końcu działalności lista kończy się na
+    miesiącu zakończenia, bo za późniejsze miesiące ten sam silnik odmawia, a zestawienie nie ma ich liczyć."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None:
+        if rok > koniec.year:
+            return []
+        if rok == koniec.year:
+            do_m = min(do_m, koniec.month)
     if cfg.data_rozpoczecia.year > rok:
         return []
     start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1

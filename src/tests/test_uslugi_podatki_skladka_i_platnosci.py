@@ -230,12 +230,12 @@ def test_dane_skladki_i_zaliczki_po_zakonczeniu_odmawiaja_zamiast_keyerror(tmp_p
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_zakonczenia=date(2026, 9, 30))
 
-    with pytest.raises(KonfiguracjaError) as skladka:
+    with pytest.raises(PodatkiError) as skladka:
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-11")
-    assert skladka.value.kod == "konfiguracja.okres_po_zakonczeniu"
-    with pytest.raises(KonfiguracjaError) as zaliczka:
+    assert skladka.value.kod == "podatki.okres_po_zakonczeniu"
+    with pytest.raises(PodatkiError) as zaliczka:
         uslugi_podatki.dane_zaliczki(cfg, conn, "2026-11")
-    assert zaliczka.value.kod == "konfiguracja.okres_po_zakonczeniu"
+    assert zaliczka.value.kod == "podatki.okres_po_zakonczeniu"
 
 
 def test_dane_skladki_zdrowotnej_miesiac_zakonczenia_jeszcze_zostaje(tmp_path, conn):
@@ -504,6 +504,40 @@ def test_dane_platnosci_okres_przed_dzialalnoscia_odmawia(tmp_path, conn):
 
     with pytest.raises(KonfiguracjaError):
         uslugi_podatki.dane_platnosci(cfg, conn, "2026-01", dzisiaj=date(2026, 1, 25))
+
+
+def test_dane_platnosci_po_zakonczeniu_pit_i_skladka_nie_dotycza_a_vat_liczy_sie(tmp_path, conn):
+    """Działalność kończy się 31.07.2026. Faktura wystawiona 05.08.2026 za usługę z lipca niesie VAT
+    (VAT rodzi się przy wystawieniu), więc za sierpień jest 230,00 zł (1 000,00 netto × 23 %, ręcznie).
+    PIT i składka za sierpień nie mają wyliczenia: pozycje z kwotą 0,00 zł i statusem „Nie dotyczy”, a suma
+    „Do zapłaty razem” to sam VAT. Wcześniej odmowa `dane_zaliczki` zrywała cały ekran."""
+    oznacz_podmiot(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1), data_zakonczenia=date(2026, 7, 31))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit, skladka, vat = dane.zobowiazania
+    assert (pit.kwota, pit.status) == ("0,00 zł", "Nie dotyczy")
+    assert pit.instrukcja_rachunku.startswith("Nie dotyczy")
+    assert (skladka.kwota, skladka.status) == ("0,00 zł", "Nie dotyczy")
+    assert vat.kwota == "230,00 zł"
+    assert dane.do_zaplaty_razem == "230,00 zł"
 
 
 def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, conn):
