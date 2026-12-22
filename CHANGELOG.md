@@ -14,6 +14,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- DRA płatnika JDG za miesiąc po końcu działalności, gdy wypłata z ostatniej listy wypada po nim: deklaracja i kwota do wpłaty obejmują tylko osoby z listy. Wcześniej program liczył też składki właściciela, który nie ma już tytułu, albo odmawiał, a wpłata nie trafiała do zaległości.
 - Ponowienie wysyłki szkicu po próbie bez wyniku przechodzi przez te same kontrole księgowe co wystawienie (zamknięty miesiąc KPiR, remanent, koniec działalności, okres ksiąg i JPK, dekret spółki, zaliczki ROZ) przed wysyłką i logowaniem. Odmowa nic nie wysyła.
 - Plan cykliczny, którego szkic ma próbę wysyłki, nie wraca do `czeka` przy wznowieniu: plan zostaje powiązany z fakturą i domyka się po ponowieniu. Zatwierdzenie planu odmawia, gdy jego faktura jest już w obiegu albo ma próbę, i wskazuje ten szkic. Faktura odrzucona przez KSeF nie blokuje planu.
 - Korekta FK w spółce nie ma przycisku ponowienia (okno, strona, CLI): dekretacja jej nie księguje, a wysyłka zostawiłaby korektę w KSeF bez storna. Wskazuje `faktury koryguj`.

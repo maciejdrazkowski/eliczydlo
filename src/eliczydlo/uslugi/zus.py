@@ -41,7 +41,11 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.zlozenia.model import klucz_rodzaju
-from eliczydlo.uslugi.okres_dzialalnosci import koniec_jdg, sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    koniec_jdg,
+    sprawdz_okres_w_zakresie_dzialalnosci,
+    zakonczenie_przed_okresem,
+)
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.zus import kedu
 from eliczydlo.zus import kedu_platnika
@@ -1927,11 +1931,12 @@ def _dane_platnika(
     nazwa_skrocona = cfg.zus_nazwa_skrocona_platnika
     wlasciciel: _ZbiorOsoby | None = None
     uwaga_roczna = ""
-    if cfg.forma_prawna == "jdg" and _jdg_zawieszona_bez_wspolnika(conn, okres):
-        # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), więc blok
-        # właściciela w RCA (zdrowotna z minimum, FP, FGŚ) nie wchodzi do DRA. Płatnik zostaje w bloku II jako osoba
-        # fizyczna: bez niego plik nie przejdzie `zus.dra_rca_platnik`. Program nie wylicza zdrowotnej z minimum dla
-        # miesiąca zawieszenia i nie ma kodu tytułu właściciela do wpisania. Osoby na listach idą dalej.
+    if cfg.forma_prawna == "jdg" and _jdg_bez_skladek_wlasciciela(cfg, conn, okres):
+        # JDG zawieszona w całym miesiącu nie płaci składek za siebie (art. 36a ust. 3 u.s.u.s.), a po miesiącu końca
+        # działalności właściciel nie ma tytułu, więc blok właściciela w RCA (zdrowotna z minimum, FP, FGŚ) nie wchodzi
+        # do DRA. Płatnik zostaje w bloku II jako osoba fizyczna: bez niego plik nie przejdzie `zus.dra_rca_platnik`.
+        # Program nie wylicza zdrowotnej z minimum dla takiego miesiąca i nie ma kodu tytułu właściciela do wpisania.
+        # Osoby na listach idą dalej, także z wypłatą po końcu działalności.
         platnik_osoba = _tozsamosc_platnika_jdg(cfg, _platnik(conn))
     elif cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2, uwaga_roczna = _platnik_jdg(
@@ -2091,14 +2096,20 @@ def skladka_zdrowotna_wlasciciela_w_dra(
     return _zdrowotna_wlasciciela_w_dra(_dane_platnika(cfg, conn, okres, dzis, do_pliku=False)[0])
 
 
-def _jdg_zawieszona_bez_wspolnika(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy w `okres` działalność JDG jest zawieszona w całym miesiącu i nie ma okresu wspólnika. Taki miesiąc
-    nie ma żadnej składki właściciela w DRA płatnika (art. 36a ust. 3 u.s.u.s.). Okres wspólnika zostawia to
-    `dra_kedu`, a tu odmawia `zus.dra_rca_wspolnik` przed zbudowaniem bloku."""
+def _jdg_bez_skladek_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy w `okres` działalność JDG jest zawieszona w całym miesiącu albo skończyła się przed nim, i nie ma okresu
+    wspólnika. Taki miesiąc nie ma żadnej składki właściciela w DRA płatnika (art. 36a ust. 3 u.s.u.s., a po końcu
+    brak tytułu). Okres wspólnika zostawia to `dra_kedu`, a tu odmawia `zus.dra_rca_wspolnik` przed zbudowaniem
+    bloku. Rozjazd dat końca to odmowa."""
     pierwszy, ostatni = place_kartoteka.granice_miesiaca(okres)
     if podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, pierwszy) is not None:
         return False
-    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
+    if podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni):
+        return True
+    try:
+        return zakonczenie_przed_okresem(cfg, conn, okres) is not None
+    except KpirError as blad:
+        raise NieprawidloweDaneError(str(blad), kod="zus.koniec_dzialalnosci_rozjazd") from blad
 
 
 def _zdrowotna_wlasciciela_w_dra(dane: kedu_platnika.DaneDraRca) -> Decimal:

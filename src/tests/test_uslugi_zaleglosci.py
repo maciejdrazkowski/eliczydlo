@@ -1711,7 +1711,10 @@ def test_zawieszenie_nie_zdejmuje_dra_za_miesiac_z_okresem_wspolnika(tmp_path, c
     # JDG zawieszona w całości w grudniu 2026, bez płatnika, ale właściciel jest wspólnikiem w tym miesiącu. Art. 36a ust. 3
     # u.s.u.s. zdejmuje DRA właściciela tylko bez tytułu wspólnika, więc złożenie DRA za 2026-12 (termin 20.01.2027, środa)
     # zostaje. Okres wspólnika i płatnik są podstawione: test sprawdza połączenie tych dwóch warunków z zawieszeniem.
+    # DRA za styczeń–listopad są złożone, więc na liście może zostać tylko grudzień.
     cfg = _cfg_od_startu(tmp_path, date(2026, 1, 1))
+    for miesiac in range(1, 12):
+        _dra(conn, f"2026-{miesiac:02d}")
     conn.execute(
         "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
         ("2026-12-01", "2026-12-31", "wniosek testowy"),
@@ -1800,8 +1803,9 @@ def test_odmowa_obnizenia_w_kwartale_idzie_do_nie_sprawdzono(tmp_path, conn, mon
     """Odmowa `nalezny_vat_po_obnizeniu` za kwartał (obniżenie nie zgadza się z P_51) wyrzucała wyjątek poza `try`,
     więc cała lista zaległości padła. Okres ma trafić do `nie_sprawdzono` jak w gałęzi miesięcznej, a reszta listy zostaje."""
     cfg = _cfg(tmp_path)
-    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu_z_powodem", lambda *_a, **_k: (True, ""))
     monkeypatch.setattr(podatki_profil, "jpk_kwartalny", lambda *_a, **_k: True)
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_zwolnienie_vat, "korekty_kwartalu", lambda *_a, **_k: {})
     monkeypatch.setattr(
         jpk_dane,
         "zbierz_kwartal",
@@ -1815,7 +1819,8 @@ def test_odmowa_obnizenia_w_kwartale_idzie_do_nie_sprawdzono(tmp_path, conn, mon
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 10))
 
-    assert "2026-09" in [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "wpłata VAT"]
+    powody = [n.powod for n in wynik.nie_sprawdzono if n.obowiazek == "wpłata VAT" and n.okres == "2026-09"]
+    assert len(powody) == 1 and "obniżenie nieaktualne" in powody[0]
     assert [z for z in wynik.pozycje if z.obowiazek == "JPK_V7K" and z.okres == "2026-09"]
 
 def _cfg_jdg_2026(tmp_path) -> Konfiguracja:
@@ -2155,7 +2160,8 @@ def test_po_zlozeniu_zeznania_naleznosc_to_podatek_roczny_minus_wplaty(tmp_path,
     # Art. 53a OP. Zaliczka za styczeń 2027: podatek narastająco 1 900 zł (dochód 10 000 zł × 19 %), termin 22.02.2027.
     # Podatek roczny 950 zł z zapisanego pliku PIT-36L (bez wpłat). Zeznanie złożone 02.05.2028. Przed złożeniem zaliczka 1 900 zł.
     # Po złożeniu: odsetki od zaliczki do 02.05.2028: 1 900 × 10,50 % × 435 / 365 = 237,76 zł, czyli 238 zł (pozycja odsetek).
-    # Należność: 950 zł z terminem 02.05.2028, bo 950 zł to podatek roczny minus wpłaty i dopłata.
+    # Należność: 950 zł z terminem 02.05.2028, bo 950 zł to podatek roczny minus wpłaty i dopłata. Stoi pod nazwą
+    # „Dopłata z zeznania”, osobno od odsetek od zaliczki.
     _profile_vat_od_wrzesnia(conn)
     _nalezne_narastajaco(monkeypatch, {"2027-01": "1900"})
     cfg = _cfg(tmp_path)
@@ -2164,7 +2170,8 @@ def test_po_zlozeniu_zeznania_naleznosc_to_podatek_roczny_minus_wplaty(tmp_path,
     assert [(z.okres, z.brakuje) for z in przed] == [("2027-01", Decimal("1900"))]
 
     _zeznanie_zlozone_z_podatkiem(conn, "950", "2028-05-02 10:00")
-    po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1)))
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1))
+    po = _pozycje_zaliczki_wszystkie(wynik) + [z for z in wynik.pozycje if z.obowiazek == "Dopłata z zeznania"]
     assert [(z.czego_brak, z.brakuje, z.termin) for z in po] == [
         ("odsetki", Decimal("0"), date(2027, 2, 22)),
         ("wpłata", Decimal("950"), date(2028, 5, 2)),
@@ -2952,14 +2959,16 @@ def _zakup_z_vat_bez_xml(conn, sciezka: str) -> int:
 def test_zaleglosci_z_kopii_nie_licza_wplaty_vat_gdy_brak_xml_zakupu(tmp_path, conn):
     """Na kopii laptopa (`z_kopii=True`) zakup bez XML daje zaniżony P_51: K_46 nie jest policzony. Wpłata VAT okresu
     idzie więc do `nie_sprawdzono` z powodem (obowiązek „wpłata VAT”, zdanie o K_46), a nie do kwoty do zapłaty.
-    Liczby ręcznie: zakup 230 zł VAT w 01.2027 z pełnym prawem do odliczenia, XML wpisany w bazie, pliku nie ma."""
+    Liczby ręcznie: zakup 230 zł VAT w 01.2027 z pełnym prawem do odliczenia, XML wpisany w bazie, pliku nie ma.
+    Faktura jest z 4.01.2027, więc 90 dni mija najwcześniej 4.04.2027 i K_46 może wejść dopiero do kwietnia
+    (art. 89b ust. 1). Termin VAT za kwiecień to 25.05.2027."""
     cfg = _cfg(tmp_path, status_vat="czynny")
     _profil_vat(conn, od=date(2026, 7, 14), do=None, status_vat="czynny")
     _zakup_z_vat_bez_xml(conn, str(tmp_path / "brak-faktury.xml"))
 
-    z_kopii = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 26), z_kopii=True)
+    z_kopii = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 5, 26), z_kopii=True)
 
-    wplata_vat = [n for n in z_kopii.nie_sprawdzono if n.obowiazek == "wpłata VAT" and n.okres == "2027-01"]
+    wplata_vat = [n for n in z_kopii.nie_sprawdzono if n.obowiazek == "wpłata VAT" and n.okres == "2027-04"]
     assert wplata_vat, "wpłata VAT okresu z brakującym XML zakupu ma być w nie_sprawdzono"
     assert "K_46" in wplata_vat[0].powod
-    assert not [p for p in z_kopii.pozycje if p.obowiazek == "VAT" and p.okres == "2027-01"]
+    assert not [p for p in z_kopii.pozycje if p.obowiazek == "VAT" and p.okres == "2027-04"]

@@ -27,6 +27,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -48,7 +49,7 @@ def conn(tmp_path: Path):
 
 
 def _faktura_zakupu(conn: sqlite3.Connection, *, numer: str) -> int:
-    """Faktura zakupu bez żadnego zapisu w księgach: sam wiersz z KSeF."""
+    """Faktura zakupu bez żadnego zapisu w księgach: wiersz z KSeF i plik XML, bez którego dekret odmawia."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -56,7 +57,7 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, numer: str) -> int:
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, ?, ?, ?, ?, '1000.00', '230.00', '1230.00',
-                  'PLN', 'zakup.xml', 'ok')
+                  'PLN', ?, 'ok')
         """,
         (
             f"9999999999-{numer}-ABCDEF123456-Z1",
@@ -67,6 +68,7 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, numer: str) -> int:
             _WYSTAWIENIE.isoformat(),
             _WYSTAWIENIE.isoformat(),
             _WYSTAWIENIE.isoformat(),
+            plik_xml_zakupu(conn, f"zakup-{numer.replace('/', '-')}"),
         ),
     )
     conn.commit()
