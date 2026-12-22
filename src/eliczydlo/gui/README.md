@@ -261,6 +261,12 @@ mówi jeden komunikat, pasek kopii, a ekrany Centrum systemu z danymi serwera (P
 firmy, Backup, Diagnostyka) pokazują zamiast okna błędu banner „Wymaga połączenia z serwerem”
 (`bez_polaczenia.BannerBezPolaczenia`), zdejmowany przy pierwszym udanym odczycie.
 
+**Skrzynka bez połączenia.** Skrzynka stoi na `ODCZYTY_SERWERA` tylko dlatego, że certyfikat KSeF leży w
+sekretach serwera. Gdy odczyt kończy się `okno.brak_polaczenia`, ekran nie pokazuje okna błędu ani stanu 5, tylko
+wywołuje `klienci.polecenia.pobierz_skrzynke_pracy_z_kopii` (`ODCZYTY_LOKALNE`): pozycje z kopii bez certyfikatu,
+a w pasie źródeł zdanie „Certyfikat KSeF nie został sprawdzony”. Po „Odśwież kopię” okno odświeża skrzynkę
+i znowu czyta serwer.
+
 **Wyjątki łącza** przechodzą do ekranów bez tłumaczenia, jak wyjątki domenowe w trybie lokalnym:
 `OknoError` z kodem `okno.brak_polaczenia` (nic nie zmieniono), `WynikNierozstrzygniety` (zapis wysłany, wyniku brak)
 i `OdmowaSerweraError`. Po `WynikNierozstrzygniety` nic nie jest ponawiane samo: kreator faktury

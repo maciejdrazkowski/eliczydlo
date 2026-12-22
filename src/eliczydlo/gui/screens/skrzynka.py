@@ -82,6 +82,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -692,6 +693,16 @@ class EkranSkrzynka(QWidget):
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_SKRZYNKA and isinstance(wyjatek, OknoError) and wyjatek.kod == "okno.brak_polaczenia":
+            # Brak połączenia to nie czynność użytkownika: skrzynka liczy się z kopii, a certyfikat KSeF
+            # zostaje w pasie źródeł jako niesprawdzony. Bez okna błędu, bez stanu 5.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_SKRZYNKA,
+                polecenia.pobierz_skrzynke_pracy_z_kopii,
+                self._pole_okres.text(),
+            )
             return
         self._ustaw_zajety(False)
         if id_polecenia == _POL_SKRZYNKA:

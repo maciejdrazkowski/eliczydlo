@@ -8869,11 +8869,33 @@ def pobierz_skrzynke_pracy(
     BIEŻĄCEGO — jeden ekran, dwa różne lata, bez śladu w treści wiersza.
     Okres o nierozpoznanym kształcie leci dalej bez tłumaczenia: odmowa
     należy do warstwy domenowej, nie do adaptera."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=True)
+
+
+def pobierz_skrzynke_pracy_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_skrzynka.Skrzynka:
+    """Skrzynka bez połączenia z serwerem: okno liczy ją z kopii ksiąg, tak jak `pobierz_skrzynke_pracy`,
+    ale bez certyfikatu KSeF, który leży w sekretach serwera. Źródło certyfikatu wraca w `bledy_zrodel`
+    jako niesprawdzone, więc ekran pokazuje to zdanie zamiast okna błędu. Odczyt kopii, więc stoi na
+    `ODCZYTY_LOKALNE`; po przywróceniu połączenia okno wraca do `pobierz_skrzynke_pracy`."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=False)
+
+
+def _skrzynka_pracy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, certyfikat_sprawdzony: bool
+) -> uslugi_skrzynka.Skrzynka:
     okres = okres.strip()
     if not okres:
-        return uslugi_skrzynka.skrzynka_pracy(cfg, conn)
+        return uslugi_skrzynka.skrzynka_pracy(cfg, conn, certyfikat_sprawdzony=certyfikat_sprawdzony)
     rok = int(okres[:4]) if len(okres) == 7 and okres[:4].isdigit() else None
-    return uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=okres, rok=rok)
+    return uslugi_skrzynka.skrzynka_pracy(
+        cfg, conn, okres=okres, rok=rok, certyfikat_sprawdzony=certyfikat_sprawdzony
+    )
 
 
 def pobierz_strone_historii(

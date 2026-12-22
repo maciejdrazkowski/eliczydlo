@@ -364,3 +364,22 @@ def test_odmowa_roku_niekompletnego_liczona_z_kopii_pokazuje_sie_pod_danina_bez_
     serwer.qtbot.waitUntil(lambda: "Danina nie została policzona" in ekran._danina_tresc.text(), timeout=60000)
     assert f"Brak remanentu początkowego dla roku {ROK}." in ekran._danina_tresc.text()
     assert list(zapadka_okien_bledu) == []
+
+
+def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony(serwer: Serwer, zapadka_okien_bledu):
+    """Skrzynka bez połączenia: certyfikat KSeF leży na serwerze, więc pozycje idą z kopii, a pas źródeł
+    mówi wprost, że certyfikat nie został sprawdzony. Bez okna błędu i bez stanu 5. Po odzyskaniu połączenia
+    („Odśwież kopię”) okno czyta skrzynkę z serwera, więc pas znika."""
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    okno = serwer.okno(watek)
+    skrzynka = okno._ekran_skrzynka
+    serwer.qtbot.waitUntil(lambda: skrzynka._skrzynka is not None and not skrzynka._zajety, timeout=60000)
+    assert not skrzynka._pas_zrodel.isHidden()
+    assert "Certyfikat KSeF: nie został sprawdzony" in skrzynka._pas_zrodel.text()
+    assert list(zapadka_okien_bledu) == []
+
+    watek.lacze.rozlaczone = False
+    okno._pasek_kopii.przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(lambda: skrzynka._pas_zrodel.isHidden(), timeout=60000)
+    assert list(zapadka_okien_bledu) == []

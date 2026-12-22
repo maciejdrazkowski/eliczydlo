@@ -506,3 +506,12 @@ def test_modul_zdalne_nie_importuje_programu():
     ] + [a.name for n in ast.walk(drzewo) if isinstance(n, ast.Import) for a in n.names]
     # wyjątkiem tylko liść `eliczydlo.bledy` (odmowa `okno.adapter_poza_listami`)
     assert not [i for i in importy if i.startswith("eliczydlo") and i != "eliczydlo.bledy"]
+
+
+def test_skrzynka_bez_sieci_ma_wariant_z_kopii():
+    """Bez połączenia okno liczy skrzynkę z kopii bez certyfikatu KSeF (ODCZYTY_LOKALNE). Wariant z serwerem
+    zostaje na ODCZYTY_SERWERA, bo tam jest certyfikat. Oba mają ten sam kształt argumentów."""
+    assert "pobierz_skrzynke_pracy_z_kopii" in ODCZYTY_LOKALNE
+    assert "pobierz_skrzynke_pracy_z_kopii" not in ODCZYTY_SERWERA
+    assert rodzaj_wywolania("pobierz_skrzynke_pracy_z_kopii") == "odczyt_lokalny"
+    assert rodzaj_wywolania("pobierz_skrzynke_pracy") == "odczyt_serwera"

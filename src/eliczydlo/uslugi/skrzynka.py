@@ -271,10 +271,17 @@ class Skrzynka:
     #: (kategoria, liczba) w kolejności `KATEGORIE`, poprzedzone parą
     #: ('Wszystkie', suma) — pięć kafli licznikowych.
     liczniki: tuple[tuple[str, int], ...]
-    #: (nazwa źródła, komunikat) dla źródeł, które padły. Puste, gdy
-    #: wszystkie policzyły się do końca. Ekran MUSI to pokazać: bez tego
-    #: pusta skrzynka po awarii wygląda jak spokojny dzień.
+    #: (nazwa źródła, komunikat) dla źródeł, które padły albo których nie policzono
+    #: (certyfikat KSeF na kopii bez połączenia). Puste, gdy wszystkie policzyły się do końca.
+    #: Ekran MUSI to pokazać: bez tego pusta skrzynka po awarii wygląda jak spokojny dzień.
     bledy_zrodel: tuple[tuple[str, str], ...]
+
+
+#: Powód w pasie źródeł, gdy skrzynka liczy się na kopii bez połączenia z serwerem.
+POWOD_CERTYFIKAT_NIESPRAWDZONY = (
+    "nie został sprawdzony, bo okno pracuje bez połączenia z serwerem, a certyfikat KSeF leży "
+    "w sekretach serwera. Po przywróceniu połączenia skrzynka czyta go z serwera."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -6314,6 +6321,7 @@ def skrzynka_pracy(
     dzisiaj: date | None = None,
     okres: str | None = None,
     rok: int | None = None,
+    certyfikat_sprawdzony: bool = True,
 ) -> Skrzynka:
     """Wszystko, co czeka na — jedno wywołanie.
 
@@ -6326,6 +6334,10 @@ def skrzynka_pracy(
     umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
 
+    `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
+    leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
+    `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
@@ -6336,6 +6348,11 @@ def skrzynka_pracy(
 
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
+    zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    if certyfikat_sprawdzony:
+        zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+    else:
+        bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -6348,7 +6365,7 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
-        ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
+        *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),

@@ -1218,3 +1218,20 @@ def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: P
     assert pozycja.waga == "Wysoki"
     assert pozycja.termin == date(2026, 9, 1)
     assert pozycja.naprawa == "python -m eliczydlo ksef certyfikat-wniosek --typ offline"
+
+
+def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: Konfiguracja, conn, monkeypatch):
+    """Liczenie na kopii (`certyfikat_sprawdzony=False`) nie czyta sekretów serwera. Źródło certyfikatu
+    trafia do `bledy_zrodel` z powodem, a nie znika po cichu: brak pozycji certyfikatu nie dowodzi tu, że
+    certyfikatu nie ma."""
+
+    def nie_czytaj_sekretow(_cfg, _srodowisko):
+        raise AssertionError("na kopii nie czytamy sekretów serwera")
+
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", nie_czytaj_sekretow)
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
+    assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+    assert not any(p.identyfikator.startswith("certyfikat-ksef") for p in wynik.pozycje)

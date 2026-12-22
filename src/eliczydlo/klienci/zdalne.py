@@ -83,6 +83,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
+        "pobierz_skrzynke_pracy_z_kopii",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
         "pobierz_plik_configu_podmiotu",
@@ -297,6 +299,7 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
         # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
+        # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
         "pobierz_skrzynke_pracy",
     }
 )
