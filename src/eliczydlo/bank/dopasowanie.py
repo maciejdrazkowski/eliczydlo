@@ -825,6 +825,13 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                     pewnosc="niepewne",
                     powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
                 )
+            if kandydat is not None and kandydat.pewnosc == "pewne" and _para_cofnieta(conn, p["id"], kandydat):
+                # Właściciel cofnął tę parę: zostaje do przejrzenia, a nie wraca sama jako pewna.
+                kandydat = replace(
+                    kandydat,
+                    pewnosc="niepewne",
+                    powod=f"{kandydat.powod}; ta para była cofnięta, zatwierdź ją ręcznie",
+                )
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
                 przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
@@ -1218,6 +1225,21 @@ def zatwierdz_dopasowanie(
     return tuple(ostrzezenia)
 
 
+def _zapamietaj_cofnieta_pare(conn: sqlite3.Connection, pozycja_id: int, typ: str, faktura_id: int) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO wyciag_pozycja_cofnieta_para (pozycja_id, typ, faktura_id) VALUES (?, ?, ?)",
+        (pozycja_id, typ, faktura_id),
+    )
+
+
+def _para_cofnieta(conn: sqlite3.Connection, pozycja_id: int, kandydat: Kandydat) -> bool:
+    """Czy właściciel cofnął już tę parę pozycja-faktura. Automat takiej pary nie zatwierdza jako pewnej."""
+    return conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_cofnieta_para WHERE pozycja_id = ? AND typ = ? AND faktura_id = ?",
+        (pozycja_id, kandydat.typ, kandydat.faktura_id),
+    ).fetchone() is not None
+
+
 def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa przypisanie pozycji wyciągu do faktury, ręczne albo automatyczne (C038#8, C002#5). Zdejmuje FK faktury,
     przydziały rozdzielonej wpłaty i różnicę kursową (storno w KPiR, patrz `roznice_kursowe.cofnij_pare`). Pewność
@@ -1265,6 +1287,15 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 kod="bank.cofniecie_rozliczone",
             )
         roznice_kursowe.cofnij_pare(conn, pozycja_id)
+        # Cofnięta para zostaje trwale zapamiętana, żeby automat jej ponownie nie zatwierdził (migracja 0353).
+        if pozycja["faktura_sprzedazy_id"] is not None:
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "sprzedaz", pozycja["faktura_sprzedazy_id"])
+        if pozycja["faktura_zakupu_id"] is not None:
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "zakup", pozycja["faktura_zakupu_id"])
+        for przydzial in conn.execute(
+            "SELECT faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchall():
+            _zapamietaj_cofnieta_pare(conn, pozycja_id, "sprzedaz", przydzial["faktura_sprzedazy_id"])
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (pozycja_id,))
         conn.execute(
             "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = NULL, faktura_zakupu_id = NULL, "

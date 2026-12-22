@@ -1091,3 +1091,24 @@ def test_zatwierdzenie_zakupu_odmawia_nadplaty_po_zaplacie_bez_rachunku(conn):
 
     assert blad.value.kod == "bank.nadplata_faktury"
     assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (przelew,)).fetchone()[0] is None
+
+
+def test_cofnieta_para_nie_wraca_przy_dopasuj_wszystkie(conn):
+    """Przelew 1230,00 zł z numerem FV/2026/1 w opisie to para pewna dla automatu. Właściciel ja cofa: automat
+    nie przypisuje jej ponownie, tylko zostawia do przejrzenia. Ręczne zatwierdzenie tej samej pary dalej działa."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+    dop.cofnij_przypisanie(conn, pozycja_id)
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert [w.pozycja_id for w in raport.do_przejrzenia] == [pozycja_id]
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == (
+        faktura_id
+    )

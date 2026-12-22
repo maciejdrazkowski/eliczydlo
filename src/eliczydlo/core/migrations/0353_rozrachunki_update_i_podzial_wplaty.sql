@@ -70,3 +70,26 @@ WHEN (SELECT COALESCE(SUM(kwota_grosze), 0) FROM wyciag_pozycja_przypisanie WHER
 BEGIN
     SELECT RAISE(ABORT, 'Przydziały wpłaty przekraczają jej kwotę na wyciągu.');
 END;
+
+-- Cofnięta para (uwaga 6 recenzji): trwały znacznik pary pozycja-faktura, którą właściciel cofnął. Automat
+-- (`dopasuj_wszystkie`) nie przypisuje jej ponownie jako pewnej, tylko zostawia do przejrzenia. Ręczne zatwierdzenie tej
+-- samej pary działa dalej. `faktura_id` nie ma FK, bo wskazuje faktury sprzedaży albo zakupu zależnie od `typ`.
+CREATE TABLE IF NOT EXISTS wyciag_pozycja_cofnieta_para (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
+    typ TEXT NOT NULL CHECK (typ IN ('sprzedaz', 'zakup')),
+    faktura_id INTEGER NOT NULL,
+    cofnieto_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entity_id TEXT NOT NULL DEFAULT '',
+    UNIQUE (pozycja_id, typ, faktura_id)
+);
+
+-- Znacznik podmiotu jak przy `wyciag_pozycja_przypisanie` wyzej i w migracjach 0031 i 0034.
+CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_cofnieta_para_entity_id
+AFTER INSERT ON wyciag_pozycja_cofnieta_para
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wyciag_pozycja_cofnieta_para
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
