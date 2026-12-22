@@ -873,7 +873,7 @@ def test_wnt_bez_daty_na_metodzie_kasowej_po_odmowie_zapisuje_jeden_wiersz_z_dat
         obowiazuje_od=date(2026, 1, 1),
         forma_opodatkowania="liniowy",
         status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
+        czestotliwosc_jpk="kwartalna",
         metoda_kasowa=True,
         kod_urzedu_skarbowego="1471",
         nazwa_urzedu="Urząd Skarbowy Testowy",

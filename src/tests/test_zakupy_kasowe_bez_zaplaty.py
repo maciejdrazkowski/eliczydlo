@@ -627,13 +627,21 @@ def test_zmiana_na_pelne_bez_wiersza_rejestru_odmawia_komunikatem_o_braku_wiersz
 
 
 def test_zwolniona_usluga_bez_daty_na_metodzie_kasowej_odmawia_kodem_odliczenia(cfg, conn):
-    # Usługa zwolniona u usługodawcy nie ma VAT do odliczenia, więc wybrane prawo jest zbędne: to odmowa z kodem
-    # odliczenia importu, a nie zapis kasowy, który szukałby daty zapłaty.
+    # Zapisana usługa zwolniona u usługodawcy nie ma VAT z importu, więc wybór prawa odmawia kodem odliczenia importu,
+    # a nie regułą kasową, która szukałaby daty zapłaty.
     _metoda_kasowa(conn, True)
+    wynik = _zakup(cfg, conn, usluga_zwolniona=True, odliczenie=None, stawka_vat=None)
     przed = _liczniki(conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zakup(cfg, conn, usluga_zwolniona=True)
+        zakupy_zagraniczne.ustaw_odliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="pelne",
+            rodzaj_zmiany="poprawa_bledu",
+        )
 
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
     assert blad.value.kod != _KOD
