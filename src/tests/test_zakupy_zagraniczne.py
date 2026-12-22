@@ -917,7 +917,10 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     _zaksieguj_bez_vat_w_koszcie(monkeypatch)
-    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
     assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
 
     zakupy_zagraniczne.ustaw_odliczenie(

@@ -68,7 +68,10 @@ def test_pojazd_50_przy_proporcji_60_proc_odlicza_udzial_razy_proporcja(cfg, con
     # (2 300 − 690) = 11 610 zł. Samo 50 % dawałoby 1 150 zł odliczone, czyli koszt 11 150 zł.
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.60")))
     oznacz_profil_vat(conn, status_vat="czynny")
-    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
 
     assert _koszty_kpir(conn, wynik.okres) == Decimal("11610.00")
     assert [tuple(w) for w in conn.execute(
