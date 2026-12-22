@@ -1894,12 +1894,12 @@ def _korekty_ewidencji_skrzynki(conn, dzisiaj):
 
 
 def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg_i_baza):
-    # SA3: WEW jak faktura. Przemieszczenie 20 000 zł z 15.03.2027 (miesięcznie), dowód 1.07.2027. Termin za marzec to
+    # SA3: WEW jak faktura. Przemieszczenie 20 000 zł z 15.02.2027 (obowiązek 15.03.2027, art. 20 ust. 1), dowód 1.07.2027. Termin za marzec to
     # 26.04.2027 (25.04 to niedziela), więc 0 % w marcu wraca korektą (art. 42 ust. 12a). Termin za maj to 25.06.2027, więc
     # w maju dostawa była ze stawką krajową, a korekta maja ją usuwa (art. 42 ust. 12 pkt 2). Oczekiwane: dwie pozycje,
     # marzec i maj, z poleceniem korekty każdego okresu.
     cfg, conn = cfg_i_baza
-    _wdt(cfg, conn)
+    _wdt(cfg, conn, data="2027-02-15")
     _dowod(conn, data="2027-07-01")
     korekty = [
         p
@@ -1918,10 +1918,10 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
 
 def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
     # SA4: komunikat VAT-UE o WEW bez dowodu ma radzić dowód. Stawka krajowa nie wchodzi do VAT-UE (art. 100 ust. 1 pkt 1
-    # ustawy o VAT), więc nie może być radą w tym zdaniu. Przemieszczenie 20 000 zł z 15.03.2027 bez dowodu, miesięcznie.
+    # ustawy o VAT), więc nie może być radą w tym zdaniu. Przemieszczenie 20 000 zł z 15.03.2027 bez dowodu, miesięcznie: obowiązek 15.04.2027 (art. 20 ust. 1), więc okres 2027-04.
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
-    wykluczone = vat_dane.zbierz(conn, "2027-03").wykluczone
+    wykluczone = vat_dane.zbierz(conn, "2027-04").wykluczone
     zdanie = next(z for z in wykluczone if "WEW/2027/0001" in z)
     assert "rejestr-vat przemieszczenie-dowod" in zdanie
     assert "przemieszczenie-stawka" not in zdanie
@@ -1929,12 +1929,12 @@ def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
 
 
 def test_vat_ue_wew_bez_stawki_krajowej_nie_radzi_wpisu_stawki(cfg_i_baza):
-    # SA4: WDT z przemieszczenia z 15.01.2027 bez dowodu wchodzi ze stawką krajową za marzec. Brak stawki nie odmawia VAT-UE,
+    # SA4: WDT z przemieszczenia z 15.12.2026 (obowiązek 15.01.2027, art. 20 ust. 1) bez dowodu wchodzi ze stawką krajową za marzec. Brak stawki nie odmawia VAT-UE,
     # tylko zostawia uwagę w ostrzeżeniach. Uwaga mówi, że VAT-UE stawki nie niesie, a nie każe jej wpisywać.
     cfg, conn = cfg_i_baza
-    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
     ostrzezenia = vat_dane.zbierz(conn, "2027-03").ostrzezenia
-    zdanie = next(o for o in ostrzezenia if "WEW/2027/0001" in o)
+    zdanie = next(o for o in ostrzezenia if "WEW/2026/0001" in o)
     assert "nie wchodzi do informacji VAT-UE za 2027-03" in zdanie
     assert "Wpisz" not in zdanie
     assert "przemieszczenie-stawka" not in zdanie
@@ -1981,16 +1981,16 @@ def test_wew_ze_stycznia_bez_dowodu_kwartalny_wchodzi_raz_w_czerwcu(cfg_i_baza):
 
 
 def test_wew_miesieczny_wchodzi_raz_w_marcu_przed_kwartalnym(cfg_i_baza):
-    # SA2 dla WEW, druga strona: styczeń 2027 w profilu miesięcznym (otwartym od 2026), kwartalny od 1.04.2027. Miesięczna
+    # SA2 dla WEW, druga strona: WDT 15.12.2026, obowiązek 15.01.2027 w profilu miesięcznym (otwartym od 2026), kwartalny od 1.04.2027. Miesięczna
     # metoda z okresu obowiązku wykazuje stawkę krajową za marzec, a kwartalna od kwietnia nie wpisuje jej drugi raz.
     # Kwoty: 4 600 zł (23 % z 20 000 zł, liczone ręcznie).
     cfg, conn = cfg_i_baza
     _zmiana_profilu_od(conn, "kwartalna", date(2027, 4, 1))
-    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
     uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
-        conn, kontekst=_kontekst(), numer="WEW/2027/0001", stawka_vat="23"
+        conn, kontekst=_kontekst(), numer="WEW/2026/0001", stawka_vat="23"
     )
-    assert _wystapienia_wew_w_roku(conn, 2027, "WEW/2027/0001") == [
+    assert _wystapienia_wew_w_roku(conn, 2027, "WEW/2026/0001") == [
         ("2027-03", {"k_19": Decimal("20000.00"), "k_20": Decimal("4600.00")})
     ]
 
@@ -2039,8 +2039,9 @@ def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_o
     Znika dopiero po złożeniu po wpisie (2.03). W dzienniku chwila zapisu to 1.03.2027 10:00 czasu polskiego, czyli
     09:00 UTC; w teście ustawiam ją jawnie, bo zwykły zapis dziennika bierze zegar bazy."""
     cfg, conn = cfg_i_baza_kwartalny
-    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
-    _dowod(conn, data="2027-02-27")
+    # Obowiązek 15.01.2027 (art. 20 ust. 1): okres styczeń, nie luty. Numer WEW nosi rok dokumentu: WEW/2026/0001.
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
+    _dowod(conn, "WEW/2026/0001", "2027-02-27")
     conn.execute(
         "UPDATE dziennik_zdarzen SET ts = '2027-03-01T09:00:00.000Z' "
         "WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
@@ -2057,8 +2058,9 @@ def test_korekta_ewidencji_wyslana_z_programu_w_dniu_wpisu_dowodu_liczy_sie_od_c
     """Dowód wpisany 1.03.2027 o 09:00 UTC. Plik wysłany z programu tego dnia o 08:00 dowodu nie niesie, więc pozycja
     zostaje; plik z 10:00 już go niesie, więc pozycja znika."""
     cfg, conn = cfg_i_baza_kwartalny
-    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
-    _dowod(conn, data="2027-02-27")
+    # Obowiązek 15.01.2027 (art. 20 ust. 1): okres styczeń, nie luty. Numer WEW nosi rok dokumentu: WEW/2026/0001.
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
+    _dowod(conn, "WEW/2026/0001", "2027-02-27")
     conn.execute(
         "UPDATE dziennik_zdarzen SET ts = '2027-03-01T09:00:00.000Z' "
         "WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
@@ -2080,10 +2082,10 @@ def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza_kwart
     """SB3: dowód jest w tabeli, ale nie ma wpisu dziennika, więc program nie wie, kiedy trafił do niego. Nie zgaduje:
     pozycja zostaje także po złożeniu 2.03.2027."""
     cfg, conn = cfg_i_baza_kwartalny
-    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    _wdt(cfg, conn, data="2026-12-15", wartosc="20000,00")
     conn.execute(
         "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
-        "VALUES ((SELECT id FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = 'WEW/2027/0001'), "
+        "VALUES ((SELECT id FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = 'WEW/2026/0001'), "
         "'2027-02-27', 'CMR 2027/0001')"
     )
     conn.commit()
