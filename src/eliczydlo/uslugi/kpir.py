@@ -658,7 +658,8 @@ def zaksieguj_zakup_i_eksportuj(
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT data_wystawienia, zrodlo, status_walidacji_xsd FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
         # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
@@ -668,6 +669,14 @@ def zaksieguj_zakup_i_eksportuj(
                 "Faktura spoza KSeF księguje się poleceniem `kpir zaksięguj zakup-zagraniczny`, "
                 "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
                 kod="kpir.zakup_spoza_ksef_inna_droga",
+            )
+        # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dowód zostaje, ale
+        # dokument o błędnej strukturze nie wchodzi do księgi.
+        if wiersz_faktury[1] == "ksef" and wiersz_faktury[2] != "ok":
+            raise NieprawidloweDaneError(
+                "Faktura nie przeszła walidacji XSD FA(3) i jest w kwarantannie: nie księguje się dokumentu "
+                "o błędnej strukturze. Błędy walidacji są na szczegółach faktury.",
+                kod="kpir.faktura_zakupu_xsd",
             )
         wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     with operacja(conn, kontekst):

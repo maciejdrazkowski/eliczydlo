@@ -94,6 +94,40 @@ def test_kwarantanna_xsd_nie_ma_ksiegowania_ani_pominiecia_bez_decyzji(klient, c
     assert "kwarantanna" in tekst
 
 
+@JDG
+def test_kwarantanna_xsd_nie_ksieguje_do_kpir_przez_post(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Ręczny POST księgowania faktury w kwarantannie (status_walidacji_xsd='blad') odmawia przed zapisem:
+    bez wpisu KPiR, bez wiersza rejestru VAT i bez zmiany statusu księgowania."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
+    baza_ksiegowa.commit()
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
+
+    assert odp.status_code == 400 and "walidacji XSD" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@SPOLKA
+def test_kwarantanna_xsd_nie_zadekretuje_przez_zadanie(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Dekretacja faktury w kwarantannie: strona przyjmuje zlecenie (poprawne pola), a zadanie kończy się
+    błędem bez dekretu i bez wiersza rejestru VAT."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
+    baza_ksiegowa.commit()
+
+    assert klient.post("/faktury-zakup/1/zadekretuj", data=_dane_dekretu(csrf_sesji)).status_code == 200
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+
+    assert zadanie is not None and zadanie.stan == "blad", zadanie
+    assert "walidacji XSD" in zadanie.wynik["blad"]
+    assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
+
+
 def test_nieznana_faktura_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-zakup/999?rok=2026").status_code == 404
 

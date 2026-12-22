@@ -929,6 +929,14 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
+    # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dekret i rejestr VAT nie
+    # mogą powstać z dokumentu o błędnej strukturze (ta sama reguła co `ksef.widok.mozna_zaksiegowac`).
+    if faktura["zrodlo"] == "ksef" and faktura["status_walidacji_xsd"] != "ok":
+        raise FakturyError(
+            f"Faktura zakupu id={faktura_id} nie przeszła walidacji XSD FA(3) i jest w kwarantannie: "
+            "dekret nie powstaje z dokumentu o błędnej strukturze. Błędy walidacji są na szczegółach faktury.",
+            kod="faktury.faktura_zakupu_xsd",
+        )
     # Dekret zapisuje kwoty w złotych (art. 21 ust. 3 ustawy o rachunkowości). Faktura
     # w walucie obcej przelicza się jednym kursem z `_kurs_zakupu_w_walucie`. Ten sam
     # przelicznik idzie do rejestru VAT, bo dekret i rejestr zapisują jedną kwotę podatku.
