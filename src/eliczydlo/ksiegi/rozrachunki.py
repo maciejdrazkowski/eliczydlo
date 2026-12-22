@@ -416,6 +416,11 @@ def rozrachunki(
     `tylko_otwarte` filtruje po ROZLICZENIU, a nie po terminie —
     rozrachunek zapłacony w terminie jest zamknięty, a niezapłacony po
     terminie wciąż otwarty.
+
+    Z `na_dzien` rozliczenia liczą się tylko te, których zapis rozliczający
+    ma datę operacji nie późniejszą niż ten dzień. Zapłata po dniu bilansowym
+    nie zdejmuje zobowiązania ze stanu na ten dzień, więc rozliczony w pełni
+    później rozrachunek jest na ten dzień otwarty i musi tak wyjść z filtra.
     """
     _ustaw_row_factory(conn)
     sql = _SQL_ROZRACHUNKI

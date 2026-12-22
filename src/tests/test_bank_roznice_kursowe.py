@@ -361,6 +361,8 @@ def test_faktura_w_walucie_bez_kursu_w_bazie_odmowa(conn):
 
 
 def test_znak_kwoty_nie_pasuje_do_typu_faktury_odmowa(conn):
+    # Wpływ 783,00 przy fakturze zakupu: kierunek sprawdza `_sprawdz_fakture_dopasowania`,
+    # zanim ruszy różnica kursowa, więc kod to `bank.kierunek_platnosci`, a nie `bank.roznica_znak_kwoty`.
     faktura_id = _faktura_zakupu_zagraniczna(conn)
     pozycja_id = _pozycja(conn, kwota="783.00", data="2026-10-12")
 
@@ -368,6 +370,7 @@ def test_znak_kwoty_nie_pasuje_do_typu_faktury_odmowa(conn):
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
 
     assert blad.value.kod == "bank.kierunek_platnosci"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
 
 
 def test_zaplata_czesciowa_z_rachunku_pln_liczy_roznice_tylko_z_zaplaconej_czesci(conn):

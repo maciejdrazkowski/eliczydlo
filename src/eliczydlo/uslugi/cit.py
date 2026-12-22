@@ -672,6 +672,7 @@ def ujmij_zly_dlug(
     kontekst: Kontekst,
     rozrachunek_id: int,
     na_dzien: date,
+    dzisiaj: date,
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
 ) -> int:
@@ -683,12 +684,23 @@ def ujmij_zly_dlug(
     proporcjonalnie do salda z chwili wpisu.
     Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
 
-    Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
-    zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
+    Odmowa bez zapisu: warunki niepotwierdzone, dzień wpisu w przyszłości, minęły 2 lata, 90 dni jeszcze
+    nie minęło, zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
+
+    `dzisiaj` podaje wołający (CLI, okno i strona podają dzień z zegara). Art. 18f ust. 1 CIT ujmuje
+    zmniejszenie w roku, w którym upłynęło 90 dni, więc wpis z przyszłą datą zapisałby ulgę przed czasem.
+    Przyszła data zostaje tylko w podglądzie `kandydaci_zlych_dlugow`.
     """
     # Pusty napis z okna albo strony to brak kwoty, nie kwota.
     if koszt_tekst is not None and not koszt_tekst.strip():
         koszt_tekst = None
+    if na_dzien > dzisiaj:
+        raise NieprawidloweDaneError(
+            f"Dzień wpisu {na_dzien.isoformat()} jest po dzisiejszym dniu {dzisiaj.isoformat()}. Ulga z art. 18f "
+            "ujmuje się w roku, w którym upłynęło 90 dni od terminu zapłaty, więc wpis z przyszłą datą odmawiam. "
+            "Podaj dzień nie późniejszy niż dziś.",
+            kod="cit.zly_dlug_przyszla_data",
+        )
     if not potwierdzam_warunki:
         raise NieprawidloweDaneError(
             "Ulgi z art. 18f CIT nie wpisuje się bez potwierdzenia warunków, których program nie sprawdzi "

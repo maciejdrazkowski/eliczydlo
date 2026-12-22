@@ -105,6 +105,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
         "zestawienie_ift1r",
+        "lista_rezydencji_odbiorcow",
         "lista_podstaw_etatu",
         "pozycje_listy_plac",
         "wydruk_kontrolny_cit8",
@@ -157,6 +158,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_zaliczek_bez_przychodu",
         "kurs_malego_podatnika",
         "podstawa_zaliczek_uproszczonych",
+        "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",
         "pobierz_dane_pulpitu",
         "pobierz_dane_rozliczenia_rocznego",
@@ -693,6 +695,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaloz_podmiot": OpisZapisu(pliki=(ArgumentPlikowy("katalog", LOKALNY_TYLKO),)),
     # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
     "zaplac_zakup_kasowo": OpisZapisu(),
+    # Cofnięcie błędnej zapłaty kasowej (sprzedaż albo zakup): same parametry, bez plików; potwierdza się przed zapisem.
+    "cofnij_zaplate_kasowa": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
@@ -748,6 +752,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "anuluj_dokument_wewnetrzny",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
+        # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
+        "cofnij_zaplate_kasowa",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

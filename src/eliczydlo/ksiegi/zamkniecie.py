@@ -343,10 +343,12 @@ def _wymagaj_brak_zobowiazan_walutowych(
     ]
     if otwarte:
         raise KsiegiError(
-            f"Na koniec okresu „{okres.nazwa}” zostało {len(otwarte)} zobowiązań w walucie "
-            "obcej, które nie są zapłacone. Wycena takich zobowiązań na dzień bilansowy "
-            "(UoR art. 30 ust. 1) nie jest w programie, więc zamknięcie odmawia i nie zgaduje "
-            "różnicy. Zapłać je z rachunku bieżącego i zamknij okres ponownie.",
+            f"Na dzień bilansowy {okres.data_do.isoformat()} (koniec okresu „{okres.nazwa}”) "
+            f"zostało {len(otwarte)} zobowiązań w walucie obcej, których nie rozliczono do tego dnia. "
+            "Wycena takich zobowiązań na dzień bilansowy (UoR art. 30 ust. 1) nie jest w programie, "
+            "więc zamknięcie odmawia i nie zgaduje różnicy. Zapłata po dniu bilansowym tego nie "
+            "zmienia: stan na ten dzień liczy się bez niej. Okres da się zamknąć dopiero wtedy, gdy na ten "
+            "dzień takich zobowiązań nie ma.",
             kod="ksiegi.zamkniecie_waluta",
         )
 

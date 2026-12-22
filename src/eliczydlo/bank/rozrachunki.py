@@ -76,22 +76,28 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def _reszta_do_zaplaty(
-    conn: sqlite3.Connection, faktura: sqlite3.Row, dzien: date
+#: Granica daty, gdy pytanie o resztę nie dotyczy konkretnego dnia: liczy się każda wpłata i korekta.
+_BEZ_GRANICY = "9999-12-31"
+
+
+def reszta_do_zaplaty(
+    conn: sqlite3.Connection, faktura: sqlite3.Row, dzien: date | None = None
 ) -> tuple[Decimal | None, str | None]:
     """Kwota, której na fakturę jeszcze nie wpłacono, w walucie faktury, i uwaga. `None` zamiast kwoty znaczy,
     że faktura jest opłacona. Należność to brutto faktury z jej korektami bez własnej płatności, bo jedna wpłata
     zamyka je razem. Każda wpłata liczy się w walucie faktury: z rachunku w tej samej walucie kwotą wyciągu,
     z rachunku w złotych za fakturę w walucie obcej częścią zapisaną przy różnicy kursowej
     (`roznica_kursowa.kwota_waluty`). Gdy takiej części nie ma w bazie albo rachunek jest w innej walucie,
-    program nie wie, ile wpłata pokryła: wtedy pełna należność zostaje na liście z uwagą, a nie znika."""
+    program nie wie, ile wpłata pokryła: wtedy pełna należność zostaje na liście z uwagą, a nie znika.
+    `dzien=None` liczy wszystkie wpłaty i korekty, bez granicy daty."""
     brutto = _dec(faktura["brutto"])
     # Stan na `dzien`: wpłata z późniejszej daty waluty jeszcze nie zapłaciła, a korekta
     # wystawiona później jeszcze nie należy do tej należności.
+    granica = _BEZ_GRANICY if dzien is None else dzien.isoformat()
     wplaty = conn.execute(
         "SELECT id, kwota, rachunek_wlasny FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id = ? AND data_waluty <= ?",
-        (faktura["id"], dzien.isoformat()),
+        (faktura["id"], granica),
     ).fetchall()
     if not wplaty:
         return brutto, None
@@ -101,7 +107,7 @@ def _reszta_do_zaplaty(
         "AND status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
         "AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja "
         "WHERE faktura_sprzedazy_id IS NOT NULL AND data_waluty <= ?)",
-        (faktura["id"], dzien.isoformat(), dzien.isoformat()),
+        (faktura["id"], granica, granica),
     ).fetchall()
     naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
     pokryte = Decimal("0")
@@ -129,6 +135,18 @@ def _reszta_do_zaplaty(
     return (reszta if (reszta > 0) == (brutto > 0) and reszta != 0 else None), None
 
 
+def _zlozona_w_fakturze_podstawowej(conn: sqlite3.Connection, faktura: sqlite3.Row, dzien: date) -> bool:
+    """Korekta bez własnej wpłaty, której faktura podstawowa ma wpłatę, obie na `dzien`. Jej kwota jest już
+    w należności podstawowej (`reszta_do_zaplaty`), więc nie listuje się jej drugi raz. Korekta bez wpłaty przy
+    podstawowej bez wpłat zostaje osobną pozycją (`test_korekta_jest_osobna_pozycja_rozrachunkow`)."""
+    if faktura["koryguje_fakture_id"] is None:
+        return False
+    sql = "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty <= ? LIMIT 1"
+    if conn.execute(sql, (faktura["id"], dzien.isoformat())).fetchone():
+        return False
+    return conn.execute(sql, (faktura["koryguje_fakture_id"], dzien.isoformat())).fetchone() is not None
+
+
 def zbuduj_raport(
     conn: sqlite3.Connection,
     dzien_kontrolny: date,
@@ -138,7 +156,7 @@ def zbuduj_raport(
     conn.row_factory = sqlite3.Row
 
     faktury = conn.execute(
-        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia "
+        "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia, koryguje_fakture_id "
         "FROM faktura_sprzedazy "
         "WHERE status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
         "ORDER BY data_wystawienia, numer",
@@ -147,7 +165,9 @@ def zbuduj_raport(
 
     nieoplacone: list[FakturaNieoplacona] = []
     for f in faktury:
-        reszta, uwaga = _reszta_do_zaplaty(conn, f, dzien_kontrolny)
+        if _zlozona_w_fakturze_podstawowej(conn, f, dzien_kontrolny):
+            continue
+        reszta, uwaga = reszta_do_zaplaty(conn, f, dzien_kontrolny)
         if reszta is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
