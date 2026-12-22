@@ -976,7 +976,10 @@ def _data_terminu(napis: str) -> date | None:
 
 #: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
 #: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
-FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100", "mpp": "131"}
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
+#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
+#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
+FORMA_ZAPLATY_MPP = "mpp"
 
 
 def _sprawdz_zestaw_zaliczkowy(
@@ -1065,14 +1068,18 @@ def wystaw_zaliczke_lub_rozliczenie(
     # KPiR nie ma kont wpłat, a ROZ nie wpłaca zaliczki, więc pole dotyczy tylko ZAL w spółce i tam bywa wymagane.
     forma = (forma_zaplaty or "").strip() or None
     konta: dict[str, str] | None = None
+    schemat_wplaty = "zaliczka_wplata"
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if forma is None or forma not in FORMY_ZAPLATY_ZALICZKI:
+        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
             raise FakturyError(
                 "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
-                "rachunek (130), kasa (100) albo mpp (131). Program nie zgaduje konta.",
+                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
                 kod="faktury.forma_zaplaty_brak",
             )
-        konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
+        if forma == FORMA_ZAPLATY_MPP:
+            schemat_wplaty = "zaliczka_wplata_mpp"
+        else:
+            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -1099,6 +1106,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
             konta=konta,
+            schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
             http=http,
         )

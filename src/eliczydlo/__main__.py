@@ -20020,7 +20020,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
     zaliczka_parser.add_argument(
         "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
-        help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp 131)",
+        help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp: VAT na 131, reszta na 130)",
     )
     zaliczka_parser.add_argument(
         "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"

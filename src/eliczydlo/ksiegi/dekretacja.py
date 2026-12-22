@@ -270,22 +270,36 @@ SCHEMATY: Mapping[str, SchematDekretu] = {
     ),
     "zaliczka_wplata": SchematDekretu(
         nazwa="zaliczka_wplata",
-        opis="Wpłata zaliczki od odbiorcy na rachunek bieżący",
+        opis="Wpłata zaliczki od odbiorcy na rachunek, do kasy albo na rachunek VAT",
         wiersze=(
-            # Konto wpłaty (rachunek 130, kasa 100, MPP 131) wskazuje wołający według formy zapłaty.
+            # Konto wpłaty (rachunek 130, kasa 100) wskazuje wołający według formy zapłaty albo rachunku wyciągu.
             # Brak konta to odmowa `ksiegi.konto_roli_niewskazane`, nie domyślne 130.
             WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="brutto", konto=None),
             WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
         ),
     ),
+    # Wpłata zaliczki w mechanizmie podzielonej płatności (art. 108a ust. 2 ustawy o VAT): na rachunek VAT (131)
+    # idzie kwota podatku z zaliczki, na rachunek bieżący (130) reszta brutto. Konta są stałe, bo forma MPP
+    # wyznacza je sama. Netto i VAT dają brutto, a `_wymagaj_spojne_kwoty` odmawia, gdyby nie dawały, więc Wn 130
+    # to dokładnie brutto minus VAT.
+    "zaliczka_wplata_mpp": SchematDekretu(
+        nazwa="zaliczka_wplata_mpp",
+        opis="Wpłata zaliczki w MPP: VAT na rachunku VAT, reszta na rachunku bieżącym",
+        wiersze=(
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="vat", konto="131"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Wn", zrodlo="netto", konto="130"),
+            WierszSchematu(rola="zaliczka", strona="Ma", zrodlo="brutto", konto="201"),
+        ),
+    ),
     # Zwrot nadpłaty zaliczki odbiorcy z rachunku (wypłata z wyciągu): zdejmuje zobowiązanie 201 wobec
     # odbiorcy, które zostało po korekcie zaliczki. Dopłata do zaliczki idzie schematem `zaliczka_wplata`.
+    # Konto rachunku wskazuje wołający: wyciąg leży na rachunku bieżącym (130) albo na rachunku VAT (131).
     "zwrot_zaliczki": SchematDekretu(
         nazwa="zwrot_zaliczki",
-        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego",
+        opis="Zwrot nadpłaty zaliczki odbiorcy z rachunku bieżącego albo rachunku VAT",
         wiersze=(
             WierszSchematu(rola="zaliczka", strona="Wn", zrodlo="brutto", konto="201"),
-            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto="130"),
+            WierszSchematu(rola="srodki_pieniezne", strona="Ma", zrodlo="brutto", konto=None),
         ),
     ),
     "zaliczka_faktura": SchematDekretu(
