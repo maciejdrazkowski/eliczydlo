@@ -562,6 +562,22 @@ def sumy_za_okresy_wplaconych_w_roku(
     )
 
 
+def sumy_za_okresy_wplaconych_przed_rokiem(
+    conn: sqlite3.Connection, *, rodzaj: str, rok: int
+) -> dict[str, Decimal]:
+    """Ile z wpłat danego rodzaju, których DZIEŃ WPŁATY jest przed 1 stycznia `rok`, poszło ZA każdy okres.
+    Tę kwotę odliczyły już lata wcześniejsze, więc drugi raz nie wchodzi do odliczenia roku `rok`."""
+    _sprawdz_rodzaj(rodzaj)
+    rows = conn.execute(
+        "SELECT okres, kwota FROM wplata WHERE rodzaj = ? AND data_wplaty < ? ORDER BY okres",
+        (rodzaj, f"{rok:04d}-01-01"),
+    ).fetchall()
+    wynik: dict[str, Decimal] = {}
+    for okres, kwota in rows:
+        wynik[okres] = wynik.get(okres, Decimal("0")) + Decimal(kwota)
+    return wynik
+
+
 def sumy_za_okresy_zaplaconych_do_miesiaca(
     conn: sqlite3.Connection, *, rodzaj: str, rok: int, do_miesiaca: str
 ) -> dict[str, Decimal]:
