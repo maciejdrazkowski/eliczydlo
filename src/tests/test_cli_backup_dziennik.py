@@ -18,6 +18,7 @@ nocne. Wysyłki nie ma nigdzie — żadnego `--wyslij`, zero rclone."""
 from __future__ import annotations
 
 import sqlite3
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -121,14 +122,21 @@ def test_sprawdz_nie_doklada_pliku_do_puli_retencji(repo: Path):
     assert len(probne) == 1
 
 
-def test_sprawdz_bez_katalogu_usuwa_kopie_a_zrzut_zrodlowy_zostaje(repo: Path):
+def test_sprawdz_bez_katalogu_usuwa_kopie_a_zrzut_zrodlowy_zostaje(repo: Path, tmp_path: Path, monkeypatch):
     """C159#5: bez `--katalog` odtworzona kopia (NIP, PESEL, płace, księgi) znika po sprawdzeniu, a dobry wynik
     nie zostawia jej na dysku. Zrzut źródłowy w `dane/backup/probne/` istnieje po sprawdzeniu: to jego dowód,
-    nie kopia do usunięcia. Kwota nie dotyczy."""
+    nie kopia do usunięcia. Kwota nie dotyczy.
+
+    Systemowy katalog tymczasowy idzie pod `tmp_path`, a kopia nie zostaje w żadnym miejscu tego drzewa.
+    Szukanie jest po całym `tmp_path`, nie tylko w `dane/probne-odtworzenie`: kopia z NIP-em i płacami
+    zostawiona w katalogu tymczasowym systemu to wyciek, a samo sprawdzenie katalogu go nie widzi."""
+    katalog_tymczasowy = tmp_path / "tymczasowy"
+    katalog_tymczasowy.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(katalog_tymczasowy))
+
     assert _uruchom(repo, "backup", "sprawdz") == 0
 
-    katalog = _cfg(repo).katalog_glowny / "dane" / "probne-odtworzenie"
-    assert list(katalog.rglob("eliczydlo-odtworzona.db")) == []
+    assert list(tmp_path.rglob("eliczydlo-odtworzona.db")) == []
     zrzuty_zrodlowe = list(uslugi_backup.katalog_zrzutow_probnych(_cfg(repo)).glob("*.db"))
     assert len(zrzuty_zrodlowe) == 1
     assert zrzuty_zrodlowe[0].is_file()
