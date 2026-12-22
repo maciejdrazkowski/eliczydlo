@@ -31,10 +31,9 @@ _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
 
 @pytest.fixture(autouse=True)
 def _bez_terminu_platnosci(monkeypatch):
-    # Zakupy w tych testach mają w `sciezka_xml` ślepy wpis `x.xml`, którego plik nie istnieje. Bez stubu program
-    # czytałby z niego płatności i terminy: przy zakupie sprzed okna odczyt płatności odmawia całego okresu, a to
-    # nie jest scenariusz tych testów. Stub mówi tyle, co dokument bez terminu i bez zapłaty w XML: zapłaty idą
-    # tylko z ewidencji, a dokument bez terminu nie daje korekty art. 89b.
+    # Zakupy z `_dodaj_fakture_zakupu` mają prawdziwy plik XML (`plik_xml_zakupu`) bez terminu i zapłaty. Stub
+    # wyłącza odczyt tych elementów, więc wynik nie zależy od pliku: zapłaty idą tylko z ewidencji, a dokument bez
+    # terminu nie daje korekty art. 89b.
     monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: None)
     monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
 
