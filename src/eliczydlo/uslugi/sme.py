@@ -24,7 +24,7 @@ from __future__ import annotations
 import calendar
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -36,6 +36,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.oss.model import RODZAJ_POZA_OSS
 from eliczydlo.podatki import rejestr_regul
@@ -796,39 +797,49 @@ def _sprzedaz_w_przedziale(
     jako napis z numerem i walutą, a wołający decyduje, czy brak go zatrzymuje (informacja kwartalna)
     czy tylko zaznacza obrót (stan roku)."""
     wiersze = conn.execute(
-        "SELECT id, numer, COALESCE(data_sprzedazy, data_wystawienia), nabywca_kod_kraju, waluta "
-        "FROM faktura_sprzedazy "
-        "WHERE status NOT IN ('robocza', 'odrzucona') AND faktura_do_paragonu = 0 "
-        "AND COALESCE(data_sprzedazy, data_wystawienia) BETWEEN ? AND ? "
-        "ORDER BY COALESCE(data_sprzedazy, data_wystawienia), id",
+        "SELECT f.id, f.numer, COALESCE(f.data_sprzedazy, f.data_wystawienia), f.nabywca_kod_kraju, f.waluta, "
+        "f.seria, k.seria FROM faktura_sprzedazy AS f "
+        "LEFT JOIN faktura_sprzedazy AS k ON k.id = f.koryguje_fakture_id "
+        "WHERE f.status NOT IN ('robocza', 'odrzucona') AND f.faktura_do_paragonu = 0 "
+        "AND COALESCE(f.data_sprzedazy, f.data_wystawienia) BETWEEN ? AND ? "
+        "ORDER BY COALESCE(f.data_sprzedazy, f.data_wystawienia), f.id",
         (od.isoformat(), do.isoformat()),
     ).fetchall()
     wynik: list[SprzedazUE] = []
     braki: list[str] = []
-    for faktura_id, numer, dzien_tekst, kraj_nabywcy, waluta in wiersze:
+    for faktura_id, numer, dzien_tekst, kraj_nabywcy, waluta, seria, seria_korygowanej in wiersze:
         dzien = date.fromisoformat(dzien_tekst)
         pozycje = conn.execute(
             "SELECT stawka_vat, oss_rodzaj, wartosc_netto, stan_przed FROM pozycja_faktury_sprzedazy "
             "WHERE faktura_id = ? ORDER BY lp",
             (faktura_id,),
         ).fetchall()
-        for stawka, oss_rodzaj, netto, stan_przed in pozycje:
+        # Kwoty niesie dokument, tak jak w rejestrze VAT. Zaliczka i rozliczenie (także ich korekty, po rodzaju
+        # korygowanej) mają w pozycjach całe zamówienie, więc ich netto bierze się z XML. Reszta idzie z pozycji,
+        # a wiersz `stan_przed` korekty niesie wartość sprzed korekty i odejmuje się od obrotu.
+        rodzaj = seria_korygowanej if seria == "FK" else seria
+        if rodzaj in ("ZAL", "ROZ"):
+            obroty = [
+                (stawka, _oss_stawki(pozycje, stawka), netto)
+                for stawka, netto in _netto_zal_roz(conn, faktura_id, numer).items()
+            ]
+        else:
+            obroty = [
+                (stawka, oss_rodzaj, -Decimal(netto) if stan_przed else Decimal(netto))
+                for stawka, oss_rodzaj, netto, stan_przed in pozycje
+            ]
+        for stawka, oss_rodzaj, netto in obroty:
             panstwo = _panstwo_opodatkowania(stawka, oss_rodzaj, kraj_nabywcy)
             if panstwo not in _KRAJE_OBROTU_UE:
                 continue
             try:
-                eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=Decimal(netto))
+                eur = _eur(conn, numer=numer, dzien=dzien, waluta=waluta, netto=netto)
             except BrakKursuEbcWaluty:
                 opis = f"{numer} z {dzien.strftime('%d.%m.%Y')} w {waluta}"
                 if opis not in braki:
                     braki.append(opis)
                 continue
-            # Wiersz `stan_przed` korekty niesie wartość sprzed korekty, więc odejmuje się od obrotu. Tak samo
-            # idzie do rejestru VAT (`rejestr_vat.model`): w korekcie zostaje różnica, nie suma obu stanów.
-            znak = Decimal("-1") if stan_przed else Decimal("1")
-            wynik.append(
-                SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=znak * eur)
-            )
+            wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=eur))
     for numer_raportu, dzien_tekst, netto in conn.execute(
         "SELECT dowod_sprzedazy, data_raportu, netto FROM rejestr_vat_raport_kasy "
         "WHERE data_raportu BETWEEN ? AND ? ORDER BY data_raportu, id",
@@ -840,6 +851,33 @@ def _sprzedaz_w_przedziale(
     # Sortowanie jest stabilne: faktury z danego dnia zostają przed raportem kasy z tego dnia.
     wynik.sort(key=lambda sprzedaz: sprzedaz.dzien)
     return tuple(wynik), tuple(braki)
+
+
+def _netto_zal_roz(conn: sqlite3.Connection, faktura_id: int, numer: str) -> dict[str, Decimal]:
+    """Netto {stawka: kwota} zaliczki, rozliczenia albo ich korekty, z XML dokumentu (`sumy_per_stawka`). Tak
+    samo liczy rejestr VAT. Korekta niesie różnicę, więc kwota może być ujemna. Bez XML nie ma czego liczyć."""
+    try:
+        sumy = faktury_odtworz.odtworz_z_bazy(conn, faktura_id).sumy_per_stawka()
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} (zaliczkowa albo rozliczeniowa) nie ma odtwarzalnego XML: {blad} CO ZROBIĆ: "
+            "odtwórz albo zapisz XML faktury, a obrót SME policzy się z jej kwot.",
+            kod="sme.xml_zal_roz",
+        ) from blad
+    return {stawka: netto for stawka, (netto, _vat) in sumy.items()}
+
+
+def _oss_stawki(pozycje: Sequence[tuple[str, str | None, str, int]], stawka: str) -> str | None:
+    """Rodzaj OSS pozycji o tej stawce. Dwa rodzaje w jednej stawce nie mają jednego państwa dla kwoty z XML,
+    więc program odmawia zamiast wybierać jedno."""
+    rodzaje = {oss for st, oss, _netto, _stan in pozycje if st == stawka and oss is not None}
+    if len(rodzaje) > 1:
+        raise NieprawidloweDaneError(
+            f"Stawka {stawka} ma pozycje o różnych rodzajach OSS ({', '.join(sorted(rodzaje))}), więc kwoty nie da się "
+            "przypisać do jednego państwa.",
+            kod="sme.oss_mieszany",
+        )
+    return next(iter(rodzaje), None)
 
 
 def _suma(sprzedaz: Iterable[SprzedazUE]) -> Decimal:

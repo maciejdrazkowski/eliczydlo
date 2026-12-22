@@ -22,12 +22,14 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_faktury_rozliczenie import _wystawiona_zaliczka, _zapisz_xml
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 NUMER_EX = "PL123456EX"
@@ -1188,6 +1190,95 @@ def _korygowana_sme(conn: sqlite3.Connection, *, netto_po: str) -> int:
     )
     conn.commit()
     return fk
+
+
+# Zamówienie 200 000,00 zł netto przy 23% (dane fikcyjne). Zaliczka 30%: 73 800,00 zł brutto przy 23%, czyli
+# 73 800,00 : 1,23 = 60 000,00 zł netto. Pozycje ZAL i ROZ niosą całe zamówienie, kwoty są w XML dokumentu.
+_ZAMOWIENIE_200K = (
+    PozycjaFaktury(
+        nazwa="Realizacja", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("200000.00"), stawka_vat="23"
+    ),
+)
+_ZAL_30_PROC = DaneZaliczki(kwota_zaplaty=Decimal("73800.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+
+
+def _zaliczka_sme(conn, tmp_path) -> int:
+    return _wystawiona_zaliczka(
+        conn,
+        tmp_path,
+        data_otrzymania="2026-03-10",
+        data_wystawienia="2026-03-10",
+        kwota="73800.00",
+        stawka="23",
+        pozycje=_ZAMOWIENIE_200K,
+    )
+
+
+def _rozliczenie_sme(conn, tmp_path, zal_id: int) -> int:
+    """ROZ przyjęta z pozycjami całego zamówienia i XML-em, który niesie zaliczkę 60 000,00 zł netto:
+    netto ROZ to 200 000,00 - 60 000,00 = 140 000,00 zł."""
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
+        "data_sprzedazy = '2026-04-30' WHERE id = ?",
+        (roz.id,),
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+        "VALUES (?, 1, 'Realizacja', '1', 'szt.', '200000.00', '200000.00', '23', '46000.00', '246000.00', 0, 0)",
+        (roz.id,),
+    )
+    conn.execute("INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id))
+    _zapisz_xml(
+        conn,
+        tmp_path,
+        roz.id,
+        DaneFaktury(
+            numer=roz.numer,
+            data_wystawienia=date(2026, 4, 30),
+            data_sprzedazy=date(2026, 4, 30),
+            miejsce_wystawienia="Testowo",
+            sprzedawca=Podmiot(nip="1234563218", nazwa="Sprzedawca Testowy", adres_l1="ul. A 1", adres_l2="00-001 A"),
+            nabywca=Podmiot(nip="5260250274", nazwa="Nabywca Testowy", adres_l1="ul. B 2", adres_l2="00-002 B"),
+            tryb_vat="vat",
+            pozycje=_ZAMOWIENIE_200K,
+            rozliczone_zaliczki=(ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZAL_30_PROC),),
+        ),
+    )
+    return roz.id
+
+
+def test_zaliczka_liczy_sie_kwota_z_xml_a_nie_cale_zamowienie(cfg, conn, tmp_path):
+    """Zaliczka 30% zamówienia 200 000,00 zł: 60 000,00 zł netto. Euro kursem 4,2500: 60 000,00 : 4,2500 = 14 117,647,
+    czyli 14 117,65 euro. Pozycje zaliczki niosą całe zamówienie, więc przed poprawką obrót wyniósłby 47 058,82 euro."""
+    _kurs_roku(cfg, conn, 2026)
+    _zaliczka_sme(conn, tmp_path)
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("14117.65")
+
+
+def test_po_rozliczeniu_obrot_zaliczki_i_roz_to_200k_zl(cfg, conn, tmp_path):
+    """Zaliczka 60 000,00 zł i rozliczenie 140 000,00 zł razem to 200 000,00 zł netto. W euro każdy dokument
+    przelicza się osobno, jak w rejestrze: 60 000,00 : 4,2500 = 14 117,65 i 140 000,00 : 4,2500 = 32 941,18,
+    razem 47 058,83 euro. Jedna konwersja 200 000 zł dałaby 47 058,82; grosz różnicy to zaokrąglenie dokumentów."""
+    _kurs_roku(cfg, conn, 2026)
+    zal = _zaliczka_sme(conn, tmp_path)
+    _rozliczenie_sme(conn, tmp_path, zal)
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("47058.83")
+
+
+def test_zaliczka_bez_xml_odmawia_zamiast_liczyc_pozycji(cfg, conn, tmp_path):
+    """Zaliczka bez XML nie ma kwot dokumentu. Program nie liczy wtedy całego zamówienia z pozycji."""
+    _kurs_roku(cfg, conn, 2026)
+    zal = _zaliczka_sme(conn, tmp_path)
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = NULL WHERE id = ?", (zal,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.xml_zal_roz"
 
 
 def test_korekta_sme_odejmuje_wiersz_stan_przed(cfg, conn):
