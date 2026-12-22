@@ -423,6 +423,16 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     assert hosty <= set(domeny.dokladne), hosty - set(domeny.dokladne)
 
 
+def test_host_poczty_z_wzorca_serwera_jest_na_liscie_proxy(cfg_serwera):
+    """Wysyłka e-mailem idzie z workera i CLI przez proxy: proces ma sam loopback, a `smtplib` nie czyta
+    HTTPS_PROXY, więc `uslugi.mail._tunel` robi CONNECT. Host:port z `[mail]` wzorca musi być na liście,
+    inaczej proxy odmówi i każda wysyłka się nie uda. Ręcznie: port 587 z `[mail]` jest w zbiorze portów hosta."""
+    domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
+    poczta = cfg_serwera.dane_surowe["mail"]
+    porty = domeny.dokladne.get(poczta["host"], frozenset())
+    assert int(poczta["port"]) in porty, (poczta["host"], poczta["port"])
+
+
 # --- pliki wykonywane na serwerze ------------------------------------------------------------------
 
 SKRYPTY = sorted([*DEPLOY.glob("*.sh"), DEPLOY / "bin" / "eliczydlo"])
