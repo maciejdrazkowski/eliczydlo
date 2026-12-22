@@ -102,6 +102,7 @@ _POL_DODAJ_ULGE = "profile_ubezpieczeniowe_dodaj_ulge"
 _POL_SKLADKA_RECZNA = "profile_ubezpieczeniowe_skladka_reczna"
 _POL_ZAMKNIJ_OKRES = "profile_ubezpieczeniowe_zamknij_okres"
 _POL_POPRAW_PODSTAWE = "profile_ubezpieczeniowe_popraw_podstawe_okresu"
+_POL_USUN_ULGE = "profile_ubezpieczeniowe_usun_ulge"
 _POL_MZP = "profile_ubezpieczeniowe_podstawa_mzp"
 _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
@@ -576,6 +577,32 @@ class _PodstawaOkresuDialog(QDialog):
         return self._potwierdzenie_korekty.isChecked()
 
 
+class _UsunUlgeDialog(QDialog):
+    """„Usuń ulgę”: błędnie zapisany wpis. Rozliczone miesiące, które ulga pokrywa, zmienia tylko z potwierdzeniem korekty DRA."""
+
+    def __init__(self, opis_ulgi: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Usuń ulgę składkową")
+        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Ulga:", QLabel(opis_ulgi))
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
 class _PodstawaMzpDialog(QDialog):
     """„Podstawa Małego ZUS Plus na rok”: podstawa wyliczona wzorem art. 18c albo zatwierdzona przez właściciela."""
 
@@ -762,6 +789,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dodaj_ulge = QPushButton("+ Dodaj ulgę…")
         self._przycisk_dodaj_ulge.setEnabled(False)
         self._przycisk_dodaj_ulge.clicked.connect(self._dodaj_ulge)
+        self._przycisk_usun_ulge = QPushButton("Usuń ulgę…")
+        self._przycisk_usun_ulge.setEnabled(False)
+        self._przycisk_usun_ulge.clicked.connect(self._usun_ulge)
         self._werdykt_ulgi = QLabel()
         self._werdykt_ulgi.setWordWrap(True)
 
@@ -770,6 +800,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         karta_ulgi.dodaj(self._werdykt_ulgi)
         pasek_ulgi = QHBoxLayout()
         pasek_ulgi.addWidget(self._przycisk_dodaj_ulge)
+        pasek_ulgi.addWidget(self._przycisk_usun_ulge)
         pasek_ulgi.addStretch()
         karta_ulgi.dodaj(_owin(pasek_ulgi))
 
@@ -818,6 +849,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_ZAMKNIJ_OKRES,
             _POL_POPRAW_PODSTAWE,
             _POL_MZP,
+            _POL_USUN_ULGE,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -891,7 +923,13 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if id_polecenia == _POL_DANE:
             self._ustaw_zajety(False)
             self._pokaz_dane(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_ZAMKNIJ_OKRES, _POL_POPRAW_PODSTAWE, _POL_MZP, _POL_DEZAKTYWUJ_OSOBE):
+        elif id_polecenia in (
+            _POL_ZAMKNIJ_OKRES,
+            _POL_POPRAW_PODSTAWE,
+            _POL_MZP,
+            _POL_USUN_ULGE,
+            _POL_DEZAKTYWUJ_OSOBE,
+        ):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
             self._ustaw_zajety(False)
             self._pokaz()
@@ -1153,6 +1191,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         """Przemalowanie tabeli ulg dla `okres` — sam liść hierarchii,
         nie ma czego dalej odtwarzać po nim."""
         self._przycisk_dodaj_ulge.setEnabled(okres is not None)
+        self._przycisk_usun_ulge.setEnabled(okres is not None and bool(okres.ulgi))
         self._przycisk_zamknij_okres.setEnabled(okres is not None)
         self._przycisk_popraw_podstawe.setEnabled(okres is not None)
         self._tabela_ulgi.setRowCount(0)
@@ -1196,6 +1235,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dezaktywuj.setEnabled(False)
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
+            self._przycisk_usun_ulge.setEnabled(False)
             self._przycisk_skladka_reczna.setEnabled(False)
             self._przycisk_dodaj_podstawe.setEnabled(False)
             self._przycisk_mzp.setEnabled(False)
@@ -1207,6 +1247,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_dezaktywuj.setEnabled(osoba is not None)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
+            self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
@@ -1331,6 +1372,27 @@ class EkranProfileUbezpieczeniowe(QWidget):
             opis=f"Zamknięcie okresu #{okres.id} na dzień {dialog.do_tekst()}.",
             okres_id=okres.id,
             obowiazuje_do_tekst=dialog.do_tekst(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
+        )
+
+    def _usun_ulge(self) -> None:
+        okres = self._zaznaczony_okres()
+        wiersz = self._tabela_ulgi.currentRow()
+        if okres is None or not 0 <= wiersz < len(okres.ulgi):
+            return
+        ulga = okres.ulgi[wiersz]
+        dialog = _UsunUlgeDialog(
+            f"nr {ulga.id}: {ulga.rodzaj}, od {ulga.obowiazuje_od.isoformat()}", parent=self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_ULGE,
+            polecenia.usun_ulge_skladkowa,
+            opis=f"Usunięcie ulgi składkowej nr {ulga.id}.",
+            ulga_id=ulga.id,
             potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 

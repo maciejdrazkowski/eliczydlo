@@ -56,6 +56,9 @@ RODZAJ_ZLOZENIA = "ZUS DRA"
 
 #: Zdanie pod wynikiem i pod odmową w konsoli, oknie i na stronie.
 #: Braki ZUA i ZZA, o których program mówi przy każdym pliku. Drugiego imienia (blok IV p1) kartoteka nie ma.
+ZDANIE_ZPA_KRS = (
+    "Spółka wpisana do KRS nie zgłasza płatnika do ZUS (ZPA). Dane uzupełniające (nazwę skróconą, datę powstania obowiązku składek, rachunki, adres do korespondencji) zgłasza się do naczelnika urzędu skarbowego (NIP-8) w terminie z art. 43 ust. 1 u.s.u.s. (art. 43 ust. 5c). Program tego zgłoszenia nie tworzy."
+)
 ZDANIE_BRAKI_ZUA = (
     "ZUA i ZZA nie niosą drugiego imienia (blok IV p1): kartoteka ma jedno imię. "
     "Uzupełnij je w e-Płatniku przed importem."
@@ -302,11 +305,6 @@ def _dane_podatnika(cfg: Konfiguracja) -> tuple[str, str, date]:
     wartości, bo to dane osobowe."""
     imie = cfg.podatnik_imie.strip()
     nazwisko = cfg.podatnik_nazwisko.strip()
-    if not imie or not nazwisko:
-        raise NieprawidloweDaneError(
-            "config.toml [podatnik] imie i nazwisko muszą być wypełnione — "
-            "DRA identyfikuje płatnika nazwiskiem i imieniem.", kod="zus.dra_kedu"
-        )
     try:
         data_urodzenia = date.fromisoformat(str(cfg.podatnik_data_urodzenia))
     except ValueError:
@@ -1606,12 +1604,12 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
 # kartoteki: okres ubezpieczenia właściciela albo umowa z list płac. Program tworzy plik w `dane/eksport/`
 # i niczego nie wysyła. Wysyłkę i wpis w rejestrze złożeń (`zlozenia dodaj`) robi człowiek.
 
-#: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: nowe zgłoszenie do ubezpieczeń społecznych
-#: i zdrowotnego; ZZA: zgłoszenie zmiany tytułu, tylko ubezpieczenie zdrowotne; wybór rodzaju robi
-#: człowiek, bo program nie zna przyczyny zgłoszenia).
+#: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: zgłoszenie do ubezpieczeń społecznych i zdrowotnego,
+#: ZZA: tylko ubezpieczenie zdrowotne). Zmiana tytułu to ZWUA z ostatnim dniem starego tytułu, a potem ZUA albo ZZA
+#: z nowym (art. 36 ust. 14 u.s.u.s.); wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia.
 RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
-#: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
-RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")
+#: Rodzaje zgłoszeń ZUS, które zapisuje usługa i wybiera okno oraz strona. ZPA nie ma: spółka z KRS zgłasza dane do US (NIP-8).
+RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA")
 #: Kody przyczyny wyrejestrowania (ZWUA) do wyboru na ekranie; generator odmawia kodu spoza tej listy.
 KODY_PRZYCZYN_WYREJESTROWANIA = kedu.KODY_PRZYCZYN_WYREJESTROWANIA
 
@@ -1920,6 +1918,42 @@ def _koniec_tytulu_wlasciciela(cfg: Konfiguracja, z_kartoteki: date | None) -> d
     return koniec
 
 
+def _okres_wlasciciela_do_wyrejestrowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> _Zgloszona:
+    """Okres właściciela, z którego idzie ZWUA bez podanego tytułu: najnowszy okres z datą końca, za którą ZWUA
+    jeszcze nie jest złożony. Otwarty okres po zakończonym (zmiana tytułu: 05 10 do 31.12, potem 05 70 od 1.01) nie jest
+    wyrejestrowywany: zakończony tytuł dostaje ZWUA, a nowy zgłasza się ZUA albo ZZA (art. 36 ust. 14 u.s.u.s.).
+    Koniec z configu (`data_zakonczenia`) dotyczy tylko najnowszego okresu: koniec działalności zamyka bieżący tytuł."""
+    osoba = _platnik(conn)
+    okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
+    if not okresy:
+        raise NieprawidloweDaneError(
+            "Kartoteka nie ma okresu ubezpieczenia właściciela, więc nie ma kodu tytułu do zgłoszenia. "
+            "Dodaj okres w profilu ubezpieczeniowym.", kod="zus.zgloszenie_brak_tytulu"
+        )
+    zakonczone_zlozone = False
+    for indeks, okres in enumerate(okresy):
+        do = _koniec_tytulu_wlasciciela(cfg, okres.obowiazuje_do) if indeks == 0 else okres.obowiazuje_do
+        if do is None:
+            continue
+        if zgloszenie_zlozone(cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=do + timedelta(days=1)):
+            zakonczone_zlozone = True
+            continue
+        return _zgloszona(
+            conn, osoba, okres.kod_tytulu, okres.obowiazuje_od, do, "wlasciciel", okres.zakres_skladek,
+            pracownik=False,
+        )
+    if zakonczone_zlozone:
+        raise NieprawidloweDaneError(
+            "Każdy zakończony okres właściciela ma już złożone ZWUA: nie ma czego wyrejestrować.",
+            kod="zus.zgloszenie_zlozone",
+        )
+    raise NieprawidloweDaneError(
+        "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
+        "Zamknij okres poleceniem `podatki okres-zamknij --okres ID --do RRRR-MM-DD` (albo umowę datą końca), "
+        "a potem zgłoś ZWUA.", kod="zus.zgloszenie_tytul_trwa"
+    )
+
+
 def wyrejestrowanie_zwua(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1935,10 +1969,11 @@ def wyrejestrowanie_zwua(
     wyrejestrowania to dzień następny po ostatnim dniu; termin 7 dni liczy `kedu.termin_wyrejestrowania`. Tytuł bez
     daty końca to odmowa: program nie zgaduje, kiedy się skończy. Pracownik (grupa 01) odmawia w generatorze.
     Podane `kod_tytulu` i `data` (razem) to kod i ostatni dzień tytułu zamiast kartoteki."""
-    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
-    osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if umowa_id is None and kod_tytulu is None:
-        do = _koniec_tytulu_wlasciciela(cfg, do)
+        zg = _okres_wlasciciela_do_wyrejestrowania(cfg, conn)
+    else:
+        zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    osoba, kod, do, klucz = zg.osoba, zg.kod, zg.do, zg.klucz
     if do is None:
         raise NieprawidloweDaneError(
             "Tytuł nie ma daty końca w kartotece, więc nie ma ostatniego dnia do wyrejestrowania. "
@@ -1966,50 +2001,6 @@ def wyrejestrowanie_zwua(
         termin=termin,
         dzis=dzis,
     )
-
-
-def zgloszenie_platnika_zpa(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    *,
-    data_wpisu: date,
-    organ: str,
-    data_powstania_skladek: date,
-    dzis: date,
-) -> PlikZgloszeniaKedu:
-    """Plik ZPA spółki wpisanej do KRS. Nazwa, NIP i KRS idą z configu (`[firma]`, `[spolka]`), data wpisu, organ
-    rejestrowy i data powstania obowiązku składek wpisuje człowiek. Nie dotyczy JDG (tam nie ma wpisu do KRS)."""
-    if not zpa_dostepne(cfg):
-        raise NieprawidloweDaneError(
-            "ZPA zgłasza płatnika wpisanego do KRS: w configu [firma] forma_prawna musi być sp_zoo.",
-            kod="zus.zgloszenie_brak_wzoru",
-        )
-    xml = kedu.buduj_zgloszenie_platnika_xml(
-        nazwa=cfg.firma_nazwa,
-        nip_platnika=cfg.firma_nip,
-        wpis=kedu.WpisRejestrowy(data_wpisu=data_wpisu, numer_krs=cfg.spolka_krs, organ=organ),
-        data_powstania_skladek=data_powstania_skladek,
-        producent=cfg.zus_producent_programu,
-        symbol=SYMBOL_PROGRAMU,
-        wersja=__version__,
-        katalog_xsd=cfg.sciezka("xsd"),
-    )
-    return _zapisz_zgloszenie(
-        cfg, conn,
-        rodzaj="ZPA",
-        klucz="spolka",
-        xml=xml,
-        kod_tytulu="",
-        data=data_powstania_skladek,
-        termin=None,
-        dzis=dzis,
-    )
-
-
-def zpa_dostepne(cfg: Konfiguracja) -> bool:
-    """Jedyny warunek ZPA: spółka wpisana do KRS, czyli `[firma] forma_prawna = "sp_zoo"`. Usługa odmawia bez niego,
-    a okno i strona pokazują ZPA tylko wtedy, gdy ten sam warunek jest spełniony."""
-    return cfg.forma_prawna == "sp_zoo"
 
 
 def data_z_tekstu(tekst: str, pole: str) -> date:
@@ -2144,14 +2135,8 @@ def _plik_zgloszenia(
     if rodzaj == "ZWUA":
         return wyrejestrowanie_zwua(cfg, conn, umowa_id=umowa_id, kod_przyczyny=kod_przyczyny, dzis=dzis)
     if rodzaj == "ZPA":
-        return zgloszenie_platnika_zpa(
-            cfg,
-            conn,
-            data_wpisu=data_z_tekstu(data_wpisu_tekst, "Data wpisu do KRS"),
-            organ=organ,
-            data_powstania_skladek=data_z_tekstu(data_skladek_tekst, "Data powstania obowiązku składek"),
-            dzis=dzis,
-        )
+        # Spółka z KRS nie zgłasza płatnika do ZUS (art. 43 ust. 5c u.s.u.s.): program nie tworzy pliku ZPA.
+        raise NieprawidloweDaneError(ZDANIE_ZPA_KRS, kod="zus.zgloszenie_zpa_krs")
     raise NieprawidloweDaneError(
         f"Rodzaj zgłoszenia {rodzaj!r} nie jest ani ZUA, ZZA, ZWUA, ani ZPA.", kod="zus.zgloszenie_dane"
     )

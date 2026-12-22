@@ -138,6 +138,14 @@
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
     {% endcall %}
   </details>
+  <details class="sekcja">
+    <summary>Usuń błędnie zapisaną ulgę</summary>
+    <p class="przytlumiony">Usuwa wpis ulgi składkowej, np. drugi miesiąc wakacji składkowych w roku. Numer ulgi jest na liście poniżej.</p>
+    {% call formularz("/profile-ubezpieczeniowe/ulga-usun", "wynik-ulga-usun", token_ulga_usun, "Usuń ulgę") %}
+      {{ wybor("ulga_id", "Ulga", ulgi_do_usuniecia) }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które usunięcie przelicza (bez zaznaczenia usunięcie odmawia)</label></p>
+    {% endcall %}
+  </details>
   {% endif %}
   <details class="sekcja">
     <summary>Wpisz składki za miesiąc (pierwszy niepełny)</summary>
