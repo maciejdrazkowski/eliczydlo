@@ -508,6 +508,10 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 
         with pomost_zadan.czekaj_na(qtbot, "vat_jpk_wyslij"):
             ekran._przycisk_wyslij.click()
+        # Bramka przyjęła plik: w tooltipie wysyłki jest zdanie o nowej generacji (C098#8). Przed poprawką po
+        # wysłaniu został tooltip z ustawienia metody, a przycisk wracał do aktywnego.
+        qtbot.waitUntil(lambda: "nowej generacji" in ekran._przycisk_wyslij.toolTip(), timeout=5000)
+        assert not ekran._przycisk_wyslij.isEnabled()
 
     import sqlite3
 
@@ -866,7 +870,7 @@ def test_podglad_jpk_pokazuje_kontrole_p_wobec_k(
 
     assert len(przechwycone) == 1
     tekst = przechwycone[0]._pole.toPlainText()
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
     assert "P_19" in tekst and "10000" in tekst
     assert "P_51" in tekst and "2300" in tekst
     assert ekran._przycisk_podglad_jpk.isEnabled()
@@ -1156,8 +1160,6 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     """Przycisk „Zamknij próbę wysyłki” pojawia się przy nierozstrzygniętej wysyłce. Adapter
     `zamknij_probe_jpk` wołany jest dopiero po „Tak” w dialogu, z okresem ostatniej wysyłki i pustym
     numerem referencyjnym (pusty numer znaczy deklarację odrzuconą)."""
-    from types import SimpleNamespace
-
     from eliczydlo.gui.screens import vat_jpk as vat_modul
     from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
@@ -1165,8 +1167,9 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranVatJpk(cfg, watek, stan)
     qtbot.addWidget(ekran)
-    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-08")
-    ekran._pokaz_wysylke_nierozstrzygnieta(RuntimeError("bramka nie odpowiedziała"))
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-08", rodzaj="JPK_V7M"
+    )
     assert not ekran._przycisk_zamknij_probe.isHidden()
 
     wolania: list[dict] = []
@@ -1184,3 +1187,205 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
     assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg), "numer_referencyjny": ""}]
+
+
+def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
+    """Odmowa decyzji o zakupie (np. art. 91 ust. 7a przy środku trwałym) i błąd pobrania listy zakupów
+    mają dojść do okna. Przed poprawką `_blad` nie miał gałęzi dla tych poleceń i kończył się `else: return`,
+    więc odmowa i błąd bazy znikały bez komunikatu."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    okna: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    odmowa = NieprawidloweDaneError("Zakup FV/Z1 ma już decyzję z dnia 2026-08-03 (art. 91 ust. 7a).")
+    blad_bazy = RuntimeError("baza zablokowana")
+
+    ekran._blad(vat_modul._POL_ZWIAZEK, odmowa)
+    ekran._blad(vat_modul._POL_ZAKUPY, blad_bazy)
+
+    assert [a[1] for a in okna] == [odmowa, blad_bazy]
+
+
+def test_odrzucenie_okna_potwierdzenia_nie_zleca_wysylki_jpk(qtbot, watek_z_profilem, monkeypatch):
+    """Kliknięcie „Wyślij do e-bramki” z odrzuconym oknem potwierdzenia nie zleca wysyłki: zero zleceń
+    `vat_jpk_wyslij`, zero wierszy w `proba_wysylki_jpk` i `jpk_v7m_wysylka`, przycisk zostaje aktywny.
+    Dialog jest podmieniony na taki, który zwraca Rejected, bo prawdziwy potrzebuje pełnego planu deklaracji.
+    Test pilnuje strażnika `if dialog.exec() != Accepted: return` w `_wyslij`; bez niego zlecenie poszłoby do wątku."""
+    from types import SimpleNamespace
+
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    otwarte: list[str] = []
+
+    class _DialogOdrzucony:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, okres, _dane, _srodowisko, **_k) -> None:
+            otwarte.append(okres)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def tryb_autoryzacji(self):
+            return "dane_autoryzujace"
+
+    monkeypatch.setattr(vat_modul, "PotwierdzenieWysylkiJPKDialog", _DialogOdrzucony)
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    assert ekran._kwartalna is False
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._przycisk_wyslij.setEnabled(True)
+
+    wolania: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wolania.append(a))
+
+    ekran._przycisk_wyslij.click()
+
+    assert otwarte == ["2026-10"]
+    assert [a for a in wolania if a[1] == vat_modul._POL_WYSLIJ] == []
+    assert ekran._przycisk_wyslij.isEnabled()
+    assert watek.conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 0
+    assert watek.conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot, watek_z_profilem, monkeypatch):
+    """Wysyłka za 2026-10 odpada zerwanym połączeniem, a w tym czasie wygenerowano plik za 2026-11. Zdanie stanu 6
+    i zamknięcie próby mają mówić o 2026-10, bo tam wisi próba. Przed poprawką okres brano z ostatnio
+    wygenerowanego pliku, więc zdanie i zamknięcie wskazywały 2026-11 (C099#3)."""
+    from types import SimpleNamespace
+
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    class _DialogZaakceptowany:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, *_a, **_k) -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def tryb_autoryzacji(self):
+            return "dane_autoryzujace"
+
+    monkeypatch.setattr(vat_modul, "PotwierdzenieWysylkiJPKDialog", _DialogZaakceptowany)
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._przycisk_wyslij.setEnabled(True)
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
+    ekran._przycisk_wyslij.click()
+    assert ekran._zlecona_wysylka == ("2026-10", "JPK_V7M")
+
+    # W trakcie wysyłki wygenerowano inny miesiąc: zmienia to wygenerowany plik, nie okres próby.
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-11", dane=None)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    ekran._blad(
+        vat_modul._POL_WYSLIJ,
+        httpx.ConnectError("zerwane połączenie", request=httpx.Request("POST", "https://bramka.test")),
+    )
+
+    assert ekran._okres_stanu == "2026-10"
+    tekst = ekran._etykieta_stan_wysylki.text()
+    assert "2026-10" in tekst
+    assert "2026-11" not in tekst
+
+
+def test_decyzja_o_zakupie_uniewaznia_wygenerowany_plik(qtbot, watek_z_profilem, monkeypatch):
+    """Po ustawieniu albo cofnięciu decyzji o zakupie plik wygenerowany wcześniej nie idzie do bramki: wysyłka
+    wyłączona, plik zdjęty z ekranu, rejestry odświeżone. Przed poprawką przycisk zostawał aktywny, a plik miał
+    stare kwoty (np. bez VAT z zakupu w P_48, co zawyżałoby podatek do zapłaty) (C098#5)."""
+    from types import SimpleNamespace
+
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._ostatni_wynik_v7m = SimpleNamespace(okres="2026-10", dane=None)
+    ekran._przycisk_wyslij.setEnabled(True)
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    wolania: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wolania.append(a))
+
+    ekran._wynik_gotowy(vat_modul._POL_ZWIAZEK, None)
+
+    assert ekran._ostatni_wynik_v7m is None
+    assert not ekran._przycisk_wyslij.isEnabled()
+    assert "wygeneruj JPK ponownie" in ekran._przycisk_wyslij.toolTip()
+    assert any(a[1] == vat_modul._POL_REJESTRY for a in wolania)
+
+
+def test_suma_podatnika_kwartalnego_nie_nazywa_p51_kwota_do_zaplaty(qtbot, watek_kwartalny):
+    """Kwartalnik ogląda rejestry za grudzień: sprzedaż 1000,00 zł netto i 230,00 zł VAT. Suma za miesiąc to P_38
+    230,00 zł. Okno nie może podać P_51 jako „do zapłaty” za miesiąc, bo kwota do zapłaty idzie z deklaracji
+    kwartalnej (C098#6)."""
+    cfg, watek = watek_kwartalny
+    f_sprzedaz = _dodaj_fakture_sprzedazy(
+        watek.conn, numer="FV/2026/7", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(watek.conn, f_sprzedaz)
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-12")
+    qtbot.waitUntil(lambda: "Ewidencja miesiąca" in ekran._etykieta_sumy.text(), timeout=5000)
+
+    tekst = ekran._etykieta_sumy.text()
+    assert "P_51" not in tekst
+    assert "P_38 (należny) za miesiąc: 230,00 zł" in tekst
+
+
+def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
+    """Zwrot nadwyżki i uzasadnienie korekty są dla jednego okresu. Zmiana okresu wraca je do pustych, żeby nie
+    przeszły do pliku za inny miesiąc (C098#7)."""
+    cfg, watek = watek_kwartalny
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText("2026-12")
+    ekran._wybor_zwrotu.setCurrentIndex(ekran._wybor_zwrotu.findData("rozliczeniowy-25"))
+    ekran._pole_uzasadnienia.setText("korekta po fakturze")
+
+    ekran._pole_okres.setText("2026-11")
+
+    assert ekran._wybor_zwrotu.currentData() is None
+    assert ekran._pole_uzasadnienia.text() == ""
+
+
+def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):
+    """Zakup 1000,00 zł netto z VAT 230,00 zł, bez sprzedaży: P_53 wynosi 230,00 zł. Zwrot na rachunek w 25 dni
+    idzie cały do P_54 (230,00 zł) i jest wskazany w polu P_56. Komunikat po generacji mówi to samo co
+    potwierdzenie wysyłki (C098#7)."""
+    cfg, watek = watek_z_profilem
+    f_zakup = _dodaj_fakture_zakupu(watek.conn, netto="1000.00", vat="230.00", data="2026-10-10")
+    rv.zasilanie_zakup(watek.conn, f_zakup, prawo_do_odliczenia="pelne")
+
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(
+        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+        timeout=5000,
+    )
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    ekran._wybor_zwrotu.setCurrentIndex(ekran._wybor_zwrotu.findData("rozliczeniowy-25"))
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
+        lambda *a, **k: komunikaty.append(a[2]),
+    )
+    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+        ekran._przycisk_generuj_v7m.click()
+
+    assert any("Zwrot nadwyżki (P_54): 230,00 zł, wskazany w polu P_56" in tekst for tekst in komunikaty)

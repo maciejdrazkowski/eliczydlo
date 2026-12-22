@@ -580,6 +580,32 @@ def _wymagaj_zgodnosci_pliku_v7k(
         )
 
 
+def _skrot_pliku(xml_bytes: bytes) -> str:
+    """SHA-256 bajtów pliku tak, jak idą do bramki. Trafia do wiersza próby (`sha256_pliku`), a z niego
+    do wiersza złożenia (`skrot_pliku`)."""
+    return hashlib.sha256(xml_bytes).hexdigest()
+
+
+def _wymagaj_nowego_pliku(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
+) -> None:
+    """Plik o tym skrócie, który bramka już przyjęła na tym środowisku (`wyslane` albo `przetworzone`), nie
+    idzie drugi raz: druga wysyłka tego samego pliku to druga deklaracja za ten sam okres w urzędzie (C098#8).
+    Odmowa stoi PRZED wierszem próby, więc nic nie wychodzi i nie zostaje ślad blokujący."""
+    wiersz = conn.execute(
+        f"SELECT id FROM {wysylka} WHERE okres = ? AND srodowisko = ? AND skrot_pliku = ? "
+        "AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (okres, srodowisko, skrot),
+    ).fetchone()
+    if wiersz is not None:
+        raise VatJpkError(
+            f"Ten plik {rodzaj} za {okres} został już przyjęty przez bramkę {srodowisko} "
+            f"(wiersz {wysylka} id={wiersz[0]}). Nic nie wysłano: druga wysyłka tego samego pliku "
+            "dałaby drugą deklarację w urzędzie. UPO tej wysyłki jest w podglądzie UPO.",
+            kod="jpk.plik_juz_wyslany",
+        )
+
+
 @dataclass(frozen=True)
 class _TabeleWysylki:
     """Tabele jednej drogi wysyłki: próba, rejestr złożeń, deklaracja, nazwa operacji w dzienniku
@@ -666,12 +692,12 @@ def _wymagaj_nieprzyjetej_wysylki(
     """Odmowa ponownego wysłania deklaracji, którą bramka produkcyjna już przyjęła (C205#9).
     Zwraca skrót SHA-256 pliku, który zapisze się w próbie, więc odmowa stoi PRZED wierszem próby.
 
-    Na testowej bramce nic nie blokuje: testowe wysyłki są celowo powtarzalne (numer UPO
-    `-TEST-2`, `-TEST-3`), a testowa bramka nie składa deklaracji. Na produkcji złożenie
+    Na testowej bramce ta reguła nic nie blokuje (testowa bramka nie składa deklaracji); ten sam plik
+    zatrzymuje tam `_wymagaj_nowego_pliku`. Na produkcji złożenie
     pierwotne (plik bez `_korekta`) za okres z przyjętą wysyłką to druga deklaracja w urzędzie,
     więc odmowa niezależnie od treści. Korekta, której skrót jest już wśród przyjętych
     wysyłek, to ta sama wysyłka drugi raz."""
-    skrot = hashlib.sha256(xml_bytes).hexdigest()
+    skrot = _skrot_pliku(xml_bytes)
     if srodowisko != "prod":
         return skrot
     przyjete = [
@@ -842,6 +868,9 @@ def wyslij_v7m_i_zapisz(
                 tabela="proba_wysylki_jpk",
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
+            )
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7m_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7M"
             )
             # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
             # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
@@ -1023,6 +1052,9 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml,
                 xml_bytes=xml_bytes,
             )
+            _wymagaj_nowego_pliku(
+                conn, okres, srodowisko, wysylka="jpk_v7k_wysylka", skrot=sha256_pliku, rodzaj="JPK_V7K"
+            )
             # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
             jpk_bramka.sprawdz_przed_sesja(
                 xml_bytes,
@@ -1114,8 +1146,9 @@ def _zapisz_wynik_wysylki(
     with transakcja(conn):
         conn.execute(
             f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
-            f"sciezka_upo, p_51_do_zaplaty) "
-            f"VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+            f"sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
+            f"VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT sha256_pliku FROM {tabele.proba} WHERE id = ?), "
+            f"(SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
             (
                 okres,
                 tryb_autoryzacji,
@@ -1124,6 +1157,7 @@ def _zapisz_wynik_wysylki(
                 wynik.numer_referencyjny,
                 wynik.upo_ref,
                 str(sciezka_upo) if sciezka_upo else None,
+                proba_id,
                 okres,
             ),
         )

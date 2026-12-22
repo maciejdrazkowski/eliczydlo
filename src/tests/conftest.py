@@ -466,6 +466,15 @@ def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ksiegi, "_dzis", lambda: date.max)
 
+
+@pytest.fixture(autouse=True)
+def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zaliczki wspólników liczą się po końcu miesiąca, a testy liczą miesiące 2027 r., które dla zegara CI
+    jeszcze trwają. Odmowę za trwający miesiąc sprawdza `test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki`."""
+    from eliczydlo.uslugi import spolka_cywilna
+
+    monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.

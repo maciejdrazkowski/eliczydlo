@@ -103,7 +103,7 @@
   <div class="narzedzia">
     <div>
       <h3>Integralność bazy</h3>
-      <form method="post" action="/pulpit/integralnosc" hx-post="/pulpit/integralnosc" hx-target="#wynik-integralnosci">
+      <form method="post" action="/pulpit/integralnosc" hx-post="/pulpit/integralnosc" hx-target="#wynik-integralnosci" data-nowy-token>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_integralnosci }}">
         <button type="submit" class="drugorzedny">Sprawdź integralność bazy</button>
@@ -112,7 +112,7 @@
     </div>
     <div>
       <h3>Biała lista (przez kolejkę)</h3>
-      <form method="post" action="/zadania/biala-lista" hx-post="/zadania/biala-lista" hx-target="#zadanie-biala-lista">
+      <form method="post" action="/zadania/biala-lista" hx-post="/zadania/biala-lista" hx-target="#zadanie-biala-lista" data-nowy-token>
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="token_operacji" value="{{ token_bialej_listy }}">
         <label for="nip">NIP kontrahenta</label>

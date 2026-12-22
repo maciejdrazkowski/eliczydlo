@@ -1113,6 +1113,25 @@ def korekty_kwartalu(
     }
 
 
+def _wymagaj_przed_korekta_kosztu(conn: sqlite3.Connection, wiersz: NaliczonyPrzedUtrata, czynnosc: str) -> None:
+    """Korekta kosztu o VAT za miesiąc utraty jest już w KPiR (miesiąc po utracie). Decyzja o związku
+    zmieniłaby P_48 bez odpowiadającej korekty kosztu, a program nie wylicza różnicy, więc odmawia przed
+    zmianą decyzji (zanim P_48 się ruszy)."""
+    miesiac_utraty = wiersz.dzien_utraty.isoformat()[:7]
+    miesiac_korekty = (wiersz.dzien_utraty.replace(day=1) + timedelta(days=32)).replace(day=1).isoformat()[:7]
+    if conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
+        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
+        (miesiac_korekty,),
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Korekta kosztu o VAT za {miesiac_utraty} jest już w KPiR za {miesiac_korekty}. Nie da się "
+            f"{czynnosc} decyzji o związku tego zakupu po jej zaksięgowaniu: program nie wylicza różnicy, "
+            "a P_48 bez odpowiadającej korekty kosztu rozjechałby się z KPiR.",
+            kod="zwiazek.korekta_juz_zaksiegowana",
+        )
+
+
 def _zakup_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> NaliczonyPrzedUtrata:
@@ -1154,6 +1173,7 @@ def ustaw_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} ma już decyzję z dnia {wiersz.data_decyzji.isoformat()}."
@@ -1187,6 +1207,7 @@ def cofnij_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
             if wiersz.data_decyzji is None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} nie ma decyzji do cofnięcia."
