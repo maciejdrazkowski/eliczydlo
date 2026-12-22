@@ -121,8 +121,9 @@ def test_faktura_juz_oplacona_nie_przyjmuje_drugiego_rozdzialu(conn):
     )
     druga = _wydatek(conn, kwota="-1000.00", data="2026-09-06")
 
-    with pytest.raises(BankError):
+    with pytest.raises(BankError) as blad:
         dop.rozdziel_zaplate_zakupu(conn, druga, przydzialy=[(faktura_1, Decimal("1000.00"))])
+    assert blad.value.kod == "bank.faktura_juz_oplacona"
 
     assert _liczba_przydzialow(conn) == 2
 
@@ -165,6 +166,37 @@ def test_rozdzial_odmawia_fakture_z_brutto_niedodatnim(conn):
         dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(zerowa, Decimal("230.00"))])
     assert blad_zerowej.value.kod == "bank.rozdzial_brutto_niedodatnie"
     assert _liczba_przydzialow(conn) == 0
+
+
+def test_przydzialy_ksieguja_reszte_brutto_i_nie_przekrocza_jej(conn):
+    # Faktura 1 000,00 zl. Przydzial 1 230,00 zl przekracza brutto: odmowa, zanim cokolwiek zapisze.
+    # Potem 400,00 zl, 601,00 zl (o zlotowke za duzo: odmowa) i 600,00 zl (dokladnie reszta 600,00 zl).
+    # Ostatnia zaplata 1,00 zl na oplacona w calosci fakture odmawia zatwierdzeniem przypisaniem.
+    faktura = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    za_duzo = _wydatek(conn, kwota="-1230.00", data="2026-09-04")
+    with pytest.raises(BankError) as nadplata:
+        dop.rozdziel_zaplate_zakupu(conn, za_duzo, przydzialy=[(faktura, Decimal("1230.00"))])
+    assert nadplata.value.kod == "bank.nadplata_faktury"
+    assert _liczba_przydzialow(conn) == 0
+
+    czesc_1 = _wydatek(conn, kwota="-400.00", data="2026-09-05")
+    dop.rozdziel_zaplate_zakupu(conn, czesc_1, przydzialy=[(faktura, Decimal("400.00"))])
+
+    czesc_2 = _wydatek(conn, kwota="-601.00", data="2026-09-06")
+    with pytest.raises(BankError) as o_zloty:
+        dop.rozdziel_zaplate_zakupu(conn, czesc_2, przydzialy=[(faktura, Decimal("601.00"))])
+    assert o_zloty.value.kod == "bank.nadplata_faktury"
+    assert _liczba_przydzialow(conn) == 1
+
+    reszta = _wydatek(conn, kwota="-600.00", data="2026-09-07")
+    dop.rozdziel_zaplate_zakupu(conn, reszta, przydzialy=[(faktura, Decimal("600.00"))])
+    assert _liczba_przydzialow(conn) == 2
+
+    jeszcze_grosz = _wydatek(conn, kwota="-1.00", data="2026-09-08")
+    with pytest.raises(BankError) as oplacona:
+        dop.zatwierdz_dopasowanie(conn, jeszcze_grosz, faktura_id=faktura, typ="zakup")
+    assert oplacona.value.kod == "bank.faktura_juz_oplacona"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (jeszcze_grosz,)).fetchone()[0] is None
 
 
 def test_rozdzielonej_zaplaty_nie_rozstrzyga_sie_drugi_raz(conn):

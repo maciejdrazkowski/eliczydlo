@@ -1140,13 +1140,17 @@ def _sprawdz_fakture_dopasowania(
             "WHERE faktura_zakupu_id = ? AND pozycja_id <> ? LIMIT 1",
             (faktura_id, pozycja_id),
         ).fetchone()
-    if faktura["waluta"] == "PLN" and oplacona is not None:
+    # Zakup z brutto dodatnim liczy resztę zawsze, także bez innej zapłaty: przydział nie może przekroczyć brutto.
+    # Korekta zakupu (brutto ujemne) ma zwrot w drugim kierunku, więc jej reszta nie jest tu mierzona.
+    liczy_reszte_zakupu = typ == "zakup" and _dec(faktura["brutto"]) > 0
+    if faktura["waluta"] == "PLN" and (oplacona is not None or liczy_reszte_zakupu):
         # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
         # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
         reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
         if reszta is None:
+            pozycja_platnosci = "" if oplacona is None else f" (pozycja wyciągu id={oplacona[0]})"
             raise BankError(
-                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
+                f"Faktura {faktura['numer']} w złotych jest już opłacona{pozycja_platnosci}. "
                 "Przypisanie nie zostało zapisane.",
                 kod="bank.faktura_juz_oplacona",
             )
@@ -1160,15 +1164,21 @@ def _sprawdz_fakture_dopasowania(
 
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje od brutto wpłaty z pozycji wyciągu
+    i przydziały rozdziału (`wyciag_pozycja_przypisanie_zakup`), bo obie drogi opłacają tę samą fakturę."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
         return rozrachunki.reszta_do_zaplaty(conn, wiersz)
     brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
-    wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
-    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    wplacone = [abs(_dec(w[0])) for w in conn.execute(
+        "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
+        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    )]
+    reszta = brutto - sum(wplacone + rozdzielone, Decimal("0"))
     return reszta if reszta > 0 else None
 
 
