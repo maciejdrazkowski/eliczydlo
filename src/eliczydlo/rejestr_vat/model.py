@@ -753,7 +753,7 @@ def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
 def okres_zamkniety(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy wiersz za `okres` jest już w złożonym pliku JPK albo w wysyłce bez wyniku. Wtedy program
     go nie zmienia ani nie usuwa, bo urząd ma już ten plik (ta sama reguła dla nabyć i dowodów)."""
-    return _jpk_zlozony_od(conn, okres) or _wysylka_w_drodze_od(conn, okres)
+    return jpk_zlozony_od(conn, okres) or _wysylka_w_drodze_od(conn, okres)
 
 
 def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:
