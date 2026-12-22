@@ -578,6 +578,7 @@ def test_dialog_kwartalny_bez_metody_kasowej_odmawia_a_tak_przechodzi(qtbot, mon
     dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("kwartalna"))
     dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
     dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    dialog._obowiazuje_od.setText("2026-01-01")
     dialog._forma.setCurrentIndex(dialog._forma.findData("liniowy"))
     dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
     ostrzezenia: list[str] = []
