@@ -353,6 +353,21 @@ def test_jpk_odmawia_importu_bez_wiersza_gdy_podatnik_jest_czynny(cfg, conn):
     assert blad.value.kod == "rejestr_vat.import_uslug_bez_wiersza"
 
 
+def test_korekta_po_zmianie_odswieza_plik_kpir_roku(cfg, conn):
+    """Zmiana „pelne” na „brak” dopisuje korektę kosztu do KPiR. Plik `kpir-2026.csv` z eksportu po dodaniu faktury
+    nie ma jej, a po zmianie ma ją od razu, bez czekania na następną operację, która go przepisze."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    wynik = _dodaj(cfg, conn, _REKLAMA_BIEZACA, odliczenie="pelne")
+    assert wynik.eksport, "po dodaniu faktury program musi wyeksportować KPiR"
+    assert not any(b"Korekta kosztu o VAT importu" in sciezka.read_bytes() for sciezka in wynik.eksport)
+
+    zakupy_zagraniczne.ustaw_odliczenie(
+        cfg, conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
+    )
+
+    assert any(b"Korekta kosztu o VAT importu" in sciezka.read_bytes() for sciezka in wynik.eksport)
+
+
 def _zasiej_wpis_sprzed_klucza(conn, faktura_zakupu_id: int, *, kol15: str | None = None) -> None:
     """Wpis taki, jaki zapisało wydanie 0.1.0: w dzienniku nie ma `vat_nieodliczony`, a prawo importu jest puste
     (migracja 0216 przyszła później). `kol15` nadpisuje koszt KPiR, gdy trzeba zasymulować inny zapis."""

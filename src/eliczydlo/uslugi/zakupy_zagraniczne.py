@@ -376,27 +376,28 @@ def _korekta_kosztu_po_zmianie(
     proporcja: Decimal | None,
     *,
     vat_podany: Decimal | None,
-) -> None:
+) -> int | None:
     """Zmiana prawa do odliczenia zaksięgowanego importu przelicza koszt KPiR jawnym wpisem korygującym
     (`kpir.model.zaksieguj_korekte_kosztu_vat`, ten sam mechanizm co korekta po utracie zwolnienia).
     VAT, który przestaje być odliczony, wchodzi do kosztu; VAT, który wraca do odliczenia, z kosztu schodzi.
     Wpis idzie w miesiącu KPiR, w którym stoi koszt faktury, a nie w miesiącu obowiązku VAT: obowiązek należy
     do rejestru. Zamknięty miesiąc odmawia komunikatem z `wymagaj_miesiac_otwarty`.
     Zakup spoza KSeF bez wpisu KPiR nie ma czego korygować. Ile VAT jest w koszcie, czyta się z zapisu
-    księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa."""
+    księgowania i poprzednich korekt tej faktury (`_vat_zaksiegowany`), a nie z dzisiejszego prawa.
+    Zwraca rok korekty, gdy wpis KPiR powstał, albo `None`, gdy nic nie trzeba było korygować."""
     wiersz = conn.execute(
         "SELECT status_ksiegowania, podatek_import_pln, numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None or wiersz[0] != "zaksiegowana" or wiersz[1] is None:
-        return
+        return None
     podatek = Decimal(wiersz[1])
     v_przed = _vat_zaksiegowany(conn, faktura_zakupu_id, podatek, vat_podany)
     v_po = _vat_nieodliczony_wg_prawa(podatek, prawo, None if proporcja is None else str(proporcja))
     # Dodatnia kwota zmniejsza koszt (VAT znów odliczony), ujemna go zwiększa (VAT przestał być odliczony).
     zmiana = v_przed - v_po
     if zmiana == 0:
-        return
+        return None
     # Środek trwały: korekta zmieniłaby jego wartość początkową, więc taką zmianę program odmawia. Zmiana zerowa
     # (np. pierwszy wybór prawa, który niczego w koszcie nie zmienia) przechodzi bez korekty.
     srodek = conn.execute(
@@ -424,6 +425,7 @@ def _korekta_kosztu_po_zmianie(
             f"{kierunek} o {kwota} zł"
         ),
     )
+    return rok
 
 
 def ustaw_odliczenie(
@@ -451,6 +453,7 @@ def ustaw_odliczenie(
     Rok do proporcji z art. 90 to rok obowiązku podatkowego. Faktura sprzed migracji 0144 go nie ma,
     więc bierze się okres jej wiersza w rejestrze VAT: miesiąc, w którym import wykazano w JPK.
     Brak obu to odmowa, bo program nie zgaduje roku."""
+    rok_korekty: int | None = None
     with operacja(conn, kontekst), transakcja(conn):
         czy_art17 = conn.execute(
             "SELECT art17_dostawa FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
@@ -498,7 +501,7 @@ def ustaw_odliczenie(
         zmiana = zapisane_prawo != prawo or _proporcja_inna(zapisana_proporcja, proporcja)
         if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
-        _korekta_kosztu_po_zmianie(
+        rok_korekty = _korekta_kosztu_po_zmianie(
             conn,
             faktura_zakupu_id,
             prawo,
@@ -513,6 +516,10 @@ def ustaw_odliczenie(
             podstawa_czesciowego=podstawa_czesciowego,
             udzial_pojazdu=udzial,
         )
+    if rok_korekty is not None:
+        # Korekta idzie do KPiR, więc plik KPiR roku korekty odwieża się po zatwierdzeniu, jak po każdym zapisie księgi.
+        with operacja(conn, kontekst):
+            eksportuj_po_zmianie(cfg, conn, rok_korekty)
 
 
 _KOD_ART17 = "rejestr_vat.zakup_towaru_art17"
