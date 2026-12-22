@@ -193,7 +193,8 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
         "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
     }
-    # M1: zmiana ceny PO migawce nie zmienia wiersza faktury.
+    # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
+    # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
     uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
     assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
 
@@ -830,7 +831,14 @@ def test_plan_na_ksiegach_handlowych_wystawia_dekretuje_i_zasila_rejestr_vat(spo
         ("700", "Ma", Decimal("6000.00")),
         ("221", "Ma", Decimal("1380.00")),
     ]
+    # Rozrachunek na koncie 200 niesie termin z planu (10.03 + 14 dni) i kwotę brutto 7380.00 (738000 groszy).
     assert wynik.rozrachunek_id is not None
+    termin, kwota_grosze = conn.execute(
+        "SELECT r.termin, z.kwota_grosze FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+        "WHERE r.id = ?",
+        (wynik.rozrachunek_id,),
+    ).fetchone()
+    assert (termin, kwota_grosze) == ("2027-03-24", 738000)
     assert wynik.rejestr_vat_id > 0
     status, numer = conn.execute(
         "SELECT status, numer FROM plan_faktury WHERE id = ?", (plan_id,)
@@ -891,6 +899,13 @@ def test_wznow_planu_spolki_dokoncza_dekretacje(spolka):
         "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     ).fetchone()[0] == 1
+    # Termin rozrachunku z wznowienia: 10.03.2027 + 14 dni = 24.03.2027, kwota 7380.00 (738000 groszy).
+    termin, kwota_grosze = conn.execute(
+        "SELECT r.termin, z.kwota_grosze FROM rozrachunek AS r JOIN zapis AS z ON z.id = r.zapis_id "
+        "WHERE z.dekret_id = ?",
+        (int(dekret["id"]),),
+    ).fetchone()
+    assert (termin, kwota_grosze) == ("2027-03-24", 738000)
 
 
 def test_podobna_przygotowuje_plan_a_wystaw_z_planu_wystawia_i_ksieguje(repo, capsys):
@@ -2010,3 +2025,41 @@ def test_plan_podobnej_z_faktury_w_walucie_albo_oss_odmawia_zapisu(repo, capsys)
     assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 1
     assert "walucie obcej albo w procedurze OSS" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT count(*) AS n FROM plan_faktury")[0]["n"] == 0
+
+
+def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
+    """Migawka ceny: szablon z `--z-kartoteki` zapisuje cenę z chwili zapisu. Zmiana ceny w kartotece
+    po zapisie nie wchodzi do planu z `cykliczne uruchom`, a na fakturę idzie cena z planu.
+    Oczekiwane liczone ręcznie: pozycja z kartoteki 120,00 netto, ilość 1, plan ma 120.00, a nie 99.00."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "pozycje", "dodaj", "--nazwa", "Media wspólne", "--jm", "mies",
+        "--cena", "120.00", "--stawka", "23",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "cykliczne", "dodaj", "--nazwa", "Najem biura",
+        "--nip", NIP_NABYWCY, "--nazwa-nabywcy", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--tryb-vat", "vat", "--miejsce", "Warszawa",
+        "--sprzedawca-adres-l1", "ul. Własna 1", "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--termin-dni", "7", "--gtu", "12,01", "--tp",
+        "--z-kartoteki", "1:1",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+    ) == 0
+    assert _uruchom(repo, "pozycje", "cena", "--id", "1", "--cena", "99.00") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "cykliczne", "uruchom", "--do", "2026-03-31") == 0
+    plany = _zapytaj(repo, "SELECT pozycje FROM plan_faktury ORDER BY id")
+    assert len(plany) == 2
+    pozycje = json.loads(plany[0]["pozycje"])
+    assert pozycje[1]["nazwa"] == "Media wspólne"
+    assert pozycje[1]["cena_netto"] == "120.00"
