@@ -176,6 +176,18 @@ def dla_umowy_w_miesiacu(
     return tuple(_z_wiersza(w) for w in wiersze)
 
 
+def wyrownanie_do_wyplaty_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
+    """Suma wyrównań do 100 % (art. 31 ust. 4) tej umowy, które idą na listę za `miesiac_naleznosci`. Wyrównanie
+    zapisane na wierszu z pierwszego roku życia dziecka wchodzi na listę miesiąca wniosku, jak zasiłek płatnika."""
+    wiersze = conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? "
+        "AND wyrownanie_macierzynskiego IS NOT NULL",
+        (umowa_id, miesiac_naleznosci),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
 def dla_osoby_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -> tuple[ZasilekZus, ...]:
     """Zasiłki wszystkich umów tej osoby z pierwszego do ostatniego dnia roku kalendarzowego.
 

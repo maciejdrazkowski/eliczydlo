@@ -958,10 +958,12 @@ def test_314_grudzien_31_dni_zapisuje_sie_art_7_ustawy_wypadkowej(tmp_path, conn
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "4458.32")
 
 
-def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(tmp_path, conn, kontekst):
-    # Poród 20.10.2025: pierwszy rok życia kończy się 20.10.2026. Listopad 2026, 30 dni, art. 30a: 81,5 % z podstawy
-    # 4314,50 to 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32. Wyrównanie do 100 % (art. 31 ust. 4) to 18,5 %:
-    # 4314,50 × 0,185 = 798,1825 → 798,18, zapisane w osobnej kolumnie, nie w kwocie.
+def test_311_wyrownanie_z_wnioskiem_idzie_na_liste_miesiaca_wniosku_nie_w_kwocie(tmp_path, conn, kontekst):
+    # Poród 20.11.2025: pierwszy rok życia kończy się 20.11.2026. Zasiłek 311 art. 30a za 11.2026 (pierwszy rok, 30 dni,
+    # podstawa 4314,50 z 12 list przed listopadem): 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32, bez wyrównania.
+    # Wniosek wpisany z zasiłkiem za 12.2026 (po pierwszym roku, 30 dni): wyrównanie do 100 % to 18,5 %:
+    # 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18. Zapisane na zasiłku listopadowym, z miesiącem listy grudniowej.
+    # Lista grudnia: 3516,32 (zasiłek grudnia) + 798,18 = 4314,50 = 100 % podstawy za 30 dni.
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
@@ -974,15 +976,41 @@ def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(
             wariant_wniosku="art_30a",
             okres_od_tekst="2026-11-01",
             okres_do_tekst="2026-11-30",
-            data_porodu_tekst="2025-10-20",
-            wniosek_30a_data_tekst="2025-10-25",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
             wyrownanie_do_100=True,
         ),
     )
-    assert conn.execute("SELECT kwota, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchone() == (
-        "3516.32",
-        "798.18",
-    )
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, kwota, wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci "
+        "FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [
+        ("2026-11", "3516.32", "798.18", "2026-12"),
+        ("2026-12", "3516.32", None, None),
+    ]
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_grudnia = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_grudnia) == Decimal("4314.50")
 
 
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
