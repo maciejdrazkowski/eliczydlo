@@ -113,10 +113,46 @@ def test_duplikat_po_numerze_i_nipie_jest_pomijany(srodowisko):
     assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
 
 
+def test_dwa_eksporty_tej_samej_faktury_w_partii_drugi_jest_duplikatem(srodowisko):
+    """Dwa pliki tej samej faktury (różne nazwy, te same bajty) w jednej partii: pierwszy wchodzi,
+    drugi jest duplikatem z tej partii. Gdyby podgląd nie uwzględniał partii, oba dostałyby stan
+    „nowa" i zatwierdzenie padłoby na UNIQUE (numer, nabywca_nip, data_wystawienia)."""
+    cfg, conn = srodowisko
+    xml = faktura_xml("FV/2025/1")
+    partia = _partia(("a.xml", xml), ("a (1).xml", xml))
+
+    podglad = podglad_faktur_fa3(cfg, conn, partia)
+    assert [w.stan for w in podglad.wiersze] == ["nowa", "duplikat"]
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+
+    assert [w.numer for w in wynik.importowane] == ["FV/2025/1"]
+    assert wynik.pominiete_duplikaty == ("FV/2025/1",)
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
+
+
+def test_w_partii_ten_sam_numer_data_i_nabywca_z_inna_trescia_odmawia_calosci(srodowisko):
+    """Ten sam numer, data i nabywca w jednej partii, ale inna treść pliku: to nie duplikat, tylko
+    konflikt. Podgląd oznacza drugi plik jako odmowę i zatwierdzenie nie zapisuje nic."""
+    cfg, conn = srodowisko
+    partia = _partia(
+        ("a.xml", faktura_xml("FV/2025/1")),
+        ("a (1).xml", faktura_xml("FV/2025/1", termin_platnosci=None)),
+    )
+
+    podglad = podglad_faktur_fa3(cfg, conn, partia)
+    assert [w.stan for w in podglad.wiersze] == ["nowa", "odmowa"]
+
+    with pytest.raises(NieprawidloweDaneError, match="nieczytelne"):
+        zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 0
+
+
 def test_faktura_bez_nip_nabywcy_idzie_do_rejestru_i_ma_swojego_duplikata(srodowisko):
     """BrakID (konsument albo firma z UE bez NIP) wchodzi do rejestru z pustym `nabywca_nip`
     i nie blokuje partii. Druga faktura o tym numerze bez NIP jest duplikatem: NULL w UNIQUE
-    nie rozdzieli dwóch takich samych wierszy, więc strażą jest indeks po COALESCE."""
+    nie rozdzieli dwóch takich samych wierszy, więc strażą jest częściowy indeks
+    `ux_faktura_import_bez_nip` (numer, identyfikator, nazwa, data wystawienia; migracja 0329)."""
     cfg, conn = srodowisko
     partia = _partia(
         ("a.xml", faktura_xml("FV/2025/1", nabywca_brak_id=True)),
@@ -136,12 +172,17 @@ def test_faktura_bez_nip_nabywcy_idzie_do_rejestru_i_ma_swojego_duplikata(srodow
     )
 
     assert drugi_raz.pominiete_duplikaty == ("FV/2025/1",)
-    with pytest.raises(sqlite3.IntegrityError):
+    # Kopia wiersza bez NIP-u ma identyfikator, więc CHECK przechodzi i zatrzymuje ją dopiero
+    # częściowy indeks ux_faktura_import_bez_nip.
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
         conn.execute(
-            "INSERT INTO faktura_import (numer, nabywca_nip, rok, data_wystawienia, sprzedawca_nip, "
-            "nabywca_nazwa, netto, vat, brutto, sciezka_xml, plik_sha256) "
-            "VALUES ('FV/2025/1', NULL, 2025, '2025-03-14', '1122003017', 'X', '1', '0', '1', 'x', 'x')"
+            "INSERT INTO faktura_import (numer, nabywca_nip, nabywca_identyfikator, rok, data_wystawienia, "
+            "sprzedawca_nip, nabywca_nazwa, netto, vat, brutto, sciezka_xml, plik_sha256) "
+            "SELECT numer, nabywca_nip, nabywca_identyfikator, rok, data_wystawienia, sprzedawca_nip, "
+            "nabywca_nazwa, netto, vat, brutto, sciezka_xml, plik_sha256 FROM faktura_import "
+            "WHERE numer = 'FV/2025/1' AND nabywca_nip IS NULL"
         )
+    assert conn.execute("SELECT count(*) FROM faktura_import WHERE numer = 'FV/2025/1'").fetchone()[0] == 1
 
 
 def test_podglad_pokazuje_konflikt_numeru_jako_uwage_bez_odmowy(srodowisko):
