@@ -203,7 +203,7 @@ from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
-from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
+from eliczydlo.rejestr_vat.model import PodstawaCzesciowego, PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -2336,6 +2336,7 @@ def zaksieguj_fakture_zakupu(
     # `Decimal` gotowy z wyniku usługi (ekran go nie liczy); typ tylko
     # w adnotacji — patrz blok `TYPE_CHECKING` na górze modułu.
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     # Limit z art. 23 ust. 1 pkt 47a: wszystkie trzy pola albo żadne (`uslugi.kpir.leasing_samochodu_z_pol`).
     leasing_wartosc_samochodu: Decimal | None = None,
@@ -2351,6 +2352,7 @@ def zaksieguj_fakture_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
             leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem
@@ -2677,6 +2679,8 @@ def zadekretuj_fakture_zakupu(
     # BEZ wartości domyślnej.
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    # Źródło proporcji przy `czesciowe`; przy innym prawie `None`. Brak przy `czesciowe` odmawia usługa.
+    podstawa_czesciowego: PodstawaCzesciowego | None = None,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
 ) -> WynikDekretacjiZakupu:
@@ -2696,6 +2700,7 @@ def zadekretuj_fakture_zakupu(
         termin=termin,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
@@ -2712,6 +2717,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
@@ -2735,6 +2741,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
         proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,

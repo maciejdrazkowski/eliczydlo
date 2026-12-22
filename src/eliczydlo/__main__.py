@@ -625,6 +625,7 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             kolumna_kosztu=args.kolumna,
             odliczenie=None if args.odliczenie == "przepis" else args.odliczenie,
             proporcja=proporcja,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly,
             leasing_samochodu=uslugi_kpir.leasing_samochodu_z_pol(
                 parsuj_kwote(args.leasing_wartosc_samochodu) if args.leasing_wartosc_samochodu else None,
@@ -1442,6 +1443,7 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             termin=date.fromisoformat(args.termin),
             odliczenie=args.odliczenie,
             proporcja=proporcja,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly == "tak",
             konto_zaliczek=args.konto_zaliczek,
             zaliczki=tuple(args.zaliczki or ()),
@@ -16592,6 +16594,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.rejestr_vat.model import PODSTAWY_CZESCIOWEGO
+
     zaksieguj_parser = kpir_sub.add_parser("zaksieguj", help="zaksięguj wpis do KPIR")
     zaksieguj_sub = zaksieguj_parser.add_subparsers(dest="zaksieguj_typ")
 
@@ -16620,6 +16624,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--proporcja",
         default=None,
         help="prewspółczynnik/współczynnik (0<p<1) — wymagane tylko z --odliczenie czesciowe",
+    )
+    zakup_parser.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90 (art. 90 ust. 4), "
+            "szacunek_ust8 (art. 90 ust. 8), pojazd_86a (połowa VAT z pojazdu, art. 86a), "
+            "prewspolczynnik_86_2a (art. 86 ust. 2a)"
+        ),
     )
     zakup_parser.add_argument(
         "--srodek-trwaly",
@@ -17270,6 +17284,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--proporcja",
         default=None,
         help="prewspółczynnik/współczynnik (0<p<1) — wymagane tylko z --odliczenie czesciowe",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90, szacunek_ust8, "
+            "pojazd_86a albo prewspolczynnik_86_2a; bez wyboru program odmawia, nie zgaduje"
+        ),
     )
     ksiegi_dekret_zakup.add_argument(
         "--srodek-trwaly",
