@@ -629,6 +629,12 @@ def rozstrzygnij_recznie(
 
     proba = wczytaj_probe(conn, proba_id)
 
+    if not doszla and (nr_ksef or "").strip():
+        # Numer KSeF przy „nie doszła” to sprzeczność w danych człowieka. Cicha zmiana na „nie doszła”
+        # zamknęłaby próbę, a ponowna wysyłka dałaby drugą fakturę w KSeF, więc odmowa przed zapisem.
+        raise KsefError(
+            f"Faktura {proba['numer']} ma podany numer KSeF, a rozstrzygnięcie mówi, że NIE doszła. "
+            "Podaj albo `--doszla` z numerem, albo numer KSeF usuń.", kod="ksef.rozstrzygnij")
     if doszla and not (nr_ksef or "").strip():
         raise KsefError(
             f"Uznanie faktury {proba['numer']} za wysłaną wymaga numeru KSeF "

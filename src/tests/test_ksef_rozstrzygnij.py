@@ -547,6 +547,29 @@ def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypat
             potwierdzono=True,
         )
 
+def test_recznie_nie_doszla_z_numerem_ksef_jest_odmowa(cfg, conn, monkeypatch):
+    """C159#6: `--nie-doszla --nr-ksef X` to sprzeczne dane. Przed poprawką numer był cicho pomijany, próba
+    zamykała się jako „nie doszła” i ponowna wysyłka dawała drugą fakturę w KSeF. Teraz odmowa i próba
+    zostaje otwarta. Kwota nie dotyczy."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="NIE doszła"):
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba_id,
+            doszla=False,
+            nr_ksef=_KSEF_NUMBER,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            potwierdzono=True,
+        )
+
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+
+
 def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     """Usterka, przez którą zabezpieczenie z migracji 0014 nie działało na
     ścieżce offline24: dosyłka wstawiała nowy wiersz próby i wysyłała, nie
