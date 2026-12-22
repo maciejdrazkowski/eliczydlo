@@ -74,7 +74,7 @@ def _formularz_zal(csrf: str, **zmiany: str) -> dict[str, str]:
 @DWA_TORY
 def test_zal_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, forma_prawna):
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
-    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}")
+    dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", gtu="12", tp="tak", zalacznik_15="tak")
 
     pierwszy = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
     drugi = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
@@ -86,6 +86,10 @@ def test_zal_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, fo
     assert parametry["rodzaj"] == "ZAL" and parametry["rok"] == 2026
     assert parametry["kwota_zaplaty"] == "1230,00" and parametry["stawka"] == "23"
     assert parametry["nabywca_nip"] == "1111111111"
+    assert (parametry["gtu"], parametry["tp"]) == ("12", True)
+    assert parametry["pozycje"][0]["zalacznik_15"] is True
+    # Niezaznaczone pole idzie jako fałsz, a nie jako napis „nie”.
+    assert parametry["pola"]["usluga_budowlana"] is False
     # strona niczego nie wystawiła: numer rezerwuje dopiero worker
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 

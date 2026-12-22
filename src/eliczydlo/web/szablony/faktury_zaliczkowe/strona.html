@@ -34,6 +34,10 @@
     {{ pole("pozycja_jm", "Jednostka miary", wartosc="szt") }}
     {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
     {{ pole("pozycja_stawka_vat", "Stawka VAT", wartosc="23") }}
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="zalacznik_15" value="tak"> Towar albo usługa z załącznika nr 15 (powyżej 15 000 zł brutto obowiązkowa podzielona płatność)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
+    {{ pole("gtu", "Kody GTU po przecinku, np. 12 (puste: bez GTU)", wymagane=False) }}
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="tp" value="tak"> Podmiot powiązany (oznaczenie TP)</label></p>
     <h3>Zaliczka (tylko dla ZAL)</h3>
     {{ pole("kwota_zaplaty", "Kwota otrzymanej zapłaty brutto", wymagane=False, tryb="decimal") }}
     {{ pole("stawka_zaliczki", "Stawka VAT zaliczki", wymagane=False) }}

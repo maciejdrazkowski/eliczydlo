@@ -112,6 +112,10 @@ def wystaw(
     data_otrzymania: str = Form(""),
     zaliczki: str = Form(""),
     termin: str = Form(""),
+    gtu: str = Form(""),
+    tp: str = Form(""),
+    zalacznik_15: str = Form(""),
+    usluga_budowlana: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -135,7 +139,7 @@ def wystaw(
             "nabywca_adres_l1": nabywca_adres_l1,
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
-            "usluga_budowlana": "nie",
+            "usluga_budowlana": usluga_budowlana == "tak",
         }
         pozycje = [
             {
@@ -144,7 +148,7 @@ def wystaw(
                 "jm": pozycja_jm,
                 "cena_netto": pozycja_cena_netto,
                 "stawka_vat": pozycja_stawka_vat,
-                "zalacznik_15": "nie",
+                "zalacznik_15": zalacznik_15 == "tak",
             }
         ]
         parametry: dict[str, Any] = {
@@ -154,6 +158,8 @@ def wystaw(
             "srodowisko": srodowisko,
             "pola": pola,
             "pozycje": pozycje,
+            "gtu": gtu.strip(),
+            "tp": tp == "tak",
         }
         if rodzaj == "ZAL":
             # Pusta kwota, stawka albo data otrzymania nie dostaje wartości zastępczej (data wystawienia

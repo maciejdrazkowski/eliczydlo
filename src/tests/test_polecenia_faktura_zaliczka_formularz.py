@@ -113,7 +113,7 @@ def cfg(tmp_path) -> Konfiguracja:
     )
 
 
-def _wystaw_zal(cfg, conn, pola: dict, *, data_otrzymania: str | None = "2026-09-01"):
+def _wystaw_zal(cfg, conn, pola: dict, *, data_otrzymania: str | None = "2026-09-01", **oznaczenia):
     with _klient_bez_sesji_ksef() as klient:
         return polecenia.wystaw_zaliczke_z_formularza(
             cfg,
@@ -129,6 +129,7 @@ def _wystaw_zal(cfg, conn, pola: dict, *, data_otrzymania: str | None = "2026-09
             stawka="23",
             data_otrzymania=data_otrzymania,
             tryb="offline",
+            **oznaczenia,
             http=klient,
         )
 
@@ -168,6 +169,25 @@ def test_pole_sprzeczne_z_torem_krajowym_to_odmowa_przed_numeracja(cfg, conn, po
     pola = {**POLA, pole: wartosc}
     with pytest.raises(BladFormularzaFakturyError, match="tylko krajowe"):
         _wystaw_zal(cfg, conn, pola)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_gtu_i_tp_zaliczki_trafiaja_do_rejestru_vat(cfg, conn):
+    """Oznaczenia idą do JPK z wiersza rejestru, więc zaliczka ma je tak samo jak zwykła faktura."""
+    wynik = _wystaw_zal(cfg, conn, dict(POLA), gtu="12", tp=True)
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()
+    assert wiersz["gtu_12"] == 1 and wiersz["gtu_01"] == 0
+    assert wiersz["tp"] == 1
+
+
+def test_zly_kod_gtu_i_napis_zamiast_wyboru_odmawiaja_przed_numeracja(cfg, conn):
+    """Kod GTU spoza listy i „nie” jako napis (`bool("nie")` to prawda) nie wchodzą na fakturę."""
+    with pytest.raises(BladFormularzaFakturyError):
+        _wystaw_zal(cfg, conn, dict(POLA), gtu="99")
+    with pytest.raises(BladFormularzaFakturyError, match="tak albo nie"):
+        _wystaw_zal(cfg, conn, {**POLA, "usluga_budowlana": "nie"})
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
 
 

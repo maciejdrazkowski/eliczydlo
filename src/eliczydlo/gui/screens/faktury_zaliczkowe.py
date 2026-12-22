@@ -9,6 +9,7 @@ Odmowa dla spółki pada w adapterze, PRZED numeracją.
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -82,6 +83,14 @@ class EkranFakturyZaliczkowej(QWidget):
         self._stawka_zaliczki = QLineEdit()
         self._data_otrzymania = QLineEdit()
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
+        self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
+        self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
+        self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
+        self._gtu = QLineEdit()
+        self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
+        self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
+        self._termin = QLineEdit()
+        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
@@ -102,10 +111,15 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Cena netto zamówienia", self._pozycja_cena)
         formularz.addRow("Stawka VAT", self._pozycja_stawka)
         formularz.addRow("Tryb VAT", self._tryb_vat)
+        formularz.addRow("", self._zalacznik_15)
+        formularz.addRow("", self._usluga_budowlana)
+        formularz.addRow("Kody GTU", self._gtu)
+        formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
+        formularz.addRow("Termin płatności (ROZ w spółce)", self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -200,7 +214,7 @@ class EkranFakturyZaliczkowej(QWidget):
                 "jm": self._pozycja_jm.text(),
                 "cena_netto": self._pozycja_cena.text(),
                 "stawka_vat": self._pozycja_stawka.text(),
-                "zalacznik_15": False,
+                "zalacznik_15": self._zalacznik_15.isChecked(),
             }
         ]
         pola = {
@@ -213,7 +227,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "nabywca_adres_l1": self._adres_l1.text(),
             "nabywca_adres_l2": self._adres_l2.text(),
             "tryb_vat": self._tryb_vat.currentText(),
-            "usluga_budowlana": False,
+            "usluga_budowlana": self._usluga_budowlana.isChecked(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
@@ -231,6 +245,9 @@ class EkranFakturyZaliczkowej(QWidget):
             "stawka": stawka,
             "data_otrzymania": data_otrzymania,
             "zaliczki": zaliczki,
+            "termin": self._termin.text().strip(),
+            "gtu": self._gtu.text().strip(),
+            "tp": self._tp.isChecked(),
         }
         # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)

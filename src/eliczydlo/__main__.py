@@ -4429,6 +4429,17 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
             "[ksef].srodowisko_domyslne — jawne potwierdzenie, dokąd pójdzie następna faktura"
         ),
     )
+    parser.add_argument(
+        "--gtu", default=None, metavar="01,02,...", help="kody GTU, oddzielone przecinkami (oznaczenie w JPK)"
+    )
+    parser.add_argument(
+        "--tp", action="store_true", help="nabywca jest podmiotem powiązanym (oznaczenie TP w JPK)"
+    )
+    parser.add_argument(
+        "--usluga-budowlana",
+        action="store_true",
+        help="usługa budowlana lub budowlano-montażowa (termin wystawienia z art. 106i ust. 3 pkt 1 ustawy o VAT)",
+    )
 
 
 def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
@@ -4468,6 +4479,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                     raise FakturyError(f"Nie ma faktury zaliczkowej {numer}.", kod="faktury.zaliczka_nieznana")
                 ids.append(id_zaliczki)
             zaliczki_ids = tuple(ids)
+        kody_gtu = klienci_polecenia.kody_gtu_z_formularza(args.gtu or "")
         sprzedawca_nip, sprzedawca_nazwa = formularze_faktury.sprzedawca_z_konfiguracji(cfg)
         zbuduj_dane = formularze_faktury.przygotuj_dane_faktury(
             formularze_faktury.PolaFaktury(
@@ -4483,7 +4495,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 nabywca_adres_l1=args.adres_l1,
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
-                usluga_budowlana=False,
+                usluga_budowlana=args.usluga_budowlana,
                 termin_platnosci=None,
             ),
             pozycje,
@@ -4507,6 +4519,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             zaliczka=zaliczka,
             zaliczki_ids=zaliczki_ids,
             termin=date.fromisoformat(args.termin) if args.termin else None,
+            gtu=kody_gtu,
+            tp=args.tp,
             tryb=args.tryb,
         )
     except FakturaOdrzuconaError as e:

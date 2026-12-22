@@ -849,6 +849,13 @@ def _wiersze_pozycji_z_formularza(
     return wiersze
 
 
+def _usluga_budowlana(wartosc: object) -> bool:
+    """Tylko wartość logiczna: `bool("nie")` dałoby „tak” i późniejszy termin wystawienia faktury."""
+    if not isinstance(wartosc, bool):
+        raise BladFormularzaFakturyError("usluga_budowlana", f"oczekiwano tak albo nie, otrzymano {wartosc!r}.")
+    return wartosc
+
+
 def _przygotuj_dane_z_formularza(
     cfg: Konfiguracja,
     *,
@@ -895,7 +902,7 @@ def _przygotuj_dane_z_formularza(
             nabywca_adres_l1=str(pola["nabywca_adres_l1"]),
             nabywca_adres_l2=str(pola["nabywca_adres_l2"]),
             tryb_vat=str(pola["tryb_vat"]),
-            usluga_budowlana=bool(pola.get("usluga_budowlana", False)),
+            usluga_budowlana=_usluga_budowlana(pola.get("usluga_budowlana", False)),
             termin_platnosci=termin,
             waluta=str(pola["waluta"]),
             nabywca_kod_kraju=str(pola["nabywca_kod_kraju"]),
@@ -947,6 +954,8 @@ def wystaw_zaliczke_lub_rozliczenie(
     zaliczka: DaneZaliczkiFaktury | None = None,
     zaliczki_ids: tuple[int, ...] = (),
     termin: date | None = None,
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -997,6 +1006,8 @@ def wystaw_zaliczke_lub_rozliczenie(
             termin=termin,
             tryb=tryb,
             srodowisko=srodowisko,
+            gtu=gtu,
+            tp=tp,
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             http=http,
@@ -1010,6 +1021,8 @@ def wystaw_zaliczke_lub_rozliczenie(
         nabywca_nip=nabywca_nip,
         tryb=tryb,
         srodowisko=srodowisko,
+        gtu=gtu,
+        tp=tp,
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
         http=http,
@@ -1099,6 +1112,8 @@ def wystaw_zaliczke_z_formularza(
     data_otrzymania: str | None = None,
     zaliczki: str = "",
     termin: str = "",
+    gtu: str = "",
+    tp: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1116,6 +1131,7 @@ def wystaw_zaliczke_z_formularza(
     # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
     # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
     pola = _pola_krajowe_zaliczki(pola)
+    kody_gtu = kody_gtu_z_formularza(gtu)
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
@@ -1134,6 +1150,8 @@ def wystaw_zaliczke_z_formularza(
         zaliczka=zaliczka,
         zaliczki_ids=zaliczki_ids,
         termin=_data_terminu(termin),
+        gtu=kody_gtu,
+        tp=tp,
         tryb=tryb,
         http=http,
     )
