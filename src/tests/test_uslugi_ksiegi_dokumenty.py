@@ -4901,6 +4901,44 @@ def test_stary_zakup_p6_w_marcu_blokuje_zamkniecie_okresu_i_miesiaca(
     assert any(p.kod == "zakup_niezaksiegowany" and p.numer_dokumentu == "FZ 7/2027" for p in stan.problemy)
 
 
+@pytest.mark.parametrize("odliczenie", ["brak", "pelne"])
+def test_dekret_starego_zakupu_bez_pliku_xml_przechodzi_tylko_bez_odliczenia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path, odliczenie: str
+) -> None:
+    """Stary zakup z KSeF bez daty wykonania i bez pliku XML. Przy prawie `brak` wiersz nie wchodzi do JPK, więc dekret
+    powstaje dniem wystawienia 10.03.2027. Przy pełnym prawie plik jest potrzebny: odmowa bez dekretu."""
+    cfg, conn = spolka
+    fv_id = _wstaw_fakture_zakupu(conn)
+    conn.execute(
+        "UPDATE faktura_zakupu SET data_wystawienia = '2027-03-10', data_wykonania = NULL, sciezka_xml = ? WHERE id = ?",
+        (str(tmp_path / "zniknal.xml"), fv_id),
+    )
+    conn.commit()
+
+    def zadekretuj() -> ksiegi_dokumenty.WynikDekretacjiZakupu:
+        return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekret bez pliku XML"),
+            faktura_id=fv_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie=odliczenie,
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+
+    if odliczenie == "pelne":
+        with pytest.raises(VatJpkError) as blad:
+            zadekretuj()
+        assert blad.value.kod == "faktury.zakup_bez_xml"
+        assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+        return
+    wynik = zadekretuj()
+    dzien = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (wynik.dekret_id,)).fetchone()[0]
+    assert dzien == "2027-03-10"
+
+
 def test_dekret_zakupu_w_zlozonym_okresie_vat_niesie_zdanie_i_przechodzi(
     spolka: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
 ) -> None:

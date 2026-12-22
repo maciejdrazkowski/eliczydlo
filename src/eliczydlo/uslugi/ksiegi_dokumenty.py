@@ -1534,9 +1534,12 @@ def zadekretuj_fakture_zakupu(
     brutto = _dec(faktura["brutto"])
     # Koszt należy do okresu wykonania, a nie wystawienia (art. 6 ust. 1 ustawy o rachunkowości). Faktura
     # wystawiona przed wykonaniem zostaje przy dniu wystawienia, bo dekret nie wyprzedza dowodu.
+    # Zakup złotówkowy z prawem `brak` nie wchodzi do JPK, więc brak pliku XML go nie zatrzymuje i zostaje dzień
+    # wystawienia. Waluta pliku wymaga, bo od dnia wykonania zależy kurs.
+    wymagaj_xml = odliczenie != "brak" or str(faktura["waluta"]) != "PLN"
     data_operacji = ksef_widok.data_operacji_zakupu(
         data_wystawienia,
-        rv_model.data_wykonania_zakupu(conn, int(faktura["id"])),
+        rv_model.data_wykonania_zakupu(conn, int(faktura["id"]), wymagaj_xml=wymagaj_xml),
     )
     if ksef_widok.przesuwa_na_wystawienie(
         conn, data_wystawienia=data_wystawienia, data_operacji=data_operacji
@@ -1607,7 +1610,7 @@ def zadekretuj_fakture_zakupu(
         with transakcja(conn):
             # Data wykonania starego zakupu z KSeF idzie z XML w tej samej transakcji co dekret: odmowa wyżej i odmowa
             # okresu nie zostawiają daty ani wpisu dziennika. Dalsze odczyty czytają ją z tego samego źródła.
-            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id)
+            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id, wymagaj_xml=wymagaj_xml)
             wynik = ksiegi_dekretacja.zadekretuj(
                 conn,
                 wzor=ksiegi_dekretacja.schemat("zakup_krajowy"),

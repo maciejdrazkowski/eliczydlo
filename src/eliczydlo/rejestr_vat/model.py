@@ -771,13 +771,16 @@ def _kurs_z_tekstu(tekst: str) -> Decimal:
 _CEL_DATY_WYKONANIA_ZAKUPU = "jaki kurs i okres VAT ma zakup (dzień wykonania)"
 
 
-def data_wykonania_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date:
+def data_wykonania_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, wymagaj_xml: bool = True
+) -> date:
     """Dzień wykonania zakupu, z którego liczy się kurs VAT i okres VAT. To jedno miejsce odczytu dla obu.
 
     Zakup z KSeF pobrany przed migracją 0121 ma `data_wykonania` NULL. Dopóki zakup nie jest w księgach, datę
     bierze się z jego XML (P_6, a przy OkresFa jego koniec), bo tak liczy się kurs i okres od początku. XML bez
     P_6 daje dzień wystawienia. Zakup zapisany w księgach zostaje przy dacie wystawienia, bo jego kurs i okres
-    są już zapisane w rejestrze i w KPiR. Brak albo zepsuty XML to odmowa, nie domyślna data."""
+    są już zapisane w rejestrze i w KPiR. Brak albo zepsuty XML to odmowa, nie domyślna data. Z `wymagaj_xml`
+    równym fałsz zostaje dzień wystawienia: tak księguje się zakup z prawem `brak`, który nie wchodzi do JPK."""
     wiersz = conn.execute(
         "SELECT zrodlo, data_wystawienia, data_wykonania FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -791,7 +794,12 @@ def data_wykonania_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> d
         conn, encja_typ="faktura_zakupu", encja_id=faktura_zakupu_id
     ):
         return wystawienie
-    wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    try:
+        wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    except faktury_odtworz.ZakupXmlError:
+        if wymagaj_xml:
+            raise
+        return wystawienie
     return wystawienie if wykonanie is None else wykonanie
 
 
@@ -1435,13 +1443,7 @@ def dzien_i_okres_wplywu(
     rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
     if faktura["zrodlo"] == "ksef":
         dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
-        try:
-            wykonanie = data_wykonania_zakupu(conn, int(faktura["id"]))
-        except faktury_odtworz.ZakupXmlError:
-            if wymagaj_xml:
-                raise
-            # Wiersz `brak` nie wchodzi do JPK, więc bez pliku zostaje przy miesiącu wpływu.
-            wykonanie = dzien_wplywu
+        wykonanie = data_wykonania_zakupu(conn, int(faktura["id"]), wymagaj_xml=wymagaj_xml)
         return dzien_wplywu, okres_miesieczny(max(dzien_wplywu, wykonanie))
     dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
     return dzien_wplywu, okres_miesieczny(dzien_wplywu)
