@@ -111,6 +111,7 @@ from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
@@ -132,6 +133,7 @@ from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 # Uwaga nazewnicza: `DanePulpitu.blokady`
@@ -148,10 +150,6 @@ from eliczydlo.uslugi.wejscie import operacja
 _POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
     ("podatnik_data_urodzenia", "Data urodzenia podatnika (wymagana w JPK_V7M)"),
     ("podatnik_email", "E-mail podatnika (wymagany w JPK_V7M)"),
-    (
-        "kwota_przychodu_2024",
-        "Kwota przychodu z zeznania PIT za 2024 r. (dane autoryzujące do bramki JPK)",
-    ),
 )
 
 
@@ -183,6 +181,12 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
                 "żadnego kontrahenta jako pracodawcy. Gdy podatnik nigdy nie miał pracodawcy, "
                 "wpisz [podatki] brak_pracodawcow = true"
             )
+        # Kwota przychodu w danych autoryzujących to przychód z zeznania za rok wysyłki minus 2
+        # (`jpk.metadane`), więc w styczniu 2027 r. potrzebny jest klucz `kwota_przychodu_2025`.
+        try:
+            cfg.kwota_przychodu_za_rok(_dzis().year - 2)
+        except KonfiguracjaError as blad:
+            blokady.append(str(blad))
     else:
         try:
             cfg.spolka_email
@@ -1045,8 +1049,14 @@ def _problemy_ksiag(
             )
         )
 
-    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(conn, na_dzien=na_dzien)
-    if not zgodnosc.zgodne:
+    # Dwa konta rozrachunkowe: 200 (należności) i 210 (zobowiązania). Każde liczy się osobno,
+    # bo rozjazd na 210 nie zmienia salda 200 i bez tej pętli nikt by go nie zobaczył.
+    for konto in (ksiegi_rozrachunki.KONTO_ODBIORCY, ksiegi_rozrachunki.KONTO_DOSTAWCY):
+        zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
+            conn, na_dzien=na_dzien, konto_syntetyczne=konto
+        )
+        if zgodnosc.zgodne:
+            continue
         problemy.append(
             Problem(
                 kod="rozrachunki_niezgodne_z_ksiega",
@@ -1073,7 +1083,7 @@ def _problemy_ksiag(
                     "nierozdysponowaną albo dekretem, przy którym zapomniano "
                     "otworzyć rozrachunku. Obejrzyj zapisy tego konta:\n"
                     f"        python -m eliczydlo ksiegi ksiega --okres "
-                    f"{okres_obrotowy.id} --konto {zgodnosc.konto_numer} "
+                    f"{okres_obrotowy.id} --konto {zgodnosc.konto_numer} --z-analityka "
                     f"--na-dzien {na_dzien.isoformat()}"
                 ),
             )
@@ -1129,7 +1139,10 @@ def _problemy_kontrola(
         # OKRESU. Samo `!=` odsialoby ja ze wszystkich miesiecy naraz, czyli
         # zniknelaby po cichu dokladnie ta faktura, ktora wyszla do KSeF i o
         # ktorej nie wiadomo, gdzie ja zaksiegowac.
-        if faktura.miesiac is not None and faktura.miesiac != okres:
+        if ksiegi_handlowe:
+            if not _faktura_blokuje_miesiac_ksiag(faktura, okres):
+                continue
+        elif faktura.miesiac is not None and faktura.miesiac != okres:
             continue
         problemy.append(
             Problem(
@@ -1199,6 +1212,19 @@ def _problemy_kontrola(
         )
 
     return problemy
+
+
+def _faktura_blokuje_miesiac_ksiag(faktura: uslugi_faktury.FakturaNiezaksiegowana, okres: str) -> bool:
+    """Czy faktura sprzedaży bez dekretu blokuje miesiąc `okres` na torze ksiąg.
+
+    Blokuje każdy miesiąc, w którym leży jej data sprzedaży (obowiązek VAT, art. 19a ust. 1 ustawy o VAT,
+    i data operacji dekretu) albo data wystawienia. Miesiąc wystawienia sam nie wystarcza: faktura wystawiona
+    4.01 za sprzedaż z 31.12 leży w grudniu, a grudzień nie może się domknąć bez niej. Bez obu dat
+    faktura należy do każdego miesiąca, jak brak daty w `_nalezy_do_okresu`."""
+    daty = [d for d in (faktura.data_sprzedazy, faktura.data_wystawienia) if d is not None]
+    if not daty:
+        return True
+    return any(d.strftime("%Y-%m") == okres for d in daty)
 
 
 def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
@@ -1372,6 +1398,35 @@ def _dzis() -> date:
     return zegar.teraz().date()
 
 
+def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 toru KPiR z tego, co pokazują karty: PIT-36L i składka z `_dane_pit_lub_powod`, VAT z
+    `_kwoty_vat_wg_metody`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem, a nie "Zakończone"
+    nad kartą z myślnikiem (PIT-36L, składka i "Razem" to "—", gdy brak okresu ubezpieczenia albo na ryczalećcie)."""
+    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    if dane is None:
+        return "Zablokowane", powod_pit
+    kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
+    if kwota_vat is None:
+        return "Zablokowane", zastrzezenie
+    return "Zakończone", ""
+
+
+def _jpk_zlozony(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy za `okres` złożono JPK VAT albo VAT nie dotyczy. Brak nierozstrzygniętej próby nie dowodzi złożenia:
+    czysty miesiąc bez wysyłki dawał "Zakończone" przy kroku Wysyłki. Złożenie to nieodrzucony wpis w rejestrze złożeń
+    (`v_zlozenie`, czyli wysyłka programu i odnotowane ręcznie). Metoda nieznana (`None`) to brak złożenia, nie cicha miesięczna."""
+    if (
+        podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False
+        and not _vat_utracony_w_miesiacu(cfg, conn, okres)
+    ):
+        return True
+    kwartalna = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if kwartalna is None:
+        return False
+    warunek = zlozenia_model.WARUNEK_JPK_V7K if kwartalna else zlozenia_model.WARUNEK_JPK
+    return zlozenia_model.zlozono_warunkiem(conn, warunek, okres)
+
+
 def _miesiac_trwa(okres: str) -> bool:
     """`True`, gdy miesiąc `okres` ('RRRR-MM') się jeszcze nie skończył: bieżący albo przyszły.
 
@@ -1467,8 +1522,7 @@ def stan_miesiaca(
         status_4 = "Oczekuje"
         powod_4 = f"Brak wpisów KPiR w {okres} — nie ma z czego wyliczyć zaliczki."
     else:
-        status_4 = "Zakończone"
-        powod_4 = ""
+        status_4, powod_4 = _stan_kroku_wyliczen_kpir(cfg, conn, okres)
 
     # Krok 5 — ekran Wysyłki pokazuje go jako „Zablokowane", gdy problemy
     # wcześniejszych kroków czynią księgę niekompletną.
@@ -1483,6 +1537,9 @@ def stan_miesiaca(
     else:
         status_5 = _status_z_problemow(problemy_5)
         powod_5 = ""
+        if status_5 == "Zakończone" and not _jpk_zlozony(cfg, conn, okres):
+            status_5 = "Oczekuje"
+            powod_5 = f"Plik JPK za {okres} nie został jeszcze złożony."
 
     # Krok 6 — płatności. NIGDY nie blokuje niczego: to nie jest blokada
     # wynikająca z przepisu. Wpłata podatku jest faktem gospodarczym, wolno
@@ -1683,11 +1740,28 @@ def waliduj_gotowosc_wysylki(
     księgi, braki konfiguracji). Dwie różne sygnatury na jedną parę
     bliźniaczych bram byłyby pułapką przy czytaniu; wołający
     (`wyslij_v7m_i_zapisz`) i tak `cfg` ma."""
-    blokujace = tuple(p for p in stan_miesiaca(cfg, conn, okres).problemy if p.blokuje_wysylke)
+    blokujace = tuple(
+        p
+        for miesiac in _miesiace_bramki_wysylki(cfg, conn, okres)
+        for p in stan_miesiaca(cfg, conn, miesiac).problemy
+        if p.blokuje_wysylke
+    )
     if blokujace:
         raise RozliczenieError(
             _komunikat_wysylka_zablokowana(okres, blokujace), kod="rozliczenie.wysylka_zablokowana"
         )
+
+
+def _miesiace_bramki_wysylki(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Miesiące, których blokady zatrzymują plik za `okres`.
+
+    Kwartalny JPK_V7K za miesiąc 3 kwartału nieśie sprzedaż wszystkich trzech miesięcy (`jpk.dane
+    .zbierz_kwartal`), więc nieudokumentowana sprzedaż z miesiąca 1 albo 2 zaniża deklarację tak samo jak
+    z miesiąca 3. Pliki za miesiące 1 i 2 mają tylko swój miesiąc, więc sprawdza się tylko on."""
+    if int(okres[5:7]) % 3 != 0 or podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is not True:
+        return (okres,)
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return tuple(f"{rok}-{numer:02d}" for numer in range(miesiac - 2, miesiac + 1))
 
 
 def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> None:

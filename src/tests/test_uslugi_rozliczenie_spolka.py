@@ -1165,3 +1165,106 @@ def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
         )
     assert blad.value.kod == "rozliczenie.rok_niegotowy"
     assert "2026-08" in str(blad.value)
+
+
+# ---------------------------------------------------------------------
+# Kroki 3 i 5 toru ksiąg: rozjazd na 210, miesiąc sprzedaży, kwartał i złożenie JPK
+# ---------------------------------------------------------------------
+
+
+def test_rozjazd_na_koncie_dostawcow_210_blokuje_zamkniecie(spolka) -> None:
+    """C185#5: zgodność rozrachunków była liczona tylko dla konta 200 (`KONTO_ODBIORCY`).
+
+    Ręczny dekret Ma na 210.1111111111 bez rozrachunku: 500,00 zł. Saldo konta 210 to -500,00 zł (Ma),
+    suma otwartych rozrachunków 0,00 zł, różnica -500,00 zł. Konto 200 jest puste i zgodne. Bez poprawki
+    kontrola sprawdza tylko 200, więc rozjazdu na 210 nie ma i miesiąc się domyka."""
+    conn = spolka.conn
+    uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn,
+        kontekst=kontekst_testowy("konto dostawcy"),
+        nip=_NIP_ODBIORCY,
+        obowiazuje_od=_START,
+        konto_syntetyczne="210",
+    )
+    dekret_id = uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst_testowy("zobowiazanie bez rozrachunku"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Ręczny dekret na konto dostawcy",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("500.00")),
+            PozycjaDekretu(konto_numer=f"210.{_NIP_ODBIORCY}", strona="Ma", kwota=Decimal("500.00")),
+        ],
+    )
+    uslugi_ksiegi.zatwierdz_dekret(
+        conn, kontekst=kontekst_testowy("zatwierdzenie dekretu"), dekret_id=dekret_id
+    )
+
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, _OKRES)
+    rozjazdy = [p for p in stan.problemy if p.kod == "rozrachunki_niezgodne_z_ksiega"]
+    assert [p.numer_dokumentu for p in rozjazdy] == ["210"]
+    assert rozjazdy[0].blokuje_zamkniecie is True
+    assert "--konto 210 --z-analityka" in rozjazdy[0].rozwiazanie
+
+
+def test_faktura_bez_dekretu_blokuje_miesiac_sprzedazy_nie_tylko_wystawienia(spolka) -> None:
+    """C186#8: sprzedaż 31.12.2026, wystawienie 04.01.2027, bez dekretu i rejestru VAT.
+
+    Obowiązek VAT i data operacji dekretu to 31.12, więc grudzień nie może się domknąć bez tej faktury
+    (netto 1000,00 zł, VAT 230,00 zł, brutto 1230,00 zł). Listopad jest czysty. Bez poprawki faktura
+    należy do stycznia (miesiąc wystawienia) i grudzień przechodzi."""
+    faktura_id = _wstaw_fakture_sprzedazy(spolka.conn)
+    spolka.conn.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-12-31', data_wystawienia = '2027-01-04' WHERE id = ?",
+        (faktura_id,),
+    )
+    spolka.conn.commit()
+
+    grudzien = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    blokady = [p for p in grudzien.problemy if p.kod == "faktura_sprzedazy_niekompletna"]
+    assert [p.numer_dokumentu for p in blokady] == ["FV/2026/1"]
+    assert blokady[0].blokuje_wysylke is True
+
+    listopad = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-11")
+    assert [p for p in listopad.problemy if p.kod == "faktura_sprzedazy_niekompletna"] == []
+
+
+def test_plik_kwartalny_za_marzec_sprawdza_blokady_calego_kwartalu(spolka_kwartalna) -> None:
+    """C186#9: JPK_V7K za marzec niesie sprzedaż wszystkich trzech miesięcy (`zbierz_kwartal`).
+
+    Faktura z 20.02.2026 bez dekretu: netto 1000,00 zł, VAT 230,00 zł, trafia do P_51 kwartalnego pliku za
+    marzec. Sam marzec jest czysty, więc bez poprawki bramka przepuszcza plik."""
+    conn = spolka_kwartalna.conn
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-02-20', data_wystawienia = '2026-02-20' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    marzec = uslugi_rozliczenie.stan_miesiaca(spolka_kwartalna.cfg, conn, "2026-03")
+    assert [p for p in marzec.problemy if p.blokuje_wysylke] == []
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_rozliczenie.waliduj_gotowosc_wysylki(spolka_kwartalna.cfg, conn, "2026-03")
+    assert blad.value.kod == "rozliczenie.wysylka_zablokowana"
+    assert "FV/2026/1" in str(blad.value)
+
+
+def test_czysty_miesiac_bez_zlozonego_jpk_nie_jest_zakonczony(spolka) -> None:
+    """C186#10: październik 2026, bez faktur i bez JPK. Brak nierozstrzygniętych prób nie znaczy złożenia,
+    więc krok Wysyłki to „Oczekuje” z powodem o JPK. Złożenie zapisane w rejestrze złożeń (rodzaj JPK_V7M,
+    status przyjęte) daje „Zakończone”."""
+    conn = spolka.conn
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, "2026-10")
+    assert stan.kroki[4].status == "Oczekuje"
+    assert "2026-10" in stan.kroki[4].powod_blokady
+
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', '2026-10', '2026-11-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+    po_zlozeniu = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, conn, "2026-10")
+    assert po_zlozeniu.kroki[4].status == "Zakończone"
