@@ -187,7 +187,12 @@ def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form(
             return {"plik": str(sciezka)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "eksport_ksiegi", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "eksport_ksiegi",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
@@ -274,7 +279,12 @@ def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")
             return {"plik": str(sciezka)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "ksiega_wydruk", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "ksiega_wydruk",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Wydruk KPiR", dozwolone_korzenie(kon.cfg))
 
@@ -292,7 +302,12 @@ def eksport_zamknieci(request: Request, token_operacji: str = Form("")) -> Respo
             return {"plik": str(sciezka)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "ksiega_zamkniecia", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "ksiega_zamkniecia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport zamknięć", dozwolone_korzenie(kon.cfg))
 
@@ -361,7 +376,12 @@ def korekta_vat(request: Request, token_operacji: str = Form(""), rok: str = For
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "ksiega_korekta_vat", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+            kon.ust,
+            "ksiega_korekta_vat",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
