@@ -2554,7 +2554,20 @@ def _dra_za(wynik, okres: str) -> set[str]:
     return {p.czego_brak for p in wynik.pozycje if p.obowiazek == "ZUS DRA" and p.okres == okres}
 
 
-def test_jdg_po_koncu_wyplata_pazdziernik_daje_dra_i_pit4_bez_skladek_wlasciciela(tmp_path, conn, kontekst):
+@pytest.fixture
+def conn_bez_wlasciciela(tmp_path):
+    """Baza bez właściciela z `zasiej_zbieg_tytulow`: scena wpisuje własnego, a przy dwóch aktywnych program nie wie,
+    czyj PESEL wpisać do DRA, i nie liczy wpłaty."""
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_jdg_po_koncu_wyplata_pazdziernik_daje_dra_i_pit4_bez_skladek_wlasciciela(
+    tmp_path, conn_bez_wlasciciela, kontekst
+):
+    conn = conn_bez_wlasciciela
     # Działalność do 30.09.2026, umowa pracownicy do 30.09.2026, lista za wrzesień zatwierdzona, wypłata w październiku.
     # Płatnik składa DRA za miesiąc wypłaty (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT, art. 4 pkt 2 u.s.u.s.), więc
     # w zaległościach są: złożenie DRA za październik, wpłata DRA za październik i zaliczka PIT-4 z tej wypłaty.
