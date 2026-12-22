@@ -10,6 +10,7 @@ odegrać także odpowiedź „nie wiem"."""
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -124,17 +125,7 @@ def test_polecenie_ma_sciezki_tej_instalacji(tmp_path: Path):
     """Komenda z dokumentacji ma zaszytą cudzą ścieżkę i po przeniesieniu
     katalogu wskazuje nieistniejący interpreter. Ta ma wskazywać ten
     interpreter, którym program właśnie chodzi."""
-    import sys
-
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
-            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
-        },
-    )
+    cfg = _cfg_podmiotu(tmp_path)
 
     tekst = harmonogram.polecenie_rejestracji(cfg, godzina="06:30")
 
@@ -151,6 +142,53 @@ def test_polecenie_ma_sciezki_tej_instalacji(tmp_path: Path):
         "bez jawnego wyboru zadanie ma brać środowisko z config.toml, "
         "a nie zamrażać je na zawsze w ustawieniach systemu"
     )
+
+
+def _cfg_podmiotu(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def test_zadanie_windows_ma_ustawienia_nadrabiania_i_baterii(tmp_path: Path):
+    """Bez `-Settings` zadanie nie nadrabia biegu z wyłączonego komputera i nie startuje na
+    baterii, czyli nocna kopia nie powstaje wcale. Obie rejestracje (pull i kopia) mają je nie
+    gubić po drodze."""
+    cfg = _cfg_podmiotu(tmp_path)
+    oczekiwane = (
+        "New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
+    )
+
+    for tekst in (
+        harmonogram.polecenie_rejestracji(cfg),
+        harmonogram.polecenie_rejestracji_backupu(cfg),
+    ):
+        assert oczekiwane in tekst
+        assert "-Trigger $wyzwalacz -Settings $ustawienia" in tekst
+
+
+def test_pakiet_exe_wskazuje_cli_a_nie_okno_i_bez_flagi_m(tmp_path: Path, monkeypatch):
+    """Z PyInstallera `sys.executable` to `eliczydlo-okno.exe` (bez konsoli). Zadanie ma
+    uruchamiać CLI obok niego, bez `-m eliczydlo`, bo parser CLI tej flagi nie zna."""
+    cfg = _cfg_podmiotu(tmp_path)
+    okno = tmp_path / "eliczydlo" / "eliczydlo-okno.exe"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(okno))
+
+    tekst = harmonogram.polecenie_rejestracji(cfg)
+
+    cli = okno.with_name("eliczydlo.exe")
+    assert f"-Execute '{cli}'" in tekst
+    assert f"-Argument '--config \"{cfg.plik_config}\" ksef pull --raport'" in tekst
+    assert "-m eliczydlo" not in tekst
+    assert "eliczydlo-okno.exe" not in tekst
 
 
 def test_wybrane_srodowisko_ladnie_w_poleceniu(tmp_path: Path):

@@ -736,7 +736,7 @@ def polecenie_rejestracji(
     Przy `[harmonogram] system = "systemd"` zamiast PowerShella wychodzą
     gotowe unity (`_blok_systemd`) z poświadczeniami KSeF środowiska
     `srodowisko` (albo domyślnego z configu)."""
-    argumenty = f'-m eliczydlo --config "{cfg.plik_config}" ksef pull --raport'
+    argumenty = f'--config "{cfg.plik_config}" ksef pull --raport'
     if srodowisko:
         argumenty += f" --srodowisko {srodowisko}"
 
@@ -772,6 +772,25 @@ def polecenie_rejestracji(
     )
 
 
+#: Nazwa konsolowego EXE w pakiecie Windows; to samo co domyślne `PAKIET_CLI` w
+#: `packaging/windows/eliczydlo.spec`.
+NAZWA_EXE_CLI = "eliczydlo.exe"
+
+
+def _uruchomienie(python: Path | None) -> tuple[str, str]:
+    """Program zadania i prefiks argumentów przed `--config`: `(plik, prefiks)`.
+
+    Zwykła instalacja uruchamia `python -m eliczydlo`. Pakiet PyInstallera ma
+    `sys.executable` równe plikowi EXE, a `-m` tam nie istnieje: parser CLI go
+    nie zna, więc zadanie kończy się kodem 2 przy każdym biegu. Wtedy zadanie
+    wskazuje konsolowe CLI obok bieżącego EXE, nie okno (`eliczydlo-okno.exe`
+    nie ma konsoli i wyniku nie zapisze). Jawny `python` idzie zawsze jako
+    interpreter."""
+    if python is None and getattr(sys, "frozen", False):
+        return str(Path(sys.executable).with_name(NAZWA_EXE_CLI)), ""
+    return str(python or Path(sys.executable)), "-m eliczydlo "
+
+
 def _blok_powershell(
     cfg: Konfiguracja,
     *,
@@ -781,7 +800,7 @@ def _blok_powershell(
     opis: str,
     python: Path | None,
 ) -> str:
-    """Trzy linijki PowerShella wspólne dla obu zadań.
+    """Linijki PowerShella wspólne dla obu zadań.
 
     Wydzielone, bo od tej zmiany zadania są dwa, a rozjazd między nimi
     byłby niewidoczny: zadanie zarejestrowane bez `-WorkingDirectory`
@@ -792,15 +811,22 @@ def _blok_powershell(
     Ścieżka configu idzie w podwójnym cudzysłowie WEWNĄTRZ pojedynczo
     cytowanego `-Argument`: katalog podmiotu potrafi mieć spację w nazwie
     (ma ją instalacja właściciela), a bez cudzysłowu argparse zobaczyłby
-    dwa argumenty."""
-    interpreter = python or Path(sys.executable)
+    dwa argumenty.
+
+    Ustawienia zadania są potrzebne, bo domyślne wartości Harmonogramu gubią
+    bieg: bez `-StartWhenAvailable` bieg z godziny, kiedy komputer był
+    wyłączony, nie jest nadrabiany, a bez `-AllowStartIfOnBatteries` zadanie
+    na baterii nie startuje wcale (laptop z kopią nocną)."""
+    interpreter, prefiks = _uruchomienie(python)
     return (
         f"$akcja = New-ScheduledTaskAction -Execute '{interpreter}' `\n"
-        f"    -Argument '{argumenty}' `\n"
+        f"    -Argument '{prefiks}{argumenty}' `\n"
         f"    -WorkingDirectory '{cfg.katalog_glowny}'\n"
         f"$wyzwalacz = New-ScheduledTaskTrigger -Daily -At {godzina}\n"
+        "$ustawienia = New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries\n"
         f"Register-ScheduledTask -TaskName '{nazwa}' "
-        f"-Action $akcja -Trigger $wyzwalacz `\n"
+        f"-Action $akcja -Trigger $wyzwalacz -Settings $ustawienia `\n"
         f"    -Description '{opis}'"
     )
 
@@ -835,7 +861,7 @@ def _blok_systemd(
     usługi, zamiast pobierać faktury bez certyfikatu. Utwardzenie
     (`ProtectSystem=`, `IPAddressDeny=` itd.) przychodzi z `deploy/`
     (krok), nie z tego wydruku."""
-    interpreter = python or Path(sys.executable)
+    interpreter, prefiks = _uruchomienie(python)
     linie_poswiadczen = "".join(
         f"LoadCredentialEncrypted={p}:{KATALOG_POSWIADCZEN_SERWERA}/{p}.cred\n"
         for p in poswiadczenia
@@ -851,7 +877,7 @@ def _blok_systemd(
         f"Environment=ELICZYDLO_CONFIG={cfg.plik_config}\n"
         f"WorkingDirectory={cfg.katalog_glowny}\n"
         f"{linie_poswiadczen}"
-        f"ExecStart={interpreter} {argumenty}\n"
+        f"ExecStart={interpreter} {prefiks}{argumenty}\n"
         "\n"
         f"# --- /etc/systemd/system/{nazwa}.timer ---\n"
         "[Unit]\n"
@@ -891,7 +917,7 @@ def polecenie_rejestracji_backupu(
 
     Godzina domyślna 03:00, czyli dwie godziny przed `ksef pull` — kopia
     ma być sprzed pobrania nowych faktur, a nie w jego trakcie."""
-    argumenty = f'-m eliczydlo --config "{cfg.plik_config}" backup zrzut'
+    argumenty = f'--config "{cfg.plik_config}" backup zrzut'
     if wyslij:
         argumenty += " --wyslij"
     if system_harmonogramu(cfg) == SYSTEM_SYSTEMD:
