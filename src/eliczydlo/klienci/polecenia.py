@@ -8910,7 +8910,8 @@ def zaksieguj_dekret(
     Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
     Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
     dokument = dokument_id_tekst.strip()
-    return uslugi_ksiegi.zaksieguj_dekret(
+    dekret_id, _eksport = uslugi_ksiegi.zaksieguj_dekret_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         data_operacji=_data_z_napisu(data_operacji_tekst, "data operacji"),
@@ -8924,6 +8925,7 @@ def zaksieguj_dekret(
         numer_dowodu=numer_dowodu.strip() or None,
         data_dowodu=None if not data_dowodu_tekst.strip() else _data_z_napisu(data_dowodu_tekst, "data dowodu"),
     )
+    return dekret_id
 
 
 def stornuj_dekret(
@@ -8938,13 +8940,15 @@ def stornuj_dekret(
     """Storno czerwone zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret storno`.
 
     To jedyna korekta w programie: kwoty idą ujemne po tych samych stronach, a obroty nie rosną."""
-    return uslugi_ksiegi.stornuj_dekret(
+    storno_id, _eksport = uslugi_ksiegi.stornuj_dekret_i_eksportuj(
+        cfg,
         conn,
         kontekst=kontekst,
         dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
         data_zaksiegowania=_data_z_napisu(data_zaksiegowania_tekst, "data zaksięgowania"),
         opis=_wymagany(opis_storna, "opis storna"),
     )
+    return storno_id
 
 
 def wprowadz_bilans_otwarcia(
