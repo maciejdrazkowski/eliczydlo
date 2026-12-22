@@ -21,8 +21,8 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
-from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla adaptera okna)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla adaptera okna)
 
 _NR_KSEF_A = "9999999999-20260905-ABCDEF123456-A1"
 _NR_KSEF_B = "9999999999-20260905-ABCDEF123456-B2"
