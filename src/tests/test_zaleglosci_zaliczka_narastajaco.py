@@ -296,6 +296,7 @@ def _profil_liniowy_2026(conn: sqlite3.Connection) -> None:
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=None,
         forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob=None,
         kod_urzedu_skarbowego="1435",
