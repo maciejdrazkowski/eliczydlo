@@ -22,6 +22,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -351,14 +352,11 @@ def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
             "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
             kod="podatki.vat_kasowy_miesiac_zamkniety",
         )
-    if conn.execute(
-        "SELECT 1 FROM faktura_rr WHERE faktura_zakupu_id = ? LIMIT 1", (zaplata.faktura_id,)
-    ).fetchone():
-        raise NieprawidloweDaneError(
-            f"Zapłata z {zaplata.data_zaplaty} za {zaplata.numer_faktury} to zapłata faktury VAT RR. Jej zapis rozstrzygnął "
-            "też zwrot podatku w rejestrze VAT i w KPiR, więc samej gotówki program nie cofa.",
-            kod="podatki.vat_kasowy_zaplata_rr",
-        )
+    # Odmowa z tej samej funkcji co w cofnięciu gotówki w `kontrahenci`: wskazuje `rr cofnij-zaplate`, a zapis RR
+    # obejmuje też wystawienie i rozliczenie korekty, nie tylko zapłatę faktury.
+    odmowa_rr = uslugi_kontrahenci.komunikat_cofniecia_zaplaty_rr(conn, zaplata.faktura_id)
+    if odmowa_rr is not None:
+        raise NieprawidloweDaneError(odmowa_rr, kod="podatki.vat_kasowy_zaplata_rr")
     if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
         raise NieprawidloweDaneError(
             f"Zakup {zaplata.numer_faktury} ma czynny dekret w księgach. Program nie przepisuje dekretu, więc zapłaty "

@@ -1110,6 +1110,26 @@ def _id_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[in
     return None if wiersz is None else (int(wiersz[0]), str(wiersz[1]))
 
 
+def komunikat_cofniecia_zaplaty_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str | None:
+    """Odmowa cofnięcia gotówki za fakturę VAT RR, a `None` dla zwykłej faktury zakupu. Zapłatę RR cofa wyłącznie
+    `rr cofnij-zaplate`: on odwraca odliczenie, zwrot w KPiR i wiersz rejestru VAT, a samo zdjęcie wiersza gotówki
+    zostawiłoby fakturę zapłaconą bez zapłaty. Tę odmowę dają obie drogi cofnięcia gotówki: ta i `vat-kasowy cofnij`.
+    Korekty `rr cofnij-zaplate` nie obejmuje (odmawia dla niej), więc gotówki za jej rozliczenie program nie cofa."""
+    rr = _id_faktury_rr(conn, faktura_zakupu_id)
+    if rr is None:
+        return None
+    rr_id, rodzaj = rr
+    if rodzaj == "korekta":
+        return (
+            f"Gotówka za fakturę zakupu id={faktura_zakupu_id} to rozliczenie korekty VAT RR (rr id={rr_id}). "
+            "`rr cofnij-zaplate` nie obejmuje korekty, więc tej gotówki program nie cofa. Nic nie cofnięto."
+        )
+    return (
+        f"Faktura zakupu id={faktura_zakupu_id} to faktura VAT RR (rr id={rr_id}). Jej gotówkę cofa "
+        f"`rr cofnij-zaplate --id {rr_id}`, bo ten zapis rozstrzyga też odliczenie i zwrot. Nic nie cofnięto."
+    )
+
+
 def _zapisz_zaplate_bez_rachunku(
     conn: sqlite3.Connection,
     *,
@@ -1219,7 +1239,8 @@ def cofnij_zaplate_bez_rachunku(
     pokazanego użytkownikowi: gdy po jego wyświetleniu dopisano późniejszą zapłatę, cofnięcie odmawia, zanim
     cokolwiek zapisze, bo cofnąć trzeba byłoby inną zapłatę niż ta, którą użytkownik widział. Wpis znika z
     `zaplata_bez_rachunku`, a w dzienniku zostaje jego dawny stan (data, kwota) i powód, więc korekta zostawia ślad,
-    a nie ciche usunięcie. Powód jest obowiązkowy. Zwraca cofniętą kwotę."""
+    a nie ciche usunięcie. Powód jest obowiązkowy. Gotówki za fakturę VAT RR ta funkcja nie cofa: odmawia przed zapisem,
+    a cofa ją `rr cofnij-zaplate`. Zwraca cofniętą kwotę."""
     powod = powod.strip()
     if not powod:
         raise NieprawidloweDaneError(
@@ -1228,6 +1249,9 @@ def cofnij_zaplate_bez_rachunku(
         )
     with operacja(conn, kontekst):
         with transakcja(conn):
+            odmowa_rr = komunikat_cofniecia_zaplaty_rr(conn, faktura_zakupu_id)
+            if odmowa_rr is not None:
+                raise NieprawidloweDaneError(odmowa_rr, kod="zaplata.rr_cofniecie")
             wiersz = conn.execute(
                 "SELECT id, data, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? "
                 "ORDER BY id DESC LIMIT 1",
@@ -1275,13 +1299,17 @@ class FakturaZZaplataBezRachunku:
 def faktury_z_zaplata_bez_rachunku(conn: sqlite3.Connection) -> tuple[FakturaZZaplataBezRachunku, ...]:
     """Faktury zakupu z co najmniej jednym zapisem `zaplata_bez_rachunku`, od najnowszego zapisu. Pozycja niesie
     ostatni zapis tej faktury (najwyższe id), czyli ten, który cofa `cofnij_zaplate_bez_rachunku`, a jej `wpis_id`
-    wraca do cofnięcia."""
+    wraca do cofnięcia. Faktury VAT RR są pominięte: ich gotówkę cofa `rr cofnij-zaplate`, a ta lista oferowałaby
+    cofnięcie, które odmawia."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
         wiersze = conn.execute(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, z.id AS wpis_id, z.data, z.kwota "
             "FROM zaplata_bez_rachunku AS z JOIN faktura_zakupu AS f ON f.id = z.faktura_zakupu_id "
+            # Ten sam predykat co `_id_faktury_rr`: wystawienie, zapłata albo rozliczenie korekty.
+            "WHERE NOT EXISTS (SELECT 1 FROM faktura_rr AS r WHERE r.faktura_zakupu_wystawienia_id = f.id "
+            "OR r.faktura_zakupu_id = f.id OR r.rozliczenie_zakup_id = f.id) "
             "ORDER BY z.id DESC"
         ).fetchall()
     finally:
