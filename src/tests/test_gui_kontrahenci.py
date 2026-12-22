@@ -1551,7 +1551,11 @@ def test_zaplata_gotowka_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(
     """C038#9: po zapisie gotówki za fakturę w EUR okno pokazuje ostrzeżenie o różnicy kursowej, której program nie liczy."""
     cfg, watek = watek_gotowy
     id_faktury = _zaplata_wybrana_faktura(watek)
-    watek.conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (id_faktury,))
+    # Data wykonania jest w bazie, jak przy każdej fakturze pobranej dziś: bez niej kurs VAT wymagałby pliku XML.
+    watek.conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000', data_wykonania = data_wystawienia WHERE id = ?",
+        (id_faktury,),
+    )
     watek.conn.commit()
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
