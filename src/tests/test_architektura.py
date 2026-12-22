@@ -2159,6 +2159,7 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     ),
     "powod_po_zakonczeniu": "odczyt: zdanie, dlaczego wpis po dniu zakończenia nie wejdzie do księgi; nic nie zapisuje",
     "blokady_zamkniecia_miesiaca": "odczyt — lista przeszkód, nic nie zapisuje",
+    "powod_trwania_roku": "odczyt: zdanie, dlaczego rok jeszcze trwa, z daty i konfiguracji; nic nie zapisuje",
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
     "eksportuj_remanenty": "zrzut istniejących wierszy do dane/eksport/",

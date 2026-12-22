@@ -656,6 +656,11 @@ def ustaw_date(
         )
 
 
+#: Rodzaje, które bez wpisu w księdze są brakiem zamknięcia miesiąca i roku. Zestawienie, wyciąg
+#: i UPO są dowodami w rejestrze; księga ich nie zapisuje, więc nie mogą być brakiem.
+RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})
+
+
 def lezace_bez_ksiegowania(conn: sqlite3.Connection) -> list[Dokument]:
     """Dokumenty zarejestrowane, ale nigdzie niezaksięgowane.
 
@@ -1009,7 +1014,7 @@ def zalaczniki_roku(
     dokładnie ten sam błąd, tylko z drugiej strony.
 
     Załącznik roczny dorzucony przyciskiem `⊕ Dodaj załącznik` dostaje
-    `data_dokumentu` równe końcowi roku (`klienci.polecenia
+    `data_dokumentu` z wybranego roku, podaną przez człowieka (`klienci.polecenia
     .zarejestruj_zalacznik_roczny_z_bajtow`), więc tę listę zasila. Patrz
     `DECYZJA PROJEKTOWA` w docstringu `gui/screens/rozliczenie_roczne.py`.
 

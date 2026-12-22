@@ -1602,6 +1602,123 @@ def _polecenie_ksiegi_rozrachunki_domknij(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki lista` — rozrachunki ksiąg handlowych z kwotami."""
+    from eliczydlo.klienci import polecenia
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = polecenia.rozrachunki_lista(
+            conn,
+            na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else None,
+            nip=args.nip,
+            rodzaj=args.rodzaj,
+            konto_syntetyczne=args.konto,
+            tylko_otwarte=args.otwarte,
+        )
+    finally:
+        conn.close()
+    if not wiersze:
+        print("Brak rozrachunków spełniających filtr.")
+    for r in wiersze:
+        print(
+            f"  rozrachunek {r.id}: {r.rodzaj}, konto {r.konto_numer}, zapis {r.zapis_id}, "
+            f"dekret {r.numer_dekretu}, termin {r.termin.isoformat()}, kwota {r.kwota} zł, "
+            f"rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_rozliczenia(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki rozliczenia` — rozliczenia jednego rozrachunku; ich id podaje `cofnij`."""
+    from eliczydlo.klienci import polecenia
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = polecenia.rozliczenia_rozrachunku(conn, args.rozrachunek)
+    finally:
+        conn.close()
+    if not wiersze:
+        print(f"Rozrachunek {args.rozrachunek} nie ma rozliczeń.")
+    for w in wiersze:
+        pozycja = "brak (bez banku)" if w.wyciag_pozycja_id is None else str(w.wyciag_pozycja_id)
+        print(
+            f"  rozliczenie {w.id}: zapis {w.zapis_id}, kwota {w.kwota} zł, "
+            f"pozycja wyciągu {pozycja}"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_rozlicz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki rozlicz` — ręczne rozliczenie rozrachunku zapisem, bez banku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozliczenie_id = polecenia.rozlicz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki rozlicz"),
+            rozrachunek_id=args.rozrachunek,
+            zapis_id=args.zapis,
+            kwota=args.kwota,
+            wyciag_pozycja_id=args.pozycja,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Rozliczenie {rozliczenie_id}: rozrachunek {args.rozrachunek} "
+        f"rozliczony zapisem {args.zapis}."
+    )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_cofnij(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki cofnij` — usuwa powiązanie rozliczenia; zapisów nie rusza."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_rozliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki cofnij"),
+            rozliczenie_id=args.rozliczenie,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(f"Rozliczenie {args.rozliczenie} cofnięte; zapisy bez zmian.")
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_wiekowanie(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki wiekowanie` — otwarte rozrachunki po przedziałach dni po terminie."""
+    from eliczydlo.klienci import polecenia
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.wiekowanie_rozrachunkow(
+            conn,
+            na_dzien=date.fromisoformat(args.na_dzien),
+            rodzaj=args.rodzaj,
+            konto_syntetyczne=args.konto,
+        )
+    finally:
+        conn.close()
+    for p in wynik.przedzialy:
+        print(f"  {p.etykieta}: {p.kwota} zł ({p.pozycji} poz.)")
+    print(f"Po terminie: {wynik.po_terminie} zł; razem: {wynik.razem} zł.")
+    return 0
+
+
 def _polecenie_ksiegi_rozrachunki_zaliczka(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki zaliczka-z-wyciagu` — zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu."""
     from eliczydlo.bledy import BladProgramuError
@@ -6343,7 +6460,7 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             kwota=kwota,
         )
         koszt = (
-            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
             if args.faktura is not None
             else None
         )
@@ -6466,7 +6583,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
             kwota_tekst=args.kwota,
             kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
         )
-        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -10267,6 +10384,63 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
+    """`bank cofnij-przypisanie --pozycja N`: cofa przypisanie do faktury razem z różnicą kursową i rozdziałem.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pliki = uslugi_bank.cofnij_przypisanie(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
+    _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
+def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
+    """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
+    from eliczydlo.bledy import BankError
+
+    id_txt, dwukropek, kwota = napis.partition(":")
+    if not dwukropek or not id_txt.strip().isdigit():
+        raise BankError(f"Przydział {napis!r} ma postać ID:KWOTA, np. 12:1230,00.", kod="bank.rozdzial_zapis")
+    return int(id_txt), kwota
+
+
+def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
+    """`bank rozdziel --pozycja N --faktura ID:KWOTA ...`: wpłata z wyciągu na kilka faktur sprzedaży w złotych.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import BankError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przydzialy = [
+            (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
+        ]
+        uslugi_bank.rozdziel_wplate(
+            conn,
+            args.pozycja,
+            przydzialy=przydzialy,
+            kontekst=_kontekst(cfg, f"bank rozdziel --pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_roznica_lista(args: argparse.Namespace) -> int:
     """Wiersze różnic z zapłat z rachunku w złotych: ta sama lista, co okno i strona."""
     from eliczydlo.uslugi import bank as uslugi_bank
@@ -10358,6 +10532,8 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
     if wynik.uwagi:
         print(wynik.uwagi)
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -19168,6 +19344,83 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
     )
 
+    ksiegi_rozrachunki_lista = ksiegi_rozrachunki_sub.add_parser(
+        "lista", help="rozrachunki ksiąg handlowych: kwota, rozliczono i pozostało"
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--nip", default=None, help="tylko kontrahent o tym NIP"
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--rodzaj", choices=["naleznosc", "zobowiazanie"], default=None
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--na-dzien",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="stan na dzień: liczą się tylko zapisy i rozliczenia datowane do tego dnia",
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--otwarte",
+        action="store_true",
+        help="tylko rozrachunki z kwotą jeszcze nierozliczoną",
+    )
+
+    ksiegi_rozrachunki_rozliczenia = ksiegi_rozrachunki_sub.add_parser(
+        "rozliczenia", help="rozliczenia jednego rozrachunku; ich id podaje `cofnij`"
+    )
+    ksiegi_rozrachunki_rozliczenia.add_argument(
+        "--rozrachunek", type=int, required=True, help="id rozrachunku"
+    )
+
+    ksiegi_rozrachunki_rozlicz = ksiegi_rozrachunki_sub.add_parser(
+        "rozlicz",
+        help=(
+            "zdejmij z rozrachunku kwotę zapisem, który go zapłacił "
+            "(gotówka, kompensata, zapłata poza bankiem)"
+        ),
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--rozrachunek", type=int, required=True, help="id rozrachunku do zdjęcia"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu rozrachunkowego, który zapłacił"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--kwota",
+        default=None,
+        metavar="ZŁ",
+        help="kwota do zdjęcia; bez niej tyle, ile się da (mniejsza z pozostałych)",
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--pozycja",
+        type=int,
+        default=None,
+        help="id pozycji wyciągu, jeśli zapłata przyszła przez bank (dowód zapłaty)",
+    )
+
+    ksiegi_rozrachunki_cofnij = ksiegi_rozrachunki_sub.add_parser(
+        "cofnij", help="usuń powiązanie rozliczenia; zapisów nie rusza"
+    )
+    ksiegi_rozrachunki_cofnij.add_argument(
+        "--rozliczenie", type=int, required=True, help="id rozliczenia z `rozliczenia`"
+    )
+
+    ksiegi_rozrachunki_wiekowanie = ksiegi_rozrachunki_sub.add_parser(
+        "wiekowanie", help="otwarte rozrachunki po przedziałach dni po terminie"
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--rodzaj", choices=["naleznosc", "zobowiazanie"], required=True
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--na-dzien", required=True, metavar="YYYY-MM-DD"
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
+    )
+
     ksiegi_rozrachunki_zaliczka = ksiegi_rozrachunki_sub.add_parser(
         "zaliczka-z-wyciagu",
         help=(
@@ -22920,6 +23173,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozdziel_parser = bank_sub.add_parser(
+        "rozdziel",
+        help="rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie)",
+    )
+    bank_rozdziel_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id wpłaty na wyciągu"
+    )
+    bank_rozdziel_parser.add_argument(
+        "--faktura",
+        dest="faktury",
+        action="append",
+        required=True,
+        metavar="ID:KWOTA",
+        help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
+    )
+
+    bank_cofnij_przypisanie_parser = bank_sub.add_parser(
+        "cofnij-przypisanie",
+        help="cofnij przypisanie pozycji do faktury (różnica kursowa stornowana w KPiR; zamknięty miesiąc to odmowa)",
+    )
+    bank_cofnij_przypisanie_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu"
+    )
+
     bank_zlecenie_parser = bank_sub.add_parser(
         "zlecenie",
         help="uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu",
@@ -26430,6 +26707,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_rozrachunki_domknij(args)
             if args.ksiegi_rozrachunki_polecenie == "zaliczka-z-wyciagu":
                 return _polecenie_ksiegi_rozrachunki_zaliczka(args)
+            if args.ksiegi_rozrachunki_polecenie == "lista":
+                return _polecenie_ksiegi_rozrachunki_lista(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozliczenia":
+                return _polecenie_ksiegi_rozrachunki_rozliczenia(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozlicz":
+                return _polecenie_ksiegi_rozrachunki_rozlicz(args)
+            if args.ksiegi_rozrachunki_polecenie == "cofnij":
+                return _polecenie_ksiegi_rozrachunki_cofnij(args)
+            if args.ksiegi_rozrachunki_polecenie == "wiekowanie":
+                return _polecenie_ksiegi_rozrachunki_wiekowanie(args)
         if args.ksiegi_polecenie == "bilans-otwarcia":
             return _polecenie_ksiegi_bilans_otwarcia(args)
         if args.ksiegi_polecenie == "amortyzacja":
@@ -27026,6 +27313,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "rozdziel":
+            return _polecenie_bank_rozdziel(args)
+        if args.bank_polecenie == "cofnij-przypisanie":
+            return _polecenie_bank_cofnij_przypisanie(args)
         if args.bank_polecenie == "zlecenie":
             return _polecenie_bank_zlecenie(args)
         if args.bank_polecenie == "mpp":

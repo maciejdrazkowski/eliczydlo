@@ -279,19 +279,18 @@ def _eksport_po_zmianie_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, poz
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     eksport = eksportuj_wyciagi(cfg, conn)
-    lata = {
-        int(r[0][:4])
-        for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
-    }
-    for rok in sorted(lata):
+    for rok in _lata_roznicy_kursowej(conn, pozycja_id):
         eksport += eksportuj_po_zmianie(cfg, conn, rok)
     return eksport
 
 
 @dataclass(frozen=True)
 class WynikRozstrzygniecia:
+    """Wynik rozstrzygnięcia pozycji: pliki po eksporcie i to, co człowiek ma zobaczyć."""
+
     eksport: list[Path]  # pliki wyciągów po regeneracji; przy różnicy kursowej też `kpir-RRRR.csv`
     uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
+    ostrzezenia: list[str]  # rozchód z rachunku walutowego, patrz `bank.dopasowanie.zatwierdz_dopasowanie`
 
 
 def zatwierdz_dopasowanie(
@@ -321,7 +320,7 @@ def zatwierdz_dopasowanie(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.zatwierdz_dopasowanie(
+        ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
             conn,
             pozycja_id,
             faktura_id=faktura_id,
@@ -337,7 +336,51 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
-        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi=uwagi)
+        return WynikRozstrzygniecia(
+            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi=uwagi, ostrzezenia=list(ostrzezenia)
+        )
+
+
+def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[int]:
+    """Lata wpisów KPiR różnicy kursowej tej pozycji wyciągu (rok daty płatności)."""
+    return sorted(
+        {
+            int(r[0][:4])
+            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+        }
+    )
+
+
+def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
+    """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona): ta sama funkcja.
+    Zmienia kolumny eksportowane do CSV (`faktura_*_id`, `pewnosc_dopasowania`), więc wyciągi się regenerują.
+    Storno różnicy kursowej zmienia KPiR, więc `kpir-RRRR.csv` roku płatności też."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+
+    with operacja(conn, kontekst):
+        # Wiersz różnicy znika przy cofnięciu, więc jego rok czyta się przed nim.
+        lata = _lata_roznicy_kursowej(conn, pozycja_id)
+        bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
+        eksport = eksportuj_wyciagi(cfg, conn)
+        for rok in lata:
+            eksport += eksportuj_po_zmianie(cfg, conn, rok)
+        return eksport
+
+
+def rozdziel_wplate(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    kontekst: Kontekst,
+) -> None:
+    """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
+    i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy)
 
 
 def ustaw_date_zlecenia(
@@ -350,7 +393,7 @@ def ustaw_date_zlecenia(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_date_zlecenia(conn, pozycja_id, data_zlecenia=data_zlecenia)
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
 
 
 def ustaw_znacznik_mpp(
@@ -364,7 +407,7 @@ def ustaw_znacznik_mpp(
 
     with operacja(conn, kontekst):
         bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp)
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="")
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
 
 
 def pary_bez_roznicy_kursowej(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple["ParaBezRoznicyKursowej", ...]:
@@ -407,7 +450,7 @@ def uzupelnij_roznice_kursowa(
         bank_dopasowanie.uzupelnij_roznice_kursowa(
             conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
         )
-        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="")
+        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -878,6 +921,9 @@ def _pozycja_do_decyzji(conn: sqlite3.Connection, pozycja_id: int) -> sqlite3.Ro
             f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury.",
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    bank_dopasowanie.sprawdz_niezajeta(conn, pozycja_id)
     if bank_reguly.decyzja_pozycji(conn, pozycja_id) is not None:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} ma już rozstrzygniętą propozycję.",

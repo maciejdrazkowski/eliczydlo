@@ -685,17 +685,93 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     tresc_przed = plik.read_bytes()
     assert b"pewne" not in tresc_przed
 
-    pliki = polecenia.zatwierdz_dopasowanie(
+    wynik = polecenia.zatwierdz_dopasowanie(
         cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
     )
 
-    assert plik in pliki.eksport
+    assert plik in wynik.eksport
     tresc_po = plik.read_bytes()
     assert tresc_po != tresc_przed
     assert b"pewne" in tresc_po
     # Pozycja rozstrzygnięta znika z nierozliczonych, bez powtórnego wołania:
     pozostale = polecenia.pobierz_nierozliczone_pozycje_wyciagu(cfg, conn, OKRES, kontekst=kontekst)
     assert pozostale == ()
+
+
+def test_rozdzial_z_okna_przekazuje_przydzialy_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozdziel wpłatę…”: tekst `ID:KWOTA; ID:KWOTA` z pola zamienia się na pary (id, tekst kwoty) i idzie do
+    `polecenia.rozdziel_wplate`. Sumę i resztę sprawdza usługa; atrapa tylko zapamiętuje argumenty."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1353.00"), opis="przelew za dwie faktury"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_wplate", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getText",
+        lambda *a, **k: ("12:1230,00; 13:123,00", True),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozdziel()
+
+        qtbot.waitUntil(lambda: przekazane.get("przydzialy") == [(12, "1230,00"), (13, "123,00")], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofnij_przypisanie_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Cofnij przypisanie…”: numer pozycji z dialogu idzie do `polecenia.cofnij_przypisanie`, tą samą usługą
+    co CLI `bank cofnij-przypisanie` i strona."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="przelew"
+        ),
+    )
+    przekazane: list[int] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_przypisanie", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._cofnij_przypisanie()
+
+        qtbot.waitUntil(lambda: przekazane == [7], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_oznacz_bez_dopasowania_z_adaptera_mutuje_bez_regeneracji_eksportu(
@@ -1297,6 +1373,193 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
         ekran._rozstrzygnij()
 
         qtbot.waitUntil(lambda: przekazane.get("zaplata_mpp") is False, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Uwaga 15 recenzji W53. Odmowa rozdziału zostawiała w oknie numer pozycji „w trakcie”, a udane cofnięcie
+    przypisania zdejmowało z listy tę pozycję, a nie swoją. Scenariusz: rozdział pozycji 7 odmawia (`_blad`), potem
+    cofnięcie przypisania pozycji 9 idzie OK. Pozycja 7 musi zostać na liście, zapadka wyzerowana w obu drogach.
+    Bez poprawki zapadka wskazuje pozycję 7 i zdejmuje ją z listy po udanym cofnięciu.
+    """
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path, lambda conn: None)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+        wyslane: list[str] = []
+        monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _w, pol, *_a, **_k: wyslane.append(pol))
+        monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *_a, **_k: (9, True))
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._blad("rozdzial-7", RuntimeError("odmowa rozdziału"))
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._cofnij_przypisanie()
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+        assert wyslane == [ekran_bank._POL_COFNIJ_PRZYPISANIE]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _rozliczenia_w_bazie(sciezka_bazy) -> list[tuple]:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        wiersze = polaczenie.execute(
+            "SELECT id, rozrachunek_id, zapis_id, wyciag_pozycja_id FROM rozliczenie_rozrachunku ORDER BY id"
+        )
+        return [tuple(w) for w in wiersze.fetchall()]
+    finally:
+        polaczenie.close()
+
+
+def test_rozlicz_rozrachunek_z_okna_zapisuje_wiersz_po_cofnieciu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Sukces „Rozlicz rozrachunek…” z okna. Po domknięciu i cofnięciu rozliczenia wpłata 5350,00 zł wraca do
+    ksiąg jako zapis rozliczający, a okno zapisuje rozliczenie na całą kwotę zobowiązania: wiersz w bazie się pojawia,
+    rozrachunek jest zamknięty, a powiązanie z pozycją wyciągu zostaje puste (rozliczenie ręczne, bez wyciągu)."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+
+        ekran._domknij_rozrachunki()
+        qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+        _, rozrachunek_id, zapis_id, _ = _rozliczenia_w_bazie(sciezka_bazy)[0]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            ksiegi_rozrachunki.cofnij_rozliczenie(polaczenie, rozliczenie_id=_rozliczenia_w_bazie(sciezka_bazy)[0][0])
+            polaczenie.commit()
+        finally:
+            polaczenie.close()
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
+
+        odpowiedzi = iter([(rozrachunek_id, True), (zapis_id, True)])
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi))
+        monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("", True))
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
+
+        assert komunikaty[-1].endswith("zapisane.")
+        assert [w[1:] for w in _rozliczenia_w_bazie(sciezka_bazy)] == [(rozrachunek_id, zapis_id, None)]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony
+        finally:
+            polaczenie.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofniecie_rozliczenia_z_okna_zdejmuje_wiersz(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Sukces „Cofnij rozliczenie…” z okna. Po domknięciu z wyciągu wiersz `rozliczenie_rozrachunku` istnieje;
+    po cofnięciu znika, rozrachunek wraca do otwartych, a zapisy w księgach zostają (ich liczba bez zmian)."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+
+        ekran._domknij_rozrachunki()
+        qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+        rozliczenie_id, rozrachunek_id, _, _ = _rozliczenia_w_bazie(sciezka_bazy)[0]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            dekrety_przed = polaczenie.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+        finally:
+            polaczenie.close()
+
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (rozliczenie_id, True))
+        ekran._cofnij_rozliczenie()
+        qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
+
+        assert komunikaty[-1] == "Rozliczenie cofnięte; zapisy zostały bez zmian."
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert not ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony
+            assert polaczenie.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+        finally:
+            polaczenie.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_rozliczenia_z_okna_odblokowuje_przyciski(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Odmowa „Rozlicz rozrachunek…” i „Cofnij rozliczenie…” dla nieistniejących numerów: okno pokazuje komunikat
+    z programu i zostawia przyciski czynne. Przed poprawką odmowy tych poleceń nie było w routerze błędów, więc
+    ekran zostawał zablokowany na „Wczytywanie danych…” i nie pokazywał żadnego powodu."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+        bledy: list[str] = []
+        monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda _okno, wyjatek: bledy.append(str(wyjatek)))
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            rozrachunek_id = int(polaczenie.execute("SELECT id FROM rozrachunek").fetchone()[0])
+        finally:
+            polaczenie.close()
+
+        odpowiedzi = iter([(rozrachunek_id, True), (999999, True)])
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi))
+        monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("", True))
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+        assert "999999" in bledy[0]
+        assert ekran._przycisk_rozlicz.isEnabled()
+        assert ekran._przycisk_cofnij_rozliczenie.isEnabled()
+
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (999999, True))
+        ekran._cofnij_rozliczenie()
+        qtbot.waitUntil(lambda: len(bledy) == 2, timeout=5000)
+        assert "999999" in bledy[1]
+        assert ekran._przycisk_rozlicz.isEnabled()
+        assert ekran._przycisk_cofnij_rozliczenie.isEnabled()
+        assert komunikaty == []
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
     finally:
         watek.zatrzymaj()
         watek.wait()

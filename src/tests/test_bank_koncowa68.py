@@ -15,12 +15,13 @@ from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.faktury.kartoteka import PozycjaKartoteki, wiersz_pozycji
-from tests.test_bank_roznice_kursowe import (  # noqa: F401 — `conn` to fixture, reszta to pomocnicy zapisu
+from tests.test_bank_roznice_kursowe import (  # noqa: F401 — `conn` i `kurs_nbp` (autouse) to fixture, reszta to pomocnicy zapisu
     _faktura_sprzedazy_zagraniczna,
     _pozycja,
     _przypisanie,
     _roznice,
     conn,
+    kurs_nbp,
 )
 
 
