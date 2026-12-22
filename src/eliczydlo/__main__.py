@@ -13045,7 +13045,7 @@ def _polecenie_ryczalt_zaliczka_kwartalna(args: argparse.Namespace) -> int:
         conn.close()
     print(f"Zaliczka ryczałtu za {wynik.rok} r., kwartał {wynik.kwartal} (art. 21 ust. 1a): {formatuj_kwote(wynik.zaliczka)} zł")
     for miesiac in wynik.miesiace:
-        print(f"  {miesiac.miesiac}: przychód {formatuj_kwote(miesiac.przychod)} zł, odliczenie {formatuj_kwote(miesiac.odliczenie_zdrowotnej)} zł, zaliczka {formatuj_kwote(miesiac.zaliczka)} zł")
+        print(f"  {miesiac.miesiac}: przychód {formatuj_kwote(miesiac.przychod)} zł, odliczenie {formatuj_kwote(miesiac.odliczenie_zdrowotnej)} zł, ryczałt {formatuj_kwote(miesiac.podatek)} zł (nie do wpłaty)")
     print(f"Podstawa wpłat kwartalnych (art. 21 ust. 1b): {wynik.podstawa}")
     print(f"Termin wpłaty: {wynik.termin.isoformat()}")
     print(f"Tytuł przelewu: {wynik.tytul_przelewu}")
