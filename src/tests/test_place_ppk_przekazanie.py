@@ -268,18 +268,21 @@ def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_do
 
 
 def test_druga_lista_tego_samego_miesiaca_nie_dostaje_przychodu_ppk(jdg, rejestr_2027):
-    """Przychód z jednej wpłaty wchodzi do jednej listy: druga lista z wypłatą w styczniu nie może
-    dopisać tej samej umowy z przychodem grudnia."""
+    """Przychód z jednej wpłaty wchodzi do jednej listy: druga pozycja tej umowy z wypłatą w styczniu liczy się
+    z przychodem PPK 0 (przychod 150 zł zostaje na pierwszej liście). Przed poprawką odmawiała całej pozycji.
+    Druga wpłata pracodawcy: 1,5 % × 1 000 zł = 15 zł."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     uczestnik, bez_ppk = _umowy(cfg, conn)
     grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
     _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
-    _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    styczen = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
     druga = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-30", numer="1b/2027")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
-    assert blad.value.kod == "place.ppk"
+    _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
+
+    assert _pozycje(conn, styczen)[uczestnik][1] == Decimal("150")
+    assert _pozycje(conn, druga)[uczestnik][1] == Decimal("0")
+    assert _pozycje(conn, druga)[uczestnik][0] == Decimal("15")
 
 
 def test_zatwierdzenie_stycznia_odmowa_gdy_uczestnik_nie_ma_pozycji(jdg, rejestr_2027):
@@ -330,23 +333,3 @@ def test_lista_sprzed_migracji_wlicza_wplate_w_miesiacu_wyplaty(jdg, rejestr_202
     with pytest.raises(NieprawidloweDaneError) as blad:
         _przekaz(cfg, conn, grudzien, "2027-01-10")
     assert blad.value.kod == "place.ppk"
-
-
-def test_druga_lista_tego_samego_miesiaca_liczy_umowe_z_przychodem_ppk_zero(jdg, rejestr_2027):
-    """Przychód PPK 150 zł (1,5 % × 10 000 zł z grudnia, przekazany 10.01.2027) wchodzi do listy z wypłatą
-    10.01.2027. Druga lista z wypłatą 25.01.2027 tej samej umowy nie dostaje go drugi raz: pozycja
-    liczy się z przychodem PPK równym 0, a jej wpłata pracodawcy to 1,5 % × 5 000 zł = 75 zł."""
-    cfg, conn = jdg
-    _stopa(cfg, conn)
-    uczestnik, bez_ppk = _umowy(cfg, conn)
-    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
-    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
-    _przekaz(cfg, conn, grudzien, "2027-01-10")
-    pierwsza = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-10", numer="1/2027")
-    _pozycja(cfg, conn, lista_id=pierwsza, umowa_id=uczestnik, brutto="10000")
-    druga = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-25", numer="2/2027")
-    _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="5000")
-
-    assert _pozycje(conn, pierwsza)[uczestnik][1] == Decimal("150")
-    assert _pozycje(conn, druga)[uczestnik][1] == Decimal("0")
-    assert _pozycje(conn, druga)[uczestnik][0] == Decimal("75")
