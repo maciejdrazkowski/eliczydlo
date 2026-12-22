@@ -16,7 +16,10 @@ awarią."""
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -111,3 +114,26 @@ def test_okno_bledu_ktore_samo_rzuca_nie_gubi_logu(tmp_path, logger_wyczyszczony
 
     tresc = sciezka.read_text(encoding="utf-8")
     assert "oryginalny błąd" in tresc
+
+
+def test_awaria_importu_aplikacji_zostawia_slad_w_logu(tmp_path):
+    """Start `python -m eliczydlo.gui` w procesie, w którym import `gui.aplikacja` pada (moduł domenowy
+    nie wstaje): log i `excepthook` są zakładane PRZED tym importem, więc `gui.log` ma wyjątek. Dane
+    fikcyjne: pusty `config.toml` tylko po to, żeby log trafił do `tmp_path/dane/logi`."""
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    kod = (
+        "import runpy, sys\n"
+        "sys.modules['eliczydlo.gui.aplikacja'] = None\n"
+        "runpy.run_module('eliczydlo.gui', run_name='__main__')\n"
+    )
+    src = Path(logowanie.__file__).resolve().parents[2]
+    srodowisko = {**os.environ, "ELICZYDLO_CONFIG": str(config), "PYTHONPATH": str(src)}
+    wynik = subprocess.run(
+        [sys.executable, "-c", kod], env=srodowisko, capture_output=True, text=True, timeout=120
+    )
+
+    assert wynik.returncode != 0
+    tresc = (tmp_path / "dane" / "logi" / "gui.log").read_text(encoding="utf-8")
+    assert "Nieobsłużony wyjątek" in tresc
+    assert "eliczydlo.gui.aplikacja" in tresc

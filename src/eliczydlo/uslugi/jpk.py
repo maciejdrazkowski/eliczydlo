@@ -29,7 +29,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import bramka as jpk_bramka
@@ -240,14 +240,19 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
     return WynikPrzeniesieniaUPO(przeniesione=tuple(przeniesione), juz_przeniesione=juz)
 
 
-def zamknij_probe_odrzucona(
-    conn: sqlite3.Connection, okres: str, srodowisko: str, *, kontekst: Kontekst
+def zamknij_probe(
+    conn: sqlite3.Connection, okres: str, srodowisko: str, *, numer_referencyjny: str, kontekst: Kontekst
 ) -> int:
-    """Serwis: zamyka nierozstrzygniętą próbę wysyłki jako odrzuconą, gdy operator
-    SPRAWDZIŁ w e-Urzędzie Skarbowym, że deklaracja za `okres` nie jest zarejestrowana.
-    Wymaga tego, bo otwarta próba blokuje każdą kolejną wysyłkę za okres i środowisko;
-    zamknięcie bez sprawdzenia mogłoby dać drugą deklarację w urzędzie. Zapis w dzienniku
-    niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    """Serwis: zamyka nierozstrzygniętą próbę wysyłki za `okres` na bramkę `srodowisko` według tego,
+    jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
+
+    `numer_referencyjny` podany (po przycięciu) znaczy, że urząd deklarację PRZYJĘŁ pod tym numerem:
+    wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
+    `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
+    wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
+    Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
+    numer = numer_referencyjny.strip()
+    wynik = "wyslane" if numer else "odrzucone"
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
@@ -264,9 +269,15 @@ def zamknij_probe_odrzucona(
             proba_id = int(wiersz["id"])
             conn.execute(
                 f"UPDATE {tabela} SET zakonczono_ts = "
-                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'odrzucone' WHERE id = ?",
-                (proba_id,),
+                "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = ? WHERE id = ?",
+                (wynik, numer or None, proba_id),
             )
+            if numer:
+                potwierdzenie = (
+                    f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
+                )
+            else:
+                potwierdzenie = "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana"
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
@@ -277,10 +288,7 @@ def zamknij_probe_odrzucona(
                     "srodowisko": srodowisko,
                     "szczegoly": wiersz["szczegoly"],
                 },
-                dane_po={
-                    "wynik": "odrzucone",
-                    "potwierdzenie": "operator sprawdził w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
-                },
+                dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
             )
     return proba_id
 
@@ -498,6 +506,18 @@ def zwrot_zapisany_v7k(conn: sqlite3.Connection, okres: str) -> str | None:
         return None
     zwrot: str | None = wiersz[0]
     return zwrot
+
+
+def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodzaj: str, okres: str) -> None:
+    """Plik pod tą ścieżką jest starszy niż wpis dziennika, gdy jego nowa treść czeka w `plik_oczekujacy`
+    (zapis po commicie nie udał się albo proces został ubity). Wysłanie wysłałoby poprzedni XML, więc odmowa
+    stoi PRZED wierszem próby: `plik ponow` najpierw zapisuje oczekujące bajty."""
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik {rodzaj} za {okres} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Nic nie wysłano. Uruchom `eliczydlo plik ponow`, a potem wyślij deklarację ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
 
 
 def _wymagaj_zgodnosci_pliku_v7m(
@@ -730,6 +750,7 @@ def wyslij_v7m_i_zapisz(
             # przechodzi schemę jeszcze raz, TU, przed wierszem próby.
             # Ten sam walidator co generator (`core.xsd`), nie druga
             # implementacja tej samej reguły.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7M", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7M(3)_schemat.xsd"
@@ -942,6 +963,7 @@ def wyslij_v7k_i_zapisz(
             # Ponowna walidacja XSD pliku z dysku, jak w V7M: od generowania do
             # wysyłki plik może się zmienić albo uszkodzić. Odmowa stoi PRZED
             # wierszem próby, bo sesja urzędu nie powstała.
+            _wymagaj_brak_zaleglego_zapisu(conn, sciezka_xml, "JPK_V7K", okres)
             xml_bytes = sciezka_xml.read_bytes()
             walidacja = WalidatorXSD(
                 cfg.sciezka("xsd") / "JPK_V7K(3)_schemat.xsd"

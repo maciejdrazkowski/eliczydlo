@@ -16,7 +16,7 @@ Skarbowym, a złożenie odnotowuje w programie.
 | `model.py` | Klucz pozycji (grupa, kraj, numer VAT UE, flaga), zaokrąglenie do pełnych złotych, różnica stanów BYŁO/JEST |
 | `xml.py` | Budowa XML VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E; każdy dokument przechodzi `WalidatorXSD` przed zwróceniem bajtów |
 
-Warstwa usług, którą wołają CLI (`vat-ue generuj|zloz|lista|posrednik`),
+Warstwa usług, którą wołają CLI (`vat-ue generuj|zloz|lista`),
 ekran w oknie i strona — ta sama funkcja przez `klienci.polecenia` —
 jest w `uslugi/vat_ue.py`. Termin i pozycja skrzynki pracy: `uslugi/skrzynka.py`
 (`_pozycje_vat_ue`) i `terminarz/model.py` (`REGULA_VAT_UE`, `termin_vat_ue`).

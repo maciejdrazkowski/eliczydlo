@@ -38,6 +38,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -47,6 +48,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import (
     NIP_TESTOWY,
     NIP_TESTOWY_SPOLKA,
@@ -57,6 +59,7 @@ from tests.conftest import (
     potwierdz_stawke_cit_testowo,
 )
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
+from tests.test_skladki_spoleczne import PESEL_MEZCZYZNA_36, ZAKRES_PELNY
 
 _NA_DZIEN = date(2026, 12, 7)
 _START_SPOLKI = date(2026, 1, 1)
@@ -618,10 +621,12 @@ def _zaloz_spolke(tmp_path):
     return cfg, conn
 
 
-def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
-    """Faktura sprzedaży spółki: 1000,00 zł netto, 230,00 zł VAT, z dowodem
-    (`dokument`) w kartotece. Stan, w jakim `faktury.wystaw` zostawia bazę;
-    wstawiona wprost, jak w testach rozliczenia spółki."""
+def _faktura_sprzedazy_spolki(
+    conn, *, numer: str, data: str, netto: str = "1000.00", vat: str = "230.00", brutto: str = "1230.00"
+) -> int:
+    """Faktura sprzedaży spółki, z dowodem (`dokument`) w kartotece. Domyślnie 1000,00 zł netto i
+    230,00 zł VAT. Stan, w jakim `faktury.wystaw` zostawia bazę; wstawiona wprost, jak w testach
+    rozliczenia spółki."""
     kursor = conn.execute(
         """
         INSERT INTO faktura_sprzedazy (
@@ -629,7 +634,7 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
             netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
         ) VALUES (?, 2026, ?, ?, ?, ?, ?, 'Gmina Testowa', 'vat',
-                  '1000.00', '230.00', '1230.00', 'przyjeta', 'online', ?)
+                  ?, ?, ?, 'przyjeta', 'online', ?)
         """,
         (
             numer,
@@ -638,6 +643,9 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
             data,
             NIP_TESTOWY,
             "1111111111",
+            netto,
+            vat,
+            brutto,
             f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
         ),
     )
@@ -647,23 +655,24 @@ def _faktura_sprzedazy_spolki(conn, *, numer: str, data: str) -> int:
         INSERT INTO pozycja_faktury_sprzedazy (
             faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
             stawka_vat, kwota_vat, wartosc_brutto
-        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', '1000.00', '1000.00',
-                  '23', '230.00', '1230.00')
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', ?, ?,
+                  '23', ?, ?)
         """,
-        (faktura_id,),
+        (faktura_id, netto, netto, vat, brutto),
     )
     conn.execute(
         """
         INSERT INTO dokument (
             rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu,
             kwota_brutto, sciezka, zrodlo, encja_typ, encja_id
-        ) VALUES ('faktura_sprzedazy', ?, ?, ?, '1230.00', ?, 'wystawienie',
+        ) VALUES ('faktura_sprzedazy', ?, ?, ?, ?, ?, 'wystawienie',
                   'faktura_sprzedazy', ?)
         """,
         (
             numer,
             "1111111111",
             data,
+            brutto,
             f"20_BIEZACE/2026/sprzedaz/{numer.replace('/', '_')}.xml",
             faktura_id,
         ),
@@ -714,6 +723,93 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
         ("VAT", "30", Decimal("230.00")),
     ]
     assert dane.okno_30.wydatki == Decimal("230.00")
+
+def test_szacunek_cit_bierze_naleznosc_za_miesiac_nie_reszte_po_wplacie(tmp_path):
+    """Spółka: przychód listopada 20 000,00 zł netto, dochód narastająco do listopada 20 000,00 zł,
+    do października 0 zł. Podatek 9 %: 1 800,00 zł narastająco do listopada, 0,00 zł do października,
+    więc zaliczka należna za listopad to 1 800,00 zł. Zaliczka zapłacona w całości 2026-12-05 zeruje
+    `do_zaplaty` listopada, ale szacunek grudnia ma brać kwotę należną za listopad: 1 800,00 zł,
+    oznaczoną jako szacunek z listopada. Przed poprawką szacunek brał 0,00 zł (reszta po wpłacie)."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    oznacz_profil_vat(conn)
+    try:
+        faktura_id = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/11", data="2026-11-10", netto="20000.00", vat="4600.00", brutto="24600.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dekretacja listopada"),
+            termin=date(2026, 12, 10),
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-11", kontekst=kontekst_testowy("domknięcie listopada")
+        )
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+            data_wplaty=date(2026, 12, 5),
+            okres="2026-11",
+            kwota=Decimal("1800.00"),
+        )
+        _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    cit_grudnia = [
+        (w.okres, w.kwota, w.szacunek, w.okres_zrodla)
+        for w in dane.wplaty
+        if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
+    ]
+    assert cit_grudnia == [("2026-12", Decimal("1800.00"), True, "2026-11")]
+
+
+def test_jdg_bez_listy_placi_skladki_spoleczne_poza_dra(tmp_path):
+    """JDG bez pracowników na pełnym ZUS (05 10 00, bez etatu), podstawa 5 652,00 zł, 2026. Składki za sierpień
+    liczone ręcznie (jak w `test_pelny_zus_2026_kwoty_recznie_i_fp`): emerytalne 1 103,27 zł (19,52 %), rentowe 452,16 zł
+    (8 %), chorobowa 138,47 zł (2,45 %), wypadkowa 94,39 zł (1,67 %): razem 1 788,29 zł, plus FP i FS 138,47 zł
+    (2,45 %, w dół): 1 926,76 zł. Termin 20.09.2026 to niedziela, więc 21.09.2026. Pozycja stoi w płatnościach obok
+    składki zdrowotnej, a bez wpłaty po terminie w zaległościach, nie w DRA (brak listy płac)."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "skladki.db")
+    db.migruj(conn)
+    try:
+        oznacz_podmiot(conn)
+        _zapisz_profil(conn)
+        uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+            conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_MEZCZYZNA_36, rola="wlasciciel"
+        )
+        podatki_ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod",
+            podstawa_deklarowana="5652.00",
+            zakres_skladek=ZAKRES_PELNY,
+        )
+        platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
+        zaleglosci = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 22))
+    finally:
+        conn.close()
+
+    skladki = [
+        (p.kwota, p.termin, p.status)
+        for p in platnosci.pozycje
+        if p.rodzaj == wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    ]
+    assert skladki == [(Decimal("1926.76"), "2026-09-21", "nieoplacone")]
+    zalegle = [
+        (z.okres, z.brakuje)
+        for z in zaleglosci.pozycje
+        if z.obowiazek == uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA and z.okres == "2026-08"
+    ]
+    assert zalegle == [("2026-08", Decimal("1926.76"))]
+
 
 # --- zakupy i pozycje bez kwoty ------------------------------------------------
 
