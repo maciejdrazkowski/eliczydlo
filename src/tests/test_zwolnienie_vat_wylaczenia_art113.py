@@ -27,7 +27,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
-from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz
+from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz, _zw_113
 
 DZISIAJ = date(2026, 8, 29)
 
@@ -199,6 +199,38 @@ def test_ostrzezenie_po_niepewnym_zbyciu_mowi_o_fakturze_a_nie_o_profilu(conn, t
     assert len(ostrzezenia) == 1
     assert "kilka pozycji" in ostrzezenia[0]
     assert "profil" not in ostrzezenia[0]
+
+
+def test_niepewne_zbycie_nie_daje_granicy_zw_po_utracie_ani_pewnego_prawa(conn, tmp_path: Path):
+    # Ręcznie: 230 000,00 zł sprzedaży (FV/2026/1) + FV/2026/2 z 20.09.2026: 15 000,00 + 15 000,00 zł, zbycie
+    # składnika. Suma 260 000,00 zł > 240 000,00 zł, ale kwota składnika jest nieznana, więc dzień utraty nie jest
+    # pewny: FV/2026/3 z 5.10 (zw, 1 000,00 zł) nie trafia do "zw po utracie", a zakup z 1.10 nie dostaje pewnego prawa.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        data="2026-09-20",
+        pozycje=(("zw", "15000.00", "0.00"), ("zw", "15000.00", "0.00")),
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _srodek_sprzedany_z_faktury(conn, faktura_id)
+    _zw_113(conn, numer="FV/2026/3", data="2026-10-05", netto="1000.00")
+    cfg = _cfg(tmp_path)
+
+    licznik = zwolnienie_vat.licznik(cfg, conn, rok=2026, dzisiaj=DZISIAJ)
+    assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
+    assert licznik.powod is not None
+    assert zwolnienie_vat.zw_po_utracie(cfg, conn, 2026) == ()
+    assert zwolnienie_vat.prawo_domyslne_zakupu(cfg, conn, date(2026, 10, 1)) == "nieustalony"
+
+    wynik = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 10, 5))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "vat-limit:2026")
+    assert pozycja.tytul.startswith("Zbycie składnika")
+    assert "Dopisz w profilu" not in pozycja.naprawa
+    assert "składnika" in pozycja.naprawa
 
 
 # --- VAT-R w terminarzu (art. 96 ust. 5 ustawy o VAT) ----------------------------

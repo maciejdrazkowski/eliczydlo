@@ -968,7 +968,8 @@ def _granica_bez_zwolnienia(
     (art. 113 ust. 1 i 11), id 0 jest przed każdym wierszem roku.
 
     Granica to para, nie sama data: w dniu przekroczenia sprzedaż zarejestrowana wcześniej (mniejsze id,
-    ten sam porządek co `_wiersze_roku`) była przed czynnością przekraczającą i zwolnienie na niej zostaje."""
+    ten sam porządek co `_wiersze_roku`) była przed czynnością przekraczającą i zwolnienie na niej zostaje.
+    `None` też przy niepewnej utracie z powodem (`NieustalonaUtrata.powod`): dzień zależy od kwoty składnika."""
     if utrata_z_roku_poprzedniego(cfg, conn, rok=rok) is not None:
         return (date(rok, 1, 1), 0)
     try:
@@ -983,6 +984,10 @@ def _granica_bez_zwolnienia(
         # Ocena `None` to przekroczenie, po którym zwolnienia nie straciła (VAT
         # był już od początku miesiąca przekroczenia albo od 1 stycznia): nie ma
         # okresu zwolnionego do wyłączania.
+        return None
+    if isinstance(dane.ocena, NieustalonaUtrata) and dane.ocena.powod is not None:
+        # Zbycie składnika fakturą z kilkoma pozycjami: kwota składnika nie jest znana, więc dzień utraty
+        # nie jest pewny i żadnej granicy program nie podaje.
         return None
     return (dane.przekroczenie.data, dane.przekroczenie.id)
 
