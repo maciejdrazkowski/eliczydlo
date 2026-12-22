@@ -8423,12 +8423,13 @@ def _polecenie_dokumenty_powiaz(args: argparse.Namespace) -> int:
 
 def _polecenie_dokumenty_odwiaz(args: argparse.Namespace) -> int:
     """`dokumenty odwiaz` — zdejmuje błędne powiązanie dokumentu. Odmawia, gdy zapis w księgach stoi na tym
-    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu). Dziennik zapisuje wartości przed i po."""
+    dokumencie; wtedy odmowa podaje dosłowne polecenia storna (i wycofania VAT zakupu), a w JDG tylko to, gdzie zapis stoi.
+    Dziennik zapisuje wartości przed i po."""
     from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_dokumenty.odwiaz(conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
+        uslugi_dokumenty.odwiaz(cfg, conn, args.id, kontekst=_kontekst(cfg, f"dokumenty odwiaz #{args.id}"))
     except (ValueError, DokumentyError) as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -16207,6 +16208,8 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
     try:
         data_nadpisana = _data_z_argumentu("--data-wystawienia", args.data_wystawienia)
         data_sprzedazy_nadpisana = _data_z_argumentu("--data-sprzedazy", args.data_sprzedazy)
+        okres_od = _data_z_argumentu("--okres-od", args.okres_od)
+        okres_do = _data_z_argumentu("--okres-do", args.okres_do)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -16232,6 +16235,9 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
+            okres_od=okres_od,
+            okres_do=okres_do,
+            potwierdzenie_wywozu=args.potwierdzenie_wywozu,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -23125,6 +23131,24 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="YYYY-MM-DD",
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-od", default=None, metavar="YYYY-MM-DD",
+        help=(
+            "początek okresu rozliczeniowego usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4; plan „podobnej” go nie niesie, "
+            "więc przy takiej usłudze podaj go tutaj"
+        ),
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--okres-do", default=None, metavar="YYYY-MM-DD",
+        help="koniec okresu rozliczeniowego; musi być równy dacie sprzedaży (`--data-sprzedazy`, a bez niej z planu)",
+    )
+    wystaw_z_planu_parser.add_argument(
+        "--potwierdzenie-wywozu", action="store_true",
+        help=(
+            "eksport 0 EX do nabywcy z UE (numer VAT UE): potwierdzam wywoz towaru poza UE. Plan „podobnej” tego nie niesie, "
+            "więc bez tej flagi 0 EX dla takiego nabywcy odmawia przed numerem"
+        ),
     )
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-przesuniecie-progu-oss",

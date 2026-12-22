@@ -635,6 +635,30 @@ def test_korekta_bledu_bez_xml_wskazujacego_fakture_odmowa(
     assert blad.value.kod == "kpir.korekta_bez_oryginalu"
 
 
+def test_korekta_wskazujaca_fakture_spoza_programu_odmawia_bez_bledu_typu(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst, monkeypatch
+):
+    # XML korekty wskazuje fakturę, której nie ma w bazie. Dawniej `int(None[0])` wywracał się wyjątkiem typu
+    # TypeError zamiast odmowy; teraz odmowa KPiR przed zapisem. Ręcznie: korekta -300,00 zł, oryginał nieznany.
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-BRAK-ORYG", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+    monkeypatch.setattr(uslugi_kpir, "nr_ksef_korygowanych_zakupu", lambda _conn, _id: ["NIE-MA-W-PROGRAMIE"])
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne",
+            przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_bez_oryginalu"
+
+
 def test_cli_korekta_wymaga_przyczyny_i_zna_flage(tmp_path, capsys):
     """CLI: korekta KSeF bez `--przyczyna-korekty` odmawia kodem 1 i pokazuje przyczynę. Z flagą `blad_rachunkowy`
     dochodzi do usługi, która odmawia, bo pierwotnej faktury nie ma w programie (nic nie zapisuje)."""
