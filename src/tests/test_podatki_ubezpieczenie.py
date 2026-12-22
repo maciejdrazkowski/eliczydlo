@@ -821,3 +821,45 @@ def test_05_70_05_10_i_05_70_po_2028_odmawia_z_powodu_60_miesiecy(tmp_path, conn
     assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
     assert ub.ulgi_okresu(conn, oid) == ()
 
+
+def test_granica_60_miesiecy_ulga_na_start_liczy_od_dnia(tmp_path, conn):
+    """05 10 od 1.01.2019 do 10.01.2021, nowy start 15.01.2026 z ulgą na start do 31.07.2026. Od dnia 10.01.2021
+    upłynęło 60 miesięcy przed 15.01.2026 (od 10.01.2026), więc ulga przechodzi. Przed poprawką liczenie pełnymi
+    miesiącami od 1.01.2021 odmawiało, bo 10.01.2021 wpadał w te 60 miesięcy."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2019, 1, 1), obowiazuje_do=date(2021, 1, 10), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 15), kod_tytulu="05 40 00")
+
+    ulga_id = ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="ulga_na_start",
+        obowiazuje_od=date(2026, 1, 15),
+        obowiazuje_do=date(2026, 7, 31),
+        podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
+    )
+
+    assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+
+
+def test_granica_60_miesiecy_preferencje_nadal_pelne_miesiace(tmp_path, conn):
+    """Ten sam okres 05 10 do 10.01.2021 i start 15.01.2026, ale składki preferencyjne (05 70). Ich 60 miesięcy to
+    pełne miesiące kalendarzowe od 1.01.2021 (art. 18a ust. 2 pkt 1 u.s.u.s.), więc 10.01.2021 wpada w okres: odmowa."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2019, 1, 1), obowiazuje_do=date(2021, 1, 10), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 15), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2026, 1, 15),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
