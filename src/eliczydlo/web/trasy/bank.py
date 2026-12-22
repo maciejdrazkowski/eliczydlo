@@ -291,7 +291,10 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
             )
             return {"tekst": f"{tekst} {przejrzenie}".strip()}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
+        # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
 
 
@@ -376,7 +379,10 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
                 tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
+        # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
 
 

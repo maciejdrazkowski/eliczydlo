@@ -719,6 +719,62 @@ def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domeny przed zapisem zwalnia token: ten sam formularz wysłany drugi raz wykonuje się,
+    a nie wraca stara odmowa z „powtórki”. Pierwsze wywołanie odmawia, drugie daje pusty wynik."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Dopasowanie odmówione w teście.", kod="bank.test_dopasuj")
+        return SimpleNamespace(dopasowane_automatycznie=[], do_przejrzenia=[], eksport=[])
+
+    monkeypatch.setattr(polecenia, "dopasuj_wyciag_i_eksportuj", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dp"}
+
+    pierwsza = klient.post("/bank/dopasuj", data=dane)
+    assert "Dopasowanie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/dopasuj", data=dane)
+    assert len(wywolania) == 2
+    assert "Do ręcznego rozstrzygnięcia: 0" in tekst_strony(druga)
+    assert "nie została wykonana drugi raz" not in druga.text
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domknięcia przed zapisem zwalnia token: ponowione wysłanie tym samym tokenem wykonuje domknięcie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Domknięcie odmówione w teście.", kod="bank.test_domknij")
+        return SimpleNamespace(domkniete=[], pominiete=[])
+
+    monkeypatch.setattr(polecenia, "domknij_rozrachunki_z_wyciagu", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dk"}
+
+    pierwsza = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert "Domknięcie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert len(wywolania) == 2
+    assert "Domknięto rozrachunków: 0." in tekst_strony(druga)
+    assert "nie została wykonana drugi raz" not in druga.text
+
+
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
