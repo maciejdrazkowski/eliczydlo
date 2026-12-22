@@ -16,6 +16,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wezwanie as dokument_wezwania
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import buduj_fa3, odtworz_z_bazy
 from eliczydlo.ksiegi import dziennik, osoba, plan_kont
@@ -391,6 +392,44 @@ def test_wystaw_zapisuje_pdf_i_wpis_dziennika_bez_rekompensaty(conn, cfg, tmp_pa
         ).fetchone()[0]
     )
     assert po == przed + 1
+
+
+def test_wystaw_niesie_strony_numer_i_rachunek_do_dokumentu(conn, cfg, tmp_path, monkeypatch):
+    """Wezwanie ma wierzyciela i dłużnika na swoich miejscach, numer faktury i rachunek z faktury.
+    PDF rysuje dokładnie bloki z `bloki_wezwania(dane)` (`zbuduj_pdf`), a w venv nie ma czytnika tekstu PDF,
+    więc napisy czytamy z bloków przechwyconego `DaneWezwania`. Zamiana wierzyciela z dłużnikiem albo zły
+    rachunek w budowie `DaneWezwania` zmienia te napisy i test jest czerwony."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    przekazane: list[dokument_wezwania.DaneWezwania] = []
+    zbuduj = dokument_wezwania.zbuduj_pdf
+
+    def przechwyc(dane, sciezka):
+        przekazane.append(dane)
+        return zbuduj(dane, sciezka)
+
+    monkeypatch.setattr(dokument_wezwania, "zbuduj_pdf", przechwyc)
+
+    _wystaw(
+        cfg,
+        conn,
+        faktura_id,
+        na_dzien=NA_DZIEN,
+        dzien_wystawienia=NA_DZIEN,
+        kontekst=kontekst_testowy(),
+    )
+
+    (dane,) = przekazane
+    teksty = [blok.tekst for blok in dokument_wezwania.bloki_wezwania(dane) if blok.rodzaj == "akapit"]
+    i = teksty.index("Dłużnik:")
+    assert teksty[i - 3 : i] == [
+        "kowalski.example Jan Kowalski",
+        f"NIP {NIP_TESTOWY}",
+        "ul. Testowa 1, 00-001 Warszawa",
+    ]
+    assert teksty[i + 1 : i + 4] == ["Gmina Testowa", "NIP 1111111111", "ul. Urzędowa 5, 00-002 Testowo"]
+    assert any(t.startswith("Faktura FV/2026/7/1 z dnia 2026-06-10 ") for t in teksty)
+    k = next(n for n, t in enumerate(teksty) if t.startswith("Zapłaty zaległości"))
+    assert teksty[k + 1] == "PL61109010140000071219812874"
 
 
 def test_wystaw_z_rekompensata_wymaga_zatwierdzonego_kursu(conn, cfg, tmp_path):
