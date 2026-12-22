@@ -2205,6 +2205,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
     "faktura_do_domkniecia_po_zatwierdzeniu": (
         "odczyt z dziennika, czy po zatwierdzeniu zostało coś do domknięcia; bez zapisu i bez wysyłki"
     ),
+    "braki_po_zatwierdzeniu": (
+        "odczyt z dziennika, które faktury czekają na PDF albo eksport, do listy braków; bez zapisu i bez "
+        "wysyłki, wspólny dla obu torów"
+    ),
 }
 
 
