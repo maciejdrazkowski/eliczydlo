@@ -12716,6 +12716,7 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                 status_stawki=args.stawka,
                 data_rozpoczecia=cfg.data_rozpoczecia,
                 dzisiaj=dzisiaj,
+                czestotliwosc_zaliczek=args.zaliczki,
             )
             print(
                 f"Zawiadomienie ZAW-RD zapisane (nr {zaw.id}): ryczałt od {zaw.okres_od.isoformat()}, "
@@ -22820,6 +22821,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zawiadomienie.add_argument(
         "--stawka", required=True, choices=podatki_estonski.STATUSY_STAWKI,
         help="maly i rozpoczynajacy: 10 %%, pozostaly: 20 %% (art. 28o ust. 1)",
+    )
+    est_zawiadomienie.add_argument(
+        "--zaliczki", default=None, choices=["miesieczna", "kwartalna"],
+        help="tylko gdy spółka zaczyna działalność i nie ma kartoteki CIT przed ryczałtem; inaczej brak",
     )
     est_podstawa = estonski_sub.add_parser("podstawa", help="pozycje podstawy ryczałtu i wpłaty")
     est_podstawa_sub = est_podstawa.add_subparsers(dest="estonski_podstawa_polecenie", required=True)

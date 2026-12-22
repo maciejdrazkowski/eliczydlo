@@ -165,6 +165,40 @@ def test_niespelniony_warunek_odmawia_i_nic_nie_zapisuje(conn):
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "pozostaly"
 
 
+def test_rozpoczynajacy_z_nie_przy_zatrudnieniu_wchodzi_w_ryczalt(conn):
+    # Art. 28j ust. 2 pkt 2: warunek zatrudnienia nie dotyczy roku rozpoczęcia. Przed poprawką odpowiedź „nie”
+    # odmawiała ZAW-RD.
+    odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False)
+
+    zaw = _zawiadomienie(conn, odpowiedzi=odpowiedzi, stawka="rozpoczynajacy")
+
+    assert zaw.okres_od == _OKRES
+    assert uslugi_estonski.status_roku(conn, 2026) == "rozpoczynajacy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
+    assert uslugi_estonski.oswiadczenia(conn, okres_od=_OKRES)["zatrudnienie_lub_wydatki"] is False
+
+
+def test_rozpoczynajacy_nadal_odmawia_przy_innym_niespelnionym_warunku(conn):
+    odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False, brak_sprawozdan_msr=False)
+
+    with pytest.raises(PodatkiError) as blad:
+        _zawiadomienie(conn, odpowiedzi=odpowiedzi, stawka="rozpoczynajacy")
+
+    assert blad.value.kod == "podatki.estonski_warunek"
+    assert "brak_sprawozdan_msr" in str(blad.value)
+    assert "zatrudnienie_lub_wydatki" not in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+
+
+def test_maly_z_nie_przy_zatrudnieniu_nadal_odmawia(conn):
+    # Mały podatnik odpowiada na warunek w wariancie z ust. 3 (1 osoba), więc „nie” zostaje odmową.
+    with pytest.raises(PodatkiError) as blad:
+        _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
+
+    assert blad.value.kod == "podatki.estonski_warunek"
+    assert "zatrudnienie_lub_wydatki" in str(blad.value)
+
+
 def test_brak_oswiadczenia_odmawia_zamiast_zgadywac_warunku(conn):
     odpowiedzi = {k: v for k, v in _WSZYSTKIE_TAK.items() if k != "brak_sprawozdan_msr"}
 
@@ -777,6 +811,69 @@ def test_status_stawki_za_kazdy_rok_rozpoczynajacy_tylko_w_roku_rozpoczecia(conn
         data_wypelnienia=date(2030, 1, 10),
     )
     assert b"<P_23>2</P_23>" in wynik.xml_bytes
+
+
+def _zloz_od_startu(conn, *, czestotliwosc_zaliczek=None):
+    """ZAW-RD spółki rozpoczynającej 1.03.2027, bez kartoteki CIT przed tą datą."""
+    conn.execute("DELETE FROM profil_cit")
+    okres = date(2027, 3, 1)
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=okres, odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    return uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=okres,
+        data_zlozenia=date(2027, 3, 20),
+        status_stawki="rozpoczynajacy",
+        data_rozpoczecia=okres,
+        dzisiaj=date(2027, 3, 20),
+        czestotliwosc_zaliczek=czestotliwosc_zaliczek,
+    )
+
+
+def test_spolka_rozpoczynajaca_wybiera_ryczalt_bez_kartoteki_przed_nim(conn):
+    # Spółka zaczyna 1.03.2027 i wybiera ryczałt od początku. Kartoteki na 28.02.2027 nie ma, bo spółki jeszcze nie było.
+    # Przed poprawką odmowa `podatki.estonski_brak_kartoteki`, a zaliczki bierze się z wyboru człowieka.
+    zaw = _zloz_od_startu(conn, czestotliwosc_zaliczek="kwartalna")
+
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=date(2027, 3, 1))
+    assert zaw.okres_od == date(2027, 3, 1)
+    assert profil is not None
+    assert profil.status_podatnika == "ryczalt"
+    assert profil.czestotliwosc_zaliczek == "kwartalna"
+    assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2027, 2, 28)) is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
+
+
+def test_spolka_rozpoczynajaca_bez_zaliczek_odmawia_i_nic_nie_zapisuje(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zloz_od_startu(conn)
+
+    assert blad.value.kod == "estonski.zaliczki_brak"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+    assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2027, 3, 1)) is None
+
+
+def test_zaliczki_inne_niz_w_kartotece_przed_ryczaltem_odmawiaja(conn):
+    # Kartoteka przed ryczałtem: zaliczki miesięczne. Podane kwartalne to sprzeczność, nie cicha zamiana.
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oswiadczenia"), okres_od=_OKRES, odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_estonski.zloz_zawiadomienie(
+            conn,
+            kontekst=kontekst_testowy("ZAW-RD"),
+            okres_od=_OKRES,
+            data_zlozenia=date(2026, 1, 20),
+            status_stawki="maly",
+            data_rozpoczecia=date(2026, 1, 1),
+            dzisiaj=date(2026, 1, 25),
+            czestotliwosc_zaliczek="kwartalna",
+        )
+
+    assert blad.value.kod == "estonski.zaliczki_niezgodne"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
 
 
 def test_rozpoczynajacy_za_inny_rok_odmawia(conn):
