@@ -1483,3 +1483,143 @@ def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _zatwierdz_jedna_pozycje(self):
+    """Formularz remanentu z jedną pozycją (1 szt. × 45 000,00 zł) zatwierdzony tak jak przez właściciela."""
+    tabela = self._tabela_pozycji
+    tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Towar testowy")
+    tabela.item(0, ekran_modul._INDEKS_REM_ILOSC).setText("1")
+    tabela.item(0, ekran_modul._INDEKS_REM_CENA).setText("45 000,00")
+    self._sprobuj_zatwierdzic()
+    return self.result()
+
+
+def test_anulowane_zamkniecie_miesiaca_nic_nie_zamyka(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu zamknięcia miesiąca nie zamyka miesiąca i nie wysyła zlecenia.
+    Ręcznie: jeden wpis w styczniu; po anulowaniu zero zamkniętych miesięcy w bazie.
+
+    MUTACJA: usunięcie `if dialog.exec() != Accepted: return` w `EkranZamkniecia._zamknij_miesiac`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        qtbot.waitUntil(lambda: ekran._przycisk_zamknij_miesiac.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieMiesiacaDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_zamknij_miesiac.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01"))
+            is False
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu remanentu początkowego nie zapisuje remanentu. Formularz jest
+    poprawny (1 szt. × 45 000,00 zł = 45 000,00 zł), więc potwierdzenie jest jedyną bramką przed zapisem.
+
+    MUTACJA: usunięcie `if potwierdzenie.exec() != Accepted: return` w `_wpisz_remanent_poczatkowy`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_poczatkowy.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._RemanentPoczatkowyDialog, "exec", _zatwierdz_jedna_pozycje
+        )
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_remanent_poczatkowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "poczatkowy"),
+            )
+            is None
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu remanentu końcowego nie zapisuje remanentu. Rok ma już początkowy,
+    więc jedyny zapis do odwołania to końcowy; po anulowaniu jego wartość w bazie to nadal brak.
+
+    MUTACJA: usunięcie `if potwierdzenie.exec() != Accepted: return` w `_wpisz_remanent_koncowy`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(ekran_modul._RemanentKoncowyDialog, "exec", _zatwierdz_jedna_pozycje)
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_remanent_koncowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "koncowy"),
+            )
+            is None
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
