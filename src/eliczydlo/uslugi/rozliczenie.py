@@ -1401,7 +1401,7 @@ def _dzis() -> date:
 def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
     """Krok 4 toru KPiR z tego, co pokazują karty: PIT-36L i składka z `_dane_pit_lub_powod`, VAT z
     `_kwoty_vat_wg_metody`. Odmowa któregokolwiek składnika to "Zablokowane" z powodem, a nie "Zakończone"
-    nad kartą z myślnikiem (PIT-36L, składka i "Razem" to "—", gdy brak okresu ubezpieczenia albo na ryczalećcie)."""
+    nad kartą z myślnikiem (PIT-36L, składka i "Razem" to "—", gdy brak okresu ubezpieczenia albo na ryczałcie)."""
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     if dane is None:
         return "Zablokowane", powod_pit
