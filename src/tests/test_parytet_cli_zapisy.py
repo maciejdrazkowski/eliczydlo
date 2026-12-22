@@ -200,10 +200,13 @@ def _modul_cli() -> types.ModuleType:
 
 
 def _odmowa_stala(powrot: ast.Return) -> bool:
-    """`return 1` albo `return None` to odmowa bramki (kod wyjścia), a nie koniec wyboru
-    polecenia. Taka bramka mówi „nie” przy domyślnych argumentach, więc polecenie za nią,
-    które zapisuje po potwierdzeniu, musi zostać w analizie."""
-    return powrot.value is None or isinstance(powrot.value, ast.Constant)
+    """Bramka odmowy: `return None` albo stała niezerowa (`return 1`), czyli kod wyjścia, po którym polecenie
+    nie idzie dalej. Taka bramka mówi „nie” przy domyślnych argumentach, więc polecenie za nią, które zapisuje
+    po potwierdzeniu, musi zostać w analizie. `return 0` to koniec wyboru: gałąź skończyła się sukcesem, a kod
+    po niej należy do innej gałęzi, więc nie jest bramką."""
+    if powrot.value is None:
+        return True
+    return isinstance(powrot.value, ast.Constant) and powrot.value.value != 0
 
 
 def _zbierz(
@@ -495,6 +498,22 @@ def test_analiza_rozroznia_zapis_od_odczytu():
     assert not analiza["kpir status"].zapisuje
     assert not analiza["diagnostyka stan"].zapisuje
     assert not analiza["srodki-trwale lista"].zapisuje
+
+
+def test_liscie_sme_ustaw_nie_wola_wydruku_informacji():
+    """Gałąź `sme ustaw` kończy się `return 0` przed bezwarunkowym wydrukiem informacji SME (zapis pliku). Gdyby
+    `return 0` nie kończył przepływu, analiza liścia wciągnęłaby wydruk z cudzej gałęzi, a jego zapis wystarczyłby do
+    pokrycia. Wartości liczone ręcznie z przypisania `sme_polecenie == "ustaw"`."""
+    ns = _przestrzen(_parser(), ("sme", "ustaw"))
+    funkcja = _modul_cli().__dict__["_polecenie_sme"]
+    wolane = {
+        w.func.attr
+        for s in _cialo(funkcja, ns)
+        for w in ast.walk(s)
+        if isinstance(w, ast.Call) and isinstance(w.func, ast.Attribute)
+    }
+    assert "zapisz_zwolnienie_sme" in wolane
+    assert "wydruk_informacji_sme" not in wolane
 
 
 def test_kazdy_zapis_bez_adaptera_ma_wpis():
