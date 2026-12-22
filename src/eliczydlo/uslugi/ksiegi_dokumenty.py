@@ -2237,7 +2237,15 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 metoda_kasowa=wynik.metoda_kasowa,
             )
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
+            # Ten sam certyfikat i ta sama odmowa co w torze JDG (`uslugi.faktury.wystaw_i_zaksieguj`):
+            # faktura offline bez numeru KSeF i bez KOD II nie dostaje PDF-u, bo KOD II nie ma czym się podpisać.
+            kod_ii = uslugi_faktury.certyfikat_kod_ii_przy_wystawieniu(
+                cfg, srodowisko_pdf, offline=tryb == "offline"
+            )
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
+            bez_pdf = wizualizacja.pdf_bez_kodu_ii(
+                offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
+            )
 
             # Ścieżka PDF, dekret i rejestr VAT w JEDNEJ transakcji — z tego
             # samego powodu, dla którego zrobiła to dla KPiR:
@@ -2259,7 +2267,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
-                    (str(sciezka_pdf), wynik.faktura_id),
+                    (None if bez_pdf else str(sciezka_pdf), wynik.faktura_id),
                 )
                 dokument_id = _dowod_faktury(
                     conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
@@ -2289,29 +2297,32 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             # Zapis jest zatwierdzony: błąd PDF albo eksportu nie cofa dekretu ani rejestru VAT.
             # Wraca w `nie_dokonczono`, a zapisane pola zostają.
             niedokonczone: list[str] = []
-            sciezka_wynik: Path | None = sciezka_pdf
-            try:
-                wizualizacja.generuj_pdf(
-                    dane,
-                    wynik.sciezka_xml.read_bytes(),
-                    srodowisko=srodowisko_pdf,
-                    nr_ksef=wynik.nr_ksef,
-                    sciezka_wyjsciowa=sciezka_pdf,
-                    marka=marka,
-                )
-            except Exception as blad_pdf:
-                sciezka_wynik = None
-                niedokonczone.append(
-                    uslugi_faktury.nie_dokonczono_po_wysylce(
-                        conn,
-                        faktura_id=wynik.faktura_id,
-                        numer=wynik.numer,
+            sciezka_wynik: Path | None = None if bez_pdf else sciezka_pdf
+            if not bez_pdf:
+                try:
+                    wizualizacja.generuj_pdf(
+                        dane,
+                        wynik.sciezka_xml.read_bytes(),
+                        srodowisko=srodowisko_pdf,
                         nr_ksef=wynik.nr_ksef,
-                        slad="faktura_dekretacja",
-                        blad=blad_pdf,
-                        polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        sciezka_wyjsciowa=sciezka_pdf,
+                        marka=marka,
+                        offline=tryb == "offline",
+                        kod_ii=kod_ii,
                     )
-                )
+                except Exception as blad_pdf:
+                    sciezka_wynik = None
+                    niedokonczone.append(
+                        uslugi_faktury.nie_dokonczono_po_wysylce(
+                            conn,
+                            faktura_id=wynik.faktura_id,
+                            numer=wynik.numer,
+                            nr_ksef=wynik.nr_ksef,
+                            slad="faktura_dekretacja",
+                            blad=blad_pdf,
+                            polecenie=_polecenie_dokonczenia(wynik.faktura_id),
+                        )
+                    )
 
             try:
                 eksportuj_po_zmianie(cfg, conn, rok)

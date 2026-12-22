@@ -9,6 +9,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Faktura offline spółki bez numeru KSeF dostaje PDF z KOD II, tak jak w KPiR. Bez certyfikatu offline PDF nie powstaje, a przyczynę pokazuje odświeżenie PDF-u przed dosyłką. Wcześniej PDF spółki wychodził bez drugiego kodu.
 - README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
 - Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
 - Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.

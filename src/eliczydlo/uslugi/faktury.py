@@ -835,12 +835,12 @@ def _certyfikat_kod_ii(cfg: Konfiguracja, srodowisko: str, *, offline: bool) -> 
     return wczytaj_certyfikat_offline_ksef(cfg, srodowisko)
 
 
-def _certyfikat_kod_ii_przy_wystawieniu(
+def certyfikat_kod_ii_przy_wystawieniu(
     cfg: Konfiguracja, srodowisko: str, *, offline: bool
 ) -> CertyfikatOffline | None:
     """Przy wystawieniu brak albo błąd certyfikatu nie zatrzymuje faktury: PDF
-    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje oddążenie
-    PDF-u przed dosyłką (`odswiez_wizualizacje`)."""
+    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje odświeżenie
+    PDF-u przed dosyłką (`odswiez_wizualizacje`). Wołają ją oba tory ksiąg, JDG i spółka."""
     try:
         return _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError):
@@ -1519,7 +1519,7 @@ def wystaw_i_zaksieguj(
             )
 
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
-            kod_ii = _certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
+            kod_ii = certyfikat_kod_ii_przy_wystawieniu(cfg, srodowisko_pdf, offline=tryb == "offline")
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
             bez_pdf = wizualizacja.pdf_bez_kodu_ii(
                 offline=tryb == "offline", nr_ksef=wynik.nr_ksef, kod_ii=kod_ii
