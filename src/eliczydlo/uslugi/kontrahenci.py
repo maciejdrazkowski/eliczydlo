@@ -478,11 +478,8 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
     docstring: „ekran Kontrahenci GUI"). Rachunek sprawdzony dla NIP-u,
     który nigdy nie trafił do `kontrahenci_cache` (np. sprawdzenie
     wywołane wprost z faktury, bez uprzedniego `kontrahenci sprawdz`),
-    świadomie NIE tworzy tu nowego wiersza kontrahenta — ekran, pod
-    który ta funkcja podkłada podłogę, dziś pokazuje właśnie kartotekę
-    `cache`, nie każdy NIP, jaki kiedykolwiek przewinął się przez
-    `weryfikacja_rachunku`. Rozszerzenie tego zbioru to osobna decyzja,
-    nienależąca do zakresu.
+    dopisuje wiersz także dla NIP-u spoza kartoteki `cache`, jeśli miał sprawdzony rachunek
+    (`weryfikacja_rachunku`), z pustą nazwą i adresem.
 
     BEZ paginacji (`limit`/`offset`) — świadoma decyzja, nie
     przeoczenie. Kartoteka kontrahentów jednoosobowej działalności to
@@ -534,7 +531,7 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
             )
         )
 
-    return tuple(
+    wiersze_kartoteki = tuple(
         WierszKontrahenta(
             nip=k.nip,
             nazwa=k.nazwa,
@@ -544,6 +541,15 @@ def wiersze_kontrahentow(conn: sqlite3.Connection) -> tuple[WierszKontrahenta, .
         )
         for k in kontrahenci
     )
+    # Rachunek sprawdzony przy fakturze, której NIP nie ma w kartotece, też jest wiersz: bez tego potwierdzony
+    # rachunek znika z ekranu, a historia nie ma po czym wejść. Taki wiersz nie ma nazwy ani adresu.
+    znane = {k.nip for k in kontrahenci}
+    spoza_kartoteki = tuple(
+        WierszKontrahenta(nip=nip, nazwa=None, adres="", status_vat=None, rachunki=tuple(rachunki_wg_nip[nip]))
+        for nip in sorted(rachunki_wg_nip)
+        if nip not in znane
+    )
+    return wiersze_kartoteki + spoza_kartoteki
 
 
 def sprawdz_gus_i_zapisz_cache(
