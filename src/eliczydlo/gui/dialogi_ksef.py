@@ -980,6 +980,9 @@ class CallOffZdarzenieDialog(QDialog):
         self._powod.addItem("dalsza wysyłka (art. 13k ust. 3)", "dalsza-wysylka")
         self._powod.addItem("utrata, kradzież albo zniszczenie (art. 13k ust. 4)", "utrata")
         formularz.addRow("Powód ustania (tylko ustanie)", self._powod)
+        self._nr_vat_wlasny = QLineEdit()
+        self._nr_vat_wlasny.setPlaceholderText("puste, gdy wysyłka ma już numer")
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (ustanie, rozliczenie)", self._nr_vat_wlasny)
         uklad.addLayout(formularz)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -997,6 +1000,7 @@ class CallOffZdarzenieDialog(QDialog):
             "data": self._data.text().strip(),
             "wartosc": self._wartosc.text().strip(),
             "powod": self._powod.currentData(),
+            "nr_vat_wlasny": self._nr_vat_wlasny.text().strip(),
         }
 
 
@@ -1036,7 +1040,7 @@ class CallOffDialog(QDialog):
         self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
-        formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
+        formularz.addRow("Numer VAT UE własny w kraju magazynu (nieobowiązkowy przy wysyłce)", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)

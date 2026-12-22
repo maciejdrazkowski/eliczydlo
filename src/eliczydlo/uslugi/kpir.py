@@ -149,14 +149,10 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
     if koniec is not None and data > koniec:
+        wpis = podatki_cit.wpis_przeksztalcenia(conn) if cfg.rodzaj_ksiegi == "kpir" else None
+        przeksztalcenie = None if wpis is None else wpis - timedelta(days=1)
         zrodlo = (
             "dnia przed wpisem przekształcenia w spółkę"
             if przeksztalcenie is not None and koniec == przeksztalcenie
@@ -1719,6 +1715,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1794,6 +1791,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1811,9 +1809,11 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
-    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
+    (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
+    dla KST 110 (migracja 0351); odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1832,6 +1832,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

@@ -45,6 +45,7 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Rachunek własny domyślny w pozycjach ("PL0") z walutą PLN: bez niej propozycja nie powstaje.
     _rachunek_wlasny(polaczenie, "PL0", "PLN")
     yield polaczenie
     polaczenie.close()
@@ -1796,6 +1797,8 @@ def test_cofniecie_bez_decyzji_odmawia(cfg, conn):
     with pytest.raises(BankError) as wyjatek:
         uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("brak decyzji"))
     assert wyjatek.value.kod == "bank.brak_decyzji"
+
+
 def test_tytuly_zaliczek_z_tytul_przelewu_daja_rodzaj_i_okres_w_obie_strony():
     """Uwaga C286#1: każdy tytuł zaliczki, który program składa sam (`mikrorachunek.tytul_przelewu`),
     odczytuje się z powrotem jako ta sama wpłata i ten sam okres. Sam symbol bez okresu
@@ -1895,6 +1898,19 @@ def test_tytul_bez_symbolu_na_mikrorachunku_odmawia_bez_zapisu(cfg, conn):
     assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
 
 
+# Propozycja podaje kwotę w złotych. Rachunek w innej walucie albo bez waluty nie daje propozycji
+# i odmawia zatwierdzenia z powodem. Ręcznie: wypływ -250,00 EUR; przed poprawką wpłata 250,00 zł.
+def test_rachunek_w_eur_nie_daje_propozycji_i_odmawia_zatwierdzenia(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR'")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    with pytest.raises(BankError, match="walutę EUR") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("zatwierdzenie z EUR"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
 def test_poprawka_okresu_i_rodzaju_wygrywa_z_tytulu(cfg, conn):
     """Tytuł `PPL 26M11` daje zaliczkę PIT za 2026-11. Poprawka przy zatwierdzeniu (okres 2026-10,
     rodzaj VAT, który JDG płaci) idzie do wiersza wpłaty zamiast wartości z tytułu. Mutacja
@@ -1939,3 +1955,13 @@ def test_poprawiona_data_wplaty_z_innego_roku_trafia_do_wiersza(cfg, conn):
     assert wiersz.id == wynik.wplata_id
     assert wiersz.data_wplaty == date(2026, 12, 31)
     assert wiersz.okres == "2026-11"
+
+
+def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    with pytest.raises(BankError, match="nie ma waluty") as wyjatek:
+        uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0

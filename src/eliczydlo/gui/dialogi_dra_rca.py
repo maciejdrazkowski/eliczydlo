@@ -57,6 +57,7 @@ _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
 _POL_UMOWY = "dra_rca_umowy"
 _POL_ZASILEK = "dra_rca_zasilek"
+_POL_WNIOSEK = "dra_rca_wniosek_wyrownania"
 _POL_NIEOBECNOSCI = "dra_rca_nieobecnosci"
 _POL_USUN_NIEOBECNOSC = "dra_rca_usun_nieobecnosc"
 _POLECENIA = (
@@ -68,6 +69,7 @@ _POLECENIA = (
     _POL_QR,
     _POL_UMOWY,
     _POL_ZASILEK,
+    _POL_WNIOSEK,
     _POL_NIEOBECNOSCI,
     _POL_USUN_NIEOBECNOSC,
 )
@@ -300,6 +302,15 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_zasilku = QLabel()
         self._wynik_zasilku.setObjectName("dra_rca_wynik_zasilku")
         self._wynik_zasilku.setWordWrap(True)
+        # --- wniosek o wyrównanie do 100 % bez nowego zasiłku 311: ta sama usługa co CLI `place zasilek-zus wniosek-wyrownania` ---
+        self._wniosek_porod = QLineEdit()
+        self._wniosek_porod.setObjectName("dra_rca_wniosek_porod")
+        self._wniosek_porod.setPlaceholderText("data porodu (RRRR-MM-DD)")
+        self._przycisk_wniosku = QPushButton("Złóż wniosek o wyrównanie do 100 %")
+        self._przycisk_wniosku.setObjectName("dra_rca_wniosek_wyrownania")
+        self._wynik_wniosku = QLabel()
+        self._wynik_wniosku.setObjectName("dra_rca_wynik_wniosku")
+        self._wynik_wniosku.setWordWrap(True)
 
         # --- nieobecności, które DRA za miesiąc niesie: wpis listy (331) albo zasiłek (313) ---
         self._nieobecnosci: tuple[WpisNieobecnosci, ...] = ()
@@ -377,6 +388,13 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addWidget(self._wynik_nieobecnosci)
         uklad.addLayout(uklad_zasilku)
         uklad.addWidget(self._wynik_zasilku)
+        uklad_wniosku = QHBoxLayout()
+        uklad_wniosku.addWidget(QLabel("Wniosek o wyrównanie (pracownik i miesiąc z pól zasiłku, bez nowego zasiłku 311):"))
+        uklad_wniosku.addWidget(self._wniosek_porod)
+        uklad_wniosku.addWidget(self._przycisk_wniosku)
+        uklad_wniosku.addStretch()
+        uklad.addLayout(uklad_wniosku)
+        uklad.addWidget(self._wynik_wniosku)
         uklad.addWidget(self._przycisk_nkup)
         uklad.addWidget(self._wynik_nkupu)
         uklad.addWidget(self._przycisk_qr)
@@ -389,6 +407,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
+        self._przycisk_wniosku.clicked.connect(self._zloz_wniosek)
         self._przycisk_usun_nieobecnosc.clicked.connect(self._usun_nieobecnosc)
         self._tabela_nieobecnosci.selectionModel().selectionChanged.connect(self._odswiez_usuwanie)
         self._przycisk_nkup.clicked.connect(self._ujmij_nkup)
@@ -407,6 +426,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_odnotowania.clear()
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
+        self._wynik_wniosku.clear()
         self._wynik_nieobecnosci.clear()
         self._tabela_nieobecnosci.setRowCount(0)
         self._nieobecnosci = ()
@@ -419,6 +439,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wymogu.setEnabled(True)
         self._przycisk_wplaty.setEnabled(True)
         self._przycisk_zasilku.setEnabled(True)
+        self._przycisk_wniosku.setEnabled(True)
         self._przycisk_nkup.setEnabled(True)
         self._przycisk_qr.setEnabled(True)
         self._odswiez_umowy()
@@ -627,6 +648,23 @@ class PanelDraRcaPlatnika(QGroupBox):
             wyrownanie_do_100=self._zasilek_wyrownanie.currentData(),
         )
 
+    def _zloz_wniosek(self) -> None:
+        umowa_id = self._zasilek_umowa.currentData()
+        if umowa_id is None:
+            self._wynik_wniosku.setText("Wybierz pracownika z listy.")
+            return
+        miesiac = self._zasilek_miesiac.text().strip()
+        self._przycisk_wniosku.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_WNIOSEK),
+            polecenia.zloz_wniosek_wyrownania_macierzynskiego,
+            opis=f"Wniosek o wyrównanie do 100 % za {miesiac}",
+            umowa_id=umowa_id,
+            miesiac_naleznosci=miesiac,
+            data_porodu_tekst=self._wniosek_porod.text().strip(),
+        )
+
     def _ujmij_nkup(self) -> None:
         okres = self._okres()
         self._przycisk_nkup.setEnabled(False)
@@ -702,6 +740,10 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._zasilek_umowa.addItem("— wybierz —", None)
             for umowa in wynik:
                 self._zasilek_umowa.addItem(f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}", umowa.id)
+        elif pole == _POL_WNIOSEK:
+            assert isinstance(wynik, int)
+            self._przycisk_wniosku.setEnabled(True)
+            self._wynik_wniosku.setText(f"Złożono wniosek o wyrównanie nr {wynik}.")
         elif pole == _POL_ZASILEK:
             assert isinstance(wynik, int)
             self._przycisk_zasilku.setEnabled(True)
@@ -745,6 +787,9 @@ class PanelDraRcaPlatnika(QGroupBox):
             self._odswiez_usuwanie()
         elif pole == _POL_UMOWY:
             self._wynik_zasilku.setText(f"Lista pracowników nie wczytana. {tekst}")
+        elif pole == _POL_WNIOSEK:
+            self._przycisk_wniosku.setEnabled(True)
+            self._wynik_wniosku.setText(f"Wniosek nie złożony. {tekst}")
         elif pole == _POL_ZASILEK:
             self._przycisk_zasilku.setEnabled(True)
             self._wynik_zasilku.setText(f"Zasiłek nie dopisany. {tekst}")

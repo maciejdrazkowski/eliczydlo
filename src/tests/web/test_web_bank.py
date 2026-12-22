@@ -6,7 +6,7 @@ POST z tym samym tokenem to jeden skutek, upload MT940 ma limit
 niczego na dysku.
 
 MUTACJA-DOWOD: w `web/trasy/bank.py` limit w
-`EKRAN.limity_wgrywania` podniesiony ponad `LIMIT_MT940` oraz usunięte
+`EKRAN.limity_wgrywania` podniesiony o ponad 136 KiB (200 KiB ponad limit minus narzut 64 KiB) oraz usunięte
 `rozszerzenia=ROZSZERZENIA_MT940` → czerwone
 `test_upload_za_duzego_pliku_to_413_i_nic_w_bazie` i
 `test_upload_obcego_rozszerzenia_to_415`; po cofnięciu zielone. Trzecia
@@ -425,10 +425,16 @@ def test_upload_pustego_pliku_to_400(klient, csrf_sesji):
 def test_upload_za_duzego_pliku_to_413_i_nic_w_bazie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Tuż ponad limit aplikacji (narzut multipart mieści się jeszcze w limicie treści):
     # odmawia `wczytaj_plik`. Wyraźnie ponad (plik + narzut): odcina middleware, zanim formularz zostanie rozebrany.
+    # Ten sam kod 413 wraca z dwóch miejsc, więc asercja sprawdza treść: middleware pisze „Treść żądania za duża.”,
+    # `wczytaj_plik` pisze „Plik większy niż …”. Bez tego podniesienie limitu o ponad 136 KiB nie czerwieni testu.
     tuz_ponad = b"A" * (LIMIT_MT940 + 1)
-    assert _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad).status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy.sta", tuz_ponad)
+    assert odp.status_code == 413
+    assert "Plik większy niż" in odp.text
     wyraznie_ponad = b"A" * (LIMIT_MT940 + 200 * 1024)
-    assert _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z").status_code == 413
+    odp = _wgraj(klient, csrf_sesji, "duzy2.sta", wyraznie_ponad, token=TOKEN + "z")
+    assert odp.status_code == 413
+    assert "Treść żądania za duża." in odp.text
     # Limit nie rusza poprawnych plików: dokładnie na granicy dochodzi do parsera (odmowa domeny, nie 413).
     na_granicy = _wgraj(klient, csrf_sesji, "granica.sta", b"A" * LIMIT_MT940, token=TOKEN + "g")
     assert na_granicy.status_code == 200
@@ -459,6 +465,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     from eliczydlo.bank import model as bank_model
 
     opis = "PPL 26M11 / NIP 1122003017"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -569,6 +576,7 @@ def test_odrzucenie_propozycji_zdejmuje_pozycje_z_listy(klient, csrf_sesji, usta
     """Propozycja z reguły tytułu (bez rachunku odbiorcy) po odrzuceniu
     znika z listy i nigdy nie wraca, dopóki decyzja leży w bazie."""
     opis = "DRA 26M09 bez rachunku"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis=opis)
     klient.post(
         "/bank/regula-dodaj",
@@ -734,6 +742,62 @@ def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf
     odp = klient.post("/bank/regula-usun", data=dane)
     assert odp.status_code == 200 and "Reguła #1 usunięta" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_odmowa_dopasowania_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domeny przed zapisem zwalnia token: ten sam formularz wysłany drugi raz wykonuje się,
+    a nie wraca stara odmowa z „powtórki”. Pierwsze wywołanie odmawia, drugie daje pusty wynik."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Dopasowanie odmówione w teście.", kod="bank.test_dopasuj")
+        return SimpleNamespace(dopasowane_automatycznie=[], do_przejrzenia=[], eksport=[])
+
+    monkeypatch.setattr(polecenia, "dopasuj_wyciag_i_eksportuj", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dp"}
+
+    pierwsza = klient.post("/bank/dopasuj", data=dane)
+    assert "Dopasowanie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/dopasuj", data=dane)
+    assert len(wywolania) == 2
+    assert "Do ręcznego rozstrzygnięcia: 0" in tekst_strony(druga)
+    assert "nie została wykonana drugi raz" not in druga.text
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_domkniecia_zwalnia_token_do_ponowienia(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa domknięcia przed zapisem zwalnia token: ponowione wysłanie tym samym tokenem wykonuje domknięcie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.bledy import BankError
+
+    wywolania: list[int] = []
+
+    def raz_odmowa(*_args, **_kwargs):
+        wywolania.append(1)
+        if len(wywolania) == 1:
+            raise BankError("Domknięcie odmówione w teście.", kod="bank.test_domknij")
+        return SimpleNamespace(domkniete=[], pominiete=[])
+
+    monkeypatch.setattr(polecenia, "domknij_rozrachunki_z_wyciagu", raz_odmowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "dk"}
+
+    pierwsza = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert "Domknięcie odmówione w teście." in tekst_strony(pierwsza)
+
+    druga = klient.post("/bank/domknij-rozrachunki", data=dane)
+    assert len(wywolania) == 2
+    assert "Domknięto rozrachunków: 0." in tekst_strony(druga)
+    assert "nie została wykonana drugi raz" not in druga.text
 
 
 def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -1056,6 +1120,65 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
     kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
     assert Decimal(kol15) == Decimal("3.60")
+
+
+@pokrywa_mutacje("popraw_kwote_roznicy")
+def test_poprawka_roznicy_kursowej_na_stronie_zmienia_wiersz_i_kpir(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """POST `/bank/roznica/popraw` woła tę samą usługę co CLI. Zapłata 2100,00 zł z konta w złotych za fakturę
+    1000,00 EUR zapisana z kwotą 1000,00 EUR (jak wiersz po migracji 0280). Poprawka na 500,00 EUR: storno
+    2210,00 zł i nowy wpis 55,00 zł, suma kol. 10 to 55,00 zł. Kwota 1000,01 EUR to odmowa bez zmiany."""
+    from eliczydlo.bank import dopasowanie as dop
+    from eliczydlo.bank import model as bank_model
+    from eliczydlo.kpir import model as kpir_model
+    from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
+
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL9', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+        )
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = bank_model.importuj(
+        baza_ksiegowa,
+        [
+            bank_model.PozycjaWyciagu(
+                rachunek_wlasny="PL9",
+                data_waluty="2026-10-12",
+                kwota=Decimal("-2100.00"),
+                opis="zaplata DA-0001",
+                zrodlo_pliku="test.sta",
+                typ_zrodla="mt940",
+            )
+        ],
+    ).zaimportowane[0]
+    dop.zatwierdz_dopasowanie(
+        baza_ksiegowa, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00")
+    )
+    roznica_id = baza_ksiegowa.execute(
+        "SELECT id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+    dane = {"csrf": csrf_sesji, "roznica_id": str(roznica_id)}
+
+    odmowa = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "1000,01", "token_operacji": TOKEN + "r1"})
+
+    assert "nie mieści się" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "1000.00"
+
+    ok = klient.post("/bank/roznica/popraw", data={**dane, "kwota_waluty": "500,00", "token_operacji": TOKEN + "r2"})
+
+    assert ok.status_code == 200 and "ustawiona na 500,00" in ok.text
+    assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0] == "500.00"
+    suma_kol10 = baza_ksiegowa.execute(
+        "SELECT SUM(CAST(kol10_pozostale_przychody AS REAL)) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'"
+    ).fetchone()[0]
+    assert round(suma_kol10, 2) == 55.00
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'roznica_kursowa_popraw_kwote_waluty'"
+    ).fetchone()[0] == 1
 
 
 def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):

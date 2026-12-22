@@ -358,6 +358,55 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-roznic">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-roznic"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Różnice kursowe: kwota w walucie faktury</h2>
+    {% if roznice is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif roznice %}<span class="plakietka plakietka-uwaga">{{ roznice|length }} zapłat do sprawdzenia</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłaty z rachunku w złotych za faktury w walucie obcej. Wiersze sprzed migracji 0280 mają w tej kolumnie całe brutto faktury, więc trzeba je sprawdzić i wpisać kwotę z przelewu. Poprawka działa tylko na ostatnią zapłatę faktury; KPiR dostaje storno starego wpisu i nowy wpis.</p>
+  {% if odmowy.roznice %}{{ komunikat("blad", "Nie udało się odczytać różnic kursowych: " ~ odmowy.roznice) }}{% endif %}
+  {% if roznice %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="roznice-kursowe">
+        <thead><tr><th scope="col">Wiersz</th><th scope="col">Faktura</th><th scope="col">Data</th><th scope="col" class="liczba">Pokryte w walucie</th></tr></thead>
+        <tbody>
+        {% for w in roznice %}
+          <tr>
+            <td data-label="Wiersz">#{{ w.id }}</td>
+            <td data-label="Faktura">Faktura {{ w.typ }} {{ w.faktura }}, brutto {{ w.brutto }}</td>
+            <td data-label="Data">{{ w.data }}</td>
+            <td data-label="Pokryte w walucie" class="liczba">{{ w.kwota_waluty }}</td>
+          </tr>
+          {% if w.poprawialny %}
+          <tr>
+            <td colspan="4">
+              <form method="post" action="/bank/roznica/popraw" hx-post="/bank/roznica/popraw" hx-target="#wynik-roznica-{{ w.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ w.token }}">
+                <input type="hidden" name="roznica_id" value="{{ w.id }}">
+                <div class="pole">
+                  <label for="kr-{{ w.id }}">Kwota w walucie faktury, którą pokrywa ta zapłata z rachunku w złotych (nie więcej niż zostało z faktury)</label>
+                  <input type="text" id="kr-{{ w.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 500,00" required>
+                </div>
+                <button type="submit">Popraw kwotę</button>
+              </form>
+              <div id="wynik-roznica-{{ w.id }}" aria-live="polite" data-pokaz-odmowe></div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><p class="przypis">Nie jest ostatnią zapłatą tej faktury, więc program nie poprawi tego wiersza.</p></td></tr>
+          {% endif %}
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif roznice is none %}
+    <p class="pusty-stan">Nie udało się odczytać różnic kursowych.</p>
+  {% else %}
+    <p class="pusty-stan">Brak zapłat z rachunku w złotych za faktury w walucie obcej.</p>
+  {% endif %}
+</section>
+
 <div class="siatka-2">
   <section id="wgraj-wyciag" aria-labelledby="naglowek-mt940">
     <div class="karta-naglowek"><h2 id="naglowek-mt940"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Wgraj wyciąg MT940</h2></div>

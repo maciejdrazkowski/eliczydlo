@@ -457,6 +457,51 @@ def _wymagaj_zbiegu_w_miesiacu(
     )
 
 
+def _odmow_chorobowej_przy_etacie(
+    conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str
+) -> None:
+    """Chorobowe z działalności jest dobrowolne i wymaga obowiązkowych emerytalnego i rentowego z tej
+    działalności (art. 11 ust. 2 u.s.u.s.). Podstawa z etatu co najmniej równa minimalnemu wynagrodzeniu
+    (art. 18 ust. 4 pkt 5a) wyłącza te składki z działalności (art. 9 ust. 1 i 1a u.s.u.s.), więc chorobowego
+    nie da się przyjąć. Brak etatu za miesiąc oznacza brak zbiegu, więc chorobowe zostaje."""
+    etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=ubezpieczony_id, miesiac=miesiac
+    )
+    if etat is None:
+        return
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(rok, mies, 1)
+    )
+    if etat >= minimum:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} podstawa z etatu ({etat} zł) nie jest niższa od minimalnego "
+            f"wynagrodzenia ({minimum} zł), więc emerytalna i rentowa z działalności nie są obowiązkowe "
+            "(art. 9 ust. 1 i 1a u.s.u.s.). Dobrowolne chorobowe z działalności wymaga obowiązkowych "
+            "emerytalnej i rentowej (art. 11 ust. 2). Zawęź zakres składek okresu za ten miesiąc do "
+            "zdrowotnej (zbieg).",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+
+
+def _zbieg_bez_skladek_spolecznych(
+    conn: sqlite3.Connection, wlasciciel: int, miesiac: str, *, kod_tytulu: str, wakacje: bool
+) -> SkladkiSpoleczne:
+    """Zbieg z etatem przy zakresie bez emerytalnej i rentowej, tak jak w gałęzi standardowej. Etat od minimum
+    wyłącza E i R z działalności (art. 9 ust. 1 i 1a u.s.u.s.), więc składki preferencyjne i Małego ZUS Plus
+    nie liczą się od podstawy ulgowej: zostaje zdrowotna, a składki społeczne są zerem. Etat ma potwierdzać zbieg
+    (`_wymagaj_zbiegu_w_miesiacu`). Wakacje składkowe wymagają pełnych składek (art. 18d), więc przy zbiegu odmowa."""
+    if wakacje:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} zakres okresu ma tylko zdrowotną, czyli zbieg z etatem (art. 9 ust. 1 i 1a "
+            "u.s.u.s.), a zwolnienie z art. 17a (wakacje składkowe) wymaga pełnych składek z działalności "
+            "(art. 18d). Program nie liczy wakacji przy zbiegu.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+    _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
+    return _zlote_bez_skladki(kod_tytulu)
+
+
 def _ulga_nadajaca(
     conn: sqlite3.Connection, okres_id: int, rodzaj: str, poczatek: date, koniec: date
 ) -> podatki_ubezpieczenie.UlgaSkladkowa | None:
@@ -1364,6 +1409,10 @@ def _skladki_miesiaca_bez_limitu(
 
     if tryb in KOD_STANDARADOWE:
         if wakacje:
+            # Kontrola chorobowej przed zwolnieniem z art. 17a, tak jak w gałęziach ulgowych (art. 9 ust. 1 i 1a,
+            # art. 11 ust. 2): etat od minimum nie pozwala na dobrowolne chorobowe z działalności także w tym miesiącu.
+            if "chorobowe" in okres.zakres_skladek:
+                _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
             return _wakacje_pelny(conn, okres, okresy, poczatek, miesiac)
         # Pełny ZUS albo zbieg — rozstrzyga kartoteka: zapisana podstawa
         # albo zakres z emerytalnym znaczy pełny ZUS; zakres wyłącznie
@@ -1397,6 +1446,8 @@ def _skladki_miesiaca_bez_limitu(
             # ta sama przed zamknięciem i po nim.
             _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
         if okres.podstawa_deklarowana is None:
             raise PodatkiError(
                 f"Okres ubezpieczenia w {miesiac} z kodem "
@@ -1521,6 +1572,13 @@ def _skladki_miesiaca_bez_limitu(
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
+        # Art. 9 ust. 1-1a i art. 11 ust. 2 nie zależą od ulgi: preferencyjna podstawa nie zwalnia z tej odmowy.
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
+        if "emerytalne" not in okres.zakres_skladek:
+            return _zbieg_bez_skladek_spolecznych(
+                conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
+            )
         if wakacje:
             # Art. 18d: za miesiąc wakacji podstawą jest najniższa podstawa preferencyjna z art. 18a,
             # czyli 30 % minimalnego wynagrodzenia, a nie zadeklarowana.
@@ -1572,6 +1630,12 @@ def _skladki_miesiaca_bez_limitu(
                 "mzp-podstawa`).", kod="podatki.podstawa_mzp_brak"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
+        if "emerytalne" not in okres.zakres_skladek:
+            return _zbieg_bez_skladek_spolecznych(
+                conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
+            )
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac, dni_podlegania, dni_miesiaca)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
         # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice

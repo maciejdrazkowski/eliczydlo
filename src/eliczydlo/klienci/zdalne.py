@@ -269,6 +269,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "tekst_niezgodnosci_ciaglosci",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
+        "wiersze_roznic_do_poprawy",
         "przypadki_podwyzszenia_stawki",
     }
 )
@@ -310,6 +311,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
+    "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
@@ -322,6 +324,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
     "dodaj_wspolnika_spolki",
+    "popraw_kwote_roznicy",
     "popraw_wspolnika_spolki",
     "zakoncz_wspolnika_spolki",
     "usun_wspolnika_spolki",
@@ -343,6 +346,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zloz_zawiadomienie_estonski",
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
+    "zloz_wniosek_wyrownania_macierzynskiego",
     "dodaj_przychod_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",
@@ -619,6 +623,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_stawke_krajowa_ue",
     "ustaw_odliczenie_nabycia_ue",
     "usun_nabycie_ue",
+    "wycofaj_nabycie_ue",
+    "wycofaj_dowod_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
     "zapisz_wydruk_danina_solidarnosciowa",
     "zapisz_wydruk_pit36",
@@ -811,6 +817,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Uzupełnienie dowodu zatwierdzonego zapisu zmienia to, co JPK_KR_PD i księgi wykazują za rok, a ślad
+        # zostaje w dzienniku bez możliwości cofnięcia, więc potwierdza się je przed zapisem.
+        "uzupelnij_dowod_dekretu",
         # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
         # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
         "korekta_przeksztalcenia",

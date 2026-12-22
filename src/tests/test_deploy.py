@@ -43,7 +43,7 @@ NIP_JDG = "1122003017"
 PYTHON_VENV = "/usr/local/lib/eliczydlo/venv/bin/python"
 
 #: Klucze, którymi jednostki CLI wolno się różnić od wzorca `eliczydlo-cli@.service`: polecenie, czas i
-#: priorytet zadania. Poświadczenia porównuje osobny test (wrapper bierze je z katalogu w czasie działania).
+#: priorytet zadania. Poświadczenia i ExecStartPre pilnuje `test_poswiadczenia_i_execstartpre_jak_w_cli`.
 _KLUCZE_POLECENIA = {"Type", "ExecStart", "ExecStartPre", "TimeoutStartSec", "LoadCredentialEncrypted"}
 _KLUCZE_PRIORYTETU = {"CPUWeight", "IOWeight", "Nice"}
 
@@ -95,6 +95,18 @@ def test_piaskownica_jak_cli(nazwa):
     wzorzec = _bez(_service("eliczydlo-cli@.service"), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
     jednostka = _bez(_service(nazwa), _KLUCZE_POLECENIA | _KLUCZE_PRIORYTETU | {"Restart", "RestartSec"})
     assert jednostka == wzorzec, (nazwa, jednostka - wzorzec, wzorzec - jednostka)
+
+
+@pytest.mark.parametrize("nazwa", ["eliczydlo-cli@.service", *JEDNOSTKI_CLI])
+def test_poswiadczenia_i_execstartpre_jak_w_cli(nazwa):
+    """`_KLUCZE_POLECENIA` pomija LoadCredentialEncrypted i ExecStartPre, więc ten test je pilnuje. Bez
+    `proxy_haslo` jednostka nie złoży HTTPS_PROXY i nie dojdzie do KSeF; bez kopii rclone.conf backup i
+    pobieranie z KSeF nie znajdą remote'u. Oczekiwane wartości przepisane z `eliczydlo-cli@.service`."""
+    poswiadczenia = [p for p in _service(nazwa) if p[0] in {"LoadCredentialEncrypted", "ExecStartPre"}]
+    assert poswiadczenia == [
+        ("LoadCredentialEncrypted", "proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred"),
+        ("ExecStartPre", "-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf"),
+    ], nazwa
 
 
 def test_wrapper_ma_piaskownice_cli():
@@ -409,6 +421,16 @@ def test_lista_domen_obejmuje_hosty_z_kodu_i_configow(cfg_serwera):
     hosty |= {urlsplit(vies._BASE_URL).hostname}
     hosty |= {urlsplit(adres).hostname for adres in bramka.ADRESY.values() if adres}
     assert hosty <= set(domeny.dokladne), hosty - set(domeny.dokladne)
+
+
+def test_host_poczty_z_wzorca_serwera_jest_na_liscie_proxy(cfg_serwera):
+    """Wysyłka e-mailem idzie z workera i CLI przez proxy: proces ma sam loopback, a `smtplib` nie czyta
+    HTTPS_PROXY, więc `uslugi.mail._tunel` robi CONNECT. Host:port z `[mail]` wzorca musi być na liście,
+    inaczej proxy odmówi i każda wysyłka się nie uda. Ręcznie: port 587 z `[mail]` jest w zbiorze portów hosta."""
+    domeny = wczytaj_liste_domen((DEPLOY / "proxy-domeny.txt").read_bytes().decode("utf-8"))
+    poczta = cfg_serwera.dane_surowe["mail"]
+    porty = domeny.dokladne.get(poczta["host"], frozenset())
+    assert int(poczta["port"]) in porty, (poczta["host"], poczta["port"])
 
 
 # --- pliki wykonywane na serwerze ------------------------------------------------------------------

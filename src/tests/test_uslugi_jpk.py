@@ -2486,6 +2486,25 @@ def test_rownolegle_zamkniecia_daja_jeden_wiersz_rejestru(tmp_path, conn, kontek
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
 
 
+def test_zamkniecie_z_numerem_bierze_moment_wysylki_i_p51_z_proby(tmp_path, conn, kontekst):
+    """Próba wysłana 20.08 o 08:00 zamknięta numerem później: wiersz rejestru niesie moment wysyłki (start
+    próby), skrót i P_51 z pliku, który poszedł do urzędu, a nie z bieżącej deklaracji. Ręcznie: wysłane P_51 to 230,00 zł,
+    a bieżąca deklaracja po późniejszej sprzedaży ma 253,00 zł. Wiersz ma więc 230,00 zł."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute("UPDATE jpk_v7m_deklaracja SET p_51_do_zaplaty = '253.00' WHERE okres = '2026-08'")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, skrot_pliku, p_51_do_zaplaty, "
+        "sufiks_korekty, rozpoczeto_ts) VALUES ('2026-08', 'prod', 'dane_autoryzujace', 'skrot', '230.00', '', "
+        "'2026-08-20T08:00:00.000Z')"
+    )
+    conn.commit()
+
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-1", kontekst=kontekst)
+
+    wiersz = conn.execute("SELECT wyslano_ts, skrot_pliku, p_51_do_zaplaty FROM jpk_v7m_wysylka").fetchone()
+    assert tuple(wiersz) == ("2026-08-20T08:00:00.000Z", "skrot", "230.00")
+
+
 def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_path, conn, kontekst, monkeypatch):
     """Między przerwaną wysyłką a dopytaniem deklaracja została wygenerowana od nowa z większą kwotą.
     Sprzedaż 1000,00 zł netto i 230,00 zł VAT daje P_51 = 230,00 (bez zakupów, P_48 = 0). Po dopisaniu sprzedaży

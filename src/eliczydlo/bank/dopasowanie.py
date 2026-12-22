@@ -268,10 +268,18 @@ def _dopasuj_sprzedaz(
             powod=f"więcej niż jedna faktura z opisu pasuje kwotą: {numery}",
         )
 
+    ostrzezenie = ""
     if numery_w_opisie:
         z_numeru = _podpowiedz_z_numeru(conn, kwota_abs, numery_w_opisie, waluta)
         if z_numeru is not None:
-            return z_numeru
+            przypisana = conn.execute(
+                "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (z_numeru.faktura_id,)
+            ).fetchone()
+            if przypisana is None or not kandydaci_kwota:
+                return z_numeru
+            # Faktura z tytułu jest już opłacona, a czeka inna o tej samej kwocie (stały abonament z tytułem
+            # z poprzedniego miesiąca): kandydatem jest ta czekająca, a ostrzeżenie idzie do powodu.
+            ostrzezenie = f"; {z_numeru.powod}"
 
     if not kandydaci_kwota:
         return None
@@ -283,7 +291,7 @@ def _dopasuj_sprzedaz(
             typ="sprzedaz",
             numer=w["numer"],
             pewnosc="niepewne",
-            powod=f"jedyna faktura z pasującą kwotą {kwota_abs}, ale jej numer nie wystąpił w opisie operacji",
+            powod=f"jedyna faktura z pasującą kwotą {kwota_abs}, ale jej numer nie wystąpił w opisie operacji{ostrzezenie}",
         )
 
     w = kandydaci_kwota[0]
@@ -292,7 +300,7 @@ def _dopasuj_sprzedaz(
         typ="sprzedaz",
         numer=w["numer"],
         pewnosc="niepewne",
-        powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie",
+        powod=f"{len(kandydaci_kwota)} faktur sprzedaży pasuje kwotą {kwota_abs} — opis nie rozstrzyga jednoznacznie{ostrzezenie}",
     )
 
 def tytul_przelewu_za_fakture_zakupu(nr_ksef: str, numer_faktury: str) -> str:
@@ -544,6 +552,44 @@ def _caly_numer(numer: str, opis: str) -> bool:
     )
 
 
+def _zakup_z_przypisanym_numerem(
+    conn: sqlite3.Connection, opis: str, waluta: str, numer_kandydata: str = ""
+) -> Kandydat | None:
+    """Numer faktury zakupu stoi w opisie, ale faktura jest już przypisana do innej pozycji wyciągu:
+    druga zapłata za ten sam dokument. Tak jak w sprzedaży (`_podpowiedz_z_numeru`) program nie
+    proponuje jej jako kandydata do zapisu, tylko zgłasza ją do przejrzenia z ostrzeżeniem.
+
+    `numer_kandydata` to numer faktury z pasującą kwotą. Gdy stoi w opisie, tłumaczy każdy numer, który się w nim
+    zawiera, więc opłacona faktura innego dostawcy o tym samym numerze nie daje fałszywego ostrzeżenia."""
+    opis_fold = opis.casefold()
+    wyjasniony = numer_kandydata.casefold().strip()
+    if not wyjasniony or not _caly_numer(wyjasniony, opis_fold):
+        wyjasniony = ""
+    przypisane = conn.execute(
+        "SELECT id, numer_faktury, "
+        "(SELECT p.id FROM wyciag_pozycja p WHERE p.faktura_zakupu_id = faktura_zakupu.id LIMIT 1) AS pozycja_id "
+        "FROM faktura_zakupu WHERE numer_faktury IS NOT NULL AND waluta = ? "
+        "AND id IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
+        "ORDER BY id",
+        (waluta,),
+    ).fetchall()
+    for w in przypisane:
+        numer = w["numer_faktury"].casefold().strip()
+        # Ten sam próg co przy `numer_ok` w `_dopasuj_zakup`: krótki numer trafia w datę albo inny numer.
+        if len(numer) > 3 and _caly_numer(numer, opis_fold) and not _caly_numer(numer, wyjasniony):
+            return Kandydat(
+                faktura_id=w["id"],
+                typ="zakup",
+                numer=w["numer_faktury"],
+                pewnosc="niepewne",
+                powod=(
+                    f"numer {w['numer_faktury']} znaleziony w opisie, ale ta faktura zakupu jest już przypisana "
+                    f"do innej pozycji wyciągu (id={w['pozycja_id']}) — możliwa podwójna zapłata"
+                ),
+            )
+    return None
+
+
 def _dopasuj_zakup(
     conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
@@ -569,8 +615,25 @@ def _dopasuj_zakup(
     ).fetchall()
     kandydaci = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
     if not kandydaci:
-        return None
+        return _zakup_z_przypisanym_numerem(conn, opis, waluta)
 
+    kandydat = _kandydat_zakupu_z_kwota(conn, kandydaci, kwota_abs, opis, data_waluty)
+    przypisana = _zakup_z_przypisanym_numerem(conn, opis, waluta, kandydat.numer)
+    if przypisana is None:
+        return kandydat
+    # Druga zapłata za ten sam dokument nie zastępuje kandydata z pasującą kwotą: on zostaje, a ostrzeżenie
+    # idzie do powodu. Pewność spada do „niepewne”, żeby automat nie zapisał go bez człowieka.
+    return replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przypisana.powod}")
+
+
+def _kandydat_zakupu_z_kwota(
+    conn: sqlite3.Connection,
+    kandydaci: list[sqlite3.Row],
+    kwota_abs: Decimal,
+    opis: str,
+    data_waluty: date,
+) -> Kandydat:
+    """Wybiera kandydata spośród faktur zakupu o pasującym brutto (`kandydaci` są niepuste)."""
     opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
     for w in kandydaci:
@@ -682,7 +745,7 @@ def waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None
     return None if wiersz is None else wiersz[0]
 
 
-def _powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
+def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     """Powód, dla którego rachunek własny nie daje waluty do dopasowania. Pusty napis = waluta znana.
 
     Program nie zgaduje PLN (migracja 0026): rachunek bez wpisu w kartotece albo bez waluty to
@@ -880,7 +943,7 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                         "UPDATE wyciag_pozycja SET pewnosc_dopasowania = 'niepewne' WHERE id = ?",
                         (p["id"],),
                     )
-                powod_braku = "" if kandydat is not None else _powod_braku_waluty(conn, p["rachunek_wlasny"])
+                powod_braku = "" if kandydat is not None else powod_braku_waluty(conn, p["rachunek_wlasny"])
                 do_przejrzenia.append(
                     WierszDoPrzejrzenia(
                         pozycja_id=p["id"],

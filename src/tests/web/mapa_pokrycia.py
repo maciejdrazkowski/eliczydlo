@@ -228,6 +228,8 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
+    "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
@@ -304,6 +306,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_import_ue": Wpis("vat_ue", "4"),
     "ustaw_odliczenie_nabycia_ue": Wpis("vat_ue", "4"),
     "usun_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_nabycie_ue": Wpis("vat_ue", "4"),
+    "wycofaj_dowod_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
@@ -420,6 +424,8 @@ MAPA: dict[str, Wpis] = {
     "ujmij_nkup_skladek_spolki": Wpis("dra_rca_platnika", "5c"),
     # Zasiłek ZUS (313) do ZUSRSA płatnika: panel DRA i RCA na stronie i w oknie, ta sama usługa co `place zasilek-zus dodaj`.
     "dodaj_nieobecnosc_zus_rsa": Wpis("dra_rca_platnika", "5c"),
+    # Wniosek o wyrównanie do 100 % za miesiąc bez nowego zasiłku: ten sam ekran, ta sama usługa co CLI i okno.
+    "zloz_wniosek_wyrownania_macierzynskiego": Wpis("dra_rca_platnika", "5c"),
     "dodaj_roznice_cit": Wpis("cit", "5c"),
     "ustal_profil_cit": Wpis("cit", "5c"),
     "usun_roznice_cit": Wpis("cit", "5c"),
@@ -451,6 +457,7 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Stawka bilansowa składnika: ekran dziennika spółki, pole ID składnika (ten sam zapis co CLI).
     "ustal_stawke_amortyzacji_bilansowej": Wpis("ksiegi_dziennik", "5"),

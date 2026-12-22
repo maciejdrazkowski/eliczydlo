@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from eliczydlo.uslugi.podatki import DaneEwidencjiWplat
     from eliczydlo.podatki.maly_podatnik import KursMalego
     from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
+    from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
@@ -980,6 +981,14 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
+#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
+#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
+#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
+FORMA_ZAPLATY_MPP = "mpp"
+
+
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
@@ -1060,6 +1069,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
@@ -1073,6 +1083,22 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
+    # Forma zapłaty wybiera konto wpłaty w księgach spółki PRZED numerem (reguła 8). Pusty napis to brak formy.
+    # KPiR nie ma kont wpłat, a ROZ nie wpłaca zaliczki, więc pole dotyczy tylko ZAL w spółce i tam bywa wymagane.
+    forma = (forma_zaplaty or "").strip() or None
+    konta: dict[str, str] | None = None
+    schemat_wplaty = "zaliczka_wplata"
+    if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
+            raise FakturyError(
+                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
+                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
+                kod="faktury.forma_zaplaty_brak",
+            )
+        if forma == FORMA_ZAPLATY_MPP:
+            schemat_wplaty = "zaliczka_wplata_mpp"
+        else:
+            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -1093,6 +1119,8 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            konta=konta,
+            schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
             http=http,
         )
@@ -1332,6 +1360,7 @@ def wystaw_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
@@ -1368,6 +1397,7 @@ def wystaw_zaliczke_z_formularza(
         termin=przygotowana.termin,
         gtu=przygotowana.gtu,
         tp=tp,
+        forma_zaplaty=forma_zaplaty,
         potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         http=http,
@@ -2575,9 +2605,12 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
-def uzupelnij_adres_dostawcy_zakupu(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str) -> None:
+def uzupelnij_adres_dostawcy_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
+) -> None:
     """Adres dostawcy (K_5B) faktury spoza KSeF: ta sama funkcja, którą woła `kpir zaksieguj adres-dostawcy`
-    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza."""
+    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza. Sygnatura `(cfg, conn, ...)` jak u każdego
+    zapisu, bo wątek bazy i tryb zdalny wołają polecenie tak samo."""
     uslugi_zakupy_zagraniczne.uzupelnij_adres_dostawcy(conn, kontekst=kontekst, faktura_id=faktura_id, adres=adres)
 
 
@@ -2733,9 +2766,10 @@ def zapisz_raport_kasy(
     potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
-    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
-    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go potrzebuje, bo od rodzaju ksiąg
+    zależy, czy miesiąc jest zamknięty. Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
     return uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=kontekst,
         data_raportu=data_raportu,
@@ -2749,7 +2783,7 @@ def usun_raport_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
 ) -> str:
     """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
-    Zwraca numer usuniętego raportu."""
+    Zwraca komunikat z numerem usuniętego raportu (i zdaniem o korekcie, gdy JPK za miesiąc jest złożony)."""
     return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
@@ -3133,6 +3167,7 @@ def przyjmij_srodek_trwaly(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
     rodzaj_skladnika: str | None = None,
     rodzaj_wnip: str | None = None,
 ) -> int:
@@ -3152,6 +3187,7 @@ def przyjmij_srodek_trwaly(
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         rodzaj_stawki=rodzaj_stawki,
         potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+        potwierdzam_placowke=potwierdzam_placowke,
         rodzaj_skladnika=rodzaj_skladnika,
         rodzaj_wnip=rodzaj_wnip,
     ).srodek_trwaly_id
@@ -3374,6 +3410,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
@@ -3386,6 +3423,7 @@ def uzupelnij_dane_jpk_st(
         sposob_nabycia=sposob_nabycia,
         dokument_przyjecia=dokument_przyjecia,
         wydatki_nabycia=wydatki_nabycia,
+        potwierdzam_placowke=potwierdzam_placowke,
     )
 
 
@@ -3561,9 +3599,10 @@ def popraw_kartoteke_vat_spolki(
     status_vat: str,
     podstawa: str,
     powod: str,
+    nowy_od_tekst: str = "",
 ) -> int:
     """„Popraw wpis” z okna i strony: ta sama usługa co CLI `vat-spolki popraw`. Wpis wskazuje
-    dzień początku okresu (RRRR-MM-DD) z formularza."""
+    dzień początku okresu (RRRR-MM-DD) z formularza. Pusty `nowy_od_tekst` zostawia datę bez zmian."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3571,6 +3610,15 @@ def popraw_kartoteke_vat_spolki(
             "Data początku okresu musi mieć postać RRRR-MM-DD.",
             kod="podatki.status_vat_spolki",
         ) from None
+    nowy_od: date | None = None
+    if nowy_od_tekst.strip():
+        try:
+            nowy_od = date.fromisoformat(nowy_od_tekst.strip())
+        except ValueError:
+            raise NieprawidloweDaneError(
+                "Nowy początek okresu musi mieć postać RRRR-MM-DD.",
+                kod="podatki.status_vat_spolki",
+            ) from None
     return uslugi_vat_spolki.popraw(
         cfg,
         conn,
@@ -3579,6 +3627,7 @@ def popraw_kartoteke_vat_spolki(
         status_vat=status_vat,
         podstawa=podstawa,
         powod=powod,
+        nowy_od=nowy_od,
     )
 
 
@@ -5955,6 +6004,23 @@ def ustaw_date_zlecenia(
     )
 
 
+def wiersze_roznic_do_poprawy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[WierszDoPoprawy, ...]:
+    """Czytane przez okno, stronę i `bank roznica-kursowa lista`: ta sama lista wierszy. Wątek bazy
+    przekazuje `kontekst` każdemu poleceniu, więc sygnatura go przyjmuje; `cfg` i `kontekst` są tu nieużywane."""
+    del cfg, kontekst
+    return uslugi_bank.wiersze_roznic_do_poprawy(conn)
+
+
+def popraw_kwote_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, *, kwota_waluty: str, kontekst: Kontekst
+) -> uslugi_bank.WynikPoprawyRoznicy:
+    """Poprawia kwotę w walucie faktury wiersza różnicy kursowej: CLI `bank roznica-kursowa popraw`,
+    okno i strona wołają tę samą usługę `uslugi.bank.popraw_kwote_roznicy`."""
+    return uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:
@@ -7585,10 +7651,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
+    podatnik_vat: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
+    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7597,6 +7665,7 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
+        podatnik_vat=podatnik_vat,
     )
 
 
@@ -9542,6 +9611,34 @@ def stornuj_dekret(
     return storno_id
 
 
+def uzupelnij_dowod_dekretu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    numer_dowodu: str,
+    data_dowodu_tekst: str,
+    typ_dowodu: str,
+) -> None:
+    """Uzupełnienie numeru, daty i typu dowodu zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret uzupelnij-dowod`.
+
+    Wszystkie trzy pola są wymagane: pusty typ albo numer to odmowa, a nie wartość domyślna. Pole, które
+    dekret już ma, musi mieć tę samą wartość."""
+    uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        numer_dowodu=_wymagany(numer_dowodu, "numer dowodu"),
+        data_dowodu=_data_z_napisu(data_dowodu_tekst, "data dowodu"),
+        typ_dowodu=cast(
+            ksiegi_model.TypDowodu,
+            _wybor_z_listy("typ dowodu", _wymagany(typ_dowodu, "typ dowodu"), TYPY_DOWODU_DEKRETU),
+        ),
+    )
+
+
 def wprowadz_bilans_otwarcia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -10941,6 +11038,7 @@ def dodaj_strate(
     rok_powstania: int,
     kwota: str | None,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     uwagi: str | None,
     kontekst: Kontekst,
 ) -> int:
@@ -10952,6 +11050,7 @@ def dodaj_strate(
         rok_powstania=rok_powstania,
         kwota_tekst=kwota,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
         uwagi=uwagi,
     )
 
@@ -10962,6 +11061,7 @@ def wylicz_strate_z_ksiag(
     *,
     rok_powstania: int,
     odliczono_przed: str | None,
+    jednorazowe_przed_programem: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Strata wyliczona z zamkniętych ksiąg roku: ta sama funkcja co `straty z-ksiag`."""
@@ -10971,6 +11071,7 @@ def wylicz_strate_z_ksiag(
         kontekst=kontekst,
         rok_powstania=rok_powstania,
         odliczono_przed_tekst=odliczono_przed,
+        jednorazowe_przed_programem_tekst=jednorazowe_przed_programem,
     )
 
 
@@ -11757,6 +11858,27 @@ def usun_nieobecnosc_zus_rsa(
     )
 
 
+def zloz_wniosek_wyrownania_macierzynskiego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    data_porodu_tekst: str,
+) -> int:
+    """Wniosek o wyrównanie do 100 % (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311: ta sama funkcja co CLI
+    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku."""
+    return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci=miesiac_naleznosci,
+        data_porodu_tekst=data_porodu_tekst,
+    )
+
+
 def nieobecnosci_miesiaca_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_place.WpisNieobecnosci, ...]:
@@ -11999,9 +12121,10 @@ def przejecie_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
-    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`."""
-    uslugi_rejestr_vat.przejecie_call_off(
+) -> int:
+    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`.
+    Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.przejecie_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -12014,10 +12137,10 @@ def powrot_call_off(
     call_off_id: int,
     data: str,
     wartosc: str = "",
-) -> None:
+) -> int:
     """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
-    i strona."""
-    uslugi_rejestr_vat.powrot_call_off(
+    i strona. Zwraca numer zdarzenia, po którym idzie anulowanie."""
+    return uslugi_rejestr_vat.powrot_call_off(
         conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
     )
 
@@ -12031,11 +12154,19 @@ def ustanie_call_off(
     data: str,
     powod: str,
     wartosc: str = "",
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        data=data,
+        powod=powod,
+        wartosc=wartosc,
+        nr_vat_wlasny=nr_vat_wlasny,
     )
 
 
@@ -12095,6 +12226,14 @@ def otwarte_wylaczenia(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst:
     return uslugi_rejestr_vat.otwarte_wylaczenia(conn)
 
 
+def zdarzenia_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[rv_przemieszczenia.ZdarzenieCallOff, ...]:
+    """Przejęcia i powroty z wysyłek call-off z numerami do anulowania, także z wysyłek zamkniętych:
+    lista dla CLI, okna i strony."""
+    return rv_przemieszczenia.zdarzenia_call_off(conn)
+
+
 def otwarte_call_off(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:
@@ -12103,11 +12242,24 @@ def otwarte_call_off(
 
 
 def rozlicz_call_off(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    na_dzien: str,
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        call_off_id=call_off_id,
+        na_dzien=na_dzien,
+        nr_vat_wlasny=nr_vat_wlasny,
+    )
 
 
 def _data_oss(napis: str, pole: str) -> date:
@@ -12439,6 +12591,34 @@ def usun_nabycie_ue(
 ) -> str:
     """Usuwa nabycie z UE zapisane po błędzie (CLI, okno i strona). Zwraca okres, za który było."""
     return uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
+
+
+def wycofaj_nabycie_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie
+    )
+
+
+def wycofaj_dowod_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje dowód wywozu faktury, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, uzasadnienie=uzasadnienie
+    )
 
 
 def zapisz_dowod_wdt_ue(

@@ -22,6 +22,7 @@ są poza zasięgiem tego, co program wie."""
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import tomllib
@@ -78,6 +79,9 @@ class StanSekretow:
     #: Komunikat, gdy certyfikat leży w starym, płaskim układzie katalogu sekretów
     #: i trzeba go przenieść do katalogu podmiotu; `None`, gdy nic do przeniesienia.
     przeniesienie_z_ukladu: str | None = None
+    #: `True`, gdy certyfikat ma być w poświadczeniach systemd, a TEN proces ich nie dostaje (web nie dostaje
+    #: `.p12`). Wtedy brak certyfikatu znaczy „nie sprawdzono tutaj”, a nie „nie ma go”.
+    niesprawdzono_w_procesie: bool = False
     #: Koniec ważności certyfikatu offline (KOD II) w tym samym formacie co `certyfikat_wygasa_tekst`;
     #: "" gdy pliku nie ma. Skrzynka pilnuje go osobno: wygaśnięcie cicho psuje faktury offline.
     offline_wygasa_tekst: str = ""
@@ -189,6 +193,9 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         if certyfikat is None
         else None
     )
+    # Przy systemd-credentials certyfikat dostaje worker (`LoadCredentialEncrypted` w jednostce web go nie ma).
+    # Brak pliku w tym procesie to więc brak dostępu, nie brak certyfikatu.
+    niesprawdzono = certyfikat is None and core_sekrety.zrodlo_sekretow(cfg) == core_sekrety.ZRODLO_SYSTEMD
     wazne_do_offline = core_sekrety.wazne_do_offline_ksef(cfg, srodowisko)
     return StanSekretow(
         certyfikat_obecny=certyfikat is not None,
@@ -198,6 +205,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
         haslo_p12_format=format_hasla,
         przeniesienie_z_ukladu=przeniesienie,
+        niesprawdzono_w_procesie=niesprawdzono,
         offline_wygasa_tekst="" if wazne_do_offline is None else wazne_do_offline.strftime("%Y-%m-%d"),
     )
 
@@ -223,6 +231,27 @@ def zdarzenia_od(conn: sqlite3.Connection, *, od: datetime) -> int:
         "SELECT count(*) FROM dziennik_zdarzen WHERE ts >= ?", (granica,)
     ).fetchone()[0]
     return int(wynik)
+
+
+def _komunikat_bledu(dane_po: str | None) -> str:
+    """Pole `komunikat` z `dane_po` wpisu `*.nieudana`. `core.dziennik` zapisuje tam JSON z treścią
+    wyjątku. Brak pola albo zły zapis daje pusty napis, a lista pokazuje samą operację."""
+    if not dane_po:
+        return ""
+    try:
+        dane = json.loads(dane_po)
+    except json.JSONDecodeError:
+        return ""
+    komunikat = dane.get("komunikat") if isinstance(dane, dict) else None
+    return komunikat.strip() if isinstance(komunikat, str) else ""
+
+
+def _opis_incydentu(wiersz: sqlite3.Row) -> str:
+    """Jedna pozycja listy incydentów: kiedy i co padło, a po myślniku treść błędu. `reason` to
+    powód uruchomienia polecenia, nie błąd, więc go tu nie ma."""
+    opis = f"{wiersz['ts']} {wiersz['operacja']} ({wiersz['encja']})"
+    komunikat = _komunikat_bledu(wiersz["dane_po"])
+    return f"{opis} — {komunikat}" if komunikat else opis
 
 
 def nieudane_operacje(conn: sqlite3.Connection, *, limit: int = 50) -> tuple[sqlite3.Row, ...]:
@@ -300,18 +329,66 @@ def _policz_pozycja_automat(automat: StanAutomatu, *, sprawdzono_tekst: str) -> 
     )
 
 
+#: Od ilu dni przed końcem ważności certyfikatu KSeF pozycja jest „uwaga”. Ten sam próg
+#: wpisuje skrzynka: nowy certyfikat wymaga wniosku i czasu na obsługę, a po wygaśnięciu
+#: uwierzytelnienie się nie uda.
+DNI_OSTRZEZENIA_CERTYFIKATU_KSEF = 30
+
+
+#: Dla prod program nie składa wniosku o certyfikat (`ksef.certyfikaty.SRODOWISKA_WNIOSKU` to test i demo),
+#: więc zdanie wskazuje aplikację KSeF zamiast polecenia, które dla prod zawsze odmawia.
+CERTYFIKAT_PROD_CO_ZROBIC = (
+    "Program nie składa wniosku o certyfikat dla prod. Nowy certyfikat złóż w aplikacji KSeF i wgraj go do "
+    "sekretów tego podmiotu jako ksef-prod.p12 (na serwerze poświadczenie systemd z NIP-em w nazwie). "
+    "Jeżeli aplikacja da osobno klucz (.key) i certyfikat (.crt), złóż je w jeden plik .p12: openssl pkcs12 -export "
+    "-inkey plik.key -in plik.crt -out ksef-prod.p12. Hasło pliku .p12 zapisz w sekretach jako haslo_p12_prod."
+)
+
+
 def certyfikat_waznosc_tekst(sekrety_stan: StanSekretow) -> str:
     """Fraza o ważności certyfikatu KSeF dla okna, strony i pozycji: "wygasa 2026-12-01 (za 10 dni)",
     a po terminie "wygasł 2026-11-01 (30 dni temu)". Dni liczy ta funkcja, nie wołający."""
     dni = sekrety_stan.certyfikat_dni_do_wygasniecia
-    if dni is not None and dni < 0:
+    if dni is None:
+        return "jest, ale termin jego ważności nie został odczytany"
+    if dni < 0:
         return f"wygasł {sekrety_stan.certyfikat_wygasa_tekst} ({-dni} dni temu)"
     return f"wygasa {sekrety_stan.certyfikat_wygasa_tekst} (za {dni} dni)"
+
+
+def _zdanie_o_terminie_certyfikatu(sekrety_stan: StanSekretow) -> str:
+    """Zdanie pozycji diagnostyki: termin, a w oknie `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF` i po nim także co zrobić."""
+    srodowisko = sekrety_stan.certyfikat_srodowisko
+    dni = sekrety_stan.certyfikat_dni_do_wygasniecia
+    zdanie = f"Certyfikat KSeF ({srodowisko}) {certyfikat_waznosc_tekst(sekrety_stan)}."
+    if dni is None or dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
+        return zdanie
+    if dni < 0:
+        zdanie += " Wysyłki i pobrania KSeF nie przejdą, dopóki nie będzie nowego certyfikatu"
+        if srodowisko == "prod":
+            return f"{zdanie}. {CERTYFIKAT_PROD_CO_ZROBIC}"
+        return f"{zdanie}: python -m eliczydlo ksef certyfikat-wniosek."
+    if srodowisko == "prod":
+        return (
+            f"{zdanie} Nowy certyfikat dla prod trzeba złożyć w aplikacji KSeF przed tym dniem. "
+            f"{CERTYFIKAT_PROD_CO_ZROBIC}"
+        )
+    return f"{zdanie} Wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
 
 
 def _policz_pozycja_certyfikat(
     sekrety_stan: StanSekretow, *, sprawdzono_tekst: str
 ) -> PozycjaDiagnostyki:
+    if not sekrety_stan.certyfikat_obecny and sekrety_stan.niesprawdzono_w_procesie:
+        return PozycjaDiagnostyki(
+            obszar="Certyfikat",
+            status="uwaga",
+            szczegoly=(
+                "Nie sprawdzono w tym procesie: źródłem sekretów są poświadczenia systemd, a certyfikatu KSeF "
+                f"({sekrety_stan.certyfikat_srodowisko}) tu nie widać. Termin ważności nie jest tu odczytywany."
+            ),
+            sprawdzono_tekst=sprawdzono_tekst,
+        )
     if not sekrety_stan.certyfikat_obecny:
         return PozycjaDiagnostyki(
             obszar="Certyfikat",
@@ -326,11 +403,8 @@ def _policz_pozycja_certyfikat(
     dni = sekrety_stan.certyfikat_dni_do_wygasniecia
     return PozycjaDiagnostyki(
         obszar="Certyfikat",
-        status="uwaga" if dni is not None and dni < 0 else "ok",
-        szczegoly=(
-            f"Certyfikat KSeF ({sekrety_stan.certyfikat_srodowisko}) "
-            f"{certyfikat_waznosc_tekst(sekrety_stan)}."
-        ),
+        status="uwaga" if dni is None or dni <= DNI_OSTRZEZENIA_CERTYFIKATU_KSEF else "ok",
+        szczegoly=_zdanie_o_terminie_certyfikatu(sekrety_stan),
         sprawdzono_tekst=sprawdzono_tekst,
     )
 
@@ -533,11 +607,7 @@ def stan_systemu(
 
     try:
         nieudane = nieudane_operacje(conn)
-        nieudane_teksty = tuple(
-            f"{w['ts']} {w['operacja']} ({w['encja']})"
-            + (f" — {w['reason']}" if w["reason"] else "")
-            for w in nieudane
-        )
+        nieudane_teksty = tuple(_opis_incydentu(w) for w in nieudane)
         blad_nieudanych: str | None = None
     except Exception as blad:  # noqa: BLE001 — izolacja awarii per obszar, patrz niżej
         nieudane_teksty = ()

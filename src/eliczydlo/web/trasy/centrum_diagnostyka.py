@@ -60,6 +60,11 @@ def widok_stanu(stan: Any) -> dict[str, Any]:
             certyfikat = (
                 f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): {certyfikat_waznosc_tekst(sekrety)}."
             )
+        elif sekrety.niesprawdzono_w_procesie:
+            certyfikat = (
+                f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): nie sprawdzono w tym procesie, "
+                "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
+            )
         else:
             certyfikat = f"Certyfikat KSeF: nie znaleziono dla środowiska {sekrety.certyfikat_srodowisko}."
         if sekrety.haslo_p12_zaszyfrowane is None:

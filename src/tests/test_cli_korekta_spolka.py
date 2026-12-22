@@ -81,6 +81,7 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
             termin=None,
             tryb="online",
             seria="ZAL",
+            konta={"srodki_pieniezne": "130"},
             http=client,
         )
     numer_zal = zal.wystawienie.numer

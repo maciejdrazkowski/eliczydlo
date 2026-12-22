@@ -374,22 +374,17 @@ def _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst) -> int:
     return umowa_id
 
 
-def test_korekta_bez_wymiaru_gdy_zlozona_dra_nie_niesie_p3_osoby_odmawia(tmp_path, conn, kontekst):
-    # Złożona DRA za 2026-12 jest w rejestrze i leży na dysku, ale nie ma w niej bloku III.B p3 dla osoby nr 1
-    # Osoba bez bloku ZUSRCA w pliku nie ma w nim wymiaru do odczytania, więc nie ma podstawy do uzupełnienia 1/1.
-    # Brak bloku to brak wykazanego wymiaru, więc NULL -> 1/1 odmawia z kodem place.dra_wymiar. Wiersz umowy
-    # zostaje dokładnie taki jak był, a dziennik nie notuje korekty.
+def test_korekta_bez_wymiaru_gdy_osoby_nie_ma_w_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    # Złożona DRA za 2026-12 niesie tylko osobę nr 2: osoba nr 1 nie ma w niej ani listy, ani bloku ZUSRCA, więc
+    # wymiar 1/1 niczego w tej deklaracji nie zmienia. Odmowa zostawiłaby umowę bez wymiaru na stałe, bo bez
+    # wymiaru nie powstanie DRA z pierwszą listą tej osoby.
     cfg = _cfg(tmp_path)
     umowa_id = _dwie_osoby_z_zlozona_dra_bez_p3_pierwszej(cfg, conn, kontekst)
-    przed = conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()
-    with pytest.raises(NieprawidloweDaneError, match="ePłatnik") as blad:
-        _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-12-01")
-    assert blad.value.kod == "place.dra_wymiar"
-    assert "nie wykazuje wymiaru" in str(blad.value)
-    assert conn.execute("SELECT * FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == przed
+    _skoryguj(cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-12-01")
+    assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone() == ("1/1",)
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'umowa_placowa_skorygowana'"
-    ).fetchone() == (0,)
+    ).fetchone() == (1,)
 
 
 def test_korekta_bez_wymiaru_na_pelny_etat_bez_pliku_dra_odmawia(tmp_path, conn, kontekst):

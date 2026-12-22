@@ -1250,7 +1250,7 @@ def _zdarzenie_vat_w_zawieszeniu(
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ?",
-        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ? AND wycofane_dnia IS NULL",
         "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL AND okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
         "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
@@ -1627,3 +1627,14 @@ def na_dzien_albo_brak(conn: sqlite3.Connection, na_dzien: date) -> ProfilPodatk
         if blad.kod != "podatki.brak_profilu":
             raise
         return None
+
+
+def forma_ryczalt_dnia(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy podatnik płaci ryczałt w dniu `dzien`. Ryczałt nie prowadzi KPiR: przychód jego faktury nie idzie do KPiR,
+    tylko do ewidencji przychodów ryczałtu, którą podatnik prowadzi sam. Punkt art. 12 ustawy o ryczałcie wybiera
+    podatnik, więc program go nie zgaduje i wpisu za niego nie robi.
+
+    To jedyny predykat formy dla dróg faktury (plan, zwykłe wystawienie, zaliczka, korekta, lista niezaksięgowanych),
+    żeby każda z nich odróżniała ryczałt tak samo."""
+    profil = na_dzien_albo_brak(conn, dzien)
+    return profil is not None and profil.forma_opodatkowania == "ryczalt"

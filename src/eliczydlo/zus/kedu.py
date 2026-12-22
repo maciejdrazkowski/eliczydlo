@@ -56,7 +56,6 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
@@ -801,7 +800,8 @@ _RUD_BRAK_WZORU = (
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
 #: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
-#: (art. 57 § 4 KPA).
+#: (art. 57 § 4 KPA). Tu jest termin ustawowy; przesunięcie robi wołający (`terminarz.przesun_na_dzien_roboczy`
+#: albo `terminarz.najblizsze`), bo Skrzynka i zaległości zachowują obie daty.
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
 #: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
@@ -875,15 +875,16 @@ KODY_MALY_ZUS_PLUS_ZGLOSZENIE = ("0590", "0592")
 
 
 def termin_zgloszenia(data_powstania: date, opis: str, *, kod_tytulu: str | None = None) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
-    albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
+    """Ustawowy termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia. Bez przesunięcia.
 
     Mały ZUS Plus, który zaczął się w styczniu, ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania
     obowiązku (art. 36 ust. 4b u.s.u.s.: gdy koniec miesiąca jest bliżej niż 7 dni, zgłoszenie idzie w 7 dni). Podaje się
     `kod_tytulu`, żeby reguła dotyczyła tylko tych kodów; bez niego liczy się zwykłe 7 dni.
 
-    Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
-    jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    Zwraca parę `(data_ustawowa, opis)`. Wołający podaje ją jako termin przesuwalny (`terminy_jednorazowe`) albo
+    przesuwa sam przez `terminarz.przesun_na_dzien_roboczy`, żeby mieć datę efektywną: z soboty albo dnia wolnego
+    na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Opis podaje wołający, bo tu wiadomo tylko,
+    jaki to termin, a nie kogo dotyczy w skrzynce.
     """
     termin = data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)
     if (
@@ -892,17 +893,17 @@ def termin_zgloszenia(data_powstania: date, opis: str, *, kod_tytulu: str | None
         and data_powstania.month == 1
     ):
         termin = max(date(data_powstania.year, 1, 31), termin)
-    return przesun_na_dzien_roboczy(termin), opis
+    return termin, opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń.
+    """Ustawowy termin zgłoszenia wyrejestrowania ZWUA: 7 dni od ostatniego dnia tytułu do ubezpieczeń. Bez przesunięcia.
 
     Ustawa liczy od zaistnienia faktu wygaśnięcia tytułu, nie podaje dnia, w którym ten fakt ma być
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
-    bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
+    bezpieczne. Zwraca parę `(data_ustawowa, opis)` jak `termin_zgloszenia`; przesunięcie robi wołający.
     """
-    return przesun_na_dzien_roboczy(ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE)), opis
+    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:

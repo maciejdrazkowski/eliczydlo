@@ -438,11 +438,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
         if id_polecenia == _POL_USUN_RAPORT_KASY:
-            QMessageBox.information(
-                self,
-                "Usunięcie raportu kasy (RO)",
-                f"Usunięto raport {wynik}. Ślad zostaje w dzienniku zdarzeń.",
-            )
+            # `polecenia.usun_raport_kasy` zwraca komunikat z numerem raportu (napis).
+            assert isinstance(wynik, str)
+            QMessageBox.information(self, "Usunięcie raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_STORNO_RAPORT_KASY:
             # `polecenia.storno_raportu_kasy` zwraca komunikat z numerem storna (napis).

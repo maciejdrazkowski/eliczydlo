@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
@@ -1300,17 +1301,23 @@ def _podstawa_wplat_kwartalnych(
 ) -> str:
     """Prawo do wpłat kwartalnych (art. 21 ust. 1b): rozpoczęcie działalności w roku (art. 7) albo
     przychód roku poprzedniego do 200 000 euro. Drugi warunek wymaga kursu NBP z pierwszego dnia roboczego
-    października roku poprzedniego (art. 4 ust. 2 ustawy), który podaje człowiek: program nie pobiera go sam
-    i nie zgaduje. Przychodu roku poprzedniego nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
+    października roku poprzedniego (art. 4 ust. 2 ustawy). Kurs podaje człowiek: `kurs_euro` z `--kurs-euro`
+    albo kurs potwierdzony na rok (`maly-podatnik kurs zapisz`), ten sam dzień kursu co w
+    `podatki.maly_podatnik.dzien_kursu`. Program nie pobiera kursu sam i nie zgaduje go. Przychodu roku poprzedniego
+    nie wolno sumować z samej ewidencji ryczałtu, jeśli rok nie był w całości na ryczałcie."""
     if cfg.data_rozpoczecia.year == rok:
         return f"rozpoczęcie działalności w {rok} r. (art. 21 ust. 1b w zw. z art. 7)"
     if kurs_euro is None:
-        raise NieprawidloweDaneError(
-            f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
-            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
-            f"października {rok - 1} r. (`--kurs-euro`).",
-            kod="ryczalt.kurs_wymagany",
-        )
+        potwierdzony = podatki_maly.kurs_potwierdzony(conn, rok)
+        if potwierdzony is None:
+            raise NieprawidloweDaneError(
+                f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
+                f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
+                f"października {rok - 1} r. (`--kurs-euro`) albo potwierdź go poleceniem "
+                f"`maly-podatnik kurs zapisz --rok {rok}`.",
+                kod="ryczalt.kurs_wymagany",
+            )
+        kurs_euro = potwierdzony.kurs
     if not _przychod_roku_znany(conn, rok - 1):
         raise PodatkiError(
             f"Program nie zna całego przychodu za {rok - 1} r.: rok nie był w całości na ryczałcie z ewidencją "
