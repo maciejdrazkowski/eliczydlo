@@ -1,9 +1,18 @@
 {% if pozycje %}
 <label for="encja-{{ dokument_id }}">Encja</label>
+{% if ucieta %}
+<input type="text" id="encja-{{ dokument_id }}" name="encja_id" inputmode="numeric" pattern="[0-9]+" list="encje-{{ dokument_id }}" autocomplete="off" required placeholder="numer encji">
+<datalist id="encje-{{ dokument_id }}">
+  {% for p in pozycje %}<option value="{{ p.id }}">{{ p.opis }}</option>{% endfor %}
+</datalist>
+<p class="przytlumiony">Pokazano {{ pokazano }} z {{ razem }} encji tego rodzaju: lista ucięta. Wpisz numer encji; podpowiedzi są z listy, najnowsze na górze. Program sprawdza, czy encja istnieje i jest tego rodzaju.</p>
+{% else %}
 <select id="encja-{{ dokument_id }}" name="encja_id" required>
+  <option value="" selected>Wybierz</option>
   {% for p in pozycje %}<option value="{{ p.id }}">{{ p.opis }}</option>{% endfor %}
 </select>
-<p class="przytlumiony">{% if ucieta %}Pokazano {{ pokazano }} z {{ razem }} encji tego rodzaju: lista jest ucięta. Najnowsze są na górze.{% else %}Encji tego rodzaju razem: {{ razem }}.{% endif %}</p>
+<p class="przytlumiony">Encji tego rodzaju razem: {{ razem }}.</p>
+{% endif %}
 {% else %}
 <p class="przytlumiony">Brak encji tego rodzaju do wyboru. Rodzaj musi pasować do dokumentu, a encja musi istnieć.</p>
 {% endif %}

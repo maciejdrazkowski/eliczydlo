@@ -299,6 +299,42 @@ def test_lista_encji_ucieta_mowi_ile_pozycji_widac(klient, baza_ksiegowa):
     assert odp.status_code == 200, odp.text
     assert odp.text.count("<option ") == 500
     assert "Pokazano 500 z 501 encji tego rodzaju: lista ucięta." in odp.text
+    # G-4: przy ucięciu nie ma listy do wyboru (select bez pozycji wyglądałby na pełny), tylko pole z podpowiedziami.
+    assert f'<input type="text" id="encja-{dokument}" name="encja_id"' in odp.text
+    assert f'list="encje-{dokument}"' in odp.text
+    assert "<select" not in odp.text
+
+
+def test_lista_encji_bez_ucienia_zaczyna_sie_od_wybierz(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """G-4. Lista bez ucięcia zaczyna się od pustej opcji „Wybierz”, a pole jest wymagane: program nie wybiera za
+    właściciela pierwszej encji. Wysłanie bez wyboru odmawia (400) i nie zapisuje powiązania."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/43", data="2026-10-03")
+    srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek pierwszy",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    odp = klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=srodek_trwaly")
+    assert odp.status_code == 200, odp.text
+    assert f'<select id="encja-{dokument}" name="encja_id" required>' in odp.text
+    assert '<option value="" selected>Wybierz</option>' in odp.text
+
+    odmowa = klient.post(
+        "/dokumenty/powiaz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "e",
+            "dokument_id": str(dokument),
+            "encja_typ": "srodek_trwaly",
+            "encja_id": "",
+        },
+    )
+    assert odmowa.status_code == 400, odmowa.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (None, None)
 
 
 def test_odwiazanie_i_teka_odnawiaja_token(klient):
