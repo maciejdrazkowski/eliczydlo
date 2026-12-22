@@ -329,6 +329,37 @@ def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
+def test_zaplata_bez_rachunku_waluta_obca_odmawia_gdy_wyciag_juz_pokrywa_w_walucie(conn):
+    """Faktura 5 000 EUR, brutto 5 000 EUR. Kurs NBP faktury 4,2000 (zapłaty w złotych), kurs VAT 4,3000 z dnia
+    wykonania 10.02.2027, więc brutto po kursie VAT to 21 500 zł. Przelew z rachunku w euro pokrywa 5 000 EUR. Gotówka
+    100 zł to nadpłata: faktura jest pokryta w walucie. Porównanie w złotych (21 000 zł wobec 21 500 zł) by ją przepuściło,
+    bo idzie dwoma kursami. Przed poprawką wiersz 100 zł powstawał."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR-DWA-KURSY")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,2000', "
+        "kurs_vat = '4,3000', data_wykonania = '2027-02-10', data_obowiazku = '2027-02-10' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "5000.00", "2027-02-25", _RACHUNEK_SPOZA, "h-dwa-kursy", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty") as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=faktura_id,
+            data=date(2027, 3, 1),
+            kwota_tekst="100,00",
+            kontekst=kontekst_testowy("gotowka po pokryciu w walucie"),
+            dzisiaj=date(2027, 3, 1),
+        )
+
+    assert blad.value.kod == "zaplata.nadplata"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+
 def test_ta_sama_gotowka_za_fakture_w_walucie_drugi_raz_odmawia(conn):
     """Faktura 5 000 EUR, brutto po kursie VAT 4,30 to 21 500 zł. Gotówka 21 000 zł (kurs dnia zapłaty 4,20) nie pokrywa
     jeszcze tej kwoty, więc powtórzony wpis przechodził i podwajał wyłączenie kosztu do 42 000 zł."""

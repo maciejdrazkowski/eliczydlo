@@ -16,6 +16,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Lista „Do zapłaty” nie każe już płacić drugi raz faktury zakupu, którą zapłacono ręcznie na metodzie kasowej nabywcy. Przy fakturze w walucie obcej taka zapłata jest nieznana, jak gotówka: pozycja zostaje z komunikatem, bez tytułu przelewu.
 - Faktura zakupu z datą zapłaty późniejszą niż dzień płatności nie wypada z listy „Do zapłaty”: data z przyszłości nie oznacza zapłaty na ten dzień.
 - Ostrzeżenie o rachunku dostawcy, który nie jest rachunkiem, na który płacono wcześniej, nie znika, gdy zapłacona faktura ma w dokumencie inny rachunek. Rachunek z XML uczy się program tylko dla faktury, której wyciąg nie podaje rachunku kontrahenta.
+- Gotówka za fakturę zakupu w walucie obcej, którą wyciąg już pokrywa, jest odmawiana przed zapisem. Pokrycie liczy się w walucie faktury, a nie w złotych po dwóch kursach, więc nadpłata nie może przejść przez różnicę kursów.
 - Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
 - Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
 - Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.

@@ -1194,6 +1194,17 @@ def _zapisz_zaplate_bez_rachunku(
                 nadplata = zaplacone + kwota > brutto_pln
                 opis_brutta = f"przekroczyłaby brutto {brutto_pln} zł"
             else:
+                # Pokrycie liczy się w walucie faktury, tak jak jej brutto. Porównanie w złotych idzie dwoma kursami:
+                # zapłaty po kursie NBP faktury, a brutto po kursie VAT. Gdy te kursy się różnią, suma w złotych może nie
+                # dojść do brutto, choć wyciąg już pokrywa fakturę w walucie.
+                pokryta = _zaplacono_z_wyciagu(conn, faktura_zakupu_id, waluta)
+                brutto_waluty = rv_model.brutto_nalezne_zakupu(conn, faktura_zakupu_id)
+                if pokryta >= brutto_waluty:
+                    raise NieprawidloweDaneError(
+                        f"Zapłaty z wyciągu za fakturę id={faktura_zakupu_id} wynoszą już {pokryta} {waluta}, a brutto "
+                        f"to {brutto_waluty} {waluta}. Program nie wpisuje nadpłaty.",
+                        kod="zaplata.nadplata",
+                    )
                 nadplata = zaplacone >= brutto_pln
                 opis_brutta = f"dopłaca do faktury już opłaconej (brutto po kursie VAT {brutto_pln} zł)"
                 # Ten sam wpis drugi raz przed pokryciem po kursie VAT to pomyłka, a nie dopłata: podwoiłby wyłączenie
