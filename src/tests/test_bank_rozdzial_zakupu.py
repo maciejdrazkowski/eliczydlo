@@ -1,0 +1,151 @@
+"""Rozdział wydatku z wyciągu na kilka faktur zakupu (C001#9) i identyfikator zbiorczy KSeF z bazy.
+
+Dane fikcyjne. Liczby policzone ręcznie: faktury 1 000,00 zł i 230,00 zł, wydatek 1 230,00 zł (suma 1 230,00).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.bank import dopasowanie as dop
+from eliczydlo.bank import model as bank_model
+from eliczydlo.bledy import BankError
+from eliczydlo.core import db
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from tests.conftest import oznacz_podmiot
+
+NIP_DOSTAWCY = "1112223344"
+IDENTYFIKATOR = "A" * 35  # 35 znaków, jak wymaga migracja 0234
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    # Rachunek własny „PL0” w PLN: rozdział działa tylko dla wydatku z rachunku w złotych.
+    polaczenie.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    polaczenie.commit()
+    yield polaczenie
+    polaczenie.close()
+
+
+def _faktura_zakupu(conn, *, nr: str, brutto: str) -> int:
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2026-09-01', '2026-09-01',
+                  '2026-09-01', '2026-09-01', ?, '0', ?, 'PLN', 'x.xml')
+        """,
+        (nr, f"FZ/{nr}", NIP_DOSTAWCY, brutto, brutto),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def _wydatek(conn, *, kwota: str, data: str = "2026-09-05") -> int:
+    pozycja = bank_model.PozycjaWyciagu(
+        rachunek_wlasny="PL0",
+        data_waluty=data,
+        kwota=Decimal(kwota),
+        opis="",
+        zrodlo_pliku="test.sta",
+        typ_zrodla="mt940",
+    )
+    return bank_model.importuj(conn, [pozycja]).zaimportowane[0]
+
+
+def _liczba_przydzialow(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0]
+
+
+def test_identyfikator_z_bazy_obejmuje_faktury_w_opisie(conn):
+    # Identyfikator z tabeli `ksef_identyfikator_zbiorczy` obejmuje numery KSEF-1 i KSEF-2 (migracja 0234).
+    for nr in ("KSEF-1", "KSEF-2"):
+        conn.execute(
+            "INSERT INTO ksef_identyfikator_zbiorczy (identyfikator, nr_ksef) VALUES (?, ?)",
+            (IDENTYFIKATOR, nr),
+        )
+    opis = f"Zapłata za faktury, Identyfikator zbiorczy KSeF {IDENTYFIKATOR}"
+
+    assert dop.identyfikator_zbiorczy_obejmuje(conn, opis, "KSEF-1")
+    assert dop.identyfikator_zbiorczy_obejmuje(conn, opis, "KSEF-2")
+    # Faktura spoza identyfikatora nie jest objęta, choć identyfikator stoi w opisie.
+    assert not dop.identyfikator_zbiorczy_obejmuje(conn, opis, "KSEF-3")
+    # Bez identyfikatora w opisie nic nie obejmuje, a pusty numer to brak wiedzy.
+    assert not dop.identyfikator_zbiorczy_obejmuje(conn, "Zapłata bez identyfikatora", "KSEF-1")
+    assert not dop.identyfikator_zbiorczy_obejmuje(conn, opis, None)
+
+
+def test_rozdzial_dzieli_wydatek_na_dwie_faktury_a_vat_kasowy_czyta_obie_zaplaty(conn):
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
+    pozycja = _wydatek(conn, kwota="-1230.00")
+
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(faktura_1, Decimal("1000.00")), (faktura_2, Decimal("230.00"))]
+    )
+
+    assert _liczba_przydzialow(conn) == 2
+    assert podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_1) == [(date(2026, 9, 5), Decimal("1000.00"))]
+    assert podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_2) == [(date(2026, 9, 5), Decimal("230.00"))]
+
+
+def test_rozdzial_odmawia_gdy_suma_przydzialow_rozni_sie_od_wydatku(conn):
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    pozycja = _wydatek(conn, kwota="-1230.00")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(faktura_1, Decimal("1000.00"))])
+
+    assert blad.value.kod == "bank.rozdzial_suma"
+    assert _liczba_przydzialow(conn) == 0
+
+
+def test_faktura_juz_oplacona_nie_przyjmuje_drugiego_rozdzialu(conn):
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
+    pierwsza = _wydatek(conn, kwota="-1230.00")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pierwsza, przydzialy=[(faktura_1, Decimal("1000.00")), (faktura_2, Decimal("230.00"))]
+    )
+    druga = _wydatek(conn, kwota="-1000.00", data="2026-09-06")
+
+    with pytest.raises(BankError):
+        dop.rozdziel_zaplate_zakupu(conn, druga, przydzialy=[(faktura_1, Decimal("1000.00"))])
+
+    assert _liczba_przydzialow(conn) == 2
+
+
+def test_cofniecie_rozdzialu_zdejmuje_zaplaty_i_pozwala_rozdzielic_ponownie(conn):
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
+    pozycja = _wydatek(conn, kwota="-1230.00")
+    przydzialy = [(faktura_1, Decimal("1000.00")), (faktura_2, Decimal("230.00"))]
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy)
+
+    dop.cofnij_rozdzial_zakupu(conn, pozycja)
+
+    assert _liczba_przydzialow(conn) == 0
+    assert podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_1) == []
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy)
+    assert _liczba_przydzialow(conn) == 2
+
+
+def test_cofniecie_bez_rozdzialu_odmawia(conn):
+    pozycja = _wydatek(conn, kwota="-1230.00")
+
+    with pytest.raises(BankError) as blad:
+        dop.cofnij_rozdzial_zakupu(conn, pozycja)
+
+    assert blad.value.kod == "bank.brak_rozdzialu"

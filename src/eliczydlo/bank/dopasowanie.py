@@ -455,13 +455,33 @@ def _uwagi_zakupu(
     obowiazek = obowiazek_108g(
         conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
     )
-    return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek) + _uwaga_mpp_105a(
+    zbiorczy = identyfikator_zbiorczy_obejmuje(conn, opis, wiersz["nr_ksef"])
+    return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek, zbiorczy=zbiorczy) + _uwaga_mpp_105a(
         conn, wiersz, data_waluty, opis
     )
 
 
+def identyfikatory_zbiorcze_w_opisie(conn: sqlite3.Connection, opis: str) -> dict[str, frozenset[str]]:
+    """Identyfikatory zbiorcze KSeF z bazy (`ksef_identyfikator_zbiorczy`, migracja 0234), które stoją w opisie
+    przelewu, z numerami KSeF ich faktur. Identyfikator ma 35 znaków, więc wystarczy, że występuje w opisie."""
+    opis_fold = opis.casefold()
+    wynik: dict[str, set[str]] = {}
+    for identyfikator, nr_ksef in conn.execute("SELECT identyfikator, nr_ksef FROM ksef_identyfikator_zbiorczy"):
+        if identyfikator.casefold() in opis_fold:
+            wynik.setdefault(identyfikator, set()).add(nr_ksef)
+    return {klucz: frozenset(numery) for klucz, numery in wynik.items()}
+
+
+def identyfikator_zbiorczy_obejmuje(conn: sqlite3.Connection, opis: str, nr_ksef: str | None) -> bool:
+    """Czy opis przelewu niesie identyfikator zbiorczy z bazy, który obejmuje fakturę o `nr_ksef`. Taka faktura
+    spełnia art. 108g, więc brak numeru w opisie nie jest uwagą. Pusty numer to brak wiedzy: `False`."""
+    if not nr_ksef:
+        return False
+    return any(nr_ksef in numery for numery in identyfikatory_zbiorcze_w_opisie(conn, opis).values())
+
+
 def _uwaga_o_tytule(
-    wiersz: sqlite3.Row, opis: str, data_waluty: date, obowiazek: Obowiazek108g
+    wiersz: sqlite3.Row, opis: str, data_waluty: date, obowiazek: Obowiazek108g, *, zbiorczy: bool = False
 ) -> str:
     """Dopisek do `powod`, gdy zapłata za fakturę z numerem KSeF idzie
     bez tego numeru w opisie operacji i art. 108g może obowiązywać. Przy
@@ -471,6 +491,7 @@ def _uwaga_o_tytule(
     if (
         not wiersz["nr_ksef"]
         or wiersz["nr_ksef"].casefold() in opis.casefold()
+        or zbiorczy
         or obowiazek.stan == _STAN_108G_NIE
     ):
         return ""
@@ -495,8 +516,8 @@ def _wiele_faktur_ksef_w_przelewie(
 ) -> Kandydat | None:
     """Od 1.01.2027 r. jeden przelew za kilka faktur ustrukturyzowanych wymaga
     identyfikatora zbiorczego KSeF albo osobnych przelewów (art. 108g ust. 1
-    ustawy o VAT). Program nie zna formatu identyfikatora zbiorczego, więc przy
-    kilku numerach KSeF w opisie ostrzega, a nie przypisuje przelewu do jednej faktury.
+    ustawy o VAT). Identyfikator zbiorczy z bazy spełnia 108g (`identyfikator_zbiorczy_obejmuje`), więc tu chodzi o numery KSeF
+    w opisie: przy kilku ostrzega, a nie przypisuje przelewu do jednej faktury.
     Podpowiedź jest `niepewne`, bo żadna z faktur nie została stwierdzona."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return None
@@ -507,7 +528,8 @@ def _wiele_faktur_ksef_w_przelewie(
             "SELECT id, numer_faktury, sprzedawca_nip, brutto, nr_ksef, sciezka_xml "
             "FROM faktura_zakupu WHERE zrodlo = 'ksef' AND nr_ksef IS NOT NULL AND nr_ksef <> '' "
             "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id IS NOT NULL) ORDER BY id"
+            "WHERE faktura_zakupu_id IS NOT NULL) "
+            "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) ORDER BY id"
         ).fetchall()
         if w["nr_ksef"].casefold() in opis_fold
     ]
@@ -579,6 +601,7 @@ def _dopasuj_zakup(
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
         # Faktura opłacona gotówką albo pominięta nie jest kandydatem: przelew za nią byłby drugą zapłatą.
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja_przypisanie_zakup) "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku) "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu)",
         (float(kwota_abs), waluta),
@@ -625,6 +648,7 @@ def _dopasuj_zakup(
             obowiazek_108g(
                 conn, nip=w["sprzedawca_nip"], nr_ksef=w["nr_ksef"], data_platnosci=data_waluty
             ),
+            zbiorczy=identyfikator_zbiorczy_obejmuje(conn, opis, w["nr_ksef"]),
         )
         # Dopisek 105a przy P_18A = 1 (zapłata poza MPP) jest ostrzeżeniem o ryzyku, więc obniża pewność
         # tak samo jak 108g. Sam w `powod` nikt by go w automacie nie zobaczył. Bez P_18A = 1 obowiązek jest
@@ -788,6 +812,7 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         "faktura_zakupu_id IS NULL",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
         "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
+        "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)",
     ]
     parametry: list[object] = []
     if okres is not None:
@@ -1098,6 +1123,13 @@ def _sprawdz_fakture_dopasowania(
         f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
         (faktura_id, pozycja_id),
     ).fetchone()
+    if oplacona is None and typ == "zakup":
+        # Zapłata rozdzielona (`rozdziel_zaplate_zakupu`) też opłaca fakturę zakupu.
+        oplacona = conn.execute(
+            "SELECT pozycja_id AS id FROM wyciag_pozycja_przypisanie_zakup "
+            "WHERE faktura_zakupu_id = ? AND pozycja_id <> ? LIMIT 1",
+            (faktura_id, pozycja_id),
+        ).fetchone()
     if faktura["waluta"] == "PLN" and oplacona is not None:
         # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
         # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
@@ -1371,6 +1403,113 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
             encja="wyciag_pozycja",
             encja_id=pozycja_id,
             dane_po={"id": pozycja_id, "rozstrzygniecie": "brak_dopasowania"},
+        )
+
+
+def rozdziel_zaplate_zakupu(
+    conn: sqlite3.Connection, pozycja_id: int, *, przydzialy: list[tuple[int, Decimal]]
+) -> None:
+    """Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
+
+    Suma przydziałów musi być równa kwocie wydatku: resztę program nie przypisuje sam, bo nie wie, do której
+    faktury należy. Każda faktura przechodzi te same sprawdzenia co pojedyncze przypisanie (status, już opłacona,
+    waluta, przekroczenie brutto), a VAT kasowy czyta przydziały jako zapłaty tej faktury z datą wyciągu. Zapis to
+    wiersze `wyciag_pozycja_przypisanie_zakup`; FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu."""
+    if not przydzialy:
+        raise BankError("Rozdział zapłaty wymaga przynajmniej jednej faktury.", kod="bank.rozdzial_pusty")
+    identyfikatory = [faktura_id for faktura_id, _ in przydzialy]
+    if len(set(identyfikatory)) != len(identyfikatory):
+        raise BankError(
+            "Ta sama faktura jest w rozdziale więcej niż raz. Połącz jej kwoty w jeden przydział.",
+            kod="bank.rozdzial_powtorzona_faktura",
+        )
+    with transakcja(conn):
+        pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        if conn.execute(
+            "SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+        ).fetchone() is not None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} jest już rozdzielona. Najpierw cofnij rozdział.",
+                kod="bank.rozdzial_juz_rozdzielona",
+            )
+        kwota = -_dec(pozycja["kwota"])
+        if kwota <= 0:
+            raise BankError(
+                f"Pozycja id={pozycja_id} nie jest wydatkiem, więc nie rozdziela się jej na faktury zakupu.",
+                kod="bank.rozdzial_nie_wydatek",
+            )
+        suma = sum((kwota_przydzialu for _, kwota_przydzialu in przydzialy), Decimal("0"))
+        if suma != kwota:
+            raise BankError(
+                f"Przydziały dają {formatuj_kwote(suma)} zł, a wydatek to {formatuj_kwote(kwota)} zł. "
+                "Różnicę program nie przypisuje sam.",
+                kod="bank.rozdzial_suma",
+            )
+        data_wydatku = date.fromisoformat(pozycja["data_waluty"])
+        for faktura_id, kwota_przydzialu in przydzialy:
+            if kwota_przydzialu <= 0:
+                raise BankError(
+                    f"Przydział faktury id={faktura_id} musi być dodatni.", kod="bank.rozdzial_kwota"
+                )
+            _sprawdz_fakture_dopasowania(conn, "zakup", faktura_id, kwota_przydzialu, pozycja_id, "PLN")
+            przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, "zakup", faktura_id, kwota_przydzialu)
+            if przekroczenie is not None:
+                raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+            duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                conn, "zakup", faktura_id, data_wydatku, kwota_przydzialu
+            )
+            if duplikat is not None:
+                raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
+            conn.execute(
+                "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) "
+                "VALUES (?, ?, ?)",
+                (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2))),
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="zaplata_rozdzielona",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_po={
+                "id": pozycja_id,
+                "przydzialy": [{"faktura_id": f, "kwota": str(k)} for f, k in przydzialy],
+            },
+        )
+
+
+def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
+    """Cofa rozdział zapłaty zakupu (`rozdziel_zaplate_zakupu`): kasuje przydziały i oddaje pozycję do przejrzenia.
+    Odmawia, gdy pozycja nie jest rozdzielona albo rozdział wszedł już do rozliczeń rozrachunków."""
+    with transakcja(conn):
+        przydzialy = conn.execute(
+            "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+            "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            (pozycja_id,),
+        ).fetchall()
+        if not przydzialy:
+            raise BankError(
+                f"Zapłata id={pozycja_id} nie jest rozdzielona, więc nie ma czego cofnąć.",
+                kod="bank.brak_rozdzialu",
+            )
+        rozliczona = conn.execute(
+            "SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+        ).fetchone()
+        if rozliczona is not None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} jest już rozliczona w księgach (rozrachunek). Cofnięcie rozdziału nie "
+                "zdejmuje tego rozliczenia, więc nie zostało wykonane.",
+                kod="bank.cofniecie_rozliczone",
+            )
+        conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="zaplata_rozdzial_cofniety",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "id": pozycja_id,
+                "przydzialy": [{"faktura_id": f, "kwota_grosze": k} for f, k in przydzialy],
+            },
         )
 
 

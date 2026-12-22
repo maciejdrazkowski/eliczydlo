@@ -326,6 +326,13 @@ def zaplaty_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[tup
         (faktura_zakupu_id,),
     ):
         zaplaty.append((date.fromisoformat(data_zaplaty), Decimal(kwota)))
+    # Przydziały rozdzielonej zapłaty (`bank.dopasowanie.rozdziel_zaplate_zakupu`) to zapłaty tej faktury z datą wydatku.
+    for data_waluty, kwota_grosze in conn.execute(
+        "SELECT p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie_zakup a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota_grosze).scaleb(-2)))
     return zaplaty
 
 

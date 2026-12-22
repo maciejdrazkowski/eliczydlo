@@ -322,6 +322,25 @@ def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: 
         return eksportuj_wyciagi(cfg, conn)
 
 
+def rozdziel_zaplate_zakupu(
+    conn: sqlite3.Connection, pozycja_id: int, *, przydzialy: list[tuple[int, Decimal]], kontekst: Kontekst
+) -> None:
+    """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
+    Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy)
+
+
+def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozdział wydatku na faktury zakupu i oddaje pozycję do przejrzenia (C001#9). Te same klienty co wyżej."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
+
+
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
     """Rozstrzyga JEDNĄ niepewną pozycję jako „żaden kandydat nie
     pasuje" — druga z dwóch czynności rozstrzygnięcia (

@@ -9438,6 +9438,58 @@ def _polecenie_bank_cofnij_brak(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
+    """`bank rozdziel-zakupu --pozycja ID --przydzial FAKTURA:KWOTA ...` — rozdział JEDNEGO wydatku na faktury
+    zakupu (C001#9). Ta sama usługa co okno i strona; suma przydziałów musi być równa wydatkowi."""
+    from decimal import Decimal
+
+    from eliczydlo.bledy import BankError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    przydzialy: list[tuple[int, Decimal]] = []
+    for napis in args.przydzial:
+        faktura, _, kwota = napis.partition(":")
+        if not faktura.strip().isdigit() or not kwota.strip():
+            print(f"ODMOWA: przydział „{napis}” ma postać FAKTURA:KWOTA, np. 12:1000,00.")
+            return 1
+        przydzialy.append((int(faktura), parsuj_kwote(kwota.strip())))
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.rozdziel_zaplate_zakupu(
+            conn,
+            args.pozycja,
+            przydzialy=przydzialy,
+            kontekst=_kontekst(cfg, f"bank rozdziel-zakupu --pozycja {args.pozycja}"),
+        )
+    except BankError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycja {args.pozycja}: zapisano rozdział na {len(przydzialy)} faktur zakupu.")
+    return 0
+
+
+def _polecenie_bank_cofnij_rozdzial_zakupu(args: argparse.Namespace) -> int:
+    """`bank cofnij-rozdzial-zakupu --pozycja ID` — cofa rozdział wydatku (C001#9), tak jak okno i strona."""
+    from eliczydlo.bledy import BankError
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_bank.cofnij_rozdzial_zakupu(
+            conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-rozdzial-zakupu --pozycja {args.pozycja}")
+        )
+    except BankError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycja {args.pozycja}: cofnięto rozdział zapłaty zakupu.")
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -20606,6 +20658,23 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_rozdziel_zakupu_parser = bank_sub.add_parser(
+        "rozdziel-zakupu",
+        help="rozdziel JEDEN wydatek z wyciągu na kilka faktur zakupu (kwoty w zł, suma równa wydatkowi)",
+    )
+    bank_rozdziel_zakupu_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id wydatku z wyciągu")
+    bank_rozdziel_zakupu_parser.add_argument(
+        "--przydzial",
+        action="append",
+        required=True,
+        metavar="FAKTURA:KWOTA",
+        help="faktura zakupu i kwota z niej, np. 12:1000,00; powtórz opcję dla każdej faktury",
+    )
+    bank_cofnij_rozdzial_parser = bank_sub.add_parser(
+        "cofnij-rozdzial-zakupu",
+        help="cofnij rozdział wydatku na faktury zakupu i oddaj pozycję do przejrzenia",
+    )
+    bank_cofnij_rozdzial_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id wydatku z wyciągu")
     bank_sub.add_parser(
         "dopasuj",
         help="zaproponuj dopasowanie płatności do faktur; niepewne zostają do ręcznego przejrzenia",
@@ -24301,6 +24370,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_import(args)
         if args.bank_polecenie == "dopasuj":
             return _polecenie_bank_dopasuj(args)
+        if args.bank_polecenie == "rozdziel-zakupu":
+            return _polecenie_bank_rozdziel_zakupu(args)
+        if args.bank_polecenie == "cofnij-rozdzial-zakupu":
+            return _polecenie_bank_cofnij_rozdzial_zakupu(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "cofnij":

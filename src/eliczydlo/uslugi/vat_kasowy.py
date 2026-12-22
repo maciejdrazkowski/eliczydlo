@@ -53,7 +53,8 @@ def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date
     pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
     for pozycja_id, kwota_wyciagu in conn.execute(
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
-        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie_zakup)",
         (data_zaplaty.isoformat(),),
     ).fetchall():
         if Decimal(kwota_wyciagu) == (kwota if sprzedaz else -kwota):

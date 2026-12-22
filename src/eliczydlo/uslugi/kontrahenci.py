@@ -767,6 +767,8 @@ def ostrzezenia_przed_zaplata_zakupow(
             "WHERE f.data_wystawienia >= ? "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
             "                   WHERE w.faktura_zakupu_id = f.id) "
+            "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a "
+            "                   WHERE a.faktura_zakupu_id = f.id) "
             "  AND NOT EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS p "
             "                   WHERE p.faktura_zakupu_id = f.id) "
             "ORDER BY f.data_wystawienia, f.id",
@@ -1150,6 +1152,14 @@ def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
         Decimal(w[0])
         for w in conn.execute(
             "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchall()
+    ]
+    # Przydziały rozdzielonej zapłaty (`bank.dopasowanie.rozdziel_zaplate_zakupu`) to zapłata tej faktury.
+    kwoty += [
+        Decimal(w[0]).scaleb(-2)
+        for w in conn.execute(
+            "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
         ).fetchall()
     ]
     return sum(kwoty, Decimal(0))

@@ -811,6 +811,10 @@ def _zakupy_prognozy(
                     WHERE w.faktura_zakupu_id = f.id
                )
            AND NOT EXISTS (
+                   SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a
+                    WHERE a.faktura_zakupu_id = f.id
+               )
+           AND NOT EXISTS (
                    SELECT 1 FROM pominiecie_faktury_zakupu AS p
                     WHERE p.faktura_zakupu_id = f.id
                )
