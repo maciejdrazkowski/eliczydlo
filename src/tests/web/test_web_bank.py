@@ -1006,7 +1006,6 @@ def test_cofniecie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji,
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
 
-@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
 def test_cofniecie_ze_zdaniem_o_nkup_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, monkeypatch):
     """Zdanie z usunięcia wpłaty (nkup przywrócony albo korekta CIT-8) idzie w odpowiedzi i nie przeładowuje strony,
     bo `HX-Refresh` zgubiłby je. Cofnięcie bez zdania przeładowuje widok jak dotąd."""
