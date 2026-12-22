@@ -382,6 +382,18 @@ def test_usuniecie_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
     assert _dziennik(conn, "cit_strata_usunieta") == 0
 
 
+def test_reczny_zapis_straty_z_zamknietego_roku_odmawia_bez_zmiany(spolka):
+    # Strata 30 000 zł z 2026 r. przyszła z eksportu zamkniętego zeznania. Ręczny wpis 1 000 zł za ten sam rok
+    # odmawia: kwota i źródło zostają bez zmiany, a dziennik nie dostaje wpisu o zapisie.
+    conn, cfg = spolka
+    _uzgodnij(conn, na_dzien=date(2027, 4, 1), dochod="-30000")
+    with pytest.raises(PodatkiError) as blad:
+        _zapisz(conn, cfg, 2026, "1000,00")
+    assert blad.value.kod == "podatki.cit_strata_zamknieta"
+    assert _straty(conn) == [(2026, 3000000, "zamkniety_rok")]
+    assert _dziennik(conn, "cit_strata_zapisana") == 0
+
+
 def test_usuniecie_nieistniejacej_straty_odmawia(spolka):
     conn, cfg = spolka
     _zapisz(conn, cfg, 2026, "100000,00")
