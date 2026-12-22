@@ -42,11 +42,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
 from eliczydlo.uslugi.bank import DecyzjaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
-from tests.test_bank_roznice_kursowe import _stan_sprzed_poprawki
+from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
 
 ROK = 2026
 OKRES = f"{ROK}-01"
@@ -1399,6 +1400,13 @@ def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost
         watek.wait()
 
 
+def _stan_roznic_jak_w_testach_roznic(conn: sqlite3.Connection) -> None:
+    """Remanent początkowy i rachunek w złotych jak w `conn` z test_bank_roznice_kursowe, potem stan po migracji 0280."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _rachunek(conn, "PL0", "PLN")
+    _stan_sprzed_poprawki(conn)
+
+
 def test_roznice_kursowe_z_watku_bazy_pokazuja_wiersz_i_poprawka_przelicza_kpir(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
@@ -1407,7 +1415,9 @@ def test_roznice_kursowe_z_watku_bazy_pokazuja_wiersz_i_poprawka_przelicza_kpir(
     1000,00 EUR. Wiersz ma się pokazać bez okna błędu, a „Popraw kwotę…” ma się włączyć.
     Poprawka na 500,00 EUR: część NBP 4310,00 x 500 / 1000 = 2155,00 zł, różnica 2100,00 - 2155,00 = -55,00 zł,
     czyli przychód 55,00 zł w kol. 10. Stary wpis 2210,00 zł idzie w storno: kol. 10 to 2210 - 2210 + 55 = 55,00 zł."""
-    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=_stan_sprzed_poprawki)
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_stan_roznic_jak_w_testach_roznic
+    )
     bledy: list[BaseException] = []
     okna: list[str] = []
     monkeypatch.setattr(
