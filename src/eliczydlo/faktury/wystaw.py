@@ -551,8 +551,12 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
     Przy metodzie kasowej odmowa, gdy profil nie jest kwartalny, podatnik przekroczył limit małego
-    podatnika, faktura nie jest w PLN, to korekta albo nabywca nie jest znany z wykazu. Te
+    podatnika, faktura nie jest w PLN, to korekta albo krajowy nabywca nie jest znany z wykazu. Te
     sprawdzenia biegną przed rezerwacją numeru (reguła twarda 8)."""
+    # Art. 21 ust. 6 pkt 2 lit. b ustawy o VAT: metoda kasowa nie obejmuje WDT (art. 20 ust. 1-4), więc WDT
+    # idzie zwykłą drogą: bez P_16 i bez odpowiedzi z profilu, której ta droga nie potrzebuje.
+    if probe.czy_wdt:
+        return False
     dzien = probe.data_sprzedazy
     metoda = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien])
     if metoda is not True:
@@ -584,7 +588,10 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             "Faktury nie wystawiono. Korekta faktury na metodzie kasowej nie jest jeszcze rozliczana.",
             kod="faktury.metoda_kasowa_korekta",
         )
-    if probe.nabywca.rodzaj_id != "brak_id":
+    # Wykaz zna tylko polskie NIP. Nabywca z numerem VAT UE albo nr_id nie ma w nim wpisu z definicji, więc
+    # pytanie o wykaz byłoby odmową bez wyjścia. Art. 21 ust. 1 pkt 1 dotyczy podatnika VAT czynnego w Polsce,
+    # więc takiemu nabywcy stosuje się pkt 2 (180 dni od wykonania), a program nie zgaduje jego statusu.
+    if probe.nabywca.rodzaj_id == "nip":
         if podatki_vat_kasowy.czynny_nabywca_z_wykazu(conn, probe.nabywca.nip) is None:
             raise FakturyError(
                 "Faktury nie wystawiono. Metoda kasowa: nie wiadomo, czy nabywca jest czynnym podatnikiem "

@@ -151,3 +151,87 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
 def test_cli_zaplata_zakupu_odmawia_gdy_zakup_nie_jest_kasowy(repo, capsys):
     assert _uruchom(repo, "podatki", "vat-kasowy", "zaplata-zakup", "--faktura", "1", "--data", "2027-05-10", "--kwota", "1150,00") == 1
     assert "nie jest na metodzie kasowej nabywcy" in capsys.readouterr().out
+
+
+def _wystaw_do_nabywcy(repo: Path, *argv: str) -> int:
+    """Faktura z 15.03.2027 w trybie offline; nabywcę i pozycję podaje wywołujący."""
+    return _uruchom(
+        repo,
+        "faktury",
+        "wystaw",
+        "--rok",
+        "2027",
+        "--data",
+        "2027-03-15",
+        "--miejsce",
+        "Warszawa",
+        "--sprzedawca-adres-l1",
+        "ul. Testowa 1",
+        "--sprzedawca-adres-l2",
+        "00-001 Warszawa",
+        "--nazwa",
+        "Kontrahent Testowy",
+        "--adres-l1",
+        "ul. Nabywcy 2",
+        "--adres-l2",
+        "00-002 Warszawa",
+        "--tryb",
+        "offline",
+        *argv,
+    )
+
+
+def _xml_faktury(repo: Path, faktura_id: int) -> etree._Element:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        sciezka_xml = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    finally:
+        conn.close()
+    return etree.parse(sciezka_xml).getroot()
+
+
+def _profil_kasowy_z_kpir(repo: Path, capsys) -> None:
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
+    assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
+    capsys.readouterr()
+    _przygotuj_kpir_i_nabywce(repo)
+
+
+def test_wdt_na_metodzie_kasowej_idzie_zwykla_droga_bez_p16(repo, capsys):
+    """WDT jest poza metodą kasową (art. 21 ust. 6 pkt 2 lit. b ustawy o VAT): nie odmawia się jej przez
+    stawkę ani wykaz, a faktura niesie P_16 = 2. Ręcznie: WDT netto 10 000,00 zł, stawka 0 WDT, VAT 0,00 zł,
+    brutto 10 000,00 zł."""
+    _profil_kasowy_z_kpir(repo, capsys)
+
+    assert _wystaw_do_nabywcy(
+        repo,
+        "--nabywca-kraj", "DE",
+        "--nabywca-rodzaj-id", "vat_ue",
+        "--nip", "123456789",
+        "--pozycja", "Dostawa WDT:1:szt:10000.00:0 WDT",
+        "--vat-ue-posrednik", "nie",
+    ) == 0
+
+    faktura = _xml_faktury(repo, 1)
+    assert faktura.find(".//{*}P_16").text == "2"
+    assert Decimal(faktura.find(".//{*}P_15").text) == Decimal("10000.00")
+
+
+def test_nabywca_spoza_polski_na_metodzie_kasowej_bez_pytania_o_wykaz(repo, capsys):
+    """Nabywca z nr_id nie ma wpisu w polskim wykazie NIP, więc program nie odmawia z powodu wykazu. Nabywca
+    nie jest podatnikiem VAT czynnym w Polsce, więc stosuje się pkt 2 (180 dni), a faktura niesie P_16 = 1.
+    Ręcznie: zwolnienie netto 10 000,00 zł, brutto 10 000,00 zł."""
+    _profil_kasowy_z_kpir(repo, capsys)
+
+    assert _wystaw_do_nabywcy(
+        repo,
+        "--nabywca-kraj", "US",
+        "--nabywca-rodzaj-id", "nr_id",
+        "--nip", "123456789",
+        "--pozycja", "Usługa dla US:1:szt:10000.00:zw",
+        "--tryb-vat", "zwolniony_113",
+    ) == 0
+
+    faktura = _xml_faktury(repo, 1)
+    assert faktura.find(".//{*}P_16").text == "1"
+    assert Decimal(faktura.find(".//{*}P_15").text) == Decimal("10000.00")
