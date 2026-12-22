@@ -281,6 +281,15 @@ wykazano ją ze stawką 0 %.
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
 `rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
+
+Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
+`rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
+Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
+Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru ani do listy brakujących dowodów; ten sam numer
+dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356). Działa także po
+złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła. Data otrzymania
+dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem i usuwa wiersz bez
+śladu w dzienniku.
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).

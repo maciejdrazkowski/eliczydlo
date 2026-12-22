@@ -241,6 +241,12 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kategoria_samochodu": "str?",
         "uzywany": "bool?",
         "uprawnienie_jednorazowe": "bool?",
+        # Pola z formularza przyjęcia i okna, które adapter przyjmuje obok odpisu. Bez nich zadanie gubi je po cichu,
+        # więc WNiP z odpisem jednorazowym zapisałby się jako zwykły składnik.
+        "rodzaj_stawki": "str?",
+        "potwierdzam_niemieszkalny": "bool?",
+        "rodzaj_skladnika": "str?",
+        "rodzaj_wnip": "str?",
     },
     "cit_stawka_potwierdz": {
         "okres_id": "int",
