@@ -12515,11 +12515,13 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
         return 1
     cfg, conn = _otworz_baze(args)
     try:
+    # PESEL nie idzie argumentem: zostaje w historii powłoki i w dzienniku systemd-run (jak w `place`).
+    pesel = None if args.nip else _pesel_z_wejscia(None)
         rolnik_id = uslugi_vat_rr.dodaj_rolnika(
             conn,
             nazwa=args.nazwa,
             adres=args.adres,
-            pesel=args.pesel,
+            pesel=pesel,
             nip=args.nip,
             rachunek=args.rachunek,
             data_oswiadczenia=data_oswiadczenia,
@@ -22074,8 +22076,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_rolnik_dodaj = rr_rolnik_sub.add_parser("dodaj", help="zapisz rolnika (PESEL albo NIP)")
     rr_rolnik_dodaj.add_argument("--nazwa", required=True, help="imię i nazwisko albo nazwa rolnika")
     rr_rolnik_dodaj.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
-    rr_rolnik_dodaj.add_argument("--pesel", default=None, help="PESEL rolnika (11 cyfr)")
-    rr_rolnik_dodaj.add_argument("--nip", default=None, help="NIP rolnika (10 cyfr)")
+    rr_rolnik_dodaj.add_argument(
+        "--nip", default=None, help="NIP rolnika (10 cyfr); bez niego PESEL czyta się z wejścia standardowego"
+    )
     rr_rolnik_dodaj.add_argument(
         "--rachunek", default=None, help="numer NRB rolnika (26 cyfr), bez niego zwrot nie wchodzi do odliczenia"
     )
