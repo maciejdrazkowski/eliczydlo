@@ -12122,6 +12122,24 @@ def zapisz_zwolnienie_sme(
     )
 
 
+def rezygnuj_zwolnienie_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    panstwa_tekst: str,
+    zlozono_tekst: str,
+    kontekst: Kontekst,
+) -> uslugi_sme.Zwolnienie:
+    """Rezygnacja ze zwolnienia w państwach (kody po przecinku), zgłoszona dnia `zlozono_tekst` (art. 113b ust. 7 pkt 2
+    i ust. 10). Dzień skuteczności liczy usługa z daty zgłoszenia. Okno, strona i CLI przekazują napisy."""
+    return uslugi_sme.rezygnuj_zwolnienie(
+        conn,
+        panstwa=[kod for kod in panstwa_tekst.split(",") if kod.strip()],
+        zlozono=_data_sme(zlozono_tekst, "zlozono"),
+        kontekst=kontekst,
+    )
+
+
 def zapisz_kurs_euro_sme(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -12164,6 +12182,32 @@ def zapisz_kurs_waluty_sme(
         dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
         kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
         zrodlo=zrodlo,
+        kontekst=kontekst,
+    )
+
+
+def popraw_kurs_waluty_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    waluta: str,
+    dzien_kursu_tekst: str,
+    kurs_tekst: str,
+    zrodlo: str,
+    powod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Koryguje błędnie wpisany kurs EBC waluty roku `rok` z podanym powodem (trafia do dziennika). Zwraca numery
+    faktur tej waluty z roku, które mogły dostać numer ze zwolnieniem przy starym kursie: CLI ostrzega o nich."""
+    return uslugi_sme.popraw_kurs_ebc(
+        conn,
+        rok=rok,
+        waluta=waluta,
+        dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
+        kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
+        zrodlo=zrodlo,
+        powod=powod,
         kontekst=kontekst,
     )
 

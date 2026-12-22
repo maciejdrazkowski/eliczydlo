@@ -705,8 +705,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "pobierz_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "pobierz_stan_sme"),
         (_MODUL_ADAPTERA, "zapisz_zwolnienie_sme"),
+        (_MODUL_ADAPTERA, "rezygnuj_zwolnienie_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
     }
