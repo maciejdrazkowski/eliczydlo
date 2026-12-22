@@ -4458,6 +4458,8 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
         f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
         f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()

@@ -703,7 +703,7 @@ class ZaplanowanaZmiana:
     pary: tuple[tuple[ProfilPodatkowy, ProfilPodatkowy], ...]
 
 
-def _stan_profili(conn: sqlite3.Connection) -> dict[int, ProfilPodatkowy]:
+def stan_profili(conn: sqlite3.Connection) -> dict[int, ProfilPodatkowy]:
     """Wszystkie profile po id. Stan przed zmianą porównany z tym po niej pokazuje każdy istniejący profil, który
     zmiana ruszyła, także ten, którego nie wskazano wprost (`_ustaw_forme_roku`, domknięcie otwartego)."""
     conn.row_factory = sqlite3.Row
@@ -769,7 +769,7 @@ def zaplanuj_zmiane_z_wynikiem(
             f"{', '.join(PODSTAWY_POWROTU_NA_MIESIECZNE)}.", kod="podatki.profil"
         )
     with transakcja(conn):
-        przed_stan = _stan_profili(conn)
+        przed_stan = stan_profili(conn)
         conn.row_factory = sqlite3.Row
         jan1 = obowiazuje_od.month == 1 and obowiazuje_od.day == 1
         otwarty = _profil_domykany(conn, obowiazuje_od)
@@ -970,7 +970,7 @@ def zaplanuj_zmiane_z_wynikiem(
                 forma=forma_opodatkowania,
                 od_dzialalnosci=od_dzialalnosci,
             )
-        po_stan = _stan_profili(conn)
+        po_stan = stan_profili(conn)
     pary = tuple(
         (przed, po_stan[id_])
         for id_, przed in przed_stan.items()
@@ -1332,6 +1332,7 @@ def popraw(
             podstawa_przejscia=podstawa_przejscia,
         )
         if przed.forma_opodatkowania != po.forma_opodatkowania:
+            _ustaw_forme_roku_rozpoczecia(conn, po=po, od_dzialalnosci=od_dzialalnosci)
             _sprawdz_jedna_forma_roku(
                 conn,
                 od=po.obowiazuje_od,
@@ -1340,6 +1341,36 @@ def popraw(
                 od_dzialalnosci=od_dzialalnosci,
             )
     return przed, po
+
+
+def _ustaw_forme_roku_rozpoczecia(
+    conn: sqlite3.Connection, *, po: ProfilPodatkowy, od_dzialalnosci: date | None
+) -> None:
+    """Rok, w którym działalność zaczęła się w środku roku, nie zaczyna się 1 stycznia, więc zmiany od 1 stycznia dla niego
+    nie ma. Gdy `popraw` zmienia liniowy na skalę albo odwrotnie w takim roku, forma obowiązuje cały rok: każdy
+    nieryczałtowy profil tego roku dostaje nową formę, jak przy zmianie od 1 stycznia (`_ustaw_forme_roku`). Ten sam lock:
+    złożony plik za okres profilu odmawia i cofa korektę. Ryczałt i kolejne lata zostają bez zmian."""
+    if od_dzialalnosci is None or od_dzialalnosci == date(od_dzialalnosci.year, 1, 1):
+        return
+    if po.forma_opodatkowania not in ("liniowy", "skala"):
+        return
+    rok = od_dzialalnosci.year
+    if po.obowiazuje_od.year > rok or (po.obowiazuje_do is not None and po.obowiazuje_do.year < rok):
+        return
+    _ustaw_forme_roku(conn, rok=rok, forma=po.forma_opodatkowania, pomijany_id=po.id)
+
+
+def zmienione_profile(
+    conn: sqlite3.Connection, przed_stan: dict[int, ProfilPodatkowy], *, pomijany_id: int
+) -> tuple[tuple[ProfilPodatkowy, ProfilPodatkowy], ...]:
+    """Pary (przed, po) profili, które korekta przestawiła poza wskazanym `pomijany_id` (np. forma całego roku przez
+    `_ustaw_forme_roku`). Stan przed bierze się z `stan_profili` sprzed korekty."""
+    po_stan = stan_profili(conn)
+    return tuple(
+        (przed, po_stan[id_])
+        for id_, przed in przed_stan.items()
+        if id_ != pomijany_id and id_ in po_stan and po_stan[id_] != przed
+    )
 
 
 def _tylko_forma(przed: ProfilPodatkowy, po: ProfilPodatkowy) -> bool:

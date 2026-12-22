@@ -2444,9 +2444,9 @@ class WynikZapisuProfilu:
 
     profil_id: int
     ostrzezenia: tuple[str, ...]
-    #: Zdania o profilach, które zaplanowanie zmiany zapisało (numer, okres, forma przed i po): najpierw istniejące,
-    #: potem nowy profil. Wypełnia je tylko `zaplanuj_zmiane_profilu`, bo zapis i korekta zmieniają jeden profil,
-    #: który formularz już pokazuje. Klienci wypisują te zdania bez przerabiania.
+    #: Zdania o profilach, które zmiana zapisała (numer, okres, forma przed i po): najpierw istniejące, potem nowy profil.
+    #: Wypełnia je `zaplanuj_zmiane_profilu` oraz korekta, gdy forma roku przestawia inne profile. Zwykły zapis i korekta
+    #: jednego profilu zostawiają pusto, bo formularz już pokazuje ten profil. Klienci wypisują te zdania bez przerabiania.
     zmiany: tuple[str, ...] = ()
 
 
@@ -2624,6 +2624,7 @@ def popraw_profil(
     `podatki.profil.popraw`). Dziennik zapisuje stan przed i po."""
     uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
+        stan_przed = podatki_profil.stan_profili(conn)
         przed, po = podatki_profil.popraw(
             conn,
             profil_id=profil_id,
@@ -2656,8 +2657,24 @@ def popraw_profil(
             dane_przed=podatki_profil.pola_do_dziennika(przed),
             dane_po=dane_po,
         )
+        # Forma roku z dnia rozpoczęcia działalności przestawia też inne profile tego roku (`popraw` przez
+        # `_ustaw_forme_roku_rozpoczecia`). Każdy taki profil ma własny wpis dziennika, jak przy zmianie od 1 stycznia.
+        inne = podatki_profil.zmienione_profile(conn, stan_przed, pomijany_id=po.id)
+        for przed_inny, po_inny in inne:
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_poprawiony",
+                encja="profil_podatkowy",
+                encja_id=przed_inny.id,
+                dane_przed=podatki_profil.pola_do_dziennika(przed_inny),
+                dane_po=podatki_profil.pola_do_dziennika(po_inny),
+            )
         dra = (
-            podatki_profil.dra_do_korekty(conn, po)
+            tuple(
+                sorted(
+                    {m for profil in (po, *(q for _, q in inne)) for m in podatki_profil.dra_do_korekty(conn, profil)}
+                )
+            )
             if przed.forma_opodatkowania != po.forma_opodatkowania
             else ()
         )
@@ -2671,7 +2688,11 @@ def popraw_profil(
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
-    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=(*ostrzezenia, *przejscie_v7k))
+    return WynikZapisuProfilu(
+        profil_id=profil_id,
+        ostrzezenia=(*ostrzezenia, *przejscie_v7k),
+        zmiany=tuple(_zdanie_zmiany_profilu(przed_inny, po_inny) for przed_inny, po_inny in inne),
+    )
 
 
 def ustaw_metode_kasowa(
