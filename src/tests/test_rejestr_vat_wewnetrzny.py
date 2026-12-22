@@ -505,3 +505,73 @@ def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, ca
 
     assert main(argv + ["dokument-wewnetrzny-anuluj", "--numer", "WEW/2026/0001", "--powod", "drugi raz"]) == 1
     assert "ju\u017c anulowany" in capsys.readouterr().out
+
+
+def test_przekazanie_wchodzi_do_limitu_prezentow_i_odmowa_wskazuje_tylko_zwolnione(conn):
+    """A1: prezent 60 zł w ewidencji jest zwolniony (w limicie). Przekazanie 50 zł z VAT tej samej osoby liczy się
+    do limitu: 60 + 50 = 110 zł ponad 100 zł. Kolejny prezent 40 zł ma sumę 150 zł, więc odmowa. Wskazuje tylko
+    zwolnione 60 zł, nie przekazanie z VAT. Przed poprawką przekazanie nie liczyło się, więc 60 + 40 = 100 zł
+    przechodziło jako zwolnione."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    zwolniony = _zapisz(conn, wartosc="60,00", **kw)
+    assert zwolniony.powod_braku_vat is not None
+    przekazanie = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+    assert przekazanie.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="40,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{zwolniony.dowod} (60.00 zł)" in komunikat
+    assert przekazanie.dowod not in komunikat
+    assert "razem dadzą 150.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_po_rozliczeniu_zwolnionych_kolejny_prezent_dostaje_vat(conn):
+    """A1 i A2: droga z komunikatu do końca. 60 zł zwolnione, 50 zł odmowa (60 + 50 = 110 zł). Po anulowaniu 60 zł
+    i wpisaniu 60 zł i 50 zł jako przekazanie z VAT: 60 × 23 % = 13,80 zł, 50 × 23 % = 11,50 zł. Prezent 40 zł:
+    razem 150 zł, zwolnionych nie ma, więc VAT 40 × 23 % = 9,20 zł. Okres: K_19 150,00, K_20 34,50 (13,80 + 11,50 + 9,20)."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    with pytest.raises(NieprawidloweDaneError, match="razem dadzą 110.00 zł"):
+        _zapisz(conn, wartosc="50,00", **kw)
+
+    _anuluj(conn, pierwszy.dowod)
+    przekazany_60 = _zapisz(conn, rodzaj="przekazanie", wartosc="60,00", stawka="23", odliczenie="tak")
+    przekazany_50 = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+    assert przekazany_60.kwoty == {"k_19": Decimal("60.00"), "k_20": Decimal("13.80")}
+    assert przekazany_50.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+
+    kolejny = _zapisz(conn, wartosc="40,00", **kw)
+
+    assert kolejny.powod_braku_vat is None
+    assert kolejny.kwoty == {"k_19": Decimal("40.00"), "k_20": Decimal("9.20")}
+    okres = dane.zbierz(conn, _OKRES)
+    assert okres.k_19 == Decimal("150.00")
+    assert okres.k_20 == Decimal("34.50")
+
+
+def test_prezent_z_vat_nie_jest_wskazywany_jako_zwolniony(conn):
+    """A2: prezent 150 zł w ewidencji sam przekracza 100 zł, więc ma VAT: 150 × 23 % = 34,50 zł. Nie jest zwolnieniem.
+    Następny prezent 10 zł nie dostaje odmowy: suma 160 zł, ale zwolnionych nie ma. VAT 10 × 23 % = 2,30 zł.
+    Przed poprawką odmowa wskazywała 150 zł jako zapisane bez VAT."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="150,00", **kw)
+    assert pierwszy.kwoty == {"k_19": Decimal("150.00"), "k_20": Decimal("34.50")}
+
+    drugi = _zapisz(conn, wartosc="10,00", **kw)
+
+    assert drugi.kwoty == {"k_19": Decimal("10.00"), "k_20": Decimal("2.30")}
+
+
+def test_prezent_bez_prawa_do_odliczenia_nie_liczy_sie_do_limitu(conn):
+    """A2: prezent 150 zł w ewidencji bez prawa do odliczenia nie rodzi VAT i nie jest zwolnieniem z limitu.
+    Prezent 10 zł tej samej osoby: suma z prawem do odliczenia to 10 zł, więc zwolnienie z art. 7 ust. 4 pkt 1,
+    bez odmowy i bez VAT."""
+    _zapisz(conn, wartosc="150,00", rodzaj="prezent", stawka="23", ilosc="1", odliczenie="nie", ewidencja="tak")
+
+    drugi = _zapisz(conn, wartosc="10,00", rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+
+    assert drugi.kwoty == {}
+    assert "art. 7 ust. 4 pkt 1" in drugi.powod_braku_vat

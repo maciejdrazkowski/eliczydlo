@@ -100,21 +100,24 @@ def _klucz_nazwy(nazwa: str) -> str:
     return " ".join(nazwa.split()).casefold()
 
 
-def _prezenty_ewidencji_roku(
+def _dokumenty_limitu_roku(
     conn: sqlite3.Connection, odbiorca: str, rok: int
-) -> list[tuple[str, Decimal]]:
-    """Prezenty w ewidencji tej osoby w roku, bez anulowanych: (numer WEW, wartość). Nazwy porównuje
-    Python przez `_klucz_nazwy`, bo SQL porównuje napisy dokładnie. Kwoty są w TEXT, więc sumuje je Python."""
+) -> list[tuple[str, Decimal, bool]]:
+    """Dokumenty tej osoby w roku, które liczą się do limitu z art. 7 ust. 4 pkt 1: nieanulowane prezenty
+    w ewidencji i przekazania, oba z prawem do odliczenia. Zwraca (numer WEW, wartość, czy zapisano bez VAT
+    z powodu limitu). Nazwy porównuje Python przez `_klucz_nazwy`, bo SQL porównuje napisy dokładnie.
+    Kwoty są w TEXT, więc sumuje je Python."""
     wiersze = conn.execute(
-        "SELECT dowod_sprzedazy, nazwa_odbiorcy, wartosc FROM rejestr_vat_wewnetrzny "
-        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND okres LIKE ? AND anulowany_powod IS NULL "
+        "SELECT dowod_sprzedazy, nazwa_odbiorcy, wartosc, powod_braku_vat FROM rejestr_vat_wewnetrzny "
+        "WHERE ((rodzaj = 'prezent' AND ewidencja = 1) OR rodzaj = 'przekazanie') "
+        "AND prawo_do_odliczenia = 'pelne' AND okres LIKE ? AND anulowany_powod IS NULL "
         "ORDER BY dowod_sprzedazy",
         (f"{rok:04d}-%",),
     ).fetchall()
     klucz = _klucz_nazwy(odbiorca)
     return [
-        (dowod, Decimal(wartosc))
-        for dowod, nazwa, wartosc in wiersze
+        (dowod, Decimal(wartosc), powod is not None)
+        for dowod, nazwa, wartosc, powod in wiersze
         if _klucz_nazwy(nazwa) == klucz
     ]
 
@@ -130,22 +133,25 @@ def _powod_prezentu(
     """Powód wyłączenia prezentu z art. 7 ust. 2 albo `None`, gdy prezent podlega VAT."""
     if ewidencja:
         limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
-        wczesniej = _prezenty_ewidencji_roku(conn, odbiorca, dzien.year)
-        razem = sum((w for _, w in wczesniej), Decimal("0")) + wartosc
+        wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
+        razem = sum((w for _, w, _ in wczesniej), Decimal("0")) + wartosc
         if razem <= limit:
             return (
                 f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "
                 "bez podatku (art. 7 ust. 4 pkt 1 ustawy o VAT): nie podlega art. 7 ust. 2."
             )
-        if wczesniej:
-            # Przekroczenie wyłącza z art. 7 ust. 4 pkt 1 wszystkie prezenty tej osoby, także wcześniejsze, które
-            # już są w rejestrze bez VAT. Program ich nie koryguje w zamkniętych okresach, więc odmawia i je wskazuje.
-            wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in wczesniej)
+        # Przekroczenie wyłącza z art. 7 ust. 4 pkt 1 zwolnienie z limitu także dla wcześniejszych prezentów
+        # zapisanych bez VAT z tego powodu. Dokumenty już opodatkowane (z VAT) nie są zwolnione, więc nie są
+        # w odmowie. Program ich nie koryguje, więc odmawia i wskazuje tylko te zwolnione.
+        zwolnione = [(dowod, w) for dowod, w, bez_vat in wczesniej if bez_vat]
+        if zwolnione:
+            wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in zwolnione)
             raise _odmowa(
                 f"Prezenty dla tej osoby w roku razem dadzą {razem} zł, ponad {limit} zł bez podatku. "
                 "Wtedy art. 7 ust. 4 pkt 1 ustawy o VAT nie wyłącza z opodatkowania żadnego z nich, a wcześniejsze "
-                f"zostały zapisane bez VAT: {wypisane}. Program ich nie koryguje: rozlicz je w okresach, w których "
-                "je wydano, a ten prezent wpisz jako przekazanie z tą samą wartością i prawem do odliczenia."
+                f"zostały zapisane bez VAT z powodu tego limitu: {wypisane}. Program ich nie koryguje w zamkniętych "
+                "okresach. Anuluj je (`rejestr-vat dokument-wewnetrzny-anuluj`), wpisz ponownie jako przekazanie "
+                "z prawem do odliczenia, a ten prezent też jako przekazanie z tą samą wartością i prawem do odliczenia."
             )
         return None
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
