@@ -685,11 +685,11 @@ def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[W
             dokument_zakupu="WEW",
             imp=False,
             srodek_trwaly=kolumna == "k_44",
-            kwoty={kolumna: sum(kwoty, _ZERO)},
+            kwoty={kolumna: sum(vat_grupy, _ZERO)},
             znacznik="DI",
         )
-        for kolumna, kwoty in grupy.items()
-        if kwoty
+        for kolumna, vat_grupy in grupy.items()
+        if vat_grupy
     ]
 
 
