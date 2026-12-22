@@ -249,6 +249,9 @@ def _z_dysku(sciezka_bazy, odczyt):
 def _wypelnij_pierwsza_pozycje(dialog: KreatorFakturyDialog, nazwa: str, cena_netto: str) -> None:
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_NAZWA).setText(nazwa)
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText(cena_netto)
+    # Stawka nie ma wartości startowej (program nie zgaduje stawki, która trafia do KSeF), więc test
+    # ją wpisuje. `zw` to wybór zgodny z `zwolniony_113`, którego używają wszystkie te ścieżki.
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText("zw")
 
 def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
     """`EkranFakturySprzedazy.odswiez` zleca DWA niezależne zadania
@@ -791,7 +794,7 @@ def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
         termin_platnosci=date(2026, 6, 30),
     )
     sciezka_xml = cfg.katalog_glowny / f"{numer.replace('/', '_')}.xml"
-    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=date(2026, 6, 10)))
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime(2026, 6, 10, 12, 0)))
     kursor = conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
         "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, "
