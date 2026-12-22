@@ -154,6 +154,29 @@ def test_zal_z_data_sprzedazy_innej_niz_otrzymania_odmawia_przed_numerem(
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@DWA_TORY
+def test_blad_zadania_pod_tym_tokenem_mowi_dlaczego_nie_wystawi_drugi_raz(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zadanie, które padło w workerze, zostaje pod swoim tokenem. Poprawiony formularz tym tokenem dostaje 409
+    z treścią zadania (stan i powód błędu), a nie gołą informacją o użytym tokenie. Brak daty otrzymania odmawia
+    przed numerem, więc zostaje jedno zadanie w stanie `blad`, zero faktur i żadnego drugiego zadania."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    zla = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="")
+    assert klient.post("/faktury-zaliczkowe/wystaw", data=zla).status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "blad"
+
+    poprawiona = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", data_otrzymania="2026-08-25")
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=poprawiona)
+
+    assert odp.status_code == 409, odp.text
+    assert "zakończyło się błędem" in odp.text
+    assert "daty otrzymania" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
+
+
 @DWA_TORY
 def test_formularz_nie_zaznacza_trybu_vat_ani_stawki(klient, csrf_sesji, ustawienia, forma_prawna):
     """Przeglądarka wysyła to, co zaznaczone w HTML: bez wyboru nie ma ani trybu VAT, ani stawki 23 %."""
