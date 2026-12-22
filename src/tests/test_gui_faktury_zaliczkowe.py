@@ -280,3 +280,17 @@ def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
     assert len(zebrane) == 1
     assert zebrane[0]["pola"]["data_sprzedazy"] == ""
     assert zebrane[0]["data_otrzymania"] == "2026-08-20"
+
+
+def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Wynik innego ekranu, który dociera przez wspólny sygnał, nie wpisuje „Dokument wystawiony.” i nie
+    odblokowuje przycisku wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(False)
+
+    ekran._wynik_gotowy("faktury_sprzedazy_lista", object())
+
+    assert ekran._komunikat.text() == ""
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert len(zapadka_okien_bledu) == 0

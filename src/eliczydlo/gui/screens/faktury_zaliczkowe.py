@@ -45,6 +45,9 @@ _POL_LISTA = "faktury_zaliczkowe_bez_przychodu"
 _POL_WYKONANIE = "faktury_zaliczkowe_wykonanie"
 #: Odmiana rodzaju w tytule potwierdzenia, np. „Potwierdź wysyłkę faktury zaliczkowej do KSeF”.
 _RODZAJ_DOKUMENTU = {"ZAL": "faktury zaliczkowej", "ROZ": "faktury rozliczeniowej"}
+#: Identyfikatory, które ten ekran zleca. Sygnał `wynik_gotowy` idzie do wszystkich ekranów, więc cudzy wynik
+#: nie wolno mu zdejmować z kolejki ani pokazywać jako swojego.
+_POLECENIA_EKRANU = (_POL_PODGLAD, _POL_WYSTAW, _POL_LISTA, _POL_WYKONANIE)
 
 
 class EkranFakturyZaliczkowej(QWidget):
@@ -274,10 +277,12 @@ class EkranFakturyZaliczkowej(QWidget):
             return date.today().year
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia == _POL_PODGLAD and self._kontekst.przyjmij(id_polecenia):
-            self._pokaz_potwierdzenie(wynik)
+        if id_polecenia not in _POLECENIA_EKRANU:
             return
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_PODGLAD:
+            self._pokaz_potwierdzenie(wynik)
             return
         if id_polecenia == _POL_LISTA:
             self._pokaz_zaliczki(wynik)
