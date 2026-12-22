@@ -42,6 +42,7 @@ from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import podsumowanie
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi.podsumowanie import (
     DanePodsumowania,
@@ -1837,3 +1838,58 @@ def test_produkcja_wiersz_sum_w_mailu(cfg_mail, monkeypatch):
     (list_,) = atrapa.wyslane
     tresc = list_.get_body(preferencelist=("plain",)).get_content()
     assert PRODUKCJA_ZDANIE in tresc
+
+
+def _awaria_platnosci(monkeypatch: pytest.MonkeyPatch, *, okres: str) -> None:
+    """Krok 6 rzuca wyjątek tylko dla `okres`; pozostałe miesiące liczy prawdziwa funkcja."""
+    prawdziwa = uslugi_rozliczenie.platnosci_miesiaca
+
+    def _platnosci(cfg, conn, miesiac, *, dzisiaj=None):
+        if miesiac == okres:
+            raise RuntimeError("awaria wyliczeń testowa")
+        return prawdziwa(cfg, conn, miesiac, dzisiaj=dzisiaj)
+
+    monkeypatch.setattr(uslugi_rozliczenie, "platnosci_miesiaca", _platnosci)
+
+
+def test_awaria_wyliczen_biezacego_miesiaca_zostawia_ksiege_i_uwage(cfg_conn, monkeypatch):
+    """Krok 6 miesiąca bieżącego rzuca wyjątek: kwoty księgi zostają, wiersza sum nie ma,
+    a uwaga z przyczyną trafia do `uwagi` i do tekstu. Ręcznie: 1000,00 − 200,00 = 800,00."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=OKRES, przychod="1000.00", koszt="200.00")
+    _awaria_platnosci(monkeypatch, okres=OKRES)
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert dane.ksiega.przychod == Decimal("1000.00")
+    assert dane.ksiega.koszty == Decimal("200.00")
+    assert dane.ksiega.dochod == Decimal("800.00")
+    assert dane.zobowiazania == ()
+    assert dane.sumy is None
+    assert any(
+        "Podatków i składek do zapłaty nie wypisano" in uwaga and "awaria wyliczeń testowa" in uwaga
+        for uwaga in dane.uwagi
+    )
+    assert "awaria wyliczeń testowa" in dane.tekst
+
+
+def test_awaria_wyliczen_poprzedniego_miesiaca_zostawia_porownanie_ksiegi(cfg_conn, monkeypatch):
+    """Krok 6 miesiąca poprzedniego rzuca wyjątek: porównanie kwot księgi zostaje, porównania
+    zobowiązań nie ma, z uwagą o przyczynie. Ręcznie: sierpień 1000,00 − 200,00 = 800,00,
+    lipiec 500,00 − 100,00 = 400,00, różnica dochodu 400,00."""
+    cfg, conn = cfg_conn
+    _wpis(conn, okres=LIPCIE, przychod="500.00", koszt="100.00")
+    _wpis(conn, okres=OKRES, przychod="1000.00", koszt="200.00")
+    _awaria_platnosci(monkeypatch, okres=LIPCIE)
+
+    dane = podsumowanie.dane_podsumowania(cfg, conn, OKRES, dzisiaj=_DZIEN_CLI)
+
+    assert [p.nazwa for p in dane.porownania] == ["Przychód", "Koszty", "Dochód z księgi"]
+    assert dane.porownania[2].teraz == Decimal("800.00")
+    assert dane.porownania[2].wczesniej == Decimal("400.00")
+    assert dane.porownania_zobowiazan == ()
+    assert any(
+        "Porównania zobowiązań z poprzednim miesiącem nie ma" in uwaga and "awaria wyliczeń testowa" in uwaga
+        for uwaga in dane.uwagi
+    )
+    assert "awaria wyliczeń testowa" in dane.tekst
