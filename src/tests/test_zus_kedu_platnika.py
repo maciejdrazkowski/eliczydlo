@@ -52,12 +52,14 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
@@ -2308,7 +2310,14 @@ def test_zasilek_ze_zlozonej_dra_nie_przechodzi_do_dra_pozniejszej_listy(tmp_pat
     cfg = _cfg(tmp_path)
     chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
     listopad = _dra_za_listopad_ze_zgadnietym_zasilkiem(cfg, conn, monkeypatch)
+    # V.02 tej DRA to 3,45 zł przychodu spółki w dniu złożenia, więc dekret potrzebuje otwartego roku, planu kont i osoby.
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    ksiegi_osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
+    assert conn.execute("SELECT kwota, dekret_id IS NOT NULL FROM wynagrodzenie_platnika_dra").fetchall() == [("3.45", 1)]
     tresc = listopad.sciezka.read_bytes()
 
     lista_b, pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
