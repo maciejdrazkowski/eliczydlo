@@ -122,6 +122,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.faktury.model:ZaliczkaRozliczana",
     "eliczydlo.faktury.wezwanie:Odsetki",
     "eliczydlo.faktury.wezwanie:OkresOdsetek",
+    "eliczydlo.faktury.wystaw:WynikPonowienia",
     "eliczydlo.faktury.wystaw:WynikWystawienia",
     "eliczydlo.jpk.bramka:WynikWysylkiJPK",
     "eliczydlo.jpk.dane:DaneKwartaluV7K",

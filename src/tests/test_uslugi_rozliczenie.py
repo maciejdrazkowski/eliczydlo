@@ -24,7 +24,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 OKRES = "2026-08"
 
@@ -667,6 +667,58 @@ def test_jdg_bez_pracodawcow_wymaga_jawnej_deklaracji_a_nie_zmyslonego_nip(conn)
     )
     braki_sprzeczne = rozliczenie._blokady_uzytkownika(sprzeczna, conn, date(2026, 8, 1))
     assert any("wykluczaj" in brak for brak in braki_sprzeczne)
+
+ODMOWA_PROFILU_2025_12 = "Żaden profil podatkowy nie obejmuje dnia 2025-12-01"
+
+
+def test_miesiac_bez_profilu_zatrzymuje_zamkniecie_wysylke_i_rok(conn):
+    """Odmowa `podatki.brak_profilu` blokuje to, co dotąd blokował wyjątek: zamknięcie miesiąca, wysyłkę JPK
+    i zamknięcie roku. Odmowa jest w treści błędu bramy, a nie w wyjątku wyrzuconym przez `stan_miesiaca`."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2026, 1, 1))
+    cfg = _cfg(data_rozpoczecia=date(2025, 6, 1))
+
+    with pytest.raises(RozliczenieError) as zamkniecie:
+        rozliczenie.waliduj_gotowosc_miesiaca(cfg, conn, "2025-12")
+    assert zamkniecie.value.kod == "rozliczenie.miesiac_niegotowy"
+    assert ODMOWA_PROFILU_2025_12 in str(zamkniecie.value)
+
+    with pytest.raises(RozliczenieError) as wysylka:
+        rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, "2025-12")
+    assert wysylka.value.kod == "rozliczenie.wysylka_zablokowana"
+    assert ODMOWA_PROFILU_2025_12 in str(wysylka.value)
+
+    with pytest.raises(RozliczenieError) as rok:
+        rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2025)
+    assert rok.value.kod == "rozliczenie.rok_niegotowy"
+
+
+def test_spolka_bez_profilu_nie_dostaje_blokady_profilu(conn):
+    """Spółka na księgach handlowych nie ma profilu JDG i go nie zakłada. Jej miesiąc bez profilu nie dostaje
+    odmowy `podatki.brak_profilu`, a urząd bierze się z configu, jak przy braku profilu w ogóle."""
+    spolka = Konfiguracja(
+        katalog_glowny=Path("."),
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2025, 6, 1)},
+            "jpk": {"kod_urzedu_skarbowego": "2213"},
+        },
+    )
+
+    assert rozliczenie._odmowa_profilu(spolka, conn, date(2025, 12, 1)) is None
+    assert rozliczenie._problemy_profilu(spolka, conn, "2025-12") == []
+
+
+def test_brak_kodu_urzedu_w_configu_nie_jest_odmowa_profilu(conn):
+    """Bez profilu i bez kodu urzędu w configu zgłasza to `_blokady_uzytkownika` jako brak `config.toml`.
+    Odmowa profilu tego nie przejmuje, więc `stan_miesiaca` nie wywraca się na `KonfiguracjaError`."""
+    cfg = _cfg(data_rozpoczecia=date(2025, 6, 1))
+
+    assert rozliczenie._odmowa_profilu(cfg, conn, date(2025, 12, 1)) is None
+    braki = rozliczenie._blokady_uzytkownika(cfg, conn, date(2025, 12, 1))
+    assert any("kod_urzedu_skarbowego" in brak for brak in braki)
+
 
 def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     """Decyzja kontraktu: wpłata podatku jest faktem gospodarczym,

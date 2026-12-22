@@ -89,7 +89,10 @@ class WierszPozycji:
     """Jeden wiersz pozycji faktury tak, jak go wpisano. `zalacznik_15`:
     `bool` (pole wyboru w oknie i na stronie) albo napis `1/tak/true`,
     `0/nie/false` (wiersz poleceń); `None` = nie zaznaczono (domyślnie
-    nie — to decyzja podatnika, program jej nie podpowiada)."""
+    nie — to decyzja podatnika, program jej nie podpowiada).
+
+    `towar_zal15`: `"towar"` albo `"usluga"` (wiersz poleceń: 7. człon `--pozycja`; okno, strona:
+    wybór), puste albo `None` = nie podano. Program nie zgaduje rodzaju."""
 
     nazwa: str
     ilosc: str
@@ -102,6 +105,7 @@ class WierszPozycji:
     oss_rodzaj: str | None = None
     oss_stawka_panstwa: str | None = None
     oss_zrodlo_stawki: str | None = None
+    towar_zal15: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,6 +300,30 @@ def _zalacznik_15(wartosc: bool | str | None, *, pozycja: int) -> bool:
         pozycja=pozycja,)
 
 
+_TOWAR_ZAL15 = {"towar": True, "usluga": False, "usługa": False}
+
+
+def _towar_zal15(wartosc: str | None, *, zalacznik: bool, pozycja: int) -> bool | None:
+    """Rodzaj pozycji z załącznika nr 15: `True` towar, `False` usługa, `None` nie podano.
+    Rodzaj bez załącznika to odmowa: pozycja spoza załącznika nie ma czego rozstrzygać."""
+    if wartosc is None or not wartosc.strip():
+        return None
+    znormalizowany = wartosc.strip().lower()
+    if znormalizowany not in _TOWAR_ZAL15:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            f"rodzaj pozycji z załącznika nr 15 musi być „towar” albo „usługa”, otrzymano {wartosc!r}.",
+            pozycja=pozycja,
+        )
+    if not zalacznik:
+        raise BladFormularzaFakturyError(
+            "towar/usługa",
+            "rodzaj towar/usługa podaje się tylko dla pozycji z załącznikiem nr 15.",
+            pozycja=pozycja,
+        )
+    return _TOWAR_ZAL15[znormalizowany]
+
+
 def _wiersz_pusty(wiersz: WierszPozycji) -> bool:
     """Wiersz formularza, którego nikt nie ruszył: bez nazwy i bez ceny
     (puste albo zero). Ilość i jednostka mają wartości startowe, stawki VAT
@@ -358,6 +386,7 @@ def pozycje_z_wierszy(
         ilosc = _liczba("ilość", wiersz.ilosc, pozycja=numer)
         cena = _liczba("cena netto", wiersz.cena_netto, pozycja=numer)
         zalacznik = _zalacznik_15(wiersz.zalacznik_15, pozycja=numer)
+        towar = _towar_zal15(wiersz.towar_zal15, zalacznik=zalacznik, pozycja=numer)
         oss = _oss_pozycji(wiersz, pozycja=numer)
         try:
             pozycje.append(
@@ -368,6 +397,7 @@ def pozycje_z_wierszy(
                     cena_netto=cena,
                     stawka_vat=wiersz.stawka_vat,
                     zalacznik_15=zalacznik,
+                    towar_zal15=towar,
                     oss=oss,
                 )
             )

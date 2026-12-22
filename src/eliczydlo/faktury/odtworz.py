@@ -356,6 +356,7 @@ def dane_z_fa3(
     rachunek_bank: str | None = None,
     faktura_do_paragonu: bool = False,
     rozliczone_zaliczki: tuple[ZaliczkaRozliczana, ...] = (),
+    towar_zal15_wierszy: Sequence[bool | None] | None = None,
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
     sumy_zapisane_z_xml: bool = False,
 ) -> DaneFaktury:
@@ -420,6 +421,7 @@ def dane_z_fa3(
             cena_netto=Decimal(_tekst(wiersz, f"f:P_9A{sufiks}")),
             stawka_vat=_kod_stawki_z_linii(_tekst(wiersz, f"f:P_12{sufiks}")),
             zalacznik_15=zalacznik_15_wierszy[i],
+            towar_zal15=None if towar_zal15_wierszy is None else towar_zal15_wierszy[i],
             stan_przed=_tekst_opcjonalny(wiersz, f"f:StanPrzed{sufiks}") == "1",
             oss=None if oss_wierszy is None else oss_wierszy[i],
         )
@@ -589,11 +591,12 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         )
 
     wiersze_pozycji = conn.execute(
-        "SELECT zalacznik_15, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki FROM pozycja_faktury_sprzedazy "
+        "SELECT zalacznik_15, towar_zal15, oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki FROM pozycja_faktury_sprzedazy "
         "WHERE faktura_id = ? ORDER BY lp",
         (faktura_id,),
     ).fetchall()
     zalacznik_15_wierszy = tuple(bool(w["zalacznik_15"]) for w in wiersze_pozycji)
+    towar_zal15_wierszy = tuple(None if w["towar_zal15"] is None else bool(w["towar_zal15"]) for w in wiersze_pozycji)
     oss_wierszy = tuple(
         None
         if w["oss_rodzaj"] is None
@@ -618,6 +621,7 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
+        towar_zal15_wierszy=towar_zal15_wierszy,
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(naglowek["usluga_okresowa"]),

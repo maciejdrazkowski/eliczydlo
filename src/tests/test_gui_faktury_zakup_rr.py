@@ -544,7 +544,9 @@ def test_formularz_korekty_rr_nie_pyta_o_dzien_przeplywu(qtbot, watek_gotowy, po
     }
 
 
-def test_dialog_rozliczenia_korekty_czeka_na_dzien_i_dokument(qtbot, watek_gotowy, pomost_zadan):
+def test_dialog_rozliczenia_korekty_czeka_tylko_na_dzien(qtbot, watek_gotowy, pomost_zadan):
+    """OK dialogu czeka na dzień przepływu. Zwrot gotówką bez tytułu i dokumentu jest dozwolony, więc dokument
+    jest opcjonalny, a flaga numeru korekty (art. 116 ust. 6c) idzie do usługi jako `False` bez wpisanego dokumentu."""
     cfg, watek, sciezka_bazy = watek_gotowy
     _zaloz_zaplacona_korekte(cfg, sciezka_bazy)
     ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
@@ -555,16 +557,17 @@ def test_dialog_rozliczenia_korekty_czeka_na_dzien_i_dokument(qtbot, watek_gotow
 
     assert not dialog._ok.isEnabled()
     dialog._data_przeplywu.setDate(QDate(2026, 5, 10))
-    assert not dialog._ok.isEnabled()
-    dialog._dokument.setText("PRZ-2026-0007")
     assert dialog._ok.isEnabled()
     assert dialog.parametry() == {
         "korekta_id": korekta.id,
         "data_przeplywu": date(2026, 5, 10),
         "rachunek": None,
         "tytul_przelewu": None,
-        "dokument_zaplaty": "PRZ-2026-0007",
+        "dokument_zaplaty": None,
+        "dokument_ma_numer_korekty": False,
     }
+    dialog._dokument.setText("PRZ-2026-0007")
+    assert dialog.parametry()["dokument_zaplaty"] == "PRZ-2026-0007"
 
 
 def test_rozliczenie_korekty_rr_przekazuje_dzien_rachunek_i_tytul_do_adaptera(

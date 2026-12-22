@@ -1153,6 +1153,18 @@ def _zapisz_zaplate_bez_rachunku(
                     kod="zaplata.data_z_przyszlosci",
                 )
             waluta = str(faktura[0])
+            # Ta sama zapłata wpisana już ręcznie na metodzie kasowej nabywcy liczy się w `zaplaty_zakupu` drugi raz,
+            # więc odmowa stoi przed wierszem. Własną tabelę sprawdza odmowa niżej, a tę sprawdza tu.
+            reczna = _reczna_zaplata_ta_sama(conn, faktura_zakupu_id, data, kwota)
+            if reczna is not None:
+                raise NieprawidloweDaneError(
+                    f"Zapłata {kwota} zł z {data.isoformat()} za fakturę id={faktura_zakupu_id} jest już zapisana jako "
+                    f"ręczna zapłata na metodzie kasowej nabywcy, wpis nr {reczna}. Liczy się raz, więc nic nie zapisano. "
+                    f"Jeśli wpis nr {reczna} jest błędny, usuń go: `podatki vat-kasowy cofnij --rodzaj zakup --id {reczna}`. "
+                    f"Jeśli to naprawdę druga taka sama rata, cofnij wpis nr {reczna} tym samym poleceniem i wpisz obie "
+                    "jedną kwotą łączną.",
+                    kod="zaplata.juz_zapisana_reczna",
+                )
             # Gotówka wpisana drugi raz nie może zrobić z zakupu nadpłaty: metoda kasowa jej nie wylicza,
             # więc taki wpis zablokowałby JPK bez drogi wyjścia. Brutto liczy się w złotych jak przy progu MPP.
             try:
@@ -1304,6 +1316,20 @@ def faktury_z_zaplata_bez_rachunku(conn: sqlite3.Connection) -> tuple[FakturaZZa
             kwota_ostatniej=Decimal(w["kwota"]),
         )
     return tuple(ostatnie.values())
+
+
+def _reczna_zaplata_ta_sama(conn: sqlite3.Connection, faktura_zakupu_id: int, data: date, kwota: Decimal) -> int | None:
+    """Id wpisu `vat_kasowy_zaplata_zakup` z tą samą fakturą, dniem i kwotą, albo `None`. Kwota jest zapisana napisem,
+    który bywa w różnej postaci (`1150` i `1150.00`), więc porównanie idzie liczbowo. Ręczny zwrot z kwotą ujemną
+    nie jest powtórką dodatniej zapłaty, bo znak też wchodzi do porównania."""
+    for zapis_id, kwota_reczna in conn.execute(
+        "SELECT id, kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ? AND data_zaplaty = ? "
+        "ORDER BY id",
+        (faktura_zakupu_id, data.isoformat()),
+    ).fetchall():
+        if Decimal(str(kwota_reczna)) == kwota:
+            return int(zapis_id)
+    return None
 
 
 def _kwota_zaplaty(tekst: str) -> Decimal:

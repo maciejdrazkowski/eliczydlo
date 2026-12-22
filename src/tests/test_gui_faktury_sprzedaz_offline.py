@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import httpx
 from PySide6.QtWidgets import QDialog, QLabel
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -279,6 +280,38 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     assert kwargs["srodowisko"] == "prod"
 
 
+def test_odmowa_rodzaju_zal15_wraca_do_ekranu_i_odblokowuje_go(qtbot, watek_offline, monkeypatch):
+    """S6: `_POL_RODZAJ_ZAL15` ma rejestrację w `router_bledow` jak sąsiednie polecenia. Odmowa usługi (tu: faktura
+    niewystawiona) wraca do ekranu, schodzi z licznika zleceń i zdejmuje zajętość. Bez rejestracji odbiorca domyślny
+    nie zna tego polecenia i ekran zostaje zajęty.
+
+    MUTACJA-DOWOD: usunięcie `zarejestruj(_POL_RODZAJ_ZAL15, ...)` zostawia `_zlecenia_w_locie == 1`, a asercja pada."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania="",
+        potrzebuje_kursu=False, ponowienie_mozliwe=False))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (1, True))
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", lambda *a, **k: ("towar", True))
+    okna: list[str] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda rodzic, wyjatek: okna.append(str(wyjatek)))
+
+    ekran._rodzaj_zal15()
+    assert ekran._zlecenia_w_locie == 1
+    assert ekran._zajety is True
+
+    ekran._watek.router_bledow.obsluz(
+        ekran_modul._POL_RODZAJ_ZAL15,
+        FakturyError("Faktura FV/2026/1 ma status 'robocza'.", kod="faktury.zal15_nie_wystawiona"),
+    )
+    assert len(okna) == 1, "odmowa dochodzi do ekranu i pokazuje komunikat"
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
+
+
 @pytest.mark.parametrize(
     ("zapisane", "oczekiwany_napis"),
     [("test", "Obecnie zapisane środowisko: test."), (None, "Obecnie zapisane środowisko: brak.")],
@@ -296,7 +329,8 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane))
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane,
+        sciezka_pdf=None, braki_ksiegowania="", potrzebuje_kursu=False, ponowienie_mozliwe=False))
     _wycisz_okna(monkeypatch)
 
     etykiety: list[str] = []
@@ -326,9 +360,10 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     # Przycisk jest wyłączony, aż `_selekcja_zmieniona` zobaczy fakturę offline. Atrapa wiersza niesie wszystko,
-    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `status`).
+    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `potrzebuje_kursu`, `ponowienie_mozliwe`, `status`).
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania=""))
+        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania="",
+        potrzebuje_kursu=False, ponowienie_mozliwe=False))
     ekran._selekcja_zmieniona()
     assert ekran._przycisk_przypadek.isEnabled() is True
 
