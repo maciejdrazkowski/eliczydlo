@@ -318,6 +318,22 @@ def test_odrzucenie_przez_bramke_pokazuje_kod_i_opis_bez_upo(
     assert pobrane.status_code == 404
 
 
+def test_status_zakonczony_oddaje_nowy_token_pola(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
+):
+    """Kolejka oddaje to samo zadanie dla tego samego tokenu i numeru. Po zakończonym sprawdzeniu odpytywanie
+    z `odnow` niesie nowy token pola formularza, więc kolejne sprawdzenie tego numeru zleca nowe zadanie.
+    Bez poprawki odpowiedź nie ma pola `tok-edeklaracje-status`, a token zostaje ten sam."""
+    odp = _status(klient, csrf_sesji)
+    _tylko_status(monkeypatch, _odpowiedz_upo(200, "pobierz UPO", _UPO))
+    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    tekst = klient.get(f"/zadania/{_token_zadania(odp)}?odnow=tok-edeklaracje-status").text
+    assert 'id="tok-edeklaracje-status"' in tekst
+    assert TOKEN not in tekst
+
+
 def test_dokument_w_toku_podaje_numer_do_ponownego_sprawdzenia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, plik_zeznania, monkeypatch
 ):
