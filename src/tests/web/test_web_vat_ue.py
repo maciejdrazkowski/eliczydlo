@@ -484,3 +484,62 @@ def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, usta
     )
     assert "Usunięto nabycie 1 za" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_formularze_korekty_usuniecia_i_wycofania_wysylaja_hx_post_z_celem_poza_formularzem(klient, konto, zegar):
+    """Przerobione formularze idą przez makro `formularz`: `hx-post` i `hx-target`, a div wyniku stoi poza `<form>`.
+    Wtedy HTMX podmienia tylko wynik, a wpisane pola zostają w przeglądarce (odmowa nie kasuje danych)."""
+    zaloguj(klient, zegar)
+    html = klient.get("/vat-ue?okres=2026-09").text
+    for akcja, cel in (
+        ("/vat-ue/korekta-nabycia", "vat-ue-korekta-nabycia-wynik"),
+        ("/vat-ue/nabycie-usun", "vat-ue-usun-nabycie-wynik"),
+        ("/vat-ue/nabycie-wycofaj", "vat-ue-wycofaj-nabycie-wynik"),
+        ("/vat-ue/dowod-wycofaj", "vat-ue-wycofaj-dowod-wynik"),
+    ):
+        assert f'hx-post="{akcja}"' in html, akcja
+        assert f'hx-target="#{cel}"' in html, cel
+        # div wyniku stoi za zamknięciem formularza, nie w jego środku
+        formularz = html[html.index(f'hx-post="{akcja}"') :]
+        assert formularz.index(f'id="{cel}"') > formularz.index("</form>"), cel
+
+
+@pokrywa_mutacje("zapisz_korekte_nabycia_ue")
+def test_korekta_po_odmowie_zapisuje_sie_poprawiona_tym_samym_tokenem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Odmowa (zła kwota) zwalnia token: poprawiony formularz z tym samym tokenem zapisuje korektę bez przeładowania."""
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN_KOREKTA,
+        "nabycie_id": "1",
+        "dowod": "DE-KOR/2026/9",
+        "data_wystawienia": "2026-09-20",
+        "przyczyna_od_wystawienia": "tak",
+        "data_przyczyny": "",
+        "potwierdzam_korekte_jpk": "",
+    }
+    odmowa = klient.post("/vat-ue/korekta-nabycia", data={**dane, "kwota": "5000"})
+    assert "przekracza" in odmowa.text
+
+    dobra = klient.post("/vat-ue/korekta-nabycia", data={**dane, "kwota": "400"})
+    assert "Korekta zapisana w okresie 2026-09" in dobra.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = 1"
+    ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("usun_nabycie_ue")
+def test_dwa_usuniecia_z_tym_samym_tokenem_wykonuja_sie_oba(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """`skrot_danych` wiąże token z danymi formularza: inne nabycie pod tym samym tokenem to nowe kasowanie,
+    a nie powtórka wyniku pierwszego usunięcia."""
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt(dowod="DE-FV/2026/10")})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 2
+
+    token = "token-usun-dwa-0123456789abcdef"
+    klient.post("/vat-ue/nabycie-usun", data={"csrf": csrf, "token_operacji": token, "nabycie_id": "1"})
+    klient.post("/vat-ue/nabycie-usun", data={"csrf": csrf, "token_operacji": token, "nabycie_id": "2"})
+
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0

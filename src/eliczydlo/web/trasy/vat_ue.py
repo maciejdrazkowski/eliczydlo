@@ -317,6 +317,7 @@ def nabycie_usun(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -353,6 +354,7 @@ def nabycie_wycofaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -388,6 +390,7 @@ def dowod_wycofaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -468,6 +471,8 @@ def korekta_nabycia(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
