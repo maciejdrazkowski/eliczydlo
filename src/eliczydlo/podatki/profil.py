@@ -489,6 +489,21 @@ def zaplanuj_zmiane(
                 zaliczki_sposob = otwarty["zaliczki_sposob"]
             if posrednik_art2pkt25b is None and otwarty["posrednik_art2pkt25b"] is not None:
                 posrednik_art2pkt25b = bool(otwarty["posrednik_art2pkt25b"])
+            # Uproszczona forma obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 PIT), więc jej wejście
+            # albo rezygnacja z niej w środku roku to odmowa, nie cicha zmiana. Zmianę od 1 stycznia przepuszcza.
+            przed = otwarty["zaliczki_sposob"] or "miesieczne"
+            if (
+                zaliczki_sposob is not None
+                and zaliczki_sposob != przed
+                and "uproszczone" in (przed, zaliczki_sposob)
+                and "ryczalt" not in (forma_opodatkowania, otwarty["forma_opodatkowania"])
+                and obowiazuje_od != date(obowiazuje_od.year, 1, 1)
+            ):
+                raise NieprawidloweDaneError(
+                    "Uproszczona forma wpłacania zaliczek obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 "
+                    "ustawy o PIT). Zmiana sposobu zaliczek jest możliwa od 1 stycznia, a bez zmiany zostaw pole puste.",
+                    kod="podatki.profil",
+                )
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])

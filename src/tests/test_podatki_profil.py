@@ -244,3 +244,28 @@ def test_zmiana_urzedu_po_okresie_przenosi_okres_na_nowy_urzad(conn):
     wynik = profil.obowiazujacy_dla_okresu(conn, date(2026, 1, 1), date(2026, 12, 31), date(2027, 3, 10))
 
     assert wynik.kod_urzedu_skarbowego == "2213"
+
+
+@pytest.mark.parametrize("sposob_przed, sposob_po", [("uproszczone", "kwartalne"), (None, "uproszczone")])
+def test_zmiana_sposobu_zaliczek_uproszczonych_w_srodku_roku_odmawia_bez_zapisu(conn, sposob_przed, sposob_po):
+    # Uproszczona forma obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 PIT), więc zmiana od 1 lipca
+    # to odmowa. Odmowa nie zamyka profilu otwartego: nic nie zostaje zapisane.
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), zaliczki_sposob=sposob_przed)
+    with pytest.raises(NieprawidloweDaneError, match="cały rok podatkowy"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+            czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="1435", nazwa_urzedu="US", adres_urzedu="X",
+            zaliczki_sposob=sposob_po,
+        )
+    assert [(p.obowiazuje_do, p.zaliczki_sposob) for p in profil.lista(conn)] == [(None, sposob_przed)]
+
+
+def test_zmiana_sposobu_zaliczek_uproszczonych_od_stycznia_przechodzi(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), zaliczki_sposob="uproszczone")
+    nowy_id = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="1435", nazwa_urzedu="US", adres_urzedu="X",
+        zaliczki_sposob="kwartalne",
+    )
+    nowy = next(p for p in profil.lista(conn) if p.id == nowy_id)
+    assert nowy.zaliczki_sposob == "kwartalne"
