@@ -625,6 +625,49 @@ def test_kontrahenci_dodaj_i_lista_przez_cli(repo, capsys):
         _uruchom(repo, "kontrahenci", "dodaj", "--nip", NIP_NABYWCY)
 
 
+def test_plan_z_faktury_art19a_nie_przenosi_okresu_i_odmawia_przed_numerem(repo, capsys):
+    """Plan `podobna` z faktury usługi z art. 19a ust. 5 pkt 4 nie niesie okresu rozliczeniowego: daty planu są nowe,
+    a okres podaje człowiek przy wystawieniu. Bez okresu `wystaw-z-planu` odmawia przed rezerwacją numeru: plan
+    zostaje `czeka` bez numeru, a w bazie jest tylko faktura źródłowa. Źródło ma okres 01.06.2026 do 30.06.2026
+    (koniec okresu = data sprzedaży), więc jego XML niesie OkresFa, a plan tego okresu nie kopiuje."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-01", "--data-sprzedazy", "2026-06-30",
+        "--miejsce", "Warszawa", "--sprzedawca-adres-l1", "ul. Własna 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--tryb-vat", "vat", "--usluga-art19a-5pkt4",
+        "--okres-od", "2026-06-01", "--okres-do", "2026-06-30",
+        "--termin", "2026-06-15", "--tryb", "offline",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    (plan,) = _zapytaj(repo, "SELECT pola, status, numer FROM plan_faktury")
+    pola = json.loads(plan["pola"])
+    assert pola["usluga_art19a_5pkt4"] is True
+    assert pola.get("okres_od") is None and pola.get("okres_do") is None
+    assert (plan["status"], plan["numer"]) == ("czeka", None)
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    assert "okresu" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
+
+
 def _baza_do_wystawienia(repo: Path, capsys) -> None:
     """Rachunek domyślny + pusty remanent + faktura źródłowa offline:
     warunek wstępny księgowania przez CLI w świeżej bazie (wzorzec
