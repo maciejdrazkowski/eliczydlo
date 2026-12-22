@@ -349,10 +349,11 @@ def test_inna_odmowa_odczytu_serwera_zostaje_oknem_bledu(serwer: Serwer, zapadka
     assert podmioty._banner_polaczenia.isHidden()
 
 
-def test_odmowa_roku_niekompletnego_z_serwera_jest_odmowa_daniny_bez_okna_bledu(serwer: Serwer, zapadka_okien_bledu):
-    """Rok bez remanentu: serwer odmawia daniny kodem `kpir.rok_niekompletny`
-    (`KpirError`). Odmowa wraca przez kodek jako ta sama klasa co lokalnie, więc
-    ekran PIT-11 pokazuje ją pod wynikiem daniny, bez okna błędu. Ekran czyta dane
+def test_odmowa_roku_niekompletnego_liczona_z_kopii_pokazuje_sie_pod_danina_bez_okna_bledu(serwer: Serwer, zapadka_okien_bledu):
+    """Rok bez remanentu: danina i PIT-11 czytają kopię laptopa (`klienci/zdalne.py`, ODCZYTY_LOKALNE,
+    wiersze 115 i 188), więc odmowa `kpir.rok_niekompletny` (`KpirError`) powstaje lokalnie, bez
+    łącza i kodeka. Test sprawdza, że ekran PIT-11 pokazuje tę odmowę pod wynikiem daniny
+    i nie zgłasza jej oknem błędu. Przejście klasy przez kodek nie jest tu sprawdzane. Ekran czyta dane
     przy pokazaniu, nie przy starcie okna, więc sam start nie zgłasza tej odmowy."""
     watek = serwer.uruchom()
     okno = serwer.okno(watek)
