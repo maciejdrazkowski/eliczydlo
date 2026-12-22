@@ -41,21 +41,27 @@ PESEL = "90010100016"
 def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00", *, koniec: date | None = None):
     """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, domyślnie podstawa 5 652,00 zł.
     `koniec` zamyka okres kartoteki tym dniem (działalność zakończona)."""
+    return _baza_z_okresami(tmp_path, ((date(rok, 1, 1), koniec, podstawa),))
+
+
+def _baza_z_okresami(tmp_path: Path, okresy):
+    """Baza z pełnym ZUS właściciela: jeden okres ubezpieczenia 05 10 00 na każdą pozycję `(od, do, podstawa)`."""
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     uid = ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL, rola="wlasciciel"
     )
-    ubezpieczenie.zapisz_okres(
-        conn,
-        ubezpieczony_id=uid,
-        kod_tytulu="05 10 00",
-        obowiazuje_od=date(rok, 1, 1),
-        obowiazuje_do=koniec,
-        podstawa_zdrowotnej="dochod",
-        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
-        podstawa_deklarowana=podstawa,
-    )
+    for obowiazuje_od, obowiazuje_do, podstawa in okresy:
+        ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            podstawa_zdrowotnej="dochod",
+            zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana=podstawa,
+        )
     return conn
 
 
@@ -116,7 +122,11 @@ def test_odliczenie_2027_to_dwanascie_wplat_2027_plus_grudzien_2026(tmp_path: Pa
     samym module, 31,64 %). Ręcznie: 12 × 1 904,66 = 22 855,92 zł; 22 855,92 + 1 788,29 = 24 644,21 zł.
     Mutacja: filtr po roku okresu zamiast daty wpłaty zostawia 22 855,92 zł i test pada."""
     skladka_2027 = Decimal("1904.66")
-    conn = _baza(tmp_path, rok=2027, podstawa="6019.80")
+    # Grudzień 2026 należy do okresu 2026 (podstawa 5 652,00), więc jego składka to 1 788,29 zł jak w roku 2026.
+    conn = _baza_z_okresami(
+        tmp_path,
+        ((date(2026, 1, 1), date(2026, 12, 31), "5652.00"), (date(2027, 1, 1), None, "6019.80")),
+    )
     _zaplac(conn, "2026-12", SKLADKA_MIESIECZNA, date(2027, 1, 20))
     for miesiac in range(1, 13):
         _zaplac(conn, f"2027-{miesiac:02d}", skladka_2027, date(2027, miesiac, 10))

@@ -198,18 +198,25 @@ def _rok_ze_strata(conn, rok: int, koszt: str, *, forma: str = "liniowy") -> Non
     _zamknij_rok(conn, rok)
 
 
-def test_rok_2025_bez_odliczenia_bez_zmian(conn):
-    # Rok 2025 nie dostaje odliczenia z ewidencji: okres odliczenia zaczyna się od roku
-    # po roku powstania (2026), więc suma odliczeń 2025 jest zerem, a PIT-36L 2025 nie
-    # ma odliczonej straty. Zaliczki 2025 nie liczymy: program nie ma stawek tego roku
-    # (`stawki_2025` nie istnieje) i nie zgaduje ich.
-    rok = 2025
+def test_rok_powstania_bez_odliczenia_bez_zmian(conn):
+    # Rok powstania straty nie dostaje odliczenia z ewidencji: okres odliczenia zaczyna się od roku po roku
+    # powstania, więc suma odliczeń roku 2026 dla straty z 2026 jest zerem, a PIT-36L 2026 nie ma odliczonej straty.
+    # Test liczy to w roku 2026, bo tylko dla niego są w bazie reguły PIT_STRATA_* (dla 2025 ich nie ma).
+    rok = 2026
     _rok_z_dochodem(conn, rok, "liniowy", "80000.00")
-    strata_id = _strata_2025(conn)
+    strata_id = straty.wstaw_strate(
+        conn,
+        rok_powstania=rok,
+        kwota=D("100000"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=D("0"),
+        jednorazowe_przed_programem=False,
+        uwagi=None,
+    )
     assert straty.suma_odliczen_roku(conn, rok) == D("0")
     assert straty.odliczone_w_roku(conn, rok) == D("0")
     # Dolna granica okna (art. 9 ust. 3 ustawy o PIT: rok_powstania < rok <= rok_powstania + lata): rok powstania
-    # 2025 nie przyjmuje odliczenia. Maksimum dla tego roku to 0 (dochod 80 000 zł nie ma tu znaczenia), a zestaw
+    # 2026 nie przyjmuje odliczenia. Maksimum dla tego roku to 0 (dochod 80 000 zł nie ma tu znaczenia), a zestaw
     # z jednym odliczeniem odmawia kodem strata_poza_okresem. Bez dolnej granicy (`rok_powstania <= rok`) test pada.
     strata = straty.wczytaj_strate(conn, strata_id)
     assert strata is not None

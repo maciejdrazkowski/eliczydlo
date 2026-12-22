@@ -228,10 +228,29 @@ MALZONEK = {
 
 
 def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
-    """Wszystkie pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła."""
+    """Pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła: zaznaczony
+    checkbox albo radio, niezaznaczonych nie."""
     poczatek = html.index(f'action="{akcja}"')
     koniec = html.index("</form>", poczatek)
-    return dict(re.findall(r'<input[^>]*? name="(\w+)"[^>]*? value="([^"]*)"', html[poczatek:koniec]))
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", html[poczatek:koniec]):
+        nazwa = re.search(r'\sname="(\w+)"', znacznik)
+        wartosc = re.search(r'\svalue="([^"]*)"', znacznik)
+        if nazwa is None or wartosc is None:
+            continue
+        typ = re.search(r'\stype="(\w+)"', znacznik)
+        if typ is not None and typ.group(1) in ("checkbox", "radio") and re.search(r"\schecked\b", znacznik) is None:
+            continue
+        pola[nazwa.group(1)] = wartosc.group(1)
+    return pola
+
+
+def test_pola_formularza_pomija_niezaznaczone_pola_wyboru():
+    html = (
+        '<form action="/x"><input type="checkbox" name="a" value="1">'
+        '<input type="radio" name="b" value="2" checked><input type="text" name="c" value="3"></form>'
+    )
+    assert _pola_formularza(html, "/x") == {"b": "2", "c": "3"}
 
 
 def test_zmiana_adresu_na_stronie_zachowuje_malzonka(klient, csrf_sesji, baza_ksiegowa, skala):
