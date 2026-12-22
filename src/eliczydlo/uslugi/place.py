@@ -935,8 +935,9 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
-    if naleznosc_umowy_tekst is None and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
-        # Brak wartości w korekcie zostawia zapisaną należność (CLI, okno i strona tak samo). Wyczyścić ją można
+    brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
+    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+        # Brak wartości w korekcie, także pusty tekst, zostawia zapisaną należność. Wyczyścić ją można
         # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
         naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
         naleznosc_nieokreslona = stara.naleznosc_nieokreslona

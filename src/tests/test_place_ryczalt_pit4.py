@@ -185,6 +185,7 @@ def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_p
         kup="procent20",
         pit2=False,
         wymiar_etatu=None,
+        naleznosc_umowy_tekst="200,00",
         **{**wspolne, "obowiazuje_do_tekst": "2026-11-15"},
     )
     lista_id = uslugi_place.utworz_liste_plac(
@@ -374,7 +375,7 @@ def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_zamiast_zgadywac_stawki(t
 
 
 def test_korekta_bez_wartosci_zostawia_naleznosc_a_nieokreslona_dziala_przy_zapisanej_kwocie(tmp_path, kontekst):
-    # Uwagi 3 i 4: korekta bez kwoty zostawia zapisaną należność; odpowiedź „nieokreślona” czyści kwotę
+    # Korekta bez kwoty (także z pustym tekstem) zostawia zapisaną należność; odpowiedź „nieokreślona” czyści kwotę
     # i działa przy zapisanej kwocie. CLI, okno i strona podają do usługi to samo, więc test sprawdza usługę.
     cfg, conn, zlecenie, _ = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
 
@@ -391,6 +392,9 @@ def test_korekta_bez_wartosci_zostawia_naleznosc_a_nieokreslona_dziala_przy_zapi
         umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
         assert umowa.naleznosc_umowy == Decimal("600")
         assert umowa.naleznosc_nieokreslona is False
+
+        skoryguj(naleznosc_umowy_tekst="")
+        assert place_kartoteka.pobierz_umowe(conn, zlecenie).naleznosc_umowy == Decimal("600")
 
         skoryguj(naleznosc_nieokreslona=True)
         umowa = place_kartoteka.pobierz_umowe(conn, zlecenie)
