@@ -657,6 +657,7 @@ def test_sukces_dodania_przeladowuje_strone_zeby_formularz_dostal_nowy_token(kli
     jest nowym zapisem, a nie powtórką pierwszego wyniku."""
     odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
     assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
 
 
 @pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
