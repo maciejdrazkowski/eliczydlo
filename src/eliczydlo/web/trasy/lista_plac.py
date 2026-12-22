@@ -128,7 +128,11 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 {
                     "nr": str(p.id),
                     "osoba": f"{u.imie} {u.nazwisko}" if u is not None else f"umowa nr {p.umowa_id}",
-                    "rodzaj": _etykieta(_RODZAJE, u.rodzaj) if u is not None else "—",
+                    "rodzaj": (
+                        _etykieta(_RODZAJE, p.rodzaj_umowy)
+                        if p.rodzaj_umowy is not None
+                        else f"brak (wpisz), pozycja nr {p.id}"
+                    ),
                     "kod": p.kod_tytulu or "—",
                     "brutto": formaty.kwota_do_przelewu(p.brutto),
                     "zdrowotna": formaty.kwota_do_przelewu(p.zdrowotna),

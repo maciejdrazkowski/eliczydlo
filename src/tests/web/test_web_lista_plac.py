@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from eliczydlo.core import db
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
@@ -586,3 +587,23 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text
+
+
+def test_strona_pokazuje_rodzaj_pozycji_a_brak_z_numerem_i_osobne_pole_numeru(klient, konto, csrf_sesji, ustawienia):
+    """Uwagi 14 i 18 (strona). Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
+    pokazuje „brak (wpisz), pozycja nr N”. Formularz wpisu rodzaju ma pole numeru z prefiksem `rodzaj-`, a na stronie
+    jest jedno pole o id `pozycja_id` (formularz usuwania), nie dwa."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        polaczenie.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja_id,))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    strona = klient.get(f"{URL}?lista={lista_id}")
+
+    assert f"brak (wpisz), pozycja nr {pozycja_id}" in strona.text
+    assert strona.text.count('id="pozycja_id"') == 1, strona.text
+    assert 'id="rodzaj-pozycja_id"' in strona.text
