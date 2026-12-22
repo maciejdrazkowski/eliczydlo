@@ -187,6 +187,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zatwierdzenie dopasowania pyta o MPP (`bank rozstrzygnij --mpp tak|nie`). Dla faktury z P_18A powyżej 15 000 zł bez `/VAT/` w opisie nie ma odpowiedzi domyślnej.
 - Zapłata z rachunku w złotych za fakturę walutową wymaga kwoty w walucie faktury (`--kwota-waluty`).
 
+**Okno**
+
+- Okno mieści się na ekranie 1180 x 820 px. Przyciski przechodzą do następnej linii, długie zdania się zawijają, a wysokie ekrany przewijają się w pionie.
+- KPiR, Skrzynka pracy oraz Obroty i salda: szczegóły wybranego wiersza są pod listą, a lista ma pełną szerokość.
+- Kreator faktury nie ucina komunikatów z prawej strony, a listy przy pozycjach pokazują cały wybór.
+
 **Wiersz poleceń**
 
 - Odmowa wypisuje `BŁĄD: …` i kończy się kodem różnym od 0 zamiast śladu stosu albo cichego sukcesu. Nierozpoznane polecenie to błąd, a samo `eliczydlo` drukuje pomoc. Sprawdź skrypty, które zakładały stare kody wyjścia.

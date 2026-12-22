@@ -564,6 +564,14 @@ def _podatki_pit36l() -> None:
 def _vat_rejestry() -> None:
     okno = trzymaj["okno"]
     _mieli(40)
+    # Nad rejestrami stoją korekty odliczenia, więc bez przewinięcia kadr pokazywałby ich formularz.
+    ekran = _znajdz(okno, "EkranVatJpk")
+    tabela = ekran._tabela_sprzedaz
+    for obszar in ekran.findChildren(QScrollArea):
+        tresc = obszar.widget()
+        if tresc is not None and tresc.isAncestorOf(tabela):
+            obszar.verticalScrollBar().setValue(tabela.mapTo(tresc, QPoint(0, 0)).y() - 60)
+    _mieli(20)
     _zrzut_stanu(okno, "vat_jpk", "rejestry")
     _dialogi()
 

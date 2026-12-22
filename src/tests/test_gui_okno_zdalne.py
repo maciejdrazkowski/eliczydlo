@@ -19,8 +19,11 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtWidgets import QWidget
+
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.gui import styl
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import pulpit as pulpit_modul
 from eliczydlo.gui.screens.pulpit import EkranPulpit
@@ -221,6 +224,33 @@ def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: S
     serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
     assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
     assert "Bez połączenia, tylko do odczytu" in okno._pasek_kopii.tekst()
+
+
+def test_okno_bez_sieci_nie_rosnie_ponad_ekran(serwer: Serwer, qapp):
+    # 928 px to miejsce na ekran w oknie 1180 px (jak w `test_gui_rozmiar_okna.py`). Komunikaty o braku połączenia są
+    # dłuższe niż zwykłe napisy: jeden bez zawijania rozpychał okno do 1518 px.
+    qapp.setStyleSheet(styl.arkusz())
+    try:
+        serwer.zatrzymaj(serwer.uruchom())
+        okno = serwer.okno(serwer.uruchom(rozlaczone=True))
+        okno.resize(1180, 820)
+        okno.show()
+        etykieta = okno._ekran_pulpit._etykieta_zrodla
+        serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+        serwer.qtbot.wait(1500)
+        szerokie = [
+            f"{klucz}: {okno._stos_ekranow.widget(numer).minimumSizeHint().width()} px"
+            for klucz, numer in okno._numer_ekranu.items()
+            if okno._stos_ekranow.widget(numer).minimumSizeHint().width() > 928
+        ]
+        winne = [
+            f"{type(w).__name__} {w.minimumSizeHint().width()} px {str(getattr(w, 'text', str)())[:90]!r}"
+            for w in okno.findChildren(QWidget)
+            if w.minimumSizeHint().width() > 928
+        ]
+        assert (okno.width(), szerokie) == (1180, []), "\n".join(winne)
+    finally:
+        qapp.setStyleSheet("")
 
 
 # --- start bez sieci -----------------------------------------------------------
