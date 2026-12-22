@@ -55,7 +55,6 @@ ETYKIETY_ODLICZENIA: dict[PrawoDoOdliczenia, str] = {
 }
 
 
-
 def opis_decyzji(
     kolumna_kosztu: str,
     prawo_do_odliczenia: PrawoDoOdliczenia,

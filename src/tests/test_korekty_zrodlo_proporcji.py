@@ -388,10 +388,12 @@ def test_komputer_do_15000_korekta_z_proporcji_roku_raz_w_k44(conn):
 def test_srodek_powyzej_15000_korekta_z_proporcji_rozlozona_na_piec_lat_po_460(conn):
     # Środek 50 000 zł netto, VAT 11 500 zł. Wartość początkowa 50 000 + 4 600 = 54 600 zł > 15 000 zł.
     # Nieodliczony VAT: 11 500 × 0,4 = 4 600 zł przy 60 %, 11 500 × 0,2 = 2 300 zł przy 80 %: korekta +2 300 zł.
-    # Nieruchomość nie: 5 lat od 2026, 2 300 / 5 = 460 zł w pierwszym okresie każdego roku 2027–2031.
+    # Nieruchomość nie: 5 lat od 2026, 2 300 / 5 = 460 zł w pierwszym okresie każdego roku 2027–2031. Każdy rok
+    # 2026–2030 ma własną proporcję (80 %), bo korekta za rok liczy się z proporcji tego roku.
     oznacz_profil_vat(conn)
     _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00")
-    _sprzedaz_2026_proporcja_80(conn)
+    for rok in range(2026, 2031):
+        _sprzedaz_proporcja(conn, rok, 80)
 
     for rok in range(2027, 2032):
         assert _k44_w_okresie(conn, f"{rok}-01") == [Decimal("460.00")]
@@ -582,6 +584,58 @@ def test_poprawka_po_zlozeniu_jpk_odmawia_i_zostawia_dane_bez_zmian(conn):
         "SELECT rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone() == (2026, 0)
     assert _slady_srodka(conn, "rejestr_vat_srodek_korekty_poprawiony") == []
+
+
+def test_nieruchomosc_rozklada_korekte_na_dziesiec_lat(conn):
+    # Zakup 100 000 zł netto, VAT 23 000 zł, odliczenie 50 %, nieruchomość. Każdy rok 2026–2035 ma proporcję 60 %,
+    # więc każdy rok daje +2 300 zł. 1/10 to 230 zł w pierwszym okresie każdego roku 2027–2036; 2037 nie ma nic.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=True)
+    for rok in range(2026, 2036):
+        _sprzedaz_proporcja(conn, rok, 60)
+
+    for rok in range(2027, 2037):
+        assert _k44_w_okresie(conn, f"{rok}-01") == [Decimal("230.00")], rok
+    assert _k44_w_okresie(conn, "2037-01") == []
+
+
+def test_proporcja_kazdego_roku_daje_swoja_korekte(conn):
+    # VAT 23 000 zł, wartość 100 000 zł, odliczenie zakupu 50 %. Proporcje lat 2026–2030: 60, 40, 50, 100, 0 %.
+    # Nieodliczony VAT: 11 500 przy 50 %, 9 200 przy 60 %, 13 800 przy 40 %, 0 przy 100 %, 23 000 przy 0 %.
+    # Różnice: +2 300, −2 300, 0, +11 500, −11 500. Jedna piąta: +460, −460, 0, +2 300, −2 300 w 01 kolejnych lat.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    for rok, procent in zip(range(2026, 2031), (60, 40, 50, 100, 0)):
+        _sprzedaz_proporcja(conn, rok, procent)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("460.00")]
+    assert _k44_w_okresie(conn, "2028-01") == [Decimal("-460.00")]
+    assert _k44_w_okresie(conn, "2029-01") == []
+    assert _k44_w_okresie(conn, "2030-01") == [Decimal("2300.00")]
+    assert _k44_w_okresie(conn, "2031-01") == [Decimal("-2300.00")]
+    assert _k44_w_okresie(conn, "2032-01") == []
+
+
+def test_rok_bez_obrotu_daje_wyjasnienie_w_swoim_okresie_a_nastepne_lata_sie_licza(conn):
+    # VAT 23 000 zł, odliczenie 50 %, rok 2026 z proporcją 60 %, rok 2027 bez obrotu, rok 2028 z proporcją 60 %.
+    # 01.2027: +460 zł (rok 2026). Rok 2027 nie ma proporcji: 01.2028 to pozycja do wyjaśnień na 23 000 zł VAT, bez K_44.
+    # Rok 2028 liczy się dalej: +460 zł w 01.2029.
+    oznacz_profil_vat(conn)
+    faktura = _srodek_bez_danych(conn, netto="100000.00", vat="23000.00", proporcja="0.5")
+    _zapisz_dane(conn, faktura, rok=2026, nieruchomosc=False)
+    _sprzedaz_proporcja(conn, 2026, 60)
+    _sprzedaz_proporcja(conn, 2028, 60)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("460.00")]
+    assert _k44_w_okresie(conn, "2028-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2028-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("proporcja_roku_nieznana", faktura, Decimal("23000.00"))
+    ]
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-02")) == []
+    assert _k44_w_okresie(conn, "2029-01") == [Decimal("460.00")]
 
 
 def test_dane_srodka_zakupu_bez_srodka_trwalego_to_odmowa(conn):

@@ -150,6 +150,13 @@ wołający:
   przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Dane
   już zapisane inaczej to odmowa: korekty liczą się z jednych danych. Bez danych odmowa,
   nie wartość domyślna.
+  Korekta z proporcji (zakup z częściowym odliczeniem ze źródłem art. 90 ust. 4 albo 8, środek trwały; art. 91 ust. 1
+  i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
+  nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
+  piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Poprawka
+  danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
+  ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.
   Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
   jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
   na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające
