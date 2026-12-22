@@ -141,6 +141,34 @@ def _kwota_w_tekscie(tekst: str, kwota: str) -> bool:
     return re.search(rf"(?<!\d){re.escape(kwota)}(?!\d)", tekst) is not None
 
 
+def test_data_zlecenia_zapisuje_sie_przy_zatwierdzeniu(conn, tmp_path):
+    """Zapłata 5.01.2027 za zakup, zlecenie przelewu 4.01.2027 (potwierdzenie banku). Art. 22p ust. 2i pkt 2 PIT:
+    rachunek i status VAT dostawcy ocenia się na dzień zlecenia, więc data zapisuje się w pozycji wyciągu."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-ZL1")
+    pozycja = _platnosc(conn, data="2027-01-05")
+
+    dop.zatwierdz_dopasowanie(
+        conn, pozycja, faktura_id=faktura, typ="zakup", zaplata_mpp=False, data_zlecenia=date(2027, 1, 4)
+    )
+
+    assert conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == "2027-01-04"
+
+
+def test_data_zlecenia_pozniejsza_niz_waluta_odmawia_bez_zapisu(conn, tmp_path):
+    """Zlecenie 6.01.2027 po dacie waluty 5.01.2027 jest sprzeczne (przelew nie może zostać zlecony po zaksięgowaniu).
+    Odmowa wycofuje też przypisanie, więc pozycja zostaje nierozstrzygnięta."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-ZL2")
+    pozycja = _platnosc(conn, data="2027-01-05")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn, pozycja, faktura_id=faktura, typ="zakup", zaplata_mpp=False, data_zlecenia=date(2027, 1, 6)
+        )
+
+    assert blad.value.kod == "bank.data_zlecenia_po_walucie"
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
 def test_zwykly_przelew_zal15_powyzej_progu_daje_sankcje_1380_i_koszt_nie_wraca_w_2027(conn, tmp_path):
     """Przypadek 1 z zlecenia: faktura z 4.01.2027, zapłata zwykłym przelewem 5.01.2027. Sankcja
     z art. 108a ust. 7 to 30 % z 4 600,00 zł. Koszt nie jest wyłączony: od 1.01.2027 art. 22p ust. 1

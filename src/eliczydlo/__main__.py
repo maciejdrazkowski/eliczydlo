@@ -9278,6 +9278,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
+            data_zlecenia=args.data_zlecenia,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -19732,6 +19733,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "czy zapłacono w mechanizmie podzielonej płatności; wymagane przy fakturze zakupu z P_18A = 1 "
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
+        ),
+    )
+
+    bank_rozstrzygnij_parser.add_argument(
+        "--data-zlecenia",
+        type=date.fromisoformat,
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku), na którą ocenia się "
+            "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
         ),
     )
 

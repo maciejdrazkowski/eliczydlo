@@ -288,6 +288,7 @@ def rozstrzygnij(
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
+    data_zlecenia: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
@@ -327,6 +328,7 @@ def rozstrzygnij(
                 kurs_platnosci=kurs.strip() or None,
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
+                data_zlecenia=data_zlecenia.strip() or None,
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 

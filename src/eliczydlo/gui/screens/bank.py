@@ -315,6 +315,7 @@ class _DialogRozstrzygniecia(QDialog):
         self._wybor: tuple[str, int | None] | None = None
         self._kurs: str | None = None
         self._kwota_waluty: str | None = None
+        self._data_zlecenia: str | None = None
         self._mpp: bool | None = None
 
         opis = QLabel(f"{formatuj_kwote(wiersz.kwota)} zł — {wiersz.opis}")
@@ -339,6 +340,8 @@ class _DialogRozstrzygniecia(QDialog):
         self._pole_kurs.setPlaceholderText("np. 4,2500")
 
         self._pole_kwota_waluty = QLineEdit()
+        self._pole_data_zlecenia = QLineEdit()
+        self._pole_data_zlecenia.setPlaceholderText("RRRR-MM-DD")
         self._pole_kwota_waluty.setPlaceholderText("np. 90,00")
 
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
@@ -385,6 +388,12 @@ class _DialogRozstrzygniecia(QDialog):
         )
         wiersz_kwota.addWidget(self._pole_kwota_waluty)
 
+        wiersz_zlecenie = QHBoxLayout()
+        wiersz_zlecenie.addWidget(
+            QLabel("Przy fakturze zakupu: data zlecenia przelewu, RRRR-MM-DD (puste, gdy nieznana; bez niej koszt nie jest oceniany):")
+        )
+        wiersz_zlecenie.addWidget(self._pole_data_zlecenia)
+
         wiersz_mpp = QHBoxLayout()
         wiersz_mpp.addWidget(
             QLabel("Przy fakturze zakupu: zapłacono w MPP? (wymagane, gdy faktura podlega MPP i opis wyciągu tego nie mówi)")
@@ -405,6 +414,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_zakup)
         uklad.addLayout(wiersz_kurs)
         uklad.addLayout(wiersz_kwota)
+        uklad.addLayout(wiersz_zlecenie)
         uklad.addLayout(wiersz_mpp)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
@@ -438,6 +448,7 @@ class _DialogRozstrzygniecia(QDialog):
         self._kwota_waluty = (
             None if self._rb_brak.isChecked() else (self._pole_kwota_waluty.text().strip() or None)
         )
+        self._data_zlecenia = None if self._rb_brak.isChecked() else (self._pole_data_zlecenia.text().strip() or None)
         if self._wybor[0] == "zakup" and self._rb_mpp_tak.isChecked():
             self._mpp = True
         elif self._wybor[0] == "zakup" and self._rb_mpp_nie.isChecked():
@@ -455,6 +466,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def kwota_waluty(self) -> str | None:
         return self._kwota_waluty
+
+    def data_zlecenia(self) -> str | None:
+        return self._data_zlecenia
 
     def mpp(self) -> bool | None:
         return self._mpp
@@ -1532,4 +1546,5 @@ class EkranBank(QWidget):
                 kurs_platnosci=dialog.kurs(),
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
+                data_zlecenia=dialog.data_zlecenia(),
             )

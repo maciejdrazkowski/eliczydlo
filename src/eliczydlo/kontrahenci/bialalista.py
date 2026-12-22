@@ -294,6 +294,10 @@ class Platnosc:
     #: więc obejmuje też tę zapłatę (art. 117ba § 3 pkt 2 OP, art. 22p ust. 4 pkt 1 PIT). Liczy to wołający,
     #: bo pierwsza zapłata może leżeć poza tą fakturą.
     objety_zawiadomieniem_pierwszej_zaplaty: bool = False
+    #: `False`: nieznana data zlecenia przelewu (`wyciag_pozycja.data_zlecenia`). Rachunek i status VAT dostawcy
+    #: ocenia się na tę datę (art. 22p ust. 2i pkt 2 PIT), więc bez niej zapłata trafia do `bez_daty`, a program nie
+    #: zgaduje tego z daty waluty.
+    rachunek_ustalony: bool = True
 
 
 @dataclass(frozen=True)
@@ -307,6 +311,9 @@ class KomunikatKosztu:
     #: Zapłaty na rachunek spoza wykazu bez ZAW-NR; odpowiedzialność solidarna.
     ostrzezenia: tuple[str, ...]
     tekst: str
+    #: Zapłaty na rachunek spoza wykazu bez daty zlecenia przelewu: nie wiadomo, czy są wyłączeniem, czy
+    #: ostrzeżeniem. (rok, miesiąc, kwota).
+    bez_daty: tuple[tuple[int, int, Decimal], ...] = ()
 
 
 def komunikat_kosztu(
@@ -352,6 +359,7 @@ def komunikat_kosztu(
     )
     wylaczone: dict[tuple[int, int], Decimal] = {}
     nieustalone: dict[tuple[int, int], Decimal] = {}
+    bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
     for p in platnosci:
@@ -368,6 +376,11 @@ def komunikat_kosztu(
             continue
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
+            continue
+        if not p.rachunek_ustalony:
+            bez_daty_zlecenia[(p.data.year, p.data.month)] = (
+                bez_daty_zlecenia.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            )
             continue
         if not zaw_nr_w_terminie:
             warunek = (
@@ -392,6 +405,9 @@ def komunikat_kosztu(
     )
     do_ustalenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(nieustalone.items())
+    )
+    bez_daty = tuple(
+        (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(bez_daty_zlecenia.items())
     )
 
     if przed_zmiana:
@@ -422,12 +438,18 @@ def komunikat_kosztu(
             "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
             "art. 15d ust. 1 pkt 2 ustawy o CIT)."
         )
+    for rok, miesiac, kwota in bez_daty:
+        linie.append(
+            f"Nie ustalono, czy zapłata {formatuj_kwote(kwota)} zł z miesiąca {miesiac:02d}.{rok} wpływa na koszt "
+            "albo na odpowiedzialność solidarną: brak daty zlecenia przelewu, a od niej zależy wykaz i status VAT "
+            "dostawcy. Podaj datę zlecenia przy zatwierdzeniu dopasowania."
+        )
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia:
+    if not wylaczenia and not do_ustalenia and not bez_daty:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(
@@ -435,4 +457,5 @@ def komunikat_kosztu(
         nieustalone=do_ustalenia,
         ostrzezenia=tuple(ostrzezenia),
         tekst="\n".join(linie),
+        bez_daty=bez_daty,
     )

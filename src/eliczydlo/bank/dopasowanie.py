@@ -1045,6 +1045,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
+    data_zlecenia: date | None = None,
 ) -> None:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1066,7 +1067,10 @@ def zatwierdz_dopasowanie(
     niewystawioną albo o innym kierunku płatności odrzuca `_sprawdz_fakture_dopasowania`.
 
     `roznica_w_kpir=False` podaje podmiot na księgach rachunkowych: różnicę kursową
-    rozlicza u niego domknięcie rozrachunków, a wpisu KPiR nie ma."""
+    rozlicza u niego domknięcie rozrachunków, a wpisu KPiR nie ma.
+
+    `data_zlecenia` to data zlecenia przelewu za fakturę zakupu. Rachunek i status VAT dostawcy ocenia się
+    na ten dzień, więc program nie zgaduje go z daty waluty. `None` zostawia wartość zapisaną wcześniej."""
     if typ not in ("sprzedaz", "zakup"):
         raise ValueError(f"typ musi być 'sprzedaz' albo 'zakup', dostano {typ!r}")
 
@@ -1090,10 +1094,26 @@ def zatwierdz_dopasowanie(
             )
         else:
             znacznik_mpp = None
+        if data_zlecenia is not None:
+            if typ != "zakup":
+                raise BankError(
+                    "Data zlecenia przelewu dotyczy tylko zapłaty za fakturę zakupu.",
+                    kod="bank.data_zlecenia_nie_dotyczy",
+                )
+            if data_zlecenia > date.fromisoformat(pozycja["data_waluty"]):
+                raise BankError(
+                    "Data zlecenia przelewu nie może być późniejsza niż data waluty na wyciągu.",
+                    kod="bank.data_zlecenia_po_walucie",
+                )
         conn.execute(
-            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ? "
-            "WHERE id = ?",
-            (faktura_id, znacznik_mpp, pozycja_id),
+            f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ?, "
+            "data_zlecenia = COALESCE(?, data_zlecenia) WHERE id = ?",
+            (
+                faktura_id,
+                znacznik_mpp,
+                None if data_zlecenia is None else data_zlecenia.isoformat(),
+                pozycja_id,
+            ),
         )
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
@@ -1126,6 +1146,7 @@ def zatwierdz_dopasowanie(
                 "faktura_id": faktura_id,
                 "recznie": True,
                 "zaplata_mpp": znacznik_mpp,
+                "data_zlecenia": None if data_zlecenia is None else data_zlecenia.isoformat(),
             },
         )
 

@@ -986,10 +986,11 @@ def komunikat_kosztu_faktury(
     (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy
     `zaplata_bez_rachunku`. Pozycja wyciągu liczy się jako zapłata na
     rachunek z wykazu tylko wtedy, gdy wykaz potwierdził ten rachunek
-    tego samego dnia co data waluty (dowód z `weryfikacja_rachunku`).
+    na dzień zlecenia przelewu (`wyciag_pozycja.data_zlecenia`, dowód z `weryfikacja_rachunku`). Bez daty zlecenia
+    zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 2i pkt 2 PIT).
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
     złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni. Rachunek spoza wykazu ma skutek tylko przy
-    czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zapłaty.
+    czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
 
     Faktura w walucie obcej przelicza się na złote kursem NBP z faktury (`kurs_nbp`), także
     próg i kwoty z wyciągu; program nie zapisuje kursu z dnia zapłaty, więc przelicza jednym kursem."""
@@ -1012,7 +1013,7 @@ def komunikat_kosztu_faktury(
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
+            "SELECT data_waluty, data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
@@ -1020,18 +1021,20 @@ def komunikat_kosztu_faktury(
             if kwota >= 0:
                 continue
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
+            data_zlecenia = date.fromisoformat(w["data_zlecenia"]) if w["data_zlecenia"] is not None else None
             w_wykazie = False
             zaw_nr = None
-            if rachunek:
+            if rachunek and data_zlecenia is not None:
                 w_wykazie = (
                     conn.execute(
                         "SELECT 1 FROM weryfikacja_rachunku "
                         "WHERE nip = ? AND rachunek_znormalizowany = ? "
                         "AND przypisany = 1 AND data_sprawdzenia = ? LIMIT 1",
-                        (nip, rachunek, w["data_waluty"]),
+                        (nip, rachunek, w["data_zlecenia"]),
                     ).fetchone()
                     is not None
                 )
+            if rachunek:
                 najwczesniejsze = conn.execute(
                     "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
                     "WHERE nip = ? AND rachunek_znormalizowany = ? "
@@ -1051,8 +1054,11 @@ def komunikat_kosztu_faktury(
                         conn, nip, rachunek, date.fromisoformat(w["data_waluty"])
                     ),
                     dostawca_czynny=(
-                        False if rozlicza_nabywca else _dostawca_czynny(conn, nip, date.fromisoformat(w["data_waluty"]))
+                        False
+                        if rozlicza_nabywca
+                        else None if data_zlecenia is None else _dostawca_czynny(conn, nip, data_zlecenia)
                     ),
+                    rachunek_ustalony=data_zlecenia is not None,
                 )
             )
         for g in conn.execute(

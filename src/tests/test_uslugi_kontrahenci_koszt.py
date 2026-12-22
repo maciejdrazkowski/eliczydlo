@@ -55,17 +55,19 @@ def _zasiej_fakture(conn, brutto: str, data_wystawienia: str, numer: str) -> int
 
 
 def _zasiej_zaplate_z_wyciagu(
-    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str
+    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str, data_zlecenia: str | None = None
 ) -> None:
+    """Zapłata z wyciągu. Bez podanej daty zlecenia przelewu przyjmuje się datę waluty, jak w testach sprzed
+    `data_zlecenia`; test bez daty zeruje kolumnę osobno."""
     conn.execute(
         """
         INSERT INTO wyciag_pozycja
             (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
              typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
-             pewnosc_dopasowania)
-        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne')
+             pewnosc_dopasowania, data_zlecenia)
+        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
         """,
-        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id),
+        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_zlecenia or data_waluty),
     )
     conn.commit()
 
@@ -328,6 +330,66 @@ def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     _zasiej_status_vat(conn, "2026-12-15", "Zwolniony")
     zwolniony = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, krajowa)
     assert (zwolniony.wylaczenia, zwolniony.nieustalone, zwolniony.ostrzezenia) == ((), (), ())
+
+
+def test_wykaz_sprawdza_sie_na_dzien_zlecenia_a_nie_waluty(conn):
+    """Faktura 10.12.2026 na 20 000 zł. Zlecenie przelewu 15.12.2026, waluta 16.12.2026. Rachunek był w wykazie
+    tylko 15.12.2026, a status VAT dostawcy czynny oba dni. Art. 22p ust. 2i pkt 2 PIT: liczy się dzień zlecenia,
+    więc koszt zostaje. Przy dniu waluty (16.12) wykazu by nie było i program wyłączyłby 20 000 zł."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/20")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_status_vat(conn, "2026-12-16")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_WYKAZ, "h20", data_zlecenia="2026-12-15"
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_wykaz_z_dnia_waluty_nie_zastepuje_dnia_zlecenia(conn):
+    """Odwrotność: rachunek potwierdzony 16.12.2026 (dzień waluty), ale zlecenie 15.12.2026 bez potwierdzenia
+    tego dnia. Rachunek spoza wykazu na dzień zlecenia, więc przy czynnym dostawcy 20 000 zł wypada w 12.2026."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/21")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_pozytywne_sprawdzenie(conn, _RACHUNEK_WYKAZ, "2026-12-16")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_WYKAZ, "h21", data_zlecenia="2026-12-15"
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_zaplata_bez_daty_zlecenia_nie_wyklucza_kosztu_tylko_jest_nieustalona(conn):
+    """Faktura 10.12.2026 na 20 000 zł, zapłata 16.12.2026 na rachunek spoza wykazu, data zlecenia nieznana (NULL).
+    Program nie zgaduje daty z waluty: nie wyłącza kosztu i nie wystawia ostrzeżenia, tylko wpisuje „bez daty”.
+    Dostawca zagraniczny (dostawa rozlicza nabywca) nie potrzebuje daty: jego 20 000 zł zostaje bez skutku."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/22")
+    _zasiej_status_vat(conn, "2026-12-16")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h22")
+    conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE faktura_zakupu_id = ?", (faktura_id,))
+    conn.commit()
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.nieustalone == ()
+    assert wynik.ostrzezenia == ()
+    assert wynik.bez_daty == ((2026, 12, Decimal("20000.00")),)
+    assert "Podaj datę zlecenia" in wynik.tekst
+
+    zagraniczna = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/23")
+    conn.execute("UPDATE faktura_zakupu SET kraj_dostawcy = 'IE' WHERE id = ?", (zagraniczna,))
+    _zasiej_zaplate_z_wyciagu(conn, zagraniczna, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h23")
+    conn.execute("UPDATE wyciag_pozycja SET data_zlecenia = NULL WHERE faktura_zakupu_id = ?", (zagraniczna,))
+    conn.commit()
+    bez_skutku = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, zagraniczna)
+    assert (bez_skutku.wylaczenia, bez_skutku.bez_daty) == ((), ())
 
 
 def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):

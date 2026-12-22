@@ -73,6 +73,10 @@
                     <label><input type="radio" id="m-nie-{{ p.id }}" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
                   </div>
                 </fieldset>
+                <div class="pole">
+                  <label for="dz-{{ p.id }}">Przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku; puste, gdy nieznana). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu</label>
+                  <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
+                </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
