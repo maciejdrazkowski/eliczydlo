@@ -164,6 +164,15 @@ PODSTAWY_ZAMKNIECIA: dict[str, str] = {
     "ogloszenie_upadlosci": "dzień przed ogłoszeniem upadłości (art. 12 ust. 2 pkt 6 UoR)",
 }
 
+#: Te same kody w krótkiej postaci do etykiety okresu na listach: pełny opis z artykułem poszerzałby każdą listę.
+PODSTAWY_ZAMKNIECIA_KROTKO: dict[str, str] = {
+    "zakonczenie_dzialalnosci": "zakończenie działalności",
+    "przeksztalcenie": "przekształcenie",
+    "przejecie_jednostki": "przejęcie jednostki",
+    "podzial_lub_polaczenie": "podział albo połączenie",
+    "ogloszenie_upadlosci": "ogłoszenie upadłości",
+}
+
 
 def wymagaj_znanej_podstawy(podstawa: str | None) -> None:
     """Podstawa spoza listy `PODSTAWY_ZAMKNIECIA` odmawia. `None` (brak podstawy) przechodzi."""

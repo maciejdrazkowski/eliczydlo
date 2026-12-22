@@ -25,7 +25,6 @@ from eliczydlo.gui.screens import zamkniecia as ekran_modul
 from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.klienci import polecenia
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
@@ -587,8 +586,7 @@ def test_okno_pokazuje_podstawe_zamkniecia_na_liscie_okresow(
             ekran.odswiez()
         qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
         _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
-        opis = polecenia.PODSTAWY_ZAMKNIECIA_OKRESU["przeksztalcenie"]
-        assert f"zamknięcie: {opis}" in ekran._combo_okres.currentText()
+        assert ekran._combo_okres.currentText().endswith(", zamknięcie: przekształcenie)")
     finally:
         watek.zatrzymaj()
         watek.wait()

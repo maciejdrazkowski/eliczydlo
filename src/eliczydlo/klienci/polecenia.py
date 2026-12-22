@@ -10394,11 +10394,11 @@ PODSTAWY_ZAMKNIECIA_OKRESU: dict[str, str] = ksiegi_model.PODSTAWY_ZAMKNIECIA
 
 
 def _dopisek_podstawy_zamkniecia(podstawa: str | None) -> str:
-    """Etykieta okresu na liście (okno, strona, CIT, JPK, dziennik) pokazuje opis podstawy zamknięcia ksiąg.
+    """Etykieta okresu na liście (okno, strona, CIT, JPK, dziennik) pokazuje krótką nazwę podstawy zamknięcia.
     Bez podstawy dopisku nie ma. Kod spoza listy to błąd danych, więc słownik rzuca wyjątkiem, nie zgaduje."""
     if podstawa is None:
         return ""
-    return f", zamknięcie: {PODSTAWY_ZAMKNIECIA_OKRESU[podstawa]}"
+    return f", zamknięcie: {ksiegi_model.PODSTAWY_ZAMKNIECIA_KROTKO[podstawa]}"
 
 
 def liczba_miesiecy_okresu(data_od: date, data_do: date) -> int:

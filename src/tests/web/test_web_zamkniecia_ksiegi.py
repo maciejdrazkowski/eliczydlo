@@ -472,6 +472,5 @@ def test_strona_pokazuje_podstawe_zamkniecia_w_tabeli_okresow(
     zaloguj(klient, zegar)
     odp = klient.get(f"/zamkniecia?rok={ROK}")
     assert odp.status_code == 200
-    # Etykieta okresu w tabeli niesie opis podstawy zaraz przed numerem, po którym idzie potwierdzenie.
-    opis = polecenia.PODSTAWY_ZAMKNIECIA_OKRESU["przeksztalcenie"]
-    assert f"zamknięcie: {opis}), numer {okres_id}" in odp.text
+    # Etykieta okresu w tabeli niesie krótką nazwę podstawy zaraz przed numerem, po którym idzie potwierdzenie.
+    assert f"zamknięcie: przekształcenie), numer {okres_id}" in odp.text
