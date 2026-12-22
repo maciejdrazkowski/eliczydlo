@@ -341,6 +341,52 @@ def test_przyjecie_z_okna_zapisuje_kategorie_i_uzywany(
     assert (srodek["kategoria_samochodu"], srodek["uzywany"]) == (kategoria, int(uzywany))
 
 
+def test_przyjecie_z_okna_zapisuje_date_i_metode_degresywna(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Data inna niż dzisiejsza i metoda z okna. Składnik 491 ma w Wykazie 30 %, a degresywna przyjmuje tylko
+    # stawkę z Wykazu (art. 22k ust. 1), więc 30 % przechodzi i kolumny mają nieść dokładnie to, co wybrano.
+    import sqlite3
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    def _exec_wypelniony(self):
+        self._pole_nazwa.setText("Serwer")
+        self._pole_kst.setText("491")
+        self._data_przyjecia.setDate(QDate(2026, 3, 5))
+        self._pole_wartosc.setText("12 000,00")
+        self._pole_stawka.setText("30")
+        self._metoda.setCurrentIndex(self._metoda.findData("degresywna"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.PrzyjmijSrodekDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    ekran._przycisk_przyjmij.click()
+    qtbot.waitUntil(
+        lambda: any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.wyniki)
+        or any(i == _POL_LISTA_FAKTUR for i, _ in pomost_zadan.bledy),
+        timeout=5000,
+    )
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+    qtbot.waitUntil(lambda: any(i == _POL_PRZYJMIJ for i, _ in pomost_zadan.wyniki), timeout=5000)
+    assert pomost_zadan.bledy == [], pomost_zadan.bledy
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT data_przyjecia, metoda_amortyzacji, stawka_amortyzacji_roczna FROM srodek_trwaly"
+        ).fetchone()
+
+    srodek = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek is not None
+    assert srodek["data_przyjecia"] == "2026-03-05"
+    assert srodek["metoda_amortyzacji"] == "degresywna"
+    assert Decimal(srodek["stawka_amortyzacji_roczna"]) == Decimal("0.30")
+
+
 def test_zaksieguj_odpis_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
@@ -570,6 +616,73 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     wylaczenia = _z_dysku(sciezka_bazy, _odczyt_wylaczen)
     assert [Decimal(w["przychod"]) for w in wylaczenia] == [Decimal("3000")]
 
+def test_zbadz_skladnik_likwidacja_zapisuje_przyczyne_i_koszt_z_ekranu(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Przyczyna „inne” i powód „likwidacja” z okna. Laptop 12 000 zł, stawka 20 %, odpis w sierpniu to 200,00 zł
+    # (12 000 × 20 % / 12). Zbycie 20.08 bez przychodu: koszt to wartość niezamortyzowana 12 000 − 200 = 11 800,00 zł
+    # w kol. 15 wpisu KPiR, a przychód zostaje 0,00. Okno nie może podawać przyczyny „S” na sztywno.
+    import sqlite3
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zbadz.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._przyczyna.setCurrentIndex(self._przyczyna.findData("I"))
+        self._powod_innego.setCurrentIndex(self._powod_innego.findData("likwidacja"))
+        self._pole_dokument.setText("Protokół likwidacji nr 3/2026")
+        self._pole_przychod.setText("0,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
+    ):
+        ekran._przycisk_zbadz.click()
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        srodek = c.execute("SELECT przyczyna_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()
+        wpis = c.execute(
+            "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+            (srodek_id,),
+        ).fetchone()
+        return srodek, wpis
+
+    srodek, wpis = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek["przyczyna_zbycia"] == "I"
+    assert (Decimal(wpis["kol10_pozostale_przychody"]), Decimal(wpis["kol15_pozostale_wydatki"])) == (
+        Decimal("0"),
+        Decimal("11800"),
+    )
+
+
 def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -740,7 +853,8 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
 
     def _exec_wypelniony(self):
         self._rodzaj.setCurrentIndex(1)  # "środek trwały"
-        self._sposob.setCurrentIndex(1)  # pierwszy kod realny po "— nie zmieniaj —"
+        self._sposob.setCurrentIndex(self._sposob.findData("D"))  # darowizna, zgodnie z wydatkami zero
+        self._pole_data_nabycia.setText("2026-07-01")
         self._pole_dokument.setText("Faktura VAT nr 5/2026")
         self._pole_wydatki.setText("0,00")  # darowizna: wydatki na nabycie zero
         return QDialog.DialogCode.Accepted
@@ -770,6 +884,8 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["rodzaj_skladnika"] == "srodek_trwaly"
     assert srodek["dokument_przyjecia"] == "Faktura VAT nr 5/2026"
     assert srodek["wydatki_nabycia"] == "0.00"
+    assert srodek["sposob_nabycia"] == "D"
+    assert srodek["data_nabycia"] == "2026-07-01"
 
 def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
