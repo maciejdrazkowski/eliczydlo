@@ -913,3 +913,95 @@ def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
     assert ekran._tabela_podstaw.rowCount() == 0
     assert ekran._osoba_podstaw is None
     assert ekran._werdykt_podstaw.text() == modul_ekranu._ZDANIE_PODSTAWY_BEZ_OSOBY
+
+
+def _umowa_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return baza.execute(
+            "SELECT rodzaj, obowiazuje_od, obowiazuje_do, kod_tytulu, kup, pit2, ppk FROM umowa_placowa"
+        ).fetchall()
+    finally:
+        baza.close()
+
+
+def _zakres_umowy(sciezka_bazy) -> list[str]:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return sorted(w[0] for w in baza.execute("SELECT skladka FROM zakres_skladek_umowy").fetchall())
+    finally:
+        baza.close()
+
+
+def _wpisy_dziennika(sciezka_bazy, operacja: str) -> int:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return baza.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+    finally:
+        baza.close()
+
+
+def test_korekta_umowy_bez_zmian_zostawia_wiersz_i_zakres(qtbot, watek_z_umowa, monkeypatch):
+    """Korekta z okna bez zmiany pól: dialog wypełniony stanem umowy wysyła te same wartości. Wiersz umowy
+    i zakres składek zostają identyczne, a usługa zapisuje jeden wpis korekty (nie odmawia po cichu)."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    wiersz_przed = _umowa_w_bazie(sciezka_bazy)
+    zakres_przed = _zakres_umowy(sciezka_bazy)
+    assert len(wiersz_przed) == 1 and zakres_przed
+
+    monkeypatch.setattr(modul_ekranu._SkorygujUmoweDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    ekran._skoryguj_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_skorygowana") == 1, timeout=5000)
+    assert _umowa_w_bazie(sciezka_bazy) == wiersz_przed
+    assert _zakres_umowy(sciezka_bazy) == zakres_przed
+
+
+def test_zakonczenie_umowy_z_okna_ustawia_ostatni_dzien(qtbot, watek_z_umowa, monkeypatch):
+    """Zakończenie z okna: ostatni dzień 2026-12-31 wpisany w wierszu umowy od 2026-01-01 i jeden wpis dziennika."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+
+    def wypelnij_i_zatwierdz(self):
+        self._do.setText("2026-12-31")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._ZakonczUmoweDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._zakoncz_umowe()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "umowa_placowa_zakonczona") == 1, timeout=5000)
+    assert [w[1:3] for w in _umowa_w_bazie(sciezka_bazy)] == [("2026-01-01", "2026-12-31")]
+
+
+def test_dodanie_stopy_z_okna_zapisuje_okres_bez_konca(qtbot, watek_z_umowa, monkeypatch):
+    """Stopa wypadkowa z okna od 2026-01-01 bez końca: jeden wiersz `stopa_wypadkowa_platnika` z tym
+    początkiem i końcem NULL oraz jeden wpis dziennika zapisu stopy."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    def wypelnij_i_zatwierdz(self):
+        self._od.setText("2026-01-01")
+        self._do.setText("")
+        self._stopa.setText("1,67")
+        self._podstawa.setText("informacja ZUS, wpis testowy")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(modul_ekranu._DodajStopeDialog, "exec", wypelnij_i_zatwierdz)
+    ekran._dodaj_stope()
+
+    qtbot.waitUntil(lambda: _wpisy_dziennika(sciezka_bazy, "stopa_wypadkowa_zapisana") == 1, timeout=5000)
+    baza = db.polacz(sciezka_bazy)
+    try:
+        okresy = baza.execute("SELECT obowiazuje_od, obowiazuje_do FROM stopa_wypadkowa_platnika").fetchall()
+    finally:
+        baza.close()
+    assert okresy == [("2026-01-01", None)]
