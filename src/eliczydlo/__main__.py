@@ -3002,6 +3002,24 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "mk":
+            if args.mk_polecenie != "uzupelnij":
+                print("Podaj polecenie: uzupelnij.")
+                return 2
+            if args.faktura_zakup is None:
+                for zdanie in polecenia.zdania_zakupow_bez_mk_vat(
+                    cfg, conn, kontekst=_kontekst(cfg, "korekty-vat mk: lista")
+                ):
+                    print(zdanie)
+            else:
+                print(
+                    polecenia.uzupelnij_mk_zakupu_vat(
+                        cfg,
+                        conn,
+                        faktura_zakupu_id=args.faktura_zakup,
+                        kontekst=_kontekst(cfg, "korekty-vat mk uzupelnij"),
+                    )
+                )
         elif polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":
                 for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
@@ -21278,6 +21296,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
         "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
     )
+    kv_mk = korekty_vat_sub.add_parser(
+        "mk",
+        help="zakupy od dostawcy na metodzie kasowej (P_16 = 1 w XML) bez DokumentZakupu MK",
+    )
+    kv_mk_sub = kv_mk.add_subparsers(dest="mk_polecenie")
+    kv_mk_uzupelnij = kv_mk_sub.add_parser(
+        "uzupelnij",
+        help="dopisz MK i metodę kasową zakupowi; bez --faktura-zakup wypisz takie zakupy",
+    )
+    kv_mk_uzupelnij.add_argument(
+        "--faktura-zakup", type=int, default=None,
+        help="numer zakupu w programie; bez niego polecenie tylko wypisuje zakupy bez MK",
+    )
     kv_dane = korekty_vat_sub.add_parser(
         "dane-srodka", help="rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3)"
     )
@@ -28315,6 +28346,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "proporcja":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "mk":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
             if args.zrodlo_polecenie == "lista":

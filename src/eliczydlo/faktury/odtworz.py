@@ -904,23 +904,6 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
     return wynik
 
 
-def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
-
-    Zakup z KSeF bez pliku XML to `ZakupXmlError` (`faktury.zakup_bez_xml`) z opisem, co przywrócić: bez XML nie
-    wiadomo, czy odliczenie idzie z zapłaty, więc program nie zgaduje. Zakup spoza KSeF nie ma XML z zasady
-    (`sciezka_xml` pusta), więc brak pliku to `False`. Plik, który jest, a nie czyta się jako FA(3), to
-    `ZakupXmlError` z kodem `faktury.zakup_xml_nieczytelny`."""
-    zakup = _zakup(conn, faktura_zakupu_id)
-    cel = "czy sprzedawca rozlicza VAT metodą kasową (P_16)"
-    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
-        if zakup.zrodlo == "ksef":
-            raise _brak_xml_zakupu(zakup, cel)
-        return False
-    fa = _fa_zakupu(zakup, cel)
-    return _tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) == "1"
-
-
 def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:
     """Numery KSeF faktur korygowanych z XML faktury zakupu, po jednym na każdy `DaneFaKorygowanej`. `None` tam,
     gdzie XML nie podaje `NrKSeFFaKorygowanej` (korekta bez numeru KSeF). Pusta lista, gdy dokument nie jest
@@ -1014,6 +997,21 @@ def _fa_z_pliku(sciezka: Path) -> etree._Element:
     return fa
 
 
+def odpowiedz_p16_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool | None:
+    """Odpowiedź o metodę kasową dostawcy z XML zakupu (`P_16`, art. 21 ust. 1 ustawy o VAT): `True` dla 1, `False`
+    dla 2. `None`, gdy XML nie daje odpowiedzi: zakup spoza KSeF bez pliku, plik zniknął, nie czyta się jako FA(3)
+    albo `P_16` ma inną wartość. Brak odpowiedzi to nie `False`: wołający nie zgaduje MK i zostaje przy dotychczasowym
+    zachowaniu. Brak wiersza faktury to `ValueError`."""
+    zakup = _zakup(conn, faktura_zakupu_id)
+    if not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file():
+        return None
+    try:
+        fa = _fa_z_pliku(Path(zakup.sciezka_xml))
+    except ValueError:
+        return None
+    return {"1": True, "2": False}.get(_tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) or "")
+
+
 def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
     """Element `Fa` z pliku FA(3) faktury sprzedaży. Brak pliku albo zły XML to `ValueError` z powodem."""
     if not sciezka.is_file():
@@ -1025,6 +1023,15 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
         return _fa_z_pliku(sciezka)
     except ValueError as blad:
         raise ValueError(f"Plik XML {opis} ({sciezka}) {blad}") from blad
+
+
+def wymagaj_xml_zakupu_z_ksef(conn: sqlite3.Connection, faktura_zakupu_id: int, cel: str) -> None:
+    """Zakup z KSeF bez czytelnego XML to odmowa: bez XML nie wiadomo, `cel`, więc program nie zgaduje. Brak pliku albo
+    pusta ścieżka to `faktury.zakup_bez_xml`, plik, którego nie da się czytać jako FA(3), to
+    `faktury.zakup_xml_nieczytelny`. Zakup spoza KSeF (`zrodlo = 'poza_ksef'`) nie ma XML z zasady i tu nie odmawia."""
+    zakup = _zakup(conn, faktura_zakupu_id)
+    if zakup.zrodlo == "ksef":
+        _fa_zakupu(zakup, cel)
 
 
 class ZakupXmlError(VatJpkError, ValueError):

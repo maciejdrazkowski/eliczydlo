@@ -25,6 +25,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 ZERO = Decimal("0")
 
@@ -76,11 +77,14 @@ def _wstaw_fakture(
     data_przyjecia_ksef: str,
     rodzaj_faktury: str | None = None,
     data_nadania: str | None = None,
-    sciezka_xml: str = "x.xml",
+    sciezka_xml: str | None = None,
 ) -> int:
     """Faktura zakupu z KSeF. VAT nie wchodzi do kosztu (prawo do odliczenia
     pełne w domyślnym wywołaniu), więc koszt równa się `netto`. Dzień nadania numeru KSeF
     domyślnie równa się dacie wystawienia; od niego zależy miesiąc korekty."""
+    if sciezka_xml is None:
+        # Zakup z KSeF ma plik FA(3) na dysku: bez niego zasilanie odmawia (`faktury.zakup_bez_xml`). P_16 = 2.
+        sciezka_xml = plik_xml_zakupu(conn, f"zakup-{nr_ksef.replace('/', '_')}")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
