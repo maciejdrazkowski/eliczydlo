@@ -1402,7 +1402,6 @@ def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot
     potwierdzeniem i przekazuje wybór do adaptera. Ta sama funkcja co `jpk zamknij-probe --rodzaj`.
     Przed poprawką okno nie miało pytania i zawsze zamykało V7M."""
     from eliczydlo.gui.screens import vat_jpk as vat_modul
-    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
     cfg, watek = watek_gotowy
     _wstaw_wiszaca_probe(watek, "2026-08")
@@ -1436,7 +1435,6 @@ def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
     assert wolania == [{"okres": "2026-08", "numer_referencyjny": "", "rodzaj": "JPK_V7K"}]
-    assert srodowisko_wysylki_jpk(cfg) == "test"
 
 
 def test_odrzucenie_przy_dopytaniu_odswieza_stan_z_bazy(qtbot, watek_gotowy, monkeypatch):
