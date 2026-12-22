@@ -165,3 +165,24 @@ def test_rozdzial_odmawia_fakture_z_brutto_niedodatnim(conn):
         dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(zerowa, Decimal("230.00"))])
     assert blad_zerowej.value.kod == "bank.rozdzial_brutto_niedodatnie"
     assert _liczba_przydzialow(conn) == 0
+
+
+def test_rozdzial_odmawia_kwoty_z_ulamkiem_grosza_i_niedodatniej(conn):
+    # 1000,005 zl da w groszach 100000,5: int() obcinaloby ulamek po cichu. Suma przydzialow (1230,000) zgadza sie
+    # z wydatkiem, wiec odmowe daje dopiero walidacja kwot. Przydzial 0,00 zl tez jest odmowa, zanim pada suma.
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
+    pozycja = _wydatek(conn, kwota="-1230.00")
+
+    with pytest.raises(BankError) as ulamek:
+        dop.rozdziel_zaplate_zakupu(
+            conn, pozycja, przydzialy=[(faktura_1, Decimal("1000.005")), (faktura_2, Decimal("229.995"))]
+        )
+    assert ulamek.value.kod == "bank.rozdzial_kwota"
+
+    with pytest.raises(BankError) as zerowa:
+        dop.rozdziel_zaplate_zakupu(
+            conn, pozycja, przydzialy=[(faktura_1, Decimal("1230.00")), (faktura_2, Decimal("0"))]
+        )
+    assert zerowa.value.kod == "bank.rozdzial_kwota"
+    assert _liczba_przydzialow(conn) == 0

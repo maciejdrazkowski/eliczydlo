@@ -1424,6 +1424,14 @@ def rozdziel_zaplate_zakupu(
             "Ta sama faktura jest w rozdziale więcej niż raz. Połącz jej kwoty w jeden przydział.",
             kod="bank.rozdzial_powtorzona_faktura",
         )
+    for faktura_id, kwota_przydzialu in przydzialy:
+        # Kwota zapisywana w groszach jest liczbą całkowitą: ułamek grosza odrzucamy przed zapisem, a nie obcinamy.
+        if kwota_przydzialu <= 0 or kwota_przydzialu != kwota_przydzialu.quantize(_GROSZ):
+            raise BankError(
+                f"Przydział {kwota_przydzialu} dla faktury id={faktura_id} musi być dodatni i mieć "
+                "co najwyżej dwa miejsca po przecinku.",
+                kod="bank.rozdzial_kwota",
+            )
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
         if conn.execute(
@@ -1448,10 +1456,6 @@ def rozdziel_zaplate_zakupu(
             )
         data_wydatku = date.fromisoformat(pozycja["data_waluty"])
         for faktura_id, kwota_przydzialu in przydzialy:
-            if kwota_przydzialu <= 0:
-                raise BankError(
-                    f"Przydział faktury id={faktura_id} musi być dodatni.", kod="bank.rozdzial_kwota"
-                )
             faktura = conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
             if faktura is not None and _dec(faktura[0]) <= 0:
                 raise BankError(
