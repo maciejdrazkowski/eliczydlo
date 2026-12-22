@@ -175,7 +175,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_odnotowania.addStretch()
 
         # --- wpłata składek płatnika ---
-        self._pole_data_wplaty = QLineEdit(date.today().isoformat())
+        self._pole_data_wplaty = QLineEdit()
         self._pole_data_wplaty.setObjectName("dra_rca_data_wplaty")
         self._pole_data_wplaty.setToolTip("Data wpłaty (RRRR-MM-DD).")
         self._pole_kwota_wplaty = QLineEdit()
@@ -721,6 +721,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(wynik.komunikat)
+            # Zapamiętana kwota zostawiona w polu dałaby drugi zapis przy kolejnym kliknięciu.
+            self._pole_kwota_wplaty.clear()
             self._pole_uwagi_wplaty.clear()
             self._pole_plik_wplaty.clear()
         elif pole == _POL_NKUP:

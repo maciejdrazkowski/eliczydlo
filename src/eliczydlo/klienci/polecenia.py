@@ -7463,6 +7463,7 @@ def zapisz_dywidende(
     podstawa_zaliczki: Decimal | None = None,
     podzial_id: int | None = None,
     udzial: Decimal | None = None,
+    zysk_spoza_ryczaltu: bool = False,
 ) -> uslugi_dywidenda.WynikDywidendy:
     """„Dywidenda” i „Zaliczka na dywidendę”: wpis wypłaty wspólnikowi, podatek 19 % przy wypłacie
     i termin wpłaty (KSH art. 193-195, PIT art. 30a ust. 1 pkt 4). `cfg` mówi, czy podmiot jest
@@ -7481,6 +7482,7 @@ def zapisz_dywidende(
         podstawa_zaliczki=podstawa_zaliczki,
         podzial_id=podzial_id,
         udzial=udzial,
+        zysk_spoza_ryczaltu=zysk_spoza_ryczaltu,
     )
 
 
@@ -7488,7 +7490,7 @@ def stan_ryczaltu_dywidendy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int, kontekst: Kontekst
 ) -> uslugi_dywidenda.StanRyczaltu:
     """Kartoteka CIT na dzień wypłaty dywidendy i podziały zysku z ryczałtu do wyboru. Okno pokazuje
-    pola podziału i udziału tylko wtedy, gdy `ryczalt` jest prawdą. Czysty odczyt, `cfg` jak przy dywidendzie."""
+    pola podziału i udziału tylko wtedy, gdy `pola_podzialu` jest prawdą. Czysty odczyt, `cfg` jak przy dywidendzie."""
     return uslugi_dywidenda.stan_ryczaltu(cfg, conn, na_dzien=na_dzien, rok=rok)
 
 
@@ -7508,9 +7510,11 @@ def zapisz_odsetki_wspolnika(
     wspolnik: str,
     kwota: Decimal,
     data_wyplaty: date | None,
+    druga_wyplata: bool = False,
 ) -> uslugi_dywidenda.WynikOdsetek:
     """„Odsetki od pożyczki wspólnika”: wpis odsetek, które spółka wypłaca wspólnikowi, 19 % przy
-    wypłacie (PIT art. 30a ust. 1 pkt 1). `cfg` jak przy dywidendzie."""
+    wypłacie (PIT art. 30a ust. 1 pkt 1). `druga_wyplata` potwierdza drugą, odrębną wypłatę tego samego
+    dnia i kwoty. `cfg` jak przy dywidendzie."""
     return uslugi_dywidenda.zapisz_odsetki_wspolnika(
         cfg,
         conn,
@@ -7518,7 +7522,27 @@ def zapisz_odsetki_wspolnika(
         wspolnik=wspolnik,
         kwota=kwota,
         data_wyplaty=data_wyplaty,
+        druga_wyplata=druga_wyplata,
     )
+
+
+def wpisy_wspolnikow(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> tuple[uslugi_dywidenda.WpisWspolnika, ...]:
+    """Lista dywidend, zaliczek i odsetek z wypłatą w roku, z numerami do usunięcia. `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.wpisy_wspolnikow(cfg, conn, rok=rok)
+
+
+def usun_wpis_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    tabela: str,
+    wpis_id: int,
+) -> uslugi_dywidenda.WpisWspolnika:
+    """Usunięcie wpisu wypłaty wspólnikowi, ze śladem w dzienniku. `cfg` jak przy dywidendzie."""
+    return uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst, tabela=tabela, wpis_id=wpis_id)
 
 
 def zapisz_rezydencje_odbiorcy(
@@ -11726,6 +11750,8 @@ def odnotuj_zlozenie_dra_kedu(
     `'recznie'`: import i wysyłkę zrobił człowiek. Odmowa, gdy płatnik ma w tym miesiącu
     osoby zgłoszone albo plik DRA płatnika już leży na dysku: wtedy DRA składa płatnik
     (ta sama kontrola co CLI: `uslugi.zus.sprawdz_reczne_zlozenie`), a odmowa nie zostawia wpisu."""
+    # Data złożenia to pole wymagane: pusty tekst z okna to odmowa, a nie data domyślna.
+    dzien_zlozenia = _data_z_napisu(zlozono, "data złożenia")
     uslugi_zus.sprawdz_reczne_zlozenie(
         cfg,
         conn,
@@ -11738,7 +11764,7 @@ def odnotuj_zlozenie_dra_kedu(
         kontekst=kontekst,
         kanal=uslugi_zus.KANAL_ZLOZENIA,
         rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
-        zlozono=zlozono,
+        zlozono=dzien_zlozenia.isoformat(),
         status="wyslane",
         zrodlo="recznie",
         okres=okres,

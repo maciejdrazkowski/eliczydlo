@@ -15306,6 +15306,7 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
             podstawa_zaliczki=args.podstawa_zaliczki,
             podzial_id=args.podzial,
             udzial=args.udzial,
+            zysk_spoza_ryczaltu=args.zysk_spoza_ryczaltu,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15330,6 +15331,54 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wpisy = klienci_polecenia.wpisy_wspolnikow(
+            cfg, conn, kontekst=_kontekst(cfg, "place wyplaty-lista"), rok=args.rok
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not wpisy:
+        print(f"Brak wypłat wspólnikom z datą w {args.rok} r.")
+        return 0
+    for w in wpisy:
+        print(
+            f"{w.tabela} nr {w.id}: wypłata {w.data_wyplaty.isoformat()}, {w.rodzaj}, {w.wspolnik}, "
+            f"kwota {w.kwota:.2f} zł, podatek {w.pit:.2f} zł, wpłata do {w.termin_wplaty.isoformat()}"
+        )
+    return 0
+
+
+def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wpis = klienci_polecenia.usun_wpis_wspolnika(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place wyplata-usun"),
+            tabela=args.tabela,
+            wpis_id=args.id,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Usunięto wpis {wpis.id} ({wpis.tabela}): {wpis.wspolnik}, wypłata {wpis.data_wyplaty.isoformat()}, "
+        f"kwota {wpis.kwota:.2f} zł. Ślad usunięcia jest w dzienniku zdarzeń."
+    )
+    return 0
+
+
 def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 
@@ -15342,6 +15391,7 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
             wspolnik=args.wspolnik,
             kwota=args.kwota,
             data_wyplaty=args.wyplata,
+            druga_wyplata=args.druga_wyplata,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -24039,6 +24089,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--udzial", type=_procent, default=None, metavar="PROCENT",
         help="spółka na ryczałcie: udział wspólnika w zysku w procentach (art. 30a ust. 19 ustawy o PIT)",
     )
+    place_dywidenda.add_argument(
+        "--zysk-spoza-ryczaltu", action="store_true",
+        help="wypłata z zysku sprzed ryczałtu: bez pomniejszenia z art. 30a ust. 19 i bez podziału; wymagane, gdy "
+        "spółka ma podziały z ryczałtu, a wypłata ich nie wskazuje",
+    )
     place_odsetki = place_sub.add_parser(
         "odsetki-wspolnika",
         help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
@@ -24049,6 +24104,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
         help="dzień wypłaty odsetek; bez niego program odmawia",
     )
+    place_odsetki.add_argument(
+        "--druga-wyplata", action="store_true",
+        help="potwierdza drugą, odrębną wypłatę odsetek tego samego wspólnika, dnia i kwoty; bez tej flagi "
+        "taka wypłata to odmowa jako powtórka",
+    )
+    place_wyplaty = place_sub.add_parser(
+        "wyplaty-lista",
+        help="dywidendy, zaliczki i odsetki od pożyczki wspólnika z wypłatą w roku, z numerami do usunięcia",
+    )
+    place_wyplaty.add_argument("--rok", required=True, type=int, metavar="RRRR")
+    place_wyplata_usun = place_sub.add_parser(
+        "wyplata-usun",
+        help="usunięcie błędnego wpisu wypłaty wspólnikowi (nie w zamkniętym miesiącu, ze śladem w dzienniku)",
+    )
+    place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
+    place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
     from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 
     place_pozyczka = place_sub.add_parser(
@@ -24536,7 +24607,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KWOTA",
         help="AWARYJNIE: przychód z zeznania/obliczenia podatku za rok (rok składania "
         "minus 2), 0 gdy za ten rok nic nie złożono; bez niej kwota idzie z "
-        "config.toml [jpk] kwota_przychodu_2024 (tylko gdy rok kwoty to 2024). "
+        "config.toml [jpk] kwota_przychodu_{rok kwoty} (rok składania minus 2). "
         "Argument zostaje w historii powłoki",
     )
     edeklaracje_wyslij_parser.add_argument(
@@ -25668,6 +25739,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_dywidenda(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
+        if args.place_polecenie == "wyplaty-lista":
+            return _polecenie_place_wyplaty_lista(args)
+        if args.place_polecenie == "wyplata-usun":
+            return _polecenie_place_wyplata_usun(args)
         if args.place_polecenie == "pozyczka-wspolnika":
             return _polecenie_place_pozyczka_wspolnika(args)
         if args.place_polecenie == "pit8":

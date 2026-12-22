@@ -38,8 +38,8 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
-from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
+from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.ksiegi import ksiega_glowna as ksiegi_ksiega_glowna
@@ -404,9 +404,11 @@ def stornuj_dekret(
     storna czarnego nie ma jako ścieżki ani tutaj, ani w
     `ksiegi.dziennik`.
 
-    Storno zdejmuje też skutki w rozrachunkach (domknięcie otwartych, cofnięcie
-    rozliczeń wpłaty), tą samą drogą co storno dokumentu, więc CLI, okno i strona
-    dają ten sam stan ksiąg."""
+    Storno zdejmuje też to, co wisi na dekrecie (domknięcie otwartych rozrachunków,
+    zdjęcie rozliczeń, których zapisem jest ten dekret, odpięcie listy płac), tą samą
+    drogą co storno dokumentu (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno
+    i strona dają ten sam stan ksiąg. Rozrachunek z tego dekretu zdjęty choćby
+    częściowo wpłatą albo zapłatą to odmowa przed zapisem."""
     # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
     # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
     powiazany = conn.execute(

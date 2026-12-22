@@ -23,6 +23,7 @@ from lxml import etree
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
 from eliczydlo.klienci import polecenia as klienci_polecenia
+from eliczydlo.ksiegi import rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -203,6 +204,10 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     assert _saldo(conn, "221") == Decimal("-207.00")
     assert _saldo(conn, "700") == Decimal("-900.00")
     assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("492.00")
+    # Stary rozrachunek zostaje zamknięty po stornie obu dekretów: otwarte jest tylko 492 z korekty.
+    assert [(r.id, r.pozostalo) for r in rozrachunki.rozrachunki(conn, tylko_otwarte=True)] == [
+        (korekta.rozrachunek_id, Decimal("492.00"))
+    ]
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()

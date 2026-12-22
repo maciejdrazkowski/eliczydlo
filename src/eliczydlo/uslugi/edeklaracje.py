@@ -28,10 +28,10 @@ pamięci.
 ## Dane autoryzujące
 
 NIP, imię, nazwisko i data urodzenia pochodzą z konfiguracji. Kwota
-przychodu też, z `[jpk] kwota_przychodu_2024` (ta sama kwota co dla
-JPK_V7M), ale tylko gdy rok kwoty (rok składania minus 2) to 2024; dla
-innego roku wołający musi ją podać (bez wartości domyślnej). Nic z tego nie
-trafia do dziennika, UPO ani komunikatów."""
+przychodu też, z `[jpk] kwota_przychodu_{rok kwoty}` (ta sama kwota co dla
+JPK_V7M; rok kwoty to rok składania minus 2). Wołający może ją podać zamiast
+configu, bez wartości domyślnej. Nic z tego nie trafia do dziennika, UPO ani
+komunikatów."""
 
 from __future__ import annotations
 
@@ -70,9 +70,6 @@ __all__ = [
 
 KANAL = "edeklaracje"
 
-#: Rok kwoty, dla którego konfiguracja ma klucz (`[jpk] kwota_przychodu_2024`).
-_ROK_KWOTY_W_KONFIGURACJI = 2024
-
 # Numer referencyjny trafia do nazwy pliku UPO, a przychodzi też z CLI
 # (`--numer`): tylko litery i cyfry, żeby nie dało się wyjść z katalogu.
 _WZORZEC_REF = re.compile(r"^[0-9A-Za-z]{1,64}$")
@@ -102,23 +99,36 @@ class WynikWyslania:
     #: Przyczyna, gdy bramka wydała UPO, ale pliku nie udało się zapisać.
     blad_zapisu_upo: str | None = None
 
+    @property
+    def stan(self) -> str:
+        """Stan wyniku dla CLI, okna i strony, sprawdzany w tej kolejności: `przyjete`,
+        `blad_zapisu_upo` (bramka przyjęła, plik UPO nie zapisany), `odrzucone`,
+        `blad_zadania` (kod 1xx, nie odrzucenie), `upo_niedostepne` (200 bez UPO),
+        `w_trakcie`, a dla reszty kodów (np. 300, 5xx) `nieobslugiwany`. Worker
+        wysyła tę właściwość razem z polami, więc strona czyta ją z tego samego słownika."""
+        if self.przyjete:
+            return "blad_zapisu_upo" if self.blad_zapisu_upo is not None else "przyjete"
+        if self.odrzucone:
+            return "odrzucone"
+        if self.blad_zadania:
+            return "blad_zadania"
+        if self.upo_niedostepne:
+            return "upo_niedostepne"
+        if self.w_trakcie:
+            return "w_trakcie"
+        return "nieobslugiwany"
+
 
 def dane_autoryzujace_z_konfiguracji(
     cfg: Konfiguracja, kwota_przychodu: str | None, *, rok_skladania: int
 ) -> DaneAutoryzujace:
     """NIP firmy (zeznanie PIT-36L ma w `Podmiot1` NIP), imię, nazwisko i
     data urodzenia z `[podatnik]`. Kwota od wołającego, a gdy jej nie poda
-    (`None`), z `[jpk] kwota_przychodu_2024`, o ile rok kwoty to 2024. Brak
-    klucza w konfiguracji to `KonfiguracjaError`, nigdy wartość domyślna."""
+    (`None`), z `[jpk] kwota_przychodu_{rok kwoty}` (rok kwoty to rok składania
+    minus 2). Brak klucza albo pustej wartości to `KonfiguracjaError` z nazwą
+    tego klucza, nigdy wartość domyślna."""
     if kwota_przychodu is None:
-        rok_kwoty = bramka.rok_kwoty_autoryzujacej(rok_skladania)
-        if rok_kwoty != _ROK_KWOTY_W_KONFIGURACJI:
-            raise NieprawidloweDaneError(
-                f"Kwota autoryzująca dotyczy roku {rok_kwoty}, a config.toml ma "
-                f"tylko [jpk] kwota_przychodu_{_ROK_KWOTY_W_KONFIGURACJI}. Podaj "
-                "kwotę przychodu za ten rok w --kwota-przychodu.", kod="edeklaracje.dane_autoryzujace"
-            )
-        kwota_przychodu = cfg.kwota_przychodu_2024
+        kwota_przychodu = cfg.kwota_przychodu_za_rok(bramka.rok_kwoty_autoryzujacej(rok_skladania))
     try:
         kwota = Decimal(kwota_przychodu.strip().replace(",", "."))
     except InvalidOperation:
