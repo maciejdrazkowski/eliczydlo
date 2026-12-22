@@ -437,6 +437,25 @@ def test_wycofana_dostawa_nie_wchodzi_do_jpk(cfg, conn):
     assert _wiersze_xml(_jpk(conn, cfg, "2026-10").xml_bytes, "ZakupWiersz") == []
 
 
+def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
+    """Eksport zakupu pomija wycofany wiersz (`anulowany_powod IS NULL`), ale plik zostaje, dopóki go nie zapisze
+    `eksportuj_po_zmianie`. Dostawa z 5.10.2026 wycofana 4.01.2027: plik za 2026 (rok dostawy) i za 2027 (rok storna)
+    ma być zapisany od nowa bez numeru DE-0001. Storno w 2027 wymaga remanentu początkowego tego roku."""
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    wynik = _dodaj(cfg, conn)
+    katalog = cfg.sciezka("eksport")
+    uslugi_eksport.eksportuj_po_zmianie(cfg, conn, 2026)
+    assert "DE-0001" in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 2), wartosc=Decimal("0"))
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2027-01-04")
+
+    assert "storno kosztu w KPiR w 2027-01" in komunikat
+    assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2026.csv").read_text(encoding="utf-8")
+    assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
+
+
 def test_ta_sama_faktura_po_wycofaniu_wchodzi_ponownie(cfg, conn):
     wynik = _dodaj(cfg, conn)
     _wycofaj(cfg, conn, wynik.faktura_zakupu_id)

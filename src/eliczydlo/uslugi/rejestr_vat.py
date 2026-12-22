@@ -40,6 +40,7 @@ from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import raport_kasy, towar_art17, wewnetrzny
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -813,6 +814,10 @@ def wycofaj_dostawe_art17(
             towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
             okres_vat = obowiazek[:7]
             jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_vat)
+        # Wycofany wiersz znika z eksportu zakupu (`anulowany_powod IS NULL`), więc plik za rok dostawy i za rok
+        # storna trzeba zapisać od nowa, zanim wołający dostanie komunikat.
+        for rok in sorted({int(obowiazek[:4]), dzien.year}):
+            eksportuj_po_zmianie(cfg, conn, rok)
     return _komunikat_anulowania(
         f"Wycofano dostawę z faktury {numer}: wiersze rejestru VAT za {okres_vat} oznaczone, "
         f"storno kosztu w KPiR w {okres_storna}.",
