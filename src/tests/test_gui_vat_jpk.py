@@ -578,8 +578,8 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 ):
     """Stan 6: bramka JPK
     nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
-    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i re-raise'uje
-    `httpx.ConnectError` bez zmiany typu — dokładnie ta ścieżka, którą
+    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i oddaje
+    `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY` — dokładnie ta ścieżka, którą
     `EkranVatJpk._blad` musi odróżnić od zwykłego błędu domenowego.
 
     Sprawdzone: (1) żadne modalne okno błędu się NIE pokazuje — trwałe
@@ -679,7 +679,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 
     # `watek.conn` bezpośrednio: to kliknięcie kończy się `_blad` (bramka
     # nie odpowiedziała), a `_blad` dla `_POL_WYSLIJ` w `screens/vat_jpk.py`
-    # (gałąź `httpx.RequestError`) tylko ustawia trwałe zdanie na ekranie —
+    # (gałąź `KOD_WYNIK_NIEZNANY`) tylko ustawia trwałe zdanie na ekranie —
     # nie zleca żadnego kolejnego zadania. Patrz komentarz przy
     # analogicznym odczycie wyżej w tym pliku.
     watek.conn.row_factory = sqlite3.Row
@@ -1467,7 +1467,7 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
     ekran._blad(
         vat_modul._POL_WYSLIJ,
-        httpx.ConnectError("zerwane połączenie", request=httpx.Request("POST", "https://bramka.test")),
+        VatJpkError("Wynik wysyłki JPK za 2026-10 jest nieznany.", kod=uslugi_jpk.KOD_WYNIK_NIEZNANY),
     )
 
     assert ekran._okres_stanu == "2026-10"

@@ -33,14 +33,14 @@ tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
 
 Jedyne wywołanie sieciowe na tym ekranie to `_wyslij` (wysyłka JPK_V7M do
 e-bramki MF) — rejestry, generacja plików i uzgodnienie czytają wyłącznie
-bazę lokalną. Gdy bramka nie odpowiada (`httpx.RequestError` — zerwane
-połączenie, timeout, DNS), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
+bazę lokalną. Gdy bramka nie odpowiada (zerwane połączenie, timeout, DNS;
+usługa oddaje `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY`), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
 OTWARTĄ (`proba_wysylki_jpk.zakonczono_ts IS NULL`) zamiast zapisać wynik —
 program nie wie, czy żądanie dotarło do urzędu (komentarz w
 `uslugi/jpk.py`: timeout i zerwane połączenie wyglądają po stronie klienta
 identycznie). `_blad` odróżnia to od zwykłej odmowy bramki (`jpk.bramka`)
 (bramka ODPOWIEDZIAŁA odrzuceniem i zapisuje wiersz 'odrzucone' w
-`jpk_v7m_wysylka`, to zwykły błąd domenowy, stan 5; próba zostaje otwarta): dla `httpx.RequestError`
+`jpk_v7m_wysylka`, to zwykły błąd domenowy, stan 5; próba zostaje otwarta): dla `KOD_WYNIK_NIEZNANY`
 ekran NIE pokazuje modalnego okna, tylko trwałe zdanie przy przycisku
 `Wyślij do e-bramki` i wyłącza go, żeby nie dać wysłać na ślepo drugi raz.
 Rejestry i wygenerowany plik XML zostają na ekranie bez zmian — to dane
@@ -50,7 +50,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -95,6 +94,7 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.uslugi.jpk import (
+    KOD_WYNIK_NIEZNANY,
     NAZWA_NALICZONEGO_MIESIACA,
     UWAGA_SRODOWISKO_TEST,
     WynikWysylkiIZapisu,
@@ -1491,8 +1491,8 @@ class EkranVatJpk(QWidget):
             self._ustaw_przyciski_generowania()
         elif id_polecenia == _POL_WYSLIJ:
             # Stan 6 (docstring modułu): bramka nie ODPOWIEDZIAŁA wcale —
-            # `httpx.RequestError` i jego podklasy (`ConnectError`,
-            # `TimeoutException`, ...) — odróżnione od odmowy `jpk.bramka`,
+            # usługa oddaje wtedy `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY`,
+            # odróżniony od odmowy `jpk.bramka`,
             # które opisuje ODPOWIEDŹ bramki (odrzucenie), zawsze już
             # zapisaną w `jpk_v7m_wysylka`. Tylko ten pierwszy przypadek
             # dostaje trwałe zdanie na ekranie zamiast modalnego okna —
@@ -1500,7 +1500,7 @@ class EkranVatJpk(QWidget):
             zlecona = self._zlecona_wysylka
             if zlecona is not None:
                 okres, rodzaj = zlecona
-                if isinstance(wyjatek, httpx.RequestError):
+                if getattr(wyjatek, "kod", None) == KOD_WYNIK_NIEZNANY:
                     self._pokaz_wysylke_nierozstrzygnieta(wyjatek, okres=okres, rodzaj=rodzaj)
                     return
                 # Inne błędy zostawiają próbę otwartą albo nie, zależnie od miejsca awarii w `uslugi.jpk`:
