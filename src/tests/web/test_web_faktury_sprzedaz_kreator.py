@@ -703,11 +703,11 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
 def test_fp_dla_nabywcy_z_zagranicznym_identyfikatorem_przechodzi_do_podsumowania(
     klient, csrf_sesji, ustawienia, forma_prawna
 ):
-    """Nabywca z identyfikatorem spoza UE (`nr_id`) z FP przechodzi przy stawce 23 %, którą raport kasy niesie.
-    Domyślne `zw` z `_formularz` z FP to odmowa (raport kasy zw nie niesie), więc ten test ustawia 23 %."""
+    """Art. 106b ust. 5 ustawy o VAT: paragon niesie numer nabywcy (tu identyfikator spoza UE, `nr_id`), więc faktura
+    do paragonu przechodzi do podsumowania. Przed poprawką podsumowanie odmawiało z 400 przed zadaniem."""
     dane = _formularz(
         csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
-        faktura_do_paragonu="tak", tryb_vat="vat", poz_stawka_vat=["23", "23"],
+        faktura_do_paragonu="tak",
     )
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)

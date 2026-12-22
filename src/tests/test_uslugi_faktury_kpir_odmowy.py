@@ -52,17 +52,6 @@ def _rejestrator(zapytania: list[str]):
     return obsluga
 
 
-def _zbuduj_fp(numer: str) -> DaneFaktury:
-    """Faktura do paragonu w stawce 23 %: raport kasy niesie tylko 23, 8 i 5 %, więc FP ze `zw` to odmowa."""
-    baza = _zbuduj_dane(numer)
-    return replace(
-        baza,
-        faktura_do_paragonu=True,
-        tryb_vat="vat",
-        pozycje=tuple(replace(p, stawka_vat="23") for p in baza.pozycje),
-    )
-
-
 def _na_daty(sprzedaz: date, wystawienie: date):
     def zbuduj(numer: str) -> DaneFaktury:
         return replace(_zbuduj_dane(numer), data_sprzedazy=sprzedaz, data_wystawienia=wystawienie)
@@ -186,7 +175,7 @@ def test_korekta_zaliczki_nie_trafia_na_liste_niezaksiegowanych(conn, cfg, konte
 def test_faktura_do_paragonu_nie_idzie_do_kpir_ani_na_liste(conn, cfg, kontekst):
     """FP 1234,56 zł netto: przychód jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR),
     więc zero wpisów KPiR, wiersz rejestru VAT jest, a lista braków pusta."""
-    zbuduj = _zbuduj_fp
+    zbuduj = lambda numer: replace(_zbuduj_dane(numer), faktura_do_paragonu=True)  # noqa: E731
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
@@ -213,7 +202,7 @@ def test_faktura_do_paragonu_nie_idzie_do_kpir_ani_na_liste(conn, cfg, kontekst)
 
 
 def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
-    zbuduj = _zbuduj_fp
+    zbuduj = lambda numer: replace(_zbuduj_dane(numer), faktura_do_paragonu=True)  # noqa: E731
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         fp = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
@@ -253,6 +242,50 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
     conn.row_factory = None
     assert typ["typ_dokumentu"] == "FP"
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac(conn, cfg, kontekst):
+    """FP w stawce 0 powstała, zanim przygotowanie formularza zaczęło odmawiać. Reguła stawek FP nie siedzi
+    w `DaneFaktury`, więc taka faktura odtwarza się z bazy, korekta ją przyjmuje i dziedziczy flagę FP."""
+    def zbuduj(numer: str) -> DaneFaktury:
+        baza = _zbuduj_dane(numer)
+        return replace(
+            baza,
+            faktura_do_paragonu=True,
+            tryb_vat="vat",
+            pozycje=tuple(replace(p, stawka_vat="0") for p in baza.pozycje),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        fp = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            zbuduj,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+        odtworzona = faktury_odtworz.odtworz_z_bazy(conn, fp.wystawienie.faktura_id)
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=fp.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie sprzedaży",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert (odtworzona.faktura_do_paragonu, odtworzona.pozycje[0].stawka_vat) == (True, "0")
+    assert kor.kpir_wpis_id is None
+    assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
+    assert kor.dane.pozycje[0].stawka_vat == "0"
 
 
 def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kontekst):

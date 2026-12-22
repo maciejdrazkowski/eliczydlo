@@ -6,8 +6,8 @@ Reguły sprawdzane obserwowalnym skutkiem:
 - faktura do paragonu (FP) jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE (art. 106b ust. 5
   ustawy o VAT: paragon niesie numer nabywcy), a także dla konsumenta (`brak_id`); FP nie jest odmawiana wg rodzaju
   identyfikatora, bo program nie sprawdza paragonu, tylko przyjmuje oznaczenie FP;
-- FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %); inna stawka to odmowa przed numerem, bo jej kwota
-  nie trafiłaby do deklaracji;
+- w trybie `vat` FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %); inna stawka to odmowa przed numerem, bo
+  jej kwota nie trafiłaby do deklaracji; w zwolnieniu (`zwolniony_113`) FP niesie `zw`;
 - formularz zamienia pusty NIP przy `brak_id` na pusty napis, a NIP przy `brak_id`
   i brak NIP przy `nip` to odmowa, nie wartość domyślna."""
 
@@ -225,41 +225,60 @@ def test_formularz_fp_jako_napis_to_odmowa():
         )
 
 
-_NABYWCA_PL = Podmiot(nip="1111111111", nazwa="Anna Nowak", adres_l1="ul. X 1", adres_l2="00-000 X")
+def _pozycje_ze_stawka(stawka: str):
+    return pozycje_z_wierszy((WierszPozycji(nazwa="Towar", ilosc="1", jm="szt", cena_netto="1000", stawka_vat=stawka),))
+
+
+_NABYWCA_VAT_UE = {"nabywca_rodzaj_id": "vat_ue", "nabywca_nip": "123456789", "nabywca_kod_kraju": "DE"}
+_NABYWCA_NR_ID = {"nabywca_rodzaj_id": "nr_id", "nabywca_nip": "123456789", "nabywca_kod_kraju": "US"}
+_NABYWCA_NIP = {"nabywca_rodzaj_id": "nip", "nabywca_nip": "1111111111"}
 
 
 @pytest.mark.parametrize(
-    ("stawka", "nabywca", "nadpisania"),
+    ("stawka", "nabywca"),
     [
-        (
-            "0 WDT",
-            Podmiot(nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"),
-            {},
-        ),
-        (
-            "np II",
-            Podmiot(nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"),
-            {},
-        ),
-        (
-            "0 EX",
-            Podmiot(nip="123456789", nazwa="Muster Inc", adres_l1="Main St 1", adres_l2="New York", kod_kraju="US", rodzaj_id="nr_id"),
-            {},
-        ),
-        (
-            "np I",
-            Podmiot(nip="123456789", nazwa="Muster Inc", adres_l1="Main St 1", adres_l2="New York", kod_kraju="US", rodzaj_id="nr_id"),
-            {"nabywca_rozlicza_podatek": True},
-        ),
-        ("0", _NABYWCA_PL, {}),
-        ("zw", _NABYWCA_PL, {"tryb_vat": "zwolniony_113"}),
+        ("0 WDT", _NABYWCA_VAT_UE),
+        ("np II", _NABYWCA_VAT_UE),
+        ("0 EX", _NABYWCA_NR_ID),
+        ("np I", _NABYWCA_NR_ID),
+        ("0", _NABYWCA_NIP),
+        # W trybie `vat` stawki `zw` nie ma; FP ze `zw` przechodzi tylko w zwolnieniu (test niżej).
+        ("zw", _NABYWCA_NIP),
     ],
 )
-def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabywca, nadpisania):
-    """Raport kasy przyjmuje tylko 23, 8 i 5 %. Wiersz FP nie wchodzi do sum deklaracji, więc stawka spoza raportu
-    zgubiłaby kwotę. Odmowa dotyczy każdego nabywcy, nie tylko konsumenta czy VAT UE."""
-    with pytest.raises(ValueError, match="raport kasy nie niesie takiej sprzedaży"):
-        _dane(nabywca, faktura_do_paragonu=True, pozycje=(_pozycja(stawka),), **nadpisania)
+def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabywca):
+    """Odmowa przed numerem dla każdej stawki spoza raportu kasy w trybie `vat`. Nabywcy są dobrani tak, żeby
+    kontrole nabywcy przechodziły, więc odmowa idzie z reguły FP."""
+    with pytest.raises(BladFormularzaFakturyError, match="raport kasy nie niesie takiej sprzedaży"):
+        przygotuj_dane_faktury(
+            _pola(faktura_do_paragonu=True, **nabywca), _pozycje_ze_stawka(stawka), rok_rozpoczecia_dzialalnosci=2026
+        )
+
+
+def test_odmowa_fp_mowi_ze_sprzedazy_nie_wpisuje_sie_drugi_raz_do_kpir():
+    with pytest.raises(BladFormularzaFakturyError) as blad:
+        przygotuj_dane_faktury(
+            _pola(faktura_do_paragonu=True, **_NABYWCA_NIP), _pozycje_ze_stawka("0"), rok_rozpoczecia_dzialalnosci=2026
+        )
+
+    assert blad.value.pole == "faktura do paragonu"
+    assert "Sprzedaży z tej faktury nie wpisuje się drugi raz z raportu fiskalnego do KPiR (w spółce do ksiąg)." in (
+        blad.value.komunikat
+    )
+
+
+def test_formularz_fp_ze_zw_w_zwolnieniu_przechodzi():
+    """Zwolniony (art. 113) nie składa JPK_V7M, więc FP ze `zw` nie gubi kwoty w deklaracji: odmowy nie ma."""
+    zbuduj = przygotuj_dane_faktury(
+        _pola(tryb_vat="zwolniony_113", faktura_do_paragonu=True),
+        _pozycje_ze_stawka("zw"),
+        rok_rozpoczecia_dzialalnosci=2025,
+    )
+
+    dane = zbuduj("FV/2026/6")
+
+    assert (dane.tryb_vat, dane.faktura_do_paragonu) == ("zwolniony_113", True)
+    assert dane.pozycje[0].stawka_vat == "zw"
 
 
 def test_formularz_fp_z_wdt_to_odmowa_przed_numerem():

@@ -49,6 +49,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajIdentyfikatora,
     TrybVAT,
+    sprawdz_fakture_do_paragonu,
 )
 
 if TYPE_CHECKING:
@@ -132,8 +133,9 @@ class PolaFaktury:
     nabywca_kod_kraju: str = "PL"
     nabywca_rodzaj_id: str = "nip"
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
-    #: do sum deklaracji. Dla każdego nabywcy (NIP, VAT UE, identyfikator spoza UE, konsument `brak_id`),
-    #: ale tylko przy stawkach 23, 8 i 5 %: raport kasy niesie tylko te stawki, inna stawka to odmowa.
+    #: do sum deklaracji. Dla każdego nabywcy (NIP, VAT UE, identyfikator spoza UE, konsument `brak_id`).
+    #: W trybie `vat` stawki 23, 8 i 5 % (raport kasy niesie tylko te); w `zwolniony_113` stawka `zw`.
+    #: Inna stawka to odmowa przed numerem.
     faktura_do_paragonu: bool = False
     #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to
     #: zwykła faktura. Numer EX i zgodność z profilem sprawdza `uslugi.sme` przed numerem.
@@ -449,6 +451,10 @@ def przygotuj_dane_faktury(
             "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}.")
 
     stawki = {p.stawka_vat for p in pozycje}
+    try:
+        sprawdz_fakture_do_paragonu(pola.faktura_do_paragonu, tryb, stawki)
+    except ValueError as e:
+        raise BladFormularzaFakturyError("faktura do paragonu", str(e)) from e
     rozlicza = _tak_nie("nabywca rozlicza podatek", pola.nabywca_rozlicza_podatek)
     if "np I" in stawki and rozlicza is None:
         raise BladFormularzaFakturyError(
