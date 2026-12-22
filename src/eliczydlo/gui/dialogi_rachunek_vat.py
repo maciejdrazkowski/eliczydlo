@@ -251,7 +251,14 @@ class DialogRachunekVat(QDialog):
         uklad.addWidget(self._komunikat)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_LISTA_WNIOSKOW, _POL_LISTA_OBNIZEN, _POL_WNIOSEK, _POL_POSTANOWIENIE, _POL_OBNIZENIE):
+        for pole in (
+            _POL_LISTA_WNIOSKOW,
+            _POL_LISTA_OBNIZEN,
+            _POL_WNIOSEK,
+            _POL_POSTANOWIENIE,
+            _POL_OBNIZENIE,
+            _POL_USUN_OBNIZENIE,
+        ):
             self._watek.router_bledow.zarejestruj(pole, self._blad)
 
     @staticmethod
