@@ -85,6 +85,8 @@ MAPA: dict[str, Wpis] = {
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
     "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "ustaw_srodowisko_offline": Wpis("faktury_sprzedaz", "2"),
+    # Rodzaj towar/usługa pozycji z załącznika nr 15 na wystawionej fakturze: okno, strona i CLI wołają tę samą usługę.
+    "ustaw_rodzaj_zal15_faktury": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),

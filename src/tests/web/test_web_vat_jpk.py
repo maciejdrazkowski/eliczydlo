@@ -344,8 +344,8 @@ def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
 
 
 def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto, zegar, ustawienia, baza_ksiegowa):
-    """Wyłączeń z metody kwartalnej program nie sprawdzi (dostawy towarów z załącznika 15 powyżej 50 000 zł
-    w miesiącu, naruszenie art. 19a Prawa przedsiębiorców): ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
+    """Naruszenia art. 19a Prawa przedsiębiorców (wyłączenie z metody kwartalnej) program nie sprawdzi:
+    ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
     zaloguj(klient, zegar)
     podatki_profil.zapisz(
         baza_ksiegowa,
@@ -359,7 +359,7 @@ def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto,
     )
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert strona.status_code == 200
-    assert "NIE sprawdza dostaw towarów z załącznika nr 15" in strona.text
+    assert "NIE sprawdza naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym" in strona.text
 
 
 def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, ustawienia, baza_ksiegowa):

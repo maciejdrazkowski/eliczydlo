@@ -112,6 +112,38 @@ def test_zmiana_po_okresie_a_przed_wytworzeniem_uzywa_nowego(conn):
     assert wynik.kod_urzedu_skarbowego == "9999"
 
 
+def test_zmiana_po_okresie_o_tym_samym_kodzie_co_w_okresie_nie_rusza_urzedu(conn):
+    """Art. 18a rusza urząd tylko wtedy, gdy zdarzenie po okresie zmienia właściwość. Przeprowadzka
+    15.06.2026 z 1435 na 1436 jest W TRAKCIE roku. Profil od 1.01.2027 z tym samym kodem 1436 nie jest takim
+    zdarzeniem: JPK za 2026 dostaje urząd z 1 stycznia 2026, czyli 1435."""
+    id_a = _zapisz(conn, obowiazuje_od=_PIERWSZY, kod_urzedu_skarbowego="1435")
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 6, 15),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1436",
+        nazwa_urzedu="Urząd B",
+        adres_urzedu="ul. B 1",
+    )
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1436",
+        nazwa_urzedu="Urząd B",
+        adres_urzedu="ul. B 1",
+    )
+
+    wynik = profil.obowiazujacy_dla_okresu(conn, date(2026, 1, 1), date(2026, 12, 31), date(2027, 2, 10))
+
+    assert wynik.id == id_a
+    assert wynik.kod_urzedu_skarbowego == "1435"
+
+
 def test_dwie_zmiany_po_obu_stronach_granicy_zwraca_najnowsza(conn):
     """Test rozstrzygający: odróżnia regułę dwupoziomową od obu jej
     uproszczeń. "Zawsze pierwszy dzień okresu" zwróciłby A. "Zawsze dzień
@@ -150,10 +182,12 @@ def test_dwie_zmiany_po_obu_stronach_granicy_zwraca_najnowsza(conn):
 
 
 def test_brak_profilu_na_pierwszy_dzien_okresu_rzuca(conn):
+    """Dzień wytworzenia 20.03.2026 JEST objęty profilem, więc jedyną przyczyną odmowy jest brak profilu
+    1.01.2026. Bez tej odmowy funkcja wzięłaby urząd z 20.03 i nie zgłosiłaby błędu."""
     _zapisz(conn, obowiazuje_od=date(2026, 3, 1), kod_urzedu_skarbowego="1435")
 
-    with pytest.raises(PodatkiError):
-        profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 2, 20))
+    with pytest.raises(PodatkiError, match="2026-01-01"):
+        profil.obowiazujacy_dla_okresu(conn, _PIERWSZY, _OSTATNI, date(2026, 3, 20))
 
 
 def test_brak_profilu_na_dzien_wytworzenia_rzuca(conn):
@@ -307,6 +341,69 @@ def test_zaplanuj_zmiane_metody_w_srodku_kwartalu_odmawia(conn):
 
 
 def test_zaplanuj_zmiane_metody_od_poczatku_kwartalu_przechodzi(conn):
+    """Powrót po 4 pełnych kwartałach z deklaracjami kwartalnymi (art. 99 ust. 4 ustawy o VAT): kwartalna
+    od 1.01.2026 obejmuje Q1-Q4 2026, więc miesięczna od 1.01.2027. Grudzień 2026 nadal kwartalny."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+
+    assert profil.jpk_kwartalny(conn, "2026-12", _OD_DZIALALNOSCI) is True
+    assert profil.jpk_kwartalny(conn, "2027-02", _OD_DZIALALNOSCI) is False
+
+
+def test_powrot_na_miesieczne_po_dwoch_kwartalach_odmawia(conn):
+    """Kwartalna od 1.01.2026 i powrót na miesięczne od 1.07.2026, czyli po 2 kwartałach: art. 99 ust. 4 ustawy
+    o VAT nie pozwala. Profil zostaje kwartalny, bez nowego wiersza."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2027-01-01"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
+
+
+def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia_z_wskazowka(conn):
+    """Kwartalna od 1.01.2026, powrót od 1.07.2026 z podstawą „dobrowolny”. Art. 99 ust. 4 ustawy o VAT wymaga
+    4 kwartałów (Q1–Q2 2026 to 2), więc odmowa. Profil zostaje kwartalny, bez nowego wiersza."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2027-01-01.*Dobrowolny powrót"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            podstawa_przejscia="dobrowolny",
+        )
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
+
+
+@pytest.mark.parametrize("podstawa", ["prog_zal15", "import_33a", "brak_terminala", "limit_sprzedazy"])
+def test_powrot_po_dwoch_kwartalach_z_podstawa_obowiazkowa_przechodzi(conn, podstawa):
+    """Ten sam powrót od 1.07.2026 (2 kwartały) z podstawą obowiązkową wchodzi: ust. 3c–3e i 5 nakazują
+    przejście od pierwszego miesiąca wskazanego kwartału i nie zależy od liczby kwartałów. Lipiec 2026 ma
+    profil miesięczny, czerwiec nadal kwartalny (zamknięty dniem 30.06)."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
     profil.zaplanuj_zmiane(
@@ -318,9 +415,143 @@ def test_zaplanuj_zmiane_metody_od_poczatku_kwartalu_przechodzi(conn):
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
+        podstawa_przejscia=podstawa,
     )
 
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
+    assert profil.jpk_kwartalny(conn, "2026-06", _OD_DZIALALNOSCI) is True
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is False
+
+
+def test_powrot_po_czterech_kwartalach_dobrowolnie_przechodzi(conn):
+    """Kwartalna od 1.01.2026 obejmuje Q1–Q4 2026, więc dobrowolny powrót od 1.01.2027 jest dozwolony (ust. 4).
+    Podstawa zapisana jako dobrowolna nie blokuje zmiany."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        podstawa_przejscia="dobrowolny",
+    )
+
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
+
+
+def test_rezygnacja_z_metody_kasowej_nie_podlega_ust_4(conn):
+    """Kwartalna od 1.01.2026 z metodą kasową (ust. 2), rezygnacja z 1.07.2026, czyli po 2 kwartałach. Ust. 4
+    dotyczy tylko ust. 3, więc nie blokuje rezygnacji: miesięczna od 1.07.2026 wchodzi bez podstawy."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+
+    profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+        metoda_kasowa=False,
+    )
+
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
+
+
+def test_rezygnacja_z_kasowej_z_podstawa_dobrowolny_odmawia(conn):
+    """Podstawa „dobrowolny” nie dotyczy podatnika z metodą kasową (ust. 2 nie ma ust. 4): odmowa, a profil bez zmian."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie dotyczy podatnika z metodą kasową"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            metoda_kasowa=False,
+            podstawa_przejscia="dobrowolny",
+        )
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
+
+
+def test_podstawa_poza_powrotem_z_kwartalnych_odmawia(conn):
+    """Miesięczna od 1.01.2026 zmieniona na miesięczną od 1.01.2027 nie jest powrotem z kwartalnych: podstawa
+    przejścia jej nie ma i nie wolno jej zapisać w dzienniku."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="miesieczna")
+
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko powrotu"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2027, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            podstawa_przejscia="prog_zal15",
+        )
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna"]
+
+
+def test_zmiana_formy_w_srodku_roku_wskazuje_art_9a_ust_3_i_1_stycznia(conn):
+    """Liniowy na skalę od 1.07.2026 jest odmawiany (art. 9a PIT). Komunikat ma wskazać wyjątek z ust. 3
+    (utrata prawa w roku daje skalę od początku roku) i to, że program nie zmienia formy w trakcie roku.
+    Profil zostaje bez zmian."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", czestotliwosc_jpk="miesieczna")
+
+    with pytest.raises(NieprawidloweDaneError, match="art. 9a ust. 3") as blad:
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+    assert "od 1 stycznia tego roku" in str(blad.value)
+    assert [p.forma_opodatkowania for p in profil.lista(conn)] == ["liniowy"]
+
+
+@pytest.mark.parametrize("obowiazuje_od", [date(2026, 7, 1)])
+def test_utrata_liniowego_przy_profilu_od_stycznia_wskazuje_popraw_profil(conn, obowiazuje_od):
+    """Art. 9a ust. 3 PIT: utrata liniowego daje skalę od 1.01.2026, a profil liniowy zaczyna się właśnie wtedy.
+    Zmiana formy od 1.07 w trakcie roku jest odmawiana, a odmowa nazywa `podatki profil popraw`. Profil zostaje bez zmian.
+    Od 1.01 zmianę przyjmuje `zaplanuj-zmiane` jako korektę profilu zaczynającego się tego dnia (test w `test_podatki_profil.py`)."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", czestotliwosc_jpk="miesieczna")
+
+    with pytest.raises(NieprawidloweDaneError, match="`podatki profil popraw`"):
+        _zaplanuj(conn, obowiazuje_od=obowiazuje_od, forma_opodatkowania="skala")
+
+    assert [(p.forma_opodatkowania, p.obowiazuje_do) for p in profil.lista(conn)] == [("liniowy", None)]
+
+
+def test_nieznana_podstawa_przejscia_odmawia(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="Nieznana podstawa przejścia"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2027, 1, 1),
+            forma_opodatkowania="liniowy",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            podstawa_przejscia="z_dupy",
+        )
 
 
 def test_jpk_kwartalny_dzien_bez_profilu_daje_none(conn):

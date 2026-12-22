@@ -865,6 +865,7 @@ _POLA_POZYCJI_FAKTURY = frozenset(
         "cena_netto",
         "stawka_vat",
         "zalacznik_15",
+        "towar_zal15",
         "oss_rodzaj",
         "oss_stawka_panstwa",
         "oss_zrodlo_stawki",
@@ -890,6 +891,7 @@ def _wiersze_pozycji_z_formularza(
                 cena_netto=str(wiersz.get("cena_netto", "")),
                 stawka_vat=str(wiersz.get("stawka_vat", "")),
                 zalacznik_15=wiersz.get("zalacznik_15"),
+                towar_zal15=_napis_opcjonalny(wiersz.get("towar_zal15")),
                 oss_rodzaj=_napis_opcjonalny(wiersz.get("oss_rodzaj")),
                 oss_stawka_panstwa=_napis_opcjonalny(wiersz.get("oss_stawka_panstwa")),
                 oss_zrodlo_stawki=_napis_opcjonalny(wiersz.get("oss_zrodlo_stawki")),
@@ -2442,6 +2444,21 @@ def zadeklaruj_przypadek_offline(
     )
 
 
+def ustaw_rodzaj_zal15_faktury(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    lp: int,
+    rodzaj: str,
+) -> None:
+    """Oznaczenie pozycji wystawionej faktury z załącznika nr 15 jako towar albo usługa: ta sama usluga co
+    `faktury rodzaj-zal15`, okno i strona. Program nie zgaduje rodzaju; odmowy zostają w `uslugi.faktury`."""
+    del cfg
+    uslugi_faktury.ustaw_rodzaj_zal15(conn, kontekst=kontekst, faktura_id=faktura_id, lp=lp, rodzaj=rodzaj)
+
+
 def ustaw_srodowisko_offline(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3867,6 +3884,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -3891,6 +3909,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        podstawa_przejscia=podstawa_przejscia,
     )
 
 
@@ -4079,6 +4098,7 @@ def popraw_profil_podatkowy(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu. Osobna czynność od
     „Zaplanuj zmianę profilu”: nie zamyka okresu i nie zakłada nowego wiersza. Okno, strona i CLI
@@ -4102,6 +4122,7 @@ def popraw_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        podstawa_przejscia=podstawa_przejscia,
     )
 
 
@@ -9671,6 +9692,7 @@ def dodaj_pozycje_kartoteki(
     cena_netto: str,
     stawka_vat: str,
     zalacznik_15: bool,
+    towar_zal15: str | None = None,
     kontekst: Kontekst,
 ) -> int:
     """`pozycje dodaj`: definicja pozycji kartoteki (nazwa, jm, cena netto, stawka VAT)."""
@@ -9682,6 +9704,7 @@ def dodaj_pozycje_kartoteki(
         cena_netto=cena_netto,
         stawka_vat=stawka_vat,
         zalacznik_15=zalacznik_15,
+        towar_zal15=towar_zal15,
         kontekst=kontekst,
     )
 

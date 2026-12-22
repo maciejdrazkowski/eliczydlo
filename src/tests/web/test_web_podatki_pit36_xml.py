@@ -246,3 +246,12 @@ def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, ustawieni
     assert "inny SHA-256" in odp.text
     assert odp.headers.get("content-disposition") is None
     assert plik.is_file()
+
+
+def test_rodzaj_darowizny_odbudowy_ma_ustawowy_zakres(klient, csrf_sesji):
+    """Lit. e art. 26 ust. 1 pkt 9 PIT obejmuje wyłącznie odbudowę Pałacu Saskiego, Pałacu Brühla i kamienic
+    przy Królewskiej w Warszawie. Etykieta nie może sugerować każdego zabytku."""
+    tekst = klient.get(f"/podatki/pit36-xml?rok={ROK}").text
+
+    assert 'value="odbudowy">odbudowa Pałacu Saskiego, Pałacu Brühla i kamienic przy Królewskiej</option>' in tekst
+    assert "odbudowy zabytków" not in tekst

@@ -11,6 +11,7 @@ import eliczydlo
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import wzory_cit8
+from tests.test_core_xsd_offline import zablokuj_siec  # noqa: F401 — autouse: blokada sieci dla obu referencji `urlopen`
 
 KATALOG_XSD = Path(eliczydlo.__file__).resolve().parent / "core" / "schematy_xsd"
 

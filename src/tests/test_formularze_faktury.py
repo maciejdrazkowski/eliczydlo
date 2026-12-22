@@ -385,3 +385,57 @@ def test_cli_zly_termin_to_zdanie_nie_slad_stosu(przechwyt, capsys) -> None:
     with pytest.raises(AssertionError):  # nie doszło do kompozycji: odmowa wcześniej
         przechwyt("--termin", "24.03.2027")
     assert "RRRR-MM-DD" in capsys.readouterr().out
+
+
+def test_rodzaj_zal15_z_formularza_trafia_do_pozycji_albo_zostaje_nieznany():
+    """Towar i usługa z załącznika nr 15 wybrane w formularzu wchodzą do pozycji; brak wyboru to `None`,
+    a nie zgadywanie. Wartość 60 000,00 zł netto (2 x 30 000,00) jest sprawdzana przez bramkę JPK_V7K."""
+    from eliczydlo.klienci import formularze_faktury
+
+    pozycje = formularze_faktury.pozycje_z_wierszy(
+        [
+            formularze_faktury.WierszPozycji(
+                nazwa="Stal", ilosc="2", jm="szt", cena_netto="30000,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="towar",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Montaż", ilosc="1", jm="usł", cena_netto="100,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="usluga",
+            ),
+            formularze_faktury.WierszPozycji(
+                nazwa="Papier", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                zalacznik_15="tak", towar_zal15="",
+            ),
+        ]
+    )
+    assert [p.towar_zal15 for p in pozycje] == [True, False, None]
+    assert pozycje[0].wartosc_netto == Decimal("60000.00")
+
+
+@pytest.mark.parametrize(
+    ("zalacznik_15", "towar_zal15"),
+    [
+        ("nie", "towar"),  # rodzaj bez załącznika nr 15
+        ("tak", "hurtowa"),  # wartość spoza towar/usluga
+    ],
+)
+def test_rodzaj_zal15_odmawia_bez_zalacznika_i_nieznanej_wartosci(zalacznik_15, towar_zal15):
+    from eliczydlo.klienci import formularze_faktury
+
+    with pytest.raises(BladFormularzaFakturyError):
+        formularze_faktury.pozycje_z_wierszy(
+            [
+                formularze_faktury.WierszPozycji(
+                    nazwa="Stal", ilosc="1", jm="szt", cena_netto="10,00", stawka_vat="23",
+                    zalacznik_15=zalacznik_15, towar_zal15=towar_zal15,
+                )
+            ]
+        )
+
+
+def test_pozycja_faktury_nie_przyjmuje_rodzaju_bez_zalacznika_nr_15():
+    with pytest.raises(ValueError):
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("10.00"),
+            stawka_vat="23", zalacznik_15=False, towar_zal15=True,
+        )

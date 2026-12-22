@@ -2366,12 +2366,15 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
 
 
 def _pit_kwartalny_wyliczenie(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> PozycjaWyliczenia:
-    """Karta PIT-36L miesiąca 3 kwartału po zakończeniu: zaliczka za kwartał, narastająco do miesiąca zakończenia.
-    Silnik za miesiąc 3 odmawia, więc dane bierze się z `koniec`. Odmowa silnika to karta z myślnikiem i powodem."""
-    dane, powod = _dane_pit_lub_powod(cfg, conn, koniec.strftime("%Y-%m"))
+    """Karta zaliczki PIT miesiąca 3 kwartału po zakończeniu: zaliczka za kwartał, narastająco do miesiąca zakończenia.
+    Silnik za miesiąc 3 odmawia, więc dane i nazwę z formy profilu bierze się z `koniec`. Odmowa silnika to karta
+    z myślnikiem i powodem."""
+    miesiac_konca = koniec.strftime("%Y-%m")
+    nazwa, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, miesiac_konca, sp_cywilna=False)
+    dane, powod = _dane_pit_lub_powod(cfg, conn, miesiac_konca)
     if dane is None:
         return PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa,
             kwota_tekst=_KWOTA_NIEZNANA,
             podstawa_tekst=_KWOTA_NIEZNANA,
             odliczenia_tekst=_KWOTA_NIEZNANA,
@@ -2381,7 +2384,7 @@ def _pit_kwartalny_wyliczenie(cfg: Konfiguracja, conn: sqlite3.Connection, konie
     podstawa = dane.wynik.dochod_narastajaco
     odliczenie = dane.odliczenie_skladki_zdrowotnej
     return PozycjaWyliczenia(
-        nazwa="PIT-36L",
+        nazwa=nazwa,
         kwota_tekst=f"{formatuj_kwote(kwota)} zł",
         podstawa_tekst=f"{formatuj_kwote(podstawa)} zł",
         odliczenia_tekst=f"{formatuj_kwote(odliczenie)} zł",
@@ -2439,7 +2442,7 @@ def _kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection
 def _pozycje_kwartalne_po_zakonczeniu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[PozycjaWyliczenia, ...]:
-    """Karta zaliczki za kwartał w miesiącu 3 kwartału po zakończeniu działalności: PIT-36L (skala, liniowy) albo
+    """Karta zaliczki za kwartał w miesiącu 3 kwartału po zakończeniu działalności: zaliczka PIT (skala, liniowy) albo
     zaliczka ryczałtu. Poza tym miesiącem nie ma karty, więc `()`. Ten sam zbiór kart czyta krok 4 i Wyliczenia."""
     koniec = zakonczenie_przed_okresem(cfg, conn, okres)
     if koniec is None:
@@ -2558,13 +2561,14 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     if koniec_dzialalnosci is not None:
         return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
 
     if dane is None:
         # Odmowa `dane_zaliczki` zostaje w obu kartach jako myślnik z powodem: karta bez
         # kwoty nie może wyglądać jak karta z zerem ani zniknąć z listy.
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=_KWOTA_NIEZNANA,
             podstawa_tekst=_KWOTA_NIEZNANA,
             odliczenia_tekst=_KWOTA_NIEZNANA,
@@ -2580,7 +2584,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     else:
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
@@ -4253,15 +4257,15 @@ def _zaliczka_pit_kwartalu_po_zakonczeniu(
     (art. 44 ust. 3g-3h). Kwota to podatek narastająco do miesiąca zakończenia minus zaliczki należne wcześniej, bo
     silnik za miesiąc 3 odmawia. Termin i tytuł zostają jak w miesiącu 3 zwykłego kwartału. Odmowa silnika to
     pozycja bez kwoty z powodem."""
-    dane, powod = _dane_pit_lub_powod(cfg, conn, koniec.strftime("%Y-%m"))
+    miesiac_konca = koniec.strftime("%Y-%m")
+    nazwa, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, miesiac_konca, sp_cywilna=False)
+    dane, powod = _dane_pit_lub_powod(cfg, conn, miesiac_konca)
     if dane is None:
-        return _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod, wplacono, kwartalna=True
-        )
+        return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, nazwa, powod, wplacono, kwartalna=True)
     kwota = uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(dane.wynik)
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-        nazwa="PIT-36L",
+        nazwa=nazwa,
         kwota_tekst=f"{formatuj_kwote(kwota)} zł",
         termin=termin,
         odbiorca=odbiorca,
@@ -4400,6 +4404,7 @@ def _platnosci_miesiaca_jdg(
         if ryczalt
         else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
     )
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwartalna_pit = (
         zaliczki_sposob.sposob_za_okres(conn, okres, cfg.data_rozpoczecia) == zaliczki_sposob.SPOSOB_KWARTALNE
     )
@@ -4425,12 +4430,12 @@ def _platnosci_miesiaca_jdg(
         )
     elif wynik is None:
         pit = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit, kwartalna=kwartalna_pit
+            wplaty.RODZAJ_ZALICZKA_PIT, nazwa_pit, powod_pit, wplacono_pit, kwartalna=kwartalna_pit
         )
     else:
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
@@ -4576,8 +4581,11 @@ def _platnosci_miesiaca_jdg(
 #: zgadzać z `PozycjaWyliczenia.nazwa`, które produkuje `wyliczenia_
 #: miesiaca` — stan 9 podstawia pod te same nazwy „—”, więc bez jednej
 #: wspólnej listy dwa stany TEGO SAMEGO ekranu miałyby dwie różne listy
-#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku.
-_NAZWY_KWOT_ZAMKNIECIA: tuple[str, ...] = ("PIT-36L", "Składka zdrowotna", "VAT")
+#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku. Pierwsza nazwa to zaliczka PIT z formy profilu za okres
+#: (PIT-36L albo PIT-36; bez formy z zaliczką PIT: „Zaliczka PIT”), tak jak w wierszu wyliczenia.
+def _nazwy_kwot_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
+    return (nazwa_pit, "Składka zdrowotna", "VAT")
 
 #: To samo dla toru ksiąg rachunkowych — dwie pozycje, bo spółka nie
 #: płaci ani PIT-36L, ani składki zdrowotnej przedsiębiorcy. Trzeci
@@ -4867,7 +4875,7 @@ def artefakty_miesiaca(
 def _nazwa_kwoty_zamkniecia(pozycja: PozycjaWyliczenia) -> str:
     """Nazwa wiersza kwot kroku 7. Przy kwocie nieznanej dopisuje powód z karty: wiersz z samym
     myślnikiem nie mówi, czemu kwoty nie ma, a właściciel nie odróżni wtedy „nie policzono”
-    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_NAZWY_KWOT_ZAMKNIECIA`."""
+    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_nazwy_kwot_zamkniecia`."""
     if pozycja.kwota is None and pozycja.zastrzezenie:
         return f"{pozycja.nazwa} — {pozycja.zastrzezenie}"
     return pozycja.nazwa
@@ -4919,7 +4927,7 @@ def _kwoty_zamkniecia(
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     nazwy_zastepcze = (
-        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _NAZWY_KWOT_ZAMKNIECIA
+        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _nazwy_kwot_zamkniecia(cfg, conn, okres)
     )
     if poza_zakresem:
         return (

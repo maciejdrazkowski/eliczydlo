@@ -327,6 +327,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0402_znacznik_podmiotu_nadwyzka_chorobowa",
         "0403_wyrownanie_macierzynskiego_miesiac",
         "0404_pozycja_ryczalt_zlecenia",
+        "0405_rodzaj_zalacznika_15",
         "0406_chorobowa_wspolnika_zmiana",
         "0407_korekty_vat_podstawa_i_zaplata_ulgi",
         "0410_ryczalt_korekta_zdjecie_z_wiersza",

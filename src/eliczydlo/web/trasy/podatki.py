@@ -496,7 +496,16 @@ def zapisz_wplate(
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
+        # Odmowa zwalnia token: wszystkie padają przed zatwierdzeniem wpłaty. Tytuł przelewu czyta się po nim,
+        # ale jego brak usługa podaje w zdaniu, a nie odmową.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_wplata",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -1117,7 +1126,14 @@ def zapisz_okres_wspolnika_strona(
             )
             return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_okres", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_okres",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1139,7 +1155,14 @@ def zamknij_okres_wspolnika_strona(
             )
             return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_zamknij",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1161,7 +1184,14 @@ def ustaw_tytul_skladek_wspolnika_strona(
             )
             return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_tytul", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_tytul",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1189,7 +1219,14 @@ def ustaw_chorobowa_wspolnika_strona(
             )
             return {"tekst": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_chorobowa",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1214,7 +1251,14 @@ def popraw_okres_wspolnika_strona(
             )
             return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_popraw", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_popraw",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1235,7 +1279,14 @@ def usun_okres_wspolnika_strona(
             )
             return {"tekst": f"Usunięto okres wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 

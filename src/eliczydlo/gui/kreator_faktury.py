@@ -201,9 +201,10 @@ class _OpakowanieZaznaczenia(QWidget):
     wystarczy zwężenie typu zwróconego przez `cellWidget` (patrz
     `cast` w miejscach użycia)."""
 
-    def __init__(self, checkbox: QCheckBox) -> None:
+    def __init__(self, checkbox: QCheckBox, towar: QComboBox) -> None:
         super().__init__()
         self.checkbox = checkbox
+        self.towar = towar
 
 
 def _data_z_pola(pole: QDateEdit) -> date:
@@ -665,9 +666,14 @@ class KreatorFakturyDialog(QDialog):
         self._poszerz_kolumne_stawki(combo_stawka)
 
         checkbox_zal15 = QCheckBox()
-        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15)
+        combo_towar = QComboBox()
+        combo_towar.addItem("nie podano", "")
+        combo_towar.addItem("towar", "towar")
+        combo_towar.addItem("usługa", "usluga")
+        opakowanie = _OpakowanieZaznaczenia(checkbox_zal15, combo_towar)
         uklad_checkbox = QHBoxLayout(opakowanie)
         uklad_checkbox.addWidget(checkbox_zal15)
+        uklad_checkbox.addWidget(combo_towar)
         uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
@@ -711,6 +717,7 @@ class KreatorFakturyDialog(QDialog):
         cena_netto: str,
         stawka_vat: str,
         zalacznik_15: bool,
+        towar_zal15: bool | None,
         oss: OssPozycja | None,
     ) -> None:
         self._dodaj_pozycje()
@@ -741,6 +748,7 @@ class KreatorFakturyDialog(QDialog):
             _OpakowanieZaznaczenia, self._tabela_pozycji.cellWidget(wiersz, _INDEKS_ZAL15)
         )
         opakowanie.checkbox.setChecked(zalacznik_15)
+        opakowanie.towar.setCurrentIndex({None: 0, True: 1, False: 2}[towar_zal15])
         # Wznowienie szkicu przywraca oznaczenie OSS, bo bez niego wiersz wyszedłby jako poza OSS.
         item_oss_stawka = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_STAWKA)
         item_oss_zrodlo = self._tabela_pozycji.item(wiersz, _INDEKS_OSS_ZRODLO)
@@ -801,6 +809,7 @@ class KreatorFakturyDialog(QDialog):
                     cena_netto=item_cena.text(),
                     stawka_vat=combo.currentText(),
                     zalacznik_15=opakowanie.checkbox.isChecked(),
+                    towar_zal15=opakowanie.towar.currentData() or None,
                     oss_rodzaj=combo_oss.currentData() or "",
                     oss_stawka_panstwa=item_oss_stawka.text(),
                     oss_zrodlo_stawki=item_oss_zrodlo.text(),
@@ -951,6 +960,7 @@ class KreatorFakturyDialog(QDialog):
                     str(pozycja.cena_netto).replace(".", ","),
                     pozycja.stawka_vat,
                     pozycja.zalacznik_15,
+                    pozycja.towar_zal15,
                     pozycja.oss,
                 )
 

@@ -1127,6 +1127,10 @@ class EkranPodatki(QWidget):
         self._przycisk_zapisz_wplate.setEnabled(True)
         self._przycisk_usun_wplate.setEnabled(True)
         self._przycisk_os.setEnabled(True)
+        # Zaległa odpowiedź z tymi przyciskami odrzucana jest zapadką w `_wynik_gotowy`/`_blad`, więc przycisk
+        # wraca tylko stąd. Bez tego zostaje wyłączony do restartu programu.
+        self._przycisk_na_ryczalt.setEnabled(True)
+        self._przycisk_uzupelnij_okres.setEnabled(True)
         self._wyczysc_os()
         # Numer referencyjny bramki należy do podmiotu, który go wysłał.
         self._edeklaracje_w_toku = None
