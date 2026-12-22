@@ -104,6 +104,12 @@ def test_pozycja_odrzucona_przez_kontrole_okna_nie_wychodzi_do_serwera(
     # Kontrola okna przed dialogiem potwierdzenia: zlecenie nie wychodzi.
     dialog._przycisk_wystaw.click()
 
+    # C330#4: odmowę widać w oknie od razu, bo `_wystaw` pokazuje ostrzeżenie w wątku GUI, zanim
+    # cokolwiek trafi do kolejki. Lista wywołań serwera uzupełnia się dopiero w wątku roboczym,
+    # więc czytamy ją po chwili, a nie zaraz po kliknięciu (wyścig z asercją).
+    assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+    assert zapadka_okien_bledu.statyczne[0].tytul in ("Brak pozycji", "Nieprawidłowe dane faktury")
+    qtbot.wait(300)
     assert _zapisy_faktury(watek) == []
 
 def test_wynik_nierozstrzygniety_blokuje_wystawienie_i_nie_ponawia_sam(qtbot, kreator, pomost_zadan):
