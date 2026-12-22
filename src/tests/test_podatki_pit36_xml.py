@@ -1135,3 +1135,33 @@ def test_wspolne_rozliczenie_bez_sposobu_zaliczek_malzonka_odmawia(conn: sqlite3
 
     with pytest.raises(PodatkiError, match="sposobu wpłacania zaliczek małżonka"):
         _xml(conn, _malzonek(sposob_zaliczek=None))
+
+
+def test_nadplata_zaliczek_wraca_jako_p_435_bez_doplaty(conn: sqlite3.Connection):
+    # Dochód 35 000 zł: podatek 600 zł. Zaliczka za marzec wpłacona 700 zł, więc wpłaty przewyższają podatek
+    # o 700 − 600 = 100 zł: P_435 = 100, a P_433 nie występuje.
+    _rok_z_przychodem(conn, "35000.00")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("700"),
+    )
+
+    xml = _xml(conn, None)
+
+    assert Decimal(_pozycja(xml, "P_435")) == Decimal("100")
+    _brak_pozycji(xml, "P_433")
+
+
+def test_ulga_na_dzieci_wieksza_od_podatku_przy_wspolnym_rozliczeniu_odmawia(conn: sqlite3.Connection):
+    # Dochód każdego małżonka 30 000 zł: podatek wspólny 2 × (0,12 × 30 000 − 3 600) = 0 zł. Ulga na jedno dziecko
+    # przez 12 miesięcy to 1 112,04 zł, więc cała nadwyżka 1 112,04 zł byłaby dodatkowym zwrotem. Przy wspólnym
+    # rozliczeniu limit liczy się z składek obojga, a składek małżonka program nie zna, więc odmawia.
+    _rok_z_przychodem(conn, "30000.00")
+
+    with pytest.raises(PodatkiError, match="przewyższa podatek") as blad:
+        _xml_z_ulgami(conn, _malzonek(przychod="30000.00", koszty="0", skladki="0"), _ulgi(dzieci=(_dziecko(),)))
+
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
