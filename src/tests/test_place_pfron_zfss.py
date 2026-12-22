@@ -772,18 +772,19 @@ def test_zamkniecie_odmawia_gdy_koniec_przed_poczatkiem_albo_koniec_juz_jest(tmp
 def test_usuniecie_bledu_zostawia_slad_w_dzienniku(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _pracownik(cfg, conn, kontekst, 1)
-    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="lekki")
+    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="umiarkowany")
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(1)
 
     uslugi_place.usun_znacznik_niepelnosprawnosci(
         cfg, conn, kontekst=kontekst, znacznik_id=bledny, powod="wpisano orzeczenie innej osoby"
     )
 
     assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 0
-    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == 0
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(0)
     wpisy = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
     ).fetchall()
-    assert len(wpisy) == 1 and '"stopien": "lekki"' in wpisy[0][0]
+    assert len(wpisy) == 1 and '"stopien": "umiarkowany"' in wpisy[0][0]
     assert "wpisano orzeczenie innej osoby" in wpisy[0][1]
     with pytest.raises(NieprawidloweDaneError, match="Nie ma takiego znacznika"):
         uslugi_place.usun_znacznik_niepelnosprawnosci(
@@ -831,12 +832,12 @@ def test_zamkniecie_znacznika_ucina_okres_we_wskazniku(tmp_path, conn, kontekst)
     w lipcu już nie (0)."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _pracownik(cfg, conn, kontekst, 1)
-    numer = _znacznik(cfg, conn, kontekst, od="2026-01-01")
+    numer = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="umiarkowany")
     uslugi_place.zamknij_znacznik_niepelnosprawnosci(
         cfg, conn, kontekst=kontekst, znacznik_id=numer, do_tekst="2026-06-30"
     )
-    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == 1
-    assert place_kartoteka.niepelnosprawni_ze_stopniem_w_okresie(conn, date(2026, 7, 1), date(2026, 7, 31)) == 0
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(1)
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 7, 1), date(2026, 7, 31)) == Decimal(0)
 
 
 def test_zamkniecie_nieistniejacego_znacznika_odmawia(tmp_path, conn, kontekst):
