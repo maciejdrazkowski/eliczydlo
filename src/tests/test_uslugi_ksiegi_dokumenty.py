@@ -30,6 +30,7 @@ import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -124,6 +125,8 @@ def _wstaw_fakture_sprzedazy(
     vat: str = "230.00",
     brutto: str = "1230.00",
     z_dowodem: bool = True,
+    data_sprzedazy: date = _SPRZEDAZ,
+    data_wystawienia: date = _SPRZEDAZ,
 ) -> int:
     """Wystawiona faktura sprzedaży wraz z pozycją i dowodem w rejestrze
     dokumentów — czyli stan, w jakim `faktury.wystaw` zostawia bazę.
@@ -141,8 +144,8 @@ def _wstaw_fakture_sprzedazy(
         (
             numer,
             int(numer.rsplit("/", 1)[1]),
-            _SPRZEDAZ.isoformat(),
-            _SPRZEDAZ.isoformat(),
+            data_wystawienia.isoformat(),
+            data_sprzedazy.isoformat(),
             NIP_TESTOWY,
             _NIP_ODBIORCY,
             "Gmina Testowa",
@@ -174,7 +177,7 @@ def _wstaw_fakture_sprzedazy(
             (
                 numer,
                 _NIP_ODBIORCY,
-                _SPRZEDAZ.isoformat(),
+                data_wystawienia.isoformat(),
                 brutto,
                 f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
                 faktura_id,
@@ -1215,8 +1218,10 @@ def test_jednoosobowa_dzialalnosc_dostaje_odmowe_z_instrukcja(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("pominiety", ["odliczenie", "proporcja", "srodek_trwaly"])
 def test_zadekretuj_zakupu_wymaga_odliczenia_proporcji_i_srodka_trwalego(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
+    pominiety: str,
 ) -> None:
     """Wymaganie: `odliczenie`, `proporcja`
     i `srodek_trwaly` są argumentami OBOWIĄZKOWYMI `zadekretuj_fakture_
@@ -1232,17 +1237,19 @@ def test_zadekretuj_zakupu_wymaga_odliczenia_proporcji_i_srodka_trwalego(
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn)
 
-    # `match=` NIE jest ozdobą: bez niego ten test przechodzi na KAŻDYM
-    # `TypeError` — także na literówce w nazwie argumentu, która nie ma
-    # nic wspólnego z mierzonym brakiem wartości domyślnych.
-    with pytest.raises(TypeError, match="odliczenie|proporcja|srodek_trwaly"):
-        ksiegi_dokumenty.zadekretuj_fakture_zakupu(  # type: ignore[call-arg]
+    # Każdy przypadek pomija dokładnie jeden argument i podaje pozostałe dwa. `match=` zawęża wyjątek do nazwy
+    # pominiętego: TypeError o innym argumencie nie zalicza przypadku.
+    podane: dict[str, Any] = {"odliczenie": "pelne", "proporcja": None, "srodek_trwaly": False}
+    del podane[pominiety]
+    with pytest.raises(TypeError, match=f"required keyword-only argument: '{pominiety}'"):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
             cfg,
             conn,
             kontekst=kontekst_testowy("dekretacja zakupu"),
             faktura_id=faktura_id,
             konto_kosztu="402",
             termin=_TERMIN,
+            **podane,
         )
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
@@ -1603,11 +1610,13 @@ _NABYWCA = Podmiot(
 )
 
 
-def _zbuduj_dane(numer: str) -> DaneFaktury:
+def _zbuduj_dane(
+    numer: str, *, data_sprzedazy: date = _SPRZEDAZ, data_wystawienia: date = _SPRZEDAZ
+) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
-        data_wystawienia=_SPRZEDAZ,
-        data_sprzedazy=_SPRZEDAZ,
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
         nabywca=_NABYWCA,
@@ -2434,6 +2443,54 @@ def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
         "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (wynik.dekret_id,)
     ).fetchone()
     assert (data_operacji, data_zaksiegowania) == (wykonanie.isoformat(), _SPRZEDAZ.isoformat())
+
+
+def _daty_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> tuple[str, str]:
+    return conn.execute(
+        "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone()
+
+
+def test_dekret_sprzedazy_datuje_operacje_data_sprzedazy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C300#2: usługa wykonana 31.03.2027, faktura wystawiona 5.04.2027. Operacja należy do okresu, w którym zaszła,
+    czyli do marca: `data_operacji` to data sprzedaży. Zaksięgowanie to późniejsza z dat, czyli 5.04.2027.
+    Regresja `data_operacji=data_wystawienia` przesuwa przychód do kwietnia i tylko ten test ją widzi."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(
+        conn, data_sprzedazy=date(2027, 3, 31), data_wystawienia=date(2027, 4, 5)
+    )
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=date(2027, 4, 30)
+    )
+    assert _daty_dekretu(conn, wynik.dekret_id) == ("2027-03-31", "2027-04-05")
+
+
+def test_kompozycja_sprzedazy_datuje_operacje_data_sprzedazy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C300#2 dla kompozycji: ta sama reguła na drodze wystawienie -> dekret -> rejestr VAT.
+    Dane: sprzedaż 31.03.2027, wystawienie 5.04.2027, dekret ma mieć 2027-03-31 i 2027-04-05."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zbuduj_dane(
+            numer, data_sprzedazy=date(2027, 3, 31), data_wystawienia=date(2027, 4, 5)
+        ),
+        kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=date(2027, 4, 30),
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+    )
+    assert _daty_dekretu(conn, wynik.dekret_id) == ("2027-03-31", "2027-04-05")
 
 
 def test_zadekretowanego_zakupu_nie_da_sie_pominac(
