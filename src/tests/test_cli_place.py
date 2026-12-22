@@ -552,7 +552,7 @@ def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monk
 
     assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_ANNA, bez=("kod_zawodu",))) == 1
     wyjscie = capsys.readouterr().out
-    assert "Brak: kod wykonywanego zawodu" in wyjscie
+    assert "Brak: Kod wykonywanego zawodu" in wyjscie
     assert "place osoba dane" in wyjscie
 
 

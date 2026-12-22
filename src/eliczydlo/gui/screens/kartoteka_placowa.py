@@ -563,7 +563,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         uklad_formularza.addRow("Kod oddziału NFZ:", self._kod_oddzialu_nfz)
         self._dodaj_adres(uklad_formularza, "zameldowanie", "Adres zameldowania (wymagany)", z_gmina=True)
         self._dodaj_adres(
-            uklad_formularza, "zamieszkania", "Adres zamieszkania (tylko gdy inny niż zameldowania)", z_gmina=True
+            uklad_formularza, "zamieszkanie", "Adres zamieszkania (tylko gdy inny niż zameldowania)", z_gmina=True
         )
         self._dodaj_adres(
             uklad_formularza, "korespondencja", "Adres do korespondencji (tylko gdy inny)", z_gmina=False

@@ -320,7 +320,8 @@ def test_zlecenie_z_chorobowym_po_terminie_liczy_od_dnia_zlozenia(tmp_path, conn
 
 
 def test_zlecenie_z_chorobowym_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
-    """ZZA tej samej osoby nie niesie wniosku o chorobowe: powstaje, I p1 zaznaczone, bez bloku VIII i przechodzi XSD."""
+    """ZZA tej samej osoby nie niesie wniosku o chorobowe: powstaje, I p1 zaznaczone i przechodzi XSD.
+    Blok VIII to w ZZA adres zameldowania (w ZUA wniosek), a ZZA nie ma pola na datę wniosku."""
     cfg = _cfg(tmp_path)
     umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
@@ -331,7 +332,7 @@ def test_zlecenie_z_chorobowym_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZZA/k:I/k:p1", namespaces=NS) == "true"
     assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2027-01-04"
-    assert root.find("k:ZUSZZA/k:VIII", NS) is None
+    assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == DANE_OSOBY["zameldowanie_kod"]
 
 
 def test_status_osoby_z_karty_idzie_do_kodu_tytulu(tmp_path, conn, kontekst):

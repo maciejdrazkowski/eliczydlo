@@ -1285,7 +1285,7 @@ def test_pesel_z_bledna_cyfra_kontrolna_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_zgloszenie_xml(
             "ZUA", osoba, "011000", date(2027, 1, 4),
-            dane_osobowe=DANE_OSOBOWE, dobrowolne_chorobowe_od=None,
+            dane_osobowe=DANE_OSOBOWE, podlega=PODLEGA_PRACOWNIKA, dobrowolne_chorobowe_od=None,
             nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
         )
     assert blad.value.kod == "zus.zgloszenie_dane"
@@ -1298,7 +1298,7 @@ def test_data_urodzenia_rozna_od_pesel_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         kedu.buduj_zgloszenie_xml(
             "ZUA", osoba, "011000", date(2027, 1, 4),
-            dane_osobowe=DANE_OSOBOWE, dobrowolne_chorobowe_od=None,
+            dane_osobowe=DANE_OSOBOWE, podlega=PODLEGA_PRACOWNIKA, dobrowolne_chorobowe_od=None,
             nip_platnika="1122003017", producent="p", symbol="s", wersja="1", katalog_xsd=XSD_DIR,
         )
     assert blad.value.kod == "zus.zgloszenie_dane"
