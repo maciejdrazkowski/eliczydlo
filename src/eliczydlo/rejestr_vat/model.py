@@ -13,7 +13,7 @@ i `kolumna_kosztu` (`kpir.model`)."""
 
 from __future__ import annotations
 
-from eliczydlo.bledy import VatJpkError
+from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -498,12 +498,12 @@ def _waliduj_odliczenie(prawo_do_odliczenia: PrawoDoOdliczenia, proporcja: Decim
     VAT i dla kosztu KPiR (`vat_nieodliczony`)."""
     if prawo_do_odliczenia == "czesciowe":
         if proporcja is None or not (Decimal("0") < proporcja < Decimal("1")):
-            raise ValueError(
+            raise NieprawidloweDaneError(
                 "prawo_do_odliczenia='czesciowe' wymaga 'proporcja' w przedziale "
                 "(0, 1) — dla 0 użyj 'brak', dla 1 użyj 'pelne'."
             )
     elif proporcja is not None:
-        raise ValueError(
+        raise NieprawidloweDaneError(
             "'proporcja' ma sens wyłącznie z prawo_do_odliczenia='czesciowe'."
         )
 

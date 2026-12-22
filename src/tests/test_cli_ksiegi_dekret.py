@@ -204,7 +204,7 @@ def test_zakup_bez_srodka_trwalego_konczy_sie_bledem_argparse(
 
 
 def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
-    spolka: Path,
+    spolka: Path, capsys
 ) -> None:
     """`rejestr_vat.model.zasilanie_zakup` waliduje `proporcja` PRZED
     swoją własną transakcją (dokumentacja funkcji) — awaria propaguje się
@@ -212,13 +212,13 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
     więc wycofuje też już utworzony dekret. Zero wierszy w obu tabelach."""
     faktura_id = _wstaw_fakture_zakupu(spolka)
 
-    with pytest.raises(ValueError):
-        main([
-            "--config", str(spolka), "ksiegi", "dekret", "zakup",
-            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
-            "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-            "--srodek-trwaly", "nie",
-        ])
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+        "--srodek-trwaly", "nie",
+    ]) == 1
+    assert "BŁĄD: prawo_do_odliczenia='czesciowe' wymaga 'proporcja'" in capsys.readouterr().out
 
     assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
