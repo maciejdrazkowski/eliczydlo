@@ -7,6 +7,7 @@ Kwoty oczekiwane policzone ręcznie: dochód 150 000 zł na skali 2026 daje poda
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -15,7 +16,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
@@ -160,6 +161,64 @@ def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
     assert "Podatek należny (poz. 306): 20400 zł" in wyjscie
+
+
+def _malzonek_pit36(*, przychod: str, koszty: str, zaliczka: str = "1000", skladki: str = "0.00") -> pit36_xml.DaneMalzonkaP36:
+    return pit36_xml.DaneMalzonkaP36(
+        identyfikator="5260250274",
+        rodzaj_identyfikatora="nip",
+        imie="Anna",
+        nazwisko="Testowa",
+        data_urodzenia=date(1980, 1, 1),
+        przychod=Decimal(przychod),
+        koszty=Decimal(koszty),
+        zaliczka_pobrana=Decimal(zaliczka),
+        skladki_spoleczne=Decimal(skladki),
+    )
+
+
+def _liczba_zeznan_pit36(conn) -> int:
+    return conn.execute("SELECT count(*) FROM zeznanie_pit36_dane").fetchone()[0]
+
+
+def test_dane_pit36_zly_kod_pocztowy_odmawia_z_nazwa_pola(jdg):
+    """Kod wpisany bez myślnika ("00950") to odmowa z komunikatem, a nie `IntegrityError` z tabeli."""
+    cfg, conn = jdg
+    adres = dataclasses.replace(_ADRES, kod_pocztowy="00950")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=adres, malzonek=None)
+    assert blad.value.kod == "podatki.pit36_kod_pocztowy"
+    assert "00-000" in str(blad.value)
+    assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_dane_pit36_koszty_malzonka_ponad_przychod_odmawia(jdg):
+    """Koszty 30 000,01 zł przy przychodzie 30 000,00 zł: odmowa przed zapisem, nie CHECK w tabeli."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="30000.00", koszty="30000.01")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert blad.value.kod == "podatki.pit36_malzonek_koszty"
+    assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_dane_pit36_koszty_malzonka_rowne_przychodowi_przechodza(jdg):
+    """Granica: koszty równe przychodowi (30 000,00 zł) są dopuszczalne i zapisują się."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="30000.00", koszty="30000.00")
+    uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert _liczba_zeznan_pit36(conn) == 1
+
+
+def test_dane_pit36_ujemna_kwota_malzonka_odmawia(jdg):
+    """Przychód -100,00 zł to odmowa z nazwą kwoty, nie `IntegrityError` z CHECK `>= 0`."""
+    cfg, conn = jdg
+    malzonek = _malzonek_pit36(przychod="-100.00", koszty="0.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=malzonek)
+    assert blad.value.kod == "podatki.pit36_malzonek_kwota"
+    assert "przychodów" in str(blad.value)
+    assert _liczba_zeznan_pit36(conn) == 0
 
 
 def _zloz_pit36(conn, *, sha256: str) -> None:

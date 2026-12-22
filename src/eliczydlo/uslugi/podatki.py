@@ -4605,6 +4605,45 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     return kontrolna == int(pesel[10])
 
 
+_CYFRY = "0123456789"
+
+
+def _sprawdz_dane_pit36(adres: pit36_xml.AdresPolski, malzonek: pit36_xml.DaneMalzonkaP36 | None) -> None:
+    """Odmowa z nazwą pola przed zapisem. Tabela `zeznanie_pit36_dane` pilnuje tylko kształtu, więc
+    zły kod albo ujemna kwota wyszłaby jako surowy `IntegrityError`, a nie jako komunikat dla człowieka.
+    Wartości nie wpisuje się do komunikatu: to dane osobowe."""
+    kod = adres.kod_pocztowy
+    if not (len(kod) == 6 and kod[2] == "-" and all(c in _CYFRY for c in kod[:2] + kod[3:])):
+        raise NieprawidloweDaneError(
+            "Kod pocztowy wpisz w formacie 00-000, z myślnikiem.", kod="podatki.pit36_kod_pocztowy"
+        )
+    if malzonek is None:
+        return
+    kwoty = (
+        ("przychodów", malzonek.przychod),
+        ("kosztów uzyskania", malzonek.koszty),
+        ("zaliczki pobranej", malzonek.zaliczka_pobrana),
+        ("składek na ubezpieczenia społeczne", malzonek.skladki_spoleczne),
+    )
+    for nazwa, kwota in kwoty:
+        if kwota is None:
+            continue
+        if kwota < 0:
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżośnka nie może być ujemna.", kod="podatki.pit36_malzonek_kwota"
+            )
+        if kwota != kwota.quantize(Decimal("0.01")):
+            raise NieprawidloweDaneError(
+                f"Kwota {nazwa} małżonśnka ma więcej niż dwa miejsca po przecinku.",
+                kod="podatki.pit36_malzonek_kwota",
+            )
+    if malzonek.koszty > malzonek.przychod:
+        raise NieprawidloweDaneError(
+            "Koszty uzyskania małżośnka nie mogą być większe niż jego przychód ze stosunku pracy.",
+            kod="podatki.pit36_malzonek_koszty",
+        )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4618,6 +4657,7 @@ def zapisz_dane_pit36(
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
     więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
         raise PodatkiError(
             f"Zaliczka pobrana przez płatnika małżonka ({malzonek.zaliczka_pobrana} zł) ma grosze, "
