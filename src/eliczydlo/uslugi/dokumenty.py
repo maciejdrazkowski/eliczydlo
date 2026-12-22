@@ -50,7 +50,7 @@ from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
-from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError
+from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError, NieprawidloweDaneError
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -728,6 +728,21 @@ def historia_wersji(conn: sqlite3.Connection, dokument_id: int) -> list[Dokument
     return model.wersje(conn, dokument_id)
 
 
+#: Okres rozliczenia to miesiąc `RRRR-MM` z miesiącem 01-12: ten sam zapis, co `data_dokumentu[:7]`.
+_OKRES_MIESIACA = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def sprawdz_okres_miesiaca(okres: str) -> None:
+    """Okres musi mieć zapis RRRR-MM z miesiącem 01-12. Inny zapis (`2026-9`, `2026/09`, `2026-13`)
+    nie trafia w żaden dokument, więc wynik byłby pusty i wyglądał jak „nic nie znaleziono”,
+    a nie jak odmowa."""
+    if not _OKRES_MIESIACA.fullmatch(okres):
+        raise NieprawidloweDaneError(
+            f"Okres {okres!r} nie jest zapisem RRRR-MM (miesiąc 01-12).",
+            kod="dokumenty.okres_niepoprawny",
+        )
+
+
 #: Kandydaci do sparowania: dokumenty okresu, które w ogóle mogą być
 #: miękkim duplikatem. Warunki po kolei, bo każdy z nich niesie decyzję:
 #:
@@ -780,6 +795,7 @@ def mozliwe_duplikaty_okresu(
 
     Zapytanie jest tu, a nie w `uslugi.kpir`: druga bramka przed tym samym
     zamknięciem miesiąca byłaby drugim źródłem prawdy."""
+    sprawdz_okres_miesiaca(okres)
     wiersze = conn.execute(_KANDYDACI_NA_DUPLIKAT_OKRESU, (f"{okres}-%",)).fetchall()
 
     grupy: dict[tuple[str, str], list[int]] = {}
@@ -1005,6 +1021,27 @@ def rozstrzygniecie_pary(
         para,
     ).fetchone()
     return None if wiersz is None else str(wiersz[0])
+
+
+def kopia_zaksiegowanego_duplikatu(conn: sqlite3.Connection, dokument_id: int) -> bool:
+    """Czy dokument jest kopią, którą właściciel rozstrzygnął jako `'duplikat'` względem dokumentu już
+    zaksięgowanego (`encja_typ` ustawione). Taka kopia nie blokuje zamknięcia miesiąca: jej odpowiednik
+    jest w księdze, a sama kopia nie ma wpisu. Krok 1 pomija ją w `uslugi.rozliczenie._problemy_dokumenty`.
+    Czysty odczyt."""
+    wiersz = conn.execute(
+        """
+        SELECT 1
+          FROM rozstrzygniecie_duplikatu r
+          JOIN dokument o
+            ON o.id = CASE WHEN r.dokument_a_id = :id THEN r.dokument_b_id ELSE r.dokument_a_id END
+         WHERE (r.dokument_a_id = :id OR r.dokument_b_id = :id)
+           AND r.rozstrzygniecie = 'duplikat'
+           AND o.encja_typ IS NOT NULL
+         LIMIT 1
+        """,
+        {"id": dokument_id},
+    ).fetchone()
+    return wiersz is not None
 
 
 def nierozstrzygniete_duplikaty_okresu(

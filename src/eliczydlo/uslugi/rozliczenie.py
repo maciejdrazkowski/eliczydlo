@@ -614,6 +614,10 @@ def _problemy_dokumenty(
     for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn):
         if dokument.rodzaj not in _RODZAJE_WYMAGAJACE_KSIEGOWANIA:
             continue
+        # Kopia, którą właściciel rozstrzygnął jako duplikat zaksięgowanej faktury, nie blokuje miesiąca:
+        # jej odpowiednik jest w księdze, a bramka brała ją za dokument bez wpisu.
+        if uslugi_dokumenty.kopia_zaksiegowanego_duplikatu(conn, dokument.id):
+            continue
         if not _nalezy_do_okresu(dokument.data_dokumentu, okres):
             continue
         if not dokument.data_dokumentu:
@@ -1422,6 +1426,7 @@ def stan_miesiaca(
     Kroki 1, 3 i 5 rozgałęziają się u siebie (`_problemy_dokumenty`,
     `_problemy_kontrola`, `_problemy_wysylki` — ten ostatni wcale, bo
     próby wysyłki KSeF nie zależą od rodzaju księgi)."""
+    uslugi_dokumenty.sprawdz_okres_miesiaca(okres)
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     okres_obrotowy = (

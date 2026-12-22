@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -310,3 +311,17 @@ def test_rozstrzygniecie_pary_none_gdy_nierozstrzygnieta(conn, tmp_path):
     a = _dokument(conn, tmp_path, "a.pdf")
     b = _dokument(conn, tmp_path, "b.xml")
     assert uslugi_dokumenty.rozstrzygniecie_pary(conn, a, b) is None
+
+
+# --- okres: RRRR-MM z miesiącem 01-12 --------------------------------------
+
+
+@pytest.mark.parametrize("okres", ["2026-9", "2026/09", "2026-13", "26-09", ""])
+def test_zly_okres_odmawia_zamiast_pustej_listy_duplikatow(conn, tmp_path, okres):
+    """Pary są w sierpniu 2026, a zapis `2026-9` (albo `2026/09`) nie trafia w żaden dokument. Bez odmowy
+    lista wychodziłaby pusta i wyglądała jak „brak duplikatów”."""
+    _dokument(conn, tmp_path, "a.pdf")
+    _dokument(conn, tmp_path, "b.xml")
+
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
+        uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(conn, okres=okres)

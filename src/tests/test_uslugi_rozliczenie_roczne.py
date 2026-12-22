@@ -597,3 +597,32 @@ def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
     zaplacono = {p.rodzaj: p.zaplacono for p in platnosci.pozycje}
     assert zaplacono[wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == Decimal("100")
     assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")
+
+
+def test_kompletnosc_roku_nie_liczy_kopii_rozstrzygnietej_jako_duplikat(tmp_path, conn):
+    """Ta sama reguła co krok 1: kopia, której para z zaksięgowaną fakturą ma werdykt `duplikat`, nie jest
+    dokumentem leżącym bez zaksięgowania. Przed poprawką pozycja „Kompletność dokumentów” liczyła ją jako jeden
+    leżący dokument i zostawała „Do uzupełnienia” bez sposobu, żeby ją zdjąć."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-zaksiegowana', "
+        "'zaksiegowana.xml', 'recznie', 'faktura_zakupu', 1)"
+    )
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-kopia', "
+        "'kopia.pdf', 'recznie')"
+    )
+    conn.commit()
+    zaksiegowana, kopia = [w[0] for w in conn.execute("SELECT id FROM dokument ORDER BY id").fetchall()]
+    uslugi_dokumenty.oznacz_duplikat(conn, zaksiegowana, kopia, kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert "dokumenty leżące bez zaksięgowania" not in kompletnosc.powod

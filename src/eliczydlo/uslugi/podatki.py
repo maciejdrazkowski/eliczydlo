@@ -3709,7 +3709,13 @@ def _pozycja_kompletnosc_dokumentow(
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    dokumenty_lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+    # Kopia rozstrzygnięta jako duplikat zaksięgowanej faktury nie jest dokumentem leżącym: ta sama reguła co krok 1
+    # kontroli miesiąca (`uslugi.rozliczenie._problemy_dokumenty`), inaczej pozycja nie da się domknąć.
+    dokumenty_lezace = [
+        dokument
+        for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+        if not uslugi_dokumenty.kopia_zaksiegowanego_duplikatu(conn, dokument.id)
+    ]
 
     braki: list[str] = []
     if otwarte:

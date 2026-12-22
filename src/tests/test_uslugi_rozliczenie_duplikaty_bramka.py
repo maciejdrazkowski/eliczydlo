@@ -42,6 +42,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -145,3 +146,65 @@ def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
     rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)  # cicho — bez wyjątku
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
     assert [] == [p for p in _krok(stan, 1).problemy if p.kod == "duplikat_dokumentu"]
+
+
+def _wstaw_dokument(
+    conn: sqlite3.Connection, *, nazwa: str, numer: str, nip: str, encja_id: int | None
+) -> int:
+    """Faktura zakupu z 2026-08-15. `encja_id` ustawione = już w księdze, `None` = leży bez wpisu."""
+    kursor = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                              data_dokumentu, hash_sha256, sciezka, zrodlo,
+                              encja_typ, encja_id)
+        VALUES ('faktura_zakupu', ?, ?, '2026-08-15', ?, ?, 'recznie', ?, ?)
+        """,
+        (
+            numer,
+            nip,
+            f"hash-{nazwa}",
+            nazwa,
+            None if encja_id is None else "faktura_zakupu",
+            encja_id,
+        ),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def test_kopia_zaksiegowanej_faktury_nie_blokuje_zamkniecia(conn):
+    """C103#7: „To duplikat” na parze (faktura już w księdze, jej kopia z maila bez wpisu) zdejmuje blokadę
+    kopii. Przed poprawką bramka zgłasza kopię jako `dokument_niepowiazany` (blokada nieobchodzalna), mimo że
+    werdykt `duplikat` już stoi, bo krok 1 nie czytał rozstrzygnięcia. Po poprawce kopia nie ma problemu."""
+    zaksiegowana = _wstaw_dokument(
+        conn, nazwa="faktura.xml", numer="FZ/2026/0701", nip="5555555555", encja_id=1
+    )
+    kopia = _wstaw_dokument(
+        conn, nazwa="faktura.pdf", numer="FZ/2026/0701", nip="5555555555", encja_id=None
+    )
+    uslugi_dokumenty.oznacz_duplikat(
+        conn, zaksiegowana, kopia, kontekst=kontekst_testowy()
+    )
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+
+    assert [] == [p for p in _krok(stan, 1).problemy if p.kod == "dokument_niepowiazany"]
+
+
+def test_werdykt_miedzy_dwiema_niezaksiegowanymi_kopiami_nie_zdejmuje_blokad(conn):
+    """Granica reguły: `duplikat` zdejmuje kopię tylko wobec dokumentu już w księdze. Gdy obie kopie leżą
+    bez wpisu, werdykt niczego nie zmienia: obie zgłaszane są jako `dokument_niepowiazany`, czyli 2 blokady."""
+    a = _wstaw_dokument(conn, nazwa="a.pdf", numer="FZ/2026/0702", nip="5555555555", encja_id=None)
+    b = _wstaw_dokument(conn, nazwa="b.xml", numer="FZ/2026/0702", nip="5555555555", encja_id=None)
+    uslugi_dokumenty.oznacz_duplikat(conn, a, b, kontekst=kontekst_testowy())
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+
+    assert len([p for p in _krok(stan, 1).problemy if p.kod == "dokument_niepowiazany"]) == 2
+
+
+@pytest.mark.parametrize("okres", ["2026-9", "2026/09", "2026-13"])
+def test_stan_miesiaca_odmawia_okresu_innego_niz_rrrr_mm(conn, okres):
+    """C103#4: `2026-9` i `2026/09` dawały wynik dla września (albo pusty), a nie odmowę."""
+    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
+        rozliczenie.stan_miesiaca(_cfg(), conn, okres)
