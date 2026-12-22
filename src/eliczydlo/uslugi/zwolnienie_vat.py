@@ -677,8 +677,8 @@ def licznik(
 ) -> LicznikZwolnienia | UtrataPrawaWRoku | NieustalonaUtrata | None:
     """Zużycie limitu zwolnienia z VAT roku.
 
-    Zwraca `UtrataPrawaWRoku`, gdy suma roku poprzedniego przekroczyła limit
-    (zwolnienia nie ma od 1 stycznia `rok`). W innym razie `LicznikZwolnienia`
+    Zwraca `UtrataPrawaWRoku` albo `NieustalonaUtrata` z powodem, gdy suma roku poprzedniego
+    przekroczyła limit (zwolnienia nie ma od 1 stycznia `rok` albo nie wiadomo, czy go nie ma). W innym razie `LicznikZwolnienia`
     (z `utrata`, gdy zwolnienie straciło moc w `rok`), `NieustalonaUtrata`, gdy
     dzień utraty nie ma pokrycia w profilach, albo `None`.
 
