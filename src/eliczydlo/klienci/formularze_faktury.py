@@ -109,7 +109,9 @@ class PolaFaktury:
     napis = brak terminu (element `Platnosc/TerminPlatnosci` nie powstaje)."""
 
     data_wystawienia: str | date
-    data_sprzedazy: str | date
+    #: Pusta (`None` albo pusty napis) to data wystawienia, jak w CLI. Przy usłudze okresowej pusta data
+    #: to odmowa: przychód powstaje na koniec okresu i program nie zgaduje tej daty.
+    data_sprzedazy: str | date | None
     miejsce_wystawienia: str
     sprzedawca_nip: str
     sprzedawca_nazwa: str
@@ -377,11 +379,30 @@ def _kurs_nbp(
         raise BladFormularzaFakturyError(f"kurs {opis}", str(e)) from e
 
 
+def data_sprzedazy_z_formularza(
+    wartosc: str | date | None, data_wystawienia: date, *, okresowa: bool
+) -> date:
+    """Data sprzedaży z formularza: wpisana data, a pusta to data wystawienia.
+
+    Usługa okresowa (art. 14 ust. 1e PIT) nie ma domyślnej daty: przychód w KPiR powstaje na koniec okresu,
+    więc pusta data to odmowa przed numerem. Tę samą regułę mają CLI, okno i strona (`faktury wystaw`)."""
+    if isinstance(wartosc, date):
+        return wartosc
+    if wartosc is None or not wartosc.strip():
+        if okresowa:
+            raise BladFormularzaFakturyError(
+                "data sprzedaży",
+                "usługa rozliczana w okresach wymaga jawnej daty sprzedaży (koniec okresu rozliczeniowego); "
+                "program nie zgaduje tej daty.")
+        return data_wystawienia
+    return _data("data sprzedaży", wartosc)
+
+
 def przygotuj_dane_faktury(
     pola: PolaFaktury,
     pozycje: tuple[PozycjaFaktury, ...],
     *,
-    rok_rozpoczecia_dzialalnosci: int,
+    rok_rozpoczecia_dzialalnosci: Callable[[], int],
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
     którego oczekuje `klienci.polecenia.wystaw_fakture`.
@@ -391,7 +412,8 @@ def przygotuj_dane_faktury(
     odmówić. `DaneFaktury.__post_init__` (stawka a tryb VAT, pusta lista)
     jest uruchamiane próbnie, żeby jego odmowa też wyszła przed rezerwacją."""
     data_wystawienia = _data("data wystawienia", pola.data_wystawienia)
-    data_sprzedazy = _data("data sprzedaży", pola.data_sprzedazy)
+    data_sprzedazy = data_sprzedazy_z_formularza(
+        pola.data_sprzedazy, data_wystawienia, okresowa=pola.usluga_okresowa)
     termin: date | None = None
     if isinstance(pola.termin_platnosci, str):
         if pola.termin_platnosci.strip():
@@ -504,7 +526,9 @@ def przygotuj_dane_faktury(
             vat_ue_posrednik=bool(posrednik),
             vat_ue_ostatni=ostatni,
             # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.
-            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci,
+            # Rok startu czyta się dopiero przy zwolnieniu: tylko art. 113 ust. 9 go potrzebuje, a faktura
+            # bez zwolnienia nie musi wymagać daty rozpoczęcia w configu.
+            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci(),
         )
 
     try:

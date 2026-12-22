@@ -31,6 +31,7 @@ from eliczydlo.web.ekrany import LIMIT_MT940
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
+from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
 
@@ -1437,3 +1438,85 @@ def test_strona_pokazuje_zaplate_bez_daty_zlecenia_i_zapisuje_date(klient, csrf_
     assert odp.status_code == 200
     assert baza_ksiegowa.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == "2027-01-04"
     assert 'id="zaplaty-bez-daty"' not in klient.get("/bank").text
+
+
+@pokrywa_mutacje("ustaw_znacznik_mpp")
+def test_strona_pokazuje_zaplate_bez_znacznika_mpp_i_ustawia_znacznik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: zapłata za fakturę zakupu bez znacznika MPP jest w sekcji z przyciskami tak/nie. Wybór „tak” zapisuje
+    `zaplata_mpp = 1` w pozycji (ta sama usługa co CLI `bank mpp` i okno) i zdejmuje zapłatę z listy. Pusty znacznik
+    po dopasowaniu automatycznym zostaje pusty, dopóki nikt go nie ustawi."""
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-WEB-MPP", numer="FZ/WEB-MPP", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), data_waluty="2027-01-05", opis="przelew za FZ/WEB-MPP"
+    )
+    baza_ksiegowa.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+
+    assert strona.status_code == 200
+    assert 'id="zaplaty-bez-mpp"' in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    odp = klient.post(
+        "/bank/znacznik-mpp",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "mpp",
+            "pozycja_id": str(pozycja_id),
+            "zaplata_mpp": "tak",
+        },
+    )
+
+    # Skutek: znacznik w bazie i wpis dziennika, nie sam kod 200.
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT zaplata_mpp FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == 1
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'znacznik_mpp_ustawiony' AND encja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    assert 'id="zaplaty-bez-mpp"' not in klient.get("/bank").text
+
+
+@pokrywa_mutacje("uzupelnij_roznice_kursowa")
+def test_strona_uzupelnia_roznice_kursowa_dla_pary_z_automatu_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: para z automatu w walucie obcej bez wpisu różnicy jest w sekcji. Kurs NBP na rachunku w walucie faktury
+    księguje różnicę (jeden wiersz `roznica_kursowa`) i zdejmuje parę z listy. Drugie wysłanie tego samego formularza
+    odmawia, bo różnica za tę zapłatę już jest."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
+    # Rachunek w euro: kurs NBP przy zapłacie w walucie faktury (art. 24c), bez tego kartoteka nie zna waluty wyciągu.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "EUR")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("1000.00"), data_waluty="2026-10-15", rachunek_wlasny="PL0", opis="Zaplata FV/2026/1"
+    )
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    baza_ksiegowa.commit()
+
+    strona = klient.get("/bank")
+    assert 'id="pary-bez-roznicy"' in strona.text
+    assert f'name="pozycja_id" value="{pozycja_id}"' in strona.text
+
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "roz",
+        "pozycja_id": str(pozycja_id),
+        "kurs": "4,2500",
+        "kwota_waluty": "",
+    }
+    odp = klient.post("/bank/roznica-uzupelnij", data=dane)
+
+    # Skutek: jeden wiersz różnicy w bazie.
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+    assert 'id="pary-bez-roznicy"' not in klient.get("/bank").text
+
+    # Powtórka z nowym tokenem: usługa odmawia, a baza nie dostaje drugiego wiersza.
+    klient.post("/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "roz2"})
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1

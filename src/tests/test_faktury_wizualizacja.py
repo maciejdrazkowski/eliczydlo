@@ -422,6 +422,38 @@ def test_faktura_do_paragonu_nie_wzywa_do_zaplaty_bo_zaplacono_przy_kasie(tmp_pa
     assert "Termin płatności" not in teksty
 
 
+def test_faktura_do_paragonu_z_terminem_pokazuje_platnosc_jak_xml(tmp_path, monkeypatch):
+    """Sprzedaż 100,00 zł netto, VAT 23 %, brutto 123,00 zł, faktura do paragonu z terminem 14 dni po wystawieniu
+    (25.08.2026, termin 08.09.2026) i rachunkiem. XML niesie `Platnosc` z terminem i rachunkiem, więc PDF ma pokazać
+    to samo i „DO ZAPŁATY”, a nie „ZAPŁACONO”. Liczby policzone ręcznie: 25.08 + 14 dni = 08.09."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(
+        _dane(),
+        faktura_do_paragonu=True,
+        rachunek_iban="PL61109010140000071219812874",
+        termin_platnosci=date(2026, 9, 8),
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        tryb_vat="vat",
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "fp-termin.pdf")
+
+    laczny = " ".join(teksty).replace("\u00a0", " ").replace("\u202f", " ")
+    assert "ZAPŁACONO" not in teksty and "Zapłata" not in teksty
+    assert "DO ZAPŁATY" in teksty
+    assert "Termin płatności" in teksty and "08.09.2026 (14 dni)" in teksty
+    assert "Numer rachunku" in teksty and "PL61 1090 1014 0000 0712 1981 2874" in teksty
+    assert "123,00" in laczny
+
+
 def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):
     """ROZ (art. 106f ust. 3): tytuł i wykaz zaliczek, z których wynikają sumy pozostałe.
     Zaliczka 1230,00 brutto przy 23%: netto 1000,00, VAT 230,00."""

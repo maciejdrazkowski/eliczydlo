@@ -1648,11 +1648,13 @@ def test_spolka_wplata_po_terminie_przy_ekwiwalencie_sprzed_podstawy_zapisuje_si
 
 
 def test_jdg_doplata_po_zaksiegowanej_kol15_nie_mowi_ze_wpisu_nie_ma(jdg_z_pracownica_5000):
-    """JDG: kol. 15 za DRA 2026-12 już stoi w KPiR (1024,00 zł w terminie). Potem ekwiwalent sprzed 0267 bez podstawy
-    odbiera liczenie należności. Dopłata 100 zł zapisuje się, a komunikat mówi, że kol. 15 już jest w KPiR,
+    """JDG: kol. 15 za DRA 2026-12 już stoi w KPiR (cała należność DRA zapłacona w terminie, kol. 15 to 1024,00 zł).
+    Potem ekwiwalent sprzed 0267 bez podstawy odbiera liczenie należności. Dopłata 100 zł zapisuje się, a komunikat mówi, że kol. 15 już jest w KPiR,
     a nie, że należności nie da się policzyć i wpisu nie ma. Przed poprawką gałąź ekwiwalentu wygrywała."""
     cfg, conn = jdg_z_pracownica_5000
-    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst="1024,00")
+    # Należność to też składka właściciela (`naleznosc_dra` odlicza tylko zdrowotną), więc w terminie wpłaca się całość.
+    naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, "2026-12", date(2027, 1, 10)).kwota
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-10", kwota_tekst=str(naleznosc))
     assert pierwsza.kpir_wpis_id is not None
     lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
     _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)

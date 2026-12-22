@@ -19,6 +19,7 @@ from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import OkresObrotowy
+from eliczydlo.kursy.nbp import przelicz_euro
 from eliczydlo.ksiegi.sprawozdanie import (
     DaneProgow,
     Progi,
@@ -47,52 +48,53 @@ def test_mala_spolka_w_obu_latach_bez_przekroczen_dwoch_progow() -> None:
     # Rok bieżący i poprzedni: aktywa 30 mln zł (≤ 33 mln), przychody 60 mln zł (≤ 66 mln),
     # zatrudnienie 40 (≤ 50). Mikro przekroczona we wszystkich trzech, mała w żadnym.
     dane = _dane("30000000", "60000000", "40")
-    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
+    assert kategoria_jednostki((dane, dane), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mala"
 
 
 def test_prog_rowny_wartosci_to_nie_przekroczenie() -> None:
     # Dokładnie 33 mln zł aktywów, 66 mln zł przychodów, 50 etatów: „nie przekroczyła”.
     dane = _dane("33000000", "66000000", "50")
-    assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "mala"
+    assert kategoria_jednostki((dane,), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mala"
 
 
 def test_trzy_przekroczenia_to_jednostka_inna() -> None:
     dane = _dane("40000000", "70000000", "60")
-    assert kategoria_jednostki(dane, None, mikro=MIKRO, mala=MALA) == "inna"
+    assert kategoria_jednostki((dane,), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "inna"
 
 
-def test_przekroczenie_w_roku_poprzednim_nie_odbiera_mikro() -> None:
-    # Rok poprzedni przekracza mikro dwoma progami (5 mln zł aktywów > 2 mln, 5 mln zł przychodów > 4 mln),
-    # rok bieżący mieści się w progach (1,5 mln zł, 3 mln zł, 8 osób). Status traci się dopiero, gdy
-    # przekroczenie zachodzi w obu latach; tu jest tylko w poprzednim, więc mikro trwa.
+def test_status_roku_wczesniejszego_rozstrzyga_wynik_mieszany() -> None:
+    # Poprzedni rok przekracza dwie wielkości mikro (5 mln zł aktywów, 5 mln zł przychodów), a bieżący mieści się
+    # w progach mikro. Utrata statusu wymaga przekroczenia w OBU latach, a nabycie: nieprzekroczenia w obu, więc
+    # sam wynik nie mówi, jaki jest status. Podany status roku poprzedniego rozstrzyga: "mikro" go utrzymuje,
+    # a "inna" daje małą, bo mała jest nieprzekroczona w obu latach.
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("5000000", "5000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mikro"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "mikro"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="inna") == "mala"
 
 
-def test_wynik_mieszany_z_dwoch_lat_nie_zgaduje_statusu() -> None:
-    # Rok bieżący mieści się w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), a poprzedni
-    # przekracza dwie wielkości mikro (5 mln zł aktywów, 5 mln zł przychodów). Utrata statusu
-    # wymaga przekroczenia w OBU latach, więc o statusie decyduje rok wcześniejszy, którego program
-    # nie ma: wynik to "nieustalona", a nie "mala".
-    biezacy = _dane("1500000", "3000000", "8")
-    poprzedni = _dane("5000000", "5000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+def test_wynik_mieszany_od_poczatku_dzialalnosci_liczy_sie_od_pierwszego_roku() -> None:
+    # Ciąg od pierwszego roku działalności (bez statusu podanego). Pierwszy rok: 5 mln zł aktywów (> 2 mln) i
+    # 5 mln zł przychodów (> 4 mln), więc jednostka nie jest mikro. Drugi: 1,5 mln zł, 3 mln zł, 8 osób, w progach,
+    # ale nabycie mikro wymaga dwóch kolejnych lat w progach, więc mikro nie ma. Mała nieprzekroczona w obu: „mala”.
+    pierwszy = _dane("5000000", "5000000", "8")
+    drugi = _dane("1500000", "3000000", "8")
+    assert kategoria_jednostki((pierwszy, drugi), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mala"
 
 
 def test_obie_lata_ponad_mikro_daja_mala() -> None:
     # Mikro: 3 mln zł aktywów > 2 mln i 5 mln zł przychodów > 4 mln w obu latach, czyli status mikro
     # utracony. Mała: 3 mln < 33 mln, 5 mln < 66 mln, 8 < 50, czyli status mały utrzymany.
     dane = _dane("3000000", "5000000", "8")
-    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA) == "mala"
+    assert kategoria_jednostki((dane, dane), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mala"
 
 
-def test_wynik_mieszany_odwrotny_daje_nieustalona() -> None:
-    # Poprzedni rok w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), bieżący przekracza dwie
-    # wielkości mikro (5 mln zł aktywów, 5 mln zł przychodów): status zależy od roku wcześniejszego.
-    biezacy = _dane("5000000", "5000000", "8")
-    poprzedni = _dane("1500000", "3000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+def test_przekroczenie_w_drugim_roku_ciagu_nie_odbiera_mikro() -> None:
+    # Pierwszy rok w progach mikro (1,5 mln zł, 3 mln zł, 8 osób), drugi przekracza dwie wielkości mikro
+    # (5 mln zł aktywów, 5 mln zł przychodów). Utrata wymaga przekroczenia w dwóch kolejnych latach, więc mikro zostaje.
+    pierwszy = _dane("1500000", "3000000", "8")
+    drugi = _dane("5000000", "5000000", "8")
+    assert kategoria_jednostki((pierwszy, drugi), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mikro"
 
 
 def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
@@ -100,51 +102,75 @@ def test_jeden_przekroczony_prog_nie_odbiera_statusu_mikro() -> None:
     # z trzech progów nie są przekroczone, więc mikro się utrzymuje.
     biezacy = _dane("1500000", "3000000", "8")
     poprzedni = _dane("2500000", "3000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mikro"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mikro"
 
 
-def test_e089_mikro_niepewne_a_mala_pewna() -> None:
+def test_dwa_progi_mikro_w_biezacym_roku_nie_odbieraja_mikro_gdy_poprzedni_w_progach() -> None:
     # Rok 2027: aktywa 2,5 mln zł (> 2 mln), przychody 5 mln zł (> 4 mln), 8 etatów (≤ 10): dwa progi mikro.
-    # Rok 2026: 1,5 mln zł, 3 mln zł, 8 etatów: mikro nie przekroczona. Mikro niepewna, mała pewna.
+    # Rok 2026: 1,5 mln zł, 3 mln zł, 8 etatów: w progach. Utrata wymaga dwóch kolejnych lat z dwoma progami,
+    # więc mikro zostaje, a mała jest pewna (nieprzekroczona w obu latach).
     biezacy = _dane("2500000", "5000000", "8")
     poprzedni = _dane("1500000", "3000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mikro"
     assert pewnie_co_najmniej_mala(biezacy, poprzedni, mala=MALA) is True
 
 
-def test_mala_niepewna_nie_jest_pewna() -> None:
+def test_mala_przekroczona_w_biezacym_roku_nie_jest_pewna() -> None:
     # Rok 2027: aktywa 40 mln zł (> 33 mln) i przychody 70 mln zł (> 66 mln): dwa progi małej w jednym roku.
-    # Rok 2026 bez przekroczeń. Status małej niepewny, więc nie ma pewnej podstawy do załącznika 5.
+    # Rok 2026 bez przekroczeń. Mikro: dwa progi w 2027 przy czystym 2026, więc mikro zostaje (utrata wymaga dwóch
+    # lat). Mała: przekroczona w 2027, więc pewność małej to `False`, a zal. 5 nie ma pewnej podstawy.
     biezacy = _dane("40000000", "70000000", "10")
     poprzedni = _dane("1000000", "1000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA) == "nieustalona"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mikro"
     assert pewnie_co_najmniej_mala(biezacy, poprzedni, mala=MALA) is False
+
+
+def test_drugi_kolejny_rok_z_dwoma_progami_odbiera_mikro() -> None:
+    # Ręcznie: 2026 w progach mikro. 2027: aktywa 2,5 mln zł > 2 mln i przychody 5 mln zł > 4 mln, czyli dwa progi,
+    # ale 2026 ich nie przekroczył, więc mikro zostaje. 2028: to samo przekroczenie w drugim kolejnym roku, więc mikro
+    # się traci, a mała (33 mln zł, 66 mln zł, 50 etatów) nie jest przekroczona: status "mala".
+    rok_2026 = _dane("1500000", "3000000", "8")
+    rok_2027 = _dane("2500000", "5000000", "8")
+    assert kategoria_jednostki((rok_2026, rok_2027), mikro=MIKRO, mala=MALA, status_pierwszego=None) == "mikro"
+    assert kategoria_jednostki(
+        (rok_2026, rok_2027, rok_2027), mikro=MIKRO, mala=MALA, status_pierwszego=None
+    ) == "mala"
+
+
+def test_eur_przeliczony_kursem_zaokragla_sie_do_tysiecy_zl() -> None:
+    # `przelicz_euro` liczy limity z zaokrągleniem do 1000 zł (np. amortyzacja jednorazowa). Progi badania liczą
+    # się do grosza przez `przelicz_na_zlote`.
+    # 3 125 000 euro × 4,3000 = 13 437 500 zł; w zaokrągleniu do 1000 zł (połowa w górę)
+    # to 13 438 000 zł. Próg przychodów: 6 250 000 euro × 4,3000 = 26 875 000 zł.
+    assert przelicz_euro(Decimal("3125000"), Decimal("4.3")) == Decimal("13438000")
+    assert przelicz_euro(Decimal("6250000"), Decimal("4.3")) == Decimal("26875000")
 
 
 def test_przekroczenie_malej_tylko_w_roku_biezacym_nie_odbiera_statusu() -> None:
     # Rok bieżący: 40 mln zł aktywów (> 33 mln) i 70 mln zł przychodów (> 66 mln), 40 etatów (≤ 50). Dwie wielkości
-    # ponad progami małej, ale w roku poprzedzającym (30 mln, 60 mln, 40) żadnej. Status małej trwa.
+    # ponad progami małej, ale w roku poprzedzającym (30 mln, 60 mln, 40) żadnej. Status małej trwa. Mikro już w roku
+    # poprzedzającym nie było (status „mala”), a rok bieżący też ją przekracza, więc wynik to „mala”.
     biezacy = _dane("40000000", "70000000", "40")
     poprzedni = _dane("30000000", "60000000", "40")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mala") == "mala"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mala") == "mala"
 
 
 def test_mikro_utracone_a_mala_przekroczona_w_jednym_roku_daje_mala() -> None:
-    # Rok poprzedni: 5 mln zł aktywów (> 2 mln), 10 mln zł przychodów (> 4 mln), 8 etatów (≤ 10): mikro przekroczona
-    # dwoma progami, mała żadnym (5 mln < 33 mln, 10 mln < 66 mln, 8 < 50). Rok bieżący: 40 mln zł aktywów (> 2 mln),
-    # 70 mln zł przychodów (> 4 mln), 8 etatów: mikro znów przekroczona dwoma, czyli utracona w obu latach. Mała:
-    # 40 mln > 33 mln i 70 mln > 66 mln, 8 < 50, czyli dwa progi w roku bieżącym i zero w poprzednim. Przekroczenie
-    # w jednym roku nie odbiera statusu małej, więc przy poprzednim mikro wynik to „mala”, a nie „inna”.
+    # Rok poprzedni (status „mikro”): 5 mln zł aktywów (> 2 mln), 10 mln zł przychodów (> 4 mln), 8 etatów (≤ 10):
+    # mikro przekroczona dwoma progami, mała żadnym (5 mln < 33 mln, 10 mln < 66 mln, 8 < 50). Rok bieżący: 40 mln zł
+    # aktywów, 70 mln zł przychodów, 8 etatów: mikro znów przekroczona dwoma, czyli utracona w drugim kolejnym roku.
+    # Mała: 40 mln > 33 mln i 70 mln > 66 mln, czyli dwa progi w roku bieżącym i zero w poprzednim. Przekroczenie
+    # w jednym roku nie odbiera statusu małej, więc wynik to „mala”, a nie „inna”.
     biezacy = _dane("40000000", "70000000", "8")
     poprzedni = _dane("5000000", "10000000", "8")
-    assert kategoria_jednostki(biezacy, poprzedni, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "mala"
+    assert kategoria_jednostki((poprzedni, biezacy), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "mala"
 
 
 def test_progi_malej_przekroczone_w_obu_latach_daja_inna_nawet_po_mikro() -> None:
     # Te same wartości w obu latach: 40 mln zł aktywów (> 33 mln), 70 mln zł przychodów (> 66 mln), 8 etatów. Mała
     # przekroczona w obu latach, więc traci status. Mikro też (dwa progi w każdym roku), wynik to „inna”.
     dane = _dane("40000000", "70000000", "8")
-    assert kategoria_jednostki(dane, dane, mikro=MIKRO, mala=MALA, status_poprzedni="mikro") == "inna"
+    assert kategoria_jednostki((dane, dane), mikro=MIKRO, mala=MALA, status_pierwszego="mikro") == "inna"
 
 
 # Progi badania z art. 64 ust. 1 pkt 4 przy kursie 4,3000: 3 125 000 euro = 13 437 500 zł,
@@ -364,11 +390,13 @@ def test_zatrudnienie_z_kartoteki_bez_wymiaru_odmawia(monkeypatch) -> None:
     assert blad.value.kod == "ksiegi.zatrudnienie_brak_wymiaru"
 
 
-def test_rok_poprzedni_bez_progow_w_rejestrze_daje_status_nieustalony(tmp_path: Path) -> None:
+def test_rok_poprzedni_bez_progow_w_rejestrze_nie_blokuje_statusu_roku_biezacego(tmp_path: Path) -> None:
     # Spółka od 1.01.2023. Rok 2023 bez zapisów (pod progami mikro, a niezamknięty okres z zerowym wynikiem nie
     # blokuje sprawozdania za 2024). Rok 2024: sprzedaż 5 000 000 zł, czyli
     # aktywa (5 000 000 zł > 2 mln zł) i przychody (5 000 000 zł > 4 mln zł) ponad mikro, mała nieprzekroczona.
-    # Mikro zależy od statusu za 2023 r., a rejestr zna progi dopiero od 1.01.2024: status „nieustalona”.
+    # Księgi mają wszystkie lata od początku działalności, a status liczy się kolejno progami roku 2024 (rejestr
+    # nie jest pytany o 2023 r.): 2023 w progach (0 zł, 0 zł, 3 etaty), 2024 z dwoma progami mikro. Status traci się
+    # dopiero po dwóch kolejnych latach, więc mikro zostaje.
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "spolka",
         kontekst=kontekst_testowy("założenie spółki"),
@@ -424,10 +452,74 @@ def test_rok_poprzedni_bez_progow_w_rejestrze_daje_status_nieustalony(tmp_path: 
 
     ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2024])
 
-    assert ocena.kategoria == "nieustalona"
+    assert ocena.kategoria == "mikro"
     assert ocena.pewnie_co_najmniej_mala is True
     # Dla samego roku bez progów w rejestrze odmowa zostaje.
     with pytest.raises(PodatkiError) as blad:
         uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okresy[2023])
     assert blad.value.kod == "podatki.brak_reguly"
     conn.close()
+
+
+# --- Status roku poprzedniego, gdy księgi nie mają wszystkich lat od początku działalności ---
+# Fikcyjna spółka z fixtury zaczyna działalność 1.01.2026. Podmiana początku na 1.03.2025 udaje, że księgi
+# nie mają roku, w którym spółka już działała, więc status roku 2026 trzeba podać ręcznie.
+
+
+def _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch) -> None:
+    monkeypatch.setattr(uslugi_ksiegi, "_poczatek_dzialalnosci", lambda cfg, conn: date(2025, 3, 1))
+
+
+def test_bez_statusu_roku_poprzedniego_status_jest_nieustalony(spolka, monkeypatch, tmp_path: Path) -> None:
+    _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch)
+    conn, _okres_2026, okres_2027 = spolka
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    assert ocena.kategoria == "nieustalona"
+    assert any("status roku poprzedniego" in p for p in ocena.pozycje)
+
+
+def test_status_roku_poprzedniego_podany_liczy_kategorie_i_zostawia_slad(spolka, monkeypatch, tmp_path: Path) -> None:
+    _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch)
+    conn, _okres_2026, okres_2027 = spolka
+    uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+        conn,
+        kontekst=kontekst_testowy("status roku poprzedniego"),
+        okres_id=okres_2027,
+        kategoria="mikro",
+        osoba="Anna Testowa",
+        dzien=date(2027, 12, 31),
+    )
+    ocena = uslugi_ksiegi.progi_jednostki(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    assert ocena.kategoria == "mikro"
+    assert conn.execute(
+        "SELECT kategoria, osoba, dzien FROM status_poprzedniego_roku WHERE okres_id = ?", (okres_2027,)
+    ).fetchone() == ("mikro", "Anna Testowa", "2027-12-31")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'status_roku_poprzedniego'"
+    ).fetchone()[0] == 1
+
+
+def test_status_roku_poprzedniego_odmawia_bez_kategorii_osoby_i_w_zamknietym_okresie(spolka, monkeypatch) -> None:
+    _dzialalnosc_zaczeta_przed_ksiegami(monkeypatch)
+    conn, _okres_2026, okres_2027 = spolka
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+            conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
+            kategoria="duza", osoba="Anna Testowa", dzien=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.status_roku_kategoria"
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+            conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
+            kategoria="mikro", osoba="  ", dzien=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.status_roku_osoba"
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_2027,))
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+            conn, kontekst=kontekst_testowy("status"), okres_id=okres_2027,
+            kategoria="mikro", osoba="Anna Testowa", dzien=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.status_roku_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM status_poprzedniego_roku").fetchone()[0] == 0

@@ -633,6 +633,64 @@ def rozlicz(
     return rozliczenie_id
 
 
+def _blokada_ulgi_przy_cofnieciu(conn: sqlite3.Connection, rozrachunek_id: int, rozliczenie_id: int) -> str | None:
+    """Powód odmowy cofnięcia wpłaty, gdy wpłata weszła do ulgi z art. 18f, inaczej None.
+
+    Wpłata przed wpisem 90. dnia należy do podstawy wpisu (saldo w chwili wpisu), więc jej cofnięcie zmieniłoby
+    korektę: wpis 90. dnia blokuje wpłaty o id nie większym od granicy. Wpłata po wpisie nie wchodzi do wpisu,
+    ma tylko własne odwrócenie (etap 'rozliczenie'). Odwrócenia liczą się narastająco po wpłatach, więc cofnięcie
+    wpłaty blokuje odwrócenie tej wpłaty i każdej późniejszej. Wpłata po wpisie bez odwrócenia nie jest w żadnym
+    wierszu ulgi i wolno ją cofnąć, także gdy wpis leży w zamkniętym roku. Wiersze odwrócenia sprzed migracji 0310
+    nie mają `rozliczenie_id` i nie dotyczą wpłat nowszych niż granica (ich wpłaty są na granicy lub przed nią).
+    """
+    wpisy = conn.execute(
+        """
+        SELECT z.etap, z.roznica_id, z.granica_rozliczenia_id, z.rozliczenie_id, o.nazwa,
+               o.status = 'zamkniety'
+          FROM zly_dlug_cit AS z
+          JOIN roznica_podatkowa AS rp ON rp.id = z.roznica_id
+          JOIN okres_obrotowy AS o ON o.id = rp.okres_id
+         WHERE z.rozrachunek_id = ?
+         ORDER BY z.id
+        """,
+        (rozrachunek_id,),
+    ).fetchall()
+    # Każdy trafiony wpis: (roznica_id, nazwa okresu, czy okres zamknięty, czy to wpis 90. dnia).
+    trafione: list[tuple[int, str, bool, bool]] = []
+    for etap, roznica_id, granica, odwrocenie_id, nazwa, zamkniety in wpisy:
+        if etap == "dzien_90" and rozliczenie_id <= int(granica):
+            trafione.append((int(roznica_id), str(nazwa), bool(zamkniety), True))
+        elif etap == "rozliczenie" and odwrocenie_id is not None and int(odwrocenie_id) >= rozliczenie_id:
+            trafione.append((int(roznica_id), str(nazwa), bool(zamkniety), False))
+    if not trafione:
+        return None
+    zamkniete = [nazwa for _id, nazwa, zamkniety, _90 in trafione if zamkniety]
+    if zamkniete:
+        return _komunikat_zamknietej_ulgi(rozrachunek_id, list(dict.fromkeys(zamkniete)))
+    if any(dzien_90 for _id, _nazwa, _zamkniety, dzien_90 in trafione):
+        return (
+            f"Rozrachunek {rozrachunek_id} ma wpis ulgi na złe długi (art. 18f CIT), a cofana wpłata jest w jego "
+            "podstawie. Najpierw usuń odwrócenia tej ulgi i korektę 90. dnia (`cit roznica usun`), a potem cofaj wpłatę."
+        )
+    numer = trafione[0][0]
+    return (
+        f"Rozrachunek {rozrachunek_id} ma ujęte odwrócenie ulgi na złe długi (art. 18f CIT) wpłaty {rozliczenie_id} "
+        "albo późniejszej wpłaty, a odwrócenia liczą się narastająco po wpłatach. Najpierw usuń ten wpis "
+        f"(`cit roznica usun`, numer {numer}), a potem cofaj wpłatę."
+    )
+
+
+def _komunikat_zamknietej_ulgi(rozrachunek_id: int, okresy: list[str]) -> str:
+    """Odmowa, gdy wpis ulgi leży w zamkniętym okresie. Program nie kasuje różnicy z zamkniętego roku, więc
+    jedyną drogą jest korekta zeznania za ten rok; program jej nie wystawia."""
+    lata = ", ".join(f"„{nazwa}”" for nazwa in okresy)
+    return (
+        f"Rozrachunek {rozrachunek_id} ma wpis ulgi na złe długi (art. 18f CIT) w zamkniętym okresie {lata}. "
+        "Program nie usuwa różnicy z zamkniętego roku, więc cofnięcie tej wpłaty wymaga korekty zeznania za ten rok, "
+        "której program nie wystawia."
+    )
+
+
 def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None:
     """Usuwa POWIĄZANIE rozliczenia. Nie rusza ani jednego zapisu.
 
@@ -650,18 +708,9 @@ def cofnij_rozliczenie(conn: sqlite3.Connection, *, rozliczenie_id: int) -> None
             raise KsiegiError(
                 f"Nie ma rozliczenia o identyfikatorze {rozliczenie_id}.", kod="ksiegi.rozliczenie_nieznane"
             )
-        # Ulga z art. 18f liczy się od wpłat rozrachunku (także sprzed wpisu, bo granica jest po id), więc
-        # wpłatę takiego rozrachunku cofa się dopiero po usunięciu wpisów ulgi.
-        ulga = conn.execute(
-            "SELECT 1 FROM zly_dlug_cit WHERE rozrachunek_id = ? LIMIT 1",
-            (int(wiersz["rozrachunek_id"]),),
-        ).fetchone()
-        if ulga is not None:
-            raise KsiegiError(
-                f"Rozrachunek {int(wiersz['rozrachunek_id'])} ma wpis ulgi na złe długi (art. 18f CIT). "
-                "Najpierw usuń wpisy ewidencji różnic tej ulgi (`cit roznica usun`), a potem cofaj wpłatę.",
-                kod="ksiegi.rozliczenie_objete_ulga",
-            )
+        blokada = _blokada_ulgi_przy_cofnieciu(conn, int(wiersz["rozrachunek_id"]), rozliczenie_id)
+        if blokada is not None:
+            raise KsiegiError(blokada, kod="ksiegi.rozliczenie_objete_ulga")
         conn.execute(
             "DELETE FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
         )
@@ -870,10 +919,13 @@ class ZgodnoscZKsiega:
     na_dzien: date
     saldo_ksiegi: Decimal
     suma_rozrachunkow: Decimal
+    #: Zapisana wycena zobowiązań w walucie (zapisy na koncie, które nie są rozrachunkiem). Ma ten
+    #: sam znak co saldo: Ma minus. Zero, gdy nie ma wyceny na ten dzień.
+    wycena: Decimal = Decimal("0")
 
     @property
     def roznica(self) -> Decimal:
-        return self.saldo_ksiegi - self.suma_rozrachunkow
+        return self.saldo_ksiegi - (self.suma_rozrachunkow + self.wycena)
 
     @property
     def zgodne(self) -> bool:
@@ -897,6 +949,37 @@ class ZgodnoscZKsiega:
         )
 
 
+def wycena_na_koncie(
+    conn: sqlite3.Connection, *, konto_syntetyczne: str, na_dzien: date
+) -> Decimal:
+    """Zapisana wycena zobowiązań w walucie na kontach analitycznych `konto_syntetyczne`, ze znakiem salda.
+
+    Wycena to zapisy na koncie rozrachunkowym, które nie są rozrachunkiem (`ksiegi.wycena_zobowiazan`).
+    Wchodzą do salda konta i wypadają z sumy rozrachunków, więc kotwica musi je dodać. Dekret
+    odwracający ma datę pierwszego dnia kolejnego okresu, więc do `na_dzien` włącznie jest tylko
+    wycena, a od dnia odwrócenia obie pozycje się znoszą. Liczy się z zapisów, nie z kwoty w wierszu,
+    więc każdy zapis na koncie ma swój znak."""
+    statusy_sql = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
+    wiersze = conn.execute(
+        f"""
+        SELECT z.strona AS strona, z.kwota_grosze AS kwota_grosze
+          FROM wycena_zobowiazania AS w
+          JOIN rozrachunek AS r ON r.id = w.rozrachunek_id
+          JOIN dekret AS d ON d.id IN (w.dekret_wyceny_id, w.dekret_odwrocenia_id)
+          JOIN zapis AS z ON z.dekret_id = d.id AND z.konto_numer = r.konto_numer
+         WHERE d.status IN ({statusy_sql})
+           AND d.data_operacji <= ?
+           AND (r.konto_numer = ? OR r.konto_numer LIKE ?)
+        """,
+        (*STATUSY_W_KSIEGACH, na_dzien.isoformat(), konto_syntetyczne, f"{konto_syntetyczne}.%"),
+    ).fetchall()
+    suma = Decimal("0")
+    for strona, kwota_grosze in wiersze:
+        grosze = int(kwota_grosze)
+        suma += z_groszy(grosze if strona == "Wn" else -grosze)
+    return suma
+
+
 def zgodnosc_z_ksiega(
     conn: sqlite3.Connection,
     *,
@@ -909,6 +992,10 @@ def zgodnosc_z_ksiega(
     odczyt, którym liczy je zestawienie obrotów i sald. Suma rozrachunków
     idzie przez `rozrachunki`. Gdyby ta funkcja liczyła obie strony tym
     samym zapytaniem, zgadzałyby się zawsze i nie dowodziłyby niczego.
+
+    Zapisana wycena zobowiązań w walucie (`wycena_na_koncie`) jest trzecią składową: to zapisy
+    na tym samym koncie, które nie są rozrachunkiem. Bez niej zgodność pokazywałaby rozjazd
+    między dniem bilansowym a odwróceniem wyceny.
     """
     saldo = saldo_konta(
         conn, konto_numer=konto_syntetyczne, na_dzien=na_dzien, z_analityka=True
@@ -931,6 +1018,7 @@ def zgodnosc_z_ksiega(
         na_dzien=na_dzien,
         saldo_ksiegi=saldo,
         suma_rozrachunkow=suma,
+        wycena=wycena_na_koncie(conn, konto_syntetyczne=konto_syntetyczne, na_dzien=na_dzien),
     )
 
 

@@ -434,6 +434,61 @@ def test_plik_za_rok_juz_jest_bez_zgody_zostaje_bez_zmian(qtbot, tmp_path, pomos
     assert panel._przycisk_plik.isEnabled()
 
 
+def test_pytanie_o_nadpisanie_dotyczy_roku_zlecenia_nie_roku_z_selektora(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Zlecenie idzie za 2026, plik za 2026 już jest. Użytkownik przestawia selektor na 2024, zanim odpowie na pytanie.
+    # Zgoda ma zastąpić plik 2026 i nie wolno pisać pliku 2024, którego nikt nie zlecił.
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    plik_2026 = cfg.sciezka("eksport") / "2026-cit8.xml"
+    plik_2026.parent.mkdir(parents=True, exist_ok=True)
+    plik_2026.write_bytes(b"stary zapis")
+    wywolania: list[bool] = []
+    pytania: list[str] = []
+
+    def pytanie_z_przestawionym_rokiem(_okno, tytul, *_reszta):
+        pytania.append(tytul)
+        panel._rok.setValue(2024)
+        return True
+
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu(wywolania))
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", pytanie_z_przestawionym_rokiem)
+
+    panel._rok.setValue(2026)
+    panel._zapisz_plik()
+
+    qtbot.waitUntil(lambda: panel._komunikat.text().startswith("Plik zapisany"), timeout=10000)
+    assert pytania == ["Zastąpić plik CIT-8 za 2026?"]
+    assert wywolania == [False, True]
+    assert plik_2026.read_bytes() == b"<zeznanie/>"
+    assert not (cfg.sciezka("eksport") / "2024-cit8.xml").exists()
+
+
+def test_przycisk_otworz_plik_chowa_sie_po_zmianie_roku_i_podmiotu(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    # Przycisk pobiera plik ostatniego eksportu. Po zmianie roku i po przełączeniu podmiotu nie może wskazywać
+    # pliku, który nie odpowiada temu, co jest na ekranie.
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    wywolania: list[bool] = []
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu(wywolania))
+    eksport = cfg.sciezka("eksport")
+
+    panel._rok.setValue(2025)
+    panel._zapisz_plik()
+    qtbot.waitUntil(lambda: panel._otworz_plik._sciezka == eksport / "2025-cit8.xml", timeout=10000)
+
+    panel._rok.setValue(2024)
+    assert panel._otworz_plik._sciezka is None
+
+    panel._rok.setValue(2026)
+    panel._zapisz_plik()
+    qtbot.waitUntil(lambda: panel._otworz_plik._sciezka == eksport / "2026-cit8.xml", timeout=10000)
+
+    panel.wyczysc()
+    assert panel._otworz_plik._sciezka is None
+
+
 def test_anulowanie_usuniecia_odliczenia_nic_nie_wysyla(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     # Odpowiedź „Anuluj” w oknie potwierdzenia nie może wysłać polecenia: wysyłka idzie synchronicznie
     # przez `potwierdzone_w_dialogu`, więc zlicznik musi zostać zerowy zaraz po kliknięciu.

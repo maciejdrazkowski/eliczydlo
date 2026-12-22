@@ -22,6 +22,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -659,3 +660,35 @@ def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
     finally:
         conn.close()
     assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]
+
+
+def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Podstawa przejęta od płatnika (art. 31 kontynuacja bez zapisanej podstawy) dotyczy jednej niezdolności jednej
+    osoby. Po dopisaniu zasiłku i po wyborze innego pracownika pole jest puste, więc kolejny zasiłek nie dostaje cudzej
+    kwoty. Dopisanie idzie na atrapie usługi: test sprawdza pole okna i argument, a nie wyliczenie zasiłku."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+
+    przekazane: list[str | None] = []
+
+    def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
+        przekazane.append(argumenty["podstawa_przejeta_tekst"])
+        return 7
+
+    monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._zasilek_podstawa_przejeta.setText("5500,00")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text().startswith("Dopisano"), timeout=10000)
+    assert przekazane == ["5500,00"]
+    assert panel._zasilek_podstawa_przejeta.text() == ""
+
+    panel._zasilek_podstawa_przejeta.setText("4000,00")
+    panel._zasilek_umowa.setCurrentIndex(0)
+    assert panel._zasilek_podstawa_przejeta.text() == ""
