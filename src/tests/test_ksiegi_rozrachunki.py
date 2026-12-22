@@ -21,7 +21,7 @@ dowodowe, których żaden z nich nie zawiera osobno:
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -149,6 +149,16 @@ def test_numer_analityczny_zdejmuje_myslniki_i_prefiks_kraju():
 def test_numer_analityczny_odmawia_dla_napisu_bez_cyfr():
     with pytest.raises(ValueError, match="ani jednej cyfry"):
         rozr.numer_analityczny("200", "brak")
+
+
+def test_zagraniczny_identyfikator_z_litera_kraju_nie_zlewa_sie_z_cyframi():
+    """CZ12345678 i HU12345678 to dwa podmioty. Bez litery kraju oba dawały
+    200.12345678 i dzieliły jedno konto. Prefiks CZ zostaje, PL się odcina,
+    spacje i myślniki znikają, małe litery stają się wielkimi."""
+    assert rozr.numer_analityczny("200", "CZ12345678") == "200.CZ12345678"
+    assert rozr.numer_analityczny("200", "HU12345678") == "200.HU12345678"
+    assert rozr.numer_analityczny("200", "12345678") == "200.12345678"
+    assert rozr.numer_analityczny("200", "cz 12-345-678") == "200.CZ12345678"
 
 
 def test_konto_kontrahenta_powstaje_raz_i_dziedziczy_rodzaj(conn: sqlite3.Connection):
@@ -818,6 +828,32 @@ def test_kotwica_lapie_nadplate_nierozdysponowana(conn: sqlite3.Connection):
     assert wynik.roznica == Decimal("-270.00")
 
 
+def test_kotwica_na_dzien_nie_widzi_wplaty_z_pozniejszej_daty(conn: sqlite3.Connection):
+    """Faktura 1000,00 z 20.11, wpłata 1000,00 z 05.12 domyka ją. Na 30.11
+    wpłata jeszcze nie weszła do ksiąg: saldo konta 200 = 1000,00 (Wn), więc
+    suma otwartych rozrachunków też musi być 1000,00. Bez obcięcia rozliczeń
+    po dacie zapisu suma wychodzi 0, a różnica 1000,00."""
+    rid = rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(
+            conn, brutto="1000.00", netto="800.00", vat="200.00", data=date(2027, 11, 20)
+        ),
+        termin=date(2027, 12, 15),
+    )
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1000.00", data=date(2027, 12, 5)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(conn, na_dzien=date(2027, 11, 30), konto_syntetyczne="200")
+    assert wynik.saldo_ksiegi == Decimal("1000.00")
+    assert wynik.suma_rozrachunkow == Decimal("1000.00")
+    assert wynik.zgodne
+    otwarte = rozr.rozrachunki(conn, na_dzien=date(2027, 11, 30), tylko_otwarte=True)
+    assert [r.pozostalo for r in otwarte] == [Decimal("1000.00")]
+
+
 def test_kotwica_dla_zobowiazan_ma_znak_ujemny(conn: sqlite3.Connection):
     konto = _konto(conn, _NIP_B, syntetyczne="210")
     dekret_id = dziennik.zaksieguj(
@@ -867,6 +903,47 @@ def test_kotwica_na_dzien_nie_odejmuje_zaplaty_z_pozniejszego_miesiaca(
 # =====================================================================
 # 6. Powiązanie z pozycją wyciągu — bez zmian w `bank/**`
 # =====================================================================
+
+
+def test_zamkniecie_widzi_rozjazd_na_koncie_dostawcy(conn: sqlite3.Connection):
+    """Zobowiązanie 1230,00 wobec dostawcy (Ma 210) otwarte jako rozrachunek,
+    potem zapłata zaksięgowana ręcznie na 210 bez rozliczenia. Saldo 210 = 0,
+    suma otwartych = -1230,00 (Ma), różnica 1230,00. Zamknięcie kontroluje
+    konta 200 i 210; przed poprawką kontrolowało tylko 200, więc problemu
+    nie było wcale."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+    from eliczydlo.uslugi.zamkniecie_okresu import okres_obrotowy_miesiaca
+
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 12, 10),
+        data_zaksiegowania=date(2027, 12, 10),
+        opis="Faktura zakupu",
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal("1230.00")),
+            PozycjaDekretu(konto, "Ma", Decimal("1230.00")),
+        ],
+    )
+    rozr.otworz_rozrachunek(
+        conn, zapis_id=_zapis_konta(conn, dekret_id, konto), termin=date(2027, 12, 20)
+    )
+    dziennik.zaksieguj(
+        conn,
+        data_operacji=date(2027, 12, 15),
+        data_zaksiegowania=date(2027, 12, 15),
+        opis="Zapłata zaksięgowana ręcznie",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("1230.00")),
+            PozycjaDekretu("130", "Ma", Decimal("1230.00")),
+        ],
+    )
+
+    problemy = uslugi_rozliczenie._problemy_ksiag(
+        conn, "2027-12", okres_obrotowy_miesiaca(conn, "2027-12")
+    )
+    rozjazdy = [p for p in problemy if p.kod == "rozrachunki_niezgodne_z_ksiega"]
+    assert [p.numer_dokumentu for p in rozjazdy] == ["210"]
 
 
 def _pozycja_wyciagu(conn: sqlite3.Connection, **nadpisania) -> int:
@@ -950,6 +1027,237 @@ def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
     for zakazane in ("INSERT INTO wyciag_pozycja", "UPDATE wyciag_pozycja",
                      "DELETE FROM wyciag_pozycja"):
         assert zakazane not in tresc, zakazane
+
+
+def test_wiekowanie_i_kotwica_na_dzien_przed_wplata_z_kwietnia(conn: sqlite3.Connection):
+    """Faktura 1230,00 z 01.03 (termin 15.03), wpłata 1230,00 z 10.04 zdejmuje ją.
+    Na 31.03 wpłata jeszcze nie weszła do ksiąg: rozrachunek jest otwarty w całości,
+    saldo konta 200 = 1230,00, a wiekowanie wrzuca 1230,00 do przedziału 1–30 dni
+    (31.03 minus 15.03 = 16 dni po terminie). Bez odcięcia rozliczeń po dacie
+    `na_dzien` kwota byłaby zamknięta i wiekowanie zgłosiłoby pustą należność."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, brutto="1230.00", netto="1000.00", vat="230.00"), termin=_TERMIN)
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1230.00", data=date(2027, 4, 10)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(
+        conn, na_dzien=date(2027, 3, 31), konto_syntetyczne="200"
+    )
+    wynik.sprawdz()
+    assert wynik.saldo_ksiegi == Decimal("1230.00")
+    assert wynik.suma_rozrachunkow == Decimal("1230.00")
+
+    wiek = rozr.wiekowanie(conn, na_dzien=date(2027, 3, 31), rodzaj="naleznosc")
+    kwoty = {p.etykieta: p.kwota for p in wiek.przedzialy}
+    assert kwoty["1–30 dni"] == Decimal("1230.00")
+    assert wiek.po_terminie == Decimal("1230.00")
+    assert wiek.razem == Decimal("1230.00")
+
+    # Po dacie wpłaty rozrachunek jest zamknięty i nie wchodzi do wiekowania.
+    wiek_po = rozr.wiekowanie(conn, na_dzien=date(2027, 4, 30), rodzaj="naleznosc")
+    assert wiek_po.razem == Decimal("0")
+
+
+# =====================================================================
+# 4a. Granice przedziałów wiekowania
+# =====================================================================
+
+
+@pytest.mark.parametrize(
+    ("dni_po_terminie", "etykieta"),
+    [
+        (0, "w terminie"),
+        (1, "1–30 dni"),
+        (30, "1–30 dni"),
+        (31, "31–60 dni"),
+        (60, "31–60 dni"),
+        (61, "61–90 dni"),
+        (90, "61–90 dni"),
+        (91, "powyżej 90 dni"),
+    ],
+)
+def test_wiekowanie_granica_przedzialu_trafia_do_wlasciwego(
+    conn: sqlite3.Connection, dni_po_terminie: int, etykieta: str
+):
+    """Jedna faktura 1230,00 zł z terminem `na_dzien` minus N dni. Kwota ma wpaść
+    do dokładnie jednego przedziału. Dolna granica przedziału otwartego przesunięta
+    z 91 na 92 gubi przypadek 91 dni, a górna granica 30 przesunięta na 31 dubluje
+    przypadek 31 dni, więc każdy z tych przypadków jest sprawdzany osobno."""
+    na_dzien = date(2027, 6, 30)
+    rozr.otworz_rozrachunek(
+        conn,
+        zapis_id=_sprzedaz(conn),
+        termin=na_dzien - timedelta(days=dni_po_terminie),
+    )
+
+    wynik = rozr.wiekowanie(conn, na_dzien=na_dzien, rodzaj="naleznosc")
+
+    kwoty = {p.etykieta: p.kwota for p in wynik.przedzialy if p.kwota}
+    assert kwoty == {etykieta: Decimal("1230.00")}
+    assert wynik.razem == Decimal("1230.00")
+
+
+def test_wiekowanie_osiem_faktur_na_granicach_razem(conn: sqlite3.Connection):
+    """Osiem faktur po 1230,00 zł, dni po terminie 0, 1, 30, 31, 60, 61, 90, 91.
+    Liczba pozycji w przedziałach: w terminie 1, 1–30 dni 2 (1 i 30), 31–60 dni 2
+    (31 i 60), 61–90 dni 2 (61 i 90), powyżej 90 dni 1 (91). Razem 8 × 1230,00 = 9840,00."""
+    na_dzien = date(2027, 6, 30)
+    for i, dni in enumerate((0, 1, 30, 31, 60, 61, 90, 91)):
+        rozr.otworz_rozrachunek(
+            conn,
+            zapis_id=_sprzedaz(conn, opis=f"FV {i}"),
+            termin=na_dzien - timedelta(days=dni),
+        )
+
+    wynik = rozr.wiekowanie(conn, na_dzien=na_dzien, rodzaj="naleznosc")
+
+    pozycje = {p.etykieta: p.pozycji for p in wynik.przedzialy}
+    assert pozycje == {
+        "w terminie": 1,
+        "1–30 dni": 2,
+        "31–60 dni": 2,
+        "61–90 dni": 2,
+        "powyżej 90 dni": 1,
+    }
+    assert wynik.razem == Decimal("9840.00")
+
+
+# =====================================================================
+# 3a. Zapis z dekretu roboczego i nierówności przy UPDATE
+# =====================================================================
+
+
+def _wplata_robocza(conn: sqlite3.Connection, *, kwota: str = "1230.00") -> int:
+    """Wpłata zaksięgowana dekretem roboczym: nie weszła do ksiąg, więc nie zdejmuje niczego."""
+    konto = _konto(conn, _NIP_A)
+    dekret_id = dziennik.utworz_dekret_roboczy(
+        conn,
+        data_operacji=date(2027, 3, 20),
+        data_zaksiegowania=date(2027, 3, 20),
+        opis="Wpłata robocza",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal(kwota)),
+            PozycjaDekretu(konto, "Ma", Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def test_rozlicz_zapisem_z_dekretu_roboczego_jest_odmowiony_przez_kod(
+    conn: sqlite3.Connection,
+):
+    """Bez tego warunku w `rozlicz` odmowę wydałby dopiero wyzwalacz, innym
+    komunikatem i bez kodu. Ten test pilnuje, że odmawia kod, z kodem błędu."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_roboczy = _wplata_robocza(conn)
+
+    with pytest.raises(KsiegiError) as exc:
+        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=zapis_roboczy)
+    assert exc.value.kod == "ksiegi.zapis_poza_ksiegami"
+    assert rozr.rozliczenia(conn, rid) == []
+
+
+def test_schemat_odmawia_rozliczenia_zapisem_roboczym(conn: sqlite3.Connection):
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_roboczy = _wplata_robocza(conn)
+
+    with pytest.raises(sqlite3.IntegrityError, match="ZATWIERDZONEGO"):
+        conn.execute(
+            "INSERT INTO rozliczenie_rozrachunku "
+            "(rozrachunek_id, zapis_id, kwota_grosze) VALUES (?, ?, 100)",
+            (rid, zapis_roboczy),
+        )
+
+
+def test_schemat_odmawia_rozliczenia_zapisem_w_te_sama_strone(
+    conn: sqlite3.Connection,
+):
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    zapis_drugiej_faktury = _sprzedaz(conn, opis="FV 2")
+
+    with pytest.raises(sqlite3.IntegrityError, match="przeciwnym kierunku"):
+        conn.execute(
+            "INSERT INTO rozliczenie_rozrachunku "
+            "(rozrachunek_id, zapis_id, kwota_grosze) VALUES (?, ?, 100)",
+            (rid, zapis_drugiej_faktury),
+        )
+
+
+def test_update_kwoty_ponad_rozrachunek_jest_odmowiony_przez_wyzwalacz(
+    conn: sqlite3.Connection,
+):
+    """Faktura 1230,00 zł. Wpłata 2000,00 zł rozliczona na 1000,00 zł, więc zapis ma
+    zapas. Podniesienie kwoty do 1300,00 zł przekracza rozrachunek o 70,00 zł. Zapis
+    jest w porządku, więc odmawia wyzwalacz rozrachunku, a nie nierówność zapisu."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rozliczenie_id = rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="2000.00"),
+        kwota=Decimal("1000.00"),
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="przekroczyłaby kwotę rozrachunku"):
+        conn.execute(
+            "UPDATE rozliczenie_rozrachunku SET kwota_grosze = 130000 WHERE id = ?",
+            (rozliczenie_id,),
+        )
+
+
+def test_update_kwoty_ponad_zapis_jest_odmowiony_przez_wyzwalacz(
+    conn: sqlite3.Connection,
+):
+    """Wpłata 1230,00 zł rozlicza 300,00 zł faktury 1 i 200,00 zł faktury 2, razem
+    500,00 zł. Podniesienie części z faktury 1 do 1100,00 zł daje na zapisie 1300,00 zł
+    przy zapisie 1230,00 zł, czyli 70,00 zł ponad. Rozrachunek 1100,00 zł mieści się
+    w fakturze 1230,00 zł, więc odmawia wyzwalacz zapisu."""
+    r1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
+    r2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
+    zapis_wplaty = _wplata(conn, kwota="1230.00")
+    rozliczenie_id = rozr.rozlicz(
+        conn, rozrachunek_id=r1, zapis_id=zapis_wplaty, kwota=Decimal("300.00")
+    )
+    rozr.rozlicz(
+        conn, rozrachunek_id=r2, zapis_id=zapis_wplaty, kwota=Decimal("200.00")
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="rozlicza więcej"):
+        conn.execute(
+            "UPDATE rozliczenie_rozrachunku SET kwota_grosze = 110000 WHERE id = ?",
+            (rozliczenie_id,),
+        )
+
+
+def test_update_zapisu_na_zapis_roboczy_jest_odmowiony_przez_wyzwalacz(
+    conn: sqlite3.Connection,
+):
+    """Ręczny UPDATE przepinający istniejące rozliczenie na wpłatę z dekretu roboczego
+    omijał regułę zatwierdzonego dekretu, bo ta nierówność była tylko przy INSERT."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rozliczenie_id = rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn))
+    zapis_roboczy = _wplata_robocza(conn)
+
+    with pytest.raises(sqlite3.IntegrityError, match="ZATWIERDZONEGO"):
+        conn.execute(
+            "UPDATE rozliczenie_rozrachunku SET zapis_id = ? WHERE id = ?",
+            (zapis_roboczy, rozliczenie_id),
+        )
+
+
+def test_update_zapisu_na_inne_konto_jest_odmowiony_przez_wyzwalacz(
+    conn: sqlite3.Connection,
+):
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
+    rozliczenie_id = rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn))
+    zapis_obcy = _wplata(conn, nip=_NIP_B)
+
+    with pytest.raises(sqlite3.IntegrityError, match="tym samym koncie"):
+        conn.execute(
+            "UPDATE rozliczenie_rozrachunku SET zapis_id = ? WHERE id = ?",
+            (zapis_obcy, rozliczenie_id),
+        )
 
 
 # =====================================================================

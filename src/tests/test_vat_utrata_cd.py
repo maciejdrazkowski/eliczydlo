@@ -33,6 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podsumowanie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -421,6 +422,10 @@ def test_kwartal_udzial_mpp_liczy_zakup_dopisany_po_decyzji(cfg_conn):
     _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z2"), vat="460.00", nr=2)
     _zaplata_mpp(conn, faktura_id=_id_zakupu(conn, "F/Z3"), vat="230.00", nr=3)
     _zaplata_mpp(conn, faktura_id=z0, vat="115.00", nr=0)
+    # Kwartał 2026-09 nie ma deklaracji za 2026-06 w programie, więc P_39 wpisuje się jawnie (zero: brak nadwyżki).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-09", "0", kontekst=kontekst_testowy("P_39 kwartału 2026-09: zero z deklaracji poza programem")
+    )
 
     kwartal = jpk_dane.zbierz_kwartal(
         conn, "2026-09", korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, "2026-09")
@@ -460,6 +465,10 @@ def test_cofniecie_decyzji_zakupu_ktory_zostal_srodkiem_trwalym_przechodzi(cfg_c
     cfg, conn = cfg_conn
     _scenariusz_utraty(conn)
     srodek = _zakup(conn, numer="F/SRT", wplyw="2026-08-03", netto="20000.00", vat="4600.00", srodek_trwaly=True)
+    # Okres 2026-08 nie ma deklaracji za 2026-07 w programie, więc P_39 wpisuje się jawnie (zero: brak nadwyżki).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, OKRES, "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     conn.execute(
         "INSERT INTO zakup_zwiazany_ze_sprzedaza (faktura_zakupu_id, data_decyzji) VALUES (?, '2026-08-06')",
         (srodek,),

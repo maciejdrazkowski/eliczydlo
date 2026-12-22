@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>eLiczydło: otwarty program księgowy dla małych firm</title>
-  <meta name="description" content="Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows albo w przeglądarce.">
+  <meta name="description" content="Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i spółki&nbsp;cywilnej, pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows i Linuksie albo w przeglądarce.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0b1f45">
   <meta property="og:type" content="website">
@@ -42,7 +42,7 @@
     <div class="bohater" id="gora">
       <div class="bohater-tekst">
         <h1>eLiczydło</h1>
-        <p class="lead">Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows albo w przeglądarce.</p>
+        <p class="lead">Otwarty program księgowy dla polskich małych firm: faktury w KSeF, JPK_V7M, KPiR dla jednoosobowej działalności i spółki&nbsp;cywilnej, pełna księgowość dla spółki&nbsp;z&nbsp;o.o., w oknie na Windows i Linuksie albo w przeglądarce.</p>
         <div class="przyciski">
           <a class="przycisk przycisk-glowny" href="https://github.com/maciejdrazkowski/eliczydlo/releases/latest">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
@@ -55,7 +55,7 @@
         </div>
         <ul class="znaczki">
           <li>Licencja MIT</li>
-          <li>JDG i spółka&nbsp;z&nbsp;o.o.</li>
+          <li>JDG, spółka cywilna i spółka&nbsp;z&nbsp;o.o.</li>
           <li>Dane w lokalnej bazie SQLite</li>
           <li>KSeF domyślnie testowy</li>
         </ul>
@@ -70,15 +70,15 @@
     <section class="sekcja" id="co-robi" aria-labelledby="co-robi-tytul">
       <div class="kontener">
         <p class="nadtytul">Co robi</p>
-        <h2 id="co-robi-tytul">Dwie formy prawne w jednym programie</h2>
-        <p class="wstep">Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się wyłącznie na polecenie użytkownika. Okno, strona w przeglądarce i wiersz poleceń wołają te same funkcje, więc wynik nie zależy od tego, skąd operację uruchomiono.</p>
+        <h2 id="co-robi-tytul">Trzy formy prawne w jednym programie</h2>
+        <p class="wstep">Program jest jednostanowiskowy. Dane trzyma w lokalnej bazie SQLite, a z urzędami łączy się na polecenie użytkownika albo według harmonogramu, który użytkownik sam włączył. Okno, strona w przeglądarce i wiersz poleceń wołają te same funkcje, więc wynik nie zależy od tego, skąd operację uruchomiono.</p>
         <div class="karty karty-3">
           <article class="karta">
             <h3><span class="etykieta">JDG</span> Jednoosobowa działalność</h3>
             <ul class="lista">
               <li>księga przychodów i rozchodów, remanenty, środki trwałe i wyposażenie, zamknięcie roku;</li>
-              <li>PIT liniowy i na skali, składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznanie PIT-36L w XML;</li>
-              <li>rejestr VAT sprzedaży i zakupu, JPK_V7M sprawdzany schematem XSD; do urzędu plik wysyła się dziś ręcznie, bramka w programie działa na środowisku testowym;</li>
+              <li>PIT liniowy, na skali i ryczałt, składka zdrowotna, zaliczki, informacje od płatników (PIT-11) i zestawienie PIT-37, zeznania PIT-36, PIT-36L i PIT-28 w XML;</li>
+              <li>rejestr VAT sprzedaży i zakupu, JPK_V7M i JPK_V7K sprawdzane schematem XSD i wysyłane do bramki Ministerstwa Finansów; wysyłka domyślnie na środowisko testowe, a na produkcyjne składa deklarację i jest nieodwracalna;</li>
               <li>faktury sprzedaży w FA(3), wysyłka do KSeF, faktury korygujące, pobieranie faktur zakupu;</li>
               <li>plik KEDU z deklaracją ZUS DRA.</li>
             </ul>
@@ -88,12 +88,12 @@
             <ul class="lista">
               <li>plan kont i dziennik księgowań, dekretacja faktur, rozrachunki, amortyzacja, bilans otwarcia;</li>
               <li>zamknięcie okresu, sprawozdanie finansowe, polityka rachunkowości;</li>
-              <li>CIT: dochód podatkowy z wyniku bilansowego, ewidencja różnic podatkowych, zaliczki, dane do CIT-8;</li>
+              <li>CIT: dochód podatkowy z wyniku bilansowego, ewidencja różnic podatkowych, zaliczki, zeznanie CIT-8 w XML sprawdzane schematem XSD;</li>
               <li>VAT i JPK_V7M.</li>
             </ul>
           </article>
           <article class="karta">
-            <h3><span class="etykieta">wspólne</span> Dla obu form</h3>
+            <h3><span class="etykieta">wspólne</span> Dla wszystkich form</h3>
             <ul class="lista">
               <li>import wyciągów bankowych (MT940, CSV) i dopasowanie płatności do dokumentów;</li>
               <li>rejestr dokumentów, umów i polis z terminami;</li>
@@ -103,6 +103,7 @@
             </ul>
           </article>
         </div>
+        <p>Spółka cywilna prowadzi KPiR jak JDG, ale PIT płacą wspólnicy: program liczy zaliczkę każdemu z nich osobno.</p>
       </div>
     </section>
 
@@ -221,18 +222,26 @@
     <section class="sekcja" id="jak-zaczac" aria-labelledby="jak-zaczac-tytul">
       <div class="kontener">
         <p class="nadtytul">Jak zacząć</p>
-        <h2 id="jak-zaczac-tytul">Trzy drogi instalacji</h2>
-        <p class="wstep">Obie gotowe drogi dla użytkownika, instalator Windows i własny serwer, sprawdza GitHub Actions na czystych maszynach.</p>
+        <h2 id="jak-zaczac-tytul">Cztery drogi instalacji</h2>
+        <p class="wstep">Trzy gotowe drogi, instalator Windows, paczka dla Linuksa i własny serwer, sprawdza GitHub Actions na czystych maszynach.</p>
         <div class="karty karty-3">
           <article class="karta karta-droga">
             <div class="ikona" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M3 5.5 10 4.5v7H3zm9-1.3L21 3v8.5h-9zM3 12.5h7v7l-7-1zm9 0h9V21l-9-1.2z" fill="currentColor"></path></svg>
             </div>
             <h3>Instalator Windows</h3>
-            <p>Plik <code>.exe</code> dla bieżącego użytkownika: bez Pythona i bez uprawnień administratora. Zakłada skrót na Pulpicie i w menu Start. Przy pierwszym uruchomieniu okno pozwala założyć podmiot, JDG albo spółkę&nbsp;z&nbsp;o.o., albo wskazać istniejący config. Config i dane leżą w <code>%LOCALAPPDATA%\eLiczydło</code> i zostają przy aktualizacji oraz odinstalowaniu.</p>
+            <p>Plik <code>.exe</code> dla bieżącego użytkownika: bez Pythona i bez uprawnień administratora. Zakłada skrót na Pulpicie i w menu Start. Przy pierwszym uruchomieniu okno pozwala założyć podmiot (JDG, spółkę&nbsp;z&nbsp;o.o. albo spółkę cywilną) albo wskazać istniejący config. Config i dane leżą w <code>%LOCALAPPDATA%\eLiczydło</code> i zostają przy aktualizacji oraz odinstalowaniu.</p>
             <p class="uwaga">Instalator nie jest podpisany kodem, więc Windows pokaże ostrzeżenie SmartScreen. Uruchamiaj tylko plik z wydania w repozytorium programu.</p>
             <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-WINDOWS.md">Instrukcja instalacji na Windows</a>
             <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/PODPIS-KODU.md">Polityka podpisu kodu i prywatności</a>
+          </article>
+          <article class="karta karta-droga">
+            <div class="ikona" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="m4 7 5 5-5 5m8 2h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </div>
+            <h3>Instalator Linux</h3>
+            <p>Skrypt uruchamiany bez roota: program trafia do katalogu domowego użytkownika, a okno, wiersz poleceń i skrót w menu. Instaluje dokładnie zatwierdzony commit, z paczki wydania albo z checkoutu. Wymaga Pythona 3.14, systemowego albo pobranego przez uv, i bibliotek Qt.</p>
+            <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-LINUX.md">Instrukcja instalacji na Linuksie</a>
           </article>
           <article class="karta karta-droga">
             <div class="ikona" aria-hidden="true">
@@ -240,7 +249,7 @@
             </div>
             <h3>Własny serwer</h3>
             <p>Strona w przeglądarce na serwerze z Debianem 13 albo Ubuntu 24.04: systemd, Caddy z certyfikatem HTTPS, logowanie hasłem i drugim składnikiem, kopie zapasowe szyfrowane na serwerze i pobieranie faktur z KSeF według harmonogramu. Instrukcja prowadzi od czystej maszyny do odinstalowania.</p>
-            <p>Okno z instalatora Windows może pracować na księdze z tego serwera: czyta jej kopię, a każdy zapis wykonuje serwer przez ssh, na kluczu ograniczonym do jednego polecenia.</p>
+            <p>Okno programu na Windows albo Linuksie może pracować na księdze z tego serwera: czyta jej kopię, a każdy zapis wykonuje serwer przez ssh, na kluczu ograniczonym do jednego polecenia.</p>
             <p class="uwaga">Potrzebny jest serwer z dostępem root oraz domena albo subdomena; hosting współdzielony nie wystarczy.</p>
             <a class="dalej" href="https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/INSTALACJA-SERWERA.md">Instrukcja instalacji na serwerze</a>
           </article>
@@ -277,7 +286,7 @@ pip install --no-deps -e .</code></pre>
           </article>
           <article class="karta zasada">
             <h3>Dane zostają u użytkownika</h3>
-            <p>Księga leży w lokalnej bazie SQLite na własnym komputerze albo serwerze. Z urzędami program łączy się wyłącznie na polecenie użytkownika, a kopie zapasowe szyfruje, zanim opuszczą maszynę.</p>
+            <p>Księga leży w lokalnej bazie SQLite na własnym komputerze albo serwerze. Z urzędami program łączy się na polecenie użytkownika albo według harmonogramu, który użytkownik sam włączył, a kopie zapasowe szyfruje, zanim opuszczą maszynę.</p>
           </article>
           <article class="karta zasada">
             <h3>KSeF domyślnie w środowisku testowym</h3>

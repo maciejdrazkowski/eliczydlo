@@ -26,7 +26,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -445,6 +445,7 @@ def _strona(
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
+    widok["token_oddanie"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
@@ -786,6 +787,7 @@ def korekty_zmiana(
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
     podstawa_pelnego: str = Form(""),
+    data_vat26: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -802,16 +804,24 @@ def korekty_zmiana(
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
             podstawa_pelnego_tekst=podstawa_pelnego,
+            data_vat26_tekst=data_vat26,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
-        )
+        try:
+            zdania = polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+            )
+        except NieprawidloweDaneError as blad:
+            # Zmiana jest już zapisana. Odmowa harmonogramu nie może zwolnić tokenu (`odmowa_zwalnia_token`),
+            # bo poprawiony formularz zapisałby tę zmianę drugi raz, więc harmonogram idzie w komunikacie.
+            zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
+    # Wynik niesie harmonogram z kwotami, więc przeładowanie strony by go zgubiło: zostaje odsyłacz. Skrót danych
+    # odróżnia kolejną zmianę z tego formularza od powtórki, a odmowa przed zapisem zwalnia token.
     return uruchom(
         request,
         EKRAN,
@@ -820,7 +830,43 @@ def korekty_zmiana(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/oddanie")
+def korekty_oddanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+) -> Response:
+    """Wyrównanie oddania środka z korekty do ewidencji (art. 91 ust. 2). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.popraw_oddanie_korekty_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            kontekst=kon.kontekst(f"strona: wyrównanie oddania korekty, faktura zakupu {faktura}"),
+        )
+        return f"Oddanie korekty faktury zakupu {faktura} wyrównane do ewidencji."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_oddanie",
+        tytul="Wyrównanie oddania korekty",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -921,6 +967,8 @@ def popraw_kartoteke_spolki(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

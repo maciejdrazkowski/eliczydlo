@@ -221,6 +221,37 @@ def test_dokonczenie_w_ksiegach_wymaga_terminu_i_zaklada_dekret(
 
 
 @pokrywa_mutacje("dokoncz_ksiegowanie")
+@SPOLKA
+def test_dokonczenie_bez_gtu_z_pustym_polem_kodow_domyka_ksiegi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Faktura bez zapisanych GTU i TP. Przeglądarka wysyła `gtu=""` i `bez_gtu=1`: pusty napis w kodach to
+    „bez GTU”, więc dokończenie zapisuje rejestr VAT i zamyka braki. Przed poprawką FastAPI zamieniał pusty `gtu`
+    na brak pola i trasa odmawiała 400 z komunikatem o niekompletnym formularzu, zanim doszła do `bez_gtu`."""
+    przyjeta, _ = _zasiej(ustawienia, baza_ksiegowa, forma_prawna)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET gtu = NULL, tp = NULL WHERE id = ?", (przyjeta,))
+    baza_ksiegowa.commit()
+    dane = {**_podstawa(csrf_sesji), "termin": "2026-09-04", "gtu": "", "bez_gtu": "1"}
+
+    # Bez TP formularz jest niekompletny: odmowa przed zapisem, bez wiersza w rejestrze.
+    bez_tp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data=dane)
+    assert bez_tp.status_code == 400 and "niekompletny" in bez_tp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (przyjeta,)) == 0
+
+    odp = klient.post(f"/faktury-sprzedaz/{przyjeta}/dokoncz", data={**dane, "tp": "nie"})
+
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (przyjeta,)) == ("", 0)
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (przyjeta,)) == 1
+    zostaly = [
+        w.braki_ksiegowania
+        for w in polecenia.pobierz_faktury_sprzedazy(ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy())
+        if w.id == przyjeta
+    ]
+    assert zostaly == [""]
+
+
+@pokrywa_mutacje("dokoncz_ksiegowanie")
 @JDG
 def test_odmowa_dokonczenia_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     """Szkic nie ma niedokończonego księgowania, więc dokończenie odmawia przed zapisem. Odmowa zwalnia token:
@@ -455,6 +486,47 @@ def test_zapis_reczny_wymaga_pisemnego_potwierdzenia_i_pol_obowiazkowych(
     assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
     # poprawny formularz przechodzi: odmowy wynikały z pól, nie z próby
     assert klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer)).status_code == 200
+
+
+def _dane_zajety(csrf: str, numer: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "uzasadnienie": "Sprawdziłem w aplikacji KSeF, pod numerem jest inny dokument.",
+        "potwierdzenie": f"ODRZUĆ NUMER {numer}",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("odrzuc_numer_zajety")
+@DWA_TORY
+def test_numer_zajety_odrzuca_fakture_tylko_po_440_i_z_potwierdzeniem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, faktura, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    # Bez odpowiedzi 440 w próbie strona nic nie zmienia, nawet z poprawnym potwierdzeniem.
+    klient.post(f"/faktury-sprzedaz/proby/{proba}/numer-zajety", data=_dane_zajety(csrf_sesji, numer))
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+    assert wiersz(ustawienia, "SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura,)) != ("odrzucona",)
+
+    # Próba z 440 (tak zapisuje ją wysyłka): pisemne potwierdzenie jest obowiązkowe.
+    baza_ksiegowa.execute(
+        "UPDATE proba_wysylki_ksef SET szczegoly = 'ksef.duplikat_w_ksef: KSeF uznał fakturę za duplikat' WHERE id = ?",
+        (proba,),
+    )
+    baza_ksiegowa.commit()
+    zle = klient.post(
+        f"/faktury-sprzedaz/proby/{proba}/numer-zajety",
+        data=_dane_zajety(csrf_sesji, numer, potwierdzenie="odrzuc"),
+    )
+    assert zle.status_code == 400, zle.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+
+    odp = klient.post(f"/faktury-sprzedaz/proby/{proba}/numer-zajety", data=_dane_zajety(csrf_sesji, numer))
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 0
+    assert wiersz(ustawienia, "SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("odrzucona",)
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_numer_zajety_recznie'") == 1
 
 
 # --- wysyłka e-mailem ----------------------------------------------------

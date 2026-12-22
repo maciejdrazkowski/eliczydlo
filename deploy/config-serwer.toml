@@ -53,7 +53,7 @@ adres_zamieszkania = ""
 [dzialalnosc]
 # DO UZUPEŁNIENIA przy wdrożeniu — data rozpoczęcia działalności z CEIDG albo KRS (RRRR-MM-DD): wyznacza remanent i okresy ZUS.
 data_rozpoczecia = ""
-# Gdy true, program odmawia wystawiania faktury, bo nie zna ostatniego numeru z poprzedniego programu (patrz src/eliczydlo/faktury/README.md).
+# Gdy true, a baza programu nie ma jeszcze faktury tej serii i roku, program odmawia wystawiania, bo zacząłby numerować od 1 (patrz src/eliczydlo/faktury/README.md).
 pierwsza_sprzedaz_wystawiona = false
 # DO UZUPEŁNIENIA przy wdrożeniu — status VAT NA DZIŁ: "czynny" dopiero po przyjęciu VAT-R.
 status_vat = ""  # "niezarejestrowany" | "czynny"

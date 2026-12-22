@@ -478,8 +478,10 @@ def test_vat_w_opisie_z_inna_kwota_nie_jest_dowodem(conn, tmp_path):
 
 def test_oznaczenie_mpp_przy_fakturze_sprzedazy_odmawia(conn, tmp_path):
     """Sprzedawca nie płaci w MPP, więc znacznik ma sens tylko przy fakturze zakupu."""
+    # Faktura sprzedaży brutto 1230,00 zł (1000,00 + 230,00). Wpłata tej kwoty mieści się w brutto, więc odmowa
+    # dotyczy znacznika MPP przy sprzedaży, a nie nadpłaty.
     faktura_sprzedazy = _dodaj_fakture_sprzedazy(conn, data="2027-01-04")
-    pozycja = _platnosc(conn, data="2027-01-05", kwota="24600.00")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="1230.00")
 
     with pytest.raises(BankError) as blad:
         dop.zatwierdz_dopasowanie(

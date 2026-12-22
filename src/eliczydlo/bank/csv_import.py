@@ -68,8 +68,14 @@ class ProfilCSV:
     #: przy `parsuj` (parametr `rachunek_wlasny_domyslny`).
     format_daty: str = "%Y-%m-%d"
     format_kwoty_przecinek: bool = True  # "1234,56" (PL) zamiast "1234.56"
+    #: Profil z konfiguracji: każda nazwana kolumna musi być w nagłówku. Profil domyślny jest pobłażliwy
+    #: (kolumny opcjonalne mogą być nieobecne), więc tej flagi nie ustawia się w config.toml.
+    wszystkie_kolumny_w_naglowku: bool = False
 
     def __post_init__(self) -> None:
+        if len(self.separator) != 1:
+            # Csv.DictReader przyjmuje dokładnie jeden znak; dłuższy separator to TypeError zamiast odmowy profilu.
+            raise ValueError(f"Profil {self.nazwa!r}: separator ma jeden znak, a jest {self.separator!r}.")
         ma_jedna = self.kolumna_kwota is not None
         ma_dwie = self.kolumna_kwota_wplyw is not None or self.kolumna_kwota_wyplyw is not None
         if ma_jedna == ma_dwie:
@@ -82,6 +88,23 @@ class ProfilCSV:
                 f"Profil {self.nazwa!r}: wariant dwukolumnowy wymaga OBU "
                 "kolumna_kwota_wplyw i kolumna_kwota_wyplyw."
             )
+
+    def nazwane_kolumny(self) -> tuple[str, ...]:
+        """Każda kolumna, którą profil nazywa. Profil z konfiguracji wymaga ich wszystkich w nagłówku pliku."""
+        nazwy = (
+            self.kolumna_data_waluty,
+            self.kolumna_data_ksiegowania,
+            self.kolumna_opis,
+            self.kolumna_kwota,
+            self.kolumna_kwota_wplyw,
+            self.kolumna_kwota_wyplyw,
+            self.kolumna_saldo_po,
+            self.kolumna_kontrahent_nazwa,
+            self.kolumna_kontrahent_rachunek,
+            self.kolumna_referencja,
+            self.kolumna_rachunek_wlasny,
+        )
+        return tuple(k for k in nazwy if k)
 
     def wymagane_kolumny(self) -> tuple[str, ...]:
         wymagane = [self.kolumna_data_waluty, self.kolumna_opis]
@@ -114,7 +137,9 @@ PROFIL_DOMYSLNY = ProfilCSV(
 )
 
 
-_POLA_PROFILU_Z_KONFIGURACJI = frozenset(f.name for f in fields(ProfilCSV) if f.name != "nazwa")
+_POLA_PROFILU_Z_KONFIGURACJI = frozenset(
+    f.name for f in fields(ProfilCSV) if f.name not in ("nazwa", "wszystkie_kolumny_w_naglowku")
+)
 _WYMAGANE_POLA_PROFILU = ("kolumna_data_waluty", "kolumna_opis")
 
 
@@ -145,7 +170,7 @@ def profil_z_sekcji(sekcja: dict[str, Any] | None) -> ProfilCSV:
             )
     kwargs: dict[str, Any] = dict(sekcja)
     try:
-        return ProfilCSV(nazwa="konfiguracja", **kwargs)
+        return ProfilCSV(nazwa="konfiguracja", wszystkie_kolumny_w_naglowku=True, **kwargs)
     except ValueError as exc:
         raise NieprawidloweDaneError(f"config.toml [bank_csv]: {exc}", kod="bank.csv_profil") from exc
 
@@ -245,7 +270,8 @@ def parsuj(
     tekst = _dekoduj(zawartosc)
     czytnik = csv.DictReader(io.StringIO(tekst), delimiter=profil.separator)
     naglowek = czytnik.fieldnames or []
-    brakujace = [k for k in profil.wymagane_kolumny() if k not in naglowek]
+    wymagane = profil.nazwane_kolumny() if profil.wszystkie_kolumny_w_naglowku else profil.wymagane_kolumny()
+    brakujace = [k for k in wymagane if k not in naglowek]
     if brakujace:
         raise NieprawidloweDaneError(
             f"Nagłówek CSV nie zawiera kolumn wymaganych przez profil {profil.nazwa!r}: "

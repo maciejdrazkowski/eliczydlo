@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -1186,9 +1186,50 @@ def _objety_zawiadomieniem_pierwszym(
 
 
 def komunikat_kosztu_faktury(
-    conn: sqlite3.Connection, faktura_zakupu_id: int
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, rodzaj_ksiegi: str
 ) -> KomunikatKosztu:
-    """Komunikat kosztu dla jednej faktury zakupu.
+    """Komunikat kosztu dla jednej faktury zakupu: ocena zapłat i ostrzeżenie o zapłacie bez rachunku za fakturę
+    w walucie obcej (C038#9). Ostrzeżenie idzie w `tekst`, bo CLI, okno i strona pokazują po zapisie właśnie ten tekst."""
+    koszt = _ocena_zaplat(conn, faktura_zakupu_id)
+    ostrzezenie = _ostrzezenie_zaplaty_bez_rachunku(conn, faktura_zakupu_id, rodzaj_ksiegi)
+    if ostrzezenie is None:
+        return koszt
+    return replace(
+        koszt,
+        ostrzezenia=(*koszt.ostrzezenia, ostrzezenie),
+        tekst="\n".join((koszt.tekst, ostrzezenie)),
+    )
+
+
+#: Przepis o dniu zapłaty zobowiązania w walucie obcej zależy od ksiąg: KPiR liczy wg PIT, księgi handlowe wg CIT.
+_PODSTAWA_ZAPLATY_BEZ_RACHUNKU = {
+    "kpir": "art. 24c ust. 7 ustawy o PIT",
+    "ksiegi_handlowe": "art. 15a ust. 7 ustawy o CIT",
+}
+
+
+def _ostrzezenie_zaplaty_bez_rachunku(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, rodzaj_ksiegi: str
+) -> str | None:
+    """Zapłata bez rachunku za fakturę w walucie obcej: program nie liczy od niej różnicy kursowej, bo nie idzie
+    przez rachunek ani wyciąg, więc komunikat kosztu musi to powiedzieć. Dla faktury w złotych `None`."""
+    wiersz = conn.execute(
+        "SELECT waluta, EXISTS (SELECT 1 FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = faktura_zakupu.id) "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] == "PLN" or not wiersz[1]:
+        return None
+    podstawa = _PODSTAWA_ZAPLATY_BEZ_RACHUNKU[rodzaj_ksiegi]
+    return (
+        f"Zapłata bez rachunku za fakturę w walucie {wiersz[0]}: program nie liczy różnicy kursowej od tej zapłaty, "
+        "bo nie przechodzi przez rachunek ani wyciąg. Tę różnicę rozlicz poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie "
+        f"({podstawa})."
+    )
+
+
+def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> KomunikatKosztu:
+    """Ocena zapłat jednej faktury zakupu.
 
     Zapłaty to pozycje wyciągu przypięte przez dopasowanie
     (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy
@@ -1432,6 +1473,18 @@ class PlatnoscDoZaplaty:
     #: Powód, dla którego nie wiadomo, ile z faktury zapłacono (zapłata bez kwoty w walucie faktury). `None`,
     #: gdy wiadomo. Wtedy tytuł przelewu i komunikat MPP się nie podaje, bo można by zapłacić całość drugi raz.
     nieustalona: str | None = None
+
+    @property
+    def tekst_tytulu(self) -> str:
+        """Kolumna „Tytuł przelewu” w oknie, na stronie i w CLI: tytuł, a bez niego powód, dlaczego go nie ma.
+        Zapłata nieustalona nie jest brakiem numeru KSeF, więc dostaje własny powód."""
+        if self.tytul_przelewu is not None:
+            return self.tytul_przelewu
+        if self.zaplacona:
+            return "zapłacona"
+        if self.nieustalona is not None:
+            return "nie ustalono zapłaty: tytuł przelewu nie jest podany"
+        return "brak numeru KSeF: tytuł bez numeru KSeF"
 
 
 _KODY_ZAPLATY_BEZ_KWOTY = ("kontrahent.zaplata_bez_kwoty_w_walucie", "kontrahent.zaplata_gotowkowa_w_walucie")

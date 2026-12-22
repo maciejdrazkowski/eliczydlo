@@ -312,6 +312,8 @@ class EkranVatJpk(QWidget):
         self._okres_stanu: str | None = None
         #: Błąd wysyłki, którego skutek (czy próba wisi) czyta się z bazy; pokazany dopiero po odpowiedzi o stan.
         self._blad_wysylki_oczekujacy: BaseException | None = None
+        #: Okres i kwota ostatniego zapisu nadwyżki. Usługa oddaje tylko poprzednią kwotę, a komunikat ma też okres i nową.
+        self._nadwyzka_wyslana: tuple[str, str] = ("", "")
         self._ostatni_wynik_v7k: WynikGeneracjiV7K | None = None
         #: Dane okresu pokazane na ekranie. Napis sum zależy od metody, a ta przychodzi osobną odpowiedzią.
         self._dane_okresu: DaneOkresuJPK | None = None
@@ -498,7 +500,7 @@ class EkranVatJpk(QWidget):
         uklad_grupy_okres.addLayout(pasek_upo)
         # Eksport rejestru za rok (plik roczny), nie za okres: ta sama funkcja co `rejestr-vat eksportuj-*`.
         self._selektor_rok_rejestrow = QSpinBox()
-        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_rejestrow.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_rejestrow.setValue(stan.rok_podatkowy)
         self._przycisk_eksport_sprzedaz = QPushButton("Eksportuj rejestr sprzedaży")
         self._przycisk_eksport_sprzedaz.clicked.connect(lambda: self._eksportuj_rejestr("sprzedaz"))
@@ -549,7 +551,7 @@ class EkranVatJpk(QWidget):
         # --- JPK_PKPiR za rok ---
 
         self._selektor_rok_pkpir = QSpinBox()
-        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_pkpir.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_pkpir.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_pkpir = QPushButton("Generuj JPK_PKPiR")
         self._etykieta_pkpir = QLabel()
@@ -584,7 +586,7 @@ class EkranVatJpk(QWidget):
         # jako zwykły błąd domenowy, a naprawa idzie przez „Uzupełnij
         # metadane JPK_ST…" na ekranie Środki trwałe.
         self._selektor_rok_st = QSpinBox()
-        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy), 2100)
+        self._selektor_rok_st.setRange(dolna_granica_roku(stan.rok_podatkowy, self._cfg.data_rozpoczecia.year), 2100)
         self._selektor_rok_st.setValue(stan.rok_podatkowy)
         self._przycisk_generuj_st = QPushButton("Generuj JPK_ST")
         self._etykieta_st = QLabel()
@@ -764,6 +766,8 @@ class EkranVatJpk(QWidget):
         self._ustaw_metode(None)
         self._wybor_zwrotu.setCurrentIndex(0)
         self._pole_uzasadnienia.clear()
+        # Nadwyżka z P_39 też dotyczy jednego miesiąca: kwota z poprzedniego zapisywałaby się jako P_39 za nowy.
+        self._pole_nadwyzki.clear()
 
     def _ustaw_metode(self, stan: str | None) -> None:
         """Jedno miejsce opisujące ekran metodą podatnika: przyciski, tooltip
@@ -1200,9 +1204,12 @@ class EkranVatJpk(QWidget):
         dodał czwarty przycisk. Jedno źródło prawdy zamiast listy, którą
         trzeba pamiętać rozszerzać przy każdym nowym przycisku tego
         rodzaju."""
-        self._przycisk_generuj_v7m.setEnabled(True)
+        # Generuj i Podgląd JPK zależą od metody podatnika. Dopóki profil jej nie rozstrzygnął (`_kwartalna is None`),
+        # są wyłączone, tak jak ustawia je `_ustaw_metode`. Odświeżenie innych przycisków ich nie włącza.
+        metoda_znana = self._kwartalna is not None
+        self._przycisk_generuj_v7m.setEnabled(metoda_znana)
         self._przycisk_uzgodnij.setEnabled(True)
-        self._przycisk_podglad_jpk.setEnabled(True)
+        self._przycisk_podglad_jpk.setEnabled(metoda_znana)
         self._przycisk_podglad_jpk_plik.setEnabled(True)
         self._przycisk_podglad_upo.setEnabled(True)
         self._przycisk_podglad_upo_plik.setEnabled(True)
@@ -1344,9 +1351,14 @@ class EkranVatJpk(QWidget):
             self._pokaz_stan_prob(wynik)
         elif id_polecenia == _POL_NADWYZKA_OTWARCIA:
             self._przycisk_nadwyzki.setEnabled(True)
-            QMessageBox.information(
-                self, "Zapisano", "Nadwyżka z poprzedniej deklaracji zapisana. Wygeneruj JPK za ten okres ponownie."
-            )
+            okres, kwota = self._nadwyzka_wyslana
+            # Usługa oddaje poprzednią kwotę, a `None` znaczy, że wcześniej nic nie było. Tak samo jak CLI.
+            if wynik is None:
+                zdanie = f"Zapisano nadwyżkę z poprzedniej deklaracji za {okres}: {kwota} zł."
+            else:
+                zdanie = f"Nadwyżka za {okres} była {wynik} zł i została zmieniona na {kwota} zł."
+            self._pole_nadwyzki.clear()
+            QMessageBox.information(self, "Zapisano", f"{zdanie} Wygeneruj JPK za ten okres ponownie.")
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1569,6 +1581,7 @@ class EkranVatJpk(QWidget):
         okres = self._okres()
         if okres is None:
             return
+        self._nadwyzka_wyslana = (okres, self._pole_nadwyzki.text())
         self._przycisk_nadwyzki.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
@@ -1725,9 +1738,12 @@ class EkranVatJpk(QWidget):
     def _blad_stanu_prob(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        # Bez odpowiedzi nie wiadomo, czy próba wisi: wysyłka zostaje wyłączona, a błąd idzie na ekran.
-        self._blad_wysylki_oczekujacy = None
+        # Bez odpowiedzi nie wiadomo, czy próba wisi: wysyłka zostaje wyłączona. Pierwotny błąd wysyłki idzie
+        # na ekran przed błędem odczytu, bo bez niego nie wiadomo, co się z wysyłką stało.
+        blad_wysylki, self._blad_wysylki_oczekujacy = self._blad_wysylki_oczekujacy, None
         self._przycisk_wyslij.setEnabled(False)
+        if blad_wysylki is not None:
+            pokaz_blad_domenowy(self, blad_wysylki)
         pokaz_blad_domenowy(self, wyjatek)
 
     def _wyczysc_stan_wysylki(self) -> None:

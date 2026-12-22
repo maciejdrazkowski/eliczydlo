@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
-from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika
+from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR, etykieta_rolnika, rachunek_do_zapisu
 
 
 class RolnikRRDialog(QDialog):
@@ -360,7 +360,8 @@ class CofnijZaplateRRDialog(QDialog):
 
 class ZmienRolnikaRRDialog(QDialog):
     """Zmiana adresu, rachunku i wskazania KSeF wybranego rolnika. Nazwa i identyfikator zostają.
-    Żadne pole nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę w KSeF."""
+    Rachunek jest wpisany z zapisu rolnika. Pusty rachunek go nie kasuje: usuwa go dopiero osobne zaznaczenie.
+    Wskazanie KSeF nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę."""
 
     def __init__(self, rolnicy, parent=None) -> None:
         super().__init__(parent)
@@ -368,10 +369,13 @@ class ZmienRolnikaRRDialog(QDialog):
         self._rolnik = QComboBox()
         for rolnik in rolnicy:
             self._rolnik.addItem(f"{rolnik.id}: {rolnik.nazwa}", rolnik.id)
+        self._rolnicy = {rolnik.id: rolnik for rolnik in rolnicy}
+        self._zapisany_rachunek: str | None = None
         self._rolnik.setCurrentIndex(-1)
         self._adres = QLineEdit()
         self._rachunek = QLineEdit()
-        self._rachunek.setPlaceholderText("26 cyfr NRB; pusty usuwa rachunek")
+        self._rachunek.setPlaceholderText("26 cyfr NRB; pusty zostawia zapisany rachunek")
+        self._usun_rachunek = QCheckBox("Usuń zapisany rachunek rolnika")
         self._wskazany = QComboBox()
         self._wskazany.addItem("tak", True)
         self._wskazany.addItem("nie", False)
@@ -380,13 +384,16 @@ class ZmienRolnikaRRDialog(QDialog):
         formularz.addRow("Rolnik:", self._rolnik)
         formularz.addRow("Adres zamieszkania:", self._adres)
         formularz.addRow("Rachunek NRB:", self._rachunek)
+        formularz.addRow("", self._usun_rachunek)
         formularz.addRow("Rolnik wskazał nabywcę w KSeF:", self._wskazany)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
         self._ok.setEnabled(False)
+        self._rolnik.currentIndexChanged.connect(self._wypelnij_rachunek)
         self._rolnik.currentIndexChanged.connect(self._odswiez)
+        self._usun_rachunek.toggled.connect(self._rachunek.setDisabled)
         self._wskazany.currentIndexChanged.connect(self._odswiez)
         self._adres.textChanged.connect(self._odswiez)
         uklad = QVBoxLayout(self)
@@ -398,11 +405,20 @@ class ZmienRolnikaRRDialog(QDialog):
             self._rolnik.currentIndex() >= 0 and self._wskazany.currentIndex() >= 0 and bool(self._adres.text().strip())
         )
 
+    def _wypelnij_rachunek(self, *_: object) -> None:
+        rolnik = self._rolnicy.get(self._rolnik.currentData())
+        self._zapisany_rachunek = None if rolnik is None else rolnik.rachunek
+        self._rachunek.setText(self._zapisany_rachunek or "")
+        self._usun_rachunek.setChecked(False)
+
+    def _rachunek_do_zapisu(self) -> str | None:
+        return rachunek_do_zapisu(self._zapisany_rachunek, self._rachunek.text(), self._usun_rachunek.isChecked())
+
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.zmien_rolnika_rr` bez kontekstu i konfiguracji."""
         return {
             "rolnik_id": int(self._rolnik.currentData()),
             "adres": self._adres.text(),
-            "rachunek": self._rachunek.text() or None,
+            "rachunek": self._rachunek_do_zapisu(),
             "wskazany_w_ksef": bool(self._wskazany.currentData()),
         }

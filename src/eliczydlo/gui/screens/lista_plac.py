@@ -77,6 +77,7 @@ _POL_PRZEKAZANIE_PPK = "lista_plac_przekazanie_ppk"
 _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
 _POL_USUN_LISTE = "lista_plac_usun_liste"
 _POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
+_POL_RODZAJ_POZYCJI = "lista_plac_rodzaj_pozycji"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -87,6 +88,7 @@ _KOLUMNY_LIST = (
     "Księgowanie",
 )
 _KOLUMNY_POZYCJI = (
+    "Nr",
     "Osoba",
     "Rodzaj",
     "Kod tytułu",
@@ -468,6 +470,18 @@ def _lista_umow(umowy: tuple[UmowaPlacowa, ...]) -> QComboBox:
     return combo
 
 
+#: Pierwsza pozycja listy wyboru rodzaju pozycji bez rodzaju. Wybrana, a nie domyślna, odmawia zapisu.
+_WYBIERZ_RODZAJ = "— wybierz —"
+
+
+def _rodzaj_pozycji_tekst(pozycja: PozycjaListy) -> str:
+    """Rodzaj z karty pozycji (z chwili naliczenia). Pozycja bez rodzaju (sprzed migracji 0343) pokazuje numer, żeby
+    wiadomo było, którą pozycję wpisać poleceniem `place lista pozycja-rodzaj`."""
+    if pozycja.rodzaj_umowy is None:
+        return f"brak (wpisz), pozycja nr {pozycja.id}"
+    return _RODZAJE[pozycja.rodzaj_umowy]
+
+
 def _brakujace_pola(pola: tuple[tuple[str, bool], ...]) -> list[str]:
     return [etykieta for etykieta, pusty in pola if pusty]
 
@@ -539,8 +553,11 @@ class EkranListaPlac(QWidget):
         self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
         self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
         zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        # Jedna pozycja naraz: usunięcie bierze zaznaczony wiersz, a nie bieżący, który przy Ctrl+klik bywa inny.
+        self._tabela_pozycji.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_pozycji.selectionModel().selectionChanged.connect(self._odswiez_przyciski)
         self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.Stretch
         )
 
         self._werdykt_list = QLabel()
@@ -573,6 +590,8 @@ class EkranListaPlac(QWidget):
         self._przycisk_usun_liste.clicked.connect(self._usun_liste)
         self._przycisk_usun_pozycje = QPushButton("Usuń pozycję…")
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
+        self._przycisk_rodzaj_pozycji = QPushButton("Rodzaj umowy pozycji…")
+        self._przycisk_rodzaj_pozycji.clicked.connect(self._rodzaj_pozycji)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
@@ -586,6 +605,7 @@ class EkranListaPlac(QWidget):
         pasek_pozycji.addWidget(self._przycisk_pozycja)
         pasek_pozycji.addWidget(self._przycisk_ewidencja)
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
+        pasek_pozycji.addWidget(self._przycisk_rodzaj_pozycji)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
@@ -644,6 +664,7 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -666,10 +687,12 @@ class EkranListaPlac(QWidget):
 
     def _czytaj_wybrana(self) -> None:
         """Pozycje i wydruk wybranej listy. Bez wybranej listy tabele są puste."""
+        # Pozycje poprzedniej listy znikają od razu: zaznaczenie wskazuje wiersz w `_pozycje`, a odczyt nowej listy
+        # może jeszcze nie wrócić. Stara pozycja nie może wtedy trafić do usunięcia.
+        self._pozycje = ()
+        self._tabela_pozycji.setRowCount(0)
         lista = self._zaznaczona_lista()
         if lista is None:
-            self._pozycje = ()
-            self._tabela_pozycji.setRowCount(0)
             self._werdykt_pozycji.setText("")
             self._wydruk.setPlainText("")
             return
@@ -739,6 +762,7 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_POZYCJE:
@@ -807,6 +831,10 @@ class EkranListaPlac(QWidget):
         )
         self._odswiez_przyciski()
 
+    def _osoba_pozycji(self, pozycja: PozycjaListy) -> str:
+        umowa = next((u for u in self._umowy if u.id == pozycja.umowa_id), None)
+        return f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {pozycja.umowa_id}"
+
     def _pokaz_pozycje(self) -> None:
         """Tabela pozycji wybranej listy. Woła się po odczycie pozycji i po odczycie umów,
         bo nazwisko osoby bierze się z umów: kolejność wyników nie jest gwarantowana."""
@@ -816,8 +844,9 @@ class EkranListaPlac(QWidget):
         for i, p in enumerate(pozycje):
             umowa = umowy.get(p.umowa_id)
             kolumny = (
-                f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {p.umowa_id}",
-                _RODZAJE.get(umowa.rodzaj, "—") if umowa is not None else "—",
+                str(p.id),
+                self._osoba_pozycji(p),
+                _rodzaj_pozycji_tekst(p),
                 p.kod_tytulu or "—",
                 formatuj_kwote(p.brutto),
                 formatuj_kwote(p.zdrowotna),
@@ -852,6 +881,19 @@ class EkranListaPlac(QWidget):
         wiersz = indeksy[0].row()
         return self._listy[wiersz] if wiersz < len(self._listy) else None
 
+    def _zaznaczona_pozycja(self) -> PozycjaListy | None:
+        """Pozycja zaznaczona w tabeli. Liczy się tylko wtedy, gdy należy do zaznaczonej listy: pozycje poprzedniej
+        listy mogą wisieć w `_pozycje`, dopóki odczyt nowej nie wróci."""
+        lista = self._zaznaczona_lista()
+        indeksy = self._tabela_pozycji.selectionModel().selectedRows()
+        if lista is None or not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        if wiersz >= len(self._pozycje):
+            return None
+        pozycja = self._pozycje[wiersz]
+        return pozycja if pozycja.lista_plac_id == lista.id else None
+
     def _selekcja_zmieniona(self) -> None:
         self._odswiez_przyciski()
         self._czytaj_wybrana()
@@ -868,7 +910,9 @@ class EkranListaPlac(QWidget):
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
-        self._przycisk_usun_pozycje.setEnabled(wolne and robocza)
+        pozycja = self._zaznaczona_pozycja()
+        self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
+        self._przycisk_rodzaj_pozycji.setEnabled(wolne and pozycja is not None)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
@@ -1013,15 +1057,16 @@ class EkranListaPlac(QWidget):
 
     def _usun_pozycje(self) -> None:
         lista = self._zaznaczona_lista()
-        wiersz = self._tabela_pozycji.currentRow()
-        if lista is None or lista.status != STATUS_ROBOCZY or not 0 <= wiersz < len(self._pozycje):
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or lista.status != STATUS_ROBOCZY or pozycja is None:
             return
-        pozycja = self._pozycje[wiersz]
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie pozycji",
-            f"Usunąć pozycję nr {pozycja.id} z listy nr {lista.numer or lista.id}? Późniejsza pozycja tej osoby "
-            "na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie liczono z tej pozycji.",
+            f"Usunąć pozycję nr {pozycja.id} ({self._osoba_pozycji(pozycja)}, "
+            f"brutto {formatuj_kwote(pozycja.brutto)} zł) z listy nr {lista.numer or lista.id}? "
+            "Późniejsza pozycja tej osoby na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie "
+            "liczono z tej pozycji.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -1032,6 +1077,48 @@ class EkranListaPlac(QWidget):
             polecenia.usun_pozycje_listy_plac,
             opis=f"Usunięcie pozycji nr {pozycja.id} z listy płac nr {lista.numer or lista.id}.",
             pozycja_id=pozycja.id,
+        )
+
+    def _rodzaj_pozycji(self) -> None:
+        """Wpisuje rodzaj umowy pozycji bez niego (pozycja sprzed migracji 0343). Ta sama usługa co CLI i strona."""
+        lista = self._zaznaczona_lista()
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or pozycja is None:
+            return
+        if pozycja.rodzaj_umowy is not None:
+            QMessageBox.information(
+                self,
+                "Rodzaj umowy pozycji",
+                f"Pozycja nr {pozycja.id} ma już rodzaj umowy: {_RODZAJE[pozycja.rodzaj_umowy]}. "
+                "Rodzaju z chwili naliczenia to polecenie nie zmienia.",
+            )
+            return
+        etykiety = {etykieta: kod for kod, etykieta in _RODZAJE.items()}
+        wybor, zatwierdzono = QInputDialog.getItem(
+            self,
+            "Rodzaj umowy pozycji",
+            f"Rodzaj umowy pozycji nr {pozycja.id} z dokumentów z chwili naliczenia. Kwot pozycji to nie zmienia.",
+            [_WYBIERZ_RODZAJ, *etykiety],
+            0,
+            False,
+        )
+        if not zatwierdzono:
+            return
+        if wybor == _WYBIERZ_RODZAJ:
+            QMessageBox.warning(
+                self,
+                "Rodzaj umowy pozycji",
+                f"Wybierz rodzaj umowy pozycji nr {pozycja.id}. Bez wyboru program nic nie zapisuje.",
+            )
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RODZAJ_POZYCJI,
+            polecenia.ustaw_rodzaj_pozycji_listy_plac,
+            opis=f"Rodzaj umowy pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
+            rodzaj=etykiety[wybor],
         )
 
     def _przekazanie_ppk(self) -> None:

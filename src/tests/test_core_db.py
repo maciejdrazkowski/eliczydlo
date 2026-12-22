@@ -307,11 +307,14 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0336_szkic_naglowek_pola",
         "0339_stan_zatwierdzonych_pozycji",
         "0340_faktura_sprzedazy_znaczniki_art19a",
+        "0343_pozycja_rodzaj_umowy_152_154",
         "0344_pit36_stan_cywilny_malzonek_osobno",
         "0345_zakup_poza_ksef_adres_dostawcy",
         "0351_srodek_potwierdzenie_placowki",
         "0352_raport_kasy_storno",
+        "0353_rozrachunki_update_i_podzial_wplaty",
         "0354_waluta_wyciagu_skladki_wspolnika",
+        "0355_konta_odpisy_wplaty_kapital",
         "0356_korekty_strat_i_wpisow_vat",
         "0357_ulga_liczona_od",
         "0358_dokument_zaplaty_rr",
@@ -343,11 +346,14 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0432_zwolnienie_sme_historia",
         "0433_regula_sum_faktury",
         "0434_konta_kredytow_i_kapitalow_rezerwowych",
+        "0435_zlozenie_vat26_i_srodek_bez_rejestru",
         "0436_ubezpieczenie_przy_likwidacji_samochodu",
         "0437_roznica_kursowa_zaplaty_dekret",
+        "0438_wycena_zobowiazan_walutowych",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
         "0468_dowod_wywozu_i_wycofanie_dostawy_art17",
+        "0471_status_roku_poprzedniego",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -974,10 +980,10 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
     assert conn.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchone()[0] == 2
     # Licznik przeszedł na nową tabelę: usunięty numer 3 nie wraca, nowa zapłata dostaje 4. Znacznik
     # podmiotu dopisuje wyzwalacz, bo kod go nie podaje.
-    assert conn.execute("SELECT id, entity_id FROM roznica_kursowa WHERE pozycja_id = ?", (druga_pozycja,)).fetchone() == (
-        4,
-        NIP_TESTOWY,
-    )
+    # `_pozycja` importuje wyciąg i ustawia `sqlite3.Row`, a `Row` nie równa się krotce.
+    assert tuple(
+        conn.execute("SELECT id, entity_id FROM roznica_kursowa WHERE pozycja_id = ?", (druga_pozycja,)).fetchone()
+    ) == (4, NIP_TESTOWY)
     wyzwalacze = {
         wiersz[0]
         for wiersz in conn.execute(
@@ -1112,6 +1118,42 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0435_dodaje_kolumny_bazie_z_0335_scal08(tmp_path):
+    """0335 jest już na scal-08, więc dwie kolumny z gałęzi (data złożenia VAT-26 i flaga środka bez wiersza
+    rejestru) idą do 0435. Baza z migracjami przed 0435 i z danymi nie ma ich wcale, a po 0435 dostaje je
+    z wartościami domyślnymi: NULL przy zmianie przeznaczenia i 0 przy fakturze zakupu."""
+    katalog = tmp_path / "przed0435"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0435_zlozenie_vat26_i_srodek_bez_rejestru":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0435.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO faktura_zakupu ("
+        "    nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,"
+        "    data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,"
+        "    data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd"
+        ") VALUES ('KSEF-0435', 'FV/0435', '1112223344', 'Dostawca Testowy', '1122003017',"
+        "          '2026-06-15', '2026-06-15', '2026-06-15', '2026-06-15',"
+        "          '1000.00', '230.00', '1230.00', 'PLN', 'x.xml', NULL, 'ok')"
+    )
+    conn.execute(
+        "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, prawo_do_odliczenia) "
+        "VALUES (1, '2026-06-15', 'brak')"
+    )
+    conn.commit()
+    kolumny_przed = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(faktura_zakupu)")}
+    assert "srodek_trwaly_bez_rejestru" not in kolumny_przed
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT srodek_trwaly_bez_rejestru FROM faktura_zakupu").fetchall() == [(0,)]
+    assert conn.execute("SELECT data_zlozenia_vat26 FROM rejestr_vat_zmiana_przeznaczenia").fetchall() == [
+        (None,)
+    ]
 
 
 def test_migracja_0344_nie_oddaje_id_usunietej_informacji_pit(tmp_path):

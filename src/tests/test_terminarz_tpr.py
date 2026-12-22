@@ -153,8 +153,10 @@ def test_spolka_sprzedaz_tp_poza_okresem_daje_brak_z_data(conn):
     assert uslugi_tpr.terminy_tpr_spolki(conn, okresy) == ([], date(2026, 3, 15))
 
 
-def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
-    # Wystawiona 30.12.2027, sprzedana 5.01.2028: wiersz wpada w okres 2028.
+def test_spolka_rok_terminu_z_wczesniejszej_z_dat_wystawienia_i_sprzedazy(conn):
+    # Wystawiona 30.12.2027, sprzedana 5.01.2028: przychód powstaje najpóźniej przy wystawieniu faktury (art. 12 ust. 3a
+    # CIT), więc wiersz wpada w okres 2027. Termin: koniec 11. miesiąca po 31.12.2027, czyli 30.11.2028
+    # (czwartek, bez przesunięcia).
     fid = _wstaw(conn, "2027-12", 1)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2027-12-30', "
@@ -167,7 +169,7 @@ def test_spolka_okres_wedlug_daty_sprzedazy_nie_wystawienia(conn):
     ]
     terminy, bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     assert bez_okresu is None
-    assert [d for d, *_ in terminy] == [date(2029, 11, 30)]
+    assert [d for d, *_ in terminy] == [date(2028, 11, 30)]
 
 
 def test_spolka_korekta_z_tp_w_kolejnym_okresie_nie_daje_terminu_za_ten_okres(conn):

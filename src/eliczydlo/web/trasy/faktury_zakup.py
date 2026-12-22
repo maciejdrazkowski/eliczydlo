@@ -42,7 +42,7 @@ from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
-from eliczydlo.uslugi.vat_rr import etykieta_rolnika
+from eliczydlo.uslugi.vat_rr import etykieta_rolnika, rachunek_do_zapisu
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -103,6 +103,14 @@ ODLICZENIA = (
     ("brak", "brak prawa do odliczenia"),
 )
 _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
+#: Przyczyna korekty zakupu z KSeF (art. 22 ust. 7c ustawy o PIT). Pusty wybór to zwykła faktura; przyczyny
+#: nie zgaduje program, a przy korekcie bez wyboru odmawia.
+PRZYCZYNY_KOREKTY = (
+    ("", "nie dotyczy (zwykła faktura)"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
+    ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
+)
+_KODY_PRZYCZYN_KOREKTY = frozenset(k for k, _ in PRZYCZYNY_KOREKTY if k)
 _KODY_KOLUMN = frozenset(k for k, _ in KOLUMNY_KOSZTU)
 #: Prawo do odliczenia z importu usług: te same kody co w usłudze (`uslugi.prawo_odliczenia`).
 ODLICZENIA_IMPORTU = ("pelne", "pojazd-50", "proporcja-art90", "brak")
@@ -1263,6 +1271,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), ksiegi_handlowe, dopisek_przed_2026=False),
             "kolumny_kosztu": KOLUMNY_KOSZTU,
             "odliczenia": ODLICZENIA,
+            "przyczyny_korekty": PRZYCZYNY_KOREKTY,
             "regula": None
             if regula is None
             else {
@@ -1357,6 +1366,19 @@ def _leasing_samochodu(wartosc: str, kategoria: str, czesc: str) -> tuple[Any, s
         raise HTTPException(status_code=400, detail=f"Limit leasingu samochodu: {blad}") from blad
 
 
+def _samochod_zakupu(rodzaj: str, wartosc_ubezpieczenia: str) -> tuple[str | None, Any]:
+    """Rodzaj zakupu samochodu z art. 23 ust. 1 pkt 46, 46a i 47 oraz wartość do ubezpieczenia, jak w CLI i oknie.
+    Pusty rodzaj i pusta wartość to brak limitu; resztę odrzuca usługa."""
+    rodzaj_tekst = rodzaj.strip() or None
+    wartosc = wartosc_ubezpieczenia.strip()
+    if rodzaj_tekst is None and not wartosc:
+        return None, None
+    try:
+        return rodzaj_tekst, parsuj_kwote(wartosc) if wartosc else None
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Wartość samochodu do ubezpieczenia: {blad}") from blad
+
+
 def _data_formularza(napis: str, pole: str) -> date:
     """Data wymagana z formularza RRRR-MM-DD. Brak albo zły zapis to 400, bez domyślnej daty:
     program nie zgaduje dnia nabycia ani zapłaty."""
@@ -1407,6 +1429,9 @@ def zaksieguj(
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
     leasing_czesc_objeta_limitem: str = Form(""),
+    samochod_rodzaj: str = Form(""),
+    samochod_wartosc_ubezpieczenia: str = Form(""),
+    przyczyna_korekty: str = Form(""),
 ) -> Response:
     okres = okres_z_napisu(miesiac, "")
     if not okres:
@@ -1419,6 +1444,10 @@ def zaksieguj(
     zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
+    samochod = _samochod_zakupu(samochod_rodzaj, samochod_wartosc_ubezpieczenia)
+    przyczyna = przyczyna_korekty.strip() or None
+    if przyczyna is not None and przyczyna not in _KODY_PRZYCZYN_KOREKTY:
+        raise HTTPException(status_code=400, detail="Wybierz przyczynę korekty z listy albo „nie dotyczy”.")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
 
@@ -1437,6 +1466,9 @@ def zaksieguj(
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
                 leasing_czesc_objeta_limitem=leasing[2],
+                samochod_rodzaj=samochod[0],
+                samochod_wartosc_ubezpieczenia=samochod[1],
+                przyczyna_korekty=przyczyna,
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 
@@ -1568,13 +1600,18 @@ def rr_zmien_rolnika(
     rolnik_id: str = Form(""),
     adres: str = Form(""),
     rachunek: str = Form(""),
+    usun_rachunek: str = Form(""),
     wskazany_w_ksef: str = Form(""),
 ) -> Response:
-    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI `rr rolnik zmien`."""
+    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa i ta sama reguła rachunku co okno.
+
+    Pusty rachunek zostawia zapisany numer; usunięcie wymaga zaznaczenia `usun_rachunek`."""
     try:
         id_rolnika = int(rolnik_id)
     except ValueError:
         return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Wybierz rolnika z listy.")
+    if usun_rachunek not in ("", "tak"):
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Pole usunięcia rachunku: zaznacz albo zostaw puste.")
     try:
         wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
     except HTTPException as blad:
@@ -1583,13 +1620,22 @@ def rr_zmien_rolnika(
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
         def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}")
+            zapisany = next(
+                (
+                    r.rachunek
+                    for r in polecenia.lista_rolnikow_rr(kon.cfg, kon.conn, kontekst=kontekst)
+                    if r.id == id_rolnika
+                ),
+                None,
+            )
             polecenia.zmien_rolnika_rr(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}"),
+                kontekst=kontekst,
                 rolnik_id=id_rolnika,
                 adres=adres,
-                rachunek=rachunek,
+                rachunek=rachunek_do_zapisu(zapisany, rachunek, usun_rachunek == "tak"),
                 wskazany_w_ksef=wskazany,
             )
             return {"wynik": f"Zmieniono rolnika {id_rolnika}: adres, rachunek i wskazanie w KSeF."}
@@ -1700,10 +1746,15 @@ def rr_zaplac(
                 tytul_przelewu=tytul_przelewu or None,
                 dokument_zaplaty=dokument_zaplaty or None,
             )
+            prawo = (
+                f"Prawo do odliczenia: tak, w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "Prawo do odliczenia: nie."
+            )
             zwrot_w_kpir = (
                 f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."
             )
-            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
+            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}. {prawo} Powód: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1753,10 +1804,13 @@ def rr_korekta(
                 oczywista_omylka=omylka,
                 przyczyna=przyczyna or None,
             )
+            rozliczenie = (
+                " Faktura zapłacona z odliczeniem: różnica zwrotu czeka na rozliczenie." if wynik.do_rozliczenia else ""
+            )
             return {
                 "wynik": (
                     f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer}: netto {wynik.netto_przed} zł → {wynik.netto_po} zł, "
-                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł."
+                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł.{rozliczenie}"
                 )
             }
 

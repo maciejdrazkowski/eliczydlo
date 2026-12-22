@@ -227,7 +227,6 @@ def _widok_pit36l(dane: Any) -> dict[str, Any]:
 def _widok_wplat(dane: Any) -> dict[str, Any]:
     return {
         "rodzaje": [(kod, nazwa) for kod, nazwa in dane.rodzaje],
-        "okresy": [(numer, opis) for numer, opis in dane.okresy],
         "podsumowanie": dane.podsumowanie,
         "wiersze": [
             {
@@ -239,9 +238,7 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
                 "przeklasyfikowalna": w.przeklasyfikowalna,
                 "uwagi": w.uwagi,
                 "okres_obrotowy": w.okres_obrotowy,
-                "wymaga_okresu": w.wymaga_okresu,
                 "token": operacje.nowy_token(),
-                "token_okresu": operacje.nowy_token(),
             }
             for w in dane.pozycje
         ],
@@ -339,6 +336,9 @@ def _strona(
     pit36l, odm_pit36l = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_dane_pit36l_roczny(kon.cfg, kon.conn, rok, kontekst=kp)
     )
+    pola_dane_pit36, _odm_pola_dane_pit36 = odczyt_lub_odmowa(
+        lambda: polecenia.pola_danych_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
+    )
     dane_pit36, odm_dane_pit36 = odczyt_lub_odmowa(
         lambda: polecenia.opis_dane_pit36(kon.cfg, kon.conn, rok, kontekst=kp)
     )
@@ -375,6 +375,7 @@ def _strona(
         "dane_pit36": dane_pit36,
         "odm_dane_pit36": odm_dane_pit36,
         "token_pit36_xml": operacje.nowy_token(),
+        "pola_dane_pit36": pola_dane_pit36 or {},
         "token_pit36_dane": operacje.nowy_token(),
         "progi": _widok_progi(progi) if progi is not None else None,
         "odm_progi": odm_progi,
@@ -464,16 +465,12 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
-    okres_obrotowy: str = Form(""),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
     (parsowanie kwoty i daty siedzi po stronie domeny); odmowa usługi
     wraca jako komunikat, a ewidencja zostaje bez zmian."""
     if not rodzaj.strip():
         raise HTTPException(status_code=400, detail="Wybierz rodzaj wpłaty.")
-    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
-        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
-    okres_obrotowy_id = int(okres_obrotowy) if okres_obrotowy.strip() else None
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -487,12 +484,20 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
-                okres_obrotowy_id=okres_obrotowy_id,
             )
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
+        # Odmowa usługi cofa zapis (wyjątek w transakcji), więc token się zwalnia: poprawiony formularz z tym
+        # samym tokenem zapisuje się od razu. Skrót danych odróżnia nowy zapis od powtórki tego samego formularza.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_wplata",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -524,7 +529,14 @@ def ustal_okres_wplaty(
             )
             return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_okres:{numer}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"podatki_wplata_okres:{numer}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -805,6 +817,16 @@ def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
     return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
 
 
+def _pola_dane_pit36_strony(kon: KontekstEkranu, rok: int) -> dict[str, str]:
+    """Zapisane dane PIT-36 do formularza strony; bez wiersza albo przy odmowie formularz pusty."""
+    pola, _odmowa = odczyt_lub_odmowa(
+        lambda: polecenia.pola_danych_pit36(
+            kon.cfg, kon.conn, rok, kontekst=kon.kontekst(f"strona: dane zeznania PIT-36 za {rok}")
+        )
+    )
+    return pola or {}
+
+
 def _strona_pit36(
     request: Request,
     kon: KontekstEkranu,
@@ -817,6 +839,7 @@ def _strona_pit36(
         "rok": str(rok),
         "dane": dane,
         "token_pit36_xml": operacje.nowy_token(),
+        "pola_dane_pit36": _pola_dane_pit36_strony(kon, rok),
         "token_pit36_dane": operacje.nowy_token(),
         "tokeny_wydrukow": {"pit36": operacje.nowy_token()},
         "powrot": "/podatki?" + urlencode({"karta": "roczne", "rok": str(rok)}),

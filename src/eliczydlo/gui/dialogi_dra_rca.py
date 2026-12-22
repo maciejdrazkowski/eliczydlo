@@ -423,6 +423,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
+        # Podstawa przejęta należy do jednej osoby i jednej niezdolności, więc po zmianie pracownika nie może zostać.
+        self._zasilek_umowa.currentIndexChanged.connect(lambda _indeks: self._zasilek_podstawa_przejeta.clear())
         self._przycisk_wniosku.clicked.connect(self._zloz_wniosek)
         self._przycisk_usun_nieobecnosc.clicked.connect(self._usun_nieobecnosc)
         self._tabela_nieobecnosci.selectionModel().selectionChanged.connect(self._odswiez_usuwanie)
@@ -445,6 +447,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
         self._wynik_wniosku.clear()
+        self._zasilek_podstawa_przejeta.clear()
         self._wynik_nieobecnosci.clear()
         self._tabela_nieobecnosci.setRowCount(0)
         self._nieobecnosci = ()
@@ -785,6 +788,8 @@ class PanelDraRcaPlatnika(QGroupBox):
             assert isinstance(wynik, int)
             self._przycisk_zasilku.setEnabled(True)
             self._wynik_zasilku.setText(f"Dopisano zasiłek ZUS nr {wynik}.")
+            # Podstawa przejęta obowiązuje tylko dopisaną niezdolność; kolejna kontynuacja podaje ją od nowa.
+            self._zasilek_podstawa_przejeta.clear()
             self._odswiez_nieobecnosci()
         else:
             assert isinstance(wynik, KodPrzelewu)

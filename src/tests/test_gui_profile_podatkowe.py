@@ -1075,13 +1075,14 @@ def test_dialog_forma_status_i_jpk_startuja_bez_wyboru(qtbot):
 
 def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     """OK przy pustych formie, statusie VAT i JPK to odmowa „Uzupełnij” z nazwami tych trzech pól, bez zapisu.
-    Urząd i adres są wypełnione, więc komunikat nie wymienia nic więcej.
+    Urząd, adres i data „Obowiązuje od” są wypełnione, więc komunikat nie wymienia nic więcej.
 
     MUTACJA-DOWOD: bez `setCurrentIndex(-1)` dialog przechodzi z domyślnymi wartościami, nie ma ostrzeżenia."""
     dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
     qtbot.addWidget(dialog)
     dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
     dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    dialog._obowiazuje_od.setText("2026-01-01")
     ostrzezenia: list[str] = []
     monkeypatch.setattr(
         QMessageBox,
@@ -1091,6 +1092,37 @@ def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     dialog._sprobuj_zaakceptowac()
     assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
     assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_dialog_bez_daty_obowiazuje_od_odmawia_i_zostaje_otwarty(qtbot, monkeypatch):
+    """Nowy profil i zaplanowana zmiana wymagają daty „Obowiązuje od”. Bez niej OK zostawia dialog otwarty
+    z wpisanymi polami; wcześniej dialog się zamykał, a dopiero usługa odmawiała i pola przepadały.
+
+    MUTACJA-DOWÓD: usunięcie warunku na `_obowiazuje_od` przepuszcza pustą datę: brak ostrzeżenia, asercja czerwieni się."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._forma.setCurrentIndex(dialog._forma.findData("liniowy"))
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
+    dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("miesieczna"))
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Uzupełnij: obowiązuje od."]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.forma_opodatkowania() == "liniowy"
+
+    dialog._obowiazuje_od.setText("2026-01-01")
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
 
 
 def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy, monkeypatch):
