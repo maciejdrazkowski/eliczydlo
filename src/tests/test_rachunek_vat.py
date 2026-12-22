@@ -954,6 +954,146 @@ def test_kwartalnik_udzial_liczy_sie_z_kwartalu_bez_zwrotu(conn_czynny, cfg, kon
     assert udzial.spelniony is True
 
 
+# --- metoda JPK nieznana u czynnego podatnika: program nie liczy jednego miesiąca po cichu ---------------------
+
+
+def _utnij_profil(conn, *, do: str) -> None:
+    """Profil kończy się w połowie okresu, a następnego nie ma: podatnik jest czynny, metoda okresu nieznana."""
+    conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = ?", (do,))
+    conn.commit()
+
+
+@pytest.mark.parametrize("zmiana_metody", [False, True], ids=["brak_profilu", "zmiana_w_miesiacu"])
+def test_udzial_przy_nieznanej_metodzie_podaje_powod_zamiast_miesiaca(conn_czynny, cfg, kontekst, zmiana_metody):
+    # Zakupy stycznia: 950 zł w MPP i 50 zł zwykłym przelewem. Sam styczeń dałby 95,00 % i próg spełniony, ale
+    # kwartalnik liczy cały kwartał, więc bez metody udziału nie ma.
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
+    _utnij_profil(conn_czynny, do="2027-01-15")
+    if zmiana_metody:
+        oznacz_profil_vat(conn_czynny, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 1, 16))
+
+    udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
+
+    assert udzial is not None
+    assert udzial.naliczony is None
+    assert udzial.procent is None
+    assert udzial.procent_najwyzej is None
+    assert udzial.spelniony is None
+    opis = ur.opis_udzialu_108c(udzial)
+    assert "nie zna metody JPK za 2027-01" in opis
+    assert "95,00" not in opis
+
+
+def test_udzial_bez_dnia_czynnego_nie_dostaje_powodu_o_metodzie(conn, cfg, kontekst):
+    # Profil „niezarejestrowany” przez cały okres: metody nie ma, bo nie ma JPK. Udział liczy się jak dotąd z miesiąca,
+    # 950 / 1000 = 95,00 %, bez zdania o nieznanej metodzie.
+    _zasiej_p39_zero(conn, kontekst, "2027-01")
+    _zakup_z_platnoscia(conn, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    _zakup_z_platnoscia(conn, nr=2, vat="50.00", data="2027-01-05", mpp=0)
+
+    udzial = ur.udzial_mpp_okresu(cfg, conn, "2027-01")
+
+    assert udzial is not None
+    assert udzial.powod_braku is None
+    assert udzial.naliczony == Decimal("1000")
+    assert udzial.procent == Decimal("95.00")
+
+
+def test_podglad_v7m_przy_nieznanej_metodzie_podaje_powod(conn_czynny, cfg):
+    # Plik powstał przy metodzie miesięcznej, potem profil skrócono do 15.01.2027. Podgląd pliku działa i mówi, czego brakuje.
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-01-04", mpp=1)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    v7m.generuj(conn_czynny, cfg, "2027-01", data_wytworzenia=datetime(2027, 2, 20, 8, 0, 0))
+    _utnij_profil(conn_czynny, do="2027-01-15")
+
+    podglad = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn_czynny, "2027-01")
+
+    assert podglad.udzial_108c is not None
+    assert "nie zna metody JPK za 2027-01" in podglad.udzial_108c
+    assert "nie zna metody JPK za 2027-01" in podglad.tekst()
+
+
+def test_podglad_v7k_przy_nieznanej_metodzie_podaje_powod(conn_czynny, cfg):
+    # Plik kwartału powstał przy metodzie kwartalnej, potem profil skrócono do 15.03.2027. Sam marzec (50 zł zwykłym
+    # przelewem) dałby 0,00 %, a cały kwartał 95,00 %: bez metody nie wychodzi żadna z tych liczb.
+    _zero_sprzedaz_2026(conn_czynny)
+    conn_czynny.execute("UPDATE profil_podatkowy SET czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0")
+    conn_czynny.commit()
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="950.00", data="2027-02-10", mpp=1)
+    _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-03-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-03", Decimal("0"))
+    v7k.generuj(conn_czynny, cfg, "2027-03", data_wytworzenia=datetime(2027, 4, 20, 8, 0, 0))
+    _utnij_profil(conn_czynny, do="2027-03-15")
+
+    podglad = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn_czynny, "2027-03")
+
+    assert podglad.udzial_108c is not None
+    assert "nie zna metody JPK za 2027-03" in podglad.udzial_108c
+    assert "0,00 %" not in podglad.udzial_108c
+
+
+def test_skrzynka_znosi_udzial_bez_metody(conn_czynny, cfg, monkeypatch):
+    # Okres zaległości podany wprost, bo przy nieznanej metodzie lista zaległości liczy go osobno. Skrzynka nie orzeka
+    # o progu i nie przewraca się na braku kwoty.
+    _utnij_profil(conn_czynny, do="2027-01-15")
+    monkeypatch.setattr(skrzynka, "_okresy_vat_z_zaleglascia", lambda _cfg, _conn, _dzisiaj: ("2027-01",))
+
+    pozycje = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+
+    assert not [p for p in pozycje if p.identyfikator == "rachunek-vat-108c:2027-01"]
+
+
+def test_obnizenie_przy_nieznanej_metodzie_odmawia_bez_wpisu(conn_czynny, cfg, kontekst):
+    # Z = 10 000 zł, zapłata 15.02.2027. Miesięcznie termin to 25.02.2027: 10 dni i S = 10000 x 5,75 % x 10 / 360 =
+    # 15,97 zł, czyli 16 zł. Kwartalnie termin to 26.04.2027 (25.04 to niedziela): 70 dni i 111,81 zł, czyli 112 zł.
+    # Bez metody nie wiadomo, która kwota jest dobra.
+    _utnij_profil(conn_czynny, do="2027-01-15")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _obnizenie(conn_czynny, cfg, kontekst)
+
+    assert blad.value.kod == "rachunek_vat.brak_metody_jpk"
+    assert "nie zna metody JPK za 2027-01" in str(blad.value)
+    assert conn_czynny.execute("SELECT COUNT(*) FROM obnizenie_zobowiazania_vat").fetchone()[0] == 0
+
+
+def test_lista_obnizen_przy_nieznanej_metodzie_porownuje_tylko_z_deklaracja(conn_czynny, cfg, kontekst):
+    # Wpis Z = 10 000 zł powstał przy metodzie miesięcznej, potem profil skrócono. P_51 z ewidencji nie liczy się wcale
+    # (pusty styczeń dałby 0 zł i fałszywe „do przeliczenia”). Zapisana deklaracja z P_51 = 12 000 zł dalej mówi, że Z się
+    # nie zgadza.
+    _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
+    _obnizenie(conn_czynny, cfg, kontekst)
+    _utnij_profil(conn_czynny, do="2027-01-15")
+
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
+    assert wpis.p_51_deklaracji is None
+    assert wpis.p_51_z_danych is None
+    assert wpis.nieaktualne is False
+
+    _deklaracja_v7m(conn_czynny, p_48="0", p_51="12000")
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
+    assert wpis.p_51_niezgodny == Decimal("12000")
+    assert wpis.nieaktualne is True
+
+
+def test_obnizenie_kwartalnika_od_startu_w_srodku_miesiaca_idzie_na_koniec_kwartalu(conn_czynny, cfg, kontekst):
+    # Działalność i profil kwartalny od 14.07.2026. Dni przed startem nie wymagają profilu, więc metoda lipca jest znana:
+    # wpis za 2026-09, termin 26.10.2026 (25.10 to niedziela), zapłata 16.10.2026 to 10 dni i 16 zł.
+    cfg.dane_surowe["dzialalnosc"]["data_rozpoczecia"] = date(2026, 7, 14)
+    conn_czynny.execute(
+        "UPDATE profil_podatkowy SET obowiazuje_od = '2026-07-14', czestotliwosc_jpk = 'kwartalna', metoda_kasowa = 0"
+    )
+    conn_czynny.commit()
+
+    _obnizenie(conn_czynny, cfg, kontekst, okres="2026-07", data_zaplaty="2026-10-16")
+
+    [wpis] = ur.obnizenia(cfg, conn_czynny)
+    assert (wpis.okres, wpis.termin, wpis.dni) == ("2026-09", date(2026, 10, 26), 10)
+    assert wpis.obnizenie == Decimal("16")
+
+
 def test_pozycja_skrzynki_108c_tylko_za_okres_z_zaleglym_vat_bez_zwrotu(conn_czynny, cfg, kontekst):
     _zasiej_p39_zero(conn_czynny, kontekst, "2027-01")
     # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony zwykłym przelewem.
