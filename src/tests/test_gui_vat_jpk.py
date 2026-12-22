@@ -326,6 +326,9 @@ def test_timeout_bramki_przy_wiszacej_probie_pokazuje_zdanie_bez_okna_bledu(qtbo
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
 
+    # Klik „Wyślij” zleca wysyłkę za okres i wyłącza przycisk, zanim wróci błąd bramki.
+    ekran._zlecona_wysylka = ("2026-10", "JPK_V7M")
+    ekran._przycisk_wyslij.setEnabled(False)
     ekran._blad(vat_modul._POL_WYSLIJ, TimeoutError("bramka nie zwróciła statusu"))
     qtbot.waitUntil(lambda: not ekran._etykieta_stan_wysylki.isHidden(), timeout=5000)
 
@@ -345,6 +348,9 @@ def test_blad_bez_wiszacej_proby_wraca_do_okna_i_odblokowuje_wysylke(qtbot, wate
     monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
 
+    # Klik „Wyślij” zleca wysyłkę za okres, więc błąd trafia na sprawdzenie stanu prób.
+    ekran._zlecona_wysylka = ("2026-10", "JPK_V7M")
+    ekran._przycisk_wyslij.setEnabled(False)
     ekran._blad(vat_modul._POL_WYSLIJ, RuntimeError("przed sesją"))
     qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
 
