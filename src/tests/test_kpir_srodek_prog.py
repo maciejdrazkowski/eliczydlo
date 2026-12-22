@@ -542,6 +542,18 @@ def test_faktura_nie_moze_miec_dwoch_srodkow(conn, cfg):
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 1
 
 
+def test_przyjecie_srodka_z_faktury_w_kwarantannie_xsd_odmawia(conn, cfg):
+    """Od przyjętego środka idą odpisy do KPiR, więc faktura z błędem XSD nie może go założyć."""
+    f = _faktura(conn, nr="SK13", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = ?", (f,))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 8, 6))
+    assert blad.value.kod == "faktury.faktura_zakupu_xsd"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
 def test_przyjecie_z_faktura_bez_flagi_srodka_odmawia(conn, cfg):
     f = _faktura(conn, nr="SK9", netto="9000.00", vat="2070.00")
     _ksieguj(conn, cfg, f, srodek=False)
