@@ -1782,20 +1782,25 @@ def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> N
     _zdejmij_ujecie_odrzuconej(conn, int(wiersz[0]), numer_zastepczej=str(wiersz[1]))
 
 
-def powod_braku_storna_odrzuconej(conn: sqlite3.Connection, faktura_id: int) -> str | None:
-    """Odmowa przed wysyłką dosyłki (tor społki): te same warunki co przy zastępczej, czyli otwarty okres dekretu,
-    nierozliczony rozrachunek i JPK_V7M niewysłany. Zwraca powód albo `None`, gdy zdjęcie będzie możliwe."""
-    try:
-        _sprawdz_zdjecie_ujecia_jednej(conn, faktura_id)
-    except KsiegiError as blad:
-        return str(blad)
-    return None
-
-
 def wycofaj_ujecie_odrzuconej_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
-    """Storno dekretu faktury offline odrzuconej przy dosyłce i usunięcie jej wiersza rejestru VAT. Wołane
-    w transakcji odrzucenia, więc storno i status zapiszą się razem."""
+    """Storno dekretu głównego i dekretów pomocniczych ZAL i ROZ faktury offline odrzuconej przy dosyłce oraz
+    usunięcie jej wiersza rejestru VAT. Wołane w osobnej transakcji po zapisie odrzucenia (`dosylka`), więc cała
+    operacja wychodzi w całości albo wcale. Pomocnicze idą po głównym, jak storno w korekcie KOR_ROZ."""
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    pomocnicze: list[int] = []
+    for rola in _ROLA_POMOCNICZA.values():
+        dekret_id = ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=faktura_id, rola=rola)
+        if dekret_id is not None:
+            pomocnicze.append(dekret_id)
     _zdejmij_ujecie_jednej(conn, faktura_id, numer_zastepczej=None)
+    for dekret_id in pomocnicze:
+        data_dekretu = conn.execute("SELECT data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0]
+        ksiegi_dekretacja.stornuj_pomocniczy(
+            conn,
+            dekret_id=dekret_id,
+            data_zaksiegowania=date.fromisoformat(str(data_dekretu)),
+            opis=f"Storno dekretu pomocniczego {numer} (odrzucona przez KSeF przy dosyłce)",
+        )
 
 
 def wystaw_zadekretuj_i_zasil_rejestr(

@@ -98,6 +98,9 @@ class WynikDosylkiFaktury:
     #: `status == 'odrzucona'`. `None` w każdym innym przypadku, także
     #: gdy KSeF odrzucił, ale nie podał powodu (patrz `wyslij.py`).
     powod_odrzucenia: str | None = None
+    #: Ustawione dla `status == 'odrzucona'`, gdy ujęcia odrzuconej faktury nie udało się zdjąć: odrzucenie
+    #: zapisało się mimo to, a tekst mówi, dlaczego ujęcie stoi i co zrobić. `None`, gdy storno się udało.
+    storno_nieudane: str | None = None
     #: Powód pominięcia faktury z partii (`status == 'pominieta'`): jej środowisko nie jest
     #: zapisane albo nie zgadza się z wybranym. Taka faktura nie idzie do KSeF w tym przebiegu
     #: i zostaje offline, a reszta partii idzie dalej. Dalej jest `None`.
@@ -183,6 +186,38 @@ def _powod_pominiecia_srodowiska(wiersz: sqlite3.Row, srodowisko: str) -> str | 
     return None
 
 
+def _storno_odrzuconej(
+    conn: sqlite3.Connection, faktura_id: int, storno: Callable[[int], None] | None
+) -> str | None:
+    """Zdejmuje ujęcie faktury, którą KSeF odrzucił, w osobnej transakcji, już po zapisie odrzucenia.
+
+    Storno wychodzi w całości albo wcale (zagnieżdżona transakcja). Każdy błąd, także nie-domenowy, jest
+    tu łapany: odrzucenie jest już w KSeF i w bazie, więc porażka storna nie może go cofnąć. Powód trafia
+    do dziennika i do wyniku razem z tym, co zrobić. Zwraca tekst powodu albo `None`, gdy storno się udało."""
+    if storno is None:
+        return None
+    try:
+        with transakcja(conn):
+            storno(faktura_id)
+        return None
+    except Exception as blad:  # noqa: BLE001 — porażka storna nie cofa odrzucenia, patrz docstring
+        szczegol = f"{nazwa_bledu(blad)}: {blad}"
+        with transakcja(conn):
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_storno_odrzuconej_nieudane",
+                encja="faktura_sprzedazy",
+                encja_id=faktura_id,
+                dane_po={"faktura_id": faktura_id, "powod": szczegol},
+            )
+        return (
+            f"Ujęcia tej faktury nie udało się zdjąć ({szczegol}). Faktura jest odrzucona przez KSeF i nadal "
+            "stoi w księgach, a Skrzynka pokazuje ją, dopóki ujęcie zostaje. CO ZROBIĆ: usuń przeszkodę z "
+            "komunikatu (np. zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) i uzgodnij z biurem "
+            "zdjęcie ujęcia."
+        )
+
+
 def dosylka(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -190,11 +225,8 @@ def dosylka(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     po_fakturze: Callable[[WynikDosylkiFaktury], None] | None = None,
-    # Odmowa przed wysyłką (zwraca powód albo `None`): gdy odrzucenia nie da się potem cofnąć
-    # ujęciem, faktura zostaje pominięta z powodem, a nie wysyłana.
-    powod_braku_storna: Callable[[int], str | None] | None = None,
-    # Wołane w transakcji odrzucenia, obok statusu i dziennika: storno ujęcia nie może zostać
-    # osobno, bo odrzucenie już jest w KSeF.
+    # Wołane PO zapisie odrzucenia (status, próba, dziennik) w osobnej transakcji. Storno ujęcia wychodzi
+    # w całości albo wcale, a jego porażka nie cofa odrzucenia, bo KSeF już odmówił przyjęcia.
     storno_przy_odrzuceniu: Callable[[int], None] | None = None,
 ) -> list[WynikDosylkiFaktury]:
     """Wysyła do KSeF wszystkie faktury sprzedaży ze statusem
@@ -251,8 +283,6 @@ def dosylka(
         odmow_gdy_otwarta(conn, wiersz["id"], wiersz["numer"])
         _odmow_gdy_ma_juz_numer(wiersz)
         powod = _powod_pominiecia_srodowiska(wiersz, srodowisko)
-        if powod is None and powod_braku_storna is not None:
-            powod = powod_braku_storna(wiersz["id"])
         if powod is None:
             do_wyslania.append(wiersz)
         else:
@@ -339,8 +369,7 @@ def dosylka(
                         "powod": wynik_wysylki.powod_odrzucenia,
                     },
                 )
-                if storno_przy_odrzuceniu is not None:
-                    storno_przy_odrzuceniu(wiersz["id"])
+            storno_nieudane = _storno_odrzuconej(conn, wiersz["id"], storno_przy_odrzuceniu)
             wyniki.append(
                 WynikDosylkiFaktury(
                     faktura_id=wiersz["id"],
@@ -348,6 +377,7 @@ def dosylka(
                     nr_ksef=None,
                     status="odrzucona",
                     powod_odrzucenia=wynik_wysylki.powod_odrzucenia,
+                    storno_nieudane=storno_nieudane,
                     # Tylko pierwszy element niesie ostrzeżenie partii —
                     # patrz komentarz przy `ostrzezenia_bezpieczenstwa`.
                     ostrzezenia_bezpieczenstwa=(

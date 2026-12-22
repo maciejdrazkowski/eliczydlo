@@ -2166,6 +2166,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
+    "wycofaj_ujecie_odrzuconej_dosylki": (
+        "storno ujęcia JDG po odrzuceniu przez KSeF, wołane z `uslugi.ksef` dopiero PO zapisie odrzucenia "
+        "(krok nieodwracalny już za nami); odmowa storna wraca wynikiem dosyłki (`storno_nieudane`), a nie bramą"
+    ),
     "odswiez_wizualizacje": "PDF faktury; wystawienie jest wspólne dla obu form",
     "zaksieguj_przychod_z_faktury": (
         "krok WEWNĘTRZNY kompozycji `wystaw_i_zaksieguj`, która bramę ma; "

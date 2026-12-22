@@ -8,6 +8,7 @@ atrapy, a sieci w testach nie ma (blokada gniazd z `conftest.py`).
 
 from __future__ import annotations
 
+import csv
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -21,6 +22,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -525,11 +527,18 @@ def test_odrzucona_przy_dosylce_zdejmuje_ujecie_z_kpir_i_rejestru(baza_ksiegowa,
     assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
     assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("0")
     assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(0,)]
+    # Eksport idzie za storno: w pliku KPiR roku wpisu suma kolumny 9 wynosi zero, a 500,00 zl znika.
+    (plik_kpir,) = [p for p in pozycje[0].eksport if p.name == "kpir-2026.csv"]
+    with plik_kpir.open(newline="", encoding="utf-8") as plik:
+        kol9 = [Decimal(w["kol9_wartosc_sprzedanych_towarow"]) for w in csv.DictReader(plik)
+                if w["kol9_wartosc_sprzedanych_towarow"]]
+    assert sum(kol9, Decimal("0")) == Decimal("0")
 
 
-def test_zamkniety_miesiac_kpir_pomija_fakture_przed_wysylka(baza_ksiegowa, ustawienia, monkeypatch):
-    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty. Gdyby KSeF odrzucił fakturę, storno nie miałoby
-    gdzie wejść, więc dosyłka nie wysyła jej wcale: wynik 'pominieta' z powodem, status zostaje 'offline'."""
+def test_zamkniety_miesiac_kpir_nie_zatrzymuje_wysylki(baza_ksiegowa, ustawienia, monkeypatch):
+    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty. Wysyłka nie zależy od storna (art. 106nda ust. 2
+    ustawy o VAT: najpóźny następnego dnia roboczego), więc faktura idzie do KSeF i zostaje przyjęta. Bez poprawki
+    wynik był 'pominieta', a status 'offline', więc test jest czerwony."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
     baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
     baza_ksiegowa.commit()
@@ -546,8 +555,40 @@ def test_zamkniety_miesiac_kpir_pomija_fakture_przed_wysylka(baza_ksiegowa, usta
         ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
     )
 
-    assert wysylki == []
-    assert [p.dosylka.status for p in pozycje] == ["pominieta"]
-    assert "2026-08" in pozycje[0].dosylka.powod_pominiecia
-    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("offline",)]
+    assert wysylki == [1]
+    assert [p.dosylka.status for p in pozycje] == ["przyjeta"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("przyjeta",)]
     assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+
+
+def test_odrzucenie_przy_zamknietym_miesiacu_zostawia_ujecie_i_pozycje_w_skrzynce(
+    baza_ksiegowa, ustawienia, monkeypatch
+):
+    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty, a KSeF odrzuca fakturę przy dosyłce. Odrzucenie
+    zapisuje się (status 'odrzucona'), ale storno nie wchodzi do zamkniętego miesiąca: KPiR zostaje na 500,00 zł,
+    wiersz rejestru na miejscu. Powód idzie do wyniku i dziennika, a Skrzynka pokazuje pozycję wysokiej wagi.
+    Bez poprawki odmowa storna cofała odrzucenie, więc test jest czerwony."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "zamkniętym miesiącu" in powod
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+        "faktura_storno_odrzuconej_nieudane",
+    ) == [(1,)]
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
+        f"odrzucona-w-ksiegach:{faktura_id}"
+    ]

@@ -279,12 +279,27 @@ class DosylkaPrzerwanaError(KsefError):
         self.pozycje = pozycje
 
 
-def _powod_braku_storna(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> str | None:
-    """Odmowa przed wysyłką, gdy odrzucenia nie dałoby się potem cofnąć (reguła 8). Tor wybiera
-    prowadzenie ksiąg, tak jak przy zastępczej: spółka dekretem, JDG wpisem KPiR."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return uslugi_ksiegi_dokumenty.powod_braku_storna_odrzuconej(conn, faktura_id)
-    return uslugi_faktury.powod_braku_storna_odrzuconej(conn, faktura_id)
+def _eksport_po_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> UzupelnienieKolumny3:
+    """Eksport lat, których dotyczy odrzucona faktura: roku wpisu KPiR i roku wystawienia.
+
+    Storno zmienia KPiR, rejestr VAT i dziennik spółki, a bez nowego eksportu CSV dalej pokazują przychód
+    odrzuconej faktury. Błąd wraca w `blad`, nie wyjątkiem, jak przy domknięciu po numerze KSeF."""
+    try:
+        lata = {
+            int(wiersz[0])
+            for wiersz in conn.execute(
+                "SELECT rok FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+                (faktura_id,),
+            ).fetchall()
+        }
+        wystawienie = conn.execute(
+            "SELECT data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()[0]
+        lata.add(date.fromisoformat(str(wystawienie)).year)
+        eksport = [sciezka for rok in sorted(lata) for sciezka in eksportuj_po_zmianie(cfg, conn, rok)]
+    except Exception as blad:
+        return UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}")
+    return UzupelnienieKolumny3(eksport=eksport)
 
 
 def _storno_przy_odrzuceniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
@@ -313,9 +328,14 @@ def dosylka_i_eksportuj(
         def po_fakturze(wynik: ksef_dosylka.WynikDosylkiFaktury) -> None:
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
-            kpir, wizualizacja = _domknij_po_numerze_ksef(
-                cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
-            )
+            if wynik.status == "odrzucona":
+                # Odrzucenie zmienia KPiR i rejestr (storno), więc eksport idzie za nim, mimo braku numeru KSeF.
+                kpir = _eksport_po_odrzuceniu(cfg, conn, wynik.faktura_id)
+                wizualizacja = OdswiezenieWizualizacji()
+            else:
+                kpir, wizualizacja = _domknij_po_numerze_ksef(
+                    cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
+                )
             pozycje.append(
                 WynikDosylkiPozycji(
                     dosylka=wynik,
@@ -337,7 +357,6 @@ def dosylka_i_eksportuj(
                 srodowisko=srodowisko,
                 http=http,
                 po_fakturze=po_fakturze,
-                powod_braku_storna=lambda faktura_id: _powod_braku_storna(cfg, conn, faktura_id),
                 storno_przy_odrzuceniu=lambda faktura_id: _storno_przy_odrzuceniu(cfg, conn, faktura_id),
             )
         except Exception as blad:

@@ -6254,6 +6254,59 @@ def _pozycje_salda_wyciagow(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, 
     )
 
 
+def _pozycje_odrzuconych_w_ksiegach(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura sprzedaży odrzucona przez KSeF, której ujęcie nadal stoi w księgach: czynny wpis KPiR
+    (suma kolumn 9 i 10 niezerowa), wiersz rejestru VAT albo czynny dekret główny lub pomocniczy. Stan liczy się
+    z bazy, bez osobnej tabeli, więc pozycja znika, gdy ujęcia już nie ma. Waga wysoka, bo przychód i VAT
+    odrzuconej faktury są w księgach mimo odrzucenia."""
+    wiersze = conn.execute(
+        """
+        SELECT f.id, f.numer
+          FROM faktura_sprzedazy AS f
+         WHERE f.status = 'odrzucona'
+           AND (
+               ROUND(COALESCE((
+                   SELECT SUM(k.kol9_wartosc_sprzedanych_towarow + k.kol10_pozostale_przychody)
+                     FROM kpir_wpis AS k
+                    WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id), 0), 2) <> 0
+            OR EXISTS (SELECT 1 FROM rejestr_vat_sprzedaz AS r WHERE r.faktura_sprzedazy_id = f.id)
+            OR EXISTS (
+                SELECT 1 FROM dekret AS d
+                  JOIN dokument AS dk ON dk.id = d.dokument_id
+                 WHERE dk.encja_typ = 'faktura_sprzedazy' AND dk.encja_id = f.id
+                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
+            OR EXISTS (
+                SELECT 1 FROM dekret_pomocniczy_faktury AS p
+                  JOIN dekret AS d ON d.id = p.dekret_id
+                 WHERE p.faktura_id = f.id
+                   AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))
+           )
+         ORDER BY f.id
+        """
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"odrzucona-w-ksiegach:{wiersz[0]}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Faktura odrzucona przez KSeF nadal stoi w księgach",
+            zdanie=(
+                f"Faktura {wiersz[1]} została odrzucona przez KSeF, a jej ujęcie w KPiR, rejestrze VAT albo dekrecie "
+                "nie zostało zdjęte, bo storno się nie udało. Przychód i VAT są w księgach."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="KSeF",
+            cel_nawigacji="Faktury sprzedaży",
+            naprawa=(
+                "Usuń przeszkodę z komunikatu dosyłki (zamknięty miesiąc KPiR, rozliczony rozrachunek, wysłany JPK) "
+                "i uzgodnij z biurem zdjęcie ujęcia. Pozycja zniknie, gdy ujęcia nie będzie w księgach."
+            ),
+        )
+        for wiersz in wiersze
+    )
+
+
 # --- kod PKD 2025 (od 1.01.2027) -----------------------------------------
 
 
@@ -6412,6 +6465,7 @@ def skrzynka_pracy(
         ("Kalendarz publikacji", lambda: _pozycje_monitoringu(cfg, conn, dzisiaj)),
         ("Podatki lokalne", lambda: _pozycje_podatkow_lokalnych(cfg, conn, dzisiaj)),
         ("Salda wyciągów", lambda: _pozycje_salda_wyciagow(conn)),
+        ("Odrzucone faktury w księgach", lambda: _pozycje_odrzuconych_w_ksiegach(conn)),
         ("Korespondencja z urzędem", lambda: _pozycje_korespondencji(cfg, conn, dzisiaj)),
         ("PKD 2025", lambda: _pozycje_pkd(cfg, conn, dzisiaj)),
         ("Przekształcenie", lambda: _pozycje_przeksztalcenia(cfg, conn, dzisiaj)),
