@@ -797,3 +797,32 @@ def test_zapis_dowodu_i_stawki_przemieszczenia_nie_mowi_o_anulowaniu(
     assert [tytul_okna for tytul_okna, _ in komunikaty] == [tytul]
     assert "anuluj" not in komunikaty[0][1].lower()
     assert "WEW/2027/0001" in komunikaty[0][1]
+
+
+def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypatch):
+    """Okno po zadekretowaniu faktury w EUR pokazuje kurs z tabelą i dniem, jak CLI, oraz zasilony rejestr VAT.
+    Dawna gałąź „NIE zasilony” była martwa. Ręcznie: kurs 4,3100 z tabeli A z dnia 10.03.2026; dekret 41, rejestr 7."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.ksiegi_dokumenty import KursDekretu
+
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information",
+        lambda _rodzic, _tytul, tresc: pokazane.append(tresc),
+    )
+    wynik = SimpleNamespace(
+        dekret_id=41,
+        rejestr_vat_id=7,
+        kurs=KursDekretu(
+            waluta="EUR", kurs=Decimal("4.3100"), tabela="051/A/NBP/2026", data_kursu=date(2026, 3, 10), zrodlo="nbp"
+        ),
+    )
+
+    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
+
+    assert pokazane == [
+        "Zadekretowano: dekret 41.\n"
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji).\n"
+        "Zasilono rejestr VAT (zakup): id=7."
+    ]

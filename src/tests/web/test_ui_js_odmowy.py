@@ -38,7 +38,18 @@ function brakPolaczenia(zywy) {
   zd["htmx:sendError"].forEach(f => f({detail: szczegoly}));
   return [cel.d ? cel.d.textContent : null, formularz.po ? formularz.po.textContent : null];
 }
-console.log(JSON.stringify(JSON.parse(process.argv[3]).map(w => w[0] === "brak" ? brakPolaczenia(w[1]) : odmowa(w))));
+// Odmowa stoi pod formularzem, potem przychodzi sukces: poprzednia odmowa ma zniknąć z sąsiedztwa.
+function odmowaPotemSukces() {
+  const formularz = el(), cel = el(), stara = el();
+  stara.classList = {contains(c){return c === "odmowa-serwera"}, add(){}, remove(){}, toggle(){}};
+  stara.remove = function () { this.usunieta = true; };
+  formularz.nextElementSibling = stara;
+  const szczegoly = {target: cel, shouldSwap: true, requestConfig: {elt: formularz},
+    xhr: {status: 200, responseText: "<p>Zapisano</p>", getResponseHeader: () => "text/html; charset=utf-8"}};
+  zd["htmx:beforeSwap"].forEach(f => f({detail: szczegoly}));
+  return stara.usunieta === true;
+}
+console.log(JSON.stringify(JSON.parse(process.argv[3]).map(w => w[0] === "brak" ? brakPolaczenia(w[1]) : w[0] === "sukces" ? odmowaPotemSukces() : odmowa(w))));
 """
 
 
@@ -58,6 +69,8 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
         (400, html_typ, "<p>Brak daty w raporcie</p>", False),
         ["brak", True],
         ["brak", False],
+        # Udana odpowiedź po odmowie zdejmuje odmowę spod formularza; bez tego stary komunikat wisi obok wyniku.
+        ["sukces"],
     ]
     bieg = subprocess.run(
         ["node", str(skrypt), str(_UI_JS), json.dumps(odpowiedzi)],
@@ -78,3 +91,4 @@ def test_odmowa_serwera_zawsze_zostawia_slad_na_stronie(tmp_path: Path):
     brak = "Brak połączenia z serwerem. Odśwież stronę i sprawdź, czy operacja została zapisana, zanim ją powtórzysz."
     assert wyniki[7] == [brak, None]
     assert wyniki[8] == [None, brak]
+    assert wyniki[9] is True

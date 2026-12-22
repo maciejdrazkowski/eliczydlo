@@ -14,7 +14,7 @@
 {% endif %}
 {% if wynik %}
   {{ komunikat("blad" if wynik.blad else "ok", wynik.tekst) }}
-  {% if wynik.powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — operacja nie została wykonana drugi raz.</p>{% endif %}
+  {% if wynik.powtorka %}<p class="przytlumiony">To wynik wcześniejszego zapisu tych samych danych: nic nie zapisano drugi raz. Żeby dodać drugi identyczny wpis, odśwież stronę.</p>{% endif %}
 {% endif %}
 {% if odmowa %}
 <section aria-labelledby="naglowek-odmowa">

@@ -171,10 +171,17 @@ def _sprzedaz_wnt_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, p
     ]
 
 
+def _wiersz_z_polami(pola: Sequence[str], wiersz: sqlite3.Row) -> dict[str, object]:
+    """Wiersz rejestru z kompletem kolumn eksportu: pole, którego tabela nie ma, zostaje puste."""
+    wynik: dict[str, object] = {pole: None for pole in pola}
+    wynik.update(dict(wiersz))
+    return wynik
+
+
 def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
     conn.row_factory = sqlite3.Row
     return [
-        {pole: None for pole in _POLA_SPRZEDAZ} | dict(w)
+        _wiersz_z_polami(_POLA_SPRZEDAZ, w)
         for w in conn.execute(
             f"SELECT * FROM rejestr_vat_sprzedaz WHERE okres {warunek_okresu} ORDER BY okres, faktura_sprzedazy_id",
             (parametr,),
@@ -238,7 +245,7 @@ def _zakup_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -
     wycofanej dostawy z art. 17 nie wchodzi, tak jak do JPK."""
     conn.row_factory = sqlite3.Row
     faktury = [
-        {pole: None for pole in _POLA_ZAKUP} | dict(w)
+        _wiersz_z_polami(_POLA_ZAKUP, w)
         for w in conn.execute(
             f"SELECT * FROM rejestr_vat_zakup WHERE anulowany_powod IS NULL AND okres {warunek_okresu} "
             "ORDER BY okres, faktura_zakupu_id",

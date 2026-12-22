@@ -37,7 +37,7 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.vat_ue import dane as vat_dane
 from eliczydlo.vat_ue import xml as vat_xml
-from eliczydlo.vat_ue.model import RODZAJE_INFORMACJI, Klucz, klucz_sortowania
+from eliczydlo.vat_ue.model import GRUPA_CALL_OFF, RODZAJE_INFORMACJI, Klucz, klucz_sortowania
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
 
 _RE_OKRES = re.compile(r"(\d{4})-(\d{2})")
@@ -330,8 +330,10 @@ def _liczba_informacji(conn: sqlite3.Connection, okres: str) -> int:
 
 
 def _pozycje_informacji(conn: sqlite3.Connection, informacja_id: int) -> dict[Klucz, int]:
+    # Pozycja call-off w zapisanej informacji niesie obecność, a nie liczbę wysyłek: zapis sprzed tej zasady
+    # z liczbą większą od 1 odpowiada temu, co poszło do urzędu, więc czyta się go jako 1.
     return {
-        (w[0], w[1], w[2], w[3]): w[4]
+        (w[0], w[1], w[2], w[3]): min(w[4], 1) if w[0] == GRUPA_CALL_OFF else w[4]
         for w in conn.execute(
             "SELECT grupa, kraj, nr_vat, flaga, kwota FROM vat_ue_informacja_pozycja "
             "WHERE informacja_id = ?",

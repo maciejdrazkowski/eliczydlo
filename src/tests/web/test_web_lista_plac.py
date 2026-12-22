@@ -138,6 +138,18 @@ def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_se
     assert pozycje[0]["Koszt pracodawcy"] == kwota_do_przelewu(Decimal(koszt))
 
 
+def test_objasnienie_ekwiwalentu_mowi_o_miesiacu_nabycia_prawa_do_ekwiwalentu(klient, konto, csrf_sesji, ustawienia):
+    """§ 15 rozporządzenia urlopowego: stałe składniki bierze się z miesiąca nabycia prawa do ekwiwalentu, czyli
+    co do zasady z miesiąca ustania umowy. Stary napis mówił o miesiącu nabycia prawa do urlopu, a to inna data."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert odp.status_code == 200
+    assert "stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy)" in odp.text
+    assert "stałe składniki z miesiąca nabycia prawa do urlopu" not in odp.text
+
+
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")
 def test_pozycja_zlecenia_bez_kwoty_naleznosci_to_odmowa_z_polem_do_uzupelnienia(
     klient, konto, csrf_sesji, ustawienia

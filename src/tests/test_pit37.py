@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from pathlib import Path
 
 import pytest
@@ -21,7 +21,7 @@ from eliczydlo.podatki import pit37
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 _NIP_PRACODAWCY = "1111111111"
 _NIP_ZUS = "5210000001"
@@ -100,14 +100,21 @@ def test_zestawienie_sumuje_per_zrodlo(cfg, conn):
         zaliczka_tekst="120,00",
         skladki_tekst="0",
     )
-    _dodaj(cfg, conn, przychod_tekst="1 000,00", koszty_tekst="250,00",
+    # Drugi pracodawca w tym samym źródle: inny NIP, więc to nie powtórzenie tej samej informacji.
+    _dodaj(cfg, conn, platnik_nazwa="Drugi pracodawca", platnik_nip="2222222222",
+           przychod_tekst="1 000,00", koszty_tekst="250,00",
            dochod_tekst="750,00", zaliczka_tekst="50,00", skladki_tekst="137,10")
     # Inny rok nie wchodzi.
     _dodaj(cfg, conn, rok=2025)
 
     wynik = uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS)
 
-    assert [p.zrodlo for p in wynik.pozycje] == list(pit37.ZRODLA)
+    # Lista źródeł z zestawienia jest jawna: nowe źródło nie zmienia tego testu, dopóki nie ma go w danych.
+    assert [p.zrodlo for p in wynik.pozycje] == [
+        pit37.ZRODLO_STOSUNEK_PRACY,
+        pit37.ZRODLO_EMERYTURA_RENTA,
+        pit37.ZRODLO_INNE,
+    ]
     praca, emerytura, inne = wynik.pozycje
     assert praca.liczba_informacji == 2
     assert praca.przychod == Decimal("61000.00")
@@ -171,20 +178,23 @@ def test_dochod_z_kpir_liniowego_nie_wchodzi_do_zestawienia(cfg, conn):
 
 
 def test_modul_domenowy_nie_siega_do_kpir():
-    """Druga połowa kryterium, w kodzie: moduł nie importuje KPiR ani
-    profilu podatkowego i nie czyta żadnej tabeli poza `informacja_pit`."""
+    """Druga połowa kryterium, w kodzie: moduł nie importuje KPiR ani profilu podatkowego.
+    Jego własny SQL czyta wyłącznie `informacja_pit`. Zbieg tytułów czyta `okres_ubezpieczenia`,
+    ale przez moduł `ubezpieczenie`, więc ta tabela nie pojawia się w tym pliku."""
     import ast
     import re
 
     zrodlo = Path(pit37.__file__).read_text(encoding="utf-8")
-    importy = [
-        (w.module or "") if isinstance(w, ast.ImportFrom) else a.name
-        for w in ast.walk(ast.parse(zrodlo))
-        if isinstance(w, (ast.Import, ast.ImportFrom))
-        for a in w.names
-    ]
+    importy: list[str] = []
+    for w in ast.walk(ast.parse(zrodlo)):
+        if isinstance(w, ast.ImportFrom):
+            # `from X import Y` może importować podmoduł Y, więc sprawdzamy X i X.Y.
+            importy.append(w.module or "")
+            importy += [f"{w.module or ''}.{a.name}" for a in w.names]
+        elif isinstance(w, ast.Import):
+            importy += [a.name for a in w.names]
     assert not [m for m in importy if "kpir" in m or "profil" in m]
-    tabele = set(re.findall(r"(?:FROM|INTO)\s+(\w+)", zrodlo))
+    tabele = set(re.findall(r"\b(?:FROM|INTO|JOIN|UPDATE)\s+(\w+)", zrodlo))
     assert tabele == {"informacja_pit"}
 
 
@@ -234,6 +244,33 @@ def test_biezacy_rok_i_rok_zakonczony_przechodza(cfg, conn):
 def test_zestawienie_przyszlego_roku_to_odmowa(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="późniejszy niż bieżący"):
         uslugi_pit37.zestawienie(cfg, conn, _DZIS.year + 1, dzisiaj=_DZIS)
+
+
+def test_zlecenie_ma_zrodlo_osobno_i_nie_spelnia_warunku_pit11_z_etatu(cfg, conn):
+    # Ręcznie: zlecenie 10 000,00 zł, koszty 0, dochod 10 000,00 zł, zaliczka 1 000,00 zł, bez składek.
+    # Zestawienie ma to w źródle „działalność wykonywana osobiście” i nie dolicza do etatu. Przy zbiegu 05 10
+    # sam PIT-11 ze zlecenia nie wystarcza: brakuje PIT-11 z umowy o pracę, więc skladnik_skali odmawia.
+    zasiej_zbieg_tytulow(conn)
+    _dodaj(
+        cfg,
+        conn,
+        zrodlo=pit37.ZRODLO_DZIALALNOSC_OSOBISTA,
+        platnik_nazwa="Zleceniodawca",
+        platnik_nip="3333333333",
+        przychod_tekst="10 000,00",
+        koszty_tekst="0",
+        dochod_tekst="10 000,00",
+        zaliczka_tekst="1 000,00",
+        skladki_tekst="0",
+    )
+
+    wynik = uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS)
+    assert [p.zrodlo for p in wynik.pozycje] == [pit37.ZRODLO_DZIALALNOSC_OSOBISTA]
+    assert wynik.razem_dochody == Decimal("10000.00")
+
+    with pytest.raises(PodatkiError) as blad:
+        pit37.skladnik_skali(conn, 2026)
+    assert blad.value.kod == "podatki.brak_pit11_umowa_o_prace"
 
 
 @pytest.mark.parametrize(
@@ -444,3 +481,42 @@ def test_cli_spolka_dostaje_odmowe(dwa_podmioty_jdg_i_spolka, capsys):
     )
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_drugi_taki_sam_wpis_odmawia_i_nie_dubluje_dochodu(cfg, conn):
+    """Drugi PIT-11 od tego samego płatnika, w tym samym źródle, za ten sam rok zsumowałby dochód
+    dwa razy. Ręcznie: pierwszy wpis dochód 57 000,00 zł; drugi odmowa, zestawienie 57 000,00 zł
+    (nie 114 000,00 zł). Po usunięciu starego wpisu (korekta) nowy przechodzi."""
+    id_pierwszego = _dodaj(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="już informacja PIT-11") as blad:
+        _dodaj(
+            cfg, conn, przychod_tekst="1 000,00", koszty_tekst="250,00", dochod_tekst="750,00",
+            zaliczka_tekst="50,00", skladki_tekst="137,10",
+        )
+    assert f"nr {id_pierwszego})" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 1
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("57000.00")
+
+    pit37.usun(conn, id_pierwszego)
+    _dodaj(cfg, conn)
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("57000.00")
+
+
+def test_osobna_informacja_za_inny_okres_wchodzi_do_sumy_tylko_z_potwierdzeniem(cfg, conn):
+    """Uwaga 5 (recenzja W44): druga informacja PIT-11 od tego samego płatnika i źródła za ten rok bywa osobnym
+    dokumentem (PIT-11 na wniosek w trakcie roku, potem ponowne zatrudnienie), nie korektą. Bez potwierdzenia
+    odmowa; z potwierdzeniem obie wchodzą do zestawienia PIT-37 i do składnika skali, z którego czyta PIT-36 i danina.
+    Ręcznie: 57 000,00 zł + 57 000,00 zł = 114 000,00 zł dochodu; podstawa po składkach 48 774,00 zł × 2 = 97 548,00 zł;
+    zaliczki 4 100 zł × 2 = 8 200 zł."""
+    _dodaj(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="osobna-za-inny-okres"):
+        _dodaj(cfg, conn)
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 1
+
+    _dodaj(cfg, conn, osobna_za_inny_okres=True)
+
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0] == 2
+    assert uslugi_pit37.zestawienie(cfg, conn, 2026, dzisiaj=_DZIS).razem_dochody == Decimal("114000.00")
+    skladnik = pit37.skladnik_skali(conn, 2026)
+    assert skladnik.podstawa == Decimal("97548.00")
+    assert skladnik.zaliczki == Decimal("8200.00")

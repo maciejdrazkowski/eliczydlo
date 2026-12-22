@@ -6414,6 +6414,11 @@ def _polecenie_kontrahenci_sprawdz_gus(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: nie udało się sprawdzić: {wynik.blad}")
     elif args.srodowisko == "test":
         print("  DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów (zapis tylko z --srodowisko prod).")
+    elif wynik.zakonczona_dnia:
+        print(
+            f"  OSTRZEŻENIE: działalność zakończona {wynik.zakonczona_dnia}; "
+            "nic nie zapisano do cache kontrahentów."
+        )
     elif wynik.znaleziony and wynik.adres:
         print("  zapisano do cache kontrahentów (kontrahenci_cache).")
     return 0
@@ -7655,8 +7660,8 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         return 1
     if system == harmonogram.SYSTEM_SYSTEMD:
-        print("Zapisz te pliki jako root pod podanymi ścieżkami w /etc/systemd/system/")
-        print("i włącz timery poleceniem z komentarza na końcu każdego bloku:")
+        print("Na serwerze jednostki tworzy deploy/instaluj.sh. Zamienników nie zapisuj;")
+        print("włącz timery poleceniem z każdego bloku poniżej:")
     else:
         print("Wklej to do PowerShella uruchomionego JAKO TEN SAM UŻYTKOWNIK,")
         print("który pracuje w programie — zadanie dziedziczy jego dostęp do plików:")
@@ -7683,7 +7688,7 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     print()
     print("Potem uruchom OBA zadania raz ręcznie i sprawdź `harmonogram sprawdz`.")
     print("Samo zarejestrowanie zadania niczego nie dowodzi.")
-    if not args.backup_bez_wysylki:
+    if system != harmonogram.SYSTEM_SYSTEMD and not args.backup_bez_wysylki:
         print()
         print(
             "Zadanie backupu ma `--wyslij`. Zanim je zarejestrujesz, sprawdź, "
@@ -7725,6 +7730,7 @@ def _polecenie_harmonogram_sprawdz(args: argparse.Namespace) -> int:
             nazwa_zadania_podmiotu=harmonogram.nazwa_zadania(cfg),
             nazwa_zadania_backupu_podmiotu=harmonogram.nazwa_zadania_backupu(cfg),
             zapytaj_szczegoly=lambda nazwa: harmonogram.zapytaj_szczegoly_zadania(cfg, nazwa),
+            wysylka_wymagana=harmonogram.wysylka_kopii_wymagana(cfg),
         )
     except KonfiguracjaError as e:
         print(f"BŁĄD: {e}")
@@ -11915,6 +11921,9 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
             przychod=parsuj_kwote(args.przychod) if args.przychod else _Decimal("0"),
             przychod_z_kpir_wpisu_id=args.przychod_z_wpisu,
             powod_innego=args.powod,
+            ubezpieczony_dobrowolnie=(
+                None if args.ubezpieczony_dobrowolnie is None else args.ubezpieczony_dobrowolnie == "tak"
+            ),
         )
     except (
         ValueError,
@@ -12319,6 +12328,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_zbycie.add_argument(
         "--dokument", required=True, help="numer/opis dokumentu zbycia"
+    )
+    srodek_zbycie.add_argument(
+        "--ubezpieczony-dobrowolnie",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "wymagane przy likwidacji samochodu (--powod likwidacja): czy samochód był objęty ubezpieczeniem "
+            "dobrowolnym (art. 23 ust. 1 pkt 48 ustawy o PIT). Przy „nie” koszt wynosi 0"
+        ),
     )
     srodek_zbycie.add_argument(
         "--przychod",
@@ -13998,6 +14016,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     forma=args.forma,
                     rachunek=args.rachunek,
                     tytul_przelewu=args.tytul,
+                    dokument_zaplaty=args.dokument_zaplaty,
                     kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
                 )
                 prawo = (
@@ -14009,6 +14028,70 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                 if zaplata.zwrot_w_kpir is not None:
                     print(f"Zwrot {zaplata.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia (wpis {zaplata.zwrot_kpir_wpis_id}).")
                 return 0
+            if args.rr_polecenie == "cofnij-zaplate":
+                cofniecie = adaptery.cofnij_zaplate_rr(
+                    cfg, conn, kontekst=_kontekst(cfg, f"rr: cofnięcie zapłaty faktury {args.id}"), faktura_rr_id=args.id
+                )
+                storno = (
+                    f"storno zwrotu w KPiR, wpis {cofniecie.storno_kpir_wpis_id}"
+                    if cofniecie.storno_kpir_wpis_id is not None
+                    else "zwrot nie był w koszcie KPiR"
+                )
+                print(f"Cofnięto zapłatę faktury VAT RR {cofniecie.numer}: {storno}.")
+                return 0
+            if args.rr_polecenie == "korekta":
+                try:
+                    data_korekty = date.fromisoformat(args.data)
+                except ValueError:
+                    print("BŁĄD: data w --data ma zapis RRRR-MM-DD.")
+                    return 1
+                korekta = adaptery.skoryguj_fakture_rr(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"rr: korekta faktury {args.id}"),
+                    faktura_rr_id=args.id,
+                    data_wystawienia_korekty=data_korekty,
+                    ilosc=args.ilosc,
+                    cena=args.cena,
+                    oczywista_omylka={"tak": True, "nie": False}.get(args.oczywista_omylka),
+                    przyczyna=args.przyczyna,
+                )
+                print(f"Wystawiono fakturę VAT RR KOREKTA {korekta.numer} do faktury {args.id}.")
+                print(f"Netto {korekta.netto_przed} zł → {korekta.netto_po} zł, zwrot {korekta.zwrot_przed} zł → {korekta.zwrot_po} zł.")
+                print(f"KPiR: wpis {korekta.kpir_wpis_id} w miesiącu {korekta.kpir_miesiac}.")
+                if korekta.do_rozliczenia:
+                    print("Faktura zapłacona z odliczeniem: różnica zwrotu czeka na `rr rozlicz-korekte` (zwrot albo dopłata).")
+                return 0
+            if args.rr_polecenie == "rozlicz-korekte":
+                try:
+                    data_przeplywu = date.fromisoformat(args.data)
+                except ValueError:
+                    print(f"BŁĄD: --data {args.data!r} nie jest datą w zapisie RRRR-MM-DD.")
+                    return 1
+                rozliczenie = adaptery.rozlicz_korekte_rr(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"rr: rozliczenie korekty {args.id}"),
+                    korekta_id=args.id,
+                    data_przeplywu=data_przeplywu,
+                    rachunek=args.rachunek,
+                    tytul_przelewu=args.tytul,
+                    dokument_zaplaty=args.dokument_zaplaty,
+                    dokument_ma_numer_korekty=args.dokument_ma_numer_korekty,
+                )
+                if rozliczenie.ma_prawo_odliczenia:
+                    skutek = (
+                        f"odliczenie w okresie {rozliczenie.okres_vat}, wiersz rejestru {rozliczenie.rejestr_zakup_id}"
+                        if rozliczenie.rejestr_zakup_id is not None
+                        else "korekty po zapłacie znoszą się nawzajem, bez wiersza rejestru"
+                    )
+                else:
+                    skutek = f"bez odliczenia, koszt w KPiR, wpis {rozliczenie.kpir_wpis_id}"
+                print(
+                    f"Rozliczono korektę VAT RR {rozliczenie.numer} ({rozliczenie.rodzaj}, zmiana zwrotu "
+                    f"{rozliczenie.zmiana_zwrotu} zł): {skutek}. Powód: {rozliczenie.powod}."
+                )
+                return 0
             if args.rr_polecenie == "lista":
                 wiersze = adaptery.lista_faktur_rr(
                     cfg, conn, kontekst=_kontekst(cfg, "rr: lista faktur"), rok=args.rok
@@ -14017,17 +14100,19 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     print("Brak faktur VAT RR.")
                     return 0
                 for w in wiersze:
-                    odliczenie = (
-                        "niezapłacona" if w.ma_prawo_odliczenia is None
-                        else ("odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia")
-                    )
+                    if w.rodzaj == "korekta":
+                        stan = f"KOREKTA faktury {w.numer_korygowanej}" + (", do rozliczenia" if w.do_rozliczenia else "")
+                    elif w.ma_prawo_odliczenia is None:
+                        stan = "niezapłacona"
+                    else:
+                        stan = "odliczenie" if w.ma_prawo_odliczenia else "bez odliczenia"
                     podpowiedz = (
                         "" if w.tytul_przelewu_podpowiedz is None
                         else f"\ttytuł przelewu: {w.tytul_przelewu_podpowiedz}"
                     )
                     print(
                         f"{w.id}\t{w.numer}\t{w.data_wystawienia}\t{w.rolnik_nazwa}\t{w.wartosc_netto}\t"
-                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{odliczenie}{podpowiedz}"
+                        f"{w.kwota_zwrotu}\t{w.wartosc_brutto}\t{stan}{podpowiedz}"
                     )
                 return 0
             if args.rr_polecenie == "pdf":
@@ -14044,7 +14129,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
         return 1
-    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr lista albo rr pdf.")
+    print("BŁĄD: podaj podpolecenie: rr rolnik, rr wystaw, rr zaplac, rr cofnij-zaplate, rr korekta, rr rozlicz-korekte, rr lista albo rr pdf.")
     return 1
 
 
@@ -14065,6 +14150,24 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
         for rolnik in rolnicy:
             identyfikator = f"NIP {rolnik.nip}" if rolnik.nip else ("PESEL" if rolnik.pesel_podany else "bez NIP i PESEL")
             print(f"{rolnik.id}\t{rolnik.nazwa}\t{identyfikator}")
+        return 0
+    if args.rr_rolnik_polecenie == "zmien":
+        from eliczydlo.klienci import polecenia
+
+        cfg, conn = _otworz_baze(args)
+        try:
+            polecenia.zmien_rolnika_rr(
+                cfg,
+                conn,
+                rolnik_id=args.id,
+                adres=args.adres,
+                rachunek=args.rachunek,
+                wskazany_w_ksef=args.wskazany_w_ksef == "tak",
+                kontekst=_kontekst(cfg, f"rr: zmiana rolnika {args.id}"),
+            )
+        finally:
+            conn.close()
+        print(f"Zmieniono rolnika {args.id}: adres, rachunek i wskazanie w KSeF.")
         return 0
     if args.rr_rolnik_polecenie != "dodaj":
         print("BŁĄD: podaj podpolecenie: rr rolnik dodaj albo rr rolnik lista.")
@@ -16976,6 +17079,7 @@ def _polecenie_pit37_informacja_dodaj(args: argparse.Namespace) -> int:
             platnik_nip=args.nip,
             zrodlo=args.zrodlo,
             przychod_tekst=args.przychod,
+            osobna_za_inny_okres=args.osobna_za_inny_okres,
             koszty_tekst=args.koszty,
             dochod_tekst=args.dochod,
             zaliczka_tekst=args.zaliczka,
@@ -24587,7 +24691,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_ekwiwalent.add_argument(
         "--podstawa-miesieczna", required=True, metavar="KWOTA",
         help=(
-            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa, "
+            "kwota za jeden miesiąc z § 15-17 rozporządzenia urlopowego: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąca ustania umowy), "
             "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16) i średnia miesięczna składników "
             "za okresy dłuższe z 12 poprzednich miesięcy (§ 17); nie suma wypłat z kilku miesięcy; bez nagród "
             "i wynagrodzeń jednorazowych z § 6 (wyłącza je płatnik, § 14); np. 6000,00"
@@ -24786,6 +24890,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     pit37_dodaj_parser.add_argument("--platnik", required=True, help="nazwa płatnika")
     pit37_dodaj_parser.add_argument("--nip", required=True, help="NIP płatnika")
+    pit37_dodaj_parser.add_argument(
+        "--osobna-za-inny-okres",
+        action="store_true",
+        help="to osobna informacja od tego płatnika w tym samym źródle, a nie korekta (np. drugi PIT-11 po ponownym zatrudnieniu)",
+    )
     pit37_dodaj_parser.add_argument(
         "--zrodlo", required=True, choices=list(podatki_pit37.ZRODLA),
         help="źródło przychodu (zasiłek z ZUS: inne_zrodla)",
@@ -25012,7 +25121,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
 
     rr_parser = subparsers.add_parser(
-        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, lista"
+        "rr", help="faktury VAT RR (art. 116 ustawy o VAT): rolnicy ryczałtowi, wystawienie, zapłata, korekta, lista"
     )
     rr_sub = rr_parser.add_subparsers(dest="rr_polecenie")
     rr_rolnik = rr_sub.add_parser("rolnik", help="rolnik ryczałtowy do faktur VAT RR")
@@ -25035,6 +25144,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="rolnik wskazał nabywcę w KSeF: faktura RR idzie wtedy wyłącznie przez KSeF",
     )
     rr_rolnik_sub.add_parser("lista", help="rolnicy ryczałtowi z numerami do `rr wystaw --rolnik`")
+    rr_rolnik_zmien = rr_rolnik_sub.add_parser(
+        "zmien", help="zmień adres, rachunek i wskazanie KSeF rolnika (nazwa i PESEL albo NIP zostają)"
+    )
+    rr_rolnik_zmien.add_argument("--id", required=True, type=int, help="numer rolnika (`rr rolnik lista`)")
+    rr_rolnik_zmien.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
+    rr_rolnik_zmien.add_argument(
+        "--rachunek",
+        required=True,
+        help="numer NRB rolnika (26 cyfr); pusty napis usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia",
+    )
+    rr_rolnik_zmien.add_argument(
+        "--wskazany-w-ksef",
+        required=True,
+        choices=("tak", "nie"),
+        help="czy rolnik wskazał nabywcę w KSeF (art. 116 ust. 3i): wtedy faktura RR idzie wyłącznie przez KSeF",
+    )
     rr_wystaw = rr_sub.add_parser("wystaw", help="wystaw fakturę VAT RR poza KSeF i księguje koszt netto w KPiR w miesiącu wystawienia; zwrot VAT rozstrzyga `rr zaplac`")
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
@@ -25073,9 +25198,54 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_zaplac.add_argument(
         "--tytul",
         default=None,
-        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia",
+        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia, chyba że podasz identyfikator dokumentu zapłaty (drukowany na fakturze)",
     )
-    rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
+    rr_zaplac.add_argument(
+        "--dokument-zaplaty",
+        default=None,
+        help="identyfikator dokumentu zapłaty, drukowany na fakturze (drugi wariant art. 116 ust. 6 pkt 3)",
+    )
+    rr_cofnij = rr_sub.add_parser(
+        "cofnij-zaplate", help="cofnięcie błędnie zapisanej zapłaty faktury VAT RR (storno zwrotu w koszcie KPiR)"
+    )
+    rr_cofnij.add_argument("--id", required=True, type=int, help="numer faktury RR (`rr lista`)")
+    rr_korekta = rr_sub.add_parser(
+        "korekta", help="Faktura VAT RR KOREKTA do faktury pierwotnej: nowa ilość i cena, różnica w KPiR (zwrot po zapłacie: `rr rozlicz-korekte`)"
+    )
+    rr_korekta.add_argument("--id", required=True, type=int, help="numer faktury pierwotnej RR (`rr lista`)")
+    rr_korekta.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień wystawienia korekty")
+    rr_korekta.add_argument("--ilosc", required=True, help="ilość po korekcie")
+    rr_korekta.add_argument("--cena", required=True, help="cena jednostkowa netto po korekcie")
+    rr_korekta.add_argument(
+        "--oczywista-omylka",
+        default=None,
+        choices=("tak", "nie"),
+        help="tak: oczywista omyłka, różnica w KPiR w miesiącu pierwotnego kosztu; nie: w miesiącu otrzymania korekty (wymagane)",
+    )
+    rr_korekta.add_argument("--przyczyna", default=None, help="przyczyna korekty drukowana na korekcie")
+    rr_rozlicz = rr_sub.add_parser(
+        "rozlicz-korekte",
+        help="zwrot albo dopłata różnicy zwrotu z korekty faktury zapłaconej z odliczeniem (wiersz rejestru VAT w okresie przepływu)",
+    )
+    rr_rozlicz.add_argument("--id", required=True, type=int, help="numer korekty RR (`rr lista`)")
+    rr_rozlicz.add_argument(
+        "--dokument-ma-numer-korekty",
+        action="store_true",
+        help="potwierdzam, że dokument dopłaty albo zwrotu niesie numer i datę korekty (art. 116 ust. 6c ustawy o VAT)",
+    )
+    rr_rozlicz.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zwrotu przez rolnika albo dopłaty")
+    rr_rozlicz.add_argument(
+        "--rachunek", default=None, help="numer NRB, na który poszła dopłata (bez rachunku rolnika dopłata nie daje odliczenia)"
+    )
+    rr_rozlicz.add_argument(
+        "--tytul", default=None, help="tytuł przelewu z numerem i datą korekty (art. 116 ust. 6c); albo --dokument-zaplaty"
+    )
+    rr_rozlicz.add_argument(
+        "--dokument-zaplaty",
+        default=None,
+        help="identyfikator dokumentu zwrotu albo dopłaty, z numerem i datą korekty (art. 116 ust. 6c); albo --tytul",
+    )
+    rr_lista = rr_sub.add_parser("lista", help="faktury i korekty VAT RR oraz ich zapłata")
     rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
     rr_pdf = rr_sub.add_parser("pdf", help="wydruk faktury VAT RR do PDF")
     rr_pdf.add_argument("--id", required=True, type=int, help="numer faktury RR")
@@ -26470,9 +26640,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
-        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista"):
+        if args.rr_polecenie == "rolnik" and args.rr_rolnik_polecenie in ("dodaj", "lista", "zmien"):
             return _polecenie_rr(args)
-        if args.rr_polecenie in ("wystaw", "zaplac", "lista", "pdf"):
+        if args.rr_polecenie in ("wystaw", "zaplac", "cofnij-zaplate", "korekta", "rozlicz-korekte", "lista", "pdf"):
             return _polecenie_rr(args)
 
     if args.polecenie == "ryczalt":

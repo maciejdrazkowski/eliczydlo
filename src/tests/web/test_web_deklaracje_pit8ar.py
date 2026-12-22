@@ -17,7 +17,7 @@ from tests.conftest import kontekst_testowy
 from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, bez_nowego_tokenu, liczba_dziennika, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 TOKEN_WPISU_KWIECIEN = "token-wpisu-kwiecien-0123456789"
@@ -78,11 +78,11 @@ def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("wpisz_przychod_pit8ar")
-def test_wpis_pit8ar_po_zapisie_odswieza_widok_zeby_formularz_dostal_nowy_token(
+def test_wpis_pit8ar_po_zapisie_odswieza_widok(
     klient, konto, csrf_sesji, ustawienia
 ):
-    """Bez tego token z udanego wpisu zostaje w formularzu, a kolejny wpis z innymi danymi
-    dostaje ich wynik („powtórka”), zamiast zapisu."""
+    """Po udanym wpisie widok się przeładowuje (HX-Refresh). Kolejny wpis z innymi danymi tym samym tokenem to nowy
+    zapis, bo skrót danych jest w kluczu operacji."""
     odp = _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
 
     assert odp.headers.get("HX-Refresh") == "true"
@@ -214,7 +214,7 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
 
 
 @pokrywa_mutacje("zapisz_pit8ar")
-def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_i_nowy_token(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_bez_nowego_tokenu(klient, konto, csrf_sesji, ustawienia, monkeypatch):
     # Wydruk i SHA-256 są tylko w tej odpowiedzi, więc widok się nie przeładowuje.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
     _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
@@ -224,4 +224,4 @@ def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_i_nowy_token(klient, konto, 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers
     assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(odp.text)
-    assert odnowiony_token(odp.text, "tok-wynik-pit8ar-zapisz") != TOKEN + "z"
+    bez_nowego_tokenu(odp.text)

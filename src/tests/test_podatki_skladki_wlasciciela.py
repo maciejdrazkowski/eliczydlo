@@ -12,6 +12,7 @@ wypadkowe 1,67 %:
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -25,7 +26,8 @@ from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny, pit36l_roczny, pit37, profil as podatki_profil
-from eliczydlo.podatki import skladki_spoleczne, ubezpieczenie, wplaty
+from eliczydlo.podatki import pit36_ulgi, pit36_xml, pit36l_xml
+from eliczydlo.podatki import rejestr_regul, skladki_spoleczne, ubezpieczenie, wplaty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, zasiej_pit11_bez_wyplat
@@ -292,7 +294,63 @@ def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: 
     assert danina.podstawa_zrodlowa == Decimal("58541")
 
 
-def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):
+def test_darowizna_pozytku_limit_6_procent_liczy_sie_od_dochodu_przed_skladkami(tmp_path: Path):
+    """Dochód 100 000,48 zł, składki zapłacone 21 459,48 zł. Limit 6 % liczy się od dochodu z art. 9 ust. 2,
+    czyli przed składkami: 6 % × 100 000,48 = 6 000,03 zł, więc darowizna pożytku 6 000 zł mieści się.
+    Od dochodu po składkach (78 541 zł) limit wyniósłby 4 712,46 zł i zeznanie by odmówiło. Po odliczeniu
+    darowizny podstawa to 78 541 − 6 000 = 72 541 zł."""
+    conn = _baza(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+    )
+    zasiej_pit11_bez_wyplat(conn, rok=2026)
+    rok = 2026
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "100000.48", 1)
+    _zaplac_caly_rok(conn, rok)
+    for miesiac in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+    darowizna = pit36_ulgi.Darowizna(
+        id=1,
+        rodzaj="pozytku",
+        nazwa_obdarowanego="Fundacja",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota=Decimal("6000.00"),
+    )
+    ulgi = pit36_ulgi.UlgiZeznania(dzieci=(), ikze=(), darowizny=(darowizna,), internet=None)
+
+    obl = pit36_xml.wylicz(
+        conn, rok, pit36l_xml.zaliczki_miesieczne(conn, rok), malzonek=None, ulgi=ulgi, stan_cywilny=None
+    )
+    conn.close()
+    assert obl.poz["P_212"] == Decimal("6000")
+    assert obl.poz["P_290"] == Decimal("72541")
+
+
+def _rejestr_2027_z_stawek_2026(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Ustawa budżetowa na 2027 nie jest ogłoszona, więc rejestr nie ma stawek FP i FS za 2027 i program odmawia
+    # (rejestr_regul.obowiazujaca). Test podstawia kopię stawek z 2026 tylko w swojej scenie. Asercje tego testu
+    # dotyczą odliczenia od sumy z PIT-11, a odliczenie nie zawiera FP ani FS (`SkladkiSpoleczne.odliczenie_pit`).
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
+
+
+def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Ten sam układ co w teście za 2026, ale za rok 2027 (art. 30h ust. 2 pkt 1 lit. b w zw. z
     Dz.U. 2026 poz. 1585). Podstawa 6 019,80 zł to dolna granica 2027 (60% prognozy 10 033 zł), więc 5 652 zł
     byłoby odmową. Składka miesięczna: emerytalne 1 175,06 + rentowe 481,58 + chorobowe 147,49 + wypadkowe 100,53
@@ -300,6 +358,7 @@ def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosc
     20 000 + 60 000 − 22 855,92 = 57 144,08 zł, podstawa zaokrąglona raz do 57 144 zł. Część z działalności
     to 57 144 − 60 000 = −2 856 zł (składki przewyższają działalność). Przed poprawką składki odejmowały się od
     samej działalności (max(20 000 − 22 855,92; 0) = 0), więc podstawa wychodziła 60 000 zł."""
+    _rejestr_2027_z_stawek_2026(monkeypatch)
     rok = 2027
     conn = _baza(tmp_path, rok=rok, podstawa="6019.80")
     podatki_profil.zapisz(

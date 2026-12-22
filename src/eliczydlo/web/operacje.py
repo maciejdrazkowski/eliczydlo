@@ -4,8 +4,11 @@ Każdy formularz mutujący niesie token wygenerowany przy renderowaniu
 strony. Wyjątek: formularz z `data-nowy-token` (wydruk bez odświeżania strony) dostaje nowy token po wysłaniu w `ui.js`.
 Operacja lokalna rezerwuje go w `web.db` (`konta.magazyn`): drugi
 POST z tym samym tokenem dostaje wynik pierwszego zamiast drugiego
-skutku. Operacja sieciowa przekazuje token do `uslugi.kolejka.zlec`,
-gdzie `UNIQUE(token_operacji)` daje to samo bez `web.db`.
+skutku. Klucz rezerwacji niesie też skrót danych formularza
+(`zaleznosci.straz_csrf`), więc ten sam formularz z innymi danymi to
+nowy zapis, a nie powtórka wyniku poprzedniego. Operacja sieciowa
+przekazuje token do `uslugi.kolejka.zlec`, gdzie `UNIQUE(token_operacji)`
+daje to samo bez `web.db`.
 """
 
 from __future__ import annotations
@@ -30,6 +33,13 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
 
 StanOperacji = Literal["wykonano", "powtorka", "w_toku"]
 
+#: Odmowa, gdy z tego samego tokenu wysłano już inne dane, a poprzednia próba trwa albo skończyła się niepewnie.
+BLOKADA_ZMIENIONYCH_DANYCH = (
+    "Z tego formularza wysłano już tę operację z innymi danymi, a jej skutek nie jest pewny: trwa, "
+    "przerwała się albo odmówiono ją bez potwierdzenia, że nic nie zostało zapisane. "
+    "Odśwież stronę i sprawdź skutek, zanim wyślesz zmienione dane."
+)
+
 
 def nowy_token() -> str:
     return secrets.token_urlsafe(24)
@@ -48,23 +58,26 @@ def jednorazowo(
     wykonaj: Callable[[], dict[str, Any]],
     *,
     odmowa_zwalnia_token: bool = False,
+    skrot_danych: str = "",
 ) -> tuple[dict[str, Any], StanOperacji]:
     """Wykonuje operację lokalną najwyżej raz na token.
 
-    Klucz w `web.db` to `operacja:token`, więc token jednej operacji nie
-    zwróci wyniku innej. Odmowa operacji (wyjątek) też jest wynikiem i
-    powtórka dostaje tę samą odmowę. Treść odmowy pokazuje tylko wyjątek
-    domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”, a jego
-    ślad trafia do logu.
+    Klucz w `web.db` to `operacja:token`, a przy niepustym `skrot_danych` (skrót pól formularza z
+    `zaleznosci.straz_csrf`) `operacja:token:skrot`. Ten sam formularz z tymi samymi danymi dostaje wynik
+    pierwszego wysłania. Inne dane z tym samym tokenem to nowy zapis, chyba że poprzednia próba z tego tokenu
+    trwa albo skończyła się niepewnie: wtedy operacja się nie wykonuje, a odpowiedź każe odświeżyć stronę
+    (stan `w_toku`, 409). Odmowa operacji (wyjątek) też jest wynikiem i powtórka dostaje tę samą odmowę.
+    Treść odmowy pokazuje tylko wyjątek domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”,
+    a jego ślad trafia do logu.
 
-    `odmowa_zwalnia_token` (tylko trasa, której serwis jest atomowy i idempotentny
-    domenowo, np. zatwierdzenie propozycji banku): odmowa domeny zwalnia token zamiast
-    go zamyka, bo nic nie zostało zapisane i poprawione wysłanie ma wykonać się.
-    Odmowa `BazaError` (może oznaczać częściowy zapis) i błąd programu zawsze
-    zamykają token."""
-    klucz = f"{operacja}:{sprawdz_token(token)}"
+    `odmowa_zwalnia_token` (tylko trasa, której serwis jest atomowy i idempotentny domenowo, np. zatwierdzenie
+    propozycji banku): odmowa domeny zwalnia token zamiast go zamykać, bo nic nie zostało zapisane i poprawione
+    wysłanie ma się wykonać. Odmowa `BazaError` (może oznaczać częściowy zapis) i błąd programu zostają jako
+    wynik z `niepewny`, więc inne dane z tym tokenem czekają na odświeżenie strony."""
+    rodzina = f"{operacja}:{sprawdz_token(token)}"
+    klucz = f"{rodzina}:{skrot_danych}" if skrot_danych else rodzina
     with baza_kont(ust) as web:
-        stan = magazyn.zarezerwuj_token(web, klucz)
+        stan = magazyn.zarezerwuj_token(web, klucz, rodzina)
     if stan.stan == "zakonczony":
         assert stan.wynik is not None
         return stan.wynik, "powtorka"
@@ -76,6 +89,8 @@ def jednorazowo(
             },
             "w_toku",
         )
+    if stan.stan == "zablokowany":
+        return {"blad": BLOKADA_ZMIENIONYCH_DANYCH}, "w_toku"
     try:
         wynik = wykonaj()
     except ODMOWY_DOMENOWE as blad:  # odmowa domeny też jest wynikiem tokenu
@@ -84,9 +99,10 @@ def jednorazowo(
             with baza_kont(ust) as web:
                 magazyn.zwolnij_token(web, klucz)
             return wynik, "wykonano"
+        wynik["niepewny"] = True
     except Exception:  # noqa: BLE001 — błąd programu też zamyka token, ale bez treści wyjątku na ekranie
-        log.exception("Operacja %s: błąd programu", klucz.partition(":")[0])
-        wynik = {"blad": BLAD_PROGRAMU}
+        log.exception("Operacja %s: błąd programu", operacja)
+        wynik = {"blad": BLAD_PROGRAMU, "niepewny": True}
     with baza_kont(ust) as web:
         magazyn.zakoncz_token(web, klucz, wynik)
     return wynik, "wykonano"

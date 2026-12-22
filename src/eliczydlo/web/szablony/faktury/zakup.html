@@ -17,7 +17,7 @@
   <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-zagraniczna" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
     <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
@@ -27,7 +27,7 @@
     <input type="text" id="z_kraj" name="kraj_dostawcy" required>
     <label for="z_nr_vat">Numer VAT usługodawcy</label>
     <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
-    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza)</label>
+    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza). Przy dostawie towaru art. 17 zostaw puste: adres wpisz niżej, po zapisie faktury.</label>
     <input type="text" id="z_adres" name="adres_dostawcy" placeholder="ulica, kod i miejscowość">
     <label for="z_wystawienia">Data wystawienia</label>
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
@@ -97,7 +97,7 @@
   <p class="przytlumiony">Faktura spoza KSeF dodana przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-odliczenie" hx-post="/faktury-zakup/zagraniczna-odliczenie" hx-target="#wynik-odliczenie-importu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-odliczenie-importu" name="token_operacji" value="{{ token_odliczenie_importu }}">
+    <input type="hidden" name="token_operacji" value="{{ token_odliczenie_importu }}">
     <label for="oi-faktura">Id faktury zakupu</label>
     <input type="text" id="oi-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="oi-odliczenie">Prawo do odliczenia VAT z importu</label>
@@ -125,7 +125,7 @@
   <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-adres-dostawcy" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
     <label for="ad-faktura">Id faktury zakupu</label>
     <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
@@ -246,7 +246,7 @@
   <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
   <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-wewnetrzny" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
     <label for="w_rodzaj">Rodzaj zdarzenia</label>
     <select id="w_rodzaj" name="rodzaj" required>
       <option value="" selected>— wybierz —</option>
@@ -402,7 +402,7 @@
       <tr>
         <td>{{ f.numer }}</td><td>{{ f.data_wystawienia }}</td><td>{{ f.rolnik_nazwa }}</td>
         <td>{{ f.wartosc_netto }}</td><td>{{ f.kwota_zwrotu }}</td><td>{{ f.wartosc_brutto }}</td>
-        <td>{{ f.data_zaplaty or "nieopłacona" }}</td>
+        <td>{% if f.rodzaj == "korekta" %}korekta faktury {{ f.numer_korygowanej }}{% if f.do_rozliczenia %}, zwrot albo dopłata do rozliczenia{% elif f.data_przeplywu %}, rozliczona {{ f.data_przeplywu }}{% endif %}{% else %}{{ f.data_zaplaty or "nieopłacona" }}{% endif %}</td>
         <td>{% if f.ma_prawo_odliczenia is none %}—{% elif f.ma_prawo_odliczenia %}tak{% else %}nie: {{ f.powod_odliczenia }}{% endif %}</td>
         <td>
           <form method="post" action="/faktury-zakup/rr/pdf">
@@ -412,7 +412,7 @@
           </form>
         </td>
       </tr>
-      {% if not f.data_zaplaty %}
+      {% if f.rodzaj == "faktura" and not f.data_zaplaty %}
       <tr>
         <td colspan="9">
           <details class="sekcja">
@@ -433,8 +433,80 @@
               <input type="text" id="zap-{{ f.id }}-rachunek" name="rachunek">
               <label for="zap-{{ f.id }}-tytul">Tytuł przelewu (numer i data faktury)</label>
               <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu">
-              <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
+              <label for="zap-{{ f.id }}-dokument">Identyfikator dokumentu zapłaty (na fakturze, bez tytułu z numerem faktury)</label>
+              <input type="text" id="zap-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3), chyba że podasz identyfikator dokumentu zapłaty (drukowany na fakturze). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
               <button type="submit">Zapłać fakturę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "faktura" %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Korekta faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/korekta" hx-post="/faktury-zakup/rr/korekta" hx-target="#wynik-rr-korekta">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_korekta }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <label for="kor-{{ f.id }}-dzien">Dzień wystawienia korekty</label>
+              <input type="date" id="kor-{{ f.id }}-dzien" name="data_korekty" required>
+              <label for="kor-{{ f.id }}-ilosc">Ilość po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-ilosc" name="ilosc" required>
+              <label for="kor-{{ f.id }}-cena">Cena jednostkowa netto po korekcie</label>
+              <input type="text" id="kor-{{ f.id }}-cena" name="cena" required>
+              <label for="kor-{{ f.id }}-omylka">Oczywista omyłka (wymagane)</label>
+              <select id="kor-{{ f.id }}-omylka" name="oczywista_omylka" required>
+                <option value="" selected>wybierz</option>
+                <option value="tak">tak: różnica w miesiącu pierwotnego kosztu</option>
+                <option value="nie">nie: różnica w miesiącu otrzymania korekty</option>
+              </select>
+              <label for="kor-{{ f.id }}-przyczyna">Przyczyna korekty (drukowana)</label>
+              <input type="text" id="kor-{{ f.id }}-przyczyna" name="przyczyna">
+              <button type="submit">Wystaw korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "korekta" and f.do_rozliczenia %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Rozlicz korektę {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/rozlicz-korekte" hx-post="/faktury-zakup/rr/rozlicz-korekte" hx-target="#wynik-rr-rozlicz">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_rozlicz }}">
+              <input type="hidden" name="korekta_rr_id" value="{{ f.id }}">
+              <label for="roz-{{ f.id }}-dzien">Dzień zwrotu przez rolnika albo dopłaty</label>
+              <input type="date" id="roz-{{ f.id }}-dzien" name="data_przeplywu" required>
+              <label for="roz-{{ f.id }}-rachunek">Rachunek rolnika, na który poszła dopłata (bez niego dopłata nie daje odliczenia)</label>
+              <input type="text" id="roz-{{ f.id }}-rachunek" name="rachunek">
+              <label for="roz-{{ f.id }}-tytul">Tytuł przelewu (numer i data korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-tytul" name="tytul_przelewu">
+              <label for="roz-{{ f.id }}-dokument">Identyfikator dokumentu zwrotu albo dopłaty (z numerem i datą korekty)</label>
+              <input type="text" id="roz-{{ f.id }}-dokument" name="dokument_zaplaty">
+              <label><input type="checkbox" id="roz-{{ f.id }}-ma-numer" name="dokument_ma_numer_korekty" value="tak"> Dokument zapłaty zawiera numer i datę korekty (art. 116 ust. 6c ustawy o VAT)</label>
+              <p class="przytlumiony">Do przepisania z wyciagu: {{ f.tytul_przelewu_podpowiedz }}. Zwrot przez rolnika zmniejsza odliczenie, a dopłata daje odliczenie tylko na jego rachunek (art. 116 ust. 6a–6c).</p>
+              <button type="submit">Rozlicz korektę</button>
+            </form>
+          </details>
+        </td>
+      </tr>
+      {% endif %}
+      {% if f.rodzaj == "faktura" and f.data_zaplaty %}
+      <tr>
+        <td colspan="9">
+          <details class="sekcja">
+            <summary>Cofnij zapłatę faktury {{ f.numer }}</summary>
+            <form method="post" action="/faktury-zakup/rr/cofnij-zaplate" hx-post="/faktury-zakup/rr/cofnij-zaplate" hx-target="#wynik-rr-cofnij-zaplate">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_cofnij }}">
+              <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
+              <p class="przytlumiony">Zapłata zniknie z faktury i rejestru VAT zakupu, a zwrot wpisany w KPiR zostanie stornowany w miesiącu wystawienia.</p>
+              <button type="submit">Cofnij zapłatę</button>
             </form>
           </details>
         </td>
@@ -444,6 +516,9 @@
     </tbody>
   </table>
   <div id="wynik-rr-zaplac" aria-live="polite"></div>
+  <div id="wynik-rr-korekta" aria-live="polite"></div>
+  <div id="wynik-rr-rozlicz" aria-live="polite"></div>
+  <div id="wynik-rr-cofnij-zaplate" aria-live="polite"></div>
   {% else %}
   <p class="pusty-stan">Brak faktur VAT RR w tym roku.</p>
   {% endif %}
@@ -516,6 +591,30 @@
     <button type="submit">Zapisz rolnika</button>
   </form>
   <div id="wynik-rr-rolnik" aria-live="polite"></div>
+
+  <h3>Zmień dane rolnika ryczałtowego</h3>
+  <p class="przytlumiony">Zmienia się adres, rachunek i wskazanie w KSeF. Nazwa i PESEL albo NIP zostają. Zmiana idzie do dziennika zdarzeń.</p>
+  <form method="post" action="/faktury-zakup/rr/rolnik/zmien" hx-post="/faktury-zakup/rr/rolnik/zmien" hx-target="#wynik-rr-zmien-rolnika">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_zmien_rolnika }}">
+    <label for="rr_z_rolnik">Rolnik (z listy)</label>
+    <select id="rr_z_rolnik" name="rolnik_id" required>
+      <option value="" selected>wybierz rolnika</option>
+      {% for r in rr_rolnicy %}<option value="{{ r.id }}">{{ r.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="rr_z_adres">Adres zamieszkania rolnika</label>
+    <input type="text" id="rr_z_adres" name="adres" required>
+    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia)</label>
+    <input type="text" id="rr_z_rachunek" name="rachunek">
+    <label for="rr_z_ksef">Rolnik wskazał nabywcę w KSeF</label>
+    <select id="rr_z_ksef" name="wskazany_w_ksef" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <button type="submit">Zmień dane rolnika</button>
+  </form>
+  <div id="wynik-rr-zmien-rolnika" aria-live="polite"></div>
 </section>
 {% endif %}
 

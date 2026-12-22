@@ -1695,9 +1695,11 @@ def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
     nabycie.zapisz_dowod(
         conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
     )
+    # Miesięczny JPK_V7M odnotowany ręcznie ma kanał 'inny' (CHECK z migracji 0081 i zlozenia.model.KANALY);
+    # 'jpk_v7m' istnieje tylko w widoku wysyłek programu. Rodzaj zapisany jak w widoku: 'JPK_V7M'.
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7m', 'JPKV7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
     )
     conn.commit()
 
@@ -1738,7 +1740,7 @@ def test_wycofanie_dowodu_mowi_o_korekcie_takze_za_okres_z_23_procent(cfg_i_baza
     )
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('jpk_v7m', 'JPKV7M', '2026-11', '2026-12-20', 'przyjete', 'recznie')"
+        "VALUES ('inny', 'JPK_V7M', '2026-11', '2026-12-20', 'przyjete', 'recznie')"
     )
     conn.commit()
 
