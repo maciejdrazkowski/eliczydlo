@@ -18,7 +18,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QPoint
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit, QScrollArea
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -31,6 +31,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksiegi import dziennik, osoba
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
+from eliczydlo.uslugi import eksport as eksport_modul
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy, oznacz_podmiot
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
@@ -249,6 +250,54 @@ def test_niezbilansowany_dekret_odmawia_bez_zapisu(qtbot, przygotuj, monkeypatch
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed
 
 
+@pytest.mark.parametrize(
+    "wyjatek_eksportu",
+    [lambda: OSError(13, "Brak dostępu", "dane/eksport/dziennik.csv"), lambda: RuntimeError("eksport w teście")],
+    ids=["os_error", "runtime_jako_baza_error"],
+)
+def test_blad_eksportu_po_zapisie_nie_otwiera_formularza_drugi_raz(
+    qtbot, przygotuj, monkeypatch, wyjatek_eksportu
+):
+    """Dekret zapisany, a eksport po zapisie pada (plik otwarty w Excelu). Dekret jest w dzienniku raz, a formularz
+    się nie otwiera ponownie: drugie OK zaksięgowałoby ten sam dekret drugi raz. Komunikat każe sprawdzić dziennik.
+    `RuntimeError` eksportu usługa zamienia na `BazaError`, `OSError` przechodzi bez zmian."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
+
+    otwarcia: list[int] = []
+
+    def wpisz_i_zatwierdz(self: FormularzDekretu) -> QDialog.DialogCode:
+        otwarcia.append(1)
+        self.ustaw_wartosci(
+            _NAGLOWEK,
+            [
+                {"konto": "130", "strona": "Wn", "kwota": "100,00", "opis": ""},
+                {"konto": "700", "strona": "Ma", "kwota": "100,00", "opis": ""},
+            ],
+        )
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(FormularzDekretu, "exec", wpisz_i_zatwierdz)
+
+    def eksport_pada(*_args, **_kwargs):
+        raise wyjatek_eksportu()
+
+    monkeypatch.setattr(eksport_modul, "_eksportuj_pliki", eksport_pada)
+    bledy: list[BaseException] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(wyjatek))
+
+    ekran.zaksieguj()
+
+    qtbot.waitUntil(lambda: bool(bledy), timeout=5000)
+    assert len(otwarcia) == 1
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
+    assert any("czy dekret już jest" in notatka for notatka in bledy[0].__notes__)
+    assert ekran._ostatnia_proba is None
+
+
 def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypatch):
     cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
     ekran = EkranDziennik(cfg, watek)
@@ -400,14 +449,20 @@ def test_rozrachunki_z_okna_zdalnego_pokazuja_dane_z_kopii(qtbot, przygotuj, pom
         ekran = EkranDziennik(cfg, watek)
         qtbot.addWidget(ekran)
         _czekaj_na_odczyt(qtbot, watek, ekran)
-        komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+        # Okno pokazuje listę w dialogu z przewijanym polem tylko do odczytu; test czyta tekst z tego pola.
+        teksty: list[str] = []
+        monkeypatch.setattr(
+            ekran_modul._OknoRozrachunkow,
+            "exec",
+            lambda self: teksty.append(self.findChild(QPlainTextEdit).toPlainText()) or 0,
+        )
         ekran.pokaz_rozrachunki()
-        qtbot.waitUntil(lambda: bool(komunikaty), timeout=15000)
+        qtbot.waitUntil(lambda: bool(teksty), timeout=15000)
     finally:
         watek.zatrzymaj()
         watek.wait(30000)
 
-    tekst = komunikaty[0]
+    tekst = teksty[0]
     assert f"Rozrachunek {rozrachunek}: zapis {zapis_faktury}, konto {konto}, termin 2026-07-01" in tekst
     assert f"Zapis {zapis_wplaty}: konto {konto}" in tekst
     assert "Nie ma rozrachunków." not in tekst

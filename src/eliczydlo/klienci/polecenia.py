@@ -2914,6 +2914,8 @@ def dodaj_zakup_zagraniczny(
     zaplata_calosc: bool | None = None,
     adres_dostawcy: str | None = None,
     potwierdzam_art_28b: bool = False,
+    samochod_rodzaj: str | None = None,
+    samochod_wartosc_ubezpieczenia: Decimal | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
@@ -2921,7 +2923,9 @@ def dodaj_zakup_zagraniczny(
     `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
     `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak).
     `towar_art17`: dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT
-    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane."""
+    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane.
+    `samochod_rodzaj`: limit samochodu (pkt 46, 46a, 47), wymagany przy `pojazd-50` bez leasingu; `bez_limitu` to zakup,
+    którego limit nie dotyczy."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -2953,6 +2957,7 @@ def dodaj_zakup_zagraniczny(
         oswiadczenie_art17=oswiadczenie_art17,
         zaplata_calosc=zaplata_calosc,
         potwierdzam_art_28b=potwierdzam_art_28b,
+        samochod=uslugi_kpir.samochod_zakupu_z_pol(samochod_rodzaj, samochod_wartosc_ubezpieczenia),
     )
 
 
@@ -6921,8 +6926,10 @@ def domknij_rozrachunki_z_wyciagu(
 
 
 def rozrachunki_lista(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date | None = None,
     nip: str | None = None,
     rodzaj: Literal["naleznosc", "zobowiazanie"] | None = None,
@@ -6942,7 +6949,11 @@ def rozrachunki_lista(
 
 
 def rozliczenia_rozrachunku(
-    conn: sqlite3.Connection, rozrachunek_id: int
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rozrachunek_id: int,
+    *,
+    kontekst: Kontekst,
 ) -> list[uslugi_ksiegi.Rozliczenie]:
     """Rozliczenia jednego rozrachunku: wskazują id, które podaje `cofnij`.
     Czysty odczyt."""
@@ -6950,8 +6961,10 @@ def rozliczenia_rozrachunku(
 
 
 def wiekowanie_rozrachunkow(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date,
     rodzaj: Literal["naleznosc", "zobowiazanie"],
     konto_syntetyczne: str | None = None,
@@ -10954,10 +10967,10 @@ def lista_rozrachunkow(
                     kwota=str(z.kwota),
                     wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
                 )
-                for z in rozliczenia_rozrachunku(conn, r.id)
+                for z in rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst)
             ),
         )
-        for r in rozrachunki_lista(conn)
+        for r in rozrachunki_lista(cfg, conn, kontekst=kontekst)
     )
 
 

@@ -16,6 +16,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import (
@@ -38,7 +40,11 @@ def test_nieodliczony_vat_importu_wchodzi_do_kosztu_kpir(cfg, conn, monkeypatch,
     # Proporcja art. 90 ustawiona na 100 %: pojazd-50 odlicza połowę VAT, a brak nie odlicza nic.
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
-    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie=odliczenie)
+    # pojazd-50 daje podstawę pojazd_86a: bez rodzaju samochodu program odmawia. Ten test bada VAT i koszt, a nie
+    # limit samochodu, więc rodzaj `bez_limitu` (zakup, którego limit nie dotyczy).
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie=odliczenie, samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu")
+    )
 
     assert _koszty_kpir(conn, wynik.okres) == Decimal(oczekiwany_koszt)
     assert wynik.koszt_pln == Decimal(oczekiwany_koszt)
@@ -62,7 +68,10 @@ def test_pojazd_50_przy_proporcji_60_proc_odlicza_udzial_razy_proporcja(cfg, con
     # (2 300 − 690) = 11 610 zł. Samo 50 % dawałoby 1 150 zł odliczone, czyli koszt 11 150 zł.
     monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.60")))
     oznacz_profil_vat(conn, status_vat="czynny")
-    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
 
     assert _koszty_kpir(conn, wynik.okres) == Decimal("11610.00")
     assert [tuple(w) for w in conn.execute(
@@ -77,3 +86,23 @@ def test_srodek_z_importem_brak_idzie_z_vat_do_wartosci_poczatkowej(cfg, conn):
     # Wartość początkowa 11 070 zł przekracza 10 000 zł: koszt w KPiR zero, odpisami z ewidencji.
     assert wynik.koszt_pln == Decimal("11070.00")
     assert _koszty_kpir(conn, wynik.okres) == Decimal("0")
+
+
+def test_import_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, conn, monkeypatch):
+    # pojazd-50 daje podstawę pojazd_86a: bez rodzaju program nie zna limitu z pkt 46, 46a, 47, więc odmawia przed zapisem
+    # faktury. Nie zostaje ani faktura, ani wpis KPiR. Dla kontrastu rodzaj `bez_limitu` przechodzi: koszt 10 000 +
+    # połowa VAT 1 150 = 11 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
+    assert "bez_limitu" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+
+    wynik = _dodaj(
+        cfg, conn, _IMPORT_10000, odliczenie="pojazd-50",
+        samochod=kpir_srodki_trwale.SamochodZakupu(rodzaj="bez_limitu"),
+    )
+    assert _koszty_kpir(conn, wynik.okres) == Decimal("11150.00")
