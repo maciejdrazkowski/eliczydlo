@@ -345,7 +345,10 @@ def test_https_proxy_z_poswiadczenia_dziedziczy_podproces_rclone(cfg, tmp_path, 
     katalog.mkdir()
     (katalog / sesja.POSWIADCZENIE_PROXY).write_bytes(b"ha:slo@1\n")
     monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(katalog))
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    # `przygotuj_proces` ustawia HTTPS_PROXY wprost w `os.environ`, poza monkeypatch. Setenv+delenv zapisuje
+    # stan sprzed testu, więc zmienna nie zostaje w procesie i nie przekierowuje poczty w następnych testach.
+    monkeypatch.setenv("HTTPS_PROXY", "-")
+    monkeypatch.delenv("HTTPS_PROXY")
     cfg.dane_surowe["backup"] = {"rclone_exe": sys.executable}
 
     assert petla.przygotuj_proces() == "http://127.0.0.1:3129"
