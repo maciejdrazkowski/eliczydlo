@@ -217,6 +217,28 @@ def test_pokaz_wskazuje_biezacy_po_zapisie(repo, capsys):
     assert "PIT liniowy" in wyjscie
 
 
+def test_pokaz_podaje_odpowiedz_o_wczesniejszej_dzialalnosci_nie_podano(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    assert "wcześniejsza działalność: nie podano" in capsys.readouterr().out
+
+
+def test_pokaz_podaje_zapisana_odpowiedz_o_wczesniejszej_dzialalnosci(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY, "--wczesniejsza-dzialalnosc", "nie") == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, "podatki", "profil", "pokaz", "--na-dzien", "2026-06-01")
+
+    assert kod == 0
+    wyjscie = capsys.readouterr().out
+    assert "wcześniejsza działalność: nie\n" in wyjscie
+    assert "nie podano" not in wyjscie
+
+
 def test_historia_pokazuje_wpis_po_zapisie(repo, capsys):
     assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
     capsys.readouterr()

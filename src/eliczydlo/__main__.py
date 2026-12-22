@@ -4045,6 +4045,12 @@ def _polecenie_podatki_profil_pokaz(args: argparse.Namespace) -> int:
             f"      {p.etykieta_formy}, VAT {p.status_vat}, JPK {p.czestotliwosc_jpk}, "
             f"metoda kasowa: {podatki_profil.etykieta_metody_kasowej(p.metoda_kasowa)}"
         )
+        wczesniejsza = (
+            "nie podano"
+            if p.wczesniejsza_dzialalnosc is None
+            else ("tak" if p.wczesniejsza_dzialalnosc else "nie")
+        )
+        print(f"      wcześniejsza działalność: {wczesniejsza}")
         print(f"      urząd {p.kod_urzedu_skarbowego} — {p.nazwa_urzedu}, {p.adres_urzedu}")
 
     print()
