@@ -2261,7 +2261,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             # Storno przed nowym dekretem: nowy dekret otwiera rozrachunek na nowo, więc storno nie może
             # zostać po nim, bo zostawiłoby podwójne saldo. Pomocniczy (ROZ) idzie PRZED głównym, jak w
             # dosyłce: `stornuj_dekret` pomocniczego zdejmuje rozliczenie zaliczki, a storno głównego
-            # domyka jego rozrachunek. `stornuj_pomocniczy` tego nie robi, więc go tu nie ma.
+            # domyka jego rozrachunek.
             storno_pomocniczego: int | None = None
             if pomocniczy_id is not None:
                 storno_pomocniczego = ksiegi_dekretacja.stornuj_dekret(

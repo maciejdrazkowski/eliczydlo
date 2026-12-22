@@ -611,23 +611,6 @@ def pomocniczy_czynny(
     return None if wiersz is None else int(wiersz[0])
 
 
-def stornuj_pomocniczy(
-    conn: sqlite3.Connection,
-    *,
-    dekret_id: int,
-    data_zaksiegowania: date,
-    opis: str,
-) -> int:
-    """Storno czerwone dekretu pomocniczego faktury; zwraca id dekretu storna.
-
-    Dekret pomocniczy nie otwiera rozrachunku: wpłata zaliczki go nie ma, a rozliczenie
-    ROZ zdejmuje już otwarty rozrachunek swoim zapisem. Dlatego zwykłe storno wystarcza,
-    a domykanie rozrachunku (`stornuj_dokument`) dotyczy tylko dekretu głównego."""
-    return dziennik.stornuj_czerwonym(
-        conn, dekret_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
-    )
-
-
 def _zapis_konta(
     conn: sqlite3.Connection, dekret_id: int, konto_numer: str
 ) -> int | None:
