@@ -3407,6 +3407,16 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby z umowy o pracę policzoną bez tego "
+            f"znacznika, a wpis od {od_dnia.isoformat()} nie zmienia zatwierdzonych list. Program ich nie koryguje: "
+            f"wpisz znacznik od miesiąca następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}) albo popraw listę osobnym krokiem.",
+            kod="place.fep",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         place_fep.ustaw(
             conn, ubezpieczony_id=umowa.ubezpieczony_id, od_dnia=od_dnia, podstawa=podstawa.strip()
@@ -3485,8 +3495,9 @@ def _fep_za_miesiac(
     są za miesiąc (art. 36 ust. 2 i art. 37 ust. 1). Podstawę pozycji tworzą dni umowy w miesiącu, więc gdy
     znacznik obejmuje wszystkie te dni (zatrudnienie i FEP od 15. dnia), składka wchodzi w całości. Gdy obejmuje tylko
     ich część, przepisy nie mówią, jaką część podstawy przypisać do dni objętych FEP, więc program odmawia,
-    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić."""
-    if znacznik is None:
+    chyba że podstawa wynosi zero: wtedy nie ma czego dzielić. Znacznik dotyczy tylko umowy o pracę tej osoby:
+    zlecenie i dzieło tej samej osoby nie mają tej składki (art. 36 ust. 1)."""
+    if znacznik is None or umowa.rodzaj != "umowa_o_prace":
         return False
     poczatek = max(pierwszy, umowa.obowiazuje_od)
     koniec = ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do)
