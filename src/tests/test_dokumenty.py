@@ -209,10 +209,15 @@ def test_powiazanie_zdejmuje_dokument_z_listy_lezacych(conn, tmp_path):
     assert zapisany is not None and zapisany.zaksiegowany is True
 
 @pytest.mark.parametrize(
-    "encja_typ",
-    ["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
+    ("encja_typ", "rodzaj"),
+    [
+        ("faktura_sprzedazy", "faktura_sprzedazy"),
+        ("faktura_zakupu", "faktura_zakupu"),
+        ("wyciag_bankowy", "wyciag_bankowy"),
+        ("srodek_trwaly", "faktura_zakupu"),
+    ],
 )
-def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path, encja_typ):
+def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path, encja_typ, rodzaj):
     """: druga połowa pary z. `powiaz_z_encja` sprawdzała od 
     istnienie DOKUMENTU — nie sprawdzała istnienia ENCJI, z którą wiąże.
     Cztery `encja_typ` mieszkają w czterech różnych tabelach
@@ -220,7 +225,8 @@ def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path
     zapytanie napisane raz — cztery osobne przypadki, nie jeden
     reprezentatywny, bo każda tabela to inny sposób, w jaki zapytanie
     mogłoby być napisane źle."""
-    dokument = _zarejestruj(conn, _plik(tmp_path, f"dok-{encja_typ}.xml"))
+    # Dokument ma rodzaj tej encji: inaczej odmowa typu wyprzedza odmowę o braku encji.
+    dokument = _zarejestruj(conn, _plik(tmp_path, f"dok-{encja_typ}.xml"), rodzaj=rodzaj)
 
     with pytest.raises(
         uslugi_dokumenty.DokumentyError, match=f"{encja_typ} #999999"
