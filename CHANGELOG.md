@@ -16,7 +16,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Dane osoby do zgłoszenia ZUA i ZZA: zapis bez pola zostawia zapisaną wartość (CLI pomija nie podane pola, `--lokal ""` czyści jawnie). Okno i strona wczytują zapisane dane przed zmianą, więc pusty formularz nie kasuje adresów.
 - Stopa wypadkowa: właściciel JDG wchodzi do liczby ubezpieczonych tylko w miesiącach, w których podlega ubezpieczeniu wypadkowemu, i tylko raz (nie stałe +1 w każdym roku).
 - Lista: druga wypłata w miesiącu, gdy art. 83 obniża składkę zdrowotną za cały miesiąc, dostaje resztę miesiąca, a nie własne 9 %; składka miesięczna nie jest już za niska.
-- Lista: odmowa minimalnego wynagrodzenia za część miesiąca porównuje brutto z pełnym minimum za okres, a nieobecność z powodu choroby go nie pomniejsza (§ 12 rozporządzenia z 29.05.1996).
+- Lista: minimalne wynagrodzenie za część miesiąca pomniejsza się o dni choroby z listy (1/30 stawki za dzień, jak przy progu FP), a program porównuje z nim brutto bez wynagrodzenia chorobowego (§ 11 rozporządzenia z 29.05.1996).
 - Okno: kasowanie zwolnienia z art. 21 ust. 1 pkt 152–154 („brak”) nie wysyła już zapisanej daty, roku ani liczby dzieci, więc nie kończy się odmową usługi.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
 

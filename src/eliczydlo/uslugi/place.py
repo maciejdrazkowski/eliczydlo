@@ -2267,16 +2267,17 @@ def _licz_pozycje(
     )
     if dni_przepracowane is not None:
         # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
-        # wymiaru etatu. Brutto zawiera wynagrodzenie za czas choroby (art. 6 ust. 4 tej ustawy), a nieobecność z powodu
-        # choroby nie pomniejsza minimum (§ 12 ust. 1 rozporządzenia MPiPS z 29.05.1996 r.), więc odmowa porównuje
-        # brutto z pełnym minimum za okres. Próg FP wyżej jest osobnym przepisem i zostaje bez zmian.
-        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
-        if brutto < minimum_odmowy:
+        # wymiaru etatu. Za każdy dzień zwolnienia lekarskiego stawka miesięczna maleje o 1/30 (§ 11 ust. 1 i 2
+        # rozporządzenia MPiPS z 29.05.1996 r., Dz.U. 2017 poz. 927), a chorobowe z art. 92 Kodeksu pracy jest
+        # osobną kwotą. Z minimum za przepracowaną część porównuje się więc brutto bez chorobowego.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, prog_fp)
+        placa_za_prace = brutto - wynagrodzenie_chorobowe
+        if placa_za_prace < minimum_odmowy:
             raise NieprawidloweDaneError(
-                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
-                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
-                "Pozycja nie zostanie zapisana.",
+                f"Wynagrodzenie {_kwota_tekst(placa_za_prace)} zł za {dni_przepracowane} dni przepracowanych "
+                f"(bez wynagrodzenia chorobowego) jest poniżej minimalnego wynagrodzenia proporcjonalnego "
+                f"{_kwota_tekst(minimum_odmowy)} zł (minimum za okres pomniejszone o {dni_choroby} dni choroby "
+                f"razy wymiar etatu {umowa.wymiar_etatu}). Pozycja nie zostanie zapisana.",
                 kod="place.minimalne",
             )
 
