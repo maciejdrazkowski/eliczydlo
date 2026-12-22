@@ -18,9 +18,10 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
-from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _kontekst, cfg, conn  # noqa: F401 (fixtury)
+from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _koszty_kpir, _kontekst, cfg, conn  # noqa: F401 (fixtury)
 
 _REKLAMA = ("2026-09-08", "DA-NCZ-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1230.00", "230.00")
 # Ta sama reklama wystawiona dziś: zmiana prawa dziś to zmiana w miesiącu importu (bez pytania o rodzaj).
@@ -62,6 +63,34 @@ def test_nieczynny_nie_moze_wybrac_odliczenia_i_nic_nie_zapisuje(cfg, conn):
 
     assert blad.value.kod == "rejestr_vat.import_uslug_odliczenie"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("status", ["zwolniony", "niezarejestrowany"])
+def test_nieczynny_ze_srodkiem_trafia_do_skrzynki_i_do_przyjecia(cfg, conn, status):
+    """Nieczynny kupuje usługę z Irlandii za 12 000 zł netto, VAT 2 760 zł (VAT-9M), i oznacza zakup jako środek.
+    Nie ma wiersza rejestru VAT, więc flagę trzyma faktura. Wartość początkowa 12 000 + 2 760 = 14 760 zł > 10 000 zł:
+    koszt w KPiR zero, a skrzynka pokazuje pozycję z wartością 14 760 zł. Przyjęcie z 14 000 zł odmawia, z 14 760 zł zamyka."""
+    oznacz_profil_vat(conn, status_vat=status)
+    faktura = ("2026-09-08", "DA-NCZ-SRODEK", _DOSTAWCA_A, "PLN", "12000.00", None, None, "14760.00", "2760.00")
+
+    wynik = _dodaj(cfg, conn, faktura, odliczenie=None, srodek_trwaly=True)
+
+    assert wynik.koszt_pln == Decimal("14760.00")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert _koszty_kpir(conn, "2026-09") == Decimal("0")
+    (pozycja,) = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    assert pozycja.wartosc == Decimal("14760.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+            cfg, conn, kontekst=_kontekst(), nazwa="Licencja", kst="491", data_przyjecia=date(2026, 9, 9),
+            wartosc_poczatkowa=Decimal("14000.00"), faktura_zakupu_id=wynik.faktura_zakupu_id,
+        )
+    assert blad.value.kod == "kpir.wartosc_srodka_za_niska"
+    uslugi_kpir.przyjmij_srodek_trwaly_i_eksportuj(
+        cfg, conn, kontekst=_kontekst(), nazwa="Licencja", kst="491", data_przyjecia=date(2026, 9, 9),
+        wartosc_poczatkowa=Decimal("14760.00"), faktura_zakupu_id=wynik.faktura_zakupu_id,
+    )
+    assert uslugi_kpir.zakupy_bez_przyjetego_srodka(conn) == ()
 
 
 def test_termin_vat_9m_przechodzi_przez_swieta_na_dzien_roboczy():

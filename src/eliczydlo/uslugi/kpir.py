@@ -295,11 +295,11 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
-               r.prawo_do_odliczenia, r.proporcja_odliczenia
+               COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
           FROM faktura_zakupu f
-          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+          LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
-         WHERE r.srodek_trwaly = 1
+         WHERE COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
@@ -335,21 +335,23 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
 
 
 def czy_zakup_srodkiem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy zakup jest środkiem trwałym albo WNiP. Rozstrzyga flaga `rejestr_vat_zakup.srodek_trwaly`, zapisywana
-    razem z dekretem albo wpisem KPiR. Zerowy koszt w KPiR nie rozstrzyga: zeruje go też środek powyżej progu,
+    """Czy zakup jest środkiem trwałym albo WNiP. Rozstrzyga flaga `rejestr_vat_zakup.srodek_trwaly`, a bez wiersza
+    rejestru (nieczynny, usługa zwolniona) `faktura_zakupu.srodek_trwaly_bez_rejestru`, zapisywana razem z dekretem
+    albo wpisem KPiR. Zerowy koszt w KPiR nie rozstrzyga: zeruje go też środek powyżej progu,
     a decyzja „to nie środek” (`zakup_nie_srodek`) flagi nie zmienia, więc ta funkcja ją odejmuje.
     `zakupy_bez_przyjetego_srodka` stosuje tę samą regułę w zapytaniu zbiorczym."""
     wynik = conn.execute(
         """
-        SELECT EXISTS (
-                   SELECT 1 FROM rejestr_vat_zakup
-                    WHERE faktura_zakupu_id = ? AND srodek_trwaly = 1)
+        SELECT COALESCE(
+                   (SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?),
+                   (SELECT srodek_trwaly_bez_rejestru FROM faktura_zakupu WHERE id = ?),
+                   0) = 1
            AND NOT EXISTS (
                    SELECT 1 FROM dziennik_zdarzen d
                     WHERE d.operacja = 'zakup_nie_srodek'
                       AND d.encja = 'faktura_zakupu' AND d.encja_id = ?)
         """,
-        (faktura_zakupu_id, faktura_zakupu_id),
+        (faktura_zakupu_id, faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()
     return int(wynik[0]) == 1
 
@@ -375,8 +377,8 @@ def oznacz_zakup_jako_nie_srodek(
         )
     wiersz = conn.execute(
         "SELECT f.numer_faktury FROM faktura_zakupu f "
-        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
-        "WHERE f.id = ? AND r.srodek_trwaly = 1",
+        "LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -1703,16 +1705,17 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     niższa nie."""
     wiersz = conn.execute(
         """
-        SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia
-          FROM rejestr_vat_zakup r
-         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1
+        SELECT COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
+          FROM faktura_zakupu f
+          LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+         WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
         """,
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
             f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały "
-            "w rejestrze VAT, więc nie ma do czego przypisać środka.",
+            "ani w rejestrze VAT, ani na fakturze bez rejestru, więc nie ma do czego przypisać środka.",
             kod="kpir.srodek_bez_faktury",
         )
     prawo, proporcja = wiersz
