@@ -366,7 +366,7 @@ def test_znak_kwoty_nie_pasuje_do_typu_faktury_odmowa(conn):
     with pytest.raises(BankError) as blad:
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
 
-    assert blad.value.kod == "bank.roznica_znak_kwoty"
+    assert blad.value.kod == "bank.kierunek_platnosci"
 
 
 def test_zaplata_czesciowa_z_rachunku_pln_liczy_roznice_tylko_z_zaplaconej_czesci(conn):

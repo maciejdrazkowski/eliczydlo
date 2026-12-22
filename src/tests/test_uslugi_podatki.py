@@ -116,6 +116,17 @@ def test_dane_zaliczki_rok_bez_stawek_rzuca_blad_czytelny(tmp_path, conn):
         uslugi_podatki.dane_zaliczki(cfg, conn, "2028-01")
 
 
+def test_zero_skladek_z_wakacji_ma_wlasne_zdanie_nie_zbieg():
+    # Zero z budżetu (art. 17a) na kodzie 05 10 nie jest zbiegiem tytułów: zdanie mówi o wakacjach.
+    # Bez flagi wakacji ten sam kod i zero dalej dają zdanie o zbiegu.
+    z_wakacjami = uslugi_podatki._zdanie_o_zerowych_skladkach("051000", Decimal("0"), True)
+    zwykle_zero = uslugi_podatki._zdanie_o_zerowych_skladkach("051000", Decimal("0"), False)
+
+    assert "wakacje składkowe" in z_wakacjami
+    assert "zbieg" not in z_wakacjami
+    assert "Zero to zbieg tytułów" in zwykle_zero
+
+
 def test_zaliczki_nalezne_wczesniej_sierpien_zero(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     # Sierpień to pierwszy miesiąc z przychodem: nie ma zaliczek należnych za

@@ -6,6 +6,7 @@ za okres na dysku, a nie sam kod odpowiedzi. Odmowa to 409 i zero zmian.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.test_jpk_kr_pd import _dane, _xml
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -65,6 +67,20 @@ def _generuj(klient, csrf: str, okres_id: int):
     )
 
 
+def _zapisz_plik_jpk(ustawienia, bajty: bytes) -> None:
+    # Plik za okres leży tam, gdzie zapisuje go usługa: biezace/<rok>/jpk/JPK_KR_PD_<od>_<do>.xml.
+    katalog = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk"
+    katalog.mkdir(parents=True, exist_ok=True)
+    (katalog / f"JPK_KR_PD_{ROK}-01-01_{ROK}-12-31.xml").write_bytes(bajty)
+
+
+def _pobierz(klient, csrf: str, okres_id: int):
+    return klient.post(
+        "/jpk-kr-pd/pobierz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+
+
 def _potwierdz(klient, csrf: str, okres_id: int, pola: list[str]):
     return klient.post(
         "/jpk-kr-pd/potwierdz-zera",
@@ -77,6 +93,17 @@ def _potwierdz_zakres(klient, csrf: str, okres_id: int, zakresy: list[str]):
         "/jpk-kr-pd/potwierdz-zakres",
         data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "zakresy": zakresy},
     )
+
+
+@SPOLKA
+def test_strona_ma_formularz_potwierdzenia_zakresu(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Bez tego formularza spółka pracująca przez stronę nie ma jak potwierdzić zakresu,
+    # a generator odmawia bez niego. Test szuka formularza w wyrenderowanym HTML.
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
+    assert odp.status_code == 200
+    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in odp.text
+    assert 'name="zakresy" value="zalacznik_3"' in odp.text
 
 
 def test_jdg_nie_ma_ekranu_jpk_kr_pd(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -160,3 +187,38 @@ def test_zly_token_albo_brak_okresu_to_400(klient, csrf_sesji, ustawienia, baza_
     assert klient.post(
         "/jpk-kr-pd/generuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": ""}
     ).status_code == 400
+
+
+@SPOLKA
+def test_pobranie_oddaje_plik_za_okres_bajt_w_bajt(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Plik idzie z dysku z `biezace/<rok>/jpk`, jak zapisała usługa; bajty bez zmian.
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    bajty = _xml(_dane())
+    _zapisz_plik_jpk(ustawienia, bajty)
+    odp = _pobierz(klient, csrf_sesji, okres_id)
+    assert odp.status_code == 200
+    assert odp.content == bajty
+    assert odp.headers["content-disposition"].startswith("attachment")
+    assert f"JPK_KR_PD_{ROK}-01-01_{ROK}-12-31.xml" in odp.headers["content-disposition"]
+
+
+@SPOLKA
+def test_pobranie_bez_pliku_odmawia_409_i_nic_nie_tworzy(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    odp = _pobierz(klient, csrf_sesji, okres_id)
+    assert odp.status_code == 409
+    assert "Najpierw wygeneruj go." in odp.text
+    assert _pliki_kr_pd(ustawienia) == []
+
+
+@SPOLKA
+def test_podglad_na_stronie_pokazuje_rpd_z_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Ręcznie: K_1 = 123456 gr = 1234,56 zł; K_6 = -50000 gr = -500,00 zł. Zera zostają 0,00.
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    rpd = {"K_1": 123456, "K_2": 0, "K_3": 0, "K_4": 0, "K_5": 0, "K_6": -50000, "K_7": 0, "K_8": 0}
+    _zapisz_plik_jpk(ustawienia, _xml(replace(_dane(), rpd_grosze=rpd)))
+    odp = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
+    assert odp.status_code == 200
+    assert "<dt>RPD K_1</dt><dd>1234.56</dd>" in odp.text
+    assert "<dt>RPD K_6</dt><dd>-500.00</dd>" in odp.text
+    assert "<dt>RPD K_2</dt><dd>0.00</dd>" in odp.text

@@ -194,6 +194,7 @@ def sposob_zaliczek_roku(
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     sposoby = {
         zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
         for m in miesiace

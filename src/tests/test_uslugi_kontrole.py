@@ -460,6 +460,26 @@ def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
     assert prog.pozostalo == Decimal("0.00")
 
 
+def test_prog_skali_przy_kwartalnych_zaliczkach_bierze_date_startu(conn_skala: sqlite3.Connection):
+    """Kwartalne zaliczki wymagają roku rozpoczęcia działalności. Kontrola dostaje datę z configu
+    (`od_dzialalnosci`), więc nie odmawia. Dochód 130 000 zł narastająco, przekroczenie w lipcu, jak wyżej."""
+    conn_skala.execute("UPDATE profil_podatkowy SET zaliczki_sposob = 'kwartalne'")
+    conn_skala.commit()
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala,
+        dzisiaj=date(2026, 7, 20),
+        miesiac_startowy="2026-01",
+        od_dzialalnosci=date(2026, 1, 1),
+    )
+
+    assert prog is not None
+    assert prog.miesiac_przekroczenia == "2026-07"
+    assert prog.dochod_narastajaco == Decimal("130000.00")
+
+
 def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
     _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="96000.00")
 

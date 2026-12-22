@@ -410,7 +410,8 @@ class EkranPulpit(QWidget):
         srodek.addWidget(self._karta_uwagi(), 1)
         kolumna.addLayout(srodek)
 
-        kolumna.addWidget(self._karta_ksiegi())
+        self._karta_stanu = self._karta_ksiegi()
+        kolumna.addWidget(self._karta_stanu)
         kolumna.addLayout(self._rzad_kafelkow())
         kolumna.addStretch(1)
 
@@ -620,6 +621,10 @@ class EkranPulpit(QWidget):
     def pokaz_dane(self, dane: DanePulpitu) -> None:
         self._naglowek_rok.setText(f"Pulpit — rok {dane.rok}")
 
+        # Karta „Stan księgi” (remanent i miesiące z przychodem i kosztem) to KPiR. Dla spółki byłaby fałszem,
+        # więc się chowa; jej kompletność pokazuje kafelek „Miesiące z wpisami”.
+        self._karta_stanu.setVisible(dane.rodzaj_ksiegi != _KSIEGI_HANDLOWE)
+
         if dane.automat_pobierania:
             self._etykieta_automat.setText(f"⚠ {dane.automat_pobierania}")
             self._etykieta_automat.setVisible(True)
@@ -693,14 +698,8 @@ class EkranPulpit(QWidget):
         # działającej firmy na początku roku. Terminy tu nie wchodzą, bo z kalendarza ma je też świeża instalacja.
         self._stos_tresci.setCurrentIndex(1 if dane.nowy_podmiot else 0)
 
-    def _pokaz_kafelki(self, dane: DanePulpitu) -> None:
-        """Cztery wielkości, każda GOTOWA w `DanePulpitu` — ani jednego
-        działania na kwotach, patrz docstring modułu, sekcja o kwotach.
-
-        Kwoty to pojedyncze pola ostatniego miesiąca z wpisami, przepisane
-        przez `formatuj_kwote`; liczby to długości krotek."""
-        z_wpisami = len(dane.stan.miesiace)
-        bez_wpisow = len(dane.miesiace_bez_wpisow)
+    def _pokaz_kwoty_kpir(self, dane: DanePulpitu) -> None:
+        """Przychód i koszt ostatniego miesiąca z wpisami KPiR. Dla ksiąg handlowych nie ma ich wcale."""
         ostatni = dane.stan.miesiace[-1] if dane.stan.miesiace else None
 
         if ostatni is None:
@@ -719,14 +718,36 @@ class EkranPulpit(QWidget):
                 f"Miesiąc {ostatni.miesiac}.",
             )
 
+    def _pokaz_kafelki(self, dane: DanePulpitu) -> None:
+        """Cztery wielkości, każda GOTOWA w `DanePulpitu` — ani jednego
+        działania na kwotach, patrz docstring modułu, sekcja o kwotach.
+
+        Kwoty to pojedyncze pola ostatniego miesiąca z wpisami, przepisane
+        przez `formatuj_kwote`; liczby to długości krotek, a dla spółki liczby z usługi."""
+        handlowe = dane.rodzaj_ksiegi == _KSIEGI_HANDLOWE
+        # Przychód i koszt miesiąca to pola KPiR; spółka ich nie ma (`uslugi.pulpit._stan_ksiag`), więc kafelki się chowają.
+        for klucz in ("przychody", "koszty"):
+            self._kafelki[klucz].setVisible(not handlowe)
+        if not handlowe:
+            self._pokaz_kwoty_kpir(dane)
+
+        bez_wpisow = len(dane.miesiace_bez_wpisow)
+        if handlowe:
+            # Kompletność spółki liczy usługa z dekretów; `stan.miesiace` dla spółki jest pusty.
+            z_wpisami = dane.miesiace_z_dekretami
+            wszystkie = dane.miesiace_w_zakresie
+            brak, gotowy = "bez dekretu", "Każdy miesiąc do dziś ma dekret."
+        else:
+            z_wpisami = len(dane.stan.miesiace)
+            wszystkie = z_wpisami + bez_wpisow
+            brak, gotowy = "bez ani jednego wpisu", "Każdy miesiąc do dziś ma wpisy."
         kafelek_miesiecy = self._kafelki["miesiace"]
-        wszystkie = z_wpisami + bez_wpisow
         if wszystkie:
             kafelek_miesiecy.ustaw(
                 f"{z_wpisami} z {wszystkie}",
-                f"{bez_wpisow} mies. bez ani jednego wpisu."
+                f"{bez_wpisow} mies. {brak}."
                 if bez_wpisow
-                else "Każdy miesiąc do dziś ma wpisy.",
+                else gotowy,
             )
             kafelek_miesiecy.ustaw_postep(
                 z_wpisami,

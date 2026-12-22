@@ -27,13 +27,13 @@
     {{ pole("data_wystawienia", "Data wystawienia", typ="date") }}
     {{ pole("data_sprzedazy", "Data sprzedaży (ZAL: data otrzymania zapłaty; puste = data wystawienia)", typ="date", wymagane=False) }}
     <p class="pole"><label for="tryb_vat">Tryb VAT</label>
-    <select id="tryb_vat" name="tryb_vat"><option value="vat">VAT</option><option value="zwolniony_113">zwolniony (art. 113)</option></select></p>
+    <select id="tryb_vat" name="tryb_vat" required><option value="" selected>— wybierz —</option><option value="vat">VAT</option><option value="zwolniony_113">zwolniony (art. 113)</option></select></p>
     <h3>Pozycja zamówienia</h3>
     {{ pole("pozycja_nazwa", "Nazwa usługi lub towaru") }}
     {{ pole("pozycja_ilosc", "Ilość", wartosc="1", tryb="decimal") }}
     {{ pole("pozycja_jm", "Jednostka miary", wartosc="szt") }}
     {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
-    {{ pole("pozycja_stawka_vat", "Stawka VAT", wartosc="23") }}
+    {{ pole("pozycja_stawka_vat", "Stawka VAT") }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="zalacznik_15" value="tak"> Towar albo usługa z załącznika nr 15 (powyżej 15 000 zł brutto obowiązkowa podzielona płatność)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
     {{ pole("gtu", "Kody GTU po przecinku, np. 12 (puste: bez GTU)", wymagane=False) }}
