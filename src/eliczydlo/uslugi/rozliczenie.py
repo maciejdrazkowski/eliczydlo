@@ -806,10 +806,17 @@ def _pominiete_faktury_zakupu(conn: sqlite3.Connection, okres: str) -> list[Prob
     ]
 
 
-def _podwojony_wpis_duplikatu(pierwszy: Dokument, drugi: Dokument) -> str:
-    """Zdanie o podwójnym wpisie, gdy OBA dokumenty pary są już w księdze (werdykt `duplikat` ich nie cofa).
-    Puste, gdy któryś nie ma wpisu: wtedy werdykt zdejmuje blokadę (kopia nie trafia do księgi)."""
-    if pierwszy.encja_typ is None or drugi.encja_typ is None:
+def _oba_w_ksiegach(conn: sqlite3.Connection, pierwszy: Dokument, drugi: Dokument) -> bool:
+    """Czy OBA dokumenty pary mają faktyczny zapis w księgach. Samo powiązanie (`encja_typ`) tego nie daje."""
+    return uslugi_dokumenty.zapisany_w_ksiegach(conn, pierwszy) and uslugi_dokumenty.zapisany_w_ksiegach(
+        conn, drugi
+    )
+
+
+def _podwojony_wpis_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegach: bool) -> str:
+    """Zdanie o podwójnym wpisie, gdy OBA dokumenty pary mają zapis w księdze (werdykt `duplikat` ich nie cofa).
+    Puste w pozostałych przypadkach: powiązanie bez zapisu nie jest kosztem, więc werdykt zdejmuje blokadę."""
+    if not oba_w_ksiegach:
         return ""
     kwota = (
         formatuj_kwote(Decimal(pierwszy.kwota_brutto))
@@ -822,10 +829,10 @@ def _podwojony_wpis_duplikatu(pierwszy: Dokument, drugi: Dokument) -> str:
     )
 
 
-def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument) -> str:
-    """Wskazówka do blokady `duplikat_dokumentu`. Przy dwóch wpisach w księdze nie odsyła do wersji
+def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegach: bool) -> str:
+    """Wskazówka do blokady `duplikat_dokumentu`. Przy dwóch zapisach w księdze nie odsyła do wersji
     (korekta by nie pomogła), tylko do decyzji właściciela."""
-    if pierwszy.encja_typ is not None and drugi.encja_typ is not None:
+    if oba_w_ksiegach:
         return (
             "oba dokumenty mają wpis w księdze — jeden z nich trzeba wystornować "
             "(`ksiegi dekret storno` w księgach rachunkowych; KPiR nie ma storna zakupu, "
@@ -864,14 +871,18 @@ def _problemy_duplikatow(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 f"{pierwszy.kontrahent_nip} noszą dwa dokumenty "
                 f"(id: {pierwszy.id}, {drugi.id}) — mogą być jednym "
                 "zdarzeniem policzonym dwa razy."
-                + _podwojony_wpis_duplikatu(pierwszy, drugi)
+                + _podwojony_wpis_duplikatu(
+                    pierwszy, drugi, oba_w_ksiegach=_oba_w_ksiegach(conn, pierwszy, drugi)
+                )
             ),
             etykieta_akcji="Porównaj",
             cel_nawigacji="Dokumenty",
             blokuje_zamkniecie=True,
             blokuje_wysylke=False,
             obchodzalna=True,
-            rozwiazanie=_rozwiazanie_duplikatu(pierwszy, drugi),
+            rozwiazanie=_rozwiazanie_duplikatu(
+                pierwszy, drugi, oba_w_ksiegach=_oba_w_ksiegach(conn, pierwszy, drugi)
+            ),
         )
         for pierwszy, drugi in uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(
             conn, okres=okres

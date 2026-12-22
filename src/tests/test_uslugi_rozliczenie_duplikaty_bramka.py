@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 
 OKRES = "2026-08"
 
@@ -89,6 +91,9 @@ def _dwa_zaksiegowane_dokumenty(
     miękki sygnał duplikatu, o który w tym pliku chodzi."""
     identyfikatory: list[int] = []
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn, nr_ksef=f"9999999999-2026080{i}-ABCDEF123456-E{i}", data=data
+        )
         kursor = conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -97,7 +102,7 @@ def _dwa_zaksiegowane_dokumenty(
             VALUES ('faktura_zakupu', 'FZ/2026/0700', '4444444444', ?, ?, ?,
                     'recznie', 'faktura_zakupu', ?)
             """,
-            (data, f"hash-bramka-dup-{i}", f"bramka-dup{i}.pdf", i),
+            (data, f"hash-bramka-dup-{i}", f"bramka-dup{i}.pdf", faktura_id),
         )
         identyfikatory.append(int(kursor.lastrowid or 0))
     conn.commit()
@@ -215,6 +220,12 @@ def _dwie_zaksiegowane_z_kwota(conn: sqlite3.Connection, *, kwota: str) -> tuple
     Kwota z dokumentu, nie z wyliczenia: 1000,00 zł netto + 230,00 zł VAT = 1230,00 zł brutto."""
     identyfikatory: list[int] = []
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn,
+            nr_ksef=f"9999999999-2026080{i}-ABCDEF123456-F{i}",
+            data="2026-08-15",
+            netto=str(Decimal(kwota) - Decimal("230.00")),
+        )
         kursor = conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -223,7 +234,7 @@ def _dwie_zaksiegowane_z_kwota(conn: sqlite3.Connection, *, kwota: str) -> tuple
             VALUES ('faktura_zakupu', 'FZ/2026/0800', '6666666666', '2026-08-15', ?,
                     ?, ?, 'recznie', 'faktura_zakupu', ?)
             """,
-            (kwota, f"hash-podwojny-{i}", f"podwojny{i}.pdf", i),
+            (kwota, f"hash-podwojny-{i}", f"podwojny{i}.pdf", faktura_id),
         )
         identyfikatory.append(int(kursor.lastrowid or 0))
     conn.commit()

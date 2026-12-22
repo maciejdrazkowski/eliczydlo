@@ -394,32 +394,6 @@ def _zapisz_dowod_skrotu(
         )
 
 
-def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura ma już ślad w księgach albo w rejestrze VAT. Jej bajty nie są podmieniane,
-    bo to, co z nich wynika (KPiR, dekrety, wiersz VAT), zostałoby oparte na starym pliku."""
-    return bool(
-        conn.execute(
-            """
-            SELECT EXISTS (
-                       SELECT 1 FROM faktura_zakupu
-                        WHERE id = ? AND status_ksiegowania <> 'niezaksiegowana')
-                OR EXISTS (
-                       SELECT 1 FROM kpir_wpis
-                        WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?)
-                OR EXISTS (SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?)
-                OR EXISTS (SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?)
-                OR EXISTS (
-                       SELECT 1 FROM dokument AS dk
-                         JOIN dekret AS d ON d.dokument_id = dk.id
-                        WHERE dk.encja_typ = 'faktura_zakupu' AND dk.encja_id = ?
-                          AND d.storno_do_dekretu_id IS NULL
-                          AND d.status IN ('roboczy', 'zatwierdzony'))
-            """,
-            (faktura_id,) * 5,
-        ).fetchone()[0]
-    )
-
-
 def _napraw_niezgodne_skroty(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -440,7 +414,7 @@ def _napraw_niezgodne_skroty(
         "FROM faktura_zakupu WHERE hash_sha256_zgodny = 0 ORDER BY id"
     ).fetchall()
     for faktura_id, nr_ksef, data_wystawienia, sciezka_txt, skrot_zapisany, status_przed in wiersze:
-        if _zaksiegowana(conn, faktura_id):
+        if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
             wynik.skrot_niezgodny.append(
                 f"{nr_ksef}: skrót nie zgadza się z KSeF; faktura jest zaksięgowana, wiersz zostaje bez zmian"
             )

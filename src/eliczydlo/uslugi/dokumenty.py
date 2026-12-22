@@ -1062,25 +1062,33 @@ def rozstrzygniecie_pary(
     return None if wiersz is None else str(wiersz[0])
 
 
+def zapisany_w_ksiegach(conn: sqlite3.Connection, dokument: Dokument) -> bool:
+    """Czy dokument ma FAKTYCZNY zapis w księgach (`dokumenty.model.zapisany_w_ksiegach`). `encja_typ` na samym
+    dokumencie tego nie rozstrzyga: dokument powiązany z fakturą, której nie zaksięgowano, nie jest kosztem."""
+    if dokument.encja_typ is None or dokument.encja_id is None:
+        return False
+    return model.zapisany_w_ksiegach(conn, encja_typ=dokument.encja_typ, encja_id=dokument.encja_id)
+
+
 def kopia_zaksiegowanego_duplikatu(conn: sqlite3.Connection, dokument_id: int) -> bool:
     """Czy dokument jest kopią, którą właściciel rozstrzygnął jako `'duplikat'` względem dokumentu już
     zaksięgowanego (`encja_typ` ustawione). Taka kopia nie blokuje zamknięcia miesiąca: jej odpowiednik
     jest w księdze, a sama kopia nie ma wpisu. Krok 1 pomija ją w `uslugi.rozliczenie._problemy_dokumenty`.
     Czysty odczyt."""
-    wiersz = conn.execute(
+    wiersze = conn.execute(
         """
-        SELECT 1
+        SELECT CASE WHEN r.dokument_a_id = :id THEN r.dokument_b_id ELSE r.dokument_a_id END
           FROM rozstrzygniecie_duplikatu r
-          JOIN dokument o
-            ON o.id = CASE WHEN r.dokument_a_id = :id THEN r.dokument_b_id ELSE r.dokument_a_id END
          WHERE (r.dokument_a_id = :id OR r.dokument_b_id = :id)
            AND r.rozstrzygniecie = 'duplikat'
-           AND o.encja_typ IS NOT NULL
-         LIMIT 1
         """,
         {"id": dokument_id},
-    ).fetchone()
-    return wiersz is not None
+    ).fetchall()
+    for wiersz in wiersze:
+        odpowiednik = model.po_id(conn, int(wiersz[0]))
+        if odpowiednik is not None and zapisany_w_ksiegach(conn, odpowiednik):
+            return True
+    return False
 
 
 def nierozstrzygniete_duplikaty_okresu(
@@ -1091,10 +1099,9 @@ def nierozstrzygniete_duplikaty_okresu(
     (`'duplikat'` albo `'nie_duplikat'`). Obie strony rozstrzygnięcia
     zamykają sprawę tej pary: `'duplikat'` bo już wiadomo, co to jest;
     `'nie_duplikat'` bo to świadome odrzucenie fałszywego tropu, a nie
-    brak decyzji. Wyjątek: `'duplikat'` przy dwóch dokumentach, które OBA
-    są już w księdze (`encja_typ` ustawione), zostaje na liście. Podwójny
-    wpis już tam jest i sam werdykt go nie cofa, więc blokada zostaje do
-    czasu storna jednego z nich.
+    brak decyzji. Wyjątek: `'duplikat'` zostaje na liście tylko wtedy, gdy OBA dokumenty mają faktyczny zapis
+    w księgach (`zapisany_w_ksiegach`). Podwójny wpis już tam jest i sam werdykt go nie cofa, więc blokada zostaje
+    do storna jednego z nich. Samo powiązanie bez zapisu nie jest kosztem, więc werdykt je zdejmuje.
 
     Ta funkcja, nie `mozliwe_duplikaty_okresu`, jest tym, co ma czytać
     bramka zamknięcia miesiąca (`uslugi.rozliczenie`) — inaczej
@@ -1104,13 +1111,19 @@ def nierozstrzygniete_duplikaty_okresu(
     zobaczyć WSZYSTKICH kandydatów, także już obejrzanych."""
     wynik: list[tuple[Dokument, Dokument]] = []
     for dokument_a, dokument_b in mozliwe_duplikaty_okresu(conn, okres=okres):
+        if dokument_a.encja_typ is not None and (dokument_a.encja_typ, dokument_a.encja_id) == (
+            dokument_b.encja_typ,
+            dokument_b.encja_id,
+        ):
+            # Dwa dokumenty tej samej encji (XML i PDF jednej faktury) to jeden koszt, nie ma czego rozstrzygać.
+            continue
         werdykt = rozstrzygniecie_pary(conn, dokument_a.id, dokument_b.id)
         if werdykt is None:
             wynik.append((dokument_a, dokument_b))
         elif (
             werdykt == "duplikat"
-            and dokument_a.encja_typ is not None
-            and dokument_b.encja_typ is not None
+            and zapisany_w_ksiegach(conn, dokument_a)
+            and zapisany_w_ksiegach(conn, dokument_b)
         ):
             wynik.append((dokument_a, dokument_b))
     return wynik

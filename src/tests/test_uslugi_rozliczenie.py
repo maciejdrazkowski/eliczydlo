@@ -119,17 +119,48 @@ def _dodaj_fakture_zakupu(
     )
     conn.commit()
 
+def zaksiegowana_faktura_zakupu(
+    conn: sqlite3.Connection, *, nr_ksef: str, data: str, netto: str = "1000.00", vat: str = "230.00"
+) -> int:
+    """Faktura zakupu z PRAWDZIWYM wpisem KPiR (`kpir_model.zaksieguj_fakture_zakupu`), nie samym powiązaniem.
+
+    Dokument wskazujący taką fakturę jest zapisem w księgach, więc dwa takie dokumenty to podwójny koszt.
+    `data` ma zapis RRRR-MM-DD, a miesiąc wpisu jest z niej."""
+    from decimal import Decimal
+
+    from eliczydlo.core import db
+    from eliczydlo.kpir import model as kpir_model
+
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, 'F/1', '1112223344', 'Dostawca', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
+        """,
+        (nr_ksef, data, data, data, data, netto, vat, str(Decimal(netto) + Decimal(vat))),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=data[:7], kolumna_kosztu="15")
+    return faktura_id
+
+
 def _dwa_zaksiegowane_dokumenty(
     conn: sqlite3.Connection, *, data: str | None
 ) -> tuple[int, int]:
     """Dwa dowody o jednym numerze od jednego kontrahenta, OBA już
-    zaksięgowane (`encja_typ` wypełnione).
+    zaksięgowane: każdy wskazuje fakturę z prawdziwym wpisem KPiR.
 
     Zaksięgowanie jest konieczne: dokument leżący bez wpisu jest osobną,
     nieobchodzalną blokadą (`dokument_niezaksiegowany`) i przykryłby
-    miękki sygnał duplikatu, o który w tych testach chodzi."""
+    miekki sygnał duplikatu, o który w tych testach chodzi."""
     identyfikatory: list[int] = []
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn, nr_ksef=f"9999999999-2026050{i}-ABCDEF123456-D{i}", data=data or "2026-05-15"
+        )
         kursor = conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -138,7 +169,7 @@ def _dwa_zaksiegowane_dokumenty(
             VALUES ('faktura_zakupu', 'FZ/2026/0500', '3333333333', ?, ?, ?,
                     'recznie', 'faktura_zakupu', ?)
             """,
-            (data, f"hash-dup-{i}", f"dup{i}.pdf", i),
+            (data, f"hash-dup-{i}", f"dup{i}.pdf", faktura_id),
         )
         identyfikatory.append(int(kursor.lastrowid or 0))
     conn.commit()

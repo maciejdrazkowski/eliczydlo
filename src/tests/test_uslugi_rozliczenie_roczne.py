@@ -35,6 +35,7 @@ from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` i `stawki_2027.py`
@@ -611,7 +612,8 @@ def test_kompletnosc_roku_nie_liczy_kopii_rozstrzygnietej_jako_duplikat(tmp_path
         "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
         "sciezka, zrodlo, encja_typ, encja_id) "
         "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-zaksiegowana', "
-        "'zaksiegowana.xml', 'recznie', 'faktura_zakupu', 1)"
+        "'zaksiegowana.xml', 'recznie', 'faktura_zakupu', ?)",
+        (zaksiegowana_faktura_zakupu(conn, nr_ksef="9999999999-20260731-ABCDEF123456-R1", data="2026-07-31"),),
     )
     conn.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
