@@ -85,7 +85,7 @@ ust. 2, art. 106nda ust. 2). `dosylka` tej daty nie wymaga — wysyłka przed te
 Skrzynka pracy pokazuje awarię i niedostępność bez daty jako pozycję bez terminu („Do decyzji"),
 a po wpisaniu daty — skrzynka liczy termin: do jego upływu pokazuje „czeka na wysłanie”, a po nim „po terminie”.
 
-Po udanej dosyłce CLI (`eliczydlo.__main__._polecenie_ksef_dosylka`) uzupełnia kolumnę 3 (nr KSeF)
+Po udanej dosyłce (`uslugi.ksef.dosylka_i_eksportuj`; CLI tylko drukuje wynik) uzupełnia kolumnę 3 (nr KSeF)
 odpowiadającego wpisu KPIR przez `kpir.zamkniecie.uzupelnij_nr_ksef` — działa niezależnie od tego,
 czy miesiąc jest już zamknięty (dowód: `tests/test_integracja_faktury_kpir.py`, scenariusz z
 zamkniętym miesiącem). Testy: `tests/test_ksef_dosylka.py` (mock).
