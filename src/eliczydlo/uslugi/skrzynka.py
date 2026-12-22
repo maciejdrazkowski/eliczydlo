@@ -3398,10 +3398,10 @@ def _pozycje_zw_po_utracie(
     )
 
 
-#: Dopisek do pozycji SME po terminie. Program nie zapisuje złożenia informacji, więc nie twierdzi, że złożono.
+#: Dopisek do pozycji SME po terminie. Program zna złożenie tylko z wpisu człowieka (`sme zlozenie`).
 _UWAGA_PO_TERMINIE = (
-    " Termin minął. Program nie zapisuje, kiedy złożono informację: jeśli jej nie złożono, złóż ją "
-    "w e-Urzędzie Skarbowym."
+    " Termin minął. Jeśli informacji nie złożono, złóż ją w e-Urzędzie Skarbowym. Jeśli złożono, odnotuj dzień "
+    "złożenia (`sme zlozenie` albo ekran SME), a pozycja zniknie."
 )
 
 
@@ -3465,6 +3465,9 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
         termin = uslugi_sme.termin_przekroczenia(przekroczenie.sprzedaz.dzien)
         if termin.year < rok:
             continue
+        kwartal_przekroczenia = _kwartal_daty(przekroczenie.sprzedaz.dzien)
+        if uslugi_sme.informacja_zlozona(conn, rok=rok_przekroczenia, kwartal=kwartal_przekroczenia) is not None:
+            continue
         pozycje.append(
             PozycjaSkrzynki(
                 identyfikator=f"sme-przekroczenie:{rok_przekroczenia}",
@@ -3484,8 +3487,7 @@ def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[Poz
                 zrodlo="VAT",
                 cel_nawigacji="VAT i JPK",
                 naprawa=(
-                    f"sme informacja --rok {rok_przekroczenia} --kwartal "
-                    f"{_kwartal_daty(przekroczenie.sprzedaz.dzien)}"
+                    f"sme informacja --rok {rok_przekroczenia} --kwartal {kwartal_przekroczenia}"
                 ),
             )
         )

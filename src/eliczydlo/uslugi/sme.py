@@ -106,7 +106,7 @@ def limit_roku(rok: int) -> Decimal:
 
 
 def limit_roku_znany(rok: int) -> Decimal | None:
-    """Limit obrotu UE roku albo `None`, gdy rejestr regł nie ma reguły na ten rok (przed 1.01.2025, od kiedy
+    """Limit obrotu UE roku albo `None`, gdy rejestr reguł nie ma reguły na ten rok (przed 1.01.2025, od kiedy
     obowiązują art. 113a i 113b). Brak reguły to nie zero: nie wolno go porównywać z obrotem."""
     if not rejestr_regul.obowiazuje_klucz(rejestr_regul.SME_LIMIT_OBROTU_UE, date(rok, 1, 1)):
         return None
@@ -428,7 +428,8 @@ def zapisz_zlozenie_informacji(
 ) -> None:
     """Odnotowuje, że informację kwartalną za `kwartal` roku `rok` złożono w e-Urzędzie Skarbowym dnia
     `data_zlozenia`. Program jej nie wysyła, więc wpis jest oświadczeniem człowieka. Pozycja kwartału znika
-    ze Skrzynki. Informacja składa się po końcu kwartału, a wpisu jednego kwartału nie zmienia się."""
+    ze Skrzynki. Informacja składa się po końcu kwartału, a w kwartale przekroczenia limitu od dnia przekroczenia
+    (art. 113b ust. 17). Wpisu jednego kwartału nie zmienia się."""
     if kwartal not in (1, 2, 3, 4):
         raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
     if zwolnienie(conn) is None:
@@ -436,8 +437,16 @@ def zapisz_zlozenie_informacji(
             "Brak numeru EX: informacja kwartalna dotyczy podatnika z numerem SME. CO ZROBIĆ: "
             "wpisz numer EX poleceniem `sme ustaw --ex PLxxxxEX --panstwa DE --od RRRR-MM-DD`."
         )
-    koniec = granice_kwartalu(rok, kwartal)[1]
-    if data_zlozenia < koniec:
+    poczatek, koniec = granice_kwartalu(rok, kwartal)
+    przekroczenie_roku = przekroczenie(conn, rok)
+    w_kwartale = przekroczenie_roku is not None and poczatek <= przekroczenie_roku.sprzedaz.dzien <= koniec
+    if w_kwartale and przekroczenie_roku is not None and data_zlozenia < przekroczenie_roku.sprzedaz.dzien:
+        dzien = przekroczenie_roku.sprzedaz.dzien.strftime("%d.%m.%Y")
+        raise NieprawidloweDaneError(
+            f"Informację za {kwartal}. kwartał {rok} r. składa się od dnia przekroczenia limitu ({dzien}), "
+            f"a podano {data_zlozenia.strftime('%d.%m.%Y')}."
+        )
+    if not w_kwartale and data_zlozenia < koniec:
         raise NieprawidloweDaneError(
             f"Informację za {kwartal}. kwartał {rok} r. składa się po jego końcu ({koniec.strftime('%d.%m.%Y')}), "
             f"a podano {data_zlozenia.strftime('%d.%m.%Y')}."

@@ -574,6 +574,25 @@ def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(cfg, conn):
     assert uslugi_sme.informacja_zlozona(conn, rok=2026, kwartal=2) is None
 
 
+def test_zlozenie_po_przekroczeniu_limitu_przechodzi_przed_koncem_kwartalu(cfg, conn):
+    """Limit przekroczony 12.05.2026: informację składa się w 15 dni roboczych od tego dnia (art. 113b ust. 17),
+    więc 20.05.2026, przed końcem kwartału, jest dobrą datą. Pozycja przekroczenia znika ze Skrzynki."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/9", dzien="2026-05-12", netto="100000.01", kraj="DE", waluta="EUR")
+
+    with pytest.raises(NieprawidloweDaneError, match="od dnia przekroczenia limitu \\(12.05.2026\\)"):
+        uslugi_sme.zapisz_zlozenie_informacji(
+            conn, rok=2026, kwartal=2, data_zlozenia=date(2026, 5, 11), kontekst=kontekst_testowy("test sme")
+        )
+    uslugi_sme.zapisz_zlozenie_informacji(
+        conn, rok=2026, kwartal=2, data_zlozenia=date(2026, 5, 20), kontekst=kontekst_testowy("test sme")
+    )
+
+    assert uslugi_sme.informacja_zlozona(conn, rok=2026, kwartal=2) == date(2026, 5, 20)
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 7, 10))
+    assert [p.identyfikator for p in pozycje] == ["sme-informacja:2026-K1"]
+
+
 def test_drugie_zlozenie_tego_samego_kwartalu_odmawia(cfg, conn):
     _zwolnienie(cfg, conn, od=date(2026, 1, 1))
     uslugi_sme.zapisz_zlozenie_informacji(
