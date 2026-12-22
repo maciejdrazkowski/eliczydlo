@@ -575,7 +575,8 @@ def _spolka_z_latami(tmp_path: Path, lata: list[tuple[date, date]]):
     okres_2026 = _pierwszy_okres(conn, kontekst, date(2026, 1, 1), date(2026, 12, 31), "2026")
     ids = [
         uslugi_ksiegi.otworz_okres_obrotowy(
-            conn, kontekst=kontekst, nazwa=f"{od.isoformat()}..{do.isoformat()}", data_od=od, data_do=do
+            conn, kontekst=kontekst, nazwa=f"{od.isoformat()}..{do.isoformat()}", data_od=od, data_do=do,
+            podstawa="test: okres dłuższy niż 12 miesięcy",
         )
         for od, do in lata
     ]
