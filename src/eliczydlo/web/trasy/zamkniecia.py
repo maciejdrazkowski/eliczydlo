@@ -105,6 +105,8 @@ def _widok(
         "konta_podzialu": _KONTA_PODZIALU,
         "token_otworz": operacje.nowy_token(),
         "token_zamknij_okres": operacje.nowy_token(),
+        "token_wycena": operacje.nowy_token(),
+        "token_cofnij_wycene": operacje.nowy_token(),
         "token_rozlicz": operacje.nowy_token(),
     }
     if not kpir:
@@ -376,6 +378,72 @@ def zamknij_okres(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_okres", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie okresu {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/wycena")
+def wycen_zobowiazania(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+
+        def wykonaj() -> dict[str, Any]:
+            wynik_wyceny = polecenia.wycen_zobowiazania_walutowe(
+                kon.cfg,
+                kon.conn,
+                id_okresu,
+                kontekst=kon.kontekst(f"strona: wycena zobowiązań okres {id_okresu}"),
+            )
+            linie = [f"Wycena na dzień bilansowy {wynik_wyceny.dzien.isoformat()}: pozycji {len(wynik_wyceny.wyceny)}."]
+            for w in wynik_wyceny.wyceny:
+                linie.append(
+                    f"wycena {w.id}, rozrachunek {w.rozrachunek_id}: {w.kwota_waluty} {w.waluta} x {w.kurs} "
+                    f"= {formatuj_kwote(w.wartosc_bilansowa)}, różnica {formatuj_kwote(w.roznica)} "
+                    f"(dodatnia: strata)"
+                )
+            for rozrachunek_id in wynik_wyceny.juz_wycenione:
+                linie.append(f"pominięto rozrachunek {rozrachunek_id}: już wyceniony")
+            return {"tekst": " ".join(linie)}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wycen_zobowiazania", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Wycena zobowiązań walutowych, okres {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/wycena-cofnij")
+def cofnij_wycene(
+    request: Request,
+    token_operacji: str = Form(""),
+    wycena_id: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not wycena_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Podaj numer wyceny.")
+        id_wyceny = int(wycena_id)
+
+        def wykonaj() -> dict[str, Any]:
+            cofnieta = polecenia.cofnij_wycene_zobowiazania(
+                kon.cfg,
+                kon.conn,
+                id_wyceny,
+                kontekst=kon.kontekst(f"strona: cofnięcie wyceny {id_wyceny}"),
+            )
+            return {
+                "tekst": (
+                    f"Wycena {cofnieta.id} (rozrachunek {cofnieta.rozrachunek_id}) cofnięta stornem; "
+                    "pozycja jest znowu niewyceniona."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "cofnij_wycene", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Cofnięcie wyceny {id_wyceny}")
         return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
 

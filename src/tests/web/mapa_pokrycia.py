@@ -253,6 +253,8 @@ MAPA: dict[str, Wpis] = {
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
+    "wycen_zobowiazania_walutowe": Wpis("zamkniecia", "4"),
+    "cofnij_wycene_zobowiazania": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
