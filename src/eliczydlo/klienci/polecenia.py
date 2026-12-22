@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-CZTERNAŚCIE wyjątków, nazwanych i POLICZONYCH (— nagłówek
+SZESNAŚCIE wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -42,6 +42,10 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 14. `_odmow_9a_w_spolce` — potwierdzenie art. 9a z formularza: spółka (księgi handlowe, CIT) dostaje odmowę,
     JDG przechodzi. Woła ją `wystaw_zaliczke_lub_rozliczenie` (punkt 8) i `sprawdz_zaliczke_z_formularza` (punkt 13),
     więc pytanie o tor idzie tym samym predykatem `prowadzi_ksiegi_handlowe`.
+15. `pobierz_plan_odpisow` — plan odpisów dla okna i strony: spółka ma raty bilansowe z ksiąg, JDG plan ze
+    stawki podatkowej w KPiR. Pyta o tor tym samym predykatem.
+16. `stornuj_odpis` — storno odpisu KPiR za miesiąc: JDG przez wpis KPiR, spółka dostaje odmowę z drogą
+    (storno dekretu), bo nie ma odpisu w KPiR. Pyta o tor tym samym predykatem.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -49,7 +53,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi czternastoma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi szesnastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 

@@ -2518,7 +2518,7 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te czternaście, z numerami.
+#: nagłówek tamtego modułu wymienia dokładnie te szesnaście, z numerami.
 #: Ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
 _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
     {
@@ -2536,6 +2536,8 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "zapisz_zmiane_interpretacji",
         "sprawdz_zaliczke_z_formularza",
         "_odmow_9a_w_spolce",
+        "pobierz_plan_odpisow",
+        "stornuj_odpis",
     }
 )
 
