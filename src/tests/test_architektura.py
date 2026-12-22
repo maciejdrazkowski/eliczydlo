@@ -1856,6 +1856,11 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
         "odczyt dni spisu zakończenia z configu i wpisu przekształcenia, nic nie zapisuje; blokada przycisku "
         "remanentu na 31.12 czyta je przed zapisem, a sam zapis odmawia przez `wymagaj_ksiege_podatkowej`"
     ),
+    "blokada_remanentu_koncowego": (
+        "odczyt: zdanie, dlaczego remanentu końcowego nie da się zapisać na 31.12 (data w przyszłości albo odmowa "
+        "`kpir.zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12`), nic nie zapisuje; ekran Zamknięcia czyta je, "
+        "żeby gasić przycisk, a zapis odmawia tym samym kryterium"
+    ),
     "eksportuj_srodki_trwale": (
         "zrzut EWIDENCJI ŚRODKÓW TRWAŁYCH, która jest jedna dla obu form "
         "prawnych (patrz `_PODPOLECENIA_SRODEK_TRWALY_POZA_BRAMA` w `__main__`)"

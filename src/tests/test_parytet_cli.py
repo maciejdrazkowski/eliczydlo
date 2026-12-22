@@ -244,7 +244,6 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.ksef.widok", "faktury_zakupu_roku"): (
         "tabela faktur zakupu w oknie; CLI daje `rejestr-vat eksportuj-zakup`"
     ),
-    ("eliczydlo.ksiegi.model", "okres_dla_daty"): _POMOCNIK,
     ("eliczydlo.uslugi.backup", "stan_kopii"): (
         "kafle ekranu Backup; stan kopii sprawdza `backup sprawdz`, a "
         "gotowość crypt `backup zrzut --wyslij`"
