@@ -222,7 +222,7 @@ def test_wydruk_pdf_zaznaczonej_faktury_otwiera_plik_z_katalogu_roku(
 def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    # Zapłata z dniem 2026-04-01 przed wystawieniem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_wystawieniem`).
+    # Zapłata z dniem 2026-04-01 przed nabyciem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_nabyciem`).
     # Zasłona „Wczytywanie danych…” ma zejść po odmowie, a wiersz z przyciskiem PDF ma znów działać.
     cfg, watek, sciezka_bazy = watek_gotowy
     faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)

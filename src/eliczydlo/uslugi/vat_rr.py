@@ -491,7 +491,8 @@ def zaplac_fakture(
     przelewu z numerem i datą faktury (art. 116 ust. 6 pkt 3). Brak tytułu to zapłata bez odliczenia,
     nie odmowa. Forma `gotowka` idzie też do zapłat bez rachunku i bez tytułu.
 
-    Zapłata nie może być wcześniejsza niż wystawienie faktury. Okres zwrotu w rejestrze to miesiąc
+    Zapłata nie może być wcześniejsza niż dzień nabycia. Przed wystawieniem faktury odliczenie daje dokument
+    zapłaty niesiony na fakturze (art. 116 ust. 6 pkt 3), bo tytułu z numerem faktury jeszcze nie ma. Okres zwrotu w rejestrze to miesiąc
     zapłaty (art. 116 ust. 6: rozliczenie za okres, w którym dokonano zapłaty). Termin zapłaty nie jest
     warunkiem, więc zapłata po kilku tygodniach nie odbiera prawa, jeśli są spełnione warunki z ust. 6.
 
@@ -538,10 +539,13 @@ def zaplac_fakture(
     if zaksiegowana is not None:
         raise NieprawidloweDaneError(f"Faktura {numer} jest już zapłacona i zaksięgowana.", kod="rr.juz_zaplacona")
     data_wystawienia = date.fromisoformat(data_wystawienia_txt)
-    if data_zaplaty < data_wystawienia:
+    data_nabycia = date.fromisoformat(data_nabycia_txt)
+    if data_zaplaty < data_nabycia:
+        # Art. 116 ust. 6 nie wymaga zapłaty po wystawieniu. Zapłata przed nabyciem to zaliczka, a program jej nie prowadzi.
         raise NieprawidloweDaneError(
-            f"Zapłata {data_zaplaty.isoformat()} jest przed wystawieniem faktury {numer} ({data_wystawienia.isoformat()}).",
-            kod="rr.zaplata_przed_wystawieniem",
+            f"Zapłata {data_zaplaty.isoformat()} jest przed datą nabycia {data_nabycia.isoformat()}. "
+            "Zaliczki program nie prowadzi: wpisz zapłatę od dnia nabycia.",
+            kod="rr.zaplata_przed_nabyciem",
         )
     rolnik = _rolnik(conn, rolnik_id)
     rachunek_rolnika = rolnik[4]
@@ -576,7 +580,7 @@ def zaplac_fakture(
                 faktura_rr_id=faktura_rr_id,
                 numer=numer,
                 rolnik=rolnik,
-                data_nabycia=date.fromisoformat(data_nabycia_txt),
+                data_nabycia=data_nabycia,
                 data_wystawienia=data_wystawienia,
                 netto=netto,
                 zwrot=zwrot,

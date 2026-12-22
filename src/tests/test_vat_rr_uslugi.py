@@ -15,6 +15,7 @@ from decimal import Decimal
 
 import pytest
 from lxml import etree
+from reportlab.platypus import Paragraph, Table
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -421,12 +422,32 @@ def test_zamkniety_miesiac_nie_blokuje_zaplaty_z_tytulem(cfg, conn):
     assert _rejestr(conn, "RR/2026/0001")[0][:3] == ("2027-01", "VAT_RR", "pelne")
 
 
-def test_zaplata_przed_wystawieniem_jest_odmowa(cfg, conn):
+def test_zaplata_przed_nabyciem_jest_odmowa(cfg, conn):
+    # Zapłata przed nabyciem to zaliczka, której program nie prowadzi: odmowa bez zapisu.
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id)
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 10))
-    assert blad.value.kod == "rr.zaplata_przed_wystawieniem"
+    assert blad.value.kod == "rr.zaplata_przed_nabyciem"
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_zaplata_przed_wystawieniem_z_dokumentem_zaplaty_daje_odliczenie(cfg, conn):
+    # R176#4, art. 116 ust. 6 pkt 3: nabycie i przelew 15.04, faktura wystawiona 17.04 z danymi dokumentu zapłaty.
+    # Tytuł z numerem faktury jeszcze nie istnieje, więc odliczenie daje dokument. Netto 10 000 zł, zwrot 700 zł:
+    # rejestr dostaje K_42 10000.00 i K_43 700.00, prawo „pelne”, okres kwietniowy.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 4, 15), data_wystawienia=date(2027, 4, 17))
+
+    zaplata = _zaplac(
+        cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 15), tytul_przelewu=None, dokument_zaplaty="PRZ 2027/04/15 nr 12"
+    )
+
+    assert zaplata.ma_prawo_odliczenia
+    assert conn.execute(
+        "SELECT okres, prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
+    ).fetchone() == ("2027-04", "pelne", "10000.00", "700.00")
 
 
 def test_zaplata_na_obcy_rachunek_nie_daje_odliczenia(cfg, conn):
@@ -640,6 +661,74 @@ def test_zmiana_rolnika_zostawia_nazwe_i_identyfikator_i_pisze_dziennik(cfg, con
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_rolnika_rr' AND encja = 'rolnik_ryczaltowy'"
     ).fetchone()[0] == 1
+
+
+def test_nabycie_niezwiazane_z_dostawa_zostawia_zwrot_w_koszcie(cfg, conn):
+    # R176#1, art. 116 ust. 6 pkt 1: nabycie niezwiązane z dostawą opodatkowaną. Zapłata przelewem z poprawnym tytułem
+    # i rachunkiem daje prawo „brak”: K_42 i K_43 puste. Zwrot 700,00 zł (10 000 zł x 7 %) idzie w koszt KPiR
+    # kwietnia 2027, razem z netto 10 000,00 zł, czyli 10 700,00 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, zwiazane_z_dostawa=False)
+
+    zaplata = _zaplac(cfg, conn, wynik.id)
+
+    assert not zaplata.ma_prawo_odliczenia
+    assert "niezwiązane z dostawą" in zaplata.powod
+    assert _rejestr(conn, "RR/2027/0001")[0][2:5] == ("brak", None, None)
+    assert [tuple(w) for w in conn.execute(
+        "SELECT kol12_zakup_towarow FROM kpir_wpis WHERE kol8_opis LIKE 'Zwrot zryczałtowany%'"
+    ).fetchall()] == [("700.00",)]
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10700.00")
+
+
+def _teksty_story(elementy) -> list[str]:
+    """Teksty akapitów i komórek tabel z `story` reportlaba, w kolejności rysowania (warstwa jak w test_kpir_wydruk)."""
+    wynik: list[str] = []
+    for element in elementy:
+        if isinstance(element, Paragraph):
+            wynik.append(element.getPlainText())
+        elif isinstance(element, Table):
+            wynik.extend(_teksty_story([komorka for wiersz in element._cellvalues for komorka in wiersz]))
+        elif isinstance(element, list):
+            wynik.extend(_teksty_story(element))
+    return wynik
+
+
+def test_wydruk_rr_niesie_oswiadczenie_rolnika_i_kwoty_z_zaplata(cfg, conn, monkeypatch):
+    # R176#3, art. 116 ust. 3 ustawy o VAT: oświadczenie dostawcy w brzmieniu dosłownym. Brak czytnika PDF w projekcie,
+    # więc sprawdzamy `story`, które dostaje reportlab. Netto 10 000,00 zł, stawka 7 %, zwrot 700,00 zł, brutto 10 700,00 zł.
+    rolnik_id = _rolnik(conn, nip=NIP_ROLNIKA)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+    story_wydruku: list = []
+    prawdziwy_dokument = rr_pdf.SimpleDocTemplate
+
+    class PrzechwytywanyDokument(prawdziwy_dokument):
+        def build(self, story, *args, **kwargs):
+            story_wydruku.append(story)
+            return super().build(story, *args, **kwargs)
+
+    monkeypatch.setattr(rr_pdf, "SimpleDocTemplate", PrzechwytywanyDokument)
+
+    sciezka = vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
+
+    assert sciezka.read_bytes().startswith(b"%PDF")
+    tekst = "\n".join(_teksty_story(story_wydruku[0]))
+    assert "Faktura VAT RR nr RR/2027/0001" in tekst
+    assert (
+        "Oświadczam, że jestem rolnikiem ryczałtowym zwolnionym od podatku od towarów i usług "
+        "na podstawie art. 43 ust. 1 pkt 3 ustawy o podatku od towarów i usług."
+    ) in tekst
+    assert "Pszenica konsumpcyjna" in tekst
+    assert "klasa I" in tekst
+    assert "7 %" in tekst
+    assert "10000.00" in tekst
+    assert "700.00" in tekst
+    assert "10700.00 zł" in tekst
+    assert "Jan Kowalski" in tekst
+    assert NIP_ROLNIKA in tekst
+    assert cfg.firma_nip in tekst
+    assert f"Zapłata: przelewem dnia 2027-04-20 na rachunek {RACHUNEK_ROLNIKA}." in tekst
 
 
 def test_flaga_ksef_ustawiona_po_dodaniu_rolnika_odmawia_wystawienia_poza_ksef(cfg, conn):

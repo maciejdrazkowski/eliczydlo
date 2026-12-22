@@ -181,6 +181,35 @@ def test_cli_lista_pokazuja_fakture_i_podpowiedz_tytulu(sciezka, capsys):
     assert f"tytuł przelewu: {TYTUL_2027}" in wyjscie
 
 
+def test_cli_nabycie_niezwiazane_z_dostawa_daje_brak_i_zwrot_w_kpir(sciezka):
+    # R176#1, art. 116 ust. 6 pkt 1: flaga `--zwiazane-z-dostawa nie` dochodzi do usługi. Zapłata z poprawnym tytułem
+    # daje prawo „brak”, K_42 i K_43 puste, a zwrot 700,00 zł (10 000 zł x 7 %) idzie w koszt KPiR kwietnia 2027.
+    rolnik_id = _rolnik_cli(sciezka)
+    assert _cli(
+        sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
+        "--data-wystawienia", "2027-04-15", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
+        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "nie", "--dostawa-ciagla", "nie",
+    ) == 0
+    baza = _baza(sciezka)
+    try:
+        faktura_id = int(baza.execute("SELECT MAX(id) FROM faktura_rr").fetchone()[0])
+    finally:
+        baza.close()
+    assert _cli(
+        sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-04-20",
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", TYTUL_2027,
+    ) == 0
+    assert _rejestr(sciezka, "RR/2027/0001") == [("2027-04", "VAT_RR", "brak", None, None)]
+    baza = _baza(sciezka)
+    try:
+        zwrot = [tuple(w) for w in baza.execute(
+            "SELECT kol12_zakup_towarow FROM kpir_wpis WHERE kol8_opis LIKE 'Zwrot zryczałtowany%'"
+        ).fetchall()]
+    finally:
+        baza.close()
+    assert zwrot == [("700.00",)]
+
+
 def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
     """Okno i strona wołają adaptery z `(cfg, conn, kontekst=...)`, tak jak CLI: wynik adaptera
     to wynik usługi, bez osobnej logiki."""
