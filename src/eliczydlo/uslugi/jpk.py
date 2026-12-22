@@ -15,6 +15,7 @@ kompozycji — CLI jest w tym samym kroku przepięte na wołanie tej funkcji.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
 from dataclasses import dataclass, replace
@@ -632,6 +633,50 @@ def _zapisz_numer_referencyjny_probie(
         )
 
 
+def _wymagaj_nieprzyjetej_wysylki(
+    conn: sqlite3.Connection,
+    *,
+    okres: str,
+    srodowisko: str,
+    tabela: str,
+    sciezka_xml: Path,
+    xml_bytes: bytes,
+) -> str:
+    """Odmowa ponownego wysłania deklaracji, którą bramka produkcyjna już przyjęła (C205#9).
+    Zwraca skrót SHA-256 pliku, który zapisze się w próbie, więc odmowa stoi PRZED wierszem próby.
+
+    Na testowej bramce nic nie blokuje: testowe wysyłki są celowo powtarzalne (numer UPO
+    `-TEST-2`, `-TEST-3`), a testowa bramka nie składa deklaracji. Na produkcji złożenie
+    pierwotne (plik bez `_korekta`) za okres z przyjętą wysyłką to druga deklaracja w urzędzie,
+    więc odmowa niezależnie od treści. Korekta, której skrót jest już wśród przyjętych
+    wysyłek, to ta sama wysyłka drugi raz."""
+    skrot = hashlib.sha256(xml_bytes).hexdigest()
+    if srodowisko != "prod":
+        return skrot
+    przyjete = [
+        wiersz[0]
+        for wiersz in conn.execute(
+            f"SELECT sha256_pliku FROM {tabela} WHERE okres = ? AND srodowisko = ? "
+            "AND wynik IN ('wyslane', 'przetworzone')",
+            (okres, srodowisko),
+        ).fetchall()
+    ]
+    if przyjete and _sufiks_korekty(sciezka_xml) == "":
+        raise VatJpkError(
+            f"Deklaracja za {okres} na bramkę prod została już przyjęta. Wysłanie złożenia "
+            "pierwotnego drugi raz to druga deklaracja w urzędzie. Poprawioną deklarację wysyła się "
+            "jako korektę: wygeneruj ją jeszcze raz i wyślij plik `_korekta`.",
+            kod="jpk.juz_przyjeta",
+        )
+    if skrot in przyjete:
+        raise VatJpkError(
+            f"Ten sam plik za {okres} został już przyjęty przez bramkę prod. Ponowna wysyłka to "
+            "druga deklaracja w urzędzie. Nic nie wysłano.",
+            kod="jpk.plik_juz_wyslany",
+        )
+    return skrot
+
+
 def wyslij_v7m_i_zapisz(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -768,6 +813,14 @@ def wyslij_v7m_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7m(cfg, conn, okres, xml_bytes)
+            sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
+                conn,
+                okres=okres,
+                srodowisko=srodowisko,
+                tabela="proba_wysylki_jpk",
+                sciezka_xml=sciezka_xml,
+                xml_bytes=xml_bytes,
+            )
             # Odmowy bramki przed InitUpload (kwota przychodu z configu, dane autoryzujące,
             # szyfrowanie, nazwa pliku) są PRZED wierszem próby: nic nie wyszło, więc po
             # uzupełnieniu configu nie może zostać ślad blokujący kolejne podejście.
@@ -779,9 +832,9 @@ def wyslij_v7m_i_zapisz(
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, sha256_pliku) "
+                "VALUES (?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, sha256_pliku),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -939,6 +992,14 @@ def wyslij_v7k_i_zapisz(
                 )
 
             _wymagaj_zgodnosci_pliku_v7k(cfg, conn, okres, xml_bytes)
+            sha256_pliku = _wymagaj_nieprzyjetej_wysylki(
+                conn,
+                okres=okres,
+                srodowisko=srodowisko,
+                tabela="proba_wysylki_jpk_v7k",
+                sciezka_xml=sciezka_xml,
+                xml_bytes=xml_bytes,
+            )
             # Te same odmowy bramki co w V7M, też PRZED wierszem próby.
             jpk_bramka.sprawdz_przed_sesja(
                 xml_bytes,
@@ -948,9 +1009,9 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, sha256_pliku) "
+                "VALUES (?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, sha256_pliku),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 

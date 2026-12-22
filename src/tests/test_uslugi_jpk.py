@@ -1875,3 +1875,69 @@ def test_przenies_stare_upo_naprawia_wiersz_po_awarii_miedzy_replace_a_update(tm
     assert conn.execute("SELECT sciezka_upo FROM jpk_v7m_wysylka").fetchone()[0] == str(nowy)
     assert nowy.read_bytes() == b"<UPO>testowe</UPO>"
     assert uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst).juz_przeniesione == 1
+
+
+def _wyslij_na_prod(rodzaj: str, cfg, conn, kontekst, client):
+    okres = _DROGI_DOPYTANIA[rodzaj][0]
+    if rodzaj == "v7m":
+        return uslugi_jpk.wyslij_v7m_i_zapisz(
+            cfg, conn, okres, srodowisko="prod", client=client, kontekst=kontekst
+        )
+    return uslugi_jpk.wyslij_v7k_i_zapisz(
+        cfg, conn, okres, srodowisko="prod", client=client, kontekst=kontekst
+    )
+
+
+def _wysylka_bez_upo(conn, tabela_wysylki: str, okres: str) -> None:
+    """Przyjęta wysyłka, której UPO nie ma ani na dysku, ani w wierszu: bramka go nie zwróciła
+    albo zapis przepadł. Straż UPO nie widzi wtedy kolizji, więc o odmowie decyduje reguła przyjęcia."""
+    wiersz = conn.execute(
+        f"SELECT id, sciezka_upo FROM {tabela_wysylki} WHERE okres = ? AND sciezka_upo IS NOT NULL "
+        "ORDER BY id DESC LIMIT 1",
+        (okres,),
+    ).fetchone()
+    Path(wiersz[1]).unlink()
+    conn.execute(f"UPDATE {tabela_wysylki} SET sciezka_upo = NULL WHERE id = ?", (wiersz[0],))
+    conn.commit()
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_prod_nie_wysyla_drugi_raz_przyjetego_zlozenia_bez_upo(tmp_path, conn, kontekst, rodzaj):
+    """C205#9: złożenie przyjęte przez bramkę prod, którego UPO nie ma, nie idzie drugi raz. Odmawia
+    reguła przyjęcia przed wierszem próby i bez żądania do bramki. Bez niej druga wysyłka przeszłaby
+    i w rejestrze złożeń powstałby drugi wiersz za ten sam okres."""
+    okres, tabela_proby, tabela_wysylki, _ = _DROGI_DOPYTANIA[rodzaj]
+    cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+        _wyslij_na_prod(rodzaj, cfg, conn, kontekst, client)
+    _wysylka_bez_upo(conn, tabela_wysylki, okres)
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            _wyslij_na_prod(rodzaj, cfg, conn, kontekst, client)
+
+    assert blad.value.kod == "jpk.juz_przyjeta"
+    assert conn.execute(f"SELECT COUNT(*) FROM {tabela_proby}").fetchone()[0] == 1
+    assert conn.execute(f"SELECT COUNT(*) FROM {tabela_wysylki}").fetchone()[0] == 1
+
+
+def test_prod_nie_wysyla_ponownie_tej_samej_korekty(tmp_path, conn, kontekst):
+    """C205#9: korekta przyjęta przez prod, której UPO zginęćo, nie idzie drugi raz tym samym plikiem.
+    Złożenie pierwotne ma UPO, więc reguła złożenia pierwotnego tu nie działa (plik ma sufiks
+    `_korekta`). Odmawia skrót pliku zapisany w próbie."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+        _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
+        _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+    _wysylka_bez_upo(conn, "jpk_v7m_wysylka", "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError) as blad:
+            _wyslij_na_prod("v7m", cfg, conn, kontekst, client)
+
+    assert blad.value.kod == "jpk.plik_juz_wyslany"
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_jpk").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 2
