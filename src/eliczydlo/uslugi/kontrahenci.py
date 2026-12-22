@@ -995,8 +995,24 @@ def komunikat_kosztu_faktury(
     finally:
         conn.row_factory = poprzednie
 
+    # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a nie w walucie
+    # faktury. Bez kursu nie wiadomo, czy próg przekroczono: komunikat to brak, nie zgadnięta odpowiedź.
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return KomunikatKosztu(
+            wylaczenia=(),
+            nieustalone=(),
+            ostrzezenia=(),
+            tekst=(
+                "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu VAT, więc nie wiadomo, "
+                f"czy transakcja przekracza 15 000 zł. {blad}"
+            ),
+        )
     return komunikat_kosztu(
-        brutto=Decimal(faktura["brutto"]),
+        brutto=brutto_pln,
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
         platnosci=platnosci,
     )
