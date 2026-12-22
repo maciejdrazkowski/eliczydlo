@@ -575,6 +575,12 @@ def przygotuj(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Przygoto
     return PrzygotowanieST(dane=dane, ostrzezenia=_kontroluj_odpisy(cfg, conn, rok))
 
 
+def sciezka_pliku(cfg: Konfiguracja, rok: int) -> Path:
+    """Miejsce zapisu JPK_ST(1) za `rok`: `20_BIEZACE/{rok}/jpk/JPK_ST_{rok}.xml`. Generacja i pobranie zapisanego
+    pliku czytają tę samą ścieżkę, więc plik za rok ma jedno miejsce na dysku."""
+    return cfg.sciezka("biezace") / str(rok) / "jpk" / f"JPK_ST_{rok}.xml"
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -634,7 +640,7 @@ def generuj(
     xsd_sciezka = cfg.sciezka("xsd") / "JPK_ST(1)_v1-2.xsd"
     WalidatorXSD(xsd_sciezka).waliduj_lub_wyjatek(xml_bytes)
 
-    sciezka_xml = cfg.sciezka("biezace") / str(rok) / "jpk" / f"JPK_ST_{rok}.xml"
+    sciezka_xml = sciezka_pliku(cfg, rok)
 
     return WynikGeneracjiST(
         rok=rok,

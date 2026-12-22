@@ -1679,6 +1679,26 @@ def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) 
     return Path(wiersz[0])
 
 
+def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """Ścieżka JPK_ST(1) za `rok`, który program zapisał przy generacji. Ścieżkę ustala ta usługa z roku
+    (`jpk_st.sciezka_pliku`), nie wołający. Odmawia, gdy pliku nie ma na dysku albo jego nowsza treść czeka
+    w `plik_oczekujacy`: wtedy plik na dysku jest starszy niż ostatnia generacja."""
+    sciezka = jpk_st.sciezka_pliku(cfg, rok)
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik JPK_ST za {rok} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
+    if not sciezka.is_file():
+        raise VatJpkError(
+            f"Za rok {rok} nie ma zapisanego JPK_ST. Najpierw zbuduj plik („Generuj JPK_ST” na ekranie VAT i JPK "
+            f"albo `jpk st --rok {rok}`).",
+            kod="jpk.brak_wygenerowanego",
+        )
+    return sciezka
+
+
 def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:
     """Podgląd i kontrola pliku JPK_V7M wskazanego ścieżką (wygenerowanego
     przez program albo pobranego skądinąd). Czyta, niczego nie zapisuje."""

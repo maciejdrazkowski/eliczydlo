@@ -1687,7 +1687,7 @@ def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_po
 ):
     """Laptop przyjęty 20.07.2026 (pierwsza rata planu za sierpień), remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
     zaksięgować, więc plik powstaje bez niego. Strona nie oddaje go pobraniem, tylko pokazuje ostrzeżenie z
-    miesiącem i ścieżkę zapisu. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
+    miesiącem, ścieżkę zapisu i odsyłacz do pobrania. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
     strona oddawała ten plik jako załącznik, a ostrzeżenie z wyniku nie trafiało na ekran."""
     kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
     srodek_id = _przyjmij_laptop(baza_ksiegowa)
@@ -1704,8 +1704,33 @@ def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_po
     assert "2026-08" in odp.text
     sciezka = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk" / f"JPK_ST_{ROK}.xml"
     assert str(sciezka) in odp.text
-    assert "rodzaj=JPK_ST" not in odp.text
+    assert f'href="/vat-jpk/pobierz-st?rok={ROK}"' in odp.text
     assert sciezka.is_file()
+
+
+@pokrywa_mutacje("generuj_jpk_st")
+def test_pobranie_st_po_ostrzezeniu_oddaje_zapisany_plik_a_rok_bez_pliku_odmawia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Po ostrzeżeniu o odpisie strona podaje odsyłacz `/vat-jpk/pobierz-st?rok=`. Odsyłacz oddaje bajt w bajt plik
+    zapisany przez generację. Ścieżkę bierze usługa z roku, nie z zapytania, a rok bez zapisanego pliku odmawia (409).
+    Ręcznie: odpisy od września do grudnia po 150,00 zł, wszystkie zaksięgowane; sierpień zamknięty, więc odpisu za
+    sierpień nie ma."""
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(baza_ksiegowa)
+    _dopisz_odpisy(baza_ksiegowa, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-st", data=_dane(csrf, rok=str(ROK))).status_code == 200
+    sciezka = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk" / f"JPK_ST_{ROK}.xml"
+
+    odp = klient.get(f"/vat-jpk/pobierz-st?rok={ROK}")
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" in odp.headers
+    assert odp.content == sciezka.read_bytes()
+    assert klient.get(f"/vat-jpk/pobierz-st?rok={ROK - 1}").status_code == 409
 
 
 def test_ostrzezenie_po_deklaracji_pokazuje_strone_ze_sciezka_zamiast_pobrania(
