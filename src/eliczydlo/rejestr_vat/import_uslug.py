@@ -98,6 +98,18 @@ class Dostawca:
     z_ue: bool
 
 
+def buduj_nr_ksef_techniczny(dostawca: Dostawca, nazwa_dostawcy: str, numer_faktury: str) -> str:
+    """Sztuczny numer KSeF wiersza spoza KSeF; daje UNIQUE na usługodawcy i numerze faktury.
+
+    Przy numerze VAT wystarcza numer dostawcy. Wpis BRAK jest taki sam u wszystkich usługodawców bez numeru,
+    więc dokładamy kraj i nazwę po normalizacji (bez spacji, znaków i wielkości liter). Dwie firmy z tym samym
+    numerem faktury nie kolidują, a ta sama firma nadal trafia na duplikat."""
+    if dostawca.nr_vat == _BEZ_NUMERU:
+        nazwa_znormalizowana = re.sub(r"[\W_]", "", nazwa_dostawcy).upper()
+        return f"{PREFIKS_NR_KSEF}{_BEZ_NUMERU}/{dostawca.kraj}/{nazwa_znormalizowana}/{numer_faktury}"
+    return f"{PREFIKS_NR_KSEF}{dostawca.nr_vat}/{numer_faktury}"
+
+
 def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
     """Rozstrzyga, czy usługodawca jest podatnikiem VAT z UE (K_29/K_30), czy
     spoza UE (K_27/K_28), wyłącznie z kraju i numeru podanych przez
@@ -261,7 +273,7 @@ class ZakupPozaKSeF:
 
     @property
     def nr_ksef_techniczny(self) -> str:
-        return f"{PREFIKS_NR_KSEF}{self.dostawca.nr_vat}/{self.numer_faktury}"
+        return buduj_nr_ksef_techniczny(self.dostawca, self.nazwa_dostawcy, self.numer_faktury)
 
 
 def przygotuj(
@@ -573,6 +585,7 @@ def zasilanie_import_uslug(
     *,
     srodek_trwaly: bool = False,
     podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> tuple[int | None, int | None]:
     """Wpisuje import usług z faktury `poza_ksef` po obu stronach rejestru VAT
     jednym zapisem: `rejestr_vat_import_uslug` (K_27/K_28 albo K_29/K_30) i
@@ -651,8 +664,8 @@ def zasilanie_import_uslug(
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
                 prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
-                tabela_vat, {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                tabela_vat, {kol_netto}, {kol_vat}, udzial_pojazdu
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -670,6 +683,7 @@ def zasilanie_import_uslug(
                 f["tabela_vat"],
                 None if prawo == "brak" else podstawa,
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
             ),
         )
         rejestr_import_id = wymagany_lastrowid(cur_sprzedaz)
@@ -697,6 +711,7 @@ _KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = (
     "prawo_do_odliczenia",
     "proporcja_odliczenia",
     "podstawa_czesciowego",
+    "udzial_pojazdu",
     "k_40",
     "k_41",
     "k_42",
@@ -719,6 +734,7 @@ def ustaw_odliczenie(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     podstawa_czesciowego: rv.PodstawaCzesciowego | None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> None:
     """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
@@ -775,11 +791,12 @@ def ustaw_odliczenie(
         )
         conn.execute(
             f"UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-            f"podstawa_czesciowego = ?, {kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
+            f"podstawa_czesciowego = ?, udzial_pojazdu = ?, {kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
             (
                 prawo_do_odliczenia,
                 None if proporcja is None else str(proporcja),
                 podstawa_czesciowego,
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
                 None if prawo_do_odliczenia == "brak" else str(podstawa),
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
                 faktura_zakupu_id,

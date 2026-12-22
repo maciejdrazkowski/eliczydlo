@@ -24,7 +24,7 @@ from eliczydlo.kursy import nbp
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import maly_podatnik as uslugi_maly
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 _DZIEN_KURSU_2027 = date(2026, 10, 1)
@@ -281,6 +281,85 @@ def test_v7k_spolka_bez_ryczaltu_odmawia_przy_sprzedazy_ponad_2_mln_euro(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_zerowa_sprzedaz_zastepuje_brak_ewidencji_przy_dzialalnosci_sprzed_roku(conn):
+    """Działalność od 2025 r., za 2026 r. nie ma żadnego wpisu sprzedaży. Bez potwierdzenia to odmowa.
+    Po potwierdzeniu zera za 2026 r. obrót wynosi 0,00 zł i V7K za 2027 r. przechodzi."""
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1)) == Decimal("0")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+
+
+def test_zerowa_potwierdzenie_odmawia_gdy_za_rok_sa_wpisy_sprzedazy(conn):
+    """Faktura za 2026 r. 1230,00 zł brutto (netto 1000,00 + VAT 230,00) to wpis sprzedaży. Zero za ten rok
+    nie da się potwierdzić: odmowa z kodem, bez wiersza i bez wpisu dziennika."""
+    _sprzedaz_2026(conn, "1230.00")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert blad.value.kod == "podatki.zerowa_sprzedaz_ewidencja"
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("zerowa_sprzedaz_vat_potwierdzona",)
+    ).fetchone()[0] == 0
+
+
+def test_zerowa_potwierdzenie_nie_przeslania_sprzedazy_ktora_sie_pojawi(conn):
+    """Potwierdzenie zera za 2026 r. przestaje działać, gdy pojawi się wpis sprzedaży: liczy się ewidencja.
+    Faktura 1230,00 zł brutto daje obrót 1230,00 zł, a nie zero z potwierdzenia."""
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    _sprzedaz_2026(conn, "1230.00")
+    assert podatki_maly.obrot_roku_poprzedniego_pewny(
+        conn, rok=2027, od_dzialalnosci=date(2025, 3, 1)
+    ) == Decimal("1230.00")
+
+
+def test_zerowa_potwierdzenie_jest_jedno_na_rok_i_cofniecie_wraca_do_odmowy(conn):
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    with pytest.raises(PodatkiError) as drugi:
+        uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert drugi.value.kod == "podatki.zerowa_sprzedaz_potwierdzona"
+
+    uslugi_maly.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("cofnięcie 2026"), rok=2026)
+    assert conn.execute("SELECT COUNT(*) FROM zerowa_sprzedaz_vat").fetchone()[0] == 0
+    with pytest.raises(PodatkiError) as bez_potwierdzenia:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+    assert bez_potwierdzenia.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+    with pytest.raises(PodatkiError) as drugie_cofniecie:
+        uslugi_maly.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("cofnięcie 2026"), rok=2026)
+    assert drugie_cofniecie.value.kod == "podatki.zerowa_sprzedaz_brak"
+
+
+def test_zerowa_potwierdzenie_ma_znacznik_podmiotu_i_slad_w_dzienniku(conn):
+    uslugi_maly.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst_testowy("zerowa sprzedaż 2026"), rok=2026)
+    assert conn.execute("SELECT entity_id, rok FROM zerowa_sprzedaz_vat").fetchall() == [(NIP_TESTOWY, 2026)]
+    assert conn.execute(
+        "SELECT operacja, encja FROM dziennik_zdarzen WHERE encja = 'zerowa_sprzedaz_vat'"
+    ).fetchall() == [("zerowa_sprzedaz_vat_potwierdzona", "zerowa_sprzedaz_vat")]
+
+
+def test_cli_zerowa_sprzedaz_potwierdza_odmawia_i_cofa(tmp_path, capsys):
+    """`maly-podatnik zerowa-sprzedaz potwierdz|cofnij --rok R`: potwierdzenie przechodzi, drugie odmawia kodem 1,
+    cofnięcie zdejmuje wiersz, a cofnięcie bez wiersza też kończy się kodem 1."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import inicjacja
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "firma",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip=NIP_TESTOWY,
+        nazwa="Testowa sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    plik = str(wynik.plik_config)
+    potwierdz = ["--config", plik, "maly-podatnik", "zerowa-sprzedaz", "potwierdz", "--rok", "2026"]
+    cofnij = ["--config", plik, "maly-podatnik", "zerowa-sprzedaz", "cofnij", "--rok", "2026"]
+    assert main(potwierdz) == 0
+    assert "Zerowa sprzedaż VAT za 2026 r. zapisana." in capsys.readouterr().out
+    assert main(potwierdz) == 1
+    assert main(cofnij) == 0
+    assert main(cofnij) == 1
 
 
 def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):

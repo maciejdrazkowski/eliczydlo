@@ -71,8 +71,6 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 
-#: Przestrzeń nazw załącznika ORD-ZU („uzasadnienie przyczyn korekty deklaracji”) z XSD PIT-36L.
-ZZU_PRZESTRZEN = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/"
 #: Schemat ORD-ZU przyjmuje treść uzasadnienia do 2000 znaków (typ TTekstowy1).
 MAKS_ZNAKOW_UZASADNIENIA = 2000
 
@@ -167,7 +165,10 @@ def zaliczki_miesieczne(
     ustawy o PIT); zapłacona = wpłaty ZA okres (ewidencja wpłat, reguła
     per okres jak w `pit36l_roczny`). Miesiące przed startem nie mają
     pozycji w zeznaniu."""
+    # Wszystkie miesiące od startu do grudnia: wpłata za okres po zakończeniu działalności (kwartał
+    # zamknięty w połowie, zapłacony później) też należy do roku, więc musi mieć swój wiersz.
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
+    koniec = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     start = miesiace[0]
     wynik: list[ZaliczkaMiesiaca] = []
     zaplacone_poprzednio = _ZERO
@@ -177,16 +178,26 @@ def zaliczki_miesieczne(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=poprzedni
         )
     for miesiac in miesiace:
-        w = deklaracja.wylicz_narastajaco(
-            conn, start, miesiac, rok=rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
-        )
+        # Po zakończeniu działalności nic nie przybywa do należnych: przebieg kończy się miesiącem remanentu.
+        if miesiac > koniec:
+            nalezna = _ZERO
+        else:
+            nalezna = deklaracja.wylicz_narastajaco(
+                conn,
+                start,
+                miesiac,
+                rok=rok,
+                od_dzialalnosci=od_dzialalnosci,
+                koniec_przebiegu=miesiac == koniec,
+                data_zakonczenia=data_zakonczenia,
+            ).zaliczka_biezaca
         zaplacone = wplaty.suma_zaplacona_za_okresy_do(
             conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=miesiac
         )
         wynik.append(
             ZaliczkaMiesiaca(
                 miesiac=int(miesiac[5:7]),
-                nalezna=w.zaliczka_biezaca,
+                nalezna=nalezna,
                 zaplacona=zaplacone - zaplacone_poprzednio,
             )
         )
@@ -204,8 +215,7 @@ def sposob_zaliczek_roku(
     w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
     profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
-    miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
-    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    miesiace = kpir_zamkniecie_roku.miesiace_do_zamkniecia(conn, rok)
     sposoby = {
         zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
         for m in miesiace
@@ -221,8 +231,14 @@ def sposob_zaliczek_roku(
 
 
 def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy w roku zaksięgowano przychód ze zbycia środka trwałego z ewidencji
-    (`srodek_trwaly.kpir_wpis_zbycia_id`, migracja 0024) — PIT/B poz. 36.
+    """Czy w roku zbyto składnik majątku z ewidencji z przychodem albo kosztem
+    ze zbycia — PIT/B poz. 36 i 37.
+
+    Źródłem jest `wylaczenie_ze_skladki`, do której `zbadz_skladnik` zapisuje
+    wiersz przy każdym zbyciu z przychodem albo kosztem. Nie używamy
+    `srodek_trwaly.kpir_wpis_zbycia_id`: ten klucz powstaje tylko wtedy, gdy
+    zbycie samo zakłada wpis KPiR (przychód bez faktury albo koszt większy od
+    zera), więc sprzedaż za fakturę bez kosztu go nie ma.
 
     Ograniczenie: brama widzi WYŁĄCZNIE środki trwałe z ewidencji. Nie widzi
     zbycia wyposażenia powyżej 1 500 zł, składników o okresie używania do
@@ -230,9 +246,9 @@ def zbycie_skladnika_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     powiązania z ewidencją. Dlatego wydruk kontrolny `podatki pit36l-xml`
     pyta wprost, czy w roku było zbycie składnika majątku."""
     wiersz = conn.execute(
-        "SELECT COUNT(*) FROM srodek_trwaly "
-        "WHERE kpir_wpis_zbycia_id IS NOT NULL AND substr(data_zbycia, 1, 4) = ?",
-        (f"{rok:04d}",),
+        "SELECT COUNT(*) FROM wylaczenie_ze_skladki "
+        "WHERE rok = ? AND srodek_trwaly_id IS NOT NULL",
+        (rok,),
     ).fetchone()
     return bool(wiersz[0])
 
@@ -475,15 +491,15 @@ def buduj_xml(
     """XML zeznania, zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła
     twarda 8). `cel_zlozenia` 1 to złożenie, 2 to korekta złożonego zeznania
     (P_6 w schemacie). `uzasadnienie` (tylko przy korekcie) idzie do pliku w załączniku
-    ORD-ZU, bo urząd ma je dostać w pliku, a nie tylko w bazie. Próg i jego sprawdzenie
-    są w `podatki.korekta` przed wywołaniem, nie tutaj.
+    `Zalacznik_ORD-ZU` (P_13), bo urząd ma je dostać w pliku, a nie tylko w bazie. Próg i jego
+    sprawdzenie są w `podatki.korekta` przed wywołaniem, nie tutaj. Bez uzasadnienia załącznika nie ma.
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność
     elementów stała — dwa wywołania z tymi samymi danymi dają te same
     bajty."""
     if cel_zlozenia not in (1, 2):
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36L")
     if uzasadnienie is not None and cel_zlozenia != 2:
-        raise ValueError("uzasadnienie dotyczy tylko korekty (CelZlozenia 2)")
+        raise ValueError("Uzasadnienie przyczyn korekty dotyczy tylko CelZlozenia 2")
     if uzasadnienie is not None and len(uzasadnienie) > MAKS_ZNAKOW_UZASADNIENIA:
         raise PodatkiError(
             f"Uzasadnienie korekty ma {len(uzasadnienie)} znaków, a załącznik ORD-ZU przyjmuje "
@@ -493,8 +509,6 @@ def buduj_xml(
     ns = wzor.przestrzen_nazw
     nsb = wzor.pitb_przestrzen_nazw
     nsmap: dict[str | None, str] = {None: ns, "zb": nsb}
-    if uzasadnienie is not None:
-        nsmap["zzu"] = ZZU_PRZESTRZEN
 
     def el(parent: etree._Element, nazwa: str, tekst: str | None = None, *, przestrzen: str = ns, **atr: str) -> etree._Element:
         e = etree.SubElement(parent, f"{{{przestrzen}}}{nazwa}", **atr)
@@ -550,20 +564,20 @@ def buduj_xml(
     for p in poz.pitb:
         el(szczegoly_b, p.poz, _tekst(p.poz, p.kwota, pelne_zlote=frozenset()), przestrzen=nsb)
     if uzasadnienie is not None:
-        # Załącznik ORD-ZU jest ostatni w `Zalaczniki` (XSD: po PIT/B i pozostałych załącznikach).
-        ord_zu = el(zalaczniki, "Zalacznik_ORD-ZU", przestrzen=ZZU_PRZESTRZEN)
-        naglowek_zu = el(ord_zu, "Naglowek", przestrzen=ZZU_PRZESTRZEN)
+        nsz = wzor.ordzu_przestrzen_nazw
+        zalacznik_z = etree.SubElement(zalaczniki, f"{{{nsz}}}Zalacznik_ORD-ZU", nsmap={"zzu": nsz})
+        naglowek_z = el(zalacznik_z, "Naglowek", przestrzen=nsz)
         el(
-            naglowek_zu,
+            naglowek_z,
             "KodFormularza",
             "ORD-ZU",
-            przestrzen=ZZU_PRZESTRZEN,
+            przestrzen=nsz,
             kodSystemowy="ORD-ZU (3)",
-            wersjaSchemy="12-0E",
+            wersjaSchemy=wzor.ordzu_wersja_schemy,
         )
-        el(naglowek_zu, "WariantFormularza", "3", przestrzen=ZZU_PRZESTRZEN)
-        pozycje_zu = el(ord_zu, "PozycjeSzczegolowe", przestrzen=ZZU_PRZESTRZEN)
-        el(pozycje_zu, "P_13", uzasadnienie, przestrzen=ZZU_PRZESTRZEN)
+        el(naglowek_z, "WariantFormularza", "3", przestrzen=nsz)
+        szczegoly_z = el(zalacznik_z, "PozycjeSzczegolowe", przestrzen=nsz)
+        el(szczegoly_z, "P_13", uzasadnienie, przestrzen=nsz)
 
     # Pouczenia: schemat dopuszcza wyłącznie wartość 1 („potwierdzenie
     # zapoznania się z treścią i akceptację poniższych pouczeń”) — bez tego

@@ -201,3 +201,42 @@ def test_spolka_cywilna_spis_zakonczenia_zapisuje_remanent_przez_strone(
     data, wartosc = _remanent_koncowy(baza_ksiegowa)
     assert data == KONIEC
     assert Decimal(wartosc) == Decimal("1300")
+
+
+def test_spis_zakonczenia_przyjmuje_przecinek_i_po_odmowie_oddaje_wiersze(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Ilość 2,5 kg po 4,50 zł daje 2,5 × 4,50 = 11,25 zł, tak jak w formularzu remanentu. Wiersz `2,5x`
+    odmawia, a wpisany tekst wraca do pola spisu zamiast znikać."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    zle = "Towar:2,5x:kg:4,50:23:oba"
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={"csrf": csrf, "token_operacji": TOKEN + "x", "pozycje": zle, "potwierdzenie": FRAZA_SPISU},
+    )
+    assert odp.status_code == 409
+    assert zle in odp.text
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "pozycje": "Towar:2,5:kg:4,50:23:oba",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("11.25")) in odp.text
+    _data, wartosc = _remanent_koncowy(baza_ksiegowa)
+    assert Decimal(wartosc) == Decimal("11.25")
+
+
+def test_formularz_spisu_zakonczenia_ostrzega_o_nieodwracalnosci(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+    odp = klient.get("/remanenty")
+    assert 'class="zakonczenie-spis nieodwracalne"' in odp.text
+    assert "Zapis spisu jest NIEODWRACALNY." in odp.text
+    assert '<button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień zakończenia</button>' in odp.text

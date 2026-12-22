@@ -61,7 +61,8 @@ def test_ekran_pokazuje_profil_brak_kursu_i_limit(klient, konto, csrf_sesji, ust
     strona = klient.get(ADRES)
     assert strona.status_code == 200
     assert NUMER_EX in strona.text
-    assert "CZ, DE" in strona.text
+    assert "CZ: zwolnienie bez końca" in strona.text
+    assert "DE: zwolnienie bez końca" in strona.text
     assert "Brak kursu euro EBC na ten rok" in strona.text
     # Limit obrotu UE z rejestru reguł: 100 000 euro (art. 113a ust. 1 pkt 1), z separatorem jak na stronie.
     assert "100\u202f000,00 euro" in strona.text
@@ -263,6 +264,23 @@ def test_rezygnacja_z_jednego_panstwa_zapisuje_koniec_i_dziennik(klient, konto, 
     ]
     assert wiersze(ustawienia, "SELECT numer_do FROM zwolnienie_sme") == [(None,)]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_rezygnacja") == przed + 1
+
+
+def test_rezygnacja_pokazuje_ostatni_dzien_zwolnienia_w_komunikacie_i_profilu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zgłoszone 15.02.2026 w DE: skuteczne od 1.04.2026, więc DE działa do 31.03.2026 włącznie (ta sama reguła co
+    `skutecznosc_rezygnacji`). Komunikat i profil podają ten dzień jak CLI; CZ zostaje bez końca."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/rezygnacja", TOKEN + "r", panstwa="DE", zlozono="2026-02-15")
+    assert odp.status_code == 200
+    assert "Państwo DE: zwolnienie do 31.03.2026 włącznie." in odp.text
+
+    profil = klient.get(ADRES)
+
+    assert profil.status_code == 200
+    assert "DE: zwolnienie do 31.03.2026 włącznie" in profil.text
+    assert "CZ: zwolnienie bez końca" in profil.text
 
 
 @pokrywa_mutacje("popraw_kurs_waluty_sme")

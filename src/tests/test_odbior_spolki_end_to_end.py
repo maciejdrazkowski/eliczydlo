@@ -682,6 +682,10 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     gałęzi, więc nieobecność `OsobaFizyczna` waży tu tyle samo, co
     obecność `OsobaNiefizyczna`."""
     przebieg = spolka_po_pelnym_obiegu
+    # Spółka działa od 1.01.2027, więc luty nie ma deklaracji w programie: P_39 marca wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        przebieg.conn, _OKRES_JPK, "0", kontekst=kontekst_testowy("nadwyżka P_39 marca", nip=NIP_SPOLKI_ODBIORCZEJ)
+    )
     wynik = uslugi_jpk.generuj_v7m(
         przebieg.cfg,
         przebieg.conn,
@@ -857,6 +861,10 @@ _TERMIN_SPRZEDAZY_CLI = min(_DZIS_CLI + timedelta(days=14), _KONIEC_CLI)
 _ZAKUP_CLI = date(_ROK_CLI, 1, 15)
 _TERMIN_ZAKUPU_CLI = date(_ROK_CLI, 1, 29)
 _MIESIAC_ODPISU_CLI = f"{_ROK_CLI}-02"
+#: P_39 bieżącego okresu: program nie zgaduje nadwyżki, gdy za poprzedni miesiąc nie ma deklaracji w
+#: programie (`jpk nadwyzka-otwarcia`). Nadwyżka 2 760,00 zł z zakupu ze stycznia nie zmienia się w miesiącach
+#: bez VAT, więc od lutego ma tyle samo; w styczniu nie ma poprzedniego miesiąca.
+_NADWYZKA_OTWARCIA_CLI = Decimal("0.00") if _DZIS_CLI.month == 1 else Decimal("2760.00")
 
 _NIP_SPOLKI_CLI = "1122003075"
 _NIP_DOSTAWCY_CLI = "1111111111"
@@ -962,7 +970,14 @@ def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
     assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
-    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
+    # Pozycja stawek na nowy rok niesie źródło „Stawki" (linia `źródło:  Stawki` w wydruku). Tytuł zależy
+    # od tego, czy rejestr ma moduł, a dla spółki brzmi „Niekompletne stawki na … dla spółki", więc filtr
+    # idzie po źródle, nie po tytule.
+    bloki = [
+        b
+        for b in bloki
+        if b not in dosylki and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
+    ]
     return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
 
 
@@ -1214,6 +1229,10 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         )
 
     # --- 9. jpk v7m — BUDOWA pliku, bez wysyłki -----------------------
+    z_configiem(
+        "jpk nadwyzka-otwarcia",
+        "jpk", "nadwyzka-otwarcia", "--okres", _OKRES_CLI, "--kwota", str(_NADWYZKA_OTWARCIA_CLI),
+    )
     z_configiem("jpk v7m", "jpk", "v7m", "--okres", _OKRES_CLI)
 
     return PrzebiegCli(

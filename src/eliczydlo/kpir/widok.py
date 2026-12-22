@@ -54,7 +54,7 @@ class WierszKpir:
 def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
     """Wszystkie wiersze `rok`, posortowane po Lp. (kolejność księgi),
     z sumami narastająco kolumny 11 (przychód) i kosztów do dochodu
-    (kol.12+13+16, `kolumny.koszty_do_dochodu` — TA SAMA funkcja, której
+    (kol.12+13+16 minus natura, `kolumny.koszty_do_dochodu` — TA SAMA funkcja, której
     używa `kpir.stan.stan_ksiegi` per miesiąc, tu liczona narastająco
     wiersz po wierszu)."""
     conn.row_factory = sqlite3.Row

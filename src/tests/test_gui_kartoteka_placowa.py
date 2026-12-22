@@ -20,13 +20,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import (
     EkranKartotekaPlacowa,
@@ -35,6 +35,7 @@ from eliczydlo.gui.screens.kartoteka_placowa import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.place import pfron as place_pfron
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -400,16 +401,18 @@ def test_okno_stopy_bez_braku_przy_do_dziewieciu_ubezpieczonych(qtbot, tmp_path,
 
 
 def test_dialog_statusu_osoby_niesie_wybory_do_uslugi(qtbot):
-    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty i stopień tak, jak wybrano."""
+    """Okno przekazuje do usługi PESEL, prawo do emerytury lub renty, stopień i datę od tak, jak wybrano."""
     dialog = _StatusOsobyDialog()
     qtbot.addWidget(dialog)
     dialog._pesel.setText("90010100009")
     dialog._prawo.setCurrentIndex(dialog._prawo.findData("renta"))
     dialog._stopien.setCurrentIndex(dialog._stopien.findData("2"))
+    dialog._od.setText("2026-11-01")
     assert dialog.dane() == {
         "pesel_tekst": "90010100009",
         "prawo_emerytury_renty": "renta",
         "stopien_tekst": "2",
+        "od_dnia_tekst": "2026-11-01",
     }
 
 
@@ -601,13 +604,14 @@ def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek
         baza.close()
 
 
-def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str) -> None:
+def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str, od: str = "2026-11-01") -> None:
     """Okno „Status osoby” z wybranymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
 
     def wypelnij_i_zatwierdz(self):
         self._pesel.setText(pesel)
         self._prawo.setCurrentIndex(self._prawo.findData(prawo))
         self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        self._od.setText(od)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._StatusOsobyDialog, "exec", wypelnij_i_zatwierdz)
@@ -923,6 +927,93 @@ def test_podstawa_z_etatu_nakladajaca_sie_z_okna_to_odmowa_bez_zapisu(
 
     assert "nachodzi" in str(odmowy[0])
     assert _podstawy_i_dziennik(sciezka_bazy) == ([(osoba, "2026-07", "2026-12", "4806.00")], 1)
+
+
+def _zamknij_podstawe_w_oknie(monkeypatch, *, miesiac_do: str, potwierdzam: bool) -> None:
+    """Dialog „Zamknij podstawę z etatu” z wpisanym miesiącem i zaznaczeniem potwierdzenia: `exec` zastępuje klik,
+    a `miesiac_tekst()` i `potwierdzam_korekte_dra()` zostają prawdziwe."""
+
+    def wypelnij_i_zatwierdz(self):
+        self._miesiac.setText(miesiac_do)
+        self._potwierdzenie_korekty.setChecked(potwierdzam)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZamknijPodstaweEtatuDialog, "exec", wypelnij_i_zatwierdz)
+
+
+def _zrob_wlascicielem(sciezka_bazy, osoba: int) -> None:
+    """Rozliczone miesiące liczą się tylko przy roli właściciela (`podatki.ubezpieczenie._rozliczone_osoby`),
+    a kartoteka zakłada osobę jako pracownika. Zamknięcie z korektą DRA testuje się więc na właścicielu."""
+    baza = db.polacz(sciezka_bazy)
+    try:
+        baza.execute("UPDATE ubezpieczony SET rola = 'wlasciciel' WHERE id = ?", (osoba,))
+        baza.commit()
+    finally:
+        baza.close()
+
+
+def _zdarzenia_dziennika(sciezka_bazy, operacja: str) -> int:
+    baza = db.polacz(sciezka_bazy)
+    try:
+        return baza.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+    finally:
+        baza.close()
+
+
+def test_zamknij_podstawe_etatu_z_okna_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    qtbot, watek_z_umowa, pomost_zadan, monkeypatch
+):
+    """Osoba z kartoteki z oknem od 2026-01 i wpłaconym składką za 2026-06, czyli miesiącem po zamykanym 2026-05.
+    Bez zaznaczonego potwierdzenia korekty DRA okno odmawia z treścią usługi i zostaje otwarte. Z zaznaczeniem
+    zamknięcie przechodzi, a komunikat wymienia 2026-06 do korekty DRA. Ta sama usługa co strona i CLI."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    baza = db.polacz(sciezka_bazy)
+    try:
+        osoba = baza.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+        polecenia.zapisz_podstawe_etatu(
+            cfg, baza, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+            miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+        )
+        wplaty.zapisz(
+            baza,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2026, 7, 10),
+            okres="2026-06",
+            kwota=Decimal("432.54"),
+        )
+        baza.commit()
+    finally:
+        baza.close()
+    _zrob_wlascicielem(sciezka_bazy, osoba)
+
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    odmowy: list[BaseException] = []
+    monkeypatch.setattr(
+        modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+    )
+    _zamknij_podstawe_w_oknie(monkeypatch, miesiac_do="2026-05", potwierdzam=False)
+
+    ekran._przycisk_zamknij_podstawe.click()
+    qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+    assert "potwierdzenia korekty DRA" in str(odmowy[0])
+    assert _podstawy_i_dziennik(sciezka_bazy)[0] == [(osoba, "2026-01", None, "4806.00")]
+    assert _zdarzenia_dziennika(sciezka_bazy, "podstawa_etatu_zamknieta") == 0
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: komunikaty.append(a[2])))
+    _zamknij_podstawe_w_oknie(monkeypatch, miesiac_do="2026-05", potwierdzam=True)
+
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_ZAMKNIJ_PODSTAWE_ETATU, timeout=5000):
+        ekran._przycisk_zamknij_podstawe.click()
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+
+    assert "Za miesiące 2026-06 trzeba złożyć korektę DRA" in komunikaty[0], komunikaty[0]
+    assert _podstawy_i_dziennik(sciezka_bazy)[0] == [(osoba, "2026-01", "2026-05", "4806.00")]
+    assert _zdarzenia_dziennika(sciezka_bazy, "podstawa_etatu_zamknieta") == 1
 
 
 def _watek_z_umowa_w_formie(qtbot, tmp_path, pomost_zadan, zamknij_watek, forma: str):

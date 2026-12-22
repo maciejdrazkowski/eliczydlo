@@ -9,12 +9,14 @@ a kwoty formatuje `formaty`; nie liczy.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom, uzupelnij, wybor_z
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, lata_do_wyboru, otworz, rok_z_napisu, strona_ekranu
@@ -24,6 +26,33 @@ router = APIRouter()
 EKRAN = Ekran(klucz="sme", sciezka="/sme")
 
 KWARTALY = (("1", "I kwartał"), ("2", "II kwartał"), ("3", "III kwartał"), ("4", "IV kwartał"))
+
+
+def _data(dzien: date) -> str:
+    return f"{dzien:%d.%m.%Y}"
+
+
+def _opis_panstwa(panstwo: uslugi_sme.PanstwoZwolnienia) -> str:
+    """Państwo ze zwolnieniem: do kiedy trwa (włącznie) albo że bez końca, tak jak `sme pokaz` w CLI."""
+    if panstwo.do is None:
+        return f"{panstwo.kod}: zwolnienie bez końca"
+    return f"{panstwo.kod}: zwolnienie do {_data(panstwo.do)} włącznie"
+
+
+def _komunikat_rezygnacji(zw: uslugi_sme.Zwolnienie, panstwa: str, zlozono: str) -> str:
+    """Rezygnacja zapisana, a potem ostatni dzień zwolnienia każdego rezygnującego państwa i dezaktywacja numeru EX."""
+    linie: list[str] = []
+    if zw.numer_do is None:
+        linie.append(f"Rezygnacja zapisana dla państw {panstwa.strip().upper()}, zgłoszona {zlozono.strip()}.")
+    else:
+        linie.append(
+            f"Rezygnacja zapisana. Numer EX {zw.numer_ex} dezaktywowany, ostatni dzień ważności {_data(zw.numer_do)}."
+        )
+    for kod in panstwa.split(","):
+        wpis = zw.panstwo(kod.strip().upper())
+        if wpis is not None and wpis.do is not None:
+            linie.append(f"Państwo {wpis.kod}: zwolnienie do {_data(wpis.do)} włącznie.")
+    return " ".join(linie)
 
 
 def _rok(tekst: str) -> int:
@@ -46,12 +75,12 @@ def sme(request: Request) -> Response:
         if zwolnienie is not None:
             profil = {
                 "numer_ex": zwolnienie.numer_ex,
-                "panstwa": ", ".join(zwolnienie.panstwa),
+                "panstwa": [_opis_panstwa(p) for p in zwolnienie.okresy],
                 "od": zwolnienie.od.isoformat(),
                 "uprzednie": ""
                 if zwolnienie.uprzednie_powiadomienie is None
                 else zwolnienie.uprzednie_powiadomienie.isoformat(),
-                "numer_do": "" if zwolnienie.numer_do is None else zwolnienie.numer_do.isoformat(),
+                "numer_do": "" if zwolnienie.numer_do is None else _data(zwolnienie.numer_do),
             }
     return strona_ekranu(
         request,
@@ -235,12 +264,7 @@ def rezygnuj_zwolnienie(
             zlozono_tekst=zlozono,
             kontekst=kon.kontekst(f"strona: rezygnacja SME {panstwa.strip().upper()}"),
         )
-        if zw.numer_do is not None:
-            return (
-                f"Rezygnacja zapisana. Numer EX {zw.numer_ex} dezaktywowany, ostatni dzień ważności "
-                f"{zw.numer_do.isoformat()}."
-            )
-        return f"Rezygnacja zapisana dla państw {panstwa.strip().upper()}, zgłoszona {zlozono.strip()}."
+        return _komunikat_rezygnacji(zw, panstwa, zlozono)
 
     return uruchom(
         request,

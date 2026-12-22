@@ -105,14 +105,18 @@ def _faktura_zakupu_zagraniczna(
     return db.wymagany_lastrowid(cur)
 
 
-def _faktura_sprzedazy_zagraniczna(conn: sqlite3.Connection, *, numer: str = "FV/2026/1") -> int:
-    """Faktura sprzedaży w euro: 1 000,00 EUR, przychód w złotych po kursie NBP 4,3100."""
+def _faktura_sprzedazy_zagraniczna(
+    conn: sqlite3.Connection, *, numer: str = "FV/2026/1", koryguje: int | None = None
+) -> int:
+    """Faktura sprzedaży w euro: 1 000,00 EUR, przychód w złotych po kursie NBP 4,3100. Korekta (FK) wskazuje
+    `koryguje` już przy wstawieniu: schemat nie przyjmuje serii FK bez faktury korygowanej."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn,
         numer=numer,
         data="2026-09-08",
         pozycje=(("23", "1000.00", "0.00"),),
         waluta="EUR",
+        koryguje=koryguje,
     )
     conn.execute(
         "UPDATE faktura_sprzedazy SET netto_pln_kpir = '4310.00', kurs_pit_nbp = '4.3100' WHERE id = ?",
@@ -636,9 +640,7 @@ def test_korekta_w_walucie_obcej_odmawia_roznicy(conn):
     zapłata 1 000,00 EUR z kursem 4,2500 liczyłaby się jak zwykła faktura: 4 250,00 zł wobec
     4 310,00 zł z kursu NBP, czyli koszt 60,00 zł w KPiR. Odmowa zostawia wszystko bez zmian."""
     faktura_id = _faktura_sprzedazy_zagraniczna(conn)
-    korekta_id = _faktura_sprzedazy_zagraniczna(conn, numer="FK/2026/1")
-    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (faktura_id, korekta_id))
-    conn.commit()
+    korekta_id = _faktura_sprzedazy_zagraniczna(conn, numer="FK/2026/1", koryguje=faktura_id)
     pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FK/2026/1")
 
     with pytest.raises(BankError) as blad:

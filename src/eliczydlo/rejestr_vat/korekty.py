@@ -1,18 +1,16 @@
 """Odliczenia i korekty liczone z reguł ustawy o VAT, a nie z kwoty podanej przez człowieka.
 
-Moduł nie czyta i nie pisze do bazy poza zasilaniem rejestru przez
-`zasilanie_zakup_pojazdu`, które deleguje do `rejestr_vat.model`. Pozostałe
-funkcje biorą dane zdarzenia i zwracają udział, kwotę, okres albo termin.
+Moduł nie czyta i nie pisze do bazy. Funkcje biorą dane zdarzenia i zwracają
+kwotę, proporcję, okres albo termin. Udział z pojazdu (art. 86a) i zapis pojazdu do rejestru
+robi `uslugi.korekty_vat.wejscie_pojazdu`, jedna droga dla CLI, okna i strony.
 Brak danych wymaganych przez przepis to wyjątek, nie wartość domyślna."""
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _ZERO = Decimal("0")
@@ -40,32 +38,6 @@ def proporcja_art90(obrot_z_prawem: Decimal, obrot_calkowity: Decimal) -> Decima
         rounding=ROUND_CEILING
     )
     return procent / _PROCENT
-
-
-def udzial_pojazdu_art86a(
-    *,
-    przewoz_10_osob: bool,
-    wylacznie_dzialalnosc: bool,
-    ewidencja_przebiegu: bool,
-    na_dzien: date,
-    konstrukcja_wyklucza_prywatne: bool = False,
-    odprzedaz_najem_bez_ewidencji: bool = False,
-) -> Decimal:
-    """Udział VAT do odliczenia z wydatku na pojazd (art. 86a ust. 1, 3, 4 i 5).
-
-    Pełne odliczenie przysługuje pojazdowi przeznaczonemu konstrukcyjnie do
-    przewozu co najmniej 10 osób łącznie z kierowcą, pojazdowi używanemu
-    wyłącznie do działalności, a wyłączność potwierdza ewidencja przebiegu, pojazdowi,
-    którego konstrukcja wyklucza użycie prywatne (ust. 4 pkt 2 i ust. 9), oraz pojazdowi przeznaczonemu
-    wyłącznie do odprzedaży albo najmu bez ewidencji (ust. 5 pkt 1). Bez tych podstaw pozostaje
-    połowa VAT."""
-    if przewoz_10_osob:
-        return _JEDEN
-    if wylacznie_dzialalnosc and ewidencja_przebiegu:
-        return _JEDEN
-    if konstrukcja_wyklucza_prywatne or odprzedaz_najem_bez_ewidencji:
-        return _JEDEN
-    return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
 
 
 def termin_vat26(pierwszy_wydatek: date, *, data_wyslania_jpk: date | None = None) -> date:
@@ -174,40 +146,3 @@ def okres_ulgi_zle_dlugi(termin_platnosci: date) -> str:
     dzien = termin_platnosci + timedelta(days=dni)
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
-
-def zasilanie_zakup_pojazdu(
-    conn: sqlite3.Connection,
-    faktura_zakupu_id: int,
-    *,
-    przewoz_10_osob: bool,
-    wylacznie_dzialalnosc: bool,
-    ewidencja_przebiegu: bool,
-    na_dzien: date,
-    srodek_trwaly: bool = False,
-    konstrukcja_wyklucza_prywatne: bool = False,
-    odprzedaz_najem_bez_ewidencji: bool = False,
-) -> int | None:
-    """Zasila `rejestr_vat_zakup` fakturą za pojazd: udział z art. 86a wpisuje się
-    jako prawo do odliczenia i proporcja, zamiast kwoty podanej ręcznie."""
-    udzial = udzial_pojazdu_art86a(
-        przewoz_10_osob=przewoz_10_osob,
-        wylacznie_dzialalnosc=wylacznie_dzialalnosc,
-        ewidencja_przebiegu=ewidencja_przebiegu,
-        na_dzien=na_dzien,
-        konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
-        odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
-    )
-    if udzial == _JEDEN:
-        return rv.zasilanie_zakup(
-            conn, faktura_zakupu_id, prawo_do_odliczenia="pelne", srodek_trwaly=srodek_trwaly
-        )
-    # Połowa VAT z pojazdu (art. 86a ust. 1) nie jest proporcją z art. 90: źródło zapisuje się jawnie (migracja 0407),
-    # żeby korekta roczna art. 91 ust. 1 go nie liczyła jak proporcji roku.
-    return rv.zasilanie_zakup(
-        conn,
-        faktura_zakupu_id,
-        prawo_do_odliczenia="czesciowe",
-        proporcja=udzial,
-        srodek_trwaly=srodek_trwaly,
-        podstawa_czesciowego="pojazd_86a",
-    )

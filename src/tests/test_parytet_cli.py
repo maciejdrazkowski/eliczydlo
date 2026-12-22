@@ -676,6 +676,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zdarzenia_call_off"),
         (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
         (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
+        (_MODUL_ADAPTERA, "zapisz_dowod_przemieszczenia"),
+        (_MODUL_ADAPTERA, "zapisz_stawke_przemieszczenia"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
         (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
         (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
@@ -693,7 +695,11 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
         (_MODUL_ADAPTERA, "lista_faktur_rr"),
         (_MODUL_ADAPTERA, "lista_rolnikow_rr"),
+        (_MODUL_ADAPTERA, "zmien_rolnika_rr"),
         (_MODUL_ADAPTERA, "pdf_faktury_rr"),
+        (_MODUL_ADAPTERA, "cofnij_zaplate_rr"),
+        (_MODUL_ADAPTERA, "skoryguj_fakture_rr"),
+        (_MODUL_ADAPTERA, "rozlicz_korekte_rr"),
         # `bank import-mt940` idzie przez adapter z dysku, tak jak `import-csv`.
         (_MODUL_ADAPTERA, "importuj_mt940_wyciagu"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
@@ -714,6 +720,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        # `podatki podstawa-etatu-zamknij` woła adapter wprost; odmowa bez potwierdzenia korekty DRA jest w usłudze, przed zapisem.
+        (_MODUL_ADAPTERA, "zamknij_podstawe_etatu"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
         (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),

@@ -15,8 +15,10 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki.momenty import obowiazek_wdt
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -36,6 +38,13 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
     if tekst is None or not tekst.strip():
         return None
     return parsuj_kwote(tekst)
+
+
+def _opcjonalna_proporcja(tekst: str | None) -> Decimal | None:
+    """Proporcja szacunkowa (art. 90 ust. 8) jako ułamek, tak jak `--proporcja`; pusta to brak."""
+    if tekst is None or not tekst.strip():
+        return None
+    return parsuj_proporcje_ulamek(tekst)
 
 
 def _srodek(tekst: str | None) -> bool | None:
@@ -78,6 +87,7 @@ def zapisz_wnt(
     odliczenie: str | None,
     kurs: str | None = None,
     tabela_nbp: str | None = None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
@@ -85,8 +95,11 @@ def zapisz_wnt(
     with operacja(conn, kontekst):
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(
-            conn, odliczenie, obowiazek_wdt(dostawa, wystawienie).year
+        wybor = prawo_do_odliczenia(
+            conn,
+            odliczenie,
+            obowiazek_wdt(dostawa, wystawienie).year,
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
         return rv_nabycie.zapisz_wnt(
             conn,
@@ -99,8 +112,9 @@ def zapisz_wnt(
             waluta=waluta,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
@@ -117,12 +131,18 @@ def zapisz_import(
     kwota: str,
     stawka_vat: str,
     odliczenie: str | None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
+        wybor = prawo_do_odliczenia(
+            conn,
+            odliczenie,
+            dopuszczenie.year,
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
+        )
         return rv_nabycie.zapisz_import(
             conn,
             dowod=dowod,
@@ -130,8 +150,9 @@ def zapisz_import(
             data_dopuszczenia=dopuszczenie,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
@@ -142,48 +163,61 @@ def ustaw_odliczenie(
     kontekst: Kontekst,
     nabycie_id: int,
     odliczenie: str | None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        prawo, proporcja, _podstawa = prawo_do_odliczenia(
-            conn, odliczenie, rv_nabycie.rok_obowiazku(conn, nabycie_id)
+        wybor = prawo_do_odliczenia(
+            conn,
+            odliczenie,
+            rv_nabycie.rok_obowiazku(conn, nabycie_id),
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
         rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,
-            prawo_do_odliczenia=prawo,
-            proporcja=proporcja,
+            prawo_do_odliczenia=wybor.prawo,
+            proporcja=wybor.proporcja,
+            udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
 def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
     """Usuwa nabycie zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa, gdy za
-    jego okres złożono informację VAT-UE albo JPK: wtedy zmiana idzie korektą, a nie usunięciem wiersza.
+    jego okres złożono informację VAT-UE albo JPK: wtedy drogą jest `wycofaj_nabycie`. Informacja VAT-UE blokuje tylko WNT.
     Zwraca okres, za który nabycie było."""
-    with operacja(conn, kontekst):
+    # Sprawdzenia i DELETE w jednej transakcji: inny proces nie odnotuje złożenia między odczytem a usunięciem.
+    with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT okres, wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT okres, rodzaj, wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         okres: str = wiersz[0]
-        if wiersz[1] is not None:
+        rodzaj: str = wiersz[1]
+        if wiersz[2] is not None:
             raise NieprawidloweDaneError(
-                f"Nabycie {nabycie_id} jest wycofane z {wiersz[1]}; wpis ze śladem w dzienniku się nie usuwa.",
+                f"Nabycie {nabycie_id} jest wycofane z {wiersz[2]}; wpis ze śladem w dzienniku się nie usuwa.",
                 kod="rejestr_vat.wycofane_juz",
             )
-        if uslugi_vat_ue.zlozona(conn, okres):
+        # VAT-UE obejmuje tylko WNT. Import (IMP) do informacji nie wchodzi, więc jego złożenie nie blokuje usunięcia.
+        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres):
             raise NieprawidloweDaneError(
-                f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
-                "bez korekty. Zmiana idzie korektą VAT-UEK.",
+                f"Informacja VAT-UE za {okres} jest już złożona, więc WNT {nabycie_id} nie da się usunąć. Wycofaj je "
+                f"z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie TEKST`, w oknie i na "
+                "stronie „Wycofaj nabycie”), a potem złóż korektę.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        if uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
+        # Ta sama reguła co przy poprawie wiersza po stornie i wycofaniu sprzedaży: JPK_V7M i JPK_V7K
+        # (kwartalny niesie wiersz w pliku za ostatni miesiąc kwartału), a także wysyłka bez wyniku.
+        if rv_model.okres_zamkniety_jpk(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
             raise NieprawidloweDaneError(
-                f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
+                f"JPK obejmujący {okres} jest już złożony albo wysłany bez wyniku, więc nabycia {nabycie_id} nie da się "
+                f"usunąć. Wycofaj je z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie "
+                "TEKST`, w oknie i na stronie „Wycofaj nabycie”), a potem złóż korektę.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         rv_nabycie.usun(conn, nabycie_id=nabycie_id)
@@ -191,7 +225,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc, V7K za kwartał, w którym miesiąc leży."""
+    """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
     return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
 
 

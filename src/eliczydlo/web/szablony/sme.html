@@ -18,10 +18,10 @@
   {% if profil %}
   <dl>
     <dt>Numer EX</dt><dd>{{ profil.numer_ex }}</dd>
-    <dt>Państwa</dt><dd>{{ profil.panstwa }}</dd>
+    <dt>Państwa</dt><dd><ul>{% for panstwo in profil.panstwa %}<li>{{ panstwo }}</li>{% endfor %}</ul></dd>
     <dt>Obowiązuje od</dt><dd>{{ profil.od }}</dd>
     <dt>Uprzednie powiadomienie</dt><dd>{{ profil.uprzednie if profil.uprzednie else "brak daty" }}</dd>
-    {% if profil.numer_do %}<dt>Numer dezaktywowany</dt><dd>ostatni dzień ważności {{ profil.numer_do }}</dd>{% endif %}
+    {% if profil.numer_do %}<dt>Numer EX dezaktywowany</dt><dd>ostatni dzień ważności {{ profil.numer_do }}</dd>{% endif %}
   </dl>
   {% if not profil.uprzednie %}
   {{ komunikat("uwaga", "Brak daty uprzedniego powiadomienia. Informacje kwartalne za kwartały przed nadaniem numeru EX zależą od tej daty (art. 113b ust. 16 ustawy o VAT), więc ją wpisz.") }}

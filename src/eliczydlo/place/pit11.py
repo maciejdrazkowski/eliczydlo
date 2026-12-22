@@ -129,7 +129,7 @@ def pozycje_zatwierdzone_roku(conn: sqlite3.Connection, rok: int) -> list[Pozycj
     """
     kursor = conn.cursor()
     kursor.row_factory = sqlite3.Row
-    # Zlecenie i dzieło z ryczałtem 12 % idą do PIT-8AR (art. 30 ust. 1 pkt 5a i ust. 8 ustawy o PIT): tych
+    # Zlecenie, dzieło i powołanie z ryczałtem 12 % idą do PIT-8AR (art. 30 ust. 1 pkt 5a i ust. 8 ustawy o PIT): tych
     # przychodów nie łączy się z dochodami z art. 27, więc PIT-11 ich nie wykazuje. Flaga zapisana przy liczeniu.
     wiersze = kursor.execute(
         "SELECT p.id AS pozycja_id, l.miesiac_naleznosci AS miesiac, u.id AS umowa_id, u.ubezpieczony_id, u.rodzaj, p.brutto, "

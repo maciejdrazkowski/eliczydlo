@@ -301,17 +301,21 @@ class EkranSme(QWidget):
                 if zwolnienie.uprzednie_powiadomienie is None
                 else zwolnienie.uprzednie_powiadomienie.isoformat()
             )
-            koniec = (
-                ""
-                if zwolnienie.numer_do is None
-                else f"\nNumer dezaktywowany: ostatni dzień ważności {zwolnienie.numer_do.isoformat()}"
+            linie = [
+                f"Numer EX: {zwolnienie.numer_ex}",
+                f"Państwa: {', '.join(zwolnienie.panstwa)}",
+                f"Obowiązuje od: {zwolnienie.od.isoformat()}",
+                f"Uprzednie powiadomienie: {uprzednie}",
+            ]
+            # Państwo po rezygnacji nie jest na liście czynnych, więc jego ostatni dzień idzie osobną linią.
+            linie.extend(
+                f"Państwo {okres.kod} po rezygnacji: zwolnienie do {okres.do:%d.%m.%Y} włącznie."
+                for okres in zwolnienie.okresy
+                if okres.do is not None
             )
-            self._etykieta_profil.setText(
-                f"Numer EX: {zwolnienie.numer_ex}\n"
-                f"Państwa: {', '.join(zwolnienie.panstwa)}\n"
-                f"Obowiązuje od: {zwolnienie.od.isoformat()}\n"
-                f"Uprzednie powiadomienie: {uprzednie}{koniec}"
-            )
+            if zwolnienie.numer_do is not None:
+                linie.append(f"Numer EX dezaktywowany: ostatni dzień ważności {zwolnienie.numer_do:%d.%m.%Y}.")
+            self._etykieta_profil.setText("\n".join(linie))
 
         if stan.kurs is None or stan.kurs_dzien is None or stan.kurs_zrodlo is None:
             self._etykieta_kurs.setText(

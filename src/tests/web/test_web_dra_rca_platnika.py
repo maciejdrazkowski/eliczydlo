@@ -53,7 +53,8 @@ def _dane_platnika_jdg(podmiot_web: Path) -> None:
         tekst, ile = re.subn(rf'(?m)^{pole} = "[^"]*"', f'{pole} = "{wartosc}"', tekst)
         assert ile == 1, pole
     assert "[zus]" not in tekst
-    tekst += f'\n[zus]\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
+    # II.p6 RCA płatnika JDG z `[zus]` (poradnik ZUS DRA): bez nazwy skróconej program odmawia.
+    tekst += f'\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\nrachunek_skladkowy = "{_RACHUNEK_ZUS}"\n'
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
@@ -791,3 +792,19 @@ def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
     assert "kpir zamknij-rok" in tekst_strony(odp)
     assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()
+
+
+# --- C225#4 (r5): oznaczenie ręczne wynagrodzenia płatnika na stronie DRA i RCA ---
+
+
+@pokrywa_mutacje("oznacz_wynagrodzenie_ujete_recznie")
+def test_ujecie_reczne_na_stronie_bez_odnotowanej_dra_odmawia_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/dra-rca-platnika/ujeto-recznie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "okres": "2026-12"},
+    )
+
+    assert "DRA nie została odnotowana" in tekst_strony(odp)
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
+    ).fetchone()[0] == 0

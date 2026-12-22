@@ -108,7 +108,7 @@ from eliczydlo.uslugi.podatki import (
     wylaczenia_art113_z_tekstu,
 )
 from eliczydlo.uslugi.zaliczki_sposob import zdanie_podstawy
-from eliczydlo.uslugi.zawieszenie import Zawieszenie
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_DANE = "profile_podatkowe_dane"
 _POL_DODAJ = "profile_podatkowe_dodaj"
@@ -118,10 +118,13 @@ _POL_HISTORIA = "profile_podatkowe_historia"
 _POL_METODA = "profile_podatkowe_metoda_kasowa"
 _POL_ZAWIESZENIE = "profile_podatkowe_zawieszenie"
 _POL_USUN_ZAWIESZENIE = "profile_podatkowe_usun_zawieszenie"
+_POL_WZNOW_ZAWIESZENIE = "profile_podatkowe_wznow_zawieszenie"
 _POL_KURS = "profile_podatkowe_kurs_malego"
 _POL_PODSTAWA = "profile_podatkowe_podstawa_uproszczona"
 _POL_KURS_ODCZYT = "profile_podatkowe_kurs_odczyt"
 _POL_PODSTAWA_ODCZYT = "profile_podatkowe_podstawa_odczyt"
+_POL_ZEROWA = "profile_podatkowe_zerowa_sprzedaz"
+_POL_ZEROWA_COFNIJ = "profile_podatkowe_zerowa_sprzedaz_cofnij"
 _POL_KASOWE_ZAWIESZENIA = "profile_podatkowe_kasowe_zawieszenia"
 _POL_PODMIOT_POWIAZANY = "profile_podatkowe_podmiot_powiazany"
 
@@ -466,16 +469,23 @@ class _ZawieszenieDialog(QDialog):
         self._do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo")
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. numer wniosku CEIDG")
+        self._urlopy = QLineEdit()
+        self._urlopy.setPlaceholderText("nr umowy=rodzaj urlopu, np. 3=wychowawczy; puste, gdy nikogo nie ma w umowie")
+        # Warunek z art. 22 ust. 2 stoi nad polami: pole urlopów bez niego nie mówi, po co jest.
+        warunek = QLabel(WARUNEK_ART_22)
+        warunek.setWordWrap(True)
         formularz = QFormLayout()
         formularz.addRow("Zawieszenie od", self._od)
         formularz.addRow("Zawieszenie do", self._do)
         formularz.addRow("Podstawa", self._podstawa)
+        formularz.addRow("Urlopy pracowników (art. 22 ust. 2)", self._urlopy)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         uklad = QVBoxLayout(self)
+        uklad.addWidget(warunek)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
 
@@ -487,6 +497,9 @@ class _ZawieszenieDialog(QDialog):
 
     def podstawa(self) -> str:
         return self._podstawa.text().strip()
+
+    def urlopy(self) -> str:
+        return self._urlopy.text().strip()
 
 
 class EkranProfilePodatkowe(QWidget):
@@ -601,6 +614,9 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_wznow_zawieszenie = QPushButton("Wznów zaznaczony okres…")
+        self._przycisk_wznow_zawieszenie.setEnabled(False)
+        self._przycisk_wznow_zawieszenie.clicked.connect(self._wznow_zawieszenie)
         self._przycisk_kurs = QPushButton("Kurs euro małego podatnika…")
         self._przycisk_kurs.clicked.connect(self._potwierdz_kurs)
         self._przycisk_podstawa = QPushButton("Podstawa zaliczek uproszczonych…")
@@ -613,6 +629,10 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_kasowe_zawieszenia.clicked.connect(self._ustaw_kasowe_zawieszenia)
         self._przycisk_podmiot_powiazany = QPushButton("Podmiot powiązany kontrahenta…")
         self._przycisk_podmiot_powiazany.clicked.connect(self._ustaw_podmiot_powiazany)
+        self._przycisk_zerowa = QPushButton("Zerowa sprzedaż VAT za rok…")
+        self._przycisk_zerowa.clicked.connect(self._potwierdz_zerowa_sprzedaz)
+        self._przycisk_zerowa_cofnij = QPushButton("Cofnij zerową sprzedaż VAT…")
+        self._przycisk_zerowa_cofnij.clicked.connect(self._cofnij_zerowa_sprzedaz)
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._przycisk_dodaj)
@@ -626,10 +646,13 @@ class EkranProfilePodatkowe(QWidget):
         pasek_akcji.addWidget(self._przycisk_kurs_odczyt)
         pasek_akcji.addWidget(self._przycisk_podstawa_odczyt)
         pasek_akcji.addWidget(self._przycisk_podmiot_powiazany)
+        pasek_akcji.addWidget(self._przycisk_zerowa)
+        pasek_akcji.addWidget(self._przycisk_zerowa_cofnij)
         pasek_akcji.addStretch()
 
         pasek_zawieszenia = QHBoxLayout()
         pasek_zawieszenia.addWidget(self._przycisk_usun_zawieszenie)
+        pasek_zawieszenia.addWidget(self._przycisk_wznow_zawieszenie)
         pasek_zawieszenia.addWidget(self._przycisk_kasowe_zawieszenia)
         pasek_zawieszenia.addStretch()
 
@@ -697,12 +720,15 @@ class EkranProfilePodatkowe(QWidget):
             _POL_METODA,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_KURS_ODCZYT,
             _POL_PODSTAWA_ODCZYT,
             _POL_KURS,
             _POL_PODSTAWA,
             _POL_PODMIOT_POWIAZANY,
+            _POL_ZEROWA,
+            _POL_ZEROWA_COFNIJ,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -776,8 +802,11 @@ class EkranProfilePodatkowe(QWidget):
             _POL_METODA,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
             _POL_KASOWE_ZAWIESZENIA,
             _POL_PODMIOT_POWIAZANY,
+            _POL_ZEROWA,
+            _POL_ZEROWA_COFNIJ,
         ):
             self._ustaw_zajety(False)
             self._pokaz()
@@ -917,6 +946,7 @@ class EkranProfilePodatkowe(QWidget):
     def _zawieszenie_zaznaczone(self, *_: object) -> None:
         zaznaczone = self._zaznaczone_zawieszenie() is not None
         self._przycisk_usun_zawieszenie.setEnabled(zaznaczone)
+        self._przycisk_wznow_zawieszenie.setEnabled(zaznaczone)
         self._przycisk_kasowe_zawieszenia.setEnabled(zaznaczone)
 
     def _selekcja_zmieniona(self) -> None:
@@ -965,10 +995,15 @@ class EkranProfilePodatkowe(QWidget):
         self._przycisk_usun_zawieszenie.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
+        self._przycisk_wznow_zawieszenie.setEnabled(
+            not zajety and self._zaznaczone_zawieszenie() is not None
+        )
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_podstawa.setEnabled(not zajety)
         self._przycisk_kurs_odczyt.setEnabled(not zajety)
         self._przycisk_podstawa_odczyt.setEnabled(not zajety)
+        self._przycisk_zerowa.setEnabled(not zajety)
+        self._przycisk_zerowa_cofnij.setEnabled(not zajety)
         self._przycisk_kasowe_zawieszenia.setEnabled(
             not zajety and self._zaznaczone_zawieszenie() is not None
         )
@@ -1029,6 +1064,7 @@ class EkranProfilePodatkowe(QWidget):
             od_tekst=dialog.od(),
             do_tekst=dialog.do(),
             podstawa=dialog.podstawa(),
+            urlopy_tekst=dialog.urlopy(),
         )
 
     def _usun_zawieszenie(self) -> None:
@@ -1053,6 +1089,29 @@ class EkranProfilePodatkowe(QWidget):
             polecenia.usun_zawieszenie,
             opis=f"Usunięcie zawieszenia nr {zawieszenie.id}.",
             zawieszenie_id=zawieszenie.id,
+        )
+
+    def _wznow_zawieszenie(self) -> None:
+        # Wznowienie kończy okres dzień przed datą wpisaną przez człowieka; ta sama funkcja co CLI
+        # `podatki zawieszenie wznow` i strona. Program nie zgaduje daty wznowienia.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if zawieszenie is None:
+            return
+        data, ok = QInputDialog.getText(
+            self,
+            "Wznowienie działalności",
+            "Pierwszy dzień wykonywania działalności, RRRR-MM-DD. Okres kończy się dzień przed nim.",
+        )
+        if not ok or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WZNOW_ZAWIESZENIE,
+            polecenia.wznow_zawieszenie,
+            opis=f"Wznowienie działalności w zawieszeniu nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
+            data_wznowienia_tekst=data.strip(),
         )
 
     def _ustaw_kasowe_zawieszenia(self) -> None:
@@ -1272,6 +1331,38 @@ class EkranProfilePodatkowe(QWidget):
             rok=rok,
             dochod_r1=dochod_r1 or None,
             dochod_r2=dochod_r2 or None,
+        )
+
+    def _potwierdz_zerowa_sprzedaz(self) -> None:
+        # Zerowa sprzedaż wpisuje człowiek; ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, za który sprzedaż była zerowa:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA,
+            polecenia.potwierdz_zerowa_sprzedaz_vat,
+            opis=f"Zerowa sprzedaż VAT za {rok} r.",
+            rok=rok,
+        )
+
+    def _cofnij_zerowa_sprzedaz(self) -> None:
+        # Cofnięcie tej samej funkcją co `maly-podatnik zerowa-sprzedaz cofnij` i strona.
+        rok, zatwierdzono = QInputDialog.getInt(
+            self, "Zerowa sprzedaż VAT", "Rok, którego potwierdzenie cofasz:", date.today().year - 1, 2000, 2100
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZEROWA_COFNIJ,
+            polecenia.cofnij_zerowa_sprzedaz_vat,
+            opis=f"Cofnięcie zerowej sprzedaży VAT za {rok} r.",
+            rok=rok,
         )
 
     def _ustaw_metode_kasowa(self) -> None:

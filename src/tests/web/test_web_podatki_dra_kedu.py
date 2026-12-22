@@ -34,6 +34,15 @@ TOKEN_2 = "b" * 32
 
 
 @pytest.fixture(autouse=True)
+def _nazwa_skrocona_jdg(podmiot_web: Path) -> None:
+    """II.p6 DRA właściciela bierze nazwę skróconą z `[zus]` (poradnik ZUS DRA). Bez niej DRA nie powstaje."""
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    if "nazwa_skrocona_platnika" not in tekst:
+        tekst += '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n'
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+@pytest.fixture(autouse=True)
 def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
     Osobna nazwa zamiast nadpisania `podmiot_web`: drugie nadpisanie w module
@@ -44,7 +53,9 @@ def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1)) -> None:
+def _platnik(
+    conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1), zakres: tuple[str, ...] = ("zdrowotne",)
+) -> None:
     """Okres od rozpoczęcia działalności z configu: składka zdrowotna liczy dochód narastająco od tego dnia,
     więc miesiąc bez tytułu ubezpieczenia odmawia."""
     oznacz_profil_vat(conn)
@@ -58,7 +69,7 @@ def _platnik(conn, *, kod_tytulu: str = "05 10 00", od: date = date(2026, 1, 1))
         obowiazuje_od=od,
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -422,11 +433,12 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
     assert not _plik_numer(ustawienia.cfg, 3).exists()
 
 
-# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA, ZPA) jako pliki KEDU w dane/eksport ---
+# --- zgłoszenia ZUS z kartoteki (ZUA, ZWUA) jako pliki KEDU w dane/eksport ---
 
 
 def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ksiegowa, ustawienia, capsys):
-    _platnik(baza_ksiegowa, od=date(2026, 7, 14))
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    _platnik(baza_ksiegowa, od=date(2026, 7, 14), zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
@@ -464,9 +476,6 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
 
 
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):
-    kod, wyjscie = uruchom_cli(
-        podmiot_web, capsys, "zus", "zgloszenie-platnika", "--data-wpisu", "2027-03-01",
-        "--organ", "Sąd Rejonowy", "--data-skladek", "2027-03-01",
-    )
+    kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "zgloszenie-platnika")
 
     assert kod == 1 and "NIP-8" in wyjscie and "Plik ZPA NIE powstał" in wyjscie

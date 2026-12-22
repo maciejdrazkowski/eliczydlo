@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui import polecenia
+from eliczydlo.gui import pliki_zdalne, polecenia
 from eliczydlo.gui.dialogi_pit36_xml import DialogDanePit36, DialogUlgaPit36
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -126,13 +126,15 @@ def _cfg(tmp_path: Path) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan) -> tuple[Konfiguracja, WatekBazy, EkranPodatki]:
+def _ekran(
+    qtbot, tmp_path: Path, pomost_zadan, *, watek_klasa=WatekBazy
+) -> tuple[Konfiguracja, WatekBazy, EkranPodatki]:
     cfg = _cfg(tmp_path)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
     conn.close()
 
-    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    watek = watek_klasa(cfg, cfg.sciezka("baza_danych"))
     pomost_zadan.sledz(watek)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
@@ -347,6 +349,42 @@ def test_dane_zeznania_otwieraja_sie_z_zapisanymi_i_zatwierdzone_bez_zmian_zosta
     assert _wczytaj_zeznanie(cfg) == zapisane
 
 
+def test_plik_xml_na_lokalnej_bazie_nie_pokazuje_przycisku_pobrania(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Na lokalnej bazie plik leży na tym komputerze, więc po zapisie XML (ustaw_plik, potem wynik) przycisk
+    „Otwórz plik (pobierz z serwera)” zostaje ukryty, a wydruk widoczny. Przed poprawką `_pokaz_wynik(True)`
+    wymuszał widoczność przycisku i klik nic nie robił."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+
+    panel._otworz_plik.ustaw_plik(tmp_path / "2026-pit36.xml")
+    panel._pokaz_wynik(True)
+
+    assert not panel._otworz_plik.isVisibleTo(panel)
+    assert panel._wydruk.isVisibleTo(panel)
+
+
+def test_przyciski_panelu_wysylaja_wlasciwe_polecenia(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Każdy główny przycisk panelu PIT-36 idzie do swojego polecenia: XML, wydruk i dane zeznania."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    wyslane: list[object] = []
+    monkeypatch.setattr(
+        panel._kontekst,
+        "wyslij",
+        lambda _watek, _id, funkcja, *_args, **_kwargs: wyslane.append(funkcja),
+    )
+
+    panel._przycisk.click()
+    panel._przycisk_wydruk.click()
+    panel._przycisk_dane.click()
+
+    assert wyslane == [polecenia.zapisz_xml_pit36, polecenia.zapisz_wydruk_pit36, polecenia.pola_danych_pit36]
+
+
 def test_usuniecie_malzonka_osobno_wysyla_pola_puste_a_odznaczenie_przywraca_zapisane(qtbot):
     """Zapisany dochód i składki małżonka osobno wracają do formularza. Zaznaczone „Usuń” wysyła je puste, bo usługa
     odmawia, gdy usunięcie idzie razem z wartościami. Odznaczenie przywraca zapisane wartości."""
@@ -366,6 +404,17 @@ def test_usuniecie_malzonka_osobno_wysyla_pola_puste_a_odznaczenie_przywraca_zap
     assert dialog.wartosci()["malzonek_osobno_skladki_spoleczne"] == "5000.00"
 
 
+def test_stan_cywilny_ma_trzy_stany_i_zapisany_slub_wraca_jako_wybrany(qtbot):
+    """Okno pokazuje „bez zmiany” i trzy stany; zapisany `slub_w_trakcie_roku` wraca jako wybrany i idzie do usługi."""
+    dialog = DialogDanePit36(ROK, zapisane={"stan_cywilny": "slub_w_trakcie_roku"})
+    qtbot.addWidget(dialog)
+
+    wartosci_pozycji = [dialog._stan.itemData(i) for i in range(dialog._stan.count())]
+    assert wartosci_pozycji == ["", "malzenstwo_caly_rok", "slub_w_trakcie_roku", "inny"]
+    assert dialog._stan.currentData() == "slub_w_trakcie_roku"
+    assert dialog.wartosci()["stan_cywilny"] == "slub_w_trakcie_roku"
+
+
 def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
@@ -381,3 +430,34 @@ def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot.waitUntil(lambda: panel._przycisk.isEnabled(), timeout=10000)
 
     assert list(tmp_path.rglob("*.xml")) == []
+
+
+def test_wydruk_pit36_w_trybie_zdalnym_pobiera_sie_z_serwera(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """C126#4: wydruk PIT-36 zapisany przez serwer dostaje przycisk pobrania w trybie zdalnym (`ustaw_plik`).
+    Przed poprawką panel chował przycisk i pokazywał tylko ścieżkę na serwerze. Pełny wydruk wymaga
+    skali i danych, więc wynik wstawiony jest wprost: `przyjmij` przepuszcza go atrapą, a plik leży na serwerze.
+    Oczekiwanie: po wyniku przycisk widoczny, a klik pobiera ten sam bajt-w-bajt plik i otwiera go."""
+    from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
+
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan, watek_klasa=WatekZdalnyTestowy)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.md"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text("# Dane do PIT-36 + PIT/B za rok 2026\n", encoding="utf-8")
+    otwarte: list[str] = []
+    monkeypatch.setattr(
+        pliki_zdalne.QDesktopServices, "openUrl", staticmethod(lambda url: otwarte.append(url.toLocalFile()) or True)
+    )
+    monkeypatch.setattr(panel._kontekst, "przyjmij", lambda _id_polecenia: True)
+    assert panel._otworz_plik.isHidden()
+
+    panel._wynik_gotowy("podatki_pit36_wydruk", str(plik))
+
+    assert not panel._otworz_plik.isHidden()
+    panel._otworz_plik.click()
+    qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
+    assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
+    assert watek.lacze.pobrania_plikow == [str(plik)]
