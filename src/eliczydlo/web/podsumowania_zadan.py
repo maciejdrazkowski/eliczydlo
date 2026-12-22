@@ -231,13 +231,34 @@ NIE_JEST_ZLOZENIEM = (
 def _edeklaracje_status_test(wynik: dict[str, Any]) -> list[str]:
     ref = tekst(wynik.get("ref_id"))
     kod = f"{tekst(wynik.get('status'))} — {tekst(wynik.get('status_opis'))}"
-    if wynik.get("przyjete"):
+    stan = wynik.get("stan")
+    if stan == "przyjete":
         linie = [f"Bramka testowa przyjęła dokument (numer referencyjny {ref}).", f"UPO testowe zapisane: {tekst(wynik.get('sciezka_upo'))}"]
-    elif wynik.get("odrzucone"):
+    elif stan == "blad_zapisu_upo":
+        linie = [
+            f"Bramka testowa przyjęła dokument (numer referencyjny {ref}), ale pliku UPO nie zapisano: {tekst(wynik.get('blad_zapisu_upo'))}.",
+            "Pobierz UPO ponownie poleceniem `edeklaracje status` z wiersza poleceń.",
+        ]
+    elif stan == "odrzucone":
         linie = [f"Bramka testowa ODRZUCIŁA dokument: kod {kod}.", f"Numer referencyjny: {ref}."]
-    else:
+    elif stan == "blad_zadania":
+        linie = [
+            f"Bramka zgłosiła błąd komunikatu albo serwera (kod {kod}); to nie jest odrzucenie dokumentu.",
+            f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
+        ]
+    elif stan == "upo_niedostepne":
+        linie = [
+            f"Przetwarzanie zakończone, ale UPO jeszcze niedostępne: kod {kod}.",
+            f"Numer referencyjny: {ref}. Sprawdź status później.",
+        ]
+    elif stan == "w_trakcie":
         linie = [
             f"Dokument jest jeszcze przetwarzany: kod {kod}.",
+            f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
+        ]
+    else:
+        linie = [
+            f"Bramka zwróciła status {kod}, którego program nie obsługuje.",
             f"Numer referencyjny: {ref}. Sprawdź status ponownie za chwilę.",
         ]
     return [*linie, NIE_JEST_ZLOZENIEM]

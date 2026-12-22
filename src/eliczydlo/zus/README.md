@@ -123,16 +123,18 @@ okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
   generowany (art. 43 ust. 5c). Wspólnik i osoba z umowy naraz odmawiają.
 
 Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD-KOD.xml`, identyfikator `wspolnik-RRRR-MM-DD-KOD`), żeby nie nadpisać ZUA właściciela z tej samej daty. KOD to sześć cyfr kodu tytułu (wspólnik: 054300).
-ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII) oraz chorobową wnioskiem w VIII, gdy odpowiedź w okresie to „tak”; `jdg` zgłasza się ZZA, tylko
-zdrowotną, bo składki społeczne płaci JDG. Bez tytułu ZUA odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
+ZUA i ZZA przy zbiegu z JDG wymagają tytułu składek w miesiącu wpisu (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII) oraz chorobową wnioskiem w VIII, gdy odpowiedź w okresie to „tak”; `jdg` zgłasza się ZZA, tylko
+zdrowotną, bo składki społeczne płaci JDG. Bez tytułu zgłoszenie odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
+
+Zgłoszenia ZUA, ZZA i ZWUA wspólnika zapisują się w `wspolnik_zgloszenie`. Poprawka dat okresu i jego usunięcie odmawiają, gdy taki wiersz jest. Zgłoszenia przygotowane przed tą tabelą migracja 0360 odtwarza z dziennika po dacie w nazwie pliku (z kodem tytułu albo bez niego). Okres, którego daty zmieniono przed migracją, takiego wiersza nie dostaje.
 
 ## Wspólnik w DRA właściciela
 
-Okres wspólnika (`okres_wspolnika`, kolumna `tytul_skladek`, migracja 0195) nachodzący na miesiąc DRA właściciela:
+Okres wspólnika (`okres_wspolnika`) nachodzący na miesiąc DRA właściciela. Tytuł składek to zmiana w `wspolnik_tytul_skladek` (migracja 0360) obowiązująca od pierwszego dnia miesiąca: w danym miesiącu obowiązuje ostatnia zmiana nie późniejsza niż ten miesiąc. Kolumnę `okres_wspolnika.tytul_skladek` z migracji 0195 usuwa 0360, a jej wartość przechodzi na miesiąc początku okresu:
 
-- `tytul_skladek = wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą.
-- `tytul_skladek = jdg`: składki z działalności jak dotychczas; zmienia się tylko zdrowotna wspólnika.
-- `tytul_skladek` pusty przy zbiegu z JDG: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
+- tytuł `wspolnik`: kod tytułu w X.p1 to 05 43 00 (`0543`), a składki społeczne od najniższej podstawy pełnego ZUS (60 % prognozy) bez preferencji i bez Małego ZUS Plus, chorobowa zerowa. Składki JDG w tym miesiącu nie wchodzą. Gdy właściciel ma za ten miesiąc podstawę z etatu co najmniej minimalnej, składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.): DRA, płatności i ZUA odmawiają (`podatki.wspolnik_dobrowolny_przy_etacie`), a program nie zgłasza ich z tego tytułu. Bez podstawy z etatu i przy etacie poniżej minimum (art. 9 ust. 1a) składki są obowiązkowe.
+- tytuł `jdg`: składki z działalności jak dotychczas; zmienia się tylko zdrowotna wspólnika.
+- brak tytułu w miesiącu przy zbiegu z JDG: odmowa `podatki.wspolnik_tytul_nieustalony` dla DRA i składek miesiąca, z poleceniem `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.
 
 W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzenia z IV kwartału roku poprzedniego, 9 %) idzie do VI.02 DRA i do bloku XI jako forma „bez formy opodatkowania” (p18 true, p19 podstawa, p20 kwota), obok formy JDG. Pozycja płatności ZUS (`uslugi.zus.skladki_zus_wlasciciela_do_zaplaty`) to IX.02 DRA bez zdrowotnej JDG, która ma własną pozycję, i ta sama kwota idzie do kodu QR. Gdy w miesiącu są osoby zgłoszone przez płatnika (kartoteka płacowa), DRA właściciela odmawia (`zus.dra_kedu_osoby`), a pozycja ZUS w płatnościach pokazuje ten powód zamiast kwoty: składki wspólnika w DRA płatnika (`dra-rca-kedu`) nie są jeszcze wpisane.
 
@@ -140,7 +142,7 @@ W obu przypadkach składka zdrowotna wspólnika (100 % przeciętnego wynagrodzen
 
 Zgłoszenia z kartoteki mają trzy wejścia, każde z tą samą usługą:
 
-- CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID]`,
+- CLI: `zus zgloszenie --rodzaj ZUA|ZZA [--umowa ID]`, `zus wyrejestrowanie --przyczyna KOD [--umowa ID] [--okres ID]`,
   `zus zgloszenie-platnika --data-wpisu --organ --data-skladek` (odmowa: spółka z KRS), `zus zgloszenie-wspolnika --rodzaj ZUA|ZZA|ZWUA [--przyczyna KOD]`;
 - okno: panel „Zgłoszenia ZUS (KEDU 5.7)” na ekranie „Osoby i umowy”, w sekcji pod kartą stopy wypadkowej
   (`gui/dialogi_zgloszenia_zus.py`), z wyborem osoby „Wspólnik jednoosobowej spółki z o.o.”; na ekranie Podatki
@@ -172,8 +174,10 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Bierze
   najnowszy zakończony tytuł: okres przedłużony następnym okresem tego samego tytułu (ten sam kod i zakres od dnia
-  następnego) nie jest wyrejestrowywany, a gdy ZWUA najnowszego zakończonego tytułu jest odnotowane, polecenie odmawia
-  (`zus.zgloszenie_zlozone`) i nie schodzi do starszych okresów. Gdy okres
+  następnego) nie jest wyrejestrowywany. Gdy ZWUA najnowszego zakończonego tytułu jest odnotowane, polecenie odmawia
+  (`zus.zgloszenie_zlozone`) i wymienia starsze zakończone tytuły bez ZWUA (kod, ostatni dzień, numer okresu). Wskazanie
+  `--okres ID` (w oknie i na stronie pole „Numer okresu”) bierze wybrany okres właściciela: musi mieć datę końca, nie być
+  przedłużony i nie mieć odnotowanego ZWUA. Gdy okres
   właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu w rejestrze
   złożeń: plikiem `ZWUA-wlasciciel-RRRR-MM-DD-KOD.xml` z identyfikatorem `wlasciciel-RRRR-MM-DD-KOD` (z `--plik-zlozony`) albo
   samym identyfikatorem, gdy złożono poza programem. Identyfikator dotyczy jednego końca tytułu: ZWUA za okres

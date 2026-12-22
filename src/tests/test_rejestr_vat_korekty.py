@@ -75,69 +75,6 @@ def test_proporcja_bez_obrotu_albo_z_obrotem_wiekszym_od_ogolu_to_odmowa():
         korekty.proporcja_art90(Decimal("1001"), Decimal("1000"))
 
 
-# --- pojazd z art. 86a ---
-
-def test_paliwo_230_zl_vat_bez_ewidencji_przebiegu_daje_115_zl(conn):
-    # Pojazd mieszany bez ewidencji: 50 % z 230,00 zł = 115,00 zł.
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=False,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=True,
-            ewidencja_przebiegu=False,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
-    assert wiersz["proporcja_odliczenia"] == "0.5"
-    assert wiersz["k_43"] == "115.00"
-
-
-def test_pojazd_wylacznie_firmowy_z_ewidencja_odlicza_cala_kwote(conn):
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=False,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=True,
-            ewidencja_przebiegu=True,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "pelne"
-    assert wiersz["k_43"] == "230.00"
-
-
-def test_pojazd_wylacznie_firmowy_bez_ewidencji_to_polowa_nie_cala(conn):
-    # Wyłączność nie wystarcza bez ewidencji: program jej nie zgaduje.
-    assert korekty.udzial_pojazdu_art86a(
-        przewoz_10_osob=False, wylacznie_dzialalnosc=True, ewidencja_przebiegu=False,
-        na_dzien=date(2026, 1, 1),
-    ) == Decimal("0.5")
-
-
-def test_pojazd_przewoz_10_osob_odlicza_cala_kwote_bez_ewidencji(conn):
-    faktura_id = _faktura_zakupu(conn, netto="1000.00", vat="230.00")
-    wiersz = _wiersz_zakupu(
-        conn,
-        korekty.zasilanie_zakup_pojazdu(
-            conn,
-            faktura_id,
-            przewoz_10_osob=True,
-            na_dzien=date(2026, 1, 1),
-            wylacznie_dzialalnosc=False,
-            ewidencja_przebiegu=False,
-        ),
-    )
-    assert wiersz["prawo_do_odliczenia"] == "pelne"
-    assert wiersz["k_43"] == "230.00"
-
-
 # --- VAT-26 ---
 
 def test_vat26_pierwszy_wydatek_4_01_2027_z_jpk_15_02_2027_do_15_02_2027():

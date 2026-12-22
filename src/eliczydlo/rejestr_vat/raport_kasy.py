@@ -14,8 +14,9 @@ raportów RO oraz faktur do nabywców bez NIP (`brak_id`). Program nie zna sprze
 i faktury, więc suma jest dolną granicą; ocena mówi wyłącznie o tym, co wpisano. Pozycje progu
 składa `pozycje_limitu`, z której korzystają skrzynka i ostrzeżenie przy zapisie RO.
 
-Błędny raport z zamkniętego miesiąca nie znika z rejestru: `storno` wpisuje wiersz z kwotami ze znakiem
-minus w miesiącu storna. `usun` działa tylko w otwartym miesiącu i odmawia, gdy raport ma storno.
+Błędny raport nie znika z rejestru: `storno` wpisuje wiersz z kwotami ze znakiem minus w miesiącu raportu,
+bo korekta ewidencji dotyczy okresu błędu (art. 109 ust. 3e ustawy o VAT). `usun` działa tylko w otwartym miesiącu
+i odmawia, gdy raport ma storno.
 """
 
 from __future__ import annotations
@@ -193,19 +194,21 @@ def _nastepny_dowod(conn: sqlite3.Connection, rok: int) -> str:
 
 
 def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int, str]:
-    """Wpisuje storno raportu `dowod`: nowy wiersz RO z kwotami ze znakiem minus, na tę samą stawkę, z datą
-    storna. Okres wiersza to miesiąc storna, nie miesiąc raportu, więc zamknięty rejestr zostaje nietknięty.
-    Oryginał zostaje w tabeli, bo jego JPK mógł już pójść do urzędu; storno równoważy go w okresie zapisu.
-    Raport można stornować raz, a storno nie stornuje się. Zwraca (id wiersza, numer storna `RO/RRRR/NNNN`)."""
+    """Wpisuje storno raportu `dowod`: nowy wiersz RO z kwotami ze znakiem minus, na tę samą stawkę.
+    Wiersz dostaje okres i dzień stornowanego raportu: korekta ewidencji dotyczy miesiąca błędu, a storno
+    wpisane w innym miesiącu zostawiłoby błędną sprzedaż w JPK za swój okres i zaniżyło inny. Data storna
+    trafia do dziennika zdarzeń. Oryginał zostaje w tabeli, bo jego JPK mógł już pójść do urzędu.
+    Raport można stornować raz, a storno nie stornuje się. Po stornie zapis przyjmuje poprawny raport z tego dnia
+    także w zamkniętym miesiącu (`ma_stornowany_raport`). Zwraca (id wiersza, numer storna `RO/RRRR/NNNN`)."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT data_raportu, stawka, brutto, netto, podatek, koryguje_dowod, "
+            "SELECT okres, data_raportu, stawka, brutto, netto, podatek, koryguje_dowod, "
             "k_15, k_16, k_17, k_18, k_19, k_20 FROM rejestr_vat_raport_kasy WHERE dowod_sprzedazy = ?",
             (dowod,),
         ).fetchone()
         if wiersz is None:
             raise _odmowa(f"Nie ma raportu kasy o numerze {dowod}. Nic nie stornowano.")
-        data_raportu, stawka, brutto, netto, podatek, koryguje, *kolumny_k = wiersz
+        okres, data_raportu, stawka, brutto, netto, podatek, koryguje, *kolumny_k = wiersz
         if koryguje is not None:
             raise _odmowa(
                 f"{dowod} jest storno raportu {koryguje}, a storna storna nie wpisuje się. Nic nie stornowano."
@@ -228,9 +231,9 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                okres_miesieczny(data_storna),
+                okres,
                 numer,
-                data_storna.isoformat(),
+                data_raportu,
                 stawka,
                 str(Decimal("0") - Decimal(brutto)),
                 str(Decimal("0") - Decimal(netto)),
@@ -248,8 +251,9 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
             dane_po={
                 "dowod": numer,
                 "koryguje": dowod,
-                "okres": okres_miesieczny(data_storna),
-                "data_raportu": data_storna.isoformat(),
+                "okres": okres,
+                "data_raportu": data_raportu,
+                "data_storna": data_storna.isoformat(),
                 "stawka": stawka,
                 "brutto": str(Decimal("0") - Decimal(brutto)),
                 "netto": str(Decimal("0") - Decimal(netto)),
@@ -262,8 +266,7 @@ def storno(conn: sqlite3.Connection, dowod: str, data_storna: date) -> tuple[int
 def _sprzedaz_miesieczna(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Netto sprzedaży konsumentom roku `rok` po miesiącach (`RRRR-MM`): raporty RO oraz faktury do nabywcy
     bez NIP (`brak_id`) wystawione i przyjęte w tym roku. Storno (`koryguje_dowod`) idzie do miesiąca raportu,
-    który równoważy: pomyłka zapisana w miesiącu X nie może przekroczyć progu w miesiącu storna. Wiersz storna
-    w JPK zostaje w swoim miesiącu, a to liczenie dotyczy tylko progu. Sumuje się w Pythonie, bo kwoty są w TEXT,
+    który równoważy, więc pomyłka zapisana w miesiącu X nie przekracza progu w żadnym innym miesiącu. Sumuje się w Pythonie, bo kwoty są w TEXT,
     a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = [
         *conn.execute(
@@ -517,6 +520,18 @@ def _pozycja_nastepnego_roku(
         + suma
         + _dopisek_proporcji(data_rozpoczecia, rok),
         f"Przed 1 stycznia {rok + 1} r. zapewnij kasę rejestrującą i wpisuj dobowe raporty RO.",
+    )
+
+
+def ma_stornowany_raport(conn: sqlite3.Connection, dzien: date) -> bool:
+    """Czy z dnia `dzien` jest w rejestrze stornowany raport. Wiersz storna nosi dzień stornowanego raportu,
+    więc wystarczy wiersz z `koryguje_dowod`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM rejestr_vat_raport_kasy WHERE data_raportu = ? AND koryguje_dowod IS NOT NULL LIMIT 1",
+            (dzien.isoformat(),),
+        ).fetchone()
+        is not None
     )
 
 

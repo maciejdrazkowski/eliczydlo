@@ -1061,17 +1061,18 @@ def zaleglosci(
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):
-                nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+                naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzisiaj)
             elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(
                 cfg
             ) and uslugi_rozliczenie.okres_wspolnika_w_miesiacu(conn, okres):
-                nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzisiaj)
+                naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, okres, dzisiaj)
             else:
                 # Bez DRA za ten miesiąc (spółka bez listy z wypłatą, JDG bez osób) nie ma składek do zapłaty: zero, nie „nie sprawdzono”.
                 continue
         except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
             nie_sprawdzono.append(Nieustalone(okres, "ZUS DRA wpłata", f"ZUS DRA wpłata: {blad}"))
             continue
+        nalezne = naleznosc.kwota
         brakuje = nalezne - _wplacono(conn, wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, okres)
         if brakuje <= 0:
             continue
@@ -1084,6 +1085,7 @@ def zaleglosci(
                 dzisiaj,
                 f"python -m eliczydlo place wplata --okres {okres} --data <data wpłaty> --kwota <kwota z przelewu>",
                 brakuje=brakuje,
+                dopisek=naleznosc.uwaga,
             )
         )
 

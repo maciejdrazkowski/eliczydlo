@@ -676,8 +676,11 @@ def _problemy_dokumenty(
                 )
             )
 
-    for faktura in ksef_widok.faktury_zakupu_roku(conn, rok):
-        if faktura.data_wystawienia[:7] != okres or not faktura.mozna_zaksiegowac:
+    # Spółka datuje zakup dniem operacji (ten sam co dekret, także wystawiony w roku następnym), więc
+    # przegląda rok następny. JDG (KPiR) zostaje przy dniu wystawienia, jak dotąd.
+    for faktura in (f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)):
+        miesiac_zakupu = faktura.data_operacji.strftime("%Y-%m") if ksiegi_handlowe else faktura.data_wystawienia[:7]
+        if miesiac_zakupu != okres or not faktura.mozna_zaksiegowac:
             continue
         problemy.append(
             Problem(
@@ -1962,6 +1965,9 @@ class WyliczeniaMiesiaca:
     razem_tekst: str
     wersja_regul: str
     policzono_ts: str
+    #: Tor źródeł kroku 4: `True` to wpisy KPiR (JDG, spółka cywilna), `False` to dekrety księgi handlowej
+    #: (spółka z o.o.). Ekran pokazuje tylko wpisy KPiR, więc przy `False` nie włącza „Pokaż źródła”.
+    zrodla_kpir: bool
     #: `razem_tekst` jako `Decimal` (`None`, gdy suma jest nieznana).
     razem: Decimal | None = None
 
@@ -2255,6 +2261,7 @@ def _wyliczenia_miesiaca_ksiegi(
         return WyliczeniaMiesiaca(
             okres=okres,
             pozycje=(vat,),
+            zrodla_kpir=not _prowadzi_ksiegi(cfg),
             nie_dotyczy=NIE_DOTYCZY_SPOLKI + (zdanie_cit,),
             razem_tekst=_KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł",
             razem=kwota_vat,
@@ -2273,6 +2280,7 @@ def _wyliczenia_miesiaca_ksiegi(
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(cit, vat),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI,
         razem_tekst=razem_tekst,
         razem=razem_cit,
@@ -2297,6 +2305,7 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(_vat_wyliczenie(kwoty_vat),),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=NIE_DOTYCZY_SPOLKI_CYWILNEJ,
         razem_tekst=razem_tekst,
         wersja_regul=rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01")),
@@ -2421,6 +2430,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     return WyliczeniaMiesiaca(
         okres=okres,
         pozycje=(pit, skladka, vat),
+        zrodla_kpir=not _prowadzi_ksiegi(cfg),
         nie_dotyczy=(),
         razem_tekst=razem_tekst,
         wersja_regul=wersja,
@@ -3612,11 +3622,12 @@ def _zobowiazanie_dra(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzien)
+        naleznosc = uslugi_zus.naleznosc_dra(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS płatnika (DRA)", str(blad), zaplacono
         )
+    nalezne = naleznosc.kwota
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         nazwa="Składki ZUS płatnika (DRA)",
@@ -3629,6 +3640,7 @@ def _zobowiazanie_dra(
         status=_status_zobowiazania(nalezne, zaplacono),
         kwota=nalezne,
         zaplacono=zaplacono,
+        uwaga=naleznosc.uwaga,
     )
 
 
@@ -3656,11 +3668,12 @@ def _zobowiazanie_skladek_wspolnika(
         conn, rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, rok=int(okres[:4])
     ).get(okres, Decimal("0"))
     try:
-        nalezne = uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, okres, dzien)
+        naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, okres, dzien)
     except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, "Składki ZUS właściciela (DRA)", str(blad), zaplacono
         )
+    nalezne = naleznosc.kwota
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
         nazwa="Składki ZUS właściciela (DRA)",
@@ -3673,6 +3686,7 @@ def _zobowiazanie_skladek_wspolnika(
         status=_status_zobowiazania(nalezne, zaplacono),
         kwota=nalezne,
         zaplacono=zaplacono,
+        uwaga=naleznosc.uwaga,
     )
 
 
@@ -4221,7 +4235,12 @@ def _platnosci_miesiaca_jdg(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat(conn, cfg, okres) + _informacja_ryczaltu_kwartalnej(cfg, conn, okres),
+        informacje=(
+            _informacja_vat(conn, cfg, okres)
+            + _informacja_ryczaltu_kwartalnej(cfg, conn, okres)
+            # Dopłata roczna, której nie ma w kwocie składek właściciela (ryczałt bez rocznego rozliczenia).
+            + ((zus.uwaga,) if zus is not None and zus.uwaga else ())
+        ),
     )
 
 

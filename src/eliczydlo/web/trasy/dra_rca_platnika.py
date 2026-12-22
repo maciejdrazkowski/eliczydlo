@@ -99,6 +99,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "token_zasilku": operacje.nowy_token(),
         "token_wniosku": operacje.nowy_token(),
         "token_nkupu": operacje.nowy_token(),
+        "token_ujeto_recznie": operacje.nowy_token(),
         "token_qr": operacje.nowy_token(),
         "zasilek_umowy": [
             {"id": umowa.id, "etykieta": f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}"}
@@ -265,7 +266,9 @@ def odnotuj_dra_rca(
             )
             return {"tekst": f"{odnotowanie.zdanie} SHA-256 pliku: {sha256}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
 
 
@@ -318,7 +321,9 @@ async def zaplac_skladki_platnika_strona(
                     )
                 return {"tekst": wplata.komunikat}
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
+            wynik, stan = operacje.jednorazowo(
+                kon.ust, "platnik_wplata", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            )
         return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
 
     return await run_in_threadpool(zapisz)
@@ -518,6 +523,7 @@ def usun_nieobecnosc_listy(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -551,6 +557,7 @@ def usun_nieobecnosc_zus(
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -571,8 +578,31 @@ def ujmij_nkup_platnika(request: Request, token_operacji: str = Form(""), okres:
             )
             return {"tekst": f"Nkup składek płatnika ujęty (różnica podatkowa #{id_roznicy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "platnik_nkup", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "platnik_nkup", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Nkup składek spółki", wynik, stan)
+
+
+@router.post(f"{EKRAN.sciezka}/ujeto-recznie")
+def oznacz_ujete_recznie_strona(request: Request, okres: str = Form(""), token_operacji: str = Form("")) -> Response:
+    """Wynagrodzenie płatnika bez ujęcia w księgach oznaczone jako ujęte ręcznie: ta sama usługa co CLI
+    `zus dra-rca-kedu-ujeto-recznie`. Program niczego nie dopisuje do księgi, a odmowę zwraca wynikiem."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zdanie = polecenia.oznacz_wynagrodzenie_ujete_recznie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ujęcie ręczne wynagrodzenia za {okres.strip()}"),
+                okres=okres.strip(),
+            )
+            return {"tekst": zdanie}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_ujeto_recznie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_wyniku(request, "Wynagrodzenie płatnika", wynik, stan)
 
 
 @router.post(f"{EKRAN.sciezka}/qr")

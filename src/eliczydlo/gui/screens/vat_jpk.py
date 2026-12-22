@@ -101,6 +101,7 @@ from eliczydlo.uslugi.jpk import (
     srodowisko_wysylki_jpk,
 )
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -154,9 +155,9 @@ _NIE_DOTYCZY_HTML = (
 
 #: Dodatek na etykietę statusu VAT przy metodyce kwartalnej: wyłączenia z
 #: metody, których program NIE MA JAK sprawdzić (`jpk.v7k
-#: .WYKLUCZENIA_KWARTALNE`) — zdanie zamiast milczenia, bo program nie
-#: trzyma danych o załączniku nr 15, importach art. 33a ani instrumentach
-#: płatniczych.
+#: .WYKLUCZENIA_KWARTALNE`): dostawy towarów z załącznika nr 15 powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z
+#: art. 19a ustawy Prawo przedsiębiorców. Zdanie zamiast
+#: milczenia, bo program nie trzyma o tym danych. Pozostałe wyjątki program sprawdza przed generacją.
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
@@ -402,6 +403,8 @@ class EkranVatJpk(QWidget):
         pasek_zwrotu = QHBoxLayout()
         pasek_zwrotu.addWidget(self._wybor_zwrotu)
         pasek_zwrotu.addWidget(self._przycisk_uzgodnij)
+        #: Uzgodnienie zestawia KPiR, której spółka z o.o. nie prowadzi: przycisk tylko tam, gdzie jest KPiR.
+        self._przycisk_uzgodnij.setVisible(not prowadzi_ksiegi_handlowe(cfg))
         pasek_zwrotu.addStretch()
 
         #: Stan 6 — bramka JPK nie odpowiedziała, wysyłka nie ma
