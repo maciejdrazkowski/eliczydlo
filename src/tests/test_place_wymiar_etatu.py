@@ -647,6 +647,38 @@ def test_uzupelnienie_z_nieokreslonej_na_kwote_zlecenia_przy_zlozonej_dra_przech
     assert (Decimal(str(kwota)), nieokreslona) == (Decimal("200"), 0)
 
 
+def test_dobrowolne_chorobowe_limit_250_procent_idzie_na_osobe_i_miesiac(tmp_path, conn, kontekst):
+    """Zlecenie z dobrowolnym chorobowym i dwie listy za sierpień 2026, obie wypłacone 10.09.2026: 20 000 zł na
+    pierwszej (zatwierdzonej) i 10 000 zł na drugiej. Limit art. 20 ust. 3 u.s.u.s. to 250 % prognozy 2026 (9 420 zł),
+    czyli 23 550,00 zł na osobę i miesiąc. Ręcznie: pierwsza pozycja 20 000 × 2,45 % = 490,00 zł; druga dostaje
+    resztę 23 550 − 20 000 = 3 550 zł, a 3 550 × 2,45 % = 86,975, w górę do grosza 86,98 zł. Razem 576,98 zł,
+    jak przy jednym limicie na cały miesiąc. Przed poprawką każda pozycja dostała pełny limit: 245,00 zł, razem 735,00 zł."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20",
+        dobrowolne_chorobowe=True, naleznosc_umowy_tekst="30000,00", obowiazuje_od_tekst="2026-01-01",
+    )
+    lista_a = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-A"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="20000"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
+    lista_b = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-B"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="10000"
+    )
+    skladki = [
+        Decimal(str(w[0]))
+        for w in conn.execute("SELECT chorobowe_ubezpieczonego FROM pozycja_listy_plac ORDER BY id").fetchall()
+    ]
+    assert skladki == [Decimal("490.00"), Decimal("86.98")]
+
+
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
     """Zlecenie od 1.01.2026 (KUP 20 %) i złożona DRA za listopad 2026. Umowa nie ma wpisanego wymiaru."""
     _stopa_od_2025(cfg, conn, kontekst)

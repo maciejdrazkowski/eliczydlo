@@ -590,8 +590,9 @@ def wylicz(
     znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
     nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
 
-    `limit_chorobowej` to 250 % prognozowanego przeciętnego wynagrodzenia (art. 20 ust. 3 u.s.u.s.) dla dobrowolnego
-    chorobowego; przycina tylko podstawę składki chorobowej. `None` znaczy brak limitu.
+    `limit_chorobowej` to pozostała część 250 % prognozowanego przeciętnego wynagrodzenia (art. 20 ust. 3 u.s.u.s.)
+    dla dobrowolnego chorobowego osoby w miesiącu, czyli limit pomniejszony o podstawę wcześniejszych pozycji tego
+    miesiąca; przycina tylko podstawę składki chorobowej. `None` znaczy brak limitu.
 
     `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
