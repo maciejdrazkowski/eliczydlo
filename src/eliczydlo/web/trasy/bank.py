@@ -518,20 +518,20 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
         if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Domknięcie rozrachunków dotyczy ksiąg handlowych.")
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             wynik = polecenia.domknij_rozrachunki_z_wyciagu(
                 kon.cfg, kon.conn, kontekst=kon.kontekst("strona: domknięcie rozrachunków z wyciągu")
             )
             tekst = f"Domknięto rozrachunków: {len(wynik.domkniete)}."
             for pominieta in wynik.pominiete:
                 tekst += f" Pozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
-            return {"tekst": tekst}
+            return {"tekst": tekst, "zostaje_na_ekranie": bool(wynik.pominiete)}
 
         # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
 
 
 @router.post("/bank/zaliczka-z-wyciagu")

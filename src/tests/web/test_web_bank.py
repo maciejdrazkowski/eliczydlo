@@ -294,6 +294,44 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
 
 
 @pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_z_pominieta_pozycja_zostaje_na_ekranie_z_powodem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Pozycja pominięta z powodem jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh` powód
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego okresu."""
+    pominieta = SimpleNamespace(pozycja_id=14, powod="brak rozrachunku do zamknięcia")
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1, 2), pominiete=(pominieta,)),
+    )
+    odp = klient.post(
+        "/bank/domknij-rozrachunki",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN},
+        headers={"HX-Current-URL": _ADRES_BANKU},
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 2. Pozycja 14 pominięta: brak rozrachunku do zamknięcia" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+
+
+@pokrywa_mutacje("domknij_rozrachunki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_domkniecie_bez_pominietych_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    monkeypatch.setattr(
+        polecenia,
+        "domknij_rozrachunki_z_wyciagu",
+        lambda cfg, conn, **kwargs: SimpleNamespace(domkniete=(1,), pominiete=()),
+    )
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    assert "Domknięto rozrachunków: 1." in odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zaliczka_z_wyciagu_odmawia_bez_pozycji_i_zapisu_nie_ma(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona zwrotu zaliczki woła tę samą usługę co CLI. Brak pozycji wyciągu to odmowa domeny przed
