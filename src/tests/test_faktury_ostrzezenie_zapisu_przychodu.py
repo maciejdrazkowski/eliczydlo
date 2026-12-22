@@ -6,11 +6,19 @@ Termin za 11.2026 to 20.12.2026, niedziela, więc przesuwa się na poniedziałek
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 
-from eliczydlo.core import zegar
+import httpx
+import pytest
+
+from eliczydlo.core import db, zegar
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.web import podsumowania_zadan
+from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 
 def _dane(data: str):
@@ -46,3 +54,115 @@ def test_web_wypisuje_ostrzezenie_z_wyniku_wystawienia():
     }
     linie = podsumowania_zadan._faktura_wystaw(wynik)
     assert "OSTRZEŻENIE (termin zapisu KPiR): Przychód za 2026-11 zapisano po terminie: do 21.12.2026." in linie
+
+
+# Wystawienie przez usługę (tryb offline, bez KSeF): wiąże `_ostrzezenie_zapisu_przychodu` z wynikiem
+# `wystaw_i_zaksieguj`, bo same testy funkcji pomocniczej nie pilnują, że pole trafia do wyniku.
+
+_NABYWCA_NIP = "1111111111"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    kpir_model.zapisz_remanent_poczatkowy(
+        polaczenie, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
+    )
+    wstaw_rachunek_wlasny_domyslny(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.fixture
+def cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+        },
+    )
+
+
+def _biala_lista(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "OSTRZEZENIE-BL-1",
+                "requestDateTime": "2026-11-05T09:00:00",
+                "subject": {
+                    "name": "Gmina Testowa",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Urzędowa 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _faktura(numer: str, *, sprzedaz: date, wystawienie: date) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=wystawienie,
+        data_sprzedazy=sprzedaz,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1122003017", nazwa="kowalski.example Jan Kowalski", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+        nabywca=Podmiot(nip=_NABYWCA_NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+        tryb_vat="zwolniony_113",
+        pozycje=(
+            PozycjaFaktury(nazwa="Usługa po terminie", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
+        ),
+    )
+
+
+def _wystaw_offline(cfg, conn, *, sprzedaz: date, wystawienie: date):
+    """Wystawienie 22.12.2026 (zegar podmieniony w teście) w trybie offline.
+    Przychód PIT to wcześniejsza z dat sprzedaży i wystawienia (art. 14 ust. 1c PIT)."""
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        return uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            lambda numer: _faktura(numer, sprzedaz=sprzedaz, wystawienie=wystawienie),
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            nabywca_nip=_NABYWCA_NIP,
+            tryb="offline",
+            http=klient_bl,
+        )
+
+
+def test_wystawienie_po_terminie_niesie_ostrzezenie_w_wyniku(monkeypatch, cfg, conn):
+    """Sprzedaż i wystawienie 5.11.2026, zapis 22.12.2026. Przychód w KPiR to 5.11, termin za listopad
+    to 20.12.2026 (niedziela), przesunięty na poniedziałek 21.12.2026. Zapis 22.12 jest po terminie,
+    więc wynik wystawienia niesie ostrzeżenie. Gdyby `uslugi.faktury` nie przypisał pola, wynik miałby None."""
+    _ustaw_dzien(monkeypatch, "2026-12-22")
+
+    wynik = _wystaw_offline(cfg, conn, sprzedaz=date(2026, 11, 5), wystawienie=date(2026, 11, 5))
+
+    assert wynik.ostrzezenie_zapisu is not None
+    assert "za 2026-11 zapisano po terminie: do 21.12.2026" in wynik.ostrzezenie_zapisu
+
+
+def test_ostrzezenie_liczy_miesiac_sprzedazy_a_nie_wystawienia(monkeypatch, cfg, conn):
+    """Sprzedaż 5.11.2026, wystawienie 2.12.2026. Przychód PIT to wcześniejsza data, czyli 5.11, więc
+    ostrzeżenie mówi o listopadzie (termin 21.12.2026). Gdyby liczyła się data wystawienia, byłby to
+    grudzień z terminem 20.01.2027, jeszcze nie minionym 22.12, i ostrzeżenia nie byłoby wcale."""
+    _ustaw_dzien(monkeypatch, "2026-12-22")
+
+    wynik = _wystaw_offline(cfg, conn, sprzedaz=date(2026, 11, 5), wystawienie=date(2026, 12, 2))
+
+    assert wynik.ostrzezenie_zapisu is not None
+    assert "za 2026-11 zapisano po terminie: do 21.12.2026" in wynik.ostrzezenie_zapisu
