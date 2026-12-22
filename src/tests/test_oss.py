@@ -965,6 +965,23 @@ def test_zlozenie_viu_do_dzien_po_koncu_kwartalu_przechodzi(cfg_i_baza):
     assert conn.execute("SELECT okres FROM zlozenie WHERE id = ?", (wpis_id,)).fetchone()[0] == "2027-03"
 
 
+def test_viu_do_za_kwartal_w_przerwie_miedzy_okresami_odmawia_z_lista(cfg_i_baza):
+    """Okres od 01.01.2026 z zakończeniem 01.02.2026, potem ponownie od 01.07.2026 (trwa). Kwartał II/2026 zaczyna się
+    01.04.2026, czyli w przerwie, więc VIU-DO za niego nie ma. Dawniej to był AttributeError (zakończenie ostatniego
+    okresu to None). Teraz odmowa z listą okresów."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2026, 2, 1))
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 7, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje(
+            conn, kontekst=_kontekst(), rok=2026, kwartal=2, zlozono=date(2026, 8, 1), dzisiaj=date(2026, 8, 1)
+        )
+    assert blad.value.kod == "oss.kwartal_po_zakonczeniu"
+    assert "od 01.01.2026, zakończenie 01.02.2026; od 01.07.2026, trwa" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+
+
 # --- próg: granica i dostawa tuż pod progiem (bez rejestracji) ----------------------------
 
 

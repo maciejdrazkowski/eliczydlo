@@ -316,6 +316,16 @@ def _sprawdz_czas_zlozenia(*, koniec: date, zlozono: date, dzisiaj: date, prefik
         )
 
 
+def _opis_okresow(okresy: tuple[tuple[date, date | None], ...]) -> str:
+    """Okresy rejestracji do komunikatu odmowy, np. „od 01.01.2026, zakończenie 01.02.2026; od 01.07.2026, trwa”."""
+    return "; ".join(
+        f"od {poczatek:%d.%m.%Y}, zakończenie {zakonczenie:%d.%m.%Y}"
+        if zakonczenie is not None
+        else f"od {poczatek:%d.%m.%Y}, trwa"
+        for poczatek, zakonczenie in okresy
+    )
+
+
 def _sprawdz_zlozenie_viu_do(
     conn: sqlite3.Connection, *, koniec: date, zlozono: date, dzisiaj: date
 ) -> None:
@@ -340,8 +350,8 @@ def _sprawdz_zlozenie_viu_do(
         poczatek <= koniec and (zakonczenie is None or pierwszy_dzien < zakonczenie) for poczatek, zakonczenie in okresy
     ):
         raise OssError(
-            f"Kwartał od {pierwszy_dzien.isoformat()} nie leży w okresie rejestracji w OSS: identyfikacja "
-            f"zakończyła się {okresy[-1][1].isoformat()}. Za taki kwartał nie ma VIU-DO.",
+            f"Kwartał od {pierwszy_dzien.isoformat()} nie leży w żadnym okresie rejestracji w OSS "
+            f"({_opis_okresow(okresy)}). Za taki kwartał nie ma VIU-DO.",
             kod="oss.kwartal_po_zakonczeniu",
         )
     if zlozono <= koniec:
