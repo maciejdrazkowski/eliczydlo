@@ -778,6 +778,8 @@ def _prawo_zakupu(
     odliczenie: PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+    *,
+    samochod_podany: bool,
 ) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
     """Prawo, proporcja i źródło proporcji zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
     (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
@@ -788,10 +790,13 @@ def _prawo_zakupu(
         (faktura_zakupu_id,),
     ).fetchone()
     if wpis is None:
-        if podstawa_czesciowego is None:
-            _wymagaj_wyboru_pojazdu_z_reguly(conn, faktura_zakupu_id)
         if odliczenie is None:
-            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
+            domyslne = _prawo_domyslne(cfg, conn, faktura_zakupu_id)
+            # Podane prawo to decyzja człowieka, także inna niż reguła (sprzedawca samochodu sprzedaje też inne rzeczy).
+            # Nieczynny nie ma wyboru odliczenia, więc u niego wystarcza rodzaj samochodu: z niego liczy się limit.
+            if podstawa_czesciowego is None and not (domyslne == "brak" and samochod_podany):
+                _wymagaj_wyboru_pojazdu_z_reguly(conn, faktura_zakupu_id)
+            return domyslne, proporcja, podstawa_czesciowego
         return odliczenie, proporcja, podstawa_czesciowego
     prawo_wpisu: PrawoDoOdliczenia = wpis[0]
     proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
@@ -1434,7 +1439,8 @@ def zaksieguj_zakup_i_eksportuj(
                 )
             else:
                 odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
-                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego,
+                    samochod_podany=samochod is not None,
                 )
                 korekta_bledu, miesiac_zamkniety = decyzja
                 vat_nieodliczony = _vat_nieodliczony_z_faktury(
