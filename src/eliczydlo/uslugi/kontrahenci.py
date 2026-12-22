@@ -228,6 +228,7 @@ def faktury_wymagajace_sprawdzenia(
                    CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
             WHERE f.sprzedawca_nip IS NOT NULL
+              AND f.anulowany_powod IS NULL
               -- Lista dotyczy polskiego rachunku w wykazie MF: zagraniczny dostawca bez NIP nie ma czego
               -- sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
               AND length(f.sprzedawca_nip) = 10
@@ -370,6 +371,7 @@ def liczniki_bialej_listy(
                 ) AS ma_negatywne
             FROM faktura_zakupu AS f
             WHERE substr(f.data_wystawienia, 1, 7) = ?
+              AND f.anulowany_powod IS NULL
             """,
             (okres,),
         ).fetchall()
@@ -765,6 +767,7 @@ def ostrzezenia_przed_zaplata_zakupow(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
+            "  AND f.anulowany_powod IS NULL "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
             "                   WHERE w.faktura_zakupu_id = f.id) "
             "  AND NOT EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS p "

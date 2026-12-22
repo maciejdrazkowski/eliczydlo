@@ -706,4 +706,55 @@ def test_wycofana_dostawa_nie_daje_korekty_rocznej_a_ponowny_wpis_daje_jedna(cfg
     assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {ponownie.faktura_zakupu_id: Decimal("230")}
 
 
+def test_wycofana_faktura_nie_jest_zobowiazaniem_ani_kandydatem_do_zaplaty(cfg, conn):
+    """Faktura zakupu 10 000,00 zł bez wyciągu. Przed wycofaniem jest zobowiązaniem w prognozie i kandydatem do
+    przelewu o tej kwocie. Po wycofaniu ani jedno, ani drugie; ręczne przypisanie tej faktury to odmowa."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.bledy import BankError
+    from eliczydlo.uslugi import prognoza_gotowki
+
+    wynik = _dodaj(cfg, conn)
+    kwota = Decimal(conn.execute(
+        "SELECT brutto FROM faktura_zakupu WHERE id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0])
+    dzien = date(2026, 11, 1)
+    assert [z.numer for z in prognoza_gotowki._zakupy_prognozy(conn, dzien)] == ["DE-0001"]
+    assert bank_dopasowanie._dopasuj_zakup(conn, kwota, "przelew", date(2026, 11, 5), "PLN") is not None
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert prognoza_gotowki._zakupy_prognozy(conn, dzien) == ()
+    assert bank_dopasowanie._dopasuj_zakup(conn, kwota, "przelew", date(2026, 11, 5), "PLN") is None
+    with pytest.raises(BankError, match="jest wycofana") as blad:
+        bank_dopasowanie._sprawdz_fakture_dopasowania(
+            conn, "zakup", wynik.faktura_zakupu_id, -kwota, 0, "PLN"
+        )
+    assert blad.value.kod == "bank.faktura_wycofana"
+
+
+def test_wycofana_faktura_nie_jest_na_liscie_sprawdzenia_rachunku(conn):
+    """Faktura PL z NIP 1112223344 (dane syntetyczne) przekracza próg. Przed wycofaniem jest na liście do sprawdzenia
+    rachunku przed przelewem; po wycofaniu już nie."""
+    from eliczydlo.uslugi import kontrahenci
+
+    conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
+        "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
+        "waluta, sciezka_xml, status_walidacji_xsd) "
+        "VALUES (?, 'FZ/1', ?, 'Dostawca Sp. z o.o.', '1122003017', '2026-08-05', '2026-08-05', '2026-08-05', "
+        "'2026-08-05', '10000.00', '2300.00', '12300.00', 'PLN', 'x.xml', 'ok')",
+        ("9999999999-20260805-ABCDEF123456-B2", "1112223344"),
+    )
+    conn.commit()
+    id_faktury = conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FZ/1'").fetchone()[0]
+    assert len(kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("1000"))) == 1
+
+    conn.execute(
+        "UPDATE faktura_zakupu SET anulowany_powod = 'błędna faktura', anulowano_data = '2026-11-03' WHERE id = ?",
+        (id_faktury,),
+    )
+    conn.commit()
+    assert kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("1000")) == []
+
+
 
