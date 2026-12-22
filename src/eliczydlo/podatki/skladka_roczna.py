@@ -247,13 +247,13 @@ def skladki_miesieczne(
     conn: sqlite3.Connection,
     *,
     rok_skladkowy: int,
-    miesiac_startowy: str,
+    data_rozpoczecia: date,
     dzis: date,
     data_zakonczenia: date | None = None,
 ) -> tuple[SkladkaMiesieczna, ...]:
-    """Składki należne za miesiące roku składkowego, od `miesiac_startowy`.
+    """Składki należne za miesiące roku składkowego, od miesiąca `data_rozpoczecia`.
 
-    Miesiące roku składkowego wcześniejsze niż `miesiac_startowy` są
+    Miesiące roku składkowego wcześniejsze niż miesiąc `data_rozpoczecia` są
     pomijane — przed rozpoczęciem działalności nie było tytułu do
     ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
 
@@ -263,6 +263,7 @@ def skladki_miesieczne(
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
+    miesiac_startowy = data_rozpoczecia.strftime("%Y-%m")
     miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
     objete = [
         m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
@@ -279,9 +280,12 @@ def skladki_miesieczne(
     wynik: list[SkladkaMiesieczna] = []
     # Początek działalności to miesiąc startowy. Narastający dochód i składki z kartoteki liczą się od
     # niego, nie od początku roku: miesiące przed startem nie mają tytułu do ubezpieczenia i nie są odmową.
-    od_dzialalnosci = date.fromisoformat(f"{miesiac_startowy}-01")
+    # Dzień startu, a nie pierwszy dzień miesiąca: profil zaczynający się w połowie miesiąca startu obowiązuje
+    # od tego dnia, a przed nim nie ma formy opodatkowania.
     for miesiac in objete:
-        w = deklaracja.skladka_za_miesiac_wg_profilu(conn, miesiac, od_dzialalnosci=od_dzialalnosci)
+        w = deklaracja.skladka_za_miesiac_wg_profilu(
+            conn, miesiac, od_dzialalnosci=data_rozpoczecia
+        )
         wynik.append(
             SkladkaMiesieczna(
                 miesiac=miesiac,
@@ -556,7 +560,7 @@ def wylicz(
     conn: sqlite3.Connection,
     *,
     rok_skladkowy: int,
-    miesiac_startowy: str,
+    data_rozpoczecia: date,
     dzis: date,
     wlicz_zbycie_majatku: bool = False,
     data_zakonczenia: date | None = None,
@@ -582,13 +586,13 @@ def wylicz(
     miesiace = skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=data_rozpoczecia,
         dzis=dzis,
         data_zakonczenia=data_zakonczenia,
     )
     if not miesiace:
         raise PodatkiError(
-            f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu "
+            f"Działalność zaczyna się {data_rozpoczecia.isoformat()}, czyli po końcu "
             f"roku składkowego {rok_skladkowy}/{rok_skladkowy + 1} — nie ma "
             "czego rozliczać.", kod="podatki.rozliczenie_niemozliwe"
         )
