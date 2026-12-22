@@ -5175,6 +5175,13 @@ def _ujmij_pozna_wyplate(
             opis=f"{opis}: {tresc}",
             podstawa_prawna=PODSTAWA_POZNEJ_WYPLATY,
             dekret_id=dekret_id,
+            # Koszt ujęty w księgach w roku dekretu, a wypłacony w późniejszym okresie, to koszt lat ubiegłych (K_6).
+            # Rok ujęcia podaje się tylko wtedy, gdy jest wcześniejszy niż początek okresu (`podatki.cit`).
+            rok_ujecia_w_ksiegach=(
+                ostatni.year
+                if rodzaj == "koszt_podatkowy_spoza_ksiag" and ostatni.year < okres.data_od.year
+                else None
+            ),
         )
 
 
@@ -5511,6 +5518,13 @@ def _zapisz_odwrocenie_nkup(
             f"(DRA {okres}) zapłacone {data:%d.%m.%Y}"
         ),
         podstawa_prawna=PODSTAWA_ODWROCENIA_NKUP,
+        # Składki za miesiąc należności były ujęte w księgach w tym roku; zapłacone w późniejszym roku to koszt lat
+        # ubiegłych (K_6). Rok podaje się tylko wcześniejszy niż początek okresu, jak przy zwykłej korekcie.
+        rok_ujecia_w_ksiegach=(
+            int(listy[0].miesiac_naleznosci[:4])
+            if int(listy[0].miesiac_naleznosci[:4]) < okres_obrotowy.data_od.year
+            else None
+        ),
     )
     conn.execute(
         "INSERT INTO odwrocenie_nkup (roznica_id, nkup_roznica_id) VALUES (?, ?)",
