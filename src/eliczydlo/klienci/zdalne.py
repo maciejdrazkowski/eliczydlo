@@ -270,6 +270,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pola_danych_pit36",
         "pola_podpisu_i_tekstow",
         "tekst_niezgodnosci_ciaglosci",
+        "kwota_zlego_dlugu_tekst",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "wiersze_roznic_do_poprawy",
