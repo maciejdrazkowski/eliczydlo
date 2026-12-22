@@ -2360,6 +2360,47 @@ def _wplata_pozycji(
     ).fetchone()
 
 
+def _dekret_wplaty_obcy(
+    conn: sqlite3.Connection, *, pozycja_id: int, typ: str, faktura_id: int
+) -> sqlite3.Row | None:
+    """Czynny dekret wpłaty tej pozycji, który zdjął dług INNEJ faktury niż ta, którą domknięcie rozlicza teraz,
+    i nie jest już przypisany do pozycji wyciągu. Taka pozycja nie dostaje drugiego dekretu: najpierw storno.
+    Faktura, która nadal jest przypisana do pozycji (przydział rozdzielonej wpłaty), nie jest obca."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        """
+        SELECT l.dekret_id, l.typ, l.faktura_id
+          FROM wyciag_pozycja_dekret_wplaty AS l
+          JOIN dekret AS d ON d.id = l.dekret_id
+         WHERE l.pozycja_id = ? AND NOT (l.typ = ? AND l.faktura_id = ?)
+           AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
+           AND NOT EXISTS (
+                SELECT 1 FROM wyciag_pozycja_przypisanie AS a
+                 WHERE a.pozycja_id = l.pozycja_id AND l.typ = 'sprzedaz'
+                   AND a.faktura_sprzedazy_id = l.faktura_id
+           )
+           AND NOT EXISTS (
+                SELECT 1 FROM wyciag_pozycja AS w
+                 WHERE w.id = l.pozycja_id
+                   AND ((l.typ = 'sprzedaz' AND w.faktura_sprzedazy_id = l.faktura_id)
+                        OR (l.typ = 'zakup' AND w.faktura_zakupu_id = l.faktura_id))
+           )
+         ORDER BY l.id
+         LIMIT 1
+        """,
+        (pozycja_id, typ, faktura_id),
+    ).fetchone()
+
+
+def _kwota_przydzialu(conn: sqlite3.Connection, *, pozycja_id: int, faktura_id: int) -> int | None:
+    """Kwota przydziału rozdzielonej wpłaty na tę fakturę w groszach, albo `None`, gdy pozycja nie ma takiego przydziału."""
+    wiersz = conn.execute(
+        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ? AND faktura_sprzedazy_id = ?",
+        (pozycja_id, faktura_id),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
 def _dekret_czynny(conn: sqlite3.Connection, dekret_id: int) -> bool:
     """Dekret zatwierdzony i nie stornowany: ten sam warunek, co `_rozrachunek_faktury`."""
     return (
@@ -2540,6 +2581,22 @@ def domknij_rozrachunki_z_wyciagu(
             # Ta sama wpłata tej faktury z tej pozycji już raz zdjęła dług. `ksiegi rozrachunki cofnij` zdejmuje
             # tylko powiązanie, zapisy zostają, więc dług wraca na rozrachunek, a dekret wciąż jest czynny. Drugi
             # dekret zdjąłby go ponownie, więc domknięcie używa tego samego zapisu rozrachunkowego i nie księguje nowej wpłaty.
+            # Pozycja, której czynny dekret zdjął dług innej faktury, nie dostaje drugiego dekretu pod tę fakturę:
+            # po cofnięciu rozliczenia i zmianie przypisania ta sama wpłata księgowałaby się drugi raz.
+            obcy = _dekret_wplaty_obcy(conn, pozycja_id=pozycja.pozycja_id, typ=typ, faktura_id=faktura_id)
+            if obcy is not None:
+                pominiete.append(
+                    PominietaPozycja(
+                        pozycja_id=pozycja.pozycja_id,
+                        powod=(
+                            f"Wpłata tej pozycji ma czynny dekret {int(obcy['dekret_id'])}, który zdjął dług faktury "
+                            f"{obcy['typ']} #{int(obcy['faktura_id'])}, a pozycja nie jest już do niej przypisana. "
+                            f"Najpierw storno dekretu {int(obcy['dekret_id'])} (`ksiegi dekret storno --dekret "
+                            f"{int(obcy['dekret_id'])}`), potem domknięcie."
+                        ),
+                    )
+                )
+                continue
             powiazana = _wplata_pozycji(conn, pozycja_id=pozycja.pozycja_id, typ=typ, faktura_id=faktura_id)
             if powiazana is not None and _dekret_czynny(conn, int(powiazana["dekret_id"])):
                 if int(powiazana["rozrachunek_id"]) != rozrachunek_id:
@@ -2555,6 +2612,23 @@ def domknij_rozrachunki_z_wyciagu(
                     )
                     continue
                 kwota_powiazana = Decimal(int(powiazana["kwota_grosze"])) / Decimal(100)
+                # Przydział zmieniony po zaksięgowaniu wpłaty (inna kwota niż ta, którą dekret zdjął) nie może
+                # zdjąć długu z nowej kwoty pod starą wpłatą: najpierw storno tego dekretu.
+                przydzial = None
+                if typ == "sprzedaz":
+                    przydzial = _kwota_przydzialu(conn, pozycja_id=pozycja.pozycja_id, faktura_id=faktura_id)
+                if przydzial is not None and przydzial != int(powiazana["kwota_grosze"]):
+                    pominiete.append(
+                        PominietaPozycja(
+                            pozycja_id=pozycja.pozycja_id,
+                            powod=(
+                                f"Przydział tej pozycji dla faktury {encja_typ} #{faktura_id} ma {Decimal(przydzial) / 100} zł, "
+                                f"a wpłata zaksięgowana dekretem {int(powiazana['dekret_id'])} zdjęła {kwota_powiazana} zł. "
+                                f"Najpierw storno dekretu {int(powiazana['dekret_id'])}, potem domknięcie."
+                            ),
+                        )
+                    )
+                    continue
                 if rozrachunek.pozostalo < kwota_powiazana:
                     pominiete.append(
                         PominietaPozycja(

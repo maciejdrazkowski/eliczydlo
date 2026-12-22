@@ -92,6 +92,11 @@ wpłaty drugi raz. Dopóki dekret wpłaty jest czynny, nie powstaje drugi. Po st
 domknięcie zapisuje nowy dekret, a jeśli stornowany dekret miał czynną różnicę kursową, odmawia
 do jej storna.
 
+Dekret czynny blokuje też cofnięcie przypisania w wyciągu (`bank cofnij-przypisanie`): najpierw storno
+dekretu wpłaty, potem cofnięcie, inaczej ta sama wpłata zdjęłaby dług drugi raz pod inną fakturą. Domknięcie
+pomija pozycję, której czynny dekret zdjął dług innej faktury albo innej kwoty niż przydział, i podaje
+polecenie storna tego dekretu.
+
 ## Kto księguje dekret i bilans
 
 - Dekret, storno, bilans otwarcia i stawka amortyzacji bilansowej: okno (`gui/screens/ksiegi_dziennik.py`),

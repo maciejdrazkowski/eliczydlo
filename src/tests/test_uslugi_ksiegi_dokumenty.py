@@ -35,8 +35,10 @@ from typing import Any
 import httpx
 import pytest
 
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import (
+    BankError,
     BazaError,
     BladFormularzaFakturyError,
     FakturyError,
@@ -3129,3 +3131,79 @@ def test_rozdzielona_wplata_domyka_kazda_fakture_osobno(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 4
     assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
     ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+
+
+def test_cofniecie_przypisania_odmawia_przy_czynnym_dekrecie_do_storna(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 2 recenzji W53. Wpłata 1230,00 zł zdjęła dług faktury dekretem na konto 130. Po cofnięciu rozliczenia
+    dekret nadal jest czynny, więc cofnięcie przypisania odmawia i nic nie zmienia. Po stornie dekretu cofnięcie przechodzi,
+    a ponowne przypisanie i domknięcie księgują wpłatę raz: saldo konta 130 równa się kwocie wyciągu.
+    Bez poprawki cofnięcie przechodziło przy czynnym dekrecie, a ponowne domknięcie księgowało drugi raz: saldo 2460,00 zł.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+    pierwszy = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+    dekret_id = pierwszy.domkniete[0].dekret_id
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=pierwszy.domkniete[0].rozliczenie_id)
+
+    with pytest.raises(BankError) as blad:
+        bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
+
+    assert blad.value.kod == "bank.cofniecie_dekret_czynny"
+    assert f"storno dekretu {dekret_id}" in str(blad.value)
+    assert conn.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == (
+        faktura_id
+    )
+    assert _saldo_konta_grosze(conn, "130") == 123000
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno"),
+        dekret_id=dekret_id,
+        data_zaksiegowania=date(2027, 3, 25),
+        opis="Storno wpłaty z wyciągu",
+    )
+    assert _saldo_konta_grosze(conn, "130") == 0
+
+    bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id)
+    bank_dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+    ponownie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert len(ponownie.domkniete) == 1
+    assert ponownie.pominiete == ()
+    assert _saldo_konta_grosze(conn, "130") == 123000
+
+
+def test_domkniecie_pomija_pozycje_z_czynnym_dekretem_innej_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 2 recenzji W53. Dekret wpłaty zdjął dług faktury A, a pozycja została wskazana na fakturę B bez
+    cofnięcia dekretu (stan sprzed poprawki). Domknięcie nie księguje drugiego dekretu pod B: pomija pozycję z
+    poleceniem storna dekretu A. Dług B i saldo konta 130 zostają bez zmian.
+    """
+    cfg, conn = spolka
+    faktura_a = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
+    faktura_b = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
+    for faktura_id in (faktura_a, faktura_b):
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+        )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_a)
+    pierwszy = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+    dekret_id = pierwszy.domkniete[0].dekret_id
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=pierwszy.domkniete[0].rozliczenie_id)
+    conn.execute("UPDATE wyciag_pozycja SET faktura_sprzedazy_id = ? WHERE id = ?", (faktura_b, pozycja_id))
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert wynik.domkniete == ()
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_id]
+    assert f"storno dekretu {dekret_id}" in wynik.pominiete[0].powod
+    assert _saldo_konta_grosze(conn, "130") == 123000
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_dekret_wplaty").fetchone()[0] == 1

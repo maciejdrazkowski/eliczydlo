@@ -1273,7 +1273,8 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
     Odmawia przed jakimkolwiek zapisem, gdy przypisanie jest już w księgach: pozycja ma rozliczenie rozrachunku
     (`bank.cofniecie_rozliczone`, z poleceniem `ksiegi rozrachunki cofnij`), a jej faktura ma późniejszą płatność
     przy pozycji z różnicą kursową (`bank.cofniecie_inna_zaplata`). Cofnięcie zdejmuje tylko przypisanie w wyciągu,
-    nie zapis w księgach."""
+    nie zapis w księgach. Odmawia też, gdy pozycja ma czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`): najpierw
+    storno tego dekretu, bo księgi już zdjęły dług tą wpłatą."""
     conn.row_factory = sqlite3.Row
     with transakcja(conn):
         pozycja = conn.execute(
@@ -1322,6 +1323,22 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 f"rozliczenie poleceniem `ksiegi rozrachunki cofnij --rozliczenie {rozliczenie['id']}` (zapisów nie rusza) "
                 "i storno wpłaty w księgach, potem cofnij przypisanie.",
                 kod="bank.cofniecie_rozliczone",
+            )
+        # Czynny dekret wpłaty (albo jego różnica kursowa) znaczy, że księgi już zdjęły dług tą wpłatą.
+        # Przypisanie zdjęte teraz i ponowne domknięcie pod inną fakturą zaksięgowałoby wpłatę drugi raz.
+        dekret = conn.execute(
+            "SELECT d.id AS id FROM wyciag_pozycja_dekret_wplaty AS l "
+            "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+            "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "ORDER BY d.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+        if dekret is not None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} ma czynny dekret wpłaty {dekret['id']}, więc księgi już zdjęły "
+                "dług tą wpłatą i przypisania nie cofa się. Najpierw storno dekretu "
+                f"{dekret['id']} (`ksiegi dekret storno --dekret {dekret['id']}`), potem cofnij przypisanie.",
+                kod="bank.cofniecie_dekret_czynny",
             )
         roznice_kursowe.cofnij_pare(conn, pozycja_id)
         # Cofnięta para zostaje trwale zapamiętana, żeby automat jej ponownie nie zatwierdził (migracja 0353).
