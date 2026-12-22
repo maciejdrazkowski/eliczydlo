@@ -1988,6 +1988,39 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> bool:
+    """Czy ta lista niesie wpłaty PPK za umowę. Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia
+    roku cyklu (art. 23 ust. 6 ustawy o PPK), chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat
+    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie wymaga wniosku złożonego do końca lutego
+    (ust. 9), a program wniosku nie zapisuje, więc nie zgaduje i odmawia."""
+    if umowa.ppk == "uczestniczy":
+        return True
+    if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
+        return False
+    wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
+    if data_wyplaty < wznowienie:
+        return False
+    koniec_okna = wznowienie - timedelta(days=1)
+
+    def ukonczyl_w_oknie(lata: int) -> bool:
+        return obliczenia.wiek_na_dzien(urodzenie, koniec_okna) >= lata > obliczenia.wiek_na_dzien(
+            urodzenie, umowa.ppk_rezygnacja
+        )
+
+    if ukonczyl_w_oknie(70):
+        return False
+    if ukonczyl_w_oknie(55):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id}: uczestnik PPK ukończył 55 lat po rezygnacji z {umowa.ppk_rezygnacja:%d.%m.%Y}, "
+            f"a wpłaty wracają od {wznowienie:%d.%m.%Y}. Przy takim wieku wpłaty idą tylko na wniosek złożony "
+            "do końca lutego (art. 23 ust. 9 ustawy o PPK), a program nie zapisuje wniosku. Gdy wniosek jest, "
+            "zmień umowę na uczestnictwo PPK (skoryguj, ppk uczestniczy, bez daty rezygnacji). Gdy wniosku nie "
+            "ma, nie dopisuj tej umowy do listy z wypłatą od tego miesiąca.",
+            kod="place.ppk",
+        )
+    return True
+
+
 def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
     Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
@@ -2135,6 +2168,7 @@ def _licz_pozycje(
     podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    ppk_uczestniczy = _ppk_uczestniczy_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
@@ -2173,7 +2207,7 @@ def _licz_pozycje(
             brutto=przychod,
             wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
             zakres=umowa.zakres,
-            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            ppk_uczestniczy=ppk_uczestniczy,
         )
     )
     if (ryczalt or nierezydent) and przychod_ppk:
@@ -2306,7 +2340,7 @@ def _licz_pozycje(
             zwolniony_zasilek_152_154=zasilek_zw_152,
             ryczalt=ryczalt,
             ryczalt_nierezydent=nierezydent,
-            ppk_uczestniczy=umowa.ppk == "uczestniczy",
+            ppk_uczestniczy=ppk_uczestniczy,
             ppk_przychod=przychod_ppk,
             natura=natura,
             autorskie=autorskie,
