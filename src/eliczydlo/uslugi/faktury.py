@@ -624,6 +624,7 @@ def dokoncz_ksiegowanie(
                     "brak_kpir": faktura.brak_kpir,
                     "brak_rejestru_vat": faktura.brak_rejestru_vat,
                 },
+                encja_id=faktura.faktura_id,
             )
 
             if data_z_xml is not None:
@@ -1383,6 +1384,7 @@ def wystaw_i_zaksieguj(
                         "nr_ksef": wynik.nr_ksef,
                         "status_ksef": wynik.status,
                     },
+                    encja_id=wynik.faktura_id,
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
@@ -1984,6 +1986,7 @@ def koryguj_i_zaksieguj(
                         "status_ksef": wynik.status,
                         "koryguje": numer_korygowanej,
                     },
+                    encja_id=wynik.faktura_id,
                 )
                 conn.execute(
                     "UPDATE faktura_sprzedazy SET sciezka_pdf = ? WHERE id = ?",
@@ -2023,6 +2026,7 @@ def koryguj_i_zaksieguj(
                     conn,
                     operacja="faktura_korygujaca_zaksiegowana",
                     encja="faktura_sprzedazy",
+                    encja_id=wynik.faktura_id,
                     dane_po={
                         "faktura_id": wynik.faktura_id,
                         "numer": wynik.numer,
