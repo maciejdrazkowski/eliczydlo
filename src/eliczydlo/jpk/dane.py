@@ -690,8 +690,7 @@ def zbierz(
             (okres,),
         ).fetchall()
     ]
-    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))

@@ -920,9 +920,13 @@ def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
 
 
 def wywoz_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+    conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
+
+    Metoda rozliczania (miesięczna albo kwartalna) bierze się z okresu powstania obowiązku danego wiersza, a nie
+    z `okres` pliku: po zmianie metody dostawa wypada w jednym okresie, wynikającym z metody, na którą przypadł
+    jej obowiązek, i nie znika ani nie wchodzi dwa razy.
 
     Dostawa, której pozycja wypada ze stawką krajową bez wpisanej stawki, nie wchodzi do JPK. Odmowa dotyczy
     całej dostawy (faktury), a komunikat podaje pozycje do uzupełnienia.
@@ -939,6 +943,7 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         czesc_wywozu: dict[str, Decimal] | None = None
+        kwartalny = okres_kwartalny(conn, w["okres"])
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue

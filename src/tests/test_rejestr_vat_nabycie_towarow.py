@@ -25,6 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -369,6 +370,60 @@ def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
     pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
     assert pola["P_19"] == "1000"
     assert pola["P_20"] == "230"
+
+
+def test_zmiana_z_kwartalnej_na_miesieczna_dostawa_bez_dowodu_wypada_raz_w_czerwcu(cfg_i_baza):
+    # WDT 1000 zł z 10.01.2027 bez dowodu, stawka krajowa 23 %. Do 31.03.2027 podatnik rozlicza się kwartalnie,
+    # od 1.04.2027 miesięcznie. Metoda okresu powstania obowiązku (styczeń w kwartale I) wykazuje dostawę w kolejnym
+    # kwartale, czyli w czerwcu. Metoda czerwca (miesięczna) tego nie zmienia. Bez poprawki czerwiec nie wykazuje
+    # niczego, bo kwartalność bierze się z okresu pliku, a nie z wiersza.
+    # 1000 x 23 % = 230,00 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 4, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        metoda_kasowa=False,
+    )
+    faktura = _faktura(conn, 1, data="2027-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert jpk_dane.zbierz(conn, "2027-06").k_19 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2027-06").k_20 == Decimal("230.00")
+    assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2027-04").k_19 == Decimal("0")
+
+
+def test_zmiana_z_miesiecznej_na_kwartalna_dostawa_bez_dowodu_wypada_raz_w_grudniu(cfg_i_baza):
+    # WDT 1000 zł z 10.10.2026 bez dowodu, stawka krajowa 23 %. Do 31.12.2026 podatnik rozlicza się miesięcznie,
+    # od 1.01.2027 kwartalnie. Metoda miesięczna wykazuje dostawę w grudniu (październik + 2 miesiące). Kwartalna
+    # metoda marca 2027 nie może jej wykazać drugi raz. Bez poprawki marzec wykazuje 1000 zł, bo metoda bierze się
+    # z okresu pliku (kwartalny), a dostawa wypada z metody miesięcznej.
+    # 1000 x 23 % = 230,00 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        metoda_kasowa=False,
+    )
+    faktura = _faktura(conn, 1, data="2026-10-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+    assert jpk_dane.zbierz(conn, "2026-12").k_19 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2026-12").k_20 == Decimal("230.00")
+    assert jpk_dane.zbierz(conn, "2026-10").k_19 == Decimal("0")
+    assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
 
 
 def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
