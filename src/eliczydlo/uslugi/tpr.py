@@ -3,8 +3,10 @@
 Tor JDG/PIT: w roku R istnieje co najmniej jeden wiersz `rejestr_vat_sprzedaz`
 ze znacznikiem `tp = 1` (nabywca powiązany) → pozycja z terminem 30.11.R+1.
 Brak takiego wiersza → pozycji nie ma. Podstawa prawna i zastrzeżenia:
-komentarz przy `terminarz.model.tpr_jdg`. Rok bierze się z `okres` wiersza
-(rok obowiązku podatkowego wg daty sprzedaży).
+komentarz przy `terminarz.model.tpr_jdg`. Rok bierze się z daty sprzedaży (a bez niej
+wystawienia), nie z `okres` wiersza: okres VAT przesuwa się na wystawienie, a przychód PIT
+powstaje w dacie wykonania (art. 14 ust. 1c), więc faktura wykonana w grudniu i wystawiona
+w styczniu należy do roku wykonania.
 
 Tor spółki (księgi handlowe, CIT): okres obrotowy, w którym jest sprzedaż
 z `tp = 1`, daje pozycję z terminem koniec jedenastego miesiąca po `data_do`
@@ -40,9 +42,10 @@ __all__ = [
 
 def lata_ze_znacznikiem_tp(conn: sqlite3.Connection) -> list[int]:
     """Lata (rosnąco), w których sprzedaż ma choć jeden wiersz z `tp = 1`
-    faktury innej niż korygująca."""
+    faktury innej niż korygująca. Rok z tej samej daty co `daty_sprzedazy_tp`."""
     wiersze = conn.execute(
-        "SELECT DISTINCT substr(r.okres, 1, 4) FROM rejestr_vat_sprzedaz r "
+        "SELECT DISTINCT substr(COALESCE(r.data_sprzedazy, r.data_wystawienia), 1, 4) "
+        "FROM rejestr_vat_sprzedaz r "
         "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
         "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL ORDER BY 1"
     ).fetchall()

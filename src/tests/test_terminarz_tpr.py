@@ -201,6 +201,21 @@ def test_spolka_koniec_jedenastego_miesiaca_to_ostatni_dzien_miesiaca(koniec, oc
     assert [d for d, _ in tpr_spolka([("x", koniec)])] == [oczekiwany]
 
 
+def test_rok_tp_z_daty_sprzedazy_a_nie_z_okresu_vat(conn):
+    # Usługa z TP wykonana 20.12.2026, wystawiona 10.01.2027: okres VAT to 2027-01, ale
+    # przychód PIT jest w 2026, więc pozycja TPR to 30.11.2027 (wtorek), a nie 30.11.2028.
+    fid = _wstaw(conn, "2027-01", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2027-01-10', "
+        "data_sprzedazy = '2026-12-20' WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30)]
+    assert date(2027, 11, 30).weekday() == 1
+
+
 def test_termin_przypadajacy_w_weekend_jest_przesuwany():
     # Rok 2029: 30.11.2030 to sobota -> poniedziałek 2.12.2030.
     assert date(2030, 11, 30).weekday() == 5
