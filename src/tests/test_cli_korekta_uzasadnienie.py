@@ -70,6 +70,12 @@ def _zloz(conn, rodzaj: str, okres: str) -> None:
     )
 
 
+def _nadwyzka_zero(plik: Path, okres: str) -> None:
+    """P_39 za `okres` wpisuje człowiek z deklaracji złożonej poza programem. Program nie zgaduje tej kwoty,
+    a deklaracji za poprzedni okres w programie nie ma, więc test wpisuje zero jawnie."""
+    assert main(["--config", str(plik), "jpk", "nadwyzka-otwarcia", "--okres", okres, "--kwota", "0"]) == 0
+
+
 # --- PIT-36L -----------------------------------------------------------------
 
 
@@ -82,6 +88,7 @@ def test_cli_jpk_v7k_zwrot_wypisuje_p_54(tmp_path, capsys):
     fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
     conn.close()
+    _nadwyzka_zero(plik, "2026-12")
 
     kod = main(
         ["--config", str(plik), "jpk", "v7k", "--okres", "2026-12", "--zwrot", "rozliczeniowy-25"]
@@ -166,6 +173,7 @@ def test_cli_jpk_v7m_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_pat
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
     conn.close()
+    _nadwyzka_zero(plik, "2026-10")
 
     kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-10"])
 
@@ -182,6 +190,7 @@ def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
     conn.close()
+    _nadwyzka_zero(plik, "2026-10")
 
     kod = main(
         [
