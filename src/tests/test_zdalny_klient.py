@@ -653,7 +653,7 @@ def test_argumenty_niepasujace_do_adaptera_to_odmowa_z_kodem(st: Stanowisko) -> 
 def test_adapter_lokalny_i_nieznany_to_odmowa_w_oknie_bez_ssh(st: Stanowisko) -> None:
     klient = st.klient()
     with pytest.raises(OknoError):
-        klient.wykonaj(NIP_TESTOWY, "pobierz_dane_pulpitu", (2026,), powod="t")
+        klient.wykonaj(NIP_TESTOWY, "pobierz_dane_pulpitu_z_kopii", (2026,), powod="t")
     with pytest.raises(OknoError):
         klient.wykonaj(NIP_TESTOWY, "nie_ma_takiego_adaptera", powod="t")
     assert st.wywolania_ssh() == []
