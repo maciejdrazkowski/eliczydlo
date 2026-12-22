@@ -312,3 +312,15 @@ def test_zero_nie_ustala_progu_liczbe_daje_kartoteka_art_61_ust_2():
     # Zero to brak liczby, nie wynik „ZUS wypłaca”: liczy ją usługa z kartoteki.
     with pytest.raises(NieprawidloweDaneError, match="dodatnia"):
         z.platnik_wyplaca_zasilki(0, na_dzien=NA_DZIEN)
+
+
+def test_przerwa_60_dni_laczy_niezdolnosci_w_okres_zasilkowy_a_61_nie():
+    # Art. 9 ust. 2 ustawy zasiłkowej: poprzednia niezdolność wchodzi do okresu zasiłkowego, gdy przerwa po niej nie
+    # przekracza 60 dni. Chorobowe 1.01-30.04.2026 to 120 dni. Nowy zasiłek od 30.06.2026 (przerwa 60 dni) łączy się
+    # z nim: 120 + 63 dni (30.06-31.08) = 183 > 182, więc odmowa. Od 1.07.2026 (przerwa 61 dni) poprzednia nie wchodzi:
+    # 63 dni (1.07-1.09) przechodzą.
+    wczesniej = [(date(2026, 1, 1), date(2026, 4, 30), None)]
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 6, 30), date(2026, 8, 31), None)
+    assert odmowa.value.kod == "place.okres_zasilkowy"
+    z.sprawdz_okres_zasilkowy(wczesniej, date(2026, 7, 1), date(2026, 9, 1), None)
