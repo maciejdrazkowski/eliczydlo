@@ -988,6 +988,22 @@ def zaksieguj_przychod_i_eksportuj(
             "bez poprawnego numeru zostaw --nr-ksef pusty.",
             kod="kpir.nr_ksef",
         )
+    # Kwota ma dwa miejsca po przecinku (K_7 w JPK_PKPiR to kwota grosze), a opis i numer dowodu to
+    # pola K_6 i K_4 o długości MAKS_OPIS_KPIR. Wpisu z takimi wartościami nie da się poprawić poleceniem,
+    # więc odmowa idzie przed zapisem.
+    if kwota_netto != kwota_netto.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Kwota {kwota_netto} ma więcej niż dwa miejsca po przecinku. Wpisz kwotę w złotych i groszach, "
+            "np. 1234,50.",
+            kod="kpir.kwota_dokladnosc",
+        )
+    for nazwa_pola, tekst in (("opis", opis), ("numer dowodu", nr_dowodu or "")):
+        if len(tekst) > kpir_model.MAKS_OPIS_KPIR:
+            raise NieprawidloweDaneError(
+                f"Pole „{nazwa_pola}” ma {len(tekst)} znaków, a KPiR przyjmuje {kpir_model.MAKS_OPIS_KPIR}. "
+                "Skróć je przed zapisem.",
+                kod="kpir.dlugosc_pola",
+            )
     # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
     # bo program nie zapisuje cudzego numeru z literówką.
     nip = nip_core.oczysc(nip_kontrahenta)
