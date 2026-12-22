@@ -2808,12 +2808,27 @@ def ustaw_chorobowa_wspolnika(
         )
     chorobowa = odpowiedz == "tak"
     with operacja(conn, kontekst), transakcja(conn):
+        przed = podatki_wspolnik.okres_do_zgloszenia(conn)
+        if przed.chorobowa is not None and przed.chorobowa != chorobowa:
+            # Odpowiedź zmienia składkę za każdy miesiąc okresu, także zapłacony albo zgłoszony w DRA. Program
+            # nie składa korekty DRA ani nie zapisuje zmiany od wybranego dnia, więc taką zmianę odmawia.
+            rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=przed.obowiazuje_od, do=przed.obowiazuje_do
+            )
+            if rozliczone:
+                raise NieprawidloweDaneError(
+                    f"Zmiana odpowiedzi o chorobową zmienia składkę za rozliczone miesiące {', '.join(rozliczone)} "
+                    "(wpłacona składka albo złożona DRA). Program nie składa korekty DRA, więc nic się nie zmienia; "
+                    "zmianę zrób korektą DRA poza programem.",
+                    kod="podatki.korekta_dra_bez_potwierdzenia",
+                )
         id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_chorobowa",
             encja="okres_wspolnika",
             encja_id=id_okresu,
+            dane_przed={"chorobowa": przed.chorobowa},
             dane_po={"chorobowa": chorobowa},
         )
         return id_okresu

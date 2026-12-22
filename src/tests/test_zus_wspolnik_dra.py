@@ -20,12 +20,14 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
-from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_ZUS_PLATNIKA
+from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZAJ_SKLADKI_ZUS_PLATNIKA
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.conftest import XSD_DIR
+from tests.conftest import XSD_DIR, kontekst_testowy
 from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
 
 
@@ -157,6 +159,33 @@ def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_
     conn.close()
     assert (tak.podstawa, tak.chorobowe) == (Decimal("5652.00"), Decimal("138.47"))
     assert nie.chorobowe == Decimal("0.00")
+
+
+def test_zmiana_chorobowej_po_oplaceniu_miesiaca_odmawia_i_nic_nie_zmienia(tmp_path, przecietne_2026):
+    """Odpowiedź „tak” już jest, a wrzesień wspólnika ma wpłatę składek. Zmiana na „nie” przeliczyłaby zapłacony
+    miesiąc bez korekty DRA, więc usługa odmawia, wymienia miesiąc i nie zapisuje niczego do okresu ani do dziennika."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 10, 10),
+        okres="2026-09",
+        kwota=Decimal("1000.00"),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg, conn, kontekst=kontekst_testowy("chorobowa"), chorobowa_tekst="nie"
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-09" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    conn.close()
 
 
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):

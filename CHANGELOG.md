@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zmiana odpowiedzi o dobrowolną chorobową wspólnika nie przelicza już zapłaconych ani zgłoszonych w DRA miesięcy po cichu; program odmawia i wymienia te miesiące.
 - Zaliczka ryczałtu za rok po złożeniu PIT-28 nie da się usunąć ani dopisać, a miesiąc startu w połowie miesiąca dostaje formę i sposób zaliczek z dnia startu, jak składka i krok 6.
 - Składka zdrowotna za miesiąc po zakończeniu działalności kończyła się błędem strony; teraz program odmawia czytelnie, a zaliczka PIT za taki miesiąc też nie jest liczona.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
