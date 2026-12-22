@@ -1415,8 +1415,12 @@ def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres
 
 def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
     """Krok 4 bez PIT: sam VAT z `_kwoty_vat_wg_metody`. Spółka cywilna ma tylko ten składnik, bo PIT
-    i składkę płacą wspólnicy (art. 8 ust. 1 ustawy o PIT)."""
-    kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
+    i składkę płacą wspólnicy (art. 8 ust. 1 ustawy o PIT). Odmowa ewidencji VAT (nieaktualne obniżenie,
+    import usług bez prawa do odliczenia, brak P_39) blokuje krok z powodem, a nie wychodzi jako wyjątek."""
+    try:
+        kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
+    except BladProgramuError as blad:
+        return "Zablokowane", str(blad)
     if kwota_vat is None:
         return "Zablokowane", zastrzezenie
     return "Zakończone", ""
