@@ -273,6 +273,35 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
+def _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn):
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for kod, od, do in (("05 10 00", date(2026, 1, 1), date(2026, 12, 31)), ("05 70 00", date(2027, 1, 1), None)):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+    conn.commit()
+
+
+def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
+    """Zmiana tytułu 05 10 na 05 70 od 1.01.2027: ZWUA dotyczy zakończonego 05 10 (ostatni dzień 31.12.2026), a nie
+    otwartego 05 70. Ręcznie: wyrejestrowanie od 1.01.2027, termin 7.01.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn)
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))
+
+    assert wynik.kod_tytulu.replace(" ", "") == "051000"
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
 def _zlecenie_z_chorobowym(cfg, conn, kontekst) -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
