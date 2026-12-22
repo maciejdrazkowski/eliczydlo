@@ -36,7 +36,7 @@ O zmianach u źródła powiadamiają trzy workflow w `.github/workflows/`: dwa p
 zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
 
 - `czujka-wzory.yml`: w poniedziałki (04:37 UTC) i na żądanie. Porównuje każdy plik `*.xsd` z tego
-  katalogu z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
+  katalogu, poza `xmldsig-core-schema.xsd` (lista `BEZ_ADRESU` w `src/scripts/sprawdz_wzory.py`), z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
   `src/scripts/sprawdz_wzory.py`) i czyta indeksy nowych wariantów: identyfikatory CRD rodziny
   JPK_V7M i JPK_V7K na stronie KAS „Struktury JPK”, załączniki XSD na stronie „Struktury JPK
   w podatkach dochodowych”, katalogi schematów FA i UPO w `CIRFMF/ksef-api` oraz wersje
