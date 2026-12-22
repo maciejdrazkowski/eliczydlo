@@ -1592,8 +1592,9 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
 # kartoteki: okres ubezpieczenia właściciela albo umowa z list płac. Program tworzy plik w `dane/eksport/`
 # i niczego nie wysyła. Wysyłkę i wpis w rejestrze złożeń (`zlozenia dodaj`) robi człowiek.
 
-#: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: nowe zgłoszenie, ZZA: zgłoszenie zmiany
-#: tytułu; wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia).
+#: Rodzaje zgłoszenia osoby do ubezpieczeń z kartoteki (ZUA: zgłoszenie do ubezpieczeń społecznych i zdrowotnego,
+#: ZZA: tylko ubezpieczenie zdrowotne). Zmiana tytułu to ZWUA z ostatnim dniem starego tytułu, a potem ZUA albo ZZA
+#: z nowym (art. 36 ust. 14 u.s.u.s.); wybór rodzaju robi człowiek, bo program nie zna przyczyny zgłoszenia.
 RODZAJE_ZGLOSZENIA_OSOBY = kedu.RODZAJE_ZGLOSZEN
 #: Wszystkie rodzaje zgłoszeń ZUS, które wybiera okno i strona. ZPA idzie tylko dla spółki (`zgloszenie_platnika_zpa`).
 RODZAJE_ZGLOSZEN_ZUS = (*RODZAJE_ZGLOSZENIA_OSOBY, "ZWUA", "ZPA")

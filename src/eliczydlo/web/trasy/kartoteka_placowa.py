@@ -1223,7 +1223,7 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
     return {
         "rodzaje": [
             ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
-            ("ZZA", "ZZA (zgłoszenie zmiany tytułu)"),
+            ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
             *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
