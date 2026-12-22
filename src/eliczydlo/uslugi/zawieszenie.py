@@ -109,6 +109,20 @@ def _nakladajace(
     return [_z_wiersza(w) for w in wiersze]
 
 
+def nachodzace_na_okres(
+    conn: sqlite3.Connection, od: date, do: date | None
+) -> Zawieszenie | None:
+    """Pierwsze zawieszenie nachodzące na okres od `od` do `do` (`None` = bezterminowo) albo `None`."""
+    nakladajace = _nakladajace(conn, od, do)
+    return nakladajace[0] if nakladajace else None
+
+
+def opis_zakresu(zawieszenie: Zawieszenie) -> str:
+    """„od 1.03.2027 do 31.03.2027” albo „bezterminowo”, do komunikatów odmowy."""
+    koniec = f"do {zawieszenie.do.isoformat()}" if zawieszenie.do else "bezterminowo"
+    return f"od {zawieszenie.od.isoformat()} {koniec}"
+
+
 def _pracownicy_w_okresie(
     conn: sqlite3.Connection, od: date, do: date | None
 ) -> list[place_kartoteka.UmowaPlacowa]:
@@ -178,7 +192,7 @@ def sprawdz(
     if rejestr == REJESTR_KRS:
         if do is None:
             raise NieprawidloweDaneError(
-                "Zawieszenie spółki w KRS ma koniec: podaj datę wznowienia, najdalej "
+                "Zawieszenie spółki w KRS ma koniec: podaj ostatni dzień zawieszenia (dzień przed wznowieniem), najdalej "
                 f"{MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy od początku (art. 23 ust. 2 "
                 "ustawy Prawo przedsiębiorców). Bezterminowe zawieszenie spółki nie istnieje."
             )
@@ -187,7 +201,7 @@ def sprawdz(
             raise NieprawidloweDaneError(
                 f"Zawieszenie spółki w KRS trwa najdłużej {MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy "
                 f"(art. 23 ust. 2 ustawy Prawo przedsiębiorców). Koniec {do.isoformat()} jest po "
-                f"{najdalej.isoformat()}. Wpisz wcześniejszą datę wznowienia."
+                f"{najdalej.isoformat()}. Wpisz wcześniejszy ostatni dzień zawieszenia."
             )
     nakladajace = _nakladajace(conn, od, do)
     if nakladajace:
@@ -224,7 +238,8 @@ def dodaj(
     do_tekst: str | None,
     podstawa: str,
 ) -> int:
-    """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` pusty
+    """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` to ostatni
+    dzień zawieszenia, włącznie; dzień wznowienia do niego się nie wlicza. Pusty `do_tekst`
     znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec)."""
     rejestr = _wymagaj_rejestru(cfg)
     od = _parsuj_date(od_tekst, "Od")
@@ -271,6 +286,61 @@ def usun(
             encja="okres_zawieszenia",
             encja_id=zawieszenie_id,
             dane_przed={"od": wiersz[0], "do": wiersz[1], "podstawa": wiersz[2], "rejestr": wiersz[3]},
+        )
+
+
+def wznow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    *,
+    data_wznowienia_tekst: str,
+) -> None:
+    """Wznowienie wykonywania działalności w zawieszeniu wpisanym do rejestru (art. 24 ust. 2-3
+    ustawy Prawo przedsiębiorców). Dzień wznowienia do okresu się nie wlicza, więc `do` staje się
+    dniem przed nim. Zawieszenie bezterminowe dostaje koniec, a okres tylko się skraca. Zmiana trafia
+    do dziennika z wartością poprzednią; przychody kasowe zostają bez zmian."""
+    _wymagaj_rejestru(cfg)
+    wznowienie = _parsuj_date(data_wznowienia_tekst, "Data wznowienia")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT od, do, rejestr FROM okres_zawieszenia WHERE id = ?", (zawieszenie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma okresu zawieszenia nr {zawieszenie_id}.")
+        od = date.fromisoformat(wiersz[0])
+        stary_do = date.fromisoformat(wiersz[1]) if wiersz[1] else None
+        nowy_do = wznowienie - timedelta(days=1)
+        if nowy_do < od:
+            raise NieprawidloweDaneError(
+                f"Wznowienie {wznowienie.isoformat()} nie może być w dniu początku zawieszenia "
+                f"{od.isoformat()} ani przed nim. Wpisz dzień po {od.isoformat()}."
+            )
+        if stary_do is not None and nowy_do > stary_do:
+            raise NieprawidloweDaneError(
+                f"Wznowienie {wznowienie.isoformat()} jest po końcu zawieszenia nr {zawieszenie_id} "
+                f"({stary_do.isoformat()}). Wznowienie tylko skraca zawieszenie."
+            )
+        dni = (nowy_do - od).days + 1
+        minimum = minimalny_okres_dni(od)
+        if dni < minimum and not _pelny_luty(od, nowy_do):
+            podstawa_ustawy = "art. 23 ust. 2" if wiersz[2] == REJESTR_KRS else "art. 23 ust. 1"
+            raise NieprawidloweDaneError(
+                f"Zawieszenie od {od.isoformat()} do wznowienia trwałoby {dni} dni, a najkrótsze "
+                f"to {minimum} dni ({podstawa_ustawy} ustawy Prawo przedsiębiorców). Najwcześniejsze "
+                f"wznowienie: {(od + timedelta(days=minimum)).isoformat()}."
+            )
+        conn.execute(
+            "UPDATE okres_zawieszenia SET do = ? WHERE id = ?", (nowy_do.isoformat(), zawieszenie_id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zawieszenie_wznowione",
+            encja="okres_zawieszenia",
+            encja_id=zawieszenie_id,
+            dane_przed={"do": wiersz[1]},
+            dane_po={"do": nowy_do.isoformat(), "wznowienie": wznowienie.isoformat()},
         )
 
 

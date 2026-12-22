@@ -67,6 +67,7 @@ from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import zamkniecie_okresu
+from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
@@ -667,6 +668,20 @@ def opis_wymiaru(umowa: kartoteka.UmowaPlacowa) -> str:
     return umowa.wymiar_etatu
 
 
+def _sprawdz_zawieszenie_umowy(conn: sqlite3.Connection, od: date, do: date | None) -> None:
+    """Art. 22 ustawy Prawo przedsiębiorców: w zawieszeniu nie ma pracownika. Umowa o pracę,
+    która nachodzi na zawieszenie, nie zostaje wpisana, bo DRA i składki za nią zniknęyby po cichu."""
+    zawieszenie = uslugi_zawieszenie.nachodzace_na_okres(conn, od, do)
+    if zawieszenie is None:
+        return
+    raise NieprawidloweDaneError(
+        f"Umowa o pracę od {od.isoformat()} nachodzi na zawieszenie działalności "
+        f"{uslugi_zawieszenie.opis_zakresu(zawieszenie)} (nr {zawieszenie.id}). Przedsiębiorca "
+        "w zawieszeniu nie może zatrudniać pracownika (art. 22 ustawy Prawo przedsiębiorców). "
+        "Wznów działalność (`podatki zawieszenie wznow`) albo wpisz umowę od dnia po wznowieniu."
+    )
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -731,6 +746,8 @@ def zapisz_umowe_placowa(
         _sprawdz_nakladanie(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dra(conn, przed=None, po=(pola.od, pola.do))
+    if rodzaj == "umowa_o_prace":
+        _sprawdz_zawieszenie_umowy(conn, pola.od, pola.do)
 
     with operacja(conn, kontekst), transakcja(conn):
         try:

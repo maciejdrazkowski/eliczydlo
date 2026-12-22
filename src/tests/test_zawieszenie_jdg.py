@@ -68,6 +68,35 @@ def _wpisz(conn, od: str, do: str | None) -> None:
     )
 
 
+def test_krs_koniec_pytany_jako_ostatni_dzien_nie_jako_wznowienie(miesieczny):
+    """Art. 24 ust. 3 ustawy Prawo przedsiębiorców: skutki trwają do dnia przed wznowieniem, więc pole
+    `do` to ostatni dzień zawieszenia. Od 1.07.2026 najdalej 24 miesiące, czyli do 30.06.2028 włącznie.
+    Komunikaty mają pytać o ostatni dzień, bo wpisana data wznowienia zawiesza o jeden dzień za długo."""
+    _cfg, conn = miesieczny
+    uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), date(2028, 6, 30), "wpis KRS", "krs")
+    with pytest.raises(NieprawidloweDaneError, match="ostatni dzień zawieszenia"):
+        uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), date(2028, 7, 1), "wpis KRS", "krs")
+    with pytest.raises(NieprawidloweDaneError, match="ostatni dzień zawieszenia"):
+        uslugi_zawieszenie.sprawdz(conn, date(2026, 7, 1), None, "wpis KRS", "krs")
+
+
+def test_wznowienie_konczy_bezterminowe_zawieszenie_dniem_przed_wznowieniem(miesieczny, kontekst):
+    """Art. 24 ust. 2 ustawy Prawo przedsiębiorców: skutki trwają do dnia przed wznowieniem.
+    Zawieszenie bezterminowe od 14.07.2026 wznowione 1.09.2026 kończy się 31.08.2026: 14.07-31.08
+    to 18 + 31 = 49 dni, powyżej minimum 30. Wznowienie 20.07.2026 dałoby 6 dni, więc odmowa,
+    a najwcześniejsze wznowienie to 13.08.2026 (14.07 + 30 dni). Odmowa nic nie zmienia w bazie."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-07-14", None)
+    zawieszenie_id = conn.execute("SELECT id FROM okres_zawieszenia").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="2026-08-13"):
+        uslugi_zawieszenie.wznow(cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst="2026-07-20")
+    assert conn.execute("SELECT do FROM okres_zawieszenia").fetchone()[0] is None
+
+    uslugi_zawieszenie.wznow(cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst="2026-09-01")
+    assert conn.execute("SELECT do FROM okres_zawieszenia").fetchone()[0] == "2026-08-31"
+
+
 def test_baza_odrzuca_nakladanie_okresow(miesieczny):
     _cfg, conn = miesieczny
     _wpisz(conn, "2027-02-01", "2027-03-31")

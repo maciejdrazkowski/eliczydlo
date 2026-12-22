@@ -79,6 +79,22 @@ def _dzien(miesiac: int, dzien: int) -> str:
     return f"{2026}-{miesiac:02d}-{dzien:02d}"
 
 
+def test_umowa_o_prace_nachodzaca_na_zawieszenie_odmawia_przed_zapisem(tmp_path, conn, kontekst):
+    """Art. 22 ustawy Prawo przedsiębiorców: w zawieszeniu nie ma pracownika. Zawieszenie
+    od 1.03.2026 do 31.03.2026 (wpis wprost do bazy). Umowa od 10.03.2026 nachodzi na nie:
+    odmowa przed zapisem, zero wierszy. Umowa od 1.04.2026 nie nachodzi: zapisuje się."""
+    cfg = _cfg(tmp_path)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-03-01', '2026-03-31', 'wniosek testowy')"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zawieszenie"):
+        _umowa(cfg, conn, kontekst, od="2026-03-10", do="2026-04-30")
+    assert _liczba(conn, "umowa_placowa") == 0
+
+    _umowa(cfg, conn, kontekst, od="2026-04-01")
+    assert _liczba(conn, "umowa_placowa") == 1
+
+
 def _liczba(conn, tabela: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
 

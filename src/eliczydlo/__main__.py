@@ -3685,6 +3685,15 @@ def _polecenie_podatki_zawieszenie(args: argparse.Namespace) -> int:
                 cfg, conn, _kontekst(cfg, f"podatki zawieszenie usun {args.id}"), args.id
             )
             print(f"Usunięto zawieszenie nr {args.id}.")
+        elif args.zawieszenie_polecenie == "wznow":
+            uslugi_zawieszenie.wznow(
+                cfg,
+                conn,
+                _kontekst(cfg, f"podatki zawieszenie wznow nr {args.id}"),
+                args.id,
+                data_wznowienia_tekst=args.data_wznowienia,
+            )
+            print(f"Wznowiono działalność w zawieszeniu nr {args.id} od {args.data_wznowienia}.")
         elif args.zawieszenie_polecenie == "ustaw-kasowe":
             uslugi_zawieszenie.ustaw_przychody_kasowe(
                 cfg,
@@ -18369,6 +18378,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zawieszenie_sub.add_parser("lista", help="pokaż wpisane okresy zawieszenia")
     zawieszenie_usun = zawieszenie_sub.add_parser("usun", help="usuń błędnie wpisany okres")
     zawieszenie_usun.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow = zawieszenie_sub.add_parser(
+        "wznow", help="wznów działalność w zawieszeniu; okres kończy się dzień przed wznowieniem"
+    )
+    zawieszenie_wznow.add_argument("--id", required=True, type=int)
+    zawieszenie_wznow.add_argument(
+        "--data-wznowienia", required=True, metavar="RRRR-MM-DD", help="pierwszy dzień wykonywania działalności"
+    )
     zawieszenie_kasowe = zawieszenie_sub.add_parser(
         "ustaw-kasowe",
         help="odpowiedz, czy przychody i koszty okresu są z metody kasowej (art. 14c PIT)",
@@ -23437,6 +23453,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             if args.zawieszenie_polecenie == "dodaj":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "usun":
+                return _polecenie_podatki_zawieszenie(args)
+            if args.zawieszenie_polecenie == "wznow":
                 return _polecenie_podatki_zawieszenie(args)
             if args.zawieszenie_polecenie == "lista":
                 return _polecenie_podatki_zawieszenie(args)
