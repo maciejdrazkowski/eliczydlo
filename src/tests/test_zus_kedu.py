@@ -356,6 +356,8 @@ def test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca(tmp_path, m
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:X", namespaces=NS) == []
+    # Płatności biorą kwotę z tej samej ścieżki: IX.02 (432,54 zł zdrowotnej) minus zdrowotna właściciela = 0,00 zł.
+    assert uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("0.00")
     conn.close()
 
 

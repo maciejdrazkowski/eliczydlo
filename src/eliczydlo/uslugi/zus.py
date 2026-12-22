@@ -287,6 +287,9 @@ def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connecti
             "właściciela, więc płatności z DRA płatnika biorą ją z `dra-rca-kedu`.",
             kod="zus.dra_kedu_osoby",
         )
+    if wakacje_wlasciciela(cfg, conn, okres):
+        # DRA z dwoma raportami RCA idzie przez `dra_rca_kedu_platnika` (`dra_kedu`), więc kwota do zapłaty idzie z tych samych danych.
+        return kwota_dra_do_zaplaty(cfg, conn, okres, dzis)
     wynik = _zbuduj_dra(cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres), numer=1)
     return wynik.do_zaplaty - wynik.skladka
 
@@ -1126,7 +1129,6 @@ def _platnik_jdg(
         kod=tryb.kod_tytulu,
         wymiar=None,
         podstawa_er=tryb.podstawa_er,
-        przekroczenie_limitu=tryb.przekroczenie_limitu and not kod_wakacyjny,
         podstawa_chorobowa=tryb.podstawa_chorobowej,
         podstawa_wypadkowa=tryb.podstawa,
         emerytalne_ub=tryb.emerytalne - tryb.budzet_emerytalne,

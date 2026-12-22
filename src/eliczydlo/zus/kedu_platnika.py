@@ -59,7 +59,8 @@ Pola pomijane i dlaczego:
   EWD 2.27, Załącznik 1, s. 13). Wpłaty PPK idą do instytucji finansowej, nie do
   ZUS (art. 28 ust. 2 ustawy o PPK), więc w DRA p28 zostaje puste także przy `uczestniczy`;
 * RCA III.B p2 (informacja o przekroczeniu rocznej podstawy wymiaru składek, wartość 2 przy płatniku składek):
-  tylko gdy lista ograniczyła podstawę E i R tej osoby w miesiącu (`OsobaRca.przekroczenie_limitu`).
+  tylko gdy roczny limit 30-krotności ograniczył podstawę E i R tej osoby w miesiącu (`OsobaRca.przekroczenie_limitu`):
+  z listy płac pracownika albo w raporcie właściciela z budżetem za wakacje (przykłady 5 i 6 instrukcji).
 * pozostałe pola bloku III.B z zerową kwotą są pomijane: XSD ma je jako
   opcjonalne (minOccurs=0).
 """
