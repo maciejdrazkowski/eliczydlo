@@ -834,12 +834,25 @@ PESEL_WLASCICIELA = "75031500005"
 
 
 def _wspolnik_z_wlascicielem(
-    cfg, conn, kontekst, *, tytul: str | None, chorobowa: bool | None, etat: str | None = None
+    cfg, conn, kontekst, *, tytul: str | None, chorobowa: bool | None, etat: str | None = None,
+    jdg_do: date | None = None,
 ) -> None:
+    """Właściciel z okresem JDG 05 10 00 od 14.07.2026 (`jdg_do` to koniec JDG, bez niego trwa). Bez okresu JDG
+    `zapisz_okres` wspólnika odmawia (`_ma_jdg`), więc zgłoszenie nie dochodzi do testowanego kodu."""
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
     )
     assert uid is not None
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=jdg_do,
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana=None,
+        zakres_skladek=("zdrowotne",),
+    )
     _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA)
     podatki_wspolnik.zapisz_okres(
         conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek=tytul
@@ -950,7 +963,7 @@ def test_po_zakonczeniu_jdg_zua_bez_wyboru_tytulu_nie_odmawia(tmp_path, conn, ko
     Przed poprawką odmowa `podatki.wspolnik_tytul_nieustalony` nie miała wyjścia: tytuł ustawia się tylko od bieżącego miesiąca."""
     cfg = _cfg(tmp_path)
     cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
-    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=None, chorobowa=False)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul=None, chorobowa=False, jdg_do=date(2026, 8, 31))
 
     wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
 
@@ -965,7 +978,7 @@ def test_po_zakonczeniu_jdg_zza_bez_etatu_odmawia_ze_wskazaniem_zua(tmp_path, co
     i wskazuje ZUA. Bez wiersza `wspolnik_zgloszenie`."""
     cfg = _cfg(tmp_path)
     cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 8, 31)
-    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None, jdg_do=date(2026, 8, 31))
 
     with pytest.raises(NieprawidloweDaneError) as zza:
         uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
