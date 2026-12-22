@@ -470,16 +470,21 @@ def _pozycje_domkniec_spolki(
     „Zakończone" (czyta ślad `rozliczenie_miesiac_domkniety`), a pozycja,
     która nie znika po wykonaniu czynności, uczy przewijania skrzynki bez
     czytania."""
-    pierwszy_dzien = date.fromisoformat(f"{okres_biezacy}-01")
-    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, pierwszy_dzien)
-    if okres_obrotowy is None or okres_obrotowy.status != "otwarty":
-        return ()
-
+    # Wszystkie otwarte okresy, nie tylko ten z 1. dniem bieżącego miesiąca: po zmianie roku obrotowego
+    # miesiące poprzedniego, jeszcze niezapieczętowanego okresu nie mogą znikać ze skrzynki.
     koniec = _koniec_podmiotu(cfg, conn)
+    kandydaci = [
+        (miesiac, okres_obrotowy)
+        for okres_obrotowy in ksiegi_model.okresy(conn)
+        if okres_obrotowy.status == "otwarty"
+        for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id)
+    ]
     pozycje: list[PozycjaSkrzynki] = []
-    for miesiac in _miesiace_z_dekretami(conn, okres_obrotowy.id):
-        if miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
+    widziane: set[str] = set()
+    for miesiac, okres_obrotowy in kandydaci:
+        if miesiac in widziane or miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
             continue
+        widziane.add(miesiac)
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
         if stan.poza_zakresem_ksiegi or not stan.mozna_zamknac:
             continue
@@ -604,11 +609,12 @@ def _pozycje_zamkniec(
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return _pozycje_domkniec_spolki(cfg, conn, okres_biezacy)
 
-    dane = uslugi_kpir.dane_zamkniec(cfg, conn, rok)
-    miesiace_z_wpisami = {m.miesiac for m in stan_ksiegi(conn, rok).miesiace}
+    # Poprzedni rok też: grudzień niezamkniętego roku nie może zniknąć 1 stycznia.
+    wiersze = [w for r in (rok - 1, rok) for w in uslugi_kpir.dane_zamkniec(cfg, conn, r).miesiace]
+    miesiace_z_wpisami = {m.miesiac for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace}
     koniec = _koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
-    for wiersz in dane.miesiace:
+    for wiersz in wiersze:
         if wiersz.zamkniety or wiersz.okres >= okres_biezacy or _okres_po_koncu(wiersz.okres, koniec):
             continue
         if wiersz.okres not in miesiace_z_wpisami:
@@ -6043,7 +6049,7 @@ def skrzynka_pracy(
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
-        ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, okres)),
+        ("Zamknięcia", lambda: _pozycje_zamkniec(cfg, conn, rok, _okres_z_daty(dzisiaj))),
         ("Terminarz", lambda: _pozycje_terminow(cfg, conn, dzisiaj)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),

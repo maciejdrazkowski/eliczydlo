@@ -27,6 +27,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1043,3 +1044,39 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
 
     jawna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-01")
     assert not [p for p in jawna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+
+
+def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapy odczytu ksiąg: grudzień 2026 ma wpisy, przeszedł sprawdzenia i nie jest zamknięty.
+    Z 10.01.2027 ma być w „Do zatwierdzenia”, zarówno przy domyślnym okresie (rok 2027), jak przy
+    jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
+    sam siebie jako „bieżący” miesiąc."""
+
+    def dane_zamkniec(_cfg, _conn, rok: int):
+        return SimpleNamespace(
+            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
+        )
+
+    def wpisy(_conn, rok: int):
+        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
+        return SimpleNamespace(miesiace=miesiace)
+
+    def stan(_cfg, _conn, okres: str):
+        return SimpleNamespace(
+            problemy=(),
+            braki_konfiguracji=(),
+            poza_zakresem_ksiegi=False,
+            mozna_zamknac=okres == "2026-12",
+        )
+
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
+    monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "stan_miesiaca", stan)
+
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in domyslna.pozycje]
+
+    grudniowa = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12", rok=2026)
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in grudniowa.pozycje]
