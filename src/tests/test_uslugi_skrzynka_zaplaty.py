@@ -21,6 +21,7 @@ from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
 
 RACHUNEK_NOWY = "61109010140000071219812874"
 RACHUNEK_STARY = "24114010820000321005123456"
+RACHUNEK_INNY = "02102010260000000000000000"
 
 _SZABLON_XML = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -516,4 +517,28 @@ def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsz
     )
 
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
+
+
+def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawiania(conn, tmp_path):
+    """Dwie opłacone faktury tego sprzedawcy. Pierwsza wstawiona ma późniejszą datę waluty (5.11.2026)
+    i rachunek STARY; druga wstawiona ma wcześniejszą (5.10.2026) i rachunek INNY. Ostatnią płatnością
+    jest pierwsza, więc porównanie idzie z RACHUNEK_STARY. Sortowanie po dacie rosnąco albo po id
+    malejąco wskazałoby INNY."""
+    pozniejsza = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
+    )
+    _dopasuj_do_wyciagu(conn, pozniejsza, "2026-11-05")
+    wczesniejsza = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/2", nip="7250001018", rachunek=RACHUNEK_INNY
+    )
+    _dopasuj_do_wyciagu(conn, wczesniejsza, "2026-10-05")
+    nowa = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/3", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
+
+    assert [(o.rodzaj, o.faktura_zakupu_id, o.rachunek_poprzedni) for o in ostrzezenia] == [
+        ("inny_rachunek", nowa, RACHUNEK_STARY)
+    ]
 
