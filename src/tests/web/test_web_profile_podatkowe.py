@@ -106,6 +106,24 @@ def test_zla_forma_opodatkowania_odrzucona_przez_usluge(klient, konto, csrf_sesj
     assert wiersze(ustawienia, PROFILE) == []
 
 
+def test_formularz_profilu_nie_zaznacza_formy_statusu_ani_jpk(klient, konto, csrf_sesji):
+    """Pola, od których zależy zaliczka PIT i składka zdrowotna, nie mają zaznaczenia z góry (program nie zgaduje).
+    Dotyczy obu formularzy, dodania profilu i zaplanowania zmiany.
+
+    MUTACJA-DOWOD: usunięcie `and not bez_domyslnej` z makra `wybor` zaznacza pierwszy przełącznik i test czerwieni."""
+    strona = klient.get("/profile-podatkowe").text
+    for nazwa in ("forma_opodatkowania", "status_vat", "czestotliwosc_jpk"):
+        radia = re.findall(rf'<input type="radio" name="{nazwa}"[^>]*>', strona)
+        assert radia, nazwa
+        assert not any(" checked" in r for r in radia), nazwa
+
+
+def test_bez_formy_opodatkowania_odmowa_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", forma_opodatkowania="")
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, PROFILE) == []
+
+
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
     przełącznik segmentowy formularza kartotek ma więc `required`."""

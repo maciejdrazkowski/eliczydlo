@@ -585,6 +585,8 @@ def test_dialog_kwartalny_bez_metody_kasowej_odmawia_a_tak_przechodzi(qtbot, mon
     dialog._czestotliwosc_jpk.setCurrentIndex(dialog._czestotliwosc_jpk.findData("kwartalna"))
     dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
     dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    dialog._forma.setCurrentIndex(dialog._forma.findData("liniowy"))
+    dialog._status_vat.setCurrentIndex(dialog._status_vat.findData("czynny"))
     ostrzezenia: list[str] = []
     monkeypatch.setattr(
         QMessageBox,
@@ -984,3 +986,38 @@ def test_odmowa_podstawy_zaliczek_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_z
     qtbot.waitUntil(lambda: not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
     assert domyslne == []
     assert ekran._przycisk_podstawa.isEnabled()
+
+
+def test_dialog_forma_status_i_jpk_startuja_bez_wyboru(qtbot):
+    """Forma opodatkowania, status VAT i częstotliwość JPK startują bez zaznaczenia: program nie zgaduje pól,
+    od których zależy zaliczka PIT i składka zdrowotna (AGENTS, reguła 5). Getery oddają pusty napis.
+
+    MUTACJA-DOWOD: usunięcie `setCurrentIndex(-1)` przy formie zostawia `liniowy` zaznaczony z góry."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    assert dialog._forma.currentIndex() == -1
+    assert dialog._status_vat.currentIndex() == -1
+    assert dialog._czestotliwosc_jpk.currentIndex() == -1
+    assert dialog.forma_opodatkowania() == ""
+    assert dialog.status_vat() == ""
+    assert dialog.czestotliwosc_jpk() == ""
+
+
+def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
+    """OK przy pustych formie, statusie VAT i JPK to odmowa „Uzupełnij” z nazwami tych trzech pól, bez zapisu.
+    Urząd i adres są wypełnione, więc komunikat nie wymienia nic więcej.
+
+    MUTACJA-DOWOD: bez `setCurrentIndex(-1)` dialog przechodzi z domyślnymi wartościami, nie ma ostrzeżenia."""
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    dialog._kod_urzedu.setCurrentIndex(dialog._kod_urzedu.findData("0202"))
+    dialog._adres_urzedu.setText("ul. Testowa 1, 00-001 Warszawa")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst),
+    )
+    dialog._sprobuj_zaakceptowac()
+    assert ostrzezenia == ["Uzupełnij: forma opodatkowania, status VAT, częstotliwość JPK."]
+    assert dialog.result() != QDialog.DialogCode.Accepted

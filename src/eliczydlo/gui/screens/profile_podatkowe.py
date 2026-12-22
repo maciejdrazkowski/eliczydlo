@@ -212,14 +212,19 @@ class _ProfilDialog(QDialog):
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
 
+        # Bez wstępnego wyboru: forma, status VAT i JPK to pola, które program nie zgaduje
+        # (zaliczka PIT i składka zdrowotna zależą od nich). Ten sam kształt co w CLI, gdzie są wymagane.
         self._forma = QComboBox()
         _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
+        self._forma.setCurrentIndex(-1)
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
+        self._status_vat.setCurrentIndex(-1)
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
+        self._czestotliwosc_jpk.setCurrentIndex(-1)
         self._wplaty_ryczaltu = QComboBox()
         _wypelnij_combo(self._wplaty_ryczaltu, _WPLATY_RYCZALTU)
 
@@ -300,6 +305,12 @@ class _ProfilDialog(QDialog):
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
         # tutaj.
         brakujace = []
+        if self._forma.currentData() is None:
+            brakujace.append("forma opodatkowania")
+        if self._status_vat.currentData() is None:
+            brakujace.append("status VAT")
+        if self._czestotliwosc_jpk.currentData() is None:
+            brakujace.append("częstotliwość JPK")
         if not self.kod_urzedu_skarbowego():
             brakujace.append("kod urzędu skarbowego")
         if not self._nazwa_urzedu.text().strip():
@@ -332,13 +343,13 @@ class _ProfilDialog(QDialog):
         return self._obowiazuje_od.date().toString("yyyy-MM-dd")
 
     def forma_opodatkowania(self) -> str:
-        return str(self._forma.currentData())
+        return str(self._forma.currentData() or "")
 
     def status_vat(self) -> str:
-        return str(self._status_vat.currentData())
+        return str(self._status_vat.currentData() or "")
 
     def czestotliwosc_jpk(self) -> str:
-        return str(self._czestotliwosc_jpk.currentData())
+        return str(self._czestotliwosc_jpk.currentData() or "")
 
     def wplaty_ryczaltu(self) -> str | None:
         wybor = self._wplaty_ryczaltu.currentData()
