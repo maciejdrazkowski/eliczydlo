@@ -98,6 +98,7 @@ def test_ekran_pokazuje_wpis_roku_z_bazy(qtbot, watek_gotowy):
         adres_urzedu="ul. Testowa 1",
     )
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date.today(),
@@ -137,6 +138,7 @@ def test_ekran_podaza_za_rokiem_z_naglowka(qtbot, watek_gotowy):
         adres_urzedu="ul. Testowa 1",
     )
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 2),

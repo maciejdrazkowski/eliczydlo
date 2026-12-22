@@ -12786,6 +12786,7 @@ def dodaj_przychod_ryczalt(
     `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         data_uzyskania=data_uzyskania,
@@ -12816,6 +12817,7 @@ def skoryguj_przychod_ryczalt(
     ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
     dzisiaj = date.today()
     return uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         id_wpisu=id_wpisu,

@@ -13685,6 +13685,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wpis = uslugi_ryczalt.dodaj_przychod(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
             data_uzyskania=data_uzyskania,
@@ -13787,6 +13788,7 @@ def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         korekty = uslugi_ryczalt.skoryguj_przychod(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"ryczalt: korekta wpisu {args.id}"),
             id_wpisu=args.id,

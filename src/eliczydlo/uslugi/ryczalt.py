@@ -34,6 +34,7 @@ from eliczydlo.core.plik_wyniku import PlikWynikuError, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
@@ -204,6 +205,20 @@ def _sprawdz_daty(*, data_uzyskania: date, data_wpisu: date, dzisiaj: date) -> N
         )
 
 
+def _wymaga_przed_koncem_ksiegi(cfg: Konfiguracja, conn: sqlite3.Connection, data_uzyskania: date) -> None:
+    """Przychód nie wchodzi po końcu księgi JDG: po zakończeniu działalności albo po dniu przed wpisem do KRS,
+    czyli wcześniejszej z tych dat (`podatki_cit.koniec_kpir`). Ta sama granica co dla wpisu KPiR, więc przychód
+    z późniejszej daty nie trafia do zaliczek i PIT-28 po tym, jak działalność przestała istnieć."""
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
+    if koniec is not None and data_uzyskania > koniec:
+        raise NieprawidloweDaneError(
+            f"Data uzyskania {data_uzyskania.isoformat()} jest po końcu ewidencji JDG ({koniec.isoformat()}): "
+            "zakończenie działalności albo dzień przed wpisem przekształcenia w spółkę, wcześniejszy z nich. "
+            "Po tym dniu nie dopisuje się przychodów; zostaje zeznanie za rok zakończenia.",
+            kod="ryczalt.po_koncu_ksiegi",
+        )
+
+
 def _wymaga_formy_ryczalt(conn: sqlite3.Connection, na_dzien: date) -> None:
     """Ewidencja i JPK_EWP są dla podatnika na ryczałcie. Brak profilu na dzień
     odmawia `podatki.brak_profilu` z `profil.obowiazujacy`, inna forma odmawia tutaj.
@@ -344,6 +359,7 @@ def _stawka_wpisu_z_bazy(
 
 
 def dodaj_przychod(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -359,11 +375,12 @@ def dodaj_przychod(
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
     wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
     data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
-    wpis punktu 4 przekracza próg albo profil nie ma formy ryczałtu."""
+    wpis punktu 4 przekracza próg, data uzyskania jest po końcu księgi JDG albo profil nie ma formy ryczałtu."""
     punkt_znormalny = punkt.strip().lower()
     _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+    _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Stawka czytana w tej samej transakcji co zapis: suma punktu 4 odczytana przed
@@ -489,6 +506,7 @@ def _podzial_korekty_pkt_4(
 
 
 def skoryguj_przychod(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -504,10 +522,11 @@ def skoryguj_przychod(
     z której zeszła kwota. Korekta może mieć datę uzyskania
     w dowolnym roku (wiersz trafia do pliku roku swojej daty uzyskania), ale nie wcześniejszą niż
     wpis korygowany. Odmawia przed zapisem, gdy: wpisu nie ma albo jest korektą, data uzyskania
-    jest przed datą wpisu, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
+    jest przed datą wpisu albo po końcu księgi JDG, korekta przekroczyłaby to, co zostało z wpisu po wcześniejszych
     korektach, albo profil nie ma formy ryczałtu."""
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "korekty")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
+    _wymaga_przed_koncem_ksiegi(cfg, conn, data_uzyskania)
 
     with operacja(conn, kontekst):
         with transakcja(conn):

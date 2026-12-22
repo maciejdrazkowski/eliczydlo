@@ -95,6 +95,7 @@ def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csr
 @pokrywa_mutacje("zapisz_jpk_ewp")
 def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     wpis = uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -189,6 +190,7 @@ def test_korekta_ponad_wpis_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksie
 def test_dane_kontrahenta_wpisu_ustalane_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     # Faktura w KSeF z 1.03.2026 (wpis nr 1): strona zapisuje numer KSeF, kraj PL i NIP nabywcy.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -220,6 +222,7 @@ def test_cecha_najmu_starego_wpisu_ustalana_na_stronie_i_widoczna_na_liscie(
     klient, csrf_sesji, baza_ksiegowa, ustawienia
 ):
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -339,6 +342,7 @@ def test_zeznanie_pit28_xml_zapisuje_plik_z_pozycjami_i_dziennikiem(klient, csrf
     # Bez podmiany usługi: przychód 100 000 zł w pkt 2b (12 %), składki społeczne z kartoteki 12 × 1 788,29 zł
     # = 21 459,48 zł. (100 000 − 21 459,48) × 12 % = 9 424,86 zł, poz. 232 w pełnych złotych = 9 425 zł.
     uslugi_ryczalt.dodaj_przychod(
+        ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
