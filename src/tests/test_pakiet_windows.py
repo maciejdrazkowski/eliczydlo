@@ -365,3 +365,14 @@ def test_test_instalatora_sprawdza_licencje_w_katalogu_programu() -> None:
         "'shiboken6'",
     ):
         assert fragment in ps1
+
+
+def test_instalacja_na_wierzch_czysci_internal_z_migracjami() -> None:
+    """Brak sekcji [InstallDelete]: instalacja na wierzch zostawia w {app}\\_internal
+    migracje SQL poprzedniej albo nowszej wersji, a starszy program uznaje wtedy
+    bazę za znaną i zapisuje do schematu, którego nie rozumie.
+
+    MUTACJA-DOWOD: usunięcie sekcji [InstallDelete] czerwieni ten test."""
+    assert "[InstallDelete]" in SKRYPT_ISS, "instalator.iss nie ma sekcji [InstallDelete]"
+    tresc = SKRYPT_ISS.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
+    assert 'Type: filesandordirs; Name: "{app}\\_internal"' in tresc
