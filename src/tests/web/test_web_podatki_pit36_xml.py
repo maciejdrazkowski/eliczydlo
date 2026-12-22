@@ -89,6 +89,7 @@ def test_wplaty_ikze_ponad_limit_odmawiaja_i_nie_zapisuja_nadwyzki(klient, csrf_
         klient,
         csrf_sesji,
         "/podatki/pit36-xml/ulga",
+        token="ulga-ikze-nadwyzka-0002",
         rodzaj="ikze",
         rok=ROK,
         data_wplaty="2026-09-01",
@@ -102,6 +103,29 @@ def test_wplaty_ikze_ponad_limit_odmawiaja_i_nie_zapisuja_nadwyzki(klient, csrf_
     ).fetchone()[0]
     assert liczba == 1
     # Odmowa nie zostawia wpisu: w dzienniku jest tylko pierwsza, przyjęta wpłata.
+    assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
+
+
+@pokrywa_mutacje("dodaj_ulge_pit36")
+def test_powtorka_tokenu_nie_dopisuje_drugiej_wplaty_ikze(klient, csrf_sesji, baza_ksiegowa):
+    # Odświeżenie strony ponawia POST z tym samym tokenem. Wpłata 1 000,00 zł ma być zapisana raz,
+    # a nie dwa razy (2 000,00 zł w limicie 16 956 zł).
+    for _ in range(2):
+        _post(
+            klient,
+            csrf_sesji,
+            "/podatki/pit36-xml/ulga",
+            token="ulga-ikze-powtorka-0001",
+            rodzaj="ikze",
+            rok=ROK,
+            data_wplaty="2026-03-01",
+            kwota="1000,00",
+        )
+
+    liczba = baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_ikze_wplata WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0]
+    assert liczba == 1
     assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
 
 

@@ -982,7 +982,7 @@ class OknoGlowne(QMainWindow):
         )
 
         self._nawigacja = NawigacjaBoczna(opis_gorny, opis_dolny)
-        self._nawigacja.currentRowChanged.connect(self._stos_ekranow.setCurrentIndex)
+        self._nawigacja.currentRowChanged.connect(self._przelacz_ekran_nawigacji)
         self._nawigacja.setCurrentRow(0)
 
         # `QHBoxLayout` zamiast `QSplitter`: pasek boczny ma
@@ -1101,6 +1101,16 @@ class OknoGlowne(QMainWindow):
 
     # --- pobieranie danych (wątek roboczy) ---
 
+    def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
+        # Zwolnienie SME i korespondencja czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME)
+        # zmienia ich obrót i listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna.
+        self._stos_ekranow.setCurrentIndex(indeks)
+        ekran = self._stos_ekranow.widget(indeks)
+        if ekran is self._ekran_sme:
+            self._ekran_sme.odswiez()
+        elif ekran is self._ekran_korespondencja_urzedu:
+            self._ekran_korespondencja_urzedu.odswiez()
+
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
         self._naglowek.status.pracuje(f"Wczytywanie danych za rok {rok}…")
@@ -1136,6 +1146,9 @@ class OknoGlowne(QMainWindow):
         self._ekran_faktury_zakupu.odswiez()
         self._ekran_kontrahenci.odswiez()
         self._ekran_srodki_trwale.odswiez()
+        # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
+        self._ekran_sme.odswiez()
+        self._ekran_korespondencja_urzedu.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:

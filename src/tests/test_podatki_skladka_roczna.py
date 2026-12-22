@@ -506,7 +506,8 @@ def test_termin_rozliczenia_i_wniosku_przesuwaja_sie_na_dzien_roboczy(tmp_path):
 
     Rozliczenie za 2027: 20.05.2028 to sobota, więc 22.05.2028. Zeznanie
     za 2027 do 30.04.2028 (niedziela): 1.05.2028 jest świętem, więc zeznanie
-    upływa 2.05.2028 (wtorek); miesiąc później to 2.06.2028 (piątek)."""
+    upływa 2.05.2028 (wtorek); miesiąc później to 2.06.2028 (piątek). Wniosku
+    za 2027 nie ma: od 17.09.2027 zwrot idzie z urzędu, więc termin jest None."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
     _profil(conn, forma_opodatkowania="liniowy")
     try:
@@ -521,7 +522,33 @@ def test_termin_rozliczenia_i_wniosku_przesuwaja_sie_na_dzien_roboczy(tmp_path):
     assert r.termin_wniosku == date(2027, 5, 31)
     za_2027 = dataclasses.replace(r, rok_dochodu=2027)
     assert za_2027.termin_rozliczenia == date(2028, 5, 22)
-    assert za_2027.termin_wniosku == date(2028, 6, 2)
+    assert za_2027.termin_wniosku is None
+
+
+def test_wydruk_zwrotu_od_2027_nie_mowi_o_wniosku_rzs_r(tmp_path):
+    """Wniosek RZS-R za 2026 wypada 31.05.2027, przed 17.09.2027, więc wydruk za 2026 go podaje z terminem.
+    Za 2027 zwrot idzie z urzędu (Dz.U. 2026 poz. 1713, art. 11 pkt 2 i art. 1 pkt 25 lit. c), więc wydruk
+    nie wspomina RZS-R ani terminu wniosku. Nadpłatę ustawiam na 1000,00 zł: test sprawdza wykład zwrotu,
+    nie kwotę."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    try:
+        _profil(conn, forma_opodatkowania="liniowy")
+        _rok_2026_pelny(conn, {"2026-06": "50000"})
+        r = skladka_roczna.wylicz(
+            conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+        )
+    finally:
+        conn.close()
+    nadplata = dataclasses.replace(r, roznica=Decimal("1000.00"))
+
+    za_2026 = skladka_roczna.formatuj_wydruk(nadplata)
+    za_2027 = skladka_roczna.formatuj_wydruk(dataclasses.replace(nadplata, rok_dochodu=2027))
+
+    assert "RZS-R" in za_2026
+    assert "**2027-05-31**" in za_2026
+    assert "RZS-R" not in za_2027
+    assert "**2028-06-02**" not in za_2027
+    assert "z urzędu" in za_2027
 
 
 def test_wylicz_odmawia_gdy_forma_zmienia_sie_w_trakcie_roku(conn: sqlite3.Connection):

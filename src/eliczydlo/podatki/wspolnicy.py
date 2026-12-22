@@ -41,6 +41,13 @@ FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala")
 _GROSZ = Decimal("0.01")
 _ZERO = Decimal("0")
 
+#: Zastrzeżenie przy każdej zaliczce. Art. 30c ust. 2 ustawy o PIT pozwala pomniejszyć dochód o składki na
+#: ubezpieczenie społeczne wspólnika, a program ich nie prowadzi, więc zaliczka jest liczona bez tego odliczenia.
+ZASTRZEZENIE_SKLADEK = (
+    "Zaliczka liczona bez odliczenia składek wspólnika na ubezpieczenia społeczne (art. 30c ust. 2 ustawy o PIT) "
+    "i składki zdrowotnej: program ich nie prowadzi, więc zaliczka może być wyższa od należnej."
+)
+
 
 @dataclass(frozen=True)
 class Wspolnik:
@@ -63,6 +70,7 @@ class ZaliczkaWspolnika:
     zaliczka_narastajaco: Decimal
     zaliczka: Decimal
     stawka: Decimal
+    zastrzezenie: str
 
 
 def _data_z_bazy(wartosc: str | None) -> date | None:
@@ -437,7 +445,9 @@ def policz_zaliczki(
             dochod_udzialu = (dochod_spolki * Decimal(w.udzial.numerator) / Decimal(w.udzial.denominator)).quantize(
                 _GROSZ, rounding=ROUND_HALF_UP
             )
-            podstawa_zl = dochod_udzialu.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            # Strata narastająco daje podstawę zero, nie ujemną: baza nie przyjmuje ujemnej podstawy (CHECK w 0134),
+            # a nadpłatę rozlicza PIT-36L (jak w docstringu funkcji).
+            podstawa_zl = max(dochod_udzialu.quantize(Decimal("1"), rounding=ROUND_HALF_UP), _ZERO)
             zaliczka_narast = obliczenia.podatek_liniowy(podstawa_zl, stawka_pit=stawka)
             wczesniej = _zaliczki_wspolnika_w_roku_przed(conn, w.id, miesiac)
             zaliczka = max(zaliczka_narast - wczesniej, _ZERO)
@@ -478,6 +488,7 @@ def policz_zaliczki(
                     zaliczka_narastajaco=zaliczka_narast,
                     zaliczka=zaliczka,
                     stawka=stawka,
+                    zastrzezenie=ZASTRZEZENIE_SKLADEK,
                 )
             )
     return tuple(wyniki)
@@ -540,6 +551,7 @@ def zaliczki_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> tuple[Zaliczk
             zaliczka_narastajaco=Decimal(int(w[7])) / Decimal(100),
             zaliczka=Decimal(int(w[8])) / Decimal(100),
             stawka=Decimal(str(w[9])),
+            zastrzezenie=ZASTRZEZENIE_SKLADEK,
         )
         for w in wiersze
     )

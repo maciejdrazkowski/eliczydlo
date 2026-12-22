@@ -748,7 +748,7 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         self._kod_zawodu = QLineEdit()
         self._kod_zawodu.setPlaceholderText("6 cyfr")
         self._kod_oddzialu_nfz = QLineEdit()
-        self._kod_oddzialu_nfz.setPlaceholderText("3 cyfry")
+        self._kod_oddzialu_nfz.setPlaceholderText("np. 07R; kody 01R–16R")
         self._pola_adresu: dict[str, QLineEdit] = {}
 
         uklad_formularza = QFormLayout()

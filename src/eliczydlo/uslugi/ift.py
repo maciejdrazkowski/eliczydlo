@@ -3,7 +3,8 @@ bez wpisanej rezydencji i rozbieżności zaliczek z list. Jedna usługa dla CLI,
 
 Wypłaty to dywidendy, zaliczki i odsetki wspólników oraz zlecenie, dzieło i powołanie z zatwierdzonych list płac.
 Płatności dla kontrahentów spoza list (art. 21 ust. 1 CIT) zestawienie nie obejmuje: sprawdza je osobno.
-Podział idzie po rezydencji z kartoteki (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
+Podział dywidend i odsetek idzie po rezydencji zapisanej na wypłacie w dniu wypłaty, a wypłat z umów po rezydencji
+osoby z kartoteki płacowej (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
 (art. 42 ust. 2 pkt 2 PIT), osoba prawna nierezydent to IFT-2R (CIT), rezydent Polski nie wchodzi nigdzie.
 Wypłata bez rezydencji nie jest zgadywana, tylko trafia do pytania.
 

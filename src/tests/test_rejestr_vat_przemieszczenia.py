@@ -259,6 +259,24 @@ def test_przemieszczenie_do_naprawy_nie_jest_wdt_i_ma_ewidencje(cfg_i_baza):
     assert vat_dane.zbierz(conn, "2027-05").pozycje == {}
 
 
+def test_wylaczenie_pkt_8_ponad_24_miesiace_to_odmowa(cfg_i_baza):
+    """Pkt 8 zwalnia czasowe użycie najwyżej przez 24 miesiące (art. 13 ust. 4 pkt 8). Wyjazd 2.05.2027:
+    powrót 2.05.2029 (dokładnie 24 miesiące) przechodzi, powrót 2.11.2029 (30 miesięcy) to odmowa bez zapisu."""
+    cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError, match="24 miesiące"):
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
+            punkt="8", data_powrotu="2029-11-02",
+        )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
+        punkt="8", data_powrotu="2029-05-02",
+    )
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 1
+
+
 def test_wylaczenie_z_punktem_innym_niz_6_7_8_idzie_fakturą(cfg_i_baza):
     cfg, conn = cfg_i_baza
     with pytest.raises(NieprawidloweDaneError, match="pkt 1"):

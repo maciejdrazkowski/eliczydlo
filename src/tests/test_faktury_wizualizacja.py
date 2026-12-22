@@ -223,6 +223,12 @@ def test_marka_z_konfiguracji_sciezki_wzgledem_katalogu_configu(tmp_path):
     assert marka.kontakt == ("tel. 500 100 200",)
 
 
+def test_pusty_wpis_logo_i_znaku_to_faktura_bez_obrazow(tmp_path):
+    # Wzór serwera zostawia logo i znak wodny puste do uzupełnienia: to brak obrazu, a nie odmowa wystawienia.
+    marka = marka_z_konfiguracji(_cfg(tmp_path, {"logo": "", "znak_wodny": ""}))
+    assert marka == Marka(regon="112200301")
+
+
 @pytest.mark.parametrize("faktura", [
     {"logo": "marka/nie-ma.png"},
     {"logo": 5},
