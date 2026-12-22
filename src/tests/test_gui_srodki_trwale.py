@@ -509,6 +509,11 @@ def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+    # Faktura sprzedaży, z której idzie przychód (zrodlo_id=4): K_3A bierze z niej numer dowodu.
+    watek.conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku) VALUES (4, 'FV/2026/4', 2026, 4)"
+    )
+    watek.conn.commit()
     wpis_faktury = kpir_model.zaksieguj_przychod(
         watek.conn,
         rok=2026,
@@ -848,3 +853,26 @@ def test_dane_samochodu_nie_wisza_w_kpir(qtbot, watek_gotowy):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     assert ekran._przycisk_samochod.isHidden()
+
+
+def test_model_pokazuje_kolumne_zbycia_z_data_i_przyczyna(qtbot):
+    """Zbyty składnik ma w oknie datę zbycia i kod przyczyny, a czynny pustą komórkę.
+    Bez tej kolumny sprzedany samochód wygląda jak czynny składnik (C137#6)."""
+    zbyty = WierszSrodkaTrwalego(
+        id=1, nazwa="Samochód", kst="741", data_przyjecia="2026-01-10",
+        wartosc_poczatkowa=Decimal("90000.00"), metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"), odpis_miesieczny=Decimal("1500.00"),
+        dotychczasowe_odpisy=Decimal("15000.00"), wartosc_netto=Decimal("75000.00"),
+        data_zbycia="2026-10-31", przyczyna_zbycia="S",
+    )
+    czynny = WierszSrodkaTrwalego(
+        id=2, nazwa="Laptop", kst="491", data_przyjecia="2026-07-15",
+        wartosc_poczatkowa=Decimal("12000.00"), metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"), odpis_miesieczny=Decimal("200.00"),
+        dotychczasowe_odpisy=Decimal("200.00"), wartosc_netto=Decimal("11800.00"),
+    )
+    model = ModelSrodkiTrwale((zbyty, czynny))
+    assert model.columnCount() == 10
+    assert model.headerData(9, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole) == "Zbycie"
+    assert model.data(model.index(0, 9), Qt.ItemDataRole.DisplayRole) == "2026-10-31 (S)"
+    assert model.data(model.index(1, 9), Qt.ItemDataRole.DisplayRole) == ""

@@ -219,6 +219,7 @@ krok_dymny() {
 	log="$(gui_log)"
 	wymagaj "okno założyło gui.log obok configu" test -n "$log"
 	wymagaj "gui.log nie ma wpisu CRITICAL" brak_w_pliku "$log" CRITICAL
+	wymagaj "gui.log ma wpis, że okno główne się pokazało (sam żywy proces to za mało)" zawiera "$log" "Okno główne pokazane"
 	echo "dymny dla $sha: OK"
 }
 
@@ -226,8 +227,14 @@ liczba_venvow_wymagana() {
 	wymagaj "zostają dokładnie dwa venvy (bieżący i poprzedni)" test "$(liczba_venvow)" -eq 2
 }
 
+# Pusty commit w klonie testu: nowe SHA bez zmiany plików. Wypisuje SHA.
+commit_w_klonie() {
+	git -C "$1" -c user.name=eliczydlo-test -c user.email=test@invalid.example commit --quiet --allow-empty -m "$2"
+	git -C "$1" rev-parse HEAD
+}
+
 krok_nawierzch() {
-	local stan_config stan_baza stary_venv sha2 klon
+	local stan_config stan_baza stary_venv sha2 sha3 sha4 uzywajacy kod_bez_sieci klon
 	wymagaj "instalacja z kroku instaluj jest na miejscu" test -L "$PROGRAM/venv"
 	stan_config="$(sha_pliku "$DANE/config.toml")"
 	stan_baza="$(sha_pliku "$DANE/dane/eliczydlo.db")"
@@ -261,8 +268,47 @@ krok_nawierzch() {
 	# Przywrócenie zwykłej instalacji (environment.d wraca); ponowna instalacja tej kompilacji nic nie buduje.
 	uruchom_z_dziennikiem "$DZIENNIKI/przywrocenie.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
 	wymagaj "po przywróceniu environment.d wraca" zawiera "$ENVIRONMENTD_PLIK" "$ZMIENNA_CONFIG=$DANE/config.toml"
+	wymagaj "ponowna instalacja tej kompilacji nic nie buduje" zawiera "$DZIENNIKI/przywrocenie.log" "nie buduję go ponownie"
 	liczba_venvow_wymagana
-	echo "nawierzch dla $sha2: OK"
+
+	# Proces działający z venv pierwszej instalacji: po trzeciej instalacji ten katalog zostaje, bo go używa.
+	"$PROGRAM/$stary_venv/bin/python" -c 'import time; time.sleep(600)' &
+	uzywajacy=$!
+	sha3="$(commit_w_klonie "$klon" "Test: trzecia kompilacja")"
+	uruchom_z_dziennikiem "$DZIENNIKI/instalacja-$sha3.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
+	wymagaj "trzecia instalacja kończy się OK z nowym SHA" zawiera "$DZIENNIKI/instalacja-$sha3.log" "instaluj.sh: OK: $sha3, venv -> venv-${sha3:0:12}"
+	wymagaj "venv z działającym procesem zostaje po przełączeniu" test -d "$PROGRAM/$stary_venv"
+	wymagaj "venv poprzedni (druga instalacja) zostaje" test -d "$PROGRAM/venv-${sha2:0:12}"
+	wymagaj "trzy venvy: działający, poprzedni i bieżący" test "$(liczba_venvow)" -eq 3
+	kill "$uzywajacy" 2>/dev/null || true
+	wait "$uzywajacy" 2>/dev/null || true
+
+	# Czwarta instalacja, gdy z pierwszego venv nic nie działa: jego katalog znika, a zostają dwa nowsze.
+	sha4="$(commit_w_klonie "$klon" "Test: czwarta kompilacja")"
+	uruchom_z_dziennikiem "$DZIENNIKI/instalacja-$sha4.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
+	wymagaj "czwarta instalacja kończy się OK z nowym SHA" zawiera "$DZIENNIKI/instalacja-$sha4.log" "instaluj.sh: OK: $sha4, venv -> venv-${sha4:0:12}"
+	wymagaj "venv pierwszej instalacji znika, gdy nie działa z niego proces" test ! -e "$PROGRAM/$stary_venv"
+	wymagaj "venv drugiej instalacji znika jako nie-poprzedni" test ! -e "$PROGRAM/venv-${sha2:0:12}"
+	wymagaj "zostaje venv trzeciej instalacji jako poprzedni" test -d "$PROGRAM/venv-${sha3:0:12}"
+	wymagaj "bieżący venv to czwarta kompilacja" test "$(readlink "$PROGRAM/venv")" = "venv-${sha4:0:12}"
+	liczba_venvow_wymagana
+	wymagaj "polecenie eliczydlo rozwija dowiązanie do katalogu bieżącego venv" zawiera_tekst "$(bash -x "$POLECENIE_CLI" --help 2>&1)" "exec $(readlink -f "$PROGRAM/venv-${sha4:0:12}")/bin/python -m eliczydlo"
+
+	# Ponowna instalacja commita, który już działa, gdy jego venv nie importuje okna, a pip nie ma sieci: budowa
+	# pada. Instalator nie może skasować działającego venv przed budową: dowiązanie i venv zostają.
+	find "$PROGRAM"/venv/lib -path '*/site-packages/eliczydlo/gui/aplikacja.py' -delete
+	wymagaj "w działającym venv brakuje modułu okna" test -z "$(find "$PROGRAM"/venv/lib -path '*/site-packages/eliczydlo/gui/aplikacja.py' -print -quit)"
+	set +e
+	PIP_NO_INDEX=1 bash "$klon/src/packaging/linux/instaluj.sh" "$klon" >"$DZIENNIKI/bez-sieci.log" 2>&1
+	kod_bez_sieci=$?
+	set -e
+	wymagaj "instalator odmawia, gdy budowa pada (kod wyjścia: $kod_bez_sieci)" test "$kod_bez_sieci" -ne 0
+	wymagaj "instalator mówi, że pip nie zainstalował zależności" zawiera "$DZIENNIKI/bez-sieci.log" "pip nie zainstalował zależności"
+	wymagaj "działający venv nie został skasowany przed budową" test -d "$PROGRAM/venv-${sha4:0:12}"
+	wymagaj "dowiązanie venv nadal wskazuje działający venv" test "$(readlink "$PROGRAM/venv")" = "venv-${sha4:0:12}"
+	wymagaj "nieudana budowa nie zostawia katalogu" test ! -e "$PROGRAM/venv-${sha4:0:12}-2"
+	liczba_venvow_wymagana
+	echo "nawierzch dla $sha4: OK"
 }
 
 # Paczka wydania: archiwum z paczka.sh rozpakowane do katalogu bez git i zainstalowane we własnym domu, żeby

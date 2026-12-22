@@ -58,12 +58,12 @@ def sprawdz_fakture_sprzedazy(conn: sqlite3.Connection, *, faktura_id: int, na_d
     w KPiR, bo to on wyznacza, do której ewidencji i rocznego rozliczenia faktura należy.
     """
     wiersz = conn.execute(
-        "SELECT numer, status, data_sprzedazy, data_wystawienia FROM faktura_sprzedazy WHERE id = ?",
+        "SELECT numer, status, data_sprzedazy, data_wystawienia, usluga_okresowa FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if wiersz is None or wiersz[1] == "robocza":
         return
-    numer, _status, data_sprzedazy, data_wystawienia = wiersz
+    numer, _status, data_sprzedazy, data_wystawienia, okresowa = wiersz
     if data_wystawienia is None:
         raise PodatkiError(
             f"Faktura {numer} nie ma daty wystawienia, więc nie da się ustalić roku okresu i "
@@ -73,5 +73,6 @@ def sprawdz_fakture_sprzedazy(conn: sqlite3.Connection, *, faktura_id: int, na_d
     dzien = momenty.dzien_przychodu_faktury(
         date.fromisoformat(data_sprzedazy) if data_sprzedazy else None,
         date.fromisoformat(data_wystawienia),
+        okresowa=bool(okresowa),
     )
     sprawdz_usuniecie(rok_okresu=dzien.year, na_dzien=na_dzien, opis=f"Faktura {numer}")

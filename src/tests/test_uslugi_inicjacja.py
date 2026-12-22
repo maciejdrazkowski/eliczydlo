@@ -34,6 +34,7 @@ from eliczydlo.uslugi import rejestr_podmiotow, wejscie
 
 NIP_NOWY = "1132988888"
 NIP_OBCY = "1122003017"
+NIP_CYWILNEJ = "2110000002"
 DATA_STARTU = date(2026, 9, 1)
 
 
@@ -297,8 +298,10 @@ def test_czynnosci_na_serwerze_wypisuja_polecenia_systemd_creds(
     assert "systemd-creds encrypt --with-key=host --name=1132988888.ksef-prod.p12" in tekst
     assert "--name=1132988888.haslo_p12_prod" in tekst
     assert "LoadCredentialEncrypted=1132988888.ksef-prod.p12:" in tekst
-    assert "zaszyfruj-haslo-p12" not in tekst
-    assert "DPAPI" not in tekst
+    # Zdanie o tym, czego ta droga NIE używa, może nazwać polecenie DPAPI; zakazana
+    # jest tylko czynność: wywołanie `sekrety zaszyfruj-haslo-p12` z plikiem config.
+    assert re.search(r'eliczydlo --config "[^"]+" sekrety zaszyfruj-haslo-p12', tekst) is None
+    assert str(wynik.sekrety_katalog / "ksef-prod.p12") not in tekst
     assert "secrets.toml" not in tekst
     assert "e-US" not in tekst
 
@@ -617,13 +620,19 @@ def test_cli_zla_data_rozpoczecia_konczy_sie_komunikatem_nie_tracebackiem(
             NIP_NOWY,
             "--nazwa",
             "Nowa Spółka",
+            "--forma",
+            "jdg",
             "--data-rozpoczecia",
             "01.09.2026",
         ]
     )
 
+    wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert capsys.readouterr().out.startswith("BŁĄD: ")
+    assert wyjscie.startswith("BŁĄD: ")
+    assert "--data-rozpoczecia" in wyjscie
+    assert not (tmp_path / "podmioty" / "spolka").exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
 
 
 def test_cli_lista_pustego_rejestru_mowi_co_zrobic(
@@ -1065,10 +1074,14 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     assert len(granica_jdg) == 1
     assert granica_jdg[0] != granica_spolki[0]
 
+    # Jeden NIP to jedna baza (procedura startu odmawia drugiego podmiotu pod tym
+    # samym NIP-em), więc spółka cywilna dostaje własny numer.
     cywilna = _zaloz(
         tmp_path,
         rejestr,
         katalog=tmp_path / "podmioty" / "cywilna",
+        nip=NIP_CYWILNEJ,
+        kontekst=_koperta(NIP_CYWILNEJ),
         nazwa="Spółka Cywilna Alfa",
         forma_prawna="sp_cywilna",
     )
@@ -1286,3 +1299,28 @@ def test_nazwa_ktorej_toml_nie_przyjmie_odmawia_przed_katalogiem(
 
     assert "config.toml" in str(e.value)
     assert not (tmp_path / "podmioty").exists()
+
+
+def test_spolka_cywilna_prowadzi_kpir_spolki_i_wpisuje_wspolnikow(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Spółka cywilna prowadzi KPiR, więc procedura idzie gałęzią KPiR, ale PIT
+    płacą wspólnicy od swoich udziałów. Lista czynności ma ich wymienić przed
+    zaliczkami i nie zostawiać tego tekstowi jednoosobowej działalności."""
+    wynik = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "cywilna",
+        nazwa="Spółka Cywilna Alfa",
+        forma_prawna="sp_cywilna",
+    )
+
+    assert wynik.rodzaj_ksiegi == "kpir"
+    czynnosci = wynik.czynnosci_wlasciciela
+    wspolnicy = [c for c in czynnosci if "spolka wspolnik dodaj" in c]
+    assert len(wspolnicy) == 1
+    assert "--forma liniowy albo skala" in wspolnicy[0]
+    assert "spolka zaliczki policz" in wspolnicy[0]
+    assert any(c.startswith("Wprowadź spis z natury") for c in czynnosci)
+    assert not any("ksiegi okres otworz" in c for c in czynnosci)
+    assert not any("ksiegi konto" in c for c in czynnosci)

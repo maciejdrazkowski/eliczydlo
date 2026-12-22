@@ -1402,6 +1402,29 @@ def test_skladka_przy_zlozonym_pit36_skalowym_da_sie_usunac(cfg, conn):
     assert wplata_id not in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
 
 
+def test_pit28_blokuje_usuniecie_skladki_zdrowotnej_i_spolecznej(cfg, conn):
+    """PIT-28 odlicza składkę zdrowotną i składki społeczne właściciela kasowo w roku wpłaty, więc jego
+    złożenie blokuje usunięcie obu rodzajów wpłat z tego roku (zdrowotna 200,00 zł, społeczne 1000,00 zł)."""
+    zdrowotna = wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, data_wplaty=date(2026, 3, 10), okres="2026-02", kwota=Decimal("200.00")
+    )
+    spoleczne = wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 3, 10),
+        okres="2026-02",
+        kwota=Decimal("1000.00"),
+    )
+    _zloz(conn, kanal="edeklaracje", rodzaj="PIT-28", okres="2026")
+    for wplata_id in (zdrowotna, spoleczne):
+        with pytest.raises(NieprawidloweDaneError) as wyjatek:
+            _usun(cfg, conn, wplata_id)
+        assert wyjatek.value.kod == "podatki.wplata_zlozone_zeznanie"
+        assert "PIT-28 za 2026" in str(wyjatek.value)
+    assert zdrowotna in _id_wplat(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert spoleczne in _id_wplat(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA)
+
+
 def test_zaliczka_cit_wchodzi_do_cit8_za_rok_poczatku_okresu_obrotowego(cfg, conn):
     """Zaliczka CIT liczy się per okres do ewidencji CIT-8 za rok początku okresu obrotowego. CIT-8 za
     poprzedni rok nie blokuje zaliczki bieżącego roku."""

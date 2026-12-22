@@ -736,9 +736,10 @@ def test_csv_obrotow_i_ksiegi_konta_wola_te_same_adaptery_co_cli(qtbot, dwie_for
         obroty._konto.setText("  ")
         obroty._zapisz_ksiege()
         obroty._konto.setText("200")
+        obroty._z_analityka.setChecked(True)
         with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_ZAPISZ_KSIEGE, timeout=10000):
             obroty._zapisz_ksiege()
-        assert wolania == [("zestawienie", {}), ("ksiega", {"konto_numer": "200"})]
+        assert wolania == [("zestawienie", {}), ("ksiega", {"konto_numer": "200", "z_analityka": True})]
     finally:
         watek.zatrzymaj()
         watek.wait()
