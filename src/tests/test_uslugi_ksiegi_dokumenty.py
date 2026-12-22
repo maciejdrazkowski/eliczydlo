@@ -3276,6 +3276,28 @@ def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
     assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
 
 
+def test_zaliczka_odmawia_pozycji_przypisanej_do_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 11 recenzji W53. Wpłata 1230,00 zł przypisana do faktury sprzedaży nie może być jednocześnie ruchem
+    zaliczki: oba księgowania zabrałyby ją naraz. Zapis zaliczki odmawia przed dekretem, więc nie powstaje ani dekret,
+    ani ruch zaliczki. Bez poprawki odmowa pada dopiero przy szukaniu korzenia zaliczki, innym kodem.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg, conn, kontekst=kontekst_testowy(), pozycja_id=pozycja_id, faktura_id=faktura_id
+        )
+
+    assert blad.value.kod == "ksiegi.pozycja_przypisana"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_powiazanie_domkniecia_pamieta_kwote_rozliczona_nie_dekretu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

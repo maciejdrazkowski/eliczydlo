@@ -2906,11 +2906,14 @@ def nadplata_zaliczki(conn: sqlite3.Connection, korzen_id: int) -> Decimal:
         """,
         (korzen_id,),
     ).fetchone()[0]
+    # Ruch, którego dekret storno, nie zmienia już stanu zaliczki, więc nie wlicza się do nadpłaty.
     ruchy = {
         str(rodzaj): int(suma)
         for rodzaj, suma in conn.execute(
-            "SELECT rodzaj, COALESCE(SUM(kwota_grosze), 0) FROM zaliczka_ruch_wyciagu "
-            "WHERE faktura_id = ? GROUP BY rodzaj",
+            "SELECT z.rodzaj, COALESCE(SUM(z.kwota_grosze), 0) FROM zaliczka_ruch_wyciagu AS z "
+            "JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.faktura_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "GROUP BY z.rodzaj",
             (korzen_id,),
         ).fetchall()
     }
@@ -2940,9 +2943,29 @@ def ksieguj_ruch_zaliczki_z_wyciagu(
     ).fetchone()
     if pozycja is None:
         raise KsiegiError(f"Nie ma pozycji wyciągu #{pozycja_id}.", kod="ksiegi.pozycja_nieznana")
+    # Zapis zaliczki i zapłata tej samej wpłaty to dwa zapisy naraz: przypisana faktura (albo przydział) zostanie
+    # kiedyś zaksięgowana jako zapłata, więc zaliczka odmawia, dopóki przypisanie stoi.
+    przypisana = conn.execute(
+        """
+        SELECT 1 FROM wyciag_pozycja
+         WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL)
+        UNION ALL
+        SELECT 1 FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?
+        """,
+        (pozycja_id, pozycja_id),
+    ).fetchone()
+    if przypisana is not None:
+        raise KsiegiError(
+            f"Pozycja wyciągu #{pozycja_id} jest przypisana do faktury (albo rozdzielona), więc nie może być też ruchem "
+            "zaliczki. Najpierw cofnij przypisanie w banku.",
+            kod="ksiegi.pozycja_przypisana",
+        )
+    # Ruch zaliczki blokuje ponowne zaksięgowanie tylko, dopóki jego dekret jest czynny: storno zwalnia wpłatę.
     uzyta = conn.execute(
         """
-        SELECT 1 FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?
+        SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE z.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL
         UNION ALL
         SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?
         """,

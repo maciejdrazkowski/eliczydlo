@@ -965,7 +965,9 @@ def pozycje_wyciagu_bez_rozliczenia(
            )
            AND NOT EXISTS (
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+                  JOIN dekret AS dz ON dz.id = z.dekret_id
                  WHERE z.pozycja_id = w.id
+                   AND dz.status = 'zatwierdzony' AND dz.storno_do_dekretu_id IS NULL
            )
         UNION ALL
         SELECT w.id, w.data_waluty,
@@ -975,7 +977,9 @@ def pozycje_wyciagu_bez_rozliczenia(
           JOIN wyciag_pozycja AS w ON w.id = p.pozycja_id
          WHERE NOT EXISTS (
                 SELECT 1 FROM zaliczka_ruch_wyciagu AS z
+                  JOIN dekret AS dz ON dz.id = z.dekret_id
                  WHERE z.pozycja_id = w.id
+                   AND dz.status = 'zatwierdzony' AND dz.storno_do_dekretu_id IS NULL
            )
            AND p.kwota_grosze > COALESCE((
                 SELECT SUM(rr.kwota_grosze)

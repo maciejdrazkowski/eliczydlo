@@ -746,6 +746,9 @@ def _wiersze_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
         "id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         "id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)",
+        # Ruch zaliczki zablokowuje pozycję tylko, dopóki jego dekret jest czynny: storno zwalnia wpłatę.
+        "id NOT IN (SELECT z.pozycja_id FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL)",
     ]
     parametry: list[object] = []
     if okres is not None:
@@ -907,7 +910,9 @@ def sprawdz_niezajeta(conn: sqlite3.Connection, pozycja_id: int) -> None:
             kod="bank.pozycja_juz_rozstrzygnieta",
         )
     if conn.execute(
-        "SELECT 1 FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ? LIMIT 1", (pozycja_id,)
+        "SELECT 1 FROM zaliczka_ruch_wyciagu AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE z.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL LIMIT 1",
+        (pozycja_id,),
     ).fetchone() is not None:
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} jest już zaksięgowana jako ruch zaliczki w księgach. Nie rozstrzyga się jej "
