@@ -28,7 +28,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7k import _WYTWORZENIE, _zapisz_config
-from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
 NETTO = Decimal("10000.00")
@@ -264,3 +264,47 @@ def test_przedplata_przed_otrzymaniem_faktury_odlicza_sie_w_okresie_wplywu(conn)
     )
     assert vat_kasowy.zakupy_okresu(conn, "2027-02") == []
     assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-03")] == [{"k_42": NETTO, "k_43": VAT}]
+
+
+def test_zaplata_zakupu_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg, monkeypatch):
+    # Suma zapłat i jej sprawdzenie idą w transakcji z INSERT. Czytane przed `BEGIN`, dwie równoległe zapłaty
+    # 6 150,00 zł mogłyby obie zobaczyć 0 zł wpłaconych i przejść (2 × 6 150 > 12 300 zł brutto).
+    faktura_id = _zakup_kasowy(conn)
+    oryginal = vat_kasowy.zaplaty_zakupu
+    stan_transakcji = []
+
+    def szpieg(polaczenie, faktura):
+        stan_transakcji.append(polaczenie.in_transaction)
+        return oryginal(polaczenie, faktura)
+
+    monkeypatch.setattr(vat_kasowy, "zaplaty_zakupu", szpieg)
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="6150,00",
+    )
+    assert stan_transakcji == [True]
+
+
+def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg, monkeypatch):
+    # Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany.
+    # Suma zapłat ma być czytana w BEGIN IMMEDIATE razem z INSERT, tak jak przy zakupie (C226#6).
+    faktura_id = _dodaj_fakture_sprzedazy(conn)
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    oryginal = uslugi_vat_kasowy._zaplacone
+    stan_transakcji = []
+
+    def szpieg(polaczenie, faktura):
+        stan_transakcji.append(polaczenie.in_transaction)
+        return oryginal(polaczenie, faktura)
+
+    monkeypatch.setattr(uslugi_vat_kasowy, "_zaplacone", szpieg)
+    uslugi_vat_kasowy.zaplac_fakture(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+        data_zaplaty=date(2026, 9, 20), kwota="600,00",
+    )
+    assert stan_transakcji == [True]
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
