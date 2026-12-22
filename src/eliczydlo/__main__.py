@@ -6436,6 +6436,9 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
+    # Faktura odrzucona przez KSeF w dosyłce to nie sukces: skrypt ma zobaczyć kod 1 jak przy `faktury wystaw`.
+    if any(pozycja.dosylka.status == "odrzucona" for pozycja in pozycje):
+        return 1
     return 0
 
 
