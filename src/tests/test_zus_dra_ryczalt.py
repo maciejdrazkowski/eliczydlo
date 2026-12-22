@@ -139,7 +139,8 @@ def test_kwiecien_ryczaltu_bez_rocznego_rozliczenia_odmawia(tmp_path):
     # Ryczałt ma roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach), a program
     # go jeszcze nie liczy. Profil ryczałtu od 1.01.2025 daje rok składkowy 2025/2026 na ryczałcie, więc DRA za
     # kwiecień 2026 odmawia i nie zbiera pliku bez bloku XII, który zaniżałby dopłatę. Bez poprawki zwracało None.
-    cfg, conn = _zbuduj_baze(tmp_path)
+    # Start działalności w configu musi być tym samym dniem co profil, bo rok 2025 liczy się tylko od startu.
+    cfg, conn = _zbuduj_baze(tmp_path, data_rozpoczecia=date(2025, 1, 1))
     try:
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", date(2026, 5, 10))
@@ -196,11 +197,14 @@ def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, m
     assert blad.value.kod == "zus.dra_roczne_zmiana_na_ryczalt"
 
 
-def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path):
+def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path, przecietne_iv_kw):
     # Ryczałt od 1.01.2027. Rok składkowy 2026/2027 ma tylko styczeń 2027, a rok kalendarzowy 2026 był poza działalnością,
     # więc nie ma rocznego rozliczenia (art. 81 ust. 2e ustawy o świadczeniach). DRA za kwiecień 2027 powstaje bez bloku XII,
     # z dopłatą roczną 0,00 zł.
     _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 1))
+    # Kwota przeciętnego wynagrodzenia za 2027 r. nie jest w rejestrze (obwieszczenie GUS), więc scena ją podstawia.
+    # Asercje tego testu (dopłata 0,00 i brak bloku XII) jej nie zależą.
+    przecietne_iv_kw(2027, Decimal("9228.64"))
     try:
         _profil(conn, "ryczalt", od=date(2027, 1, 1))
         assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
@@ -225,10 +229,13 @@ def test_ryczalt_od_polowy_stycznia_nie_ma_rocznego(tmp_path):
         conn.close()
 
 
-def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path):
+def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path, przecietne_iv_kw):
     # Ryczałt od 14.07.2026: rok kalendarzowy 2026 był na ryczałcie, więc DRA za kwiecień 2027 nie powstaje (odmowa pliku).
     # Kwota złożenia zostaje miesięczna i niesie zdanie, że dopłaty rocznej w niej nie ma, z tą samą drogą co odmowa.
     _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None)
+    # Kwota przeciętnego wynagrodzenia za 2027 r. nie jest w rejestrze, a kwietniowa DRA 2027 liczy z niej składkę
+    # miesięczną. Scena podstawia kwotę; asercje tego testu jej nie zależą.
+    przecietne_iv_kw(2027, Decimal("9228.64"))
     try:
         _profil(conn, "ryczalt", od=date(2026, 7, 14))
         assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {
@@ -261,9 +268,9 @@ def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(
     # 60 000 zł, więc 100 % przeciętnego wynagrodzenia: 9 228,64 zł. Składka 9 228,64 × 9 % = 830,5776,
     # po zaokrągleniu 830,58 zł. Plik niesie XI p13 = 65 000,00, p16 = 9228.64, p17 = 830.58 i IX.02 = 830.58
     # (sama zdrowotna, zakres bez składek społecznych).
-    _plik_config, cfg, conn = _baza(
-        tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1), podstawa_er_z_etatu=None
-    )
+    # Zbieg z etatem (art. 9 ust. 1a): przy zakresie tylko zdrowotnym bez etatu program odmawia, więc scena ma etat
+    # z `_baza` (5 000 zł od startu, ponad minimum 4 806 zł).
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu="ryczalt", od=date(2026, 1, 1))
     # Każda operacja usługi wymaga zapisanego właściciela bazy (jak po pierwszym otwarciu programu).
     oznacz_podmiot(conn)
     try:

@@ -36,7 +36,7 @@ from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_uslugi_rozliczenie_procesy import cfg_conn  # noqa: F401 — fikstura `cfg_conn`
 from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstura `spolka`
@@ -100,6 +100,7 @@ def _sprawdz(wynik: Any, *, oczekiwane_nieznane: bool | None = None) -> list[tup
 
 def test_rozliczenie_kpir_wyliczenia_i_platnosci(cfg_conn):  # noqa: F811
     cfg, polaczenie = cfg_conn
+    oznacz_podmiot(polaczenie)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(polaczenie, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
     _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
@@ -171,6 +172,7 @@ def test_rozliczenie_spolka_cit_nieznany_to_myslnik_i_none(spolka_bez_kartoteki)
 
 
 def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F811
+    oznacz_podmiot(conn)
     oznacz_profil_vat(conn)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     cfg = _cfg(tmp_path)
