@@ -700,6 +700,7 @@ def test_korekta_do_innego_okresu_wraca_na_ewidencje_tego_okresu(
             okres_2026,
             csrf=csrf_sesji,
             rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
             kwota="500,00",
             opis="Dywidenda",
             podstawa_prawna="art. 12 ust. 1 ustawy o CIT",

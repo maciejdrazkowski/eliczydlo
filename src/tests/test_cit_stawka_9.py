@@ -408,6 +408,7 @@ def test_przychod_niepodatkowy_schodzi_z_progu_9_procent(spolka):
         okres_id=okres_id,
         data_ujecia=date(2027, 6, 1),
         rodzaj="przychod_niepodatkowy",
+        charakter="trwaly",
         kwota=Decimal("1000000"),
         opis="Umorzona pożyczka od wspólnika",
         podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
