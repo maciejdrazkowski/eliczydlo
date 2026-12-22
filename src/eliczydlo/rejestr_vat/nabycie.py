@@ -33,6 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
@@ -240,6 +241,21 @@ def _zapisz(
                 "Drugi raz go nie dodaję.",
                 kod="rejestr_vat.nabycie_duplikat",
             ) from blad
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_zapisane",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=cur.lastrowid,
+            dane_po={
+                "rodzaj": rodzaj,
+                "dowod": dowod_n,
+                "netto_pln": str(netto),
+                "podatek_pln": str(podatek),
+                "stawka_vat": stawka_vat,
+                "prawo_do_odliczenia": prawo_do_odliczenia,
+                "vat_do_odliczenia_pln": str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+            },
+        )
     return WynikNabycia(
         id=cur.lastrowid or 0,
         okres=okres,
@@ -371,21 +387,36 @@ def ustaw_odliczenie(
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT podatek_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln "
+            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            (nabycie_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
+        nowa_proporcja = str(proporcja) if proporcja is not None else None
+        nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
             "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ? "
             "WHERE id = ?",
-            (
-                prawo_do_odliczenia,
-                str(proporcja) if proporcja is not None else None,
-                str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
-                nabycie_id,
-            ),
+            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, nabycie_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_odliczenie",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed={
+                "prawo_do_odliczenia": wiersz[1],
+                "proporcja_odliczenia": wiersz[2],
+                "vat_do_odliczenia_pln": wiersz[3],
+            },
+            dane_po={
+                "prawo_do_odliczenia": prawo_do_odliczenia,
+                "proporcja_odliczenia": nowa_proporcja,
+                "vat_do_odliczenia_pln": nowy_vat,
+            },
         )
 
 
@@ -479,6 +510,18 @@ def zapisz_dowod(
                 f"Faktura id={faktura_sprzedazy_id} ma już dowód wywozu. Drugi nie wchodzi.",
                 kod="rejestr_vat.dowod_duplikat",
             ) from blad
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_dowod_zapisany",
+            encja="dowod_wdt_eksportu",
+            encja_id=cur.lastrowid,
+            dane_po={
+                "faktura_sprzedazy_id": faktura_sprzedazy_id,
+                "rodzaj": rodzaj,
+                "data_otrzymania": data_otrzymania.isoformat(),
+                "dokument": opis,
+            },
+        )
     return cur.lastrowid or 0
 
 
@@ -1017,10 +1060,22 @@ def zapisz_stawke_krajowa(
         wybrane = dict(stawki_pozycji)
     with transakcja(conn):
         for poz_id, stawka in wybrane.items():
+            przed = conn.execute(
+                "SELECT stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji WHERE pozycja_faktury_id = ?",
+                (poz_id,),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat) VALUES (?, ?) "
                 "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, do_potwierdzenia = 0",
                 (poz_id, stawka),
+            )
+            core_dziennik.zapisz(
+                conn,
+                operacja="rejestr_vat_stawka_krajowa",
+                encja="stawka_krajowa_pozycji",
+                encja_id=poz_id,
+                dane_przed=None if przed is None else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1]},
+                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0},
             )
 
 

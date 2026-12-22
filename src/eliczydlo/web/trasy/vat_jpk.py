@@ -721,6 +721,43 @@ def ustal_kartoteke_spolki(
     )
 
 
+@router.post("/vat-jpk/spolka/popraw")
+def popraw_kartoteke_spolki(
+    request: Request,
+    token_operacji: str = Form(""),
+    obowiazuje_od: str = Form(""),
+    status_vat: str = Form(""),
+    podstawa: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
+
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        numer = polecenia.popraw_kartoteke_vat_spolki(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawa wpisu kartoteki statusu VAT spółki od {obowiazuje_od.strip()}"),
+            obowiazuje_od_tekst=obowiazuje_od,
+            status_vat=status_vat,
+            podstawa=podstawa,
+            powod=powod,
+        )
+        return [
+            f"Poprawiono wpis kartoteki statusu VAT spółki nr {numer} od {obowiazuje_od.strip()}: "
+            f"{status_vat}. Zmiana jest w dzienniku."
+        ]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_spolki_popraw",
+        tytul="Poprawa wpisu kartoteki statusu VAT spółki",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post("/vat-jpk/zwiazek-zakupu")
 def zwiazek_zakupu(
     request: Request,

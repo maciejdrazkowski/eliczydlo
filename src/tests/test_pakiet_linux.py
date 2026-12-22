@@ -391,3 +391,18 @@ def test_dokumenty_linkuja_instalacje_linux() -> None:
     assert (REPO / "docs" / "INSTALACJA-LINUX.md").is_file()
     assert "docs/INSTALACJA-LINUX.md" in (REPO / "README.md").read_text(encoding="utf-8")
     assert "src/packaging/linux/" in (REPO / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_filtr_tests_yml_obejmuje_pliki_czytane_przez_testy() -> None:
+    # Push na main zmieniający tylko te pliki ma uruchomić testy, które je czytają.
+    tekst = TESTS_YML.read_text(encoding="utf-8")
+    for sciezka in (
+        "docs/INSTALACJA-SERWERA.md",
+        "docs/INSTALACJA-WINDOWS.md",
+        "docs/INSTALACJA-LINUX.md",
+        ".github/workflows/serwer.yml",
+        "README.md",
+        "AGENTS.md",
+        "CHANGELOG.md",
+    ):
+        assert f"      - {sciezka}\n" in tekst, sciezka

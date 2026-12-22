@@ -3710,6 +3710,15 @@ _R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection],
         status_vat="zwolniony",
         podstawa="reguła 8",
     ),
+    "popraw": lambda cfg, conn: uslugi_vat_spolki.popraw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 VAT spółki: poprawa"),
+        obowiazuje_od=_R8_START,
+        status_vat="zwolniony",
+        podstawa="reguła 8",
+        powod="reguła 8",
+    ),
     "dane": lambda cfg, conn: uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START),
 }
 
