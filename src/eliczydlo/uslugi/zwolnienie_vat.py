@@ -1021,7 +1021,9 @@ def naliczony_przed_utrata(
                 continue
             if _status_na_dzien(cfg, conn, data_wplywu, dane) == "czynny":
                 continue
-        vat_faktury = Decimal(str(vat_faktury_txt))
+        # Faktura VAT RR po korekcie: VAT z jej stanu bieżącego, bo wiersz faktury został z wystawienia.
+        stan_rr = rv_model.stan_rr_zakupu(conn, faktura_id)
+        vat_faktury = stan_rr.zwrot if stan_rr is not None else Decimal(str(vat_faktury_txt))
         if prawo == "brak":
             # Przy `brak` rejestr nie niesie kwot (K_41 i K_43 puste): po decyzji P_48 bierze cały VAT z faktury.
             vat = vat_faktury

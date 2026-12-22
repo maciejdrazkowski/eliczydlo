@@ -126,6 +126,15 @@ def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
     return w["kurs_nbp"] is None or rv_model.kurs_vat_brakuje(w)
 
 
+def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Decimal, Decimal, Decimal]:
+    """Netto, VAT i brutto wiersza listy zakupów. Faktura VAT RR po korekcie pokazuje stan bieżący,
+    bo wiersz `faktura_zakupu` zostaje z wystawienia."""
+    stan = rv_model.stan_rr_zakupu(conn, w["id"])
+    if stan is None:
+        return Decimal(w["netto"]), Decimal(w["vat"]), Decimal(w["brutto"])
+    return stan.netto, stan.zwrot, stan.brutto
+
+
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
     """Wszystkie faktury zakupu wystawione w `rok` (wg `data_wystawienia`
     — `faktura_zakupu` nie ma kolumny `rok`, w przeciwieństwie do
@@ -181,6 +190,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         """,
         (str(rok),),
     ).fetchall()
+    kwoty = {w["id"]: _kwoty_zakupu_widoku(conn, w) for w in wiersze}
     return tuple(
         WierszFakturyZakupu(
             id=w["id"],
@@ -190,9 +200,9 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             sprzedawca_nazwa=w["sprzedawca_nazwa"],
             data_wystawienia=w["data_wystawienia"],
             data_trwalego_zapisu=w["data_trwalego_zapisu"],
-            netto=Decimal(w["netto"]),
-            vat=Decimal(w["vat"]),
-            brutto=Decimal(w["brutto"]),
+            netto=kwoty[w["id"]][0],
+            vat=kwoty[w["id"]][1],
+            brutto=kwoty[w["id"]][2],
             status_walidacji_xsd=w["status_walidacji_xsd"],
             status_ksiegowania=_status_ksiegowania(w),
             status_opis=_opis_statusu(

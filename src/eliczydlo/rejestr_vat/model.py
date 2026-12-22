@@ -614,11 +614,46 @@ def kurs_vat_zakupu(faktura: dict[str, str | None]) -> Decimal:
     return _kurs_z_tekstu(str(faktura["kurs_vat"]))
 
 
+@dataclass(frozen=True)
+class StanRR:
+    """Wartości faktury VAT RR obowiązujące po korektach: netto, zwrot (VAT) i brutto."""
+
+    netto: Decimal
+    zwrot: Decimal
+    brutto: Decimal
+
+
+def stan_biezacy_rr(conn: sqlite3.Connection, faktura_rr_id: int) -> StanRR:
+    """Stan bieżący faktury RR. Faktura pierwotna nie zmienia się po korekcie (wydruk pokazuje wystawienie),
+    więc wartości po korektach są w ostatniej korekcie (najwyższe id z `korygowana_id`). Bez korekty to sama
+    faktura. Zapłata, kolejna korekta, cofnięcie zapłaty, lista, JPK i VAT nieodliczony biorą stąd, a nie z
+    wiersza `faktura_zakupu`, który powstał przy wystawieniu."""
+    netto, zwrot, brutto = conn.execute(
+        "SELECT wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr "
+        "WHERE id = COALESCE((SELECT MAX(id) FROM faktura_rr WHERE korygowana_id = ?), ?)",
+        (faktura_rr_id, faktura_rr_id),
+    ).fetchone()
+    return StanRR(netto=Decimal(str(netto)), zwrot=Decimal(str(zwrot)), brutto=Decimal(str(brutto)))
+
+
+def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR | None:
+    """Stan bieżący RR, gdy `faktura_zakupu_id` jest wierszem wystawienia faktury VAT RR; `None` dla zwykłej
+    faktury zakupu. Kwoty wiersza `faktura_zakupu` RR są z wystawienia i po korekcie są nieaktualne."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    return None if wiersz is None else stan_biezacy_rr(conn, int(wiersz[0]))
+
+
 def kwoty_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[Decimal, Decimal]:
     """(netto, VAT) faktury zakupu w złotych dla rejestru VAT i dla VAT nieodliczonego w KPiR.
 
     PLN bez przeliczenia. Waluta obca: oba kwoty po kursie VAT (`kurs_vat_zakupu`), także
-    netto, bo art. 31a dotyczy podstawy i podatku. Brak kursu to odmowa przed każdym zapisem."""
+    netto, bo art. 31a dotyczy podstawy i podatku. Brak kursu to odmowa przed każdym zapisem.
+    Faktura VAT RR (zawsze w PLN) daje stan bieżący po korektach."""
+    stan = stan_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.netto, stan.zwrot
     kursor = conn.execute(
         f"SELECT {', '.join(_KOLUMNY_KURSU_VAT)} FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -638,7 +673,11 @@ def netto_i_vat_zakupu_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> 
     """(netto, VAT) faktury zakupu w złotych dla wartości środka trwałego i progów (art. 22g ust. 3
     PIT, art. 91 ust. 7a ustawy o VAT). Netto idzie po kursie PIT (`netto_pln`), VAT po kursie VAT
     (`kwoty_zakupu_pln`), tak jak koszt KPiR i rejestr. Faktura KSeF w PLN bez przeliczenia.
-    Import usług spoza KSeF: netto i podatek importu już w złotych. Brak kursu PIT to odmowa."""
+    Import usług spoza KSeF: netto i podatek importu już w złotych. Brak kursu PIT to odmowa.
+    Faktura VAT RR (`poza_ksef` bez podatku importu) daje stan bieżący po korektach: netto i zwrot."""
+    stan = stan_rr_zakupu(conn, faktura_zakupu_id)
+    if stan is not None:
+        return stan.netto, stan.zwrot
     wiersz = conn.execute(
         "SELECT zrodlo, waluta, netto, vat, netto_pln, podatek_import_pln FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),

@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -476,31 +477,6 @@ def _zaksieguj_netto(
     return fz_id, ksiegowanie
 
 
-@dataclass(frozen=True)
-class StanRR:
-    """Wartości faktury obowiązujące po korektach: ilość, cena, netto, zwrot i brutto."""
-
-    netto: Decimal
-    zwrot: Decimal
-    brutto: Decimal
-
-
-def _stan_biezacy(conn: sqlite3.Connection, faktura_rr_id: int) -> StanRR:
-    """Stan bieżący faktury RR. Faktura pierwotna nie zmienia się po korekcie (wydruk pokazuje wystawienie),
-    więc wartości po korektach są w ostatniej korekcie (najwyższe id z `korygowana_id`). Bez korekty to sama
-    faktura. Zapłata, kolejna korekta, cofnięcie zapłaty i lista biorą stąd, a nie z wiersza faktury."""
-    netto, zwrot, brutto = conn.execute(
-        "SELECT wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr "
-        "WHERE id = COALESCE((SELECT MAX(id) FROM faktura_rr WHERE korygowana_id = ?), ?)",
-        (faktura_rr_id, faktura_rr_id),
-    ).fetchone()
-    return StanRR(
-        netto=Decimal(str(netto)),
-        zwrot=Decimal(str(zwrot)),
-        brutto=Decimal(str(brutto)),
-    )
-
-
 def zaplac_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -592,7 +568,7 @@ def zaplac_fakture(
         tytul_wskazuje_fakture=tytul_wskazuje,
         dokument_zaplaty_podany=dokument_czysty is not None,
     )
-    stan = _stan_biezacy(conn, faktura_rr_id)
+    stan = rv_model.stan_biezacy_rr(conn, faktura_rr_id)
     netto, zwrot, brutto = stan.netto, stan.zwrot, stan.brutto
     miesiac = data_zaplaty.strftime("%Y-%m")
     miesiac_wystawienia = data_wystawienia.strftime("%Y-%m")
@@ -777,7 +753,7 @@ def cofnij_zaplate(
         )
     data_wystawienia = date.fromisoformat(str(data_wystawienia_txt))
     data_zaplaty = date.fromisoformat(str(data_zaplaty_txt))
-    stan = _stan_biezacy(conn, faktura_rr_id)
+    stan = rv_model.stan_biezacy_rr(conn, faktura_rr_id)
     zwrot = stan.zwrot
     brutto = stan.brutto
     # `ma_prawo_odliczenia = 0` znaczy, że zwrot wszedł w koszt KPiR w miesiącu wystawienia.
@@ -955,7 +931,7 @@ def skoryguj_fakture(
         )
     ilosc_dec = _dziesietna(ilosc, "ilość")
     cena_dec = _dziesietna(cena, "cena jednostkowa")
-    stan = _stan_biezacy(conn, faktura_rr_id)
+    stan = rv_model.stan_biezacy_rr(conn, faktura_rr_id)
     netto_przed = stan.netto
     zwrot_przed = stan.zwrot
     stawka = Decimal(str(stawka_txt))
@@ -1172,7 +1148,7 @@ def _identyfikator_dostawcy(rolnik: tuple[object, ...]) -> str:
 
 def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
     """Faktury i korekty RR, najnowsze pierwsze. Bez `rok` wszystkie lata. Faktura pierwotna pokazuje wartości
-    po korektach (`_stan_biezacy`), a korekta swoje wartości i numer faktury korygowanej."""
+    po korektach (`rv_model.stan_biezacy_rr`), a korekta swoje wartości i numer faktury korygowanej."""
     sql = (
         "SELECT f.id, f.numer, r.nazwa, f.data_nabycia, f.data_wystawienia, f.wartosc_netto, "
         "f.kwota_zwrotu, f.wartosc_brutto, f.data_zaplaty, f.forma_zaplaty, f.ma_prawo_odliczenia, "
@@ -1191,7 +1167,7 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
         rodzaj = str(w[12])
         wystawiona = date.fromisoformat(str(w[4]))
         if rodzaj == "faktura":
-            stan = _stan_biezacy(conn, int(w[0]))
+            stan = rv_model.stan_biezacy_rr(conn, int(w[0]))
             netto, zwrot, brutto = str(stan.netto), str(stan.zwrot), str(stan.brutto)
         else:
             netto, zwrot, brutto = str(w[5]), str(w[6]), str(w[7])

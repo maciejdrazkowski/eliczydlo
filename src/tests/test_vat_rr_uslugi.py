@@ -17,6 +17,8 @@ import pytest
 from lxml import etree
 from reportlab.platypus import Paragraph, Table
 
+from eliczydlo.jpk.dane import KorektyZakupu
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -25,6 +27,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci, vat_rr
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -1005,3 +1008,60 @@ def test_korekta_po_zaplacie_z_odliczeniem_jpk_nie_dubluje_ani_nie_pomija_wiersz
     assert [(w["K_42"], w["K_43"]) for w in maj] == [("-6300.00", "-441.00")]
     assert Decimal(kwiecien[0]["K_42"]) + Decimal(maj[0]["K_42"]) == Decimal("700.00")
     assert Decimal(kwiecien[0]["K_43"]) + Decimal(maj[0]["K_43"]) == Decimal("49.00")
+
+
+def _jpk_z_korektami(conn, cfg, okres: str, korekty: KorektyZakupu) -> bytes:
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
+    return v7m.generuj(
+        conn, cfg, okres, korekty=korekty, data_wytworzenia=datetime(2027, 5, 25, 8, 0, 0)
+    ).xml_bytes
+
+
+def _fz_wystawienia(conn: sqlite3.Connection, faktura_rr_id: int) -> int:
+    return int(conn.execute(
+        "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (faktura_rr_id,)
+    ).fetchone()[0])
+
+
+def test_rr_bez_odliczenia_po_korekcie_wchodzi_do_p48_stanem_biezacym(cfg, conn):
+    # Ręcznie: wystawienie 7000 zł netto, zwrot 490 zł. Zapłata 20.04.2027 bez tytułu, czyli bez odliczenia.
+    # Korekta 5.05.2027 do 700 zł: netto 700 zł, zwrot 49 zł. Zakup dopisany do P_48 w maju (art. 91 ust. 7d):
+    # K_42 700,00, K_43 49,00 i P_48 49 zł. Nie 490 zł z wystawienia.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
+    _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700", oczywista_omylka=False)
+    assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
+
+    xml = _jpk_z_korektami(conn, cfg, "2027-05", KorektyZakupu(dopisane=frozenset({_fz_wystawienia(conn, wynik.id)})))
+    assert [(w["K_42"], w["K_43"]) for w in _wiersze_rr(xml)] == [("700.00", "49.00")]
+    assert b"<P_48>49</P_48>" in xml
+
+
+def test_rr_bez_korekty_bez_odliczenia_daje_te_same_kwoty_co_dotad(cfg, conn):
+    # Ręcznie: wystawienie 7000 zł netto, zwrot 490 zł, zapłata bez odliczenia, bez korekty.
+    # Dopisany do P_48 w maju: K_42 7000,00, K_43 490,00 i P_48 490 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
+    assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
+
+    xml = _jpk_z_korektami(conn, cfg, "2027-05", KorektyZakupu(dopisane=frozenset({_fz_wystawienia(conn, wynik.id)})))
+    assert [(w["K_42"], w["K_43"]) for w in _wiersze_rr(xml)] == [("7000.00", "490.00")]
+    assert b"<P_48>490</P_48>" in xml
+
+
+def test_netto_i_vat_zakupu_rr_po_korekcie_to_stan_biezacy(cfg, conn):
+    # Ręcznie: po korekcie do 700 zł netto zwrot wynosi 49 zł. Czytniki kwot zakupu (`netto_i_vat_zakupu_pln`,
+    # `kwoty_zakupu_pln`, używane przez KPiR, rejestr i korekty VAT) dają te same 700,00 i 49,00.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
+    _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700", oczywista_omylka=False)
+
+    fz_id = _fz_wystawienia(conn, wynik.id)
+    assert rv_model.netto_i_vat_zakupu_pln(conn, fz_id) == (Decimal("700.00"), Decimal("49.00"))
+    assert rv_model.kwoty_zakupu_pln(conn, fz_id) == (Decimal("700.00"), Decimal("49.00"))
+    # Lista zakupów roku pokazuje tę samą wartość, a nie wystawienie 7000 zł z wiersza faktury.
+    wiersz = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == fz_id)
+    assert (wiersz.netto, wiersz.vat, wiersz.brutto) == (Decimal("700.00"), Decimal("49.00"), Decimal("749.00"))
