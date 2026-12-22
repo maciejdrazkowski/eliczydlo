@@ -524,7 +524,7 @@ def test_druga_wplata_z_tego_formularza_po_sukcesie_jest_nowym_zapisem(klient, c
 def test_rodzaj_wplaty_nie_jest_zaznaczony_z_gory(klient, csrf_sesji):
     """Program nie zgaduje rodzaju wpłaty: żadna opcja formularza nie jest zaznaczona z góry (pierwsza
     opcja to składka zdrowotna, więc zaznaczona domyślnie zapisałaby ją bez pytania)."""
-    tekst = klient.get("/podatki").text
+    tekst = klient.get("/podatki?karta=roczne").text
 
     assert 'name="rodzaj" value=' in tekst
     assert re.search(r'name="rodzaj"[^>]*\schecked', tekst) is None
