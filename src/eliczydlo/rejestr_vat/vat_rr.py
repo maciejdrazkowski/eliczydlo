@@ -21,6 +21,10 @@ GROSZ = Decimal("0.01")
 #: Art. 116 ust. 5b: faktura VAT RR wystawiana najpóźniej 7. dnia od dnia nabycia produktów rolnych.
 DNI_NA_WYSTAWIENIE = 7
 
+#: Art. 116 ust. 5c: przy dostawie ciągłej dłuższej niż miesiąc faktura VAT RR wystawiana najpóźniej 7. dnia
+#: miesiąca następującego po miesiącu, w którym wykonywane były te dostawy.
+DZIEN_MIESIACA_DOSTAWY_CIAGLEJ = 7
+
 FORMY_ZAPLATY = ("przelew", "gotowka")
 
 
@@ -37,8 +41,13 @@ def zwrot(netto: Decimal, stawka: Decimal) -> Zwrot:
     return Zwrot(netto=netto, kwota=kwota, brutto=netto + kwota)
 
 
-def najpozniej_wystawiona(data_nabycia: date) -> date:
-    return data_nabycia + timedelta(days=DNI_NA_WYSTAWIENIE)
+def najpozniej_wystawiona(data_nabycia: date, *, dostawa_ciagla: bool) -> date:
+    """Termin wystawienia: 7 dni od nabycia (ust. 5b), a przy dostawie ciągłej 7. dnia miesiąca po miesiącu dostaw (ust. 5c).
+    Dostawy z jednego miesiąca to jedna faktura, więc miesiąc bierze się z dnia nabycia."""
+    if not dostawa_ciagla:
+        return data_nabycia + timedelta(days=DNI_NA_WYSTAWIENIE)
+    rok, miesiac = (data_nabycia.year + 1, 1) if data_nabycia.month == 12 else (data_nabycia.year, data_nabycia.month + 1)
+    return date(rok, miesiac, DZIEN_MIESIACA_DOSTAWY_CIAGLEJ)
 
 
 def numer(rok: int, numer_kolejny: int) -> str:

@@ -102,6 +102,7 @@ def _wystaw(cfg, conn, rolnik_id: int, **zmiany):
         ilosc="10",
         cena="1000",
         zwiazane_z_dostawa=True,
+        dostawa_ciagla=False,
     )
     dane.update(zmiany)
     return vat_rr.wystaw_fakture(cfg, conn, kontekst=_kontekst(), **dane)
@@ -544,4 +545,24 @@ def test_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia(cfg, conn):
     rolnik_id = _rolnik(conn)
     with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy nabycie"):
         _wystaw(cfg, conn, rolnik_id, zwiazane_z_dostawa=None)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_dostawa_ciagla_przyjmuje_fakture_do_7_dnia_nastepnego_miesiaca(cfg, conn):
+    # Art. 116 ust. 5c: dostawy z marca 2027, faktura 5.04.2027. Termin to 7.04.2027, więc faktura jest w terminie.
+    # Ten sam dzień nabycia bez dostawy ciągłej ma termin 8.03.2027 (ust. 5b), więc 5.04 odmawia.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 5), dostawa_ciagla=True)
+    assert wynik.numer == "RR/2027/0001"
+    with pytest.raises(NieprawidloweDaneError, match="5b"):
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 5), dostawa_ciagla=False)
+    with pytest.raises(NieprawidloweDaneError, match="5c"):
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 3, 1), data_wystawienia=date(2027, 4, 8), dostawa_ciagla=True)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 1
+
+
+def test_wystaw_bez_wyboru_dostawy_ciaglej_odmawia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy to dostawa ciągła"):
+        _wystaw(cfg, conn, rolnik_id, dostawa_ciagla=None)
     assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0

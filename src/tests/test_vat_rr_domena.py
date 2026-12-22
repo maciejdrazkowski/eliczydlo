@@ -35,7 +35,7 @@ def test_zwrot_ponizej_polowy_grosza_pomija_koncowke():
 
 def test_wystawienie_najpozniej_7_dnia_od_nabycia():
     """Nabycie 15.04.2027, art. 116 ust. 5b: najpóźniej 22.04.2027."""
-    assert vat_rr.najpozniej_wystawiona(date(2027, 4, 15)) == date(2027, 4, 22)
+    assert vat_rr.najpozniej_wystawiona(date(2027, 4, 15), dostawa_ciagla=False) == date(2027, 4, 22)
 
 
 def test_numer_w_osobnej_serii_rr():
@@ -187,3 +187,11 @@ def test_nabywca_nie_czynny_odbiera_prawo_z_przepisem():
     )
     assert not d.ma_prawo
     assert "art. 88 ust. 4" in d.powod
+
+
+def test_dostawa_ciagla_ma_termin_7_dnia_miesiaca_nastepnego():
+    """Art. 116 ust. 5c: dostawy z marca, faktura do 7. kwietnia, a nie do 8. marca jak przy ust. 5b.
+    Z grudnia termin wypada w styczniu następnego roku."""
+    assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=True) == date(2027, 4, 7)
+    assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=False) == date(2027, 3, 8)
+    assert vat_rr.najpozniej_wystawiona(date(2026, 12, 3), dostawa_ciagla=True) == date(2027, 1, 7)

@@ -1133,12 +1133,14 @@ def rr_wystaw(
     ilosc: str = Form(""),
     cena: str = Form(""),
     zwiazane_z_dostawa: str = Form(""),
+    dostawa_ciagla: str = Form(""),
 ) -> Response:
     """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
     try:
         nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
         wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
         zwiazane = _tak_nie(zwiazane_z_dostawa, "nabycie związane z dostawą")
+        ciagla = _tak_nie(dostawa_ciagla, "dostawa ciągła dłuższa niż miesiąc")
     except HTTPException as blad:
         return _odmowa_formularza(request, "Wystawienie faktury VAT RR", str(blad.detail))
     try:
@@ -1162,6 +1164,7 @@ def rr_wystaw(
                 ilosc=ilosc,
                 cena=cena,
                 zwiazane_z_dostawa=zwiazane,
+                dostawa_ciagla=ciagla,
             )
             return {"wynik": f"Wystawiono fakturę VAT RR {wynik.numer} (id {wynik.id})."}
 

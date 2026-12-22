@@ -80,7 +80,7 @@ def _wystaw_cli(sciezka, rolnik_id: int, data: str = "2027-04-15") -> int:
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", data,
         "--data-wystawienia", data, "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t", "--ilosc", "10",
-        "--cena", "1000,00", "--zwiazane-z-dostawa", "tak",
+        "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 0
     baza = _baza(sciezka)
     try:
@@ -158,7 +158,7 @@ def test_cli_wystawienie_po_7_dniu_zwraca_blad(sciezka, capsys):
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
         "--data-wystawienia", "2027-04-23", "--produkt", "Pszenica", "--klasa-jakosc", "klasa I", "--jednostka", "t",
-        "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak",
+        "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 1
     assert "7. dnia" in capsys.readouterr().out
 
@@ -211,6 +211,7 @@ def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             kontekst=_kontekst(),
         )
         assert wystawiona.koszt_kpir == Decimal("10000.00")
@@ -259,6 +260,7 @@ def test_adapter_zaplaty_bez_tytulu_zwrot_w_kpir(sciezka):
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             kontekst=_kontekst(),
         )
         zaplata = adaptery.zaplac_fakture_rr(
@@ -323,7 +325,7 @@ def test_rr_wystaw_bez_data_wystawienia_odmawia_zamiast_zgadywac(sciezka):
         _cli(
             sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
             "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I", "--jednostka", "t",
-            "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak",
+            "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
         )
     assert blad.value.code == 2
 
@@ -335,7 +337,7 @@ def test_rr_wystaw_seria_numeru_idzie_z_daty_wystawienia(sciezka, capsys):
     assert _cli(
         sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2026-12-30",
         "--data-wystawienia", "2027-01-04", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
-        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak",
+        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "tak", "--dostawa-ciagla", "nie",
     ) == 0
     assert "Wystawiono fakturę VAT RR RR/2027/0001 " in capsys.readouterr().out
 

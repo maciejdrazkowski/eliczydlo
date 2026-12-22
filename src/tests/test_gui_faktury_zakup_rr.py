@@ -92,6 +92,7 @@ def _zaloz_rolnika_i_fakture(cfg, sciezka_bazy) -> int:
             ilosc="10",
             cena="1000,00",
             zwiazane_z_dostawa=True,
+            dostawa_ciagla=False,
             klasa_jakosc="klasa I",
             kontekst=kontekst_testowy("okno RR: faktura"),
         )
@@ -301,6 +302,7 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": True,
+            "dostawa_ciagla": False,
         },
     )
 

@@ -223,6 +223,7 @@ def wystaw_fakture(
     ilosc: str,
     cena: str,
     zwiazane_z_dostawa: bool | None,
+    dostawa_ciagla: bool | None,
 ) -> WynikRR:
     """Wystawia fakturę VAT RR poza KSeF, zapisuje ją w serii RR i wpisuje koszt netto do KPiR
     w miesiącu wystawienia (art. 22 ust. 6b PIT). Zwrot i rejestr VAT rozstrzyga zapłata.
@@ -239,6 +240,12 @@ def wystaw_fakture(
             "Program nie zgaduje, bo od tego zależy odliczenie zwrotu.",
             kod="rr.zwiazane_brak_wyboru",
         )
+    if dostawa_ciagla is None:
+        raise NieprawidloweDaneError(
+            "Wybierz, czy to dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c ustawy o VAT). "
+            "Program nie zgaduje terminu wystawienia.",
+            kod="rr.dostawa_ciagla_brak_wyboru",
+        )
     _wymagaj_vat_czynnego(cfg, conn, data_wystawienia)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
@@ -249,10 +256,17 @@ def wystaw_fakture(
         )
     if data_wystawienia < data_nabycia:
         raise NieprawidloweDaneError("Faktura VAT RR nie może być wystawiona przed nabyciem.", kod="rr.data_wystawienia")
-    if data_wystawienia > dom.najpozniej_wystawiona(data_nabycia):
+    termin = dom.najpozniej_wystawiona(data_nabycia, dostawa_ciagla=dostawa_ciagla)
+    if data_wystawienia > termin and dostawa_ciagla:
+        raise NieprawidloweDaneError(
+            "Przy dostawie ciągłej faktura VAT RR wystawiana najpóźniej 7. dnia miesiąca następującego po "
+            f"miesiącu dostaw, czyli do {termin.isoformat()} (art. 116 ust. 5c ustawy o VAT).",
+            kod="rr.termin_wystawienia",
+        )
+    if data_wystawienia > termin:
         raise NieprawidloweDaneError(
             f"Faktura VAT RR wystawiana najpóźniej 7. dnia od nabycia ({data_nabycia.isoformat()}), czyli do "
-            f"{dom.najpozniej_wystawiona(data_nabycia).isoformat()} (art. 116 ust. 5b ustawy o VAT).",
+            f"{termin.isoformat()} (art. 116 ust. 5b ustawy o VAT).",
             kod="rr.termin_wystawienia",
         )
     klucz = rejestr_regul.VAT_ZWROT_ROLNIK_STAWKA

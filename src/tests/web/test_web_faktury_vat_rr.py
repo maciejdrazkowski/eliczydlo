@@ -85,6 +85,7 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
         },
     )
     assert odpowiedz.status_code == 200
@@ -186,6 +187,7 @@ def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
         },
     )
     assert odpowiedz.status_code == 200
@@ -300,6 +302,7 @@ def test_wystawienie_rr_po_odmowie_terminu_zwalnia_token_i_poprawka_sie_uda(klie
         "ilosc": "10",
         "cena": "1000,00",
         "zwiazane_z_dostawa": "tak",
+        "dostawa_ciagla": "nie",
     }
 
     zle = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "data_wystawienia": "2027-04-15"})
@@ -408,6 +411,7 @@ def test_zle_tak_nie_przy_wystawieniu_rr_zwalnia_token(klient, csrf_sesji, ustaw
         "jednostka": "t",
         "ilosc": "10",
         "cena": "1000,00",
+        "dostawa_ciagla": "nie",
     }
 
     zle = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "zwiazane_z_dostawa": ""})

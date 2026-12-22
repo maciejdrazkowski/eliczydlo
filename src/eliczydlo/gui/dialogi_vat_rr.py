@@ -97,6 +97,11 @@ class WystawRRDialog(QDialog):
         self._zwiazane.addItem("nie", "nie")
         # Bez domyślnego wyboru: program nie zgaduje, czy zwrot wejdzie do odliczenia (art. 116 ust. 6 pkt 1).
         self._zwiazane.setCurrentIndex(-1)
+        self._dostawa_ciagla = QComboBox()
+        self._dostawa_ciagla.addItem("tak", "tak")
+        self._dostawa_ciagla.addItem("nie", "nie")
+        # Ten sam zakaz domyślnego wyboru: termin wystawienia zależy od tego (art. 116 ust. 5b albo 5c).
+        self._dostawa_ciagla.setCurrentIndex(-1)
         formularz = QFormLayout()
         formularz.addRow("Rolnik:", self._rolnik)
         formularz.addRow("Dzień nabycia:", self._data_nabycia)
@@ -107,6 +112,7 @@ class WystawRRDialog(QDialog):
         formularz.addRow("Ilość:", self._ilosc)
         formularz.addRow("Cena jednostkowa netto (bez zwrotu):", self._cena)
         formularz.addRow("Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1):", self._zwiazane)
+        formularz.addRow("Dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c):", self._dostawa_ciagla)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
@@ -141,6 +147,7 @@ class WystawRRDialog(QDialog):
             "ilosc": self._ilosc.text(),
             "cena": self._cena.text(),
             "zwiazane_z_dostawa": None if self._zwiazane.currentIndex() < 0 else self._zwiazane.currentData() == "tak",
+            "dostawa_ciagla": None if self._dostawa_ciagla.currentIndex() < 0 else self._dostawa_ciagla.currentData() == "tak",
         }
 
 

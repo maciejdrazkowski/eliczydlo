@@ -128,3 +128,13 @@ def test_wystaw_rr_nie_ma_domyslnej_jednostki_ani_zwiazku_z_dostawa(qtbot):
     assert okno.parametry()["zwiazane_z_dostawa"] is None
     okno._zwiazane.setCurrentIndex(1)
     assert okno.parametry()["zwiazane_z_dostawa"] is False
+
+
+def test_wystaw_rr_dostawa_ciagla_bez_wyboru_nie_jest_zgadywana(qtbot):
+    # Dostawa ciągła zmienia termin wystawienia (art. 116 ust. 5b albo 5c), więc bez wyboru dialog nie podaje wartości.
+    okno = WystawRRDialog([WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True)])
+    qtbot.addWidget(okno)
+
+    assert okno.parametry()["dostawa_ciagla"] is None
+    okno._dostawa_ciagla.setCurrentIndex(0)
+    assert okno.parametry()["dostawa_ciagla"] is True
