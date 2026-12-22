@@ -65,6 +65,7 @@ from tests.test_uslugi_ryczalt import _dodaj
 from tests.test_zus_kedu import _baza, _sciezka, _wpis_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import wynagrodzenie_platnika as uslugi_wynagrodzenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW, DaneDraCz2
@@ -538,8 +539,9 @@ def test_podpowiedz_miesiaca_odrzuca_zly_okres():
     assert blad.value.kod == "zus.dra_kedu"
 
 
-def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
-    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py.
+def _wlasciciel_jdg(conn: sqlite3.Connection, od: date = date(2026, 1, 1)) -> None:
+    """Właściciel 05 10 na pełnym ZUS, podstawa 5652,00, jak d2 w test_zus_kedu.py. `od` to początek okresu,
+    domyślnie 1.01.2026; rozliczenie roczne za 2025 wymaga okresu JDG w 2025 roku, więc jego scena podaje 1.01.2025.
 
     Stawki z tekstu aktu (sprawdzone 09.12.2026 przez prawo-pl-eli):
     - u.s.u.s., t.j. Dz.U. 2026 poz. 1474, art. 22 ust. 1 pkt 1: "19,52 % podstawy wymiaru
@@ -563,9 +565,9 @@ def _wlasciciel_jdg(conn: sqlite3.Connection) -> None:
         conn,
         ubezpieczony_id=uid,
         kod_tytulu="05 10 00",
-        # Od 1.01, jak `data_rozpoczecia` w configu: zaliczka PIT za grudzień liczy składki
+        # Od `od` (domyślnie 1.01.2026, jak `data_rozpoczecia` w configu): zaliczka PIT za grudzień liczy składki
         # narastająco od stycznia, a okres od 14.07 zostawiał styczeń bez tytułu (odmowa).
-        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_od=od,
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
@@ -612,12 +614,13 @@ def test_jdg_z_pracownikiem_wlasciciel_w_tej_samej_dra(tmp_path, conn, kontekst)
     assert wynik.do_zaplaty == wynik.ix02 - Decimal("432.54")
 
     xml = etree.fromstring(wynik.xml)
-    # II płatnika to osoba fizyczna: PESEL, nazwisko, imię, data urodzenia; bez nazwy skróconej.
+    # II płatnika JDG to osoba fizyczna (PESEL, nazwisko, imię, data urodzenia) i nazwa skrócona z configu w p6:
+    # poradnik ZUS DRA wpisuje ją także dla JDG.
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p3") == PESEL_WLASCICIEL
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p6") == NAZWA
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p7") == "TESTOWY"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p8") == "JAN"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:II/k:p9") == "1975-03-15"
-    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:II/k:p6", namespaces=NS) == []
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:I/k:p1") == "6"  # JDG: do 20. dnia, art. 47 ust. 1 pkt 4
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
     assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "4876.67"
@@ -2058,8 +2061,10 @@ def test_jdg_kwiecien_z_pracownica_iii_f_w_dra_platnika(tmp_path, conn, kontekst
     # VI.07 miesięczne = 432,54 + 465,97 = 898,51; VII.03 = 138,47 + 147,00 + 6,00 = 291,47.
     # Dopłata z rocznego rozliczenia 779,46 wchodzi do VI.02, VI.07 i IX.02: VI.07 = 898,51 + 779,46 = 1677,97;
     # IX.02 = 3686,69 + 1677,97 + 291,47 = 5656,13.
-    cfg = _cfg(tmp_path, forma="jdg")
-    _wlasciciel_jdg(conn)
+    # Scena: JDG od 1.01.2025, bo roczne rozliczenie za 2025 istnieje tylko dla działalności w tym roku
+    # (warunek w `_roczne_rozliczenie_wlasciciela`); przy starcie 1.01.2026 dopłaty nie ma.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _wlasciciel_jdg(conn, od=date(2025, 1, 1))
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-03", [(umowa_id, "6000.00")])
@@ -2195,6 +2200,57 @@ def test_roczne_rozliczenie_bez_dzialalnosci_w_roku_skladkowym_to_brak(tmp_path,
     assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", DZIS) is None
 
 
+def _wlasciciel_zbieg_z_ulga_2025(conn: sqlite3.Connection, kod: str) -> None:
+    """Właściciel na zbiegu z etatem (zakres zdrowotny, etat 5000,00 od 1.01.2025) z kodem tytułu `kod` i ulgą zapisaną
+    tak jak `podatki ulga-skladkowa`. Ulga na start trwa 6 miesięcy (art. 18 ust. 1 ustawy Prawo przedsiębiorców), więc
+    okres 05 40 00 kończy się 30.06.2025, a od 1.07.2025 jest 05 10 00 na zbiegu. Preferencyjne (24 miesiące) i Mały ZUS Plus
+    idą przez cały 2025 rok, bez końca okresu."""
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
+    )
+    if kod == "054000":
+        okres = podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=date(2025, 1, 1),
+            obowiazuje_do=date(2025, 6, 30), podstawa_zdrowotnej="dochod", podstawa_deklarowana=None,
+            zakres_skladek=("zdrowotne",),
+        )
+        podatki_ubezpieczenie.zapisz_ulge(
+            conn, okres_ubezpieczenia_id=okres, rodzaj="ulga_na_start", obowiazuje_od=date(2025, 1, 1),
+            obowiazuje_do=date(2025, 6, 30), podstawa_prawna="art. 18 ust. 1 ustawy Prawo przedsiębiorców",
+            byly_pracodawca=False, data_rozpoczecia=date(2025, 1, 1),
+        )
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu="051000", obowiazuje_od=date(2025, 7, 1),
+            obowiazuje_do=None, podstawa_zdrowotnej="dochod", podstawa_deklarowana=None,
+            zakres_skladek=("zdrowotne",),
+        )
+    else:
+        okres = podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=date(2025, 1, 1), obowiazuje_do=None,
+            podstawa_zdrowotnej="dochod", podstawa_deklarowana=None, zakres_skladek=("zdrowotne",),
+        )
+        if kod == "057000":
+            podatki_ubezpieczenie.zapisz_ulge(
+                conn, okres_ubezpieczenia_id=okres, rodzaj="preferencyjne_skladki", obowiazuje_od=date(2025, 1, 1),
+                obowiazuje_do=None, podstawa_prawna="art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych",
+                byly_pracodawca=False, data_rozpoczecia=date(2025, 1, 1),
+            )
+        else:
+            podatki_ubezpieczenie.zapisz_ulge(
+                conn, okres_ubezpieczenia_id=okres, rodzaj="maly_zus_plus", obowiazuje_od=date(2025, 1, 1),
+                obowiazuje_do=None, podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
+            )
+            # Podstawa Małego ZUS Plus idzie na rok kalendarzowy (art. 18c ust. 3): styczeń 2026 w roku składkowym 2025/2026 potrzebuje podstawy na 2026.
+            for rok in (2025, 2026):
+                podatki_ubezpieczenie.zapisz_podstawe_mzp(
+                    conn, ubezpieczony_id=uid, rok=rok, kwota=Decimal("2465.76")
+                )
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2025-01", miesiac_do=None, kwota=Decimal("5000.00")
+    )
+    conn.commit()
+
+
 # Baza trzyma kod tytułu w postaci kanonicznej (sześć cyfr, bez spacji, `kody_tytulu.znormalizuj`), a `05 40 00` to
 # tylko zapis do czytania. Parametr musi być kanoniczny, inaczej CHECK w migracji 0026 odrzuci zapis.
 @pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
@@ -2205,9 +2261,7 @@ def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_
     # Ręcznie: dochód 60 000,00 zł; minimum 12 × 3 499,50 = 41 994,00 zł; składka roczna = max(4,9 % × 60 000,00 = 2 940,00;
     # 9 % × 41 994,00 = 3 779,46) = 3 779,46 zł.
     cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
-    _wlasciciel_zbieg_od_2025(conn)
-    conn.execute("UPDATE okres_ubezpieczenia SET kod_tytulu = ? WHERE obowiazuje_od = '2025-01-01'", (kod,))
-    conn.commit()
+    _wlasciciel_zbieg_z_ulga_2025(conn, kod)
     zasiej_ksiege_2025_z_nadplata(conn)
     _stopa(cfg, conn, kontekst)
 
@@ -2239,8 +2293,11 @@ def test_roczne_rozliczenie_przy_zbiegu_ze_wspolnikiem_liczy_z_okresu_jdg(tmp_pa
 
 
 def test_roczne_rozliczenie_bez_okresu_jdg_w_roku_odmawia(tmp_path, conn):
-    # Właściciel bez żadnego okresu ubezpieczenia w roku składkowym 2025/2026: nie wiadomo, który kod tytułu wpisać.
-    cfg = _cfg(tmp_path, forma="jdg")
+    # Właściciel działa od 1.01.2025 (rok składkowy 2025/2026 ma działalność), ale nie ma żadnego okresu ubezpieczenia:
+    # nie wiadomo, który kod tytułu wpisać, więc program odmawia. Start 1.01.2026 nie testuje tej odmowy, bo
+    # `_roczne_rozliczenie_wlasciciela` uznaje, że za 2025 nie było działalności.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2025, 1, 1))
+    _profil_liniowy(conn)
     podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
     )
@@ -3115,6 +3172,159 @@ def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
     assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
     assert isinstance(id_wpisu, int)
     assert wynik.sha256 in skroty
+
+
+_OKRES_WAKACJI = "2026-12"
+_OKRES_BEZ_WAKACJI = "2026-11"
+_ZLOZONO_PLATNIKA = "2027-01-15"
+
+
+def _zlozenia_dra(cfg) -> list[tuple[str, str | None]]:
+    """Wpisy `zus_dra` w rejestrze: okres i SHA-256 pliku (ręczny wpis go nie ma)."""
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        return conn.execute("SELECT okres, sha256_pliku FROM zlozenie WHERE kanal = 'zus_dra' ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
+def _tryb_wakacje_w(monkeypatch, miesiace_z_wakacjami: set[str]) -> None:
+    """Wakacje składkowe (budżet na pełnym ZUS) tylko za podane miesiące; pozostałe to zwykły miesiąc bez budżetu."""
+
+    def _tryb(conn_, miesiac, **_):
+        if miesiac in miesiace_z_wakacjami:
+            return _budzet_wakacje_wlasciciela()
+        return skladki_spoleczne.SkladkiSpoleczne(
+            kod_tytulu="051000",
+            podstawa=Decimal("5652.00"),
+            podstawa_chorobowej=Decimal("5652.00"),
+            emerytalne=Decimal("1103.27"),
+            rentowe=Decimal("452.16"),
+            chorobowe=Decimal("138.47"),
+            wypadkowe=Decimal("94.39"),
+        )
+
+    monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", _tryb)
+
+
+def _argumenty_zlozenia_dra_cli(plik_config, okres: str) -> list[str]:
+    return [
+        "--config", str(plik_config), "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
+        "--okres", okres, "--zlozono", _ZLOZONO_PLATNIKA,
+    ]
+
+
+def test_zlozenie_dra_w_wakacjach_odmawia_cli_i_okna_przed_zapisem(tmp_path, monkeypatch, capsys):
+    """Miesiąc wakacji: ręczne „ZUS DRA” z CLI i z okna ogólnego odmawia przed zapisem. Odmowa niesie miesiąc,
+    dosłowne polecenie płatnika i miejsce w oknie. Bez poprawki wpis przechodzi i zostaje wiersz w rejestrze."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    _tryb_wakacje_w(monkeypatch, {_OKRES_WAKACJI})
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            polecenia.odnotuj_zlozenie(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("ręczny wpis"),
+                kanal="zus_dra",
+                rodzaj="ZUS DRA",
+                zlozono=_ZLOZONO_PLATNIKA,
+                status="wyslane",
+                okres=_OKRES_WAKACJI,
+                identyfikator=None,
+                kwota=None,
+                sciezka_potwierdzenia=None,
+                uwagi=None,
+            )
+    finally:
+        conn.close()
+    assert blad.value.kod == "zus.dra_wakacje_inna_droga"
+    assert "Za 2026-12 właściciel ma wakacje składkowe" in str(blad.value)
+    assert "zus dra-rca-kedu-zlozenie --okres 2026-12 --zlozono RRRR-MM-DD --sha256" in str(blad.value)
+    assert "Podatki" in str(blad.value)
+    assert _zlozenia_dra(cfg) == []
+
+    assert main(_argumenty_zlozenia_dra_cli(plik_config, _OKRES_WAKACJI)) == 1
+    assert "zus dra-rca-kedu-zlozenie --okres 2026-12 --zlozono RRRR-MM-DD --sha256" in capsys.readouterr().err
+    assert _zlozenia_dra(cfg) == []
+
+
+def test_zlozenie_dra_w_wakacjach_poleceniem_platnika_zapisuje_zlozenie(tmp_path, monkeypatch, capsys):
+    """Polecenie podane w odmowie przechodzi: `zus dra-rca-kedu-zlozenie` z SHA-256 z pliku płatnika zapisuje
+    złożenie z tym skrótem. Skrót liczy program z pliku na dysku, nie test."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_WAKACJI, dzis=DZIS)
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+
+    kod = main(
+        [
+            "--config", str(plik_config), "zus", "dra-rca-kedu-zlozenie", "--okres", _OKRES_WAKACJI,
+            "--zlozono", _ZLOZONO_PLATNIKA, "--sha256", wynik.sha256,
+        ]
+    )
+
+    assert kod == 0
+    assert "Odnotowano złożenie ZUS DRA płatnika za 2026-12" in capsys.readouterr().out
+    assert _zlozenia_dra(cfg) == [(_OKRES_WAKACJI, wynik.sha256)]
+
+
+def test_okno_dra_wakacji_nadal_idzie_droga_platnika(tmp_path, monkeypatch):
+    """Okno (`odnotuj_zlozenie_dra_kedu`) w miesiącu wakacji woła `odnotuj_zlozenie_dra_rca`, a nie zwykły wpis.
+    Odmowa ręcznego wpisu z okna ogólnego jest w teście wyżej."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    wolane: list[str] = []
+    oryginal = uslugi_wynagrodzenie.odnotuj_zlozenie_dra_rca
+
+    def _spy(*args, **kwargs):
+        wolane.append(kwargs["okres"])
+        return oryginal(*args, **kwargs)
+
+    monkeypatch.setattr(uslugi_wynagrodzenie, "odnotuj_zlozenie_dra_rca", _spy)
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, _OKRES_WAKACJI, dzis=DZIS)
+        polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, _OKRES_WAKACJI, kontekst=kontekst_testowy(), zlozono=_ZLOZONO_PLATNIKA,
+            identyfikator=None, oczekiwany_sha256=wynik.sha256,
+        )
+    finally:
+        conn.close()
+    assert wolane == [_OKRES_WAKACJI]
+    assert _zlozenia_dra(cfg) == [(_OKRES_WAKACJI, wynik.sha256)]
+
+
+def test_zlozenie_dra_sasiedni_miesiac_bez_wakacji_zapisuje_jak_dotad(tmp_path, monkeypatch, capsys):
+    """Miesiąc bez wakacji obok miesiąca wakacji: ręczny wpis „ZUS DRA” przechodzi z CLI i zapisuje wiersz."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    _tryb_wakacje_w(monkeypatch, {_OKRES_WAKACJI})
+    conn.close()
+
+    assert main(_argumenty_zlozenia_dra_cli(plik_config, _OKRES_BEZ_WAKACJI)) == 0
+    assert "Odnotowano złożenie" in capsys.readouterr().out
+    assert _zlozenia_dra(cfg) == [(_OKRES_BEZ_WAKACJI, None)]
+
+
+def test_zlozenie_dra_bez_rozpoznanych_skladek_nie_wybucha_i_zapisuje(tmp_path, monkeypatch):
+    """Brak danych o składkach (tu: brak tytułu właściciela w kartotece) to nie wakacje: kontrola nie wybucha,
+    a ręczny wpis idzie jak dotąd."""
+    plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+
+    def _brak_danych(conn_, miesiac, **_):
+        raise PodatkiError(f"Kartoteka ubezpieczonych nie ma aktywnej osoby w roli właściciela za {miesiac}.")
+
+    monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", _brak_danych)
+    conn.close()
+
+    assert main(_argumenty_zlozenia_dra_cli(plik_config, _OKRES_WAKACJI)) == 0
+    assert _zlozenia_dra(cfg) == [(_OKRES_WAKACJI, None)]
 
 
 def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):

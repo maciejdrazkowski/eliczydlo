@@ -696,7 +696,9 @@ def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "oss.brak_kursu_ebc"
     _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
-    assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert dekl.kurs_ebc_dzien == date(2027, 3, 31)
+    assert dekl.kurs_pln == Decimal("4.25")
 
 
 @pytest.mark.parametrize(

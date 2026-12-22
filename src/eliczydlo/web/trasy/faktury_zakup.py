@@ -264,6 +264,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
             "token_dowod_przemieszczenia": operacje.nowy_token(),
             "token_stawka_przemieszczenia": operacje.nowy_token(),
+            "token_wycofaj_dostawe_art17": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -806,6 +807,45 @@ def stawka_przemieszczenia(
     return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
+@router.post("/faktury-zakup/dostawa-art17/wycofaj")
+def wycofaj_dostawe_art17(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+    data_storna: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Wycofanie dostawy z art. 17 po id faktury zakupu: ta sama funkcja co `rejestr-vat dostawa-art17-anuluj`
+    i okno. Storno kosztu w KPiR wchodzi w miesiąc podanej daty. Cofnięcia nie ma, więc wymaga potwierdzenia
+    `ANULUJ DOSTAWĘ ART17 <id>`, które trasa sprawdza przed zapisem."""
+    id_faktury = _id_faktury_zakupu(faktura_id)
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ DOSTAWĘ ART17 {id_faktury}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.wycofaj_dostawe_art17(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: wycofanie dostawy art. 17 faktury {id_faktury}"),
+                faktura_zakupu_id=id_faktury,
+                data_storna=data_storna,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        # Odmowy wycofania padają przed pierwszym zapisem (jedna transakcja), więc zwalniają token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wycofaj_dostawe_art17",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Wycofanie dostawy z art. 17", wynik, stan)
+
+
 @router.get("/faktury-zakup/wylaczenia-otwarte")
 def lista_wylaczen_otwartych(request: Request) -> Response:
     """Wyłączenia z art. 13 ust. 4 bez powrotu i bez ustania: ta sama funkcja co `rejestr-vat wylaczenie otwarte`
@@ -1149,6 +1189,13 @@ def rozlicz_call_off(
             kon.ust, "call_off_rozlicz", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
         )
     return odpowiedz_operacji(request, "Magazyn call-off (rozliczenie)", wynik, stan)
+
+
+def _id_faktury_zakupu(tekst: str) -> int:
+    napis = tekst.strip()
+    if not napis.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj id faktury zakupu z zapisu dostawy (liczba).")
+    return int(napis)
 
 
 def _id_call_off(tekst: str) -> int:

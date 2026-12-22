@@ -646,6 +646,7 @@ def _pozycje_bez_faktury(
         WHERE faktura_sprzedazy_id IS NULL
           AND faktura_zakupu_id IS NULL
           AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)
+          AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie)
     """
     parametry: list[str] = []
     if okres is not None:

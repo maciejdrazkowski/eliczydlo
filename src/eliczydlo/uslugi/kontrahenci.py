@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
@@ -202,13 +202,14 @@ def sprawdz_rachunek_i_zapisz(
         return wynik
 
 
-# Faktury zakupu, których rachunek podlega sprawdzeniu w białej liście VAT: polski NIP z dziesięcioma cyframi
-# i nie VAT RR. Lista do sprawdzenia i liczniki kafla biorą ten sam zbiór, więc warunek stoi w jednym miejscu.
+# Faktury zakupu, których rachunek podlega sprawdzeniu w białej liście VAT: polski NIP z dziesięcioma cyframi,
+# nie VAT RR i nie wycofane (art. 17). Lista do sprawdzenia i liczniki kafla biorą ten sam zbiór, więc warunek stoi w jednym miejscu.
 # Zagraniczny dostawca bez polskiego NIP nie ma czego sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
 # Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym: art. 117ba § 1 ordynacji
 # podatkowej odpowiada tylko za dostawcę VAT czynnego, a jej tytuł przelewu jest w vat_rr.
 _ZBIOR_DO_BIALEJ_LISTY_SQL = """
     f.sprzedawca_nip IS NOT NULL
+    AND f.anulowany_powod IS NULL
     AND length(f.sprzedawca_nip) = 10
     AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
     AND NOT EXISTS (
@@ -799,6 +800,7 @@ def ostrzezenia_przed_zaplata_zakupow(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
+            "  AND f.anulowany_powod IS NULL "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
             "                   WHERE w.faktura_zakupu_id = f.id) "
             "  AND NOT EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS p "
@@ -924,6 +926,17 @@ def zapisz_zaplate_bez_rachunku(
             f"Faktura zakupu id={faktura_zakupu_id} to faktura VAT RR (rr id={rr_id}). Gotówkę za nią zapisuje "
             f"`rr zaplac --id {rr_id} --data RRRR-MM-DD --forma gotowka`.",
             kod="zaplata.faktura_rr",
+        )
+    # Wycofana dostawa nie ma czego opłacić: odmowa przed zapisem, a nie wpis przy fakturze, która już nie wchodzi do ewidencji.
+    wycofana = conn.execute(
+        "SELECT anulowany_powod FROM faktura_zakupu WHERE id = ? AND anulowany_powod IS NOT NULL",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wycofana is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({wycofana[0]}), więc nie ma czego opłacić. "
+            "Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
         )
     return _zapisz_zaplate_bez_rachunku(
         conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
@@ -1173,9 +1186,50 @@ def _objety_zawiadomieniem_pierwszym(
 
 
 def komunikat_kosztu_faktury(
-    conn: sqlite3.Connection, faktura_zakupu_id: int
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, rodzaj_ksiegi: str
 ) -> KomunikatKosztu:
-    """Komunikat kosztu dla jednej faktury zakupu.
+    """Komunikat kosztu dla jednej faktury zakupu: ocena zapłat i ostrzeżenie o zapłacie bez rachunku za fakturę
+    w walucie obcej (C038#9). Ostrzeżenie idzie w `tekst`, bo CLI, okno i strona pokazują po zapisie właśnie ten tekst."""
+    koszt = _ocena_zaplat(conn, faktura_zakupu_id)
+    ostrzezenie = _ostrzezenie_zaplaty_bez_rachunku(conn, faktura_zakupu_id, rodzaj_ksiegi)
+    if ostrzezenie is None:
+        return koszt
+    return replace(
+        koszt,
+        ostrzezenia=(*koszt.ostrzezenia, ostrzezenie),
+        tekst="\n".join((koszt.tekst, ostrzezenie)),
+    )
+
+
+#: Przepis o dniu zapłaty zobowiązania w walucie obcej zależy od ksiąg: KPiR liczy wg PIT, księgi handlowe wg CIT.
+_PODSTAWA_ZAPLATY_BEZ_RACHUNKU = {
+    "kpir": "art. 24c ust. 7 ustawy o PIT",
+    "ksiegi_handlowe": "art. 15a ust. 7 ustawy o CIT",
+}
+
+
+def _ostrzezenie_zaplaty_bez_rachunku(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, rodzaj_ksiegi: str
+) -> str | None:
+    """Zapłata bez rachunku za fakturę w walucie obcej: program nie liczy od niej różnicy kursowej, bo nie idzie
+    przez rachunek ani wyciąg, więc komunikat kosztu musi to powiedzieć. Dla faktury w złotych `None`."""
+    wiersz = conn.execute(
+        "SELECT waluta, EXISTS (SELECT 1 FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = faktura_zakupu.id) "
+        "FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] == "PLN" or not wiersz[1]:
+        return None
+    podstawa = _PODSTAWA_ZAPLATY_BEZ_RACHUNKU[rodzaj_ksiegi]
+    return (
+        f"Zapłata bez rachunku za fakturę w walucie {wiersz[0]}: program nie liczy różnicy kursowej od tej zapłaty, "
+        "bo nie przechodzi przez rachunek ani wyciąg. Tę różnicę rozlicz poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie "
+        f"({podstawa})."
+    )
+
+
+def _ocena_zaplat(conn: sqlite3.Connection, faktura_zakupu_id: int) -> KomunikatKosztu:
+    """Ocena zapłat jednej faktury zakupu.
 
     Zapłaty to pozycje wyciągu przypięte przez dopasowanie
     (`wyciag_pozycja.faktura_zakupu_id`, kwota ujemna) oraz zapisy

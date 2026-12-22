@@ -971,7 +971,7 @@ def zgodnosc_rozrachunkow_z_ksiega(
     conn: sqlite3.Connection,
     *,
     na_dzien: date,
-    konto_syntetyczne: str = ksiegi_rozrachunki.KONTO_ODBIORCY,
+    konto_syntetyczne: str,
 ) -> ZgodnoscZKsiega:
     """Kotwica rozrachunków: suma otwartych = saldo konta.
 
@@ -1334,8 +1334,8 @@ def zamknij_okres(
     """Zamyka okres obrotowy: przeksięgowuje wynik na konto 860,
     pieczętuje zestawieniem obrotów i sald, blokuje dalsze księgowanie.
 
-    Okno, strona i CLI zamykają okres przez `klienci.polecenia.zamknij_okres`, która najpierw
-    sprawdza bramkę `uslugi.rozliczenie.waliduj_gotowosc_okresu_obrotowego`. Ta funkcja jest
+    Okno, strona i CLI zamykają okres przez `uslugi.rozliczenie.zamknij_okres_obrotowy`, która najpierw
+    sprawdza bramkę `waliduj_gotowosc_okresu_obrotowego`. Ta funkcja jest
     zamknięciem bez bramki i nie wolno jej wołać z klienta. Tak samo jak
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
@@ -1396,9 +1396,15 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
     ]
     if zakupy:
         numery = ", ".join(z.numer_faktury for z in zakupy)
+        # Korekta zaliczki (KOR_ZAL) nie ma dekretu, który program zdejmuje, więc kontrola nazywa drogę ręczną.
+        korekty = "".join(
+            f" Korekta zaliczki {z.numer_faktury} (KOR_ZAL): {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(z.id)}"
+            for z in zakupy
+            if z.rodzaj_faktury == "KOR_ZAL"
+        )
         raise KsiegiError(
             f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
-            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.",
+            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.{korekty}",
             kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
         )
 
