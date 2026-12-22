@@ -496,6 +496,18 @@ def test_opis_udzialu_108c_na_granicy_95_procent_spelnia_prog():
     assert "nie działa" not in tekst
 
 
+def test_opis_udzialu_108c_spelniony_podaje_granice_ust_4_i_wzmianke_o_ust_3():
+    # Ręcznie: 950 zł z MPP przy 1 000 zł naliczonego to 95 %, więc próg jest spełniony. Art. 108c ust. 4: zaległość
+    # przekraczająca dwukrotność naliczonego, czyli 2 × 1 000 zł = 2 000 zł, nie ma wyłączenia. Ust. 3 wyłącza je, gdy
+    # podatnik wiedział o wadliwości faktury.
+    from eliczydlo.core.kwoty import formatuj_kwote
+
+    tekst = ur.opis_udzialu_108c(_udzial("1000", "950", "95.00", True))
+    assert f"do zaległości {formatuj_kwote(Decimal('2000'))} zł" in tekst
+    assert "art. 108c ust. 4" in tekst
+    assert "art. 108c ust. 3" in tekst
+
+
 def test_opis_udzialu_108c_bez_naliczonego_i_bez_danych_okresu():
     assert "bez podatku naliczonego" in ur.opis_udzialu_108c(_udzial("0", "0", None, None))
     assert "nie da się policzyć" in ur.opis_udzialu_108c(None)

@@ -605,7 +605,15 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
             "walucie obcej; uzupełnij to, zanim uznasz wyłączenie z art. 56b za pewne."
         )
     if udzial.spelniony is True:
-        wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
+        # Art. 108c ust. 4 ogranicza wyłączenie do zaległości nieprzekraczającej dwukrotności podatku naliczonego
+        # z deklaracji, a ust. 3 wyłącza je, gdy podatnik wiedział o wadliwości faktury; program podaje oba warunki.
+        wynik = (
+            "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres, "
+            f"ale tylko do zaległości {formatuj_kwote(udzial.naliczony * 2)} zł (dwukrotność podatku naliczonego, "
+            "art. 108c ust. 4 ustawy o VAT); wyłączenia nie stosuje się też, gdy podatnik wiedział, że faktura "
+            "zapłacona w MPP wystawiona jest przez podmiot nieistniejący, stwierdza czynności niedokonane, podaje kwoty "
+            "niezgodne z rzeczywistością albo potwierdza nadużycie prawa (art. 108c ust. 3)"
+        )
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
     return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
