@@ -739,3 +739,21 @@ def test_podatnik_na_pkpir_dostaje_plik_z_znacznikiem_2(conn, cfg):
 
     WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
     assert _tekst(etree.fromstring(wynik.xml_bytes), "jpk:Podmiot1/jpk:ZnacznikST") == "2"
+
+
+def test_miesiace_po_zakonczeniu_dzialalnosci_nie_daja_odmowy_ani_ostrzezenia(conn, cfg):
+    """Laptop 6000,00 zł, stawka 30 % liniowo, przyjęty 20.07.2026: rata 150,00 zł od sierpnia. Działalność kończy się
+    30.09.2026, więc do KPiR wchodzą odpisy za sierpień i wrzesień: 2 x 150,00 zł = 300,00 zł. Raty za październik–grudzień
+    leżą po końcu KPiR i nie da się ich zaksięgować, więc plik powstaje bez odmowy i bez ostrzeżenia. Przed poprawką
+    kontrola żądała tych odpisów jako brakujących, a ich zaksięgowanie odmawiałoby z powodu daty zakończenia."""
+    srodek_id = _przyjmij_laptop(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 9, 30)
+    _dopisz_odpisy(conn, srodek_id, {"2026-08": "150.00", "2026-09": "150.00"})
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert wynik.ostrzezenia == ()
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_14") == "300.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_15") == "300.00"

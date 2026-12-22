@@ -236,7 +236,10 @@ python -m eliczydlo jpk st --rok 2026 [--podglad]
     zaksięgować (miesiąc zamknięty albo rok bez remanentu, np. środek z
     lat przed programem), nie blokują pliku: plik powstaje bez nich, a
     wynik wypisuje ostrzeżenie z listą miesięcy, bo plan jest narastający
-    i odmowa zablokowałaby plik na zawsze. Ta sama kontrola jest w
+    i odmowa zablokowałaby plik na zawsze. Miesiące po końcu KPiR (koniec
+    działalności z configu albo dzień przed wpisem przekształcenia w spółkę)
+    nie wchodzą do kontroli w ogóle: odpisu za nie nie wpisze się do KPiR,
+    więc nie są ani odmową, ani ostrzeżeniem. Ta sama kontrola jest w
     `--podglad` (`jpk_st.przygotuj`), który nie zapisuje pliku i nie
     waliduje wobec XSD, ale zbiera dane i stosuje te same odmowy — czyli
     odpowiada na pytanie, czy czegoś brakuje, zanim przyjdzie termin.

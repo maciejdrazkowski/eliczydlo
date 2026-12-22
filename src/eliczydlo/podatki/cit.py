@@ -95,6 +95,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, TypeVar
 
 from eliczydlo.core import db, dziennik as core_dziennik
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -1542,6 +1543,19 @@ def wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
     przekształcenia nie ma. Ta sama data czyta się w bazie JDG i w bazie spółki."""
     wiersz = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie WHERE id = 1").fetchone()
     return None if wiersz is None else date.fromisoformat(str(wiersz[0]))
+
+
+def koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Ostatni dzień prowadzenia KPiR albo `None`, gdy działalność trwa. Koniec to dzień zakończenia z configu
+    albo, w bazie JDG po wpisie przekształcenia w spółkę, dzień przed wpisem do KRS (wcześniejszy z tych dwóch).
+    Ta sama data ogranicza wpisy KPiR i odpisy amortyzacyjne w JPK_ST, więc żadne z nich nie liczy się osobno."""
+    koniec = cfg.data_zakonczenia
+    if cfg.rodzaj_ksiegi == "kpir":
+        wpis = wpis_przeksztalcenia(conn)
+        if wpis is not None:
+            przeksztalcenie = wpis - timedelta(days=1)
+            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    return koniec
 
 
 def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date) -> bool:
