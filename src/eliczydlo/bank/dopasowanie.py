@@ -1219,9 +1219,9 @@ def _przelew_mpp_rozdzialu(
 
 
 def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
-    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1
-    albo P_18A nieodczytany (`obowiazek_mpp` = None, brak XML) to brak odpowiedzi: program nie zgaduje,
-    więc para idzie do przejrzenia. Tylko P_18A = 0 albo brak obowiązku pozwala zapisać 'pewne'."""
+    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1 albo P_18A
+    nieodczytany (`obowiazek_mpp` = None, brak XML) przy brutto powyżej progu to brak odpowiedzi: program nie zgaduje,
+    więc para idzie do przejrzenia. Tylko P_18A = 0, brak obowiązku albo brutto do progu pozwala zapisać 'pewne'."""
     try:
         znacznik = _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
     except BankError as blad:
@@ -1230,8 +1230,21 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
         return True
     if znacznik is not None:
         return False
-    # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
-    return obowiazek_mpp(conn, faktura_id, date.fromisoformat(pozycja["data_waluty"])) is not False
+    data_platnosci = date.fromisoformat(pozycja["data_waluty"])
+    podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+    if podlega is not None:
+        # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
+        return podlega is not False
+    # P_18A nieznane: obowiązek MPP może istnieć tylko przy kwocie ponad próg (art. 108a ust. 1a ustawy o VAT), więc
+    # najpierw sprawdzamy brutto w złotych. Brutto do progu znaczy brak obowiązku bez pytania. Bez kursu nie wiadomo,
+    # czy próg przekroczono, więc pytamy dalej.
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
 
 
 def _odpowiedz_mpp_dla_przydzialu(
