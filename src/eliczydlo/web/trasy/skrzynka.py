@@ -214,7 +214,7 @@ def _widoki_obnizen(obnizenia: tuple[uslugi_rachunek_vat.ObnizenieVat, ...]) -> 
             "zrodlo": o.zrodlo_stopy,
             "obnizenie": str(o.obnizenie),
             "nieaktualne": o.nieaktualne,
-            "p_51": str(o.p_51_deklaracji),
+            "p_51": str(o.p_51_niezgodny),
             "id": o.id,
             "token_usun": operacje.nowy_token(),
         }

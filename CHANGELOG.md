@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Rejestr obniżeń z art. 108d oznacza wpis „do przeliczenia” także wtedy, gdy P_51 z ewidencji (np. po dopisanym zakupie) nie zgadza się z Z, nawet bez zapisanej deklaracji.
 - Obniżenie z art. 108d, którego Z nie zgadza się już z P_51: odmowa każe najpierw wygenerować JPK za ten okres ponownie, a dopiero potem usuwać wpis i wpisywać go od nowa.
 - Skrzynka VAT (art. 108e): aktywny rachunek własny bez waluty w kartotece nie daje już zdania, że rachunku nie ma. Program prosi o uzupełnienie waluty rachunku, bo nie zgaduje, że to złotowki.
 - Wniosek o rachunek VAT: drugie postanowienie do tego samego wniosku jest odmawiane także wtedy, gdy zapisuje się w tej samej chwili co pierwsze; pierwsze postanowienie zostaje.

@@ -3114,7 +3114,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
             print(f"Zapisano postanowienie do wniosku nr {args.id}: {args.wynik}.")
             return 0
         if args.rachunek_polecenie == "obnizenie-lista":
-            obnizenia = uslugi_rachunek_vat.obnizenia(conn)
+            obnizenia = uslugi_rachunek_vat.obnizenia(cfg, conn)
             if not obnizenia:
                 print("Brak zapłat z rachunku VAT przed terminem.")
                 return 0

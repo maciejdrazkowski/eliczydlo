@@ -77,10 +77,21 @@ class ObnizenieVat:
     obnizenie: Decimal
     #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
     p_51_deklaracji: Decimal | None
+    #: P_51 liczony z ewidencji tak jak przy wyliczaniu należności (`jpk.dane.zbierz`). `None`, gdy go nie da się policzyć
+    #: (brak P_39). Dopisane faktury zmieniają go bez deklaracji w bazie, więc sam `p_51_deklaracji` tego nie łapie.
+    p_51_z_danych: Decimal | None
+
+    @property
+    def p_51_niezgodny(self) -> Decimal | None:
+        """P_51, z którym Z się nie zgadza: najpierw z zapisanej deklaracji, potem z danych. `None`, gdy oba zgodne albo nieznane."""
+        for p_51 in (self.p_51_deklaracji, self.p_51_z_danych):
+            if p_51 is not None and p_51 != self.zobowiazanie:
+                return p_51
+        return None
 
     @property
     def nieaktualne(self) -> bool:
-        return self.p_51_deklaracji is not None and self.p_51_deklaracji != self.zobowiazanie
+        return self.p_51_niezgodny is not None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -421,26 +432,49 @@ def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
         )
 
 
-def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
+def _p51_z_danych(cfg: Konfiguracja, conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
+    """P_51 z ewidencji, tak jak trafia do należności po obniżeniu (te same wejścia co `uslugi.rozliczenie`).
+    `None`, gdy ewidencji nie da się zebrać do pliku (brak P_39 albo zakup, którego JPK nie przyjmuje): wtedy nie ma
+    z czym porównać Z. Rejestr pokazuje wpis mimo to, a odmowa tego samego powodu przychodzi przy wyliczaniu należności."""
+    try:
+        if kwartalny:
+            return jpk_dane.zbierz_kwartal(
+                conn,
+                klucz,
+                cfg=cfg,
+                korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz),
+            ).kwartal_dane.p_51_do_zaplaty
+        return jpk_dane.zbierz(
+            conn, klucz, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz)
+        ).p_51_do_zaplaty
+    except NieprawidloweDaneError:
+        return None
+
+
+def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
     wiersze = conn.execute(
         "SELECT id, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
         "FROM obnizenie_zobowiazania_vat ORDER BY okres, id"
     ).fetchall()
-    return tuple(
-        ObnizenieVat(
-            id=id_,
-            okres=okres,
-            zobowiazanie=Decimal(zobowiazanie),
-            data_zaplaty=date.fromisoformat(data_zaplaty),
-            termin=date.fromisoformat(termin),
-            dni=dni,
-            stopa_procent=Decimal(stopa_procent),
-            zrodlo_stopy=zrodlo_stopy,
-            obnizenie=Decimal(obnizenie),
-            p_51_deklaracji=_p51_deklaracji(conn, okres, okres_kwartalny(conn, okres)),
+    wpisy = []
+    for id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie in wiersze:
+        kwartalny = okres_kwartalny(conn, okres)
+        wpisy.append(
+            ObnizenieVat(
+                id=id_,
+                okres=okres,
+                zobowiazanie=Decimal(zobowiazanie),
+                data_zaplaty=date.fromisoformat(data_zaplaty),
+                termin=date.fromisoformat(termin),
+                dni=dni,
+                stopa_procent=Decimal(stopa_procent),
+                zrodlo_stopy=zrodlo_stopy,
+                obnizenie=Decimal(obnizenie),
+                p_51_deklaracji=_p51_deklaracji(conn, okres, kwartalny),
+                p_51_z_danych=_p51_z_danych(cfg, conn, okres, kwartalny),
+            )
         )
-        for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
-    )
+    return tuple(wpisy)
 
 
 @dataclass(frozen=True)

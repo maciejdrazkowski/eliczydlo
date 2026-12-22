@@ -11357,7 +11357,7 @@ def lista_obnizen_zobowiazania_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_rachunek_vat.ObnizenieVat, ...]:
     """Zapłaty podatku z rachunku VAT przed terminem z wyliczonym obniżeniem (art. 108d), okno, strona i CLI."""
-    return uslugi_rachunek_vat.obnizenia(conn)
+    return uslugi_rachunek_vat.obnizenia(cfg, conn)
 
 
 def dodaj_obnizenie_zobowiazania_vat(
