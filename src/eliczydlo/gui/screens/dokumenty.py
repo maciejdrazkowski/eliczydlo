@@ -126,7 +126,12 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, PorownanieDuplikatu, sprawdz_okres_miesiaca
+from eliczydlo.uslugi.dokumenty import (
+    EncjaDoPowiazania,
+    ListaEncjiDoPowiazania,
+    PorownanieDuplikatu,
+    sprawdz_okres_miesiaca,
+)
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_STAN = "dokumenty_stan"
@@ -297,9 +302,14 @@ class _PowiazDialog(QDialog):
         assert wybrana is not None, "encja_id przy braku zaznaczenia: okno nie powinno się zamknąć z Powiąż…"
         return wybrana.encja_id
 
-    def ustaw_encje(self, encje: tuple[EncjaDoPowiazania, ...]) -> None:
-        """Wypełnia tabelę wynikiem odczytu. Zaznaczenia nie ustawia: wybór zawsze robi człowiek."""
-        self._encje = tuple(encje)
+    def ustaw_encje(self, lista: ListaEncjiDoPowiazania) -> None:
+        """Wypełnia tabelę wynikiem odczytu. Zaznaczenia nie ustawia: wybór zawsze robi człowiek.
+
+        Wynik dla innego rodzaju encji albo innego rodzaju dokumentu (odpowiedź na zapytanie wysłane przed
+        zmianą wyboru) jest odrzucany, żeby lista nie pokazała encji starego rodzaju pod nowym wyborem."""
+        if lista.encja_typ != self.encja_typ() or lista.rodzaj_dokumentu != self._dokument.rodzaj:
+            return
+        self._encje = lista.pozycje
         self._tabela.setRowCount(len(self._encje))
         for wiersz, encja in enumerate(self._encje):
             kwota = "" if encja.kwota is None else formatuj_kwote(encja.kwota)
@@ -307,12 +317,23 @@ class _PowiazDialog(QDialog):
                 self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
         self._tabela.clearSelection()
         self._ok.setEnabled(False)
-        if self._encje:
-            self._stan.setText(f"Wybierz encję z listy ({len(self._encje)}).")
-        else:
+        if not self._encje:
             self._stan.setText(
                 "Brak encji tego rodzaju do wyboru. Rodzaj musi pasować do dokumentu, a encja musi istnieć."
             )
+        elif lista.ucieta:
+            self._stan.setText(
+                f"Pokazano {len(self._encje)} z {lista.razem} encji tego rodzaju: lista jest ucięta. "
+                "Najnowsze pozycje są na górze."
+            )
+        else:
+            self._stan.setText(f"Wybierz encję z listy ({len(self._encje)}).")
+
+    def pokaz_blad_listy(self) -> None:
+        self._encje = ()
+        self._tabela.setRowCount(0)
+        self._ok.setEnabled(False)
+        self._stan.setText("Nie udało się wczytać listy encji. Zmień rodzaj, żeby spróbować ponownie.")
 
     def _zmieniono_typ(self) -> None:
         self._encje = ()
@@ -668,6 +689,7 @@ class EkranDokumenty(QWidget):
             _POL_DUPLIKATY,
             _POL_USTAW_DATE,
             _POL_POWIAZ,
+            _POL_ENCJE,
             _POL_POROWNAJ,
             _POL_OZNACZ_DUP,
             _POL_OZNACZ_NIE_DUP,
@@ -893,6 +915,12 @@ class EkranDokumenty(QWidget):
         # już opuścił) pokazywałby okno komunikatu opisujące podmiot,
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_ENCJE:
+            # Błąd listy żyje w oknie „Powiąż…”: nie zajmuje ekranu głównego i nie zostawia dialogu w „Ładowanie listy…”.
+            if self._dialog_powiazania is not None:
+                self._dialog_powiazania.pokaz_blad_listy()
+            pokaz_blad_domenowy(self, wyjatek)
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)

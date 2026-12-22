@@ -508,20 +508,37 @@ _ZAPYTANIA_ENCJI: dict[str, str] = {
 _LIMIT_ENCJI_DO_POWIAZANIA = 500
 
 
+@dataclass(frozen=True)
+class ListaEncjiDoPowiazania:
+    """Odpowiedź na listę encji do wyboru. Niesie rodzaj i typ zapytania, żeby okno mogło odrzucić
+    wynik, który wrócił po zmianie rodzaju. `razem` to liczba wszystkich encji tego typu, a `ucieta`
+    mówi, że `pozycje` to tylko pierwsze `_LIMIT_ENCJI_DO_POWIAZANIA` z nich."""
+
+    encja_typ: str
+    rodzaj_dokumentu: str
+    pozycje: tuple[EncjaDoPowiazania, ...]
+    razem: int
+
+    @property
+    def ucieta(self) -> bool:
+        return self.razem > len(self.pozycje)
+
+
 def encje_do_powiazania(
     conn: sqlite3.Connection, *, rodzaj_dokumentu: str, encja_typ: str
-) -> tuple[EncjaDoPowiazania, ...]:
+) -> ListaEncjiDoPowiazania:
     """Encje danego typu, które wolno wskazać dla dokumentu rodzaju `rodzaj_dokumentu`: ten sam warunek co
     `powiaz_z_encja`. Typ spoza rodzaju dokumentu daje pustą listę, a nie błąd, bo okno ma wtedy tylko
-    wyjaśnić, że nic nie pasuje. Najnowsze najpierw, najwyżej 500 wierszy."""
-    rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
-    if rodzaj_encji is not None and rodzaj_encji != rodzaj_dokumentu:
-        return ()
+    wyjaśnić, że nic nie pasuje. Najnowsze najpierw, najwyżej 500 pozycji; `razem` podaje wszystkie."""
     zapytanie = _ZAPYTANIA_ENCJI.get(encja_typ)
     if zapytanie is None:
         raise ValueError(f"Nie wiąże się dokumentu z encją {encja_typ!r} z listy wyboru.")
+    rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
+    if rodzaj_encji is not None and rodzaj_encji != rodzaj_dokumentu:
+        return ListaEncjiDoPowiazania(encja_typ, rodzaj_dokumentu, (), 0)
+    razem = int(conn.execute(f"SELECT COUNT(*) FROM ({zapytanie})").fetchone()[0])
     wiersze = conn.execute(f"{zapytanie} LIMIT {_LIMIT_ENCJI_DO_POWIAZANIA}").fetchall()
-    return tuple(
+    pozycje = tuple(
         EncjaDoPowiazania(
             encja_id=int(w[0]),
             numer=str(w[1]),
@@ -531,6 +548,7 @@ def encje_do_powiazania(
         )
         for w in wiersze
     )
+    return ListaEncjiDoPowiazania(encja_typ, rodzaj_dokumentu, pozycje, razem)
 
 
 def powiaz_z_encja(

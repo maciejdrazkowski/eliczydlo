@@ -702,7 +702,7 @@ def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
     Wybór rodzaju zleca listę dla rodzaju dokumentu, a zaznaczenie wiersza ją włącza. Id nie wpisuje się z ręki."""
     from types import SimpleNamespace
 
-    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
 
     dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
     zlecenia: list[tuple[str, str]] = []
@@ -717,10 +717,15 @@ def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
     assert zlecenia == [("faktura_zakupu", "faktura_zakupu")]
 
     dialog.ustaw_encje(
-        (
-            EncjaDoPowiazania(
-                encja_id=7, numer="FZ/7", kontrahent="Dostawca", data="2026-09-01", kwota=Decimal("1230.00")
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(
+                EncjaDoPowiazania(
+                    encja_id=7, numer="FZ/7", kontrahent="Dostawca", data="2026-09-01", kwota=Decimal("1230.00")
+                ),
             ),
+            razem=1,
         )
     )
     assert dialog._tabela.rowCount() == 1
@@ -729,6 +734,97 @@ def test_powiaz_bez_domyslnego_wyboru_i_z_zaznaczeniem_wlacza_przycisk(qtbot):
     dialog._tabela.selectRow(0)
     assert dialog._ok.isEnabled()
     assert dialog.encja_id() == 7
+
+
+def test_lista_encji_starego_rodzaju_nie_trafia_pod_nowy_wybor(qtbot):
+    """Wynik listy wysłany przed zmianą rodzaju encji nie wolno pokazać pod nowym wyborem: po wyborze
+    `srodek_trwaly` odpowiedź na `faktura_zakupu` jest odrzucana, a lista zostaje pusta."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    zlecenia: list[tuple[str, str]] = []
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: zlecenia.append((typ, rodzaj)))
+    qtbot.addWidget(dialog)
+
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    dialog._typ.setCurrentIndex(dialog._typ.findData("srodek_trwaly"))
+    assert dialog.encja_typ() == "srodek_trwaly"
+
+    stara = ListaEncjiDoPowiazania(
+        encja_typ="faktura_zakupu",
+        rodzaj_dokumentu="faktura_zakupu",
+        pozycje=(EncjaDoPowiazania(encja_id=7, numer="FZ/7", kontrahent="D", data="2026-09-01", kwota=None),),
+        razem=1,
+    )
+    dialog.ustaw_encje(stara)
+    assert dialog._tabela.rowCount() == 0
+    assert not dialog._ok.isEnabled()
+
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="srodek_trwaly",
+            rodzaj_dokumentu="faktura_zakupu",
+            pozycje=(EncjaDoPowiazania(encja_id=3, numer="SRD/3", kontrahent="", data="2026-01-02", kwota=None),),
+            razem=1,
+        )
+    )
+    assert dialog._tabela.rowCount() == 1
+
+
+def test_lista_encji_ucieta_pokazuje_ile_jest_razem(qtbot):
+    """Lista ucięta do 500 pozycji mówi, ile encji jest razem: 500 z 512, a nie cicha lista bez końca."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, ListaEncjiDoPowiazania
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+
+    pozycje = tuple(
+        EncjaDoPowiazania(encja_id=i, numer=f"FZ/{i}", kontrahent="D", data="2026-09-01", kwota=None)
+        for i in range(1, 501)
+    )
+    dialog.ustaw_encje(
+        ListaEncjiDoPowiazania(
+            encja_typ="faktura_zakupu", rodzaj_dokumentu="faktura_zakupu", pozycje=pozycje, razem=512
+        )
+    )
+    assert dialog._tabela.rowCount() == 500
+    assert "500 z 512" in dialog._stan.text()
+    assert "ucięta" in dialog._stan.text()
+
+
+def test_blad_listy_zostaje_w_oknie_powiazania(qtbot):
+    """Błąd odczytu listy nie zostawia dialogu w „Ładowanie listy…”: stan mówi, że lista się nie wczytała."""
+    from types import SimpleNamespace
+
+    dokument = SimpleNamespace(id=5, rodzaj="faktura_zakupu", numer_dokumentu="FZ/9", data_dokumentu="2026-09-03")
+    dialog = ekran_modul._PowiazDialog(dokument, zadaj_liste=lambda typ, rodzaj: None)
+    qtbot.addWidget(dialog)
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
+    assert "Ładowanie" in dialog._stan.text()
+
+    dialog.pokaz_blad_listy()
+    assert "Nie udało się wczytać listy" in dialog._stan.text()
+    assert not dialog._ok.isEnabled()
+
+
+def test_adapter_listy_encji_przyjmuje_kontekst_z_watku(qtbot, tmp_path, conn, kontekst):
+    """Wątek okna zawsze podaje `kontekst=` do adaptera odczytu. Przed poprawką adapter go nie przyjmował i każde
+    zlecenie listy kończyło się TypeError, więc z okna nie dało się powiązać żadnego dokumentu."""
+    cfg = _cfg(tmp_path)
+    _dodaj_srodek_trwaly(conn)
+    lista = polecenia.pobierz_encje_do_powiazania(
+        cfg, conn, rodzaj_dokumentu="faktura_zakupu", encja_typ="srodek_trwaly", kontekst=kontekst
+    )
+    assert lista.encja_typ == "srodek_trwaly"
+    assert lista.razem == 1
+    assert lista.ucieta is False
+    assert len(lista.pozycje) == 1
 
 
 def test_teka_dla_ksiegowej_buduje_zip_przez_adapter_okna(

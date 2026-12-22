@@ -5599,10 +5599,16 @@ def ustaw_date_dokumentu(
 
 
 def pobierz_encje_do_powiazania(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj_dokumentu: str, encja_typ: str
-) -> tuple[uslugi_dokumenty.EncjaDoPowiazania, ...]:
-    """Lista encji do wyboru w oknie „Powiąż…" (odczyt, nic nie zapisuje). Pusta, gdy typ encji nie pasuje do
-    rodzaju dokumentu. Wybór i zapis robi `powiaz_dokument_z_encja`, a okno nie zgaduje id z listy."""
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj_dokumentu: str,
+    encja_typ: str,
+    kontekst: Kontekst,
+) -> uslugi_dokumenty.ListaEncjiDoPowiazania:
+    """Lista encji do wyboru w oknie „Powiąż..." (odczyt, nic nie zapisuje). Pusta, gdy typ encji nie pasuje do
+    rodzaju dokumentu. Wynik niesie typ i rodzaj zapytania oraz informację o ucięciu do 500 pozycji. Wybór i zapis
+    robi `powiaz_dokument_z_encja`, a okno nie zgaduje id z listy."""
     return uslugi_dokumenty.encje_do_powiazania(conn, rodzaj_dokumentu=rodzaj_dokumentu, encja_typ=encja_typ)
 
 
