@@ -1205,7 +1205,7 @@ class EkranVatJpk(QWidget):
         dodał czwarty przycisk. Jedno źródło prawdy zamiast listy, którą
         trzeba pamiętać rozszerzać przy każdym nowym przycisku tego
         rodzaju."""
-        # Generuj i Podgląd JPK zależzą od metody podatnika. Dopóki profil jej nie rozstrzygnął (`_kwartalna is None`),
+        # Generuj i Podgląd JPK zależą od metody podatnika. Dopóki profil jej nie rozstrzygnął (`_kwartalna is None`),
         # są wyłączone, tak jak ustawia je `_ustaw_metode`. Odświeżenie innych przycisków ich nie włącza.
         metoda_znana = self._kwartalna is not None
         self._przycisk_generuj_v7m.setEnabled(metoda_znana)

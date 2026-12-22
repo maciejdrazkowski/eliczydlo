@@ -1576,7 +1576,7 @@ def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
 
 def test_zmiana_okresu_czysci_nadwyzke(qtbot, watek_kwartalny):
     """Nadwyżka z P_39 dotyczy jednego miesiąca. Po zmianie okresu pole jest puste: inaczej zapis za maj
-    półdźby z kwotą wpisaną w marcu, tak jak zwrot i uzasadnienie.
+    poszedłby z kwotą wpisaną w marcu, tak jak zwrot i uzasadnienie.
 
     MUTACJA-DOWOD: usunięcie `self._pole_nadwyzki.clear()` z `_okres_zmieniony` czerwieni ostatnią asercję."""
     cfg, watek = watek_kwartalny
@@ -1625,7 +1625,7 @@ def test_zapis_nadwyzki_podaje_poprzednia_i_nowa_kwote_i_czysci_pole(
 
 
 def test_przyciski_jpk_wylaczone_bez_metody_rozliczenia(qtbot, watek_kwartalny):
-    """Po odczycie stanu albo podglądzie UPO odwieżenie przycisków nie włącza „Generuj JPK” ani „Podgląd JPK”, dopóki
+    """Po odczycie stanu albo podglądzie UPO odświeżenie przycisków nie włącza „Generuj JPK” ani „Podgląd JPK”, dopóki
     profil nie rozstrzygnął metody. Klik bez metody pokazałby fałszywy powód odmowy.
 
     MUTACJA-DOWOD: powrót do `setEnabled(True)` dla obu przycisków w `_ustaw_przyciski_generowania` czerwieni asercje."""
@@ -1642,7 +1642,7 @@ def test_przyciski_jpk_wylaczone_bez_metody_rozliczenia(qtbot, watek_kwartalny):
 
 
 def test_blad_odczytu_stanu_nie_kasuje_bledu_wysylki(qtbot, watek_kwartalny, monkeypatch):
-    """Wysyłka padla, a zaraz potem odczyt stanu prób też. Pierwotny błąd wysyłki musi być pokazany, bo
+    """Wysyłka padła, a zaraz potem odczyt stanu prób też. Pierwotny błąd wysyłki musi być pokazany, bo
     bez niego użytkownik nie wie, co się z wysyłką stało. Kolejność: najpierw wysyłka, potem odczyt.
 
     MUTACJA-DOWOD: usunięcie pokazania `blad_wysylki` z `_blad_stanu_prob` zostawia jeden komunikat i asercja czerwieni."""

@@ -542,7 +542,7 @@ class EkranZamkniecieKrok7(QWidget):
             if podsumowanie.okres_obrotowy_id is None
             else "Domknij miesiąc"
         )
-        # Furtka nazywa się jak zwykłe zamknięcie tego toru: w KPiR to pieczéć, więc „Zamknij”.
+        # Furtka nazywa się jak zwykłe zamknięcie tego toru: w KPiR to pieczęć, więc „Zamknij”.
         self._przycisk_mimo_ostrzezen.setText(
             "Zamknij mimo ostrzeżeń…"
             if podsumowanie.okres_obrotowy_id is None
