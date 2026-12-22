@@ -1106,7 +1106,7 @@ def uzupelnij_dane_jpk_st(
         # Odpowiedź z NULL przechodzi w 0 albo 1: odpisy zaksięgowane przed nią poszły w pełnej kwocie. Program ich nie
         # przelicza, więc ich miesiące idzą do dziennika jako lista do sprawdzenia.
         odpisy_w_pelnej_kwocie = (
-            _miesiace_odpisow(conn, srodek_trwaly_id)
+            _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id)
             if przed["samochod_osobowy"] is None and "samochod_osobowy" in zmiany
             else ()
         )
@@ -1142,7 +1142,7 @@ def odpis_miesieczny(
     return (odpis_roczny / Decimal("12")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
-def _miesiace_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[str, ...]:
+def _miesiace_odpisow_w_pelnej_kwocie(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[str, ...]:
     """Miesiące już zaksięgowanych odpisów składnika, rosnąco. Gdy odpowiedzi o samochód osobowy nie było,
     każdy z nich poszedł do KPiR w pełnej kwocie, więc to lista miesięcy, za które koszt mógł być za wysoki."""
     return tuple(
@@ -1216,7 +1216,7 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
                 f"Miesiąc {miesiac} leży poza planem amortyzacji składnika "
                 f"id={srodek_trwaly_id}. Plan obejmuje: {zakres}.", kod="kpir.odpis_poza_planem")
         kwota = pozycja_planu.kwota
-        koszt = _koszt_odpisu(srodek, kwota, miesiac, _miesiace_odpisow(conn, srodek_trwaly_id))
+        koszt = _koszt_odpisu(srodek, kwota, miesiac, _miesiace_odpisow_w_pelnej_kwocie(conn, srodek_trwaly_id))
         opis = f"Odpis amortyzacyjny — {srodek['nazwa']}"
         if koszt != kwota:
             opis += (
