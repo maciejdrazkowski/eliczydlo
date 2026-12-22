@@ -643,7 +643,7 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES ('2026-10', 'dane_autoryzujace', 'prod', 'przetworzone')"
     )
-    with pytest.raises(FakturyError, match="JPK_V7M za 2026-10"):
+    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
         _koryguj(cfg, conn, ksef)
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
@@ -670,7 +670,7 @@ def test_odmowa_gdy_jpk_v7k_miesiaca_korekty_wyslany(cfg, conn, ksef, fv2):
     października. Wysłany JPK_V7K za 2026-10 nie może dostać takiej zmiany bez korekty pliku."""
     przed = _liczba_faktur(conn)
     _wysylka_jpk_v7k(conn, "2026-10", "przetworzone")
-    with pytest.raises(FakturyError, match="JPK_V7K za 2026-10 jest już złożony"):
+    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
         _koryguj(cfg, conn, ksef)
     assert _liczba_faktur(conn) == przed
 
@@ -678,21 +678,21 @@ def test_odmowa_gdy_jpk_v7k_kwartalu_zlozony_w_koncu_kwartalu(cfg, conn, ksef, f
     """Deklaracja kwartalna siedzi w pliku za ostatni miesiąc kwartału. Plik za 2026-12 sumuje
     październik (IV kwartał 2026), więc blokuje korektę z 2026-10 tak samo jak plik za 2026-10."""
     _wysylka_jpk_v7k(conn, "2026-12", "przetworzone")
-    with pytest.raises(FakturyError, match="JPK_V7K za 2026-12 jest już złożony"):
+    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
         _koryguj(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7m_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="JPK_V7M za 2026-10 jest już złożony"):
+    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
         _koryguj(cfg, conn, ksef)
 
 def test_odmowa_gdy_reczne_zlozenie_jpk_v7k_okresu(cfg, conn, ksef, fv2):
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7K", okres="2026-10", zlozono="2026-11-25", status="przyjete"
     )
-    with pytest.raises(FakturyError, match="JPK_V7K za 2026-10 jest już złożony"):
+    with pytest.raises(FakturyError, match="Złożony JPK obejmuje okres 2026-10"):
         _koryguj(cfg, conn, ksef)
 
 def test_odrzucone_zlozenie_jpk_nie_blokuje_korekty(cfg, conn, ksef, fv2):
