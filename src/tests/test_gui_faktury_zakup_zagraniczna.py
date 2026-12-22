@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -578,3 +578,43 @@ def test_dialog_zakupu_zagranicznego_bez_daty_i_znacznika_odmawia(qtbot, watek_g
     assert dialog.parametry()["data_zaplaty"] == "2026-09-08"
     dialog._niezaplacona.setChecked(True)
     assert dialog.parametry()["data_zaplaty"] == ""
+
+
+def test_dialog_zakupu_zagranicznego_accept_bez_daty_zostawia_okno_z_danymi(qtbot, watek_gotowy, monkeypatch):
+    """Odmowa przy braku daty zapłaty i znacznika idzie w `accept()`: okno nie zamyka się, a wpisane pola zostają."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._data_zaplaty.wyczysc_wybor()
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert len(komunikaty) == 1
+    assert "zapłaty" in komunikaty[0]
+    assert dialog._numer.text() == _NUMER
+    assert dialog._netto.text() == "180,00"
+
+
+def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _sciezka = watek_gotowy
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    z_data = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_data)
+    _wypelnij_dialog(z_data, z_kursem=False)
+    z_data.accept()
+    assert z_data.result() == QDialog.DialogCode.Accepted
+
+    z_znacznikiem = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_znacznikiem)
+    _wypelnij_dialog(z_znacznikiem, z_kursem=False)
+    z_znacznikiem._data_zaplaty.wyczysc_wybor()
+    z_znacznikiem._niezaplacona.setChecked(True)
+    z_znacznikiem.accept()
+    assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
+    assert komunikaty == []

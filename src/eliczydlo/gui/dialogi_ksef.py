@@ -1331,6 +1331,16 @@ class ZakupZagranicznyDialog(QDialog):
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
+    def accept(self) -> None:
+        """Brak daty zapłaty i znacznika „niezapłacona” zatrzymuje się przed zamknięciem: okno zostaje z wpisanymi
+        danymi, a nie znika razem z formularzem (reguła 5, bez wartości domyślnej)."""
+        try:
+            self.parametry()
+        except NieprawidloweDaneError as blad:
+            QMessageBox.warning(self, "Brak daty zapłaty", str(blad))
+            return
+        super().accept()
+
     def kolumna_kosztu(self) -> str:
         return str(self._kolumna.currentData())
 

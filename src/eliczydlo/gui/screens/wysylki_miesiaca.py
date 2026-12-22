@@ -222,6 +222,29 @@ class _DialogOdnotujZlozenie(QDialog):
         uklad.addWidget(wyjasnienie)
         uklad.addWidget(przyciski)
 
+    def accept(self) -> None:
+        """Brak kanału, nazwy dokumentu, daty złożenia albo statusu zatrzymuje się przed zamknięciem: dialog zostaje
+        z wpisanymi polami i mówi, czego brakuje. Wartości domyślnej nie ma, bo złożenie wybiera człowiek."""
+        dane = self.dane()
+        brakuje = [
+            etykieta
+            for etykieta, wartosc in (
+                ("kanału", dane["kanal"]),
+                ("nazwy dokumentu", dane["rodzaj"]),
+                ("daty złożenia", dane["zlozono"]),
+                ("statusu", dane["status"]),
+            )
+            if not wartosc
+        ]
+        if brakuje:
+            QMessageBox.warning(
+                self,
+                "Brak danych",
+                "Brakuje: " + ", ".join(brakuje) + ". Przepisz je z potwierdzenia urzędu.",
+            )
+            return
+        super().accept()
+
     def dane(self) -> dict[str, str | None]:
         """Wartości pól; puste pola oddaje jako `None`, nie jako `""`.
 
@@ -785,13 +808,6 @@ class EkranWysylkiMiesiaca(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         dane = dialog.dane()
-        if not dane["rodzaj"] or not dane["zlozono"]:
-            QMessageBox.warning(
-                self,
-                "Brak danych",
-                "Podaj nazwę dokumentu i datę złożenia z potwierdzenia urzędu.",
-            )
-            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

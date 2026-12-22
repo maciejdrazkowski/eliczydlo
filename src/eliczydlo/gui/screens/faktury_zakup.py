@@ -1283,12 +1283,8 @@ class EkranFakturyZakupu(QWidget):
         dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
             return
-        try:
-            parametry = dialog.parametry()
-        except NieprawidloweDaneError as blad:
-            # Pusta data zapłaty bez zaznaczenia „niezapłacona” to odmowa przed zleceniem, nie zgadywanie.
-            pokaz_blad_domenowy(self, blad)
-            return
+        # Pusta data zapłaty bez „niezapłacona” odmawia w `accept()` dialogu, więc tu parametry są kompletne.
+        parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

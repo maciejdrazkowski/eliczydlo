@@ -895,3 +895,42 @@ def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_odnotowanie_bez_kanalu_i_statusu_nie_zamyka_dialogu(qtbot, monkeypatch):
+    """Brak kanału i statusu to odmowa w `accept()`: dialog zostaje otwarty, a wpisane pola nie znikają.
+    Nie ma wartości domyślnej, więc komunikat wymienia dokładnie to, czego brakuje."""
+    dialog = ekran_wysylek._DialogOdnotujZlozenie(OKRES)
+    qtbot.addWidget(dialog)
+    dialog._rodzaj.setCurrentText("ZUS DRA")
+    dialog._zlozono.setText("2026-09-01 11:03")
+    dialog._identyfikator.setText("01 08-2026")
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert komunikaty == ["Brakuje: kanału, statusu. Przepisz je z potwierdzenia urzędu."]
+    assert dialog._rodzaj.currentText() == "ZUS DRA"
+    assert dialog._zlozono.text() == "2026-09-01 11:03"
+    assert dialog._identyfikator.text() == "01 08-2026"
+
+
+def test_odnotowanie_z_kompletem_zamyka_dialog(qtbot, monkeypatch):
+    dialog = ekran_wysylek._DialogOdnotujZlozenie(OKRES)
+    qtbot.addWidget(dialog)
+    dialog._kanal.setCurrentText("zus_dra")
+    dialog._rodzaj.setCurrentText("ZUS DRA")
+    dialog._zlozono.setText("2026-09-01 11:03")
+    dialog._status.setCurrentText("przyjete")
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    dialog.accept()
+
+    assert komunikaty == []
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.dane()["kanal"] == "zus_dra"
+    assert dialog.dane()["status"] == "przyjete"
+
