@@ -6901,12 +6901,18 @@ def ujmij_nkup_skladek_spolki(
 
 def _okres_nkup_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> tuple[ksiegi_model.OkresObrotowy, date]:
     """Okres obrotowy, do którego trafia nkup za listy DRA, i dzień ujęcia: ostatni dzień miesiąca należności
-    (`PODSTAWA_NKUP_SKLADEK`). Brak okresu obejmującego ten dzień to odmowa, bo nkup nie ma gdzie wejść."""
+    (`PODSTAWA_NKUP_SKLADEK`). Brak okresu obejmującego ten dzień to odmowa, bo nkup nie ma gdzie wejść.
+    Zamknięty okres też: nie przyjmie różnicy (wyzwalacz z 0037 przerwałby zapis surowym błędem bazy)."""
     _, ostatni = kartoteka.granice_miesiaca(listy[0].miesiac_naleznosci)
     okres_obrotowy = ksiegi_model.okres_dla_daty(conn, ostatni)
     if okres_obrotowy is None:
         raise NieprawidloweDaneError(
             f"Nie ma okresu obrotowego obejmującego {ostatni:%d.%m.%Y}: nkup nie ma gdzie wejść.",
+            kod="place.nkup",
+        )
+    if ksiegi_zamkniecie.pieczec(conn, okres_obrotowy.id) is not None:
+        raise NieprawidloweDaneError(
+            f"Okres obrotowy „{okres_obrotowy.nazwa}” jest zamknięty. Korektę za ten okres trzeba ująć poza programem.",
             kod="place.nkup",
         )
     return okres_obrotowy, ostatni
@@ -6984,13 +6990,6 @@ def przywroc_nkup_po_usunieciu_wplaty(
         okres_obrotowy, _ = _okres_nkup_listy(conn, listy)
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
-    # Zamknięty okres obrotowy nie przyjmie różnicy (trigger z 0037 przerywa i cofa całe usunięcie wpłaty),
-    # więc nkup nie wchodzi, a korektę trzeba ująć poza programem.
-    if ksiegi_zamkniecie.pieczec(conn, okres_obrotowy.id) is not None:
-        return (
-            f"Nkup za DRA {okres} nie został ujęty, bo okres obrotowy „{okres_obrotowy.nazwa}” jest zamknięty. "
-            "Korektę za ten okres trzeba ująć poza programem."
-        )
     rok = okres_obrotowy.data_od.year
     cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
     try:

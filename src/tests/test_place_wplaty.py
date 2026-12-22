@@ -1932,6 +1932,20 @@ def test_usuniecie_wplaty_w_terminie_przy_zamknietym_okresie_nie_wraca_nkup_i_mo
     assert _roznice_nkup(conn) == 0
 
 
+def test_nkup_w_zamknietym_okresie_odmawia_zdaniem_programu(spolka_z_lista):
+    """Okres 2026 zamknięty przed ujęciem nkup za DRA 2026-12: odmowa programu z drogą poza programem, a nie surowy
+    błąd wyzwalacza z 0037. Nic się nie zapisuje."""
+    cfg, conn = spolka_z_lista
+    _zamknij_okres(conn, "2026")
+
+    with pytest.raises(NieprawidloweDaneError, match="jest zamknięty") as blad:
+        _ujmij_nkup_2026_12(cfg, conn)
+
+    assert blad.value.kod == "place.nkup"
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+
+
 def test_usuniecie_wplaty_przy_zlozonym_cit8_i_otwartym_okresie_ujmuje_nkup_i_mowi_o_korekcie_cit8(spolka_z_lista):
     """PP2: nkup 1769,70 zdjęty wpłatą z 10.01.2027. Za 2026 złożono CIT-8, a okres 2026 jest otwarty. Usunięcie
     wpłaty po terminie ujmuje nkup z powrotem (ta sama kwota i okres), a zdanie mówi, że potrzebna jest korekta CIT-8."""
