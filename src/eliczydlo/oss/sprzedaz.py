@@ -139,7 +139,7 @@ def _wybor_wiazacy(conn: sqlite3.Connection, dzien: date) -> date | None:
 
 
 def _poczatek_procedury(conn: sqlite3.Connection, dzien: date) -> date | None:
-    """Początek rejestracji albo wiążesego wyboru, który w `dzien` każe liczyć miejsce w kraju konsumenta.
+    """Początek rejestracji albo wiążącego wyboru, który w `dzien` każe liczyć miejsce w kraju konsumenta.
     `None` znaczy: decyduje próg."""
     return rejestracja_na(conn, dzien) or _wybor_wiazacy(conn, dzien)
 
