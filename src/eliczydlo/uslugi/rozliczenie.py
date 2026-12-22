@@ -3860,7 +3860,11 @@ def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> 
 
 
 def _dane_pit_lub_powod(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    zaliczka_kwartalna_po_koncu: bool = False,
 ) -> tuple[uslugi_podatki.DaneZaliczki | None, str]:
     """`(dane, "")` albo `(None, powód)` — wyliczenie PIT-36L i składki zdrowotnej JDG.
 
@@ -3869,9 +3873,17 @@ def _dane_pit_lub_powod(
     pozycji. Odmowy są domenowe i nazwane (`podatki.brak_okresu_ubezpieczenia`,
     `podatki.brak_stawek_dla_roku`, `kpir.rok_niekompletny` i inne), więc powód idzie do
     pozycji, a nie na zewnątrz: wyjątek przepuszczony wyżej zabrałby krok 6 razem z VAT
-    i zobowiązaniami płatnika, które liczą się z innych danych."""
+    i zobowiązaniami płatnika, które liczą się z innych danych.
+
+    `zaliczka_kwartalna_po_koncu` włącza kwartalną zaliczkę PIT za 3. miesiąc kwartału zakończenia
+    (tylko Płatności to czytają). Bez flagi miesiące po zakończeniu odmawiają jak dotąd."""
     try:
-        return uslugi_podatki.dane_zaliczki(cfg, conn, okres), ""
+        return (
+            uslugi_podatki.dane_zaliczki(
+                cfg, conn, okres, zaliczka_kwartalna_po_koncu=zaliczka_kwartalna_po_koncu
+            ),
+            "",
+        )
     except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
         return None, str(blad)
 
@@ -4057,7 +4069,8 @@ def _platnosci_miesiaca_jdg(
     z rejestru i profilu, więc nie przepada razem z PIT."""
     rok = int(okres[:4])
     miesiac = int(okres[5:7])
-    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    # Płatności pokazują kwartalną zaliczkę PIT za kwartał zakończenia (ta sama funkcja i flaga co „Ile odłożyć”).
+    dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres, zaliczka_kwartalna_po_koncu=True)
     wynik = dane.wynik if dane is not None else None
     nip = cfg.firma_nip
     rzymski = _RZYMSKIE_MIESIACE[miesiac]
@@ -4121,15 +4134,25 @@ def _platnosci_miesiaca_jdg(
     wplacono_skladka = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(okres, Decimal("0"))
-    skladka_kwota, powod_skladki = _skladka_zdrowotna_jdg(
-        cfg,
-        conn,
-        okres,
-        dzien_wytworzenia,
-        wynik.skladka_zdrowotna if wynik is not None else None,
-        powod_pit,
+    # Składka zdrowotna za miesiąc po zakończeniu działalności nie należy się, także za 3. miesiąc kwartału,
+    # w którym płatna jest kwartalna zaliczka PIT (jak w „Ile odłożyć”): pozycji nie ma, a zero nie jest zobowiązaniem.
+    po_zakonczeniu = cfg.data_zakonczenia is not None and okres > cfg.data_zakonczenia.strftime("%Y-%m")
+    skladka_kwota, powod_skladki = (
+        (Decimal("0"), "")
+        if po_zakonczeniu
+        else _skladka_zdrowotna_jdg(
+            cfg,
+            conn,
+            okres,
+            dzien_wytworzenia,
+            wynik.skladka_zdrowotna if wynik is not None else None,
+            powod_pit,
+        )
     )
-    if skladka_kwota is None:
+    skladka: ZobowiazanieDoZaplaty | None
+    if po_zakonczeniu:
+        skladka = None
+    elif skladka_kwota is None:
         skladka = _zobowiazanie_bez_kwoty(
             wplaty.RODZAJ_SKLADKA_ZDROWOTNA, "Składka zdrowotna", powod_skladki, wplacono_skladka
         )
