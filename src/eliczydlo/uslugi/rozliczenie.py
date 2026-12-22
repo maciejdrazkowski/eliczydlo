@@ -2509,14 +2509,51 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
         mozna_wyslac = False
         powod_odmowy = "Rozstrzygnij otwarte próby wysyłki do KSeF (`ksef rozstrzygnij`) najpierw."
     else:
-        etapy = (
-            EtapWysylki("Walidacja", "zakonczony", ""),
-            EtapWysylki("Zatwierdzenie", "zakonczony", ""),
-            EtapWysylki("Wysłanie", "zakonczony", ""),
-            EtapWysylki("UPO / poświadczenie", "zakonczony", ""),
-        )
-        mozna_wyslac = True
-        powod_odmowy = ""
+        # Etapy liczą się ze stanu faktur sprzedaży okresu, nie z samego braku prób: brak prób przy
+        # fakturach niewysłanych albo odrzuconych nie znaczy, że KSeF je przyjął.
+        statusy = [
+            r[0]
+            for r in conn.execute(
+                "SELECT status FROM faktura_sprzedazy "
+                "WHERE data_wystawienia IS NULL OR substr(data_wystawienia, 1, 7) = ?",
+                (okres,),
+            ).fetchall()
+        ]
+        niewyslane = sum(1 for s in statusy if s in ("robocza", "offline"))
+        odrzucone = sum(1 for s in statusy if s == "odrzucona")
+        bez_upo = sum(1 for s in statusy if s == "wyslana")
+        if not statusy:
+            etapy = tuple(
+                EtapWysylki(nazwa, "oczekuje", "Nie dotyczy: w tym okresie nie ma faktur sprzedaży.")
+                for nazwa in ("Walidacja", "Zatwierdzenie", "Wysłanie", "UPO / poświadczenie")
+            )
+            mozna_wyslac = False
+            powod_odmowy = "W tym okresie nie ma faktur sprzedaży, więc nie ma czego wysyłać do KSeF."
+        else:
+            uwagi = []
+            if niewyslane:
+                uwagi.append(f"{niewyslane} niewysłanych")
+            if odrzucone:
+                uwagi.append(f"{odrzucone} odrzuconych przez KSeF")
+            if bez_upo:
+                uwagi.append(f"{bez_upo} bez UPO")
+            opis = ", ".join(uwagi) + "." if uwagi else f"Wszystkie {len(statusy)} faktur przyjęte przez KSeF."
+            etapy = (
+                EtapWysylki("Walidacja", "oczekuje" if niewyslane else "zakonczony", opis if niewyslane else ""),
+                EtapWysylki("Zatwierdzenie", "oczekuje" if niewyslane else "zakonczony", ""),
+                EtapWysylki(
+                    "Wysłanie",
+                    "blad" if odrzucone else "oczekuje" if niewyslane else "w_toku" if bez_upo else "zakonczony",
+                    opis,
+                ),
+                EtapWysylki(
+                    "UPO / poświadczenie",
+                    "blad" if odrzucone else "oczekuje" if niewyslane or bez_upo else "zakonczony",
+                    opis,
+                ),
+            )
+            mozna_wyslac = True
+            powod_odmowy = ""
 
     return PozycjaWysylki(
         nazwa="KSeF",

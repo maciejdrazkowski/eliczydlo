@@ -266,13 +266,57 @@ def test_wysylki_jpk_otwarta_proba_prod_blokuje_wysylke(cfg_conn):
     assert jpk.mozna_wyslac is False
     assert "Nierozstrzygnięta" in jpk.powod_odmowy
 
-def test_wysylki_ksef_bez_otwartych_prob_gotowy(cfg_conn):
-    cfg, conn = cfg_conn
-    wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
-    ksef = wynik.pozycje[1]
+def _wstaw_fakture_sprzedazy_ksef(conn, *, numer: str, nr: int, data: str, status: str) -> None:
+    """Faktura sprzedaży w podanym statusie KSeF, bez próby wysyłki (wzór `_wstaw_otwarta_probe_ksef`)."""
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status
+        ) VALUES (?, 2026, ?, ?, ?, ?, '1112223344', 'Odbiorca Testowy',
+                  'ul. Testowa 1', 'vat', '1000', '230', '1230', ?)
+        """,
+        (numer, nr, data, data, NIP_TESTOWY, status),
+    )
+    conn.commit()
 
-    assert all(e.status == "zakonczony" for e in ksef.etapy)
-    assert ksef.mozna_wyslac is True
+
+def test_wysylki_ksef_bez_faktur_nie_jest_zakonczona(cfg_conn):
+    """Brak prób i brak faktur w miesiącu: wiersz KSeF nie może pokazywać „zakończone”.
+
+    Dawniej każdy etap dostał „zakonczony” bez żadnego odczytu faktur; ekran wysyłki pokazywał wtedy
+    „Wysyłanie: Zakończony”, choć nie było czego wysyłać.
+
+    MUTACJA-DOWOD: powrót do stałego „zakonczony” w gałęzi bez prób daje cztery etapy zakończone: test czerwony."""
+    cfg, conn = cfg_conn
+    ksef = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[1]
+
+    assert not any(e.status == "zakonczony" for e in ksef.etapy)
+    assert ksef.mozna_wyslac is False
+    assert "nie ma faktur" in ksef.powod_odmowy
+
+
+def test_wysylki_ksef_robocza_i_odrzucona_nie_sa_zakonczone(cfg_conn):
+    """Dwie faktury sierpnia: jedna robocza (niewysłana), jedna odrzucona przez KSeF.
+    Wysłanie i UPO idą w „blad”, bo odrzucenie przeważa; walidacja i zatwierdzenie czekają na
+    niewysłaną fakturę. Opis wysyłania liczy: 1 niewysłanych, 1 odrzuconych.
+
+    MUTACJA-DOWOD: stałe „zakonczony” w etapach KSeF czerwieni te asercje."""
+    cfg, conn = cfg_conn
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/1", nr=1, data="2026-08-05", status="robocza")
+    _wstaw_fakture_sprzedazy_ksef(conn, numer="FV/2026/8/2", nr=2, data="2026-08-06", status="odrzucona")
+
+    ksef = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[1]
+
+    assert {e.nazwa: e.status for e in ksef.etapy} == {
+        "Walidacja": "oczekuje",
+        "Zatwierdzenie": "oczekuje",
+        "Wysłanie": "blad",
+        "UPO / poświadczenie": "blad",
+    }
+    assert "1 niewysłanych" in ksef.etapy[2].opis
+    assert "1 odrzuconych" in ksef.etapy[2].opis
 
 def _wstaw_otwarta_probe_ksef(conn, *, numer: str, data_wystawienia: str | None) -> None:
     """Faktura + próba KSeF bez `zakonczono_ts` — wzorem
