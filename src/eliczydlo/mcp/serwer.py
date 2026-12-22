@@ -122,13 +122,6 @@ NARZEDZIA: tuple[NarzedzieOdczytu, ...] = (
         (ArgumentNarzedzia("miesiac", "miesiąc w zapisie RRRR-MM, np. 2026-08", str),),
     ),
     NarzedzieOdczytu(
-        "podatki_platnosci",
-        "pobierz_dane_platnosci",
-        "Zobowiązania miesiąca z terminami płatności i instrukcją rachunku "
-        "(mikrorachunek podatkowy, rachunek składkowy) — zakładka Płatności.",
-        (ArgumentNarzedzia("okres", "miesiąc w zapisie RRRR-MM, np. 2026-08", str),),
-    ),
-    NarzedzieOdczytu(
         "skrzynka_pracy",
         # Kopia ksiąg, nie serwer: certyfikat KSeF leży w sekretach serwera, a MCP działa na tym komputerze.
         "pobierz_skrzynke_pracy_z_kopii",

@@ -123,7 +123,6 @@ samą parą `command` i `args`.
 | `vat_sprzedaz` | faktury sprzedaży za rok z brutto, każdy status; to nie rejestr VAT | `rok` (liczba) |
 | `vat_zakup` | faktury zakupu za rok z KSeF, także kwarantanna; to nie rejestr VAT | `rok` (liczba) |
 | `podatki_zaliczka` | zaliczka PIT narastająco, składka zdrowotna, podstawy | `miesiac`, zapis `RRRR-MM` |
-| `podatki_platnosci` | zobowiązania miesiąca, terminy i rachunki płatności | `okres`, zapis `RRRR-MM` |
 | `skrzynka_pracy` | sprawy czekające na właściciela za miesiąc | `okres`, zapis `RRRR-MM`; pusty napis to miesiąc bieżący |
 | `kontrahenci` | kartoteka kontrahentów z rachunkami i stanem białej listy | brak |
 
