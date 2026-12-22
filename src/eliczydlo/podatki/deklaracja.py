@@ -52,6 +52,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
@@ -885,7 +886,7 @@ def wylicz_narastajaco(
                     f"({skladki_spoleczne_miesiac} zł) nie zgadzają się z kwotą "
                     f"wyliczoną z kartoteki ubezpieczeń za {miesiac} "
                     f"({tryb_miesiaca.odliczenie_pit} zł, kod tytułu "
-                    f"{podatki_ubezpieczenie.sformatuj_do_czytania(tryb_miesiaca.kod_tytulu)}). "
+                    f"{podatki_kody_tytulu.do_czytania_albo_brak(tryb_miesiaca.kod_tytulu)}). "
                     f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
         zawieszony = _miesiac_zawieszony(conn, miesiac)
@@ -1330,10 +1331,21 @@ Nie dotyczy: działalność zakończyła się {koniec_dzialalnosci}, więc za {w
 zdrowotnej ani DRA. Zaliczka wyżej to zaliczka za kwartał, policzona narastająco do miesiąca
 zakończenia; termin to 20. dzień miesiąca po kwartale (w dzień wolny najbliższy dzień roboczy).
 """
+    elif not w.kod_tytulu_skladek:
+        skladki_wiersz = (
+            f"{w.skladki_spoleczne_miesiac} zł (w {w.miesiac} działalność jest zawieszona w całości, "
+            "nie ma tytułu do składek)"
+        )
+        sekcja_dra = f"""## Składka zdrowotna i DRA
+
+Nie dotyczy: w {w.miesiac} działalność jest zawieszona w całości, więc za ten miesiąc nie płacisz
+składek za siebie i nie składasz za siebie DRA (art. 36a ust. 2 i 3 ustawy o systemie ubezpieczeń
+społecznych).
+"""
     else:
         skladki_wiersz = (
             f"{w.skladki_spoleczne_miesiac} zł (odliczenie za {w.miesiac}, kod tytułu "
-            f"{podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)})"
+            f"{podatki_kody_tytulu.do_czytania_albo_brak(w.kod_tytulu_skladek)})"
         )
         sekcja_dra = f"""## Dane do DRA (składka zdrowotna, ePłatnik PUE ZUS)
 
@@ -1342,7 +1354,7 @@ zakończenia; termin to 20. dzień miesiąca po kwartale (w dzień wolny najbli�
 {wiersz_podstawy}
 | Stawka | {stawka_miesiaca * 100}% dochodu, nie mniej niż {minimum_miesiaca} zł |
 | **Składka zdrowotna za {w.miesiac}** | **{w.skladka_zdrowotna} zł** |
-| Kod tytułu ubezpieczenia | {podatki_ubezpieczenie.sformatuj_do_czytania(w.kod_tytulu_skladek)} (tryb rozstrzyga kartoteka: zbieg — wyłącznie zdrowotne, pełny ZUS albo ulga — wg kodu i zapisów) |
+| Kod tytułu ubezpieczenia | {podatki_kody_tytulu.do_czytania_albo_brak(w.kod_tytulu_skladek)} (tryb rozstrzyga kartoteka: zbieg — wyłącznie zdrowotne, pełny ZUS albo ulga — wg kodu i zapisów) |
 
 Podstawą jest dochód narastająco od początku roku do miesiąca **poprzedzającego**
 ten, za który składka jest należna (art. 81 ust. 2c ustawy o świadczeniach opieki

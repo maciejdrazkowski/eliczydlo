@@ -25,7 +25,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36l_roczny, pit37
+from eliczydlo.podatki import deklaracja, pit36l_roczny, pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -412,6 +412,37 @@ def test_kwartalna_zaliczka_z_zawieszonym_marcem_zostaje_w_calosci(tmp_path, con
     assert [(p.okres, p.termin, p.brakuje) for p in _zaliczki(wynik)] == [
         ("2027-03", date(2027, 4, 20), Decimal("1900"))
     ]
+
+
+def test_ekrany_i_wydruk_zawieszonego_miesiaca_powstaja_bez_kodu_tytulu(tmp_path, conn):
+    # Miesiąc zawieszony w całości nie ma tytułu do składek z działalności (art. 36a ust. 2 u.s.u.s.), więc kodu tytułu nie ma.
+    # Marzec jest miesiącem płatności zaliczki kwartalnej: podatek narastająco 10 000 × 19 % = 1 900 zł, składki marca 0 zł.
+    _przygotuj_rok(conn, koszt_lutego=None, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-03-01", "2027-03-31", "wniosek testowy"),
+    )
+    cfg = _cfg(tmp_path)
+
+    zaliczka = uslugi_podatki.dane_zaliczki(cfg, conn, "2027-03")
+    assert zaliczka.wynik.zaliczka_biezaca == Decimal("1900")
+    assert zaliczka.kod_tytulu_ubezpieczenia_dra == "—"
+    assert "zawieszona" in zaliczka.skladki_spoleczne_wyjasnienie
+
+    karta = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2027-03", dzisiaj=date(2027, 4, 21))
+    assert karta.kod_tytulu_ubezpieczenia_dra == "—"
+    assert "zawieszona" in karta.wyjasnienie_skladek_spolecznych
+
+    wydruk = deklaracja.generuj_wydruk(
+        conn,
+        miesiac_startowy="2027-01",
+        miesiac_docelowy="2027-03",
+        nip_firmy=NIP,
+        od_dzialalnosci=date(2027, 1, 1),
+        koniec_dzialalnosci=None,
+    )
+    assert "| **Zaliczka do zapłaty za 2027-03** | **1900 zł** |" in wydruk
+    assert "nie składasz za siebie DRA" in wydruk
 
 
 def test_zaliczki_zaplacone_a_podatek_z_zeznania_wyzszy_daja_doplate(tmp_path, conn):

@@ -199,6 +199,8 @@ def _tekst_skladek_zaliczki(wynik: WynikMiesiaca) -> str:
             "podziału; program jej nie sprawdza). DRA za ten miesiąc złóż w "
             "e-Płatniku albo PUE ZUS."
         )
+    if not wynik.kod_tytulu_skladek:
+        return _tekst_skladek_bez_tytulu(wynik)
     return (
         "Składki społeczne z działalności odliczone przy dochodzie za "
         f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł, kwota "
@@ -219,11 +221,23 @@ def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
             "wpisana ręcznie przez właściciela, bez podziału; DRA za ten "
             "miesiąc poza programem)."
         )
+    if not wynik.kod_tytulu_skladek:
+        return _tekst_skladek_bez_tytulu(wynik)
     return (
         "Składki społeczne z działalności odliczone przy dochodzie za "
         f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł "
         f"(kod tytułu {wynik.kod_tytulu_skladek}, rozstrzygnięcie "
         "wspólne dla zaliczki, DRA i tego rozliczenia)."
+    )
+
+
+def _tekst_skladek_bez_tytulu(wynik: WynikMiesiaca) -> str:
+    """Miesiąc zawieszony w całości nie ma kodu tytułu: wyjaśnienie mówi to zamiast kodu."""
+    return (
+        "Składki społeczne z działalności odliczone przy dochodzie za "
+        f"{wynik.miesiac}: {wynik.skladki_spoleczne_miesiac} zł. W tym miesiącu działalność jest zawieszona "
+        "w całości, więc nie ma tytułu do składek za siebie (art. 36a ust. 2 ustawy o systemie ubezpieczeń "
+        "społecznych)."
     )
 
 
@@ -333,7 +347,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
         ),
         odliczenie_skladki_zdrowotnej=odliczenie,
         kod_tytulu_ubezpieczenia_dra=(
-            "—" if po_koncu else podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)
+            "—" if po_koncu else podatki_kody_tytulu.do_czytania_albo_brak(wynik.kod_tytulu_skladek)
         ),
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec and not po_koncu else ""
@@ -1479,9 +1493,7 @@ def dane_skladki_zdrowotnej(
         zastrzezenie_skladka_zdrowotna=(
             deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
         ),
-        kod_tytulu_ubezpieczenia_dra=(
-            f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
-        ),
+        kod_tytulu_ubezpieczenia_dra=podatki_kody_tytulu.do_czytania_albo_brak(wynik.kod_tytulu_skladek),
         dra_okres=miesiac,
         dra_termin_zlozenia=termin.isoformat(),
         wplaty=ewidencja.pozycje,
