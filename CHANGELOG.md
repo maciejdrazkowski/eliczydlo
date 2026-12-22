@@ -51,6 +51,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - PIT-11: zlecenie albo powołanie z KUP twórcy bez kwoty z praw autorskich (pozycja sprzed migracji 0343) nie blokuje już PIT-11. Kwota z praw autorskich jest wymagana tylko przy umowie o pracę.
 - Rozrachunki: po stornie wpłaty lista zapisów do rozliczenia nie pokazuje już zapisu storna, więc nie zdejmuje on długu z faktury. Ręczne rozliczenie zapisem storna odmawia. Storno dekretu faktury z rozrachunkiem domyka go jak dotąd.
 - Rozrachunki: opis zapisu do rozliczenia bierze opis dekretu, gdy zapis nie ma opisu. Wcześniej wiersz kończył się słowem „None”.
+- Domknięcie rozrachunków z wyciągu: pozycja z rachunku w walucie innej niż złote (np. EUR) jest pomijana z powodem, bez dekretu i bez rozliczenia, tak samo przy pierwszym i ponownym domknięciu oraz przy wpłacie rozdzielonej. Wcześniej jej kwota trafiała do dekretu jako złote. Program nie przelicza kursu; podgląd rozliczenia miesiąca pokazuje taką pozycję jako do rozliczenia ręcznego.
 - Progi jednostki i e-Sprawozdanie: kurs euro zerowy albo ujemny odmawia. Wcześniej progi wychodziły zerowe albo ujemne i program ogłaszał obowiązek badania.
 - Likwidacja: koniec przyjętego roku obrotowego wpisany ręcznie musi być ostatnim dniem miesiąca. Koniec 30.03 odmawia bez zapisu, 31.03 przechodzi. Wcześniej literówka trafiała do likwidacji bez możliwości cofnięcia.
 - Okres obrotowy dłuższy niż 12 miesięcy: początek roku wypadający 29 lutego nie przerywa już sprawdzenia błędem programu w roku nieprzestępnym.

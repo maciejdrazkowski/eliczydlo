@@ -993,32 +993,47 @@ def _problemy_rozrachunkow(conn: sqlite3.Connection, okres: str) -> list[Problem
     `bank.dopasowanie`, który nie pisze do `wyciag_pozycja` ani jednej
     kolumny (`ksiegi.rozrachunki`, reguła 6 architektury)."""
     od, do = _granice_miesiaca(okres)
-    return [
-        Problem(
-            kod="rozrachunek_nierozliczony",
-            krok=2,
-            priorytet="Średni",
-            numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
-            opis=(
-                f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
-                f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
-            ),
-            etykieta_akcji="Domknij rozrachunki",
-            cel_nawigacji="Bank",
-            blokuje_zamkniecie=False,
-            blokuje_wysylke=False,
-            obchodzalna=False,
-            rozwiazanie=(
+    problemy: list[Problem] = []
+    for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(conn, od=od, do=do):
+        # Domknięcie odmawia pozycji z rachunku w walucie obcej (nie przelicza kursu), więc podgląd każe ją
+        # rozliczyć ręcznie zamiast puszczać domknięcie, które jej nie zamknie.
+        waluta = uslugi_ksiegi_dokumenty.waluta_pozycji_wyciagu(conn, pozycja.pozycja_id)
+        if waluta not in (None, "PLN"):
+            etykieta, rozwiazanie = (
+                "Rozlicz ręcznie",
+                "pozycja z rachunku w walucie "
+                f"{waluta} nie idzie do domknięcia (program nie przelicza kursu): zadekretuj wpłatę "
+                "w złotych po kursie z dnia zapłaty i rozlicz ją ręcznie:\n"
+                "        python -m eliczydlo ksiegi rozrachunki rozlicz "
+                f"--pozycja {pozycja.pozycja_id}",
+            )
+        else:
+            etykieta, rozwiazanie = (
+                "Domknij rozrachunki",
                 "zamień dopasowania bankowe tego miesiąca na dekrety wpłat "
                 "i rozliczenia rozrachunków:\n"
                 "        python -m eliczydlo ksiegi rozrachunki domknij "
-                f"--od {od.isoformat()} --do {do.isoformat()}"
-            ),
+                f"--od {od.isoformat()} --do {do.isoformat()}",
+            )
+        problemy.append(
+            Problem(
+                kod="rozrachunek_nierozliczony",
+                krok=2,
+                priorytet="Średni",
+                numer_dokumentu=f"pozycja wyciągu #{pozycja.pozycja_id}",
+                opis=(
+                    f"Pozycja wyciągu z {pozycja.data_waluty.isoformat()} dopasowana "
+                    f"do faktury, bez rozliczenia rozrachunku: {pozycja.opis}"
+                ),
+                etykieta_akcji=etykieta,
+                cel_nawigacji="Bank",
+                blokuje_zamkniecie=False,
+                blokuje_wysylke=False,
+                obchodzalna=False,
+                rozwiazanie=rozwiazanie,
+            )
         )
-        for pozycja in uslugi_ksiegi.pozycje_wyciagu_bez_rozliczenia(
-            conn, od=od, do=do
-        )
-    ]
+    return problemy
 
 
 def _problemy_ksiag(
