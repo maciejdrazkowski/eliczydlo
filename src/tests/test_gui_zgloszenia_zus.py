@@ -25,6 +25,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.conftest import oznacz_podmiot
 from tests.test_gui_kartoteka_placowa import _DANE_UMOWY_Z_REZYGNACJA, _monkeypatch_dialog
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA

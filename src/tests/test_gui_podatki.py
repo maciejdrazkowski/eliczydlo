@@ -221,7 +221,8 @@ def test_ekran_zapisuje_wplate_i_pokazuje_ja_w_ewidencji(qtbot, watek_gotowy, po
     # Czwarta: składki społeczne właściciela (migracja 0135). Odliczane w zeznaniu
     # rocznym, ale wpłacane z tego samego ekranu, więc są na liście toru PIT.
     # Piąta: dopłata z zeznania, okres roczny, poza podsumowaniem miesiąca.
-    assert ekran._wybor_rodzaju_wplaty.count() == 5
+    # Szósta: zryczałtowany podatek od zleceń (PIT-8AR), osobne zobowiązanie płatnika.
+    assert ekran._wybor_rodzaju_wplaty.count() == 6
     # Lista nie ma wyboru domyślnego: zatwierdzenie bez wskazania rodzaju nie może przejść cicho.
     assert ekran._wybor_rodzaju_wplaty.currentIndex() == -1
     kody_wyboru = {ekran._wybor_rodzaju_wplaty.itemData(i) for i in range(ekran._wybor_rodzaju_wplaty.count())}
