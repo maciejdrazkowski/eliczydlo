@@ -129,6 +129,10 @@ def test_rok_zeznania_przesuwa_sie_po_30_kwietnia_z_uwzglednieniem_swiat():
     # 30.04.2027 minęło, a zeznanie za 2027 upływa 2.05.2028 (30.04.2028 niedziela, 1.05 święto).
     assert terminarz_model.rok_zeznania_nastepnego(date(2027, 5, 1)) == 2027
     assert terminarz_model.rok_zeznania_nastepnego(date(2028, 1, 10)) == 2027
+    # 30.04.2028 to niedziela, 1.05 to święto, więc termin przesuwa się na 2.05.2028: w tym dniu zeznanie za 2027 jeszcze jest,
+    # a 3.05.2028 już nie. Bez przesunięcia 2.05 byłby po terminie i funkcja dałaby 2028.
+    assert terminarz_model.rok_zeznania_nastepnego(date(2028, 5, 2)) == 2027
+    assert terminarz_model.rok_zeznania_nastepnego(date(2028, 5, 3)) == 2028
 
 
 @pytest.mark.parametrize(
