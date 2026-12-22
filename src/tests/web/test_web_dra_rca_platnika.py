@@ -276,6 +276,9 @@ def test_nkup_w_jdg_to_odmowa_bez_wpisu(klient, csrf_sesji, ustawienia, baza_ksi
 
 
 def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Kwota, rachunek i rodzaj z wpisu dziennika, nie tylko sygnatura PNG. IX.02 DRA 2026-12 dla JDG
+    to 4876,67 zł (2359,30 właściciel + 2517,37 pracownica, `test_zus_kedu_platnika.py`), na rachunek
+    składkowy z `[zus]`. PNG, który dostał użytkownik, ma sha256 zapisany w tym samym wpisie."""
     _przygotuj(ustawienia, baza_ksiegowa)
     przed = liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany")
 
@@ -285,6 +288,14 @@ def test_kod_qr_skladek_platnika_to_png_i_wpis_dziennika(klient, csrf_sesji, ust
     assert "attachment" in odp.headers["content-disposition"]
     assert odp.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert liczba_dziennika(baza_ksiegowa, "qr_przelew_zapisany") == przed + 1
+    dane_po = json.loads(
+        baza_ksiegowa.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'qr_przelew_zapisany'").fetchone()[0]
+    )
+    assert dane_po["rodzaj"] == "skladki_zus_platnika"
+    assert Decimal(dane_po["kwota"]) == Decimal("4876.67")
+    assert dane_po["rachunek"] == _RACHUNEK_ZUS
+    assert "DRA 26M12" in dane_po["tytul"]
+    assert dane_po["sha256"] == hashlib.sha256(odp.content).hexdigest()
 
 
 @pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
