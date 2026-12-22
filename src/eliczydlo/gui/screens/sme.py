@@ -1,7 +1,8 @@
 """Ekran „Podatki i deklaracje > Zwolnienie SME” (art. 113b ustawy o VAT).
 
 Odczyt i zapis idą przez `polecenia` (te same funkcje co strona i CLI `sme`):
-`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme`, `zapisz_kurs_waluty_sme`, `wydruk_informacji_sme` i
+`pobierz_stan_sme`, `zapisz_zwolnienie_sme`, `zapisz_kurs_euro_sme`, `zapisz_kurs_waluty_sme`, `popraw_kurs_euro_sme`,
+`popraw_kurs_waluty_sme`, `rezygnuj_zwolnienie_sme`, `dezaktywuj_numer_ex_sme`, `wydruk_informacji_sme` i
 `zapisz_zlozenie_informacji_sme`.
 Ekran nie liczy: kwoty, kurs i zdania o przekroczeniu przychodzą gotowe z usługi. Puste pole
 w dialogu zatrzymuje zapis komunikatem, bo numer EX, państwa, dzień i kurs wpisuje człowiek.
@@ -44,6 +45,8 @@ _SME_ZLOZENIE = "sme_zlozenie"
 _SME_UPRZEDNIE = "sme_uprzednie"
 _SME_DEZAKTYWACJA = "sme_dezaktywacja"
 _SME_KURS_POPRAW = "sme_kurs_popraw"
+_SME_KURS_WALUTY_POPRAW = "sme_kurs_waluty_popraw"
+_SME_REZYGNACJA = "sme_rezygnacja"
 
 #: Pola dialogu: (klucz parametru adaptera, etykieta do komunikatu „Uzupełnij”, podpowiedź).
 _POLA_ZWOLNIENIA = (
@@ -77,6 +80,17 @@ _POLA_KURSU_POPRAW = (
     ("kurs_tekst", "kurs EUR/PLN", "np. 4,2500"),
     ("zrodlo", "źródło kursu", "np. kurs EBC EUR/PLN z 4.01.2027"),
     ("powod", "powód korekty", "np. literówka w kursie"),
+)
+_POLA_KURSU_WALUTY_POPRAW = (
+    ("waluta", "waluta", "kod ISO, np. SEK (nie PLN ani EUR)"),
+    ("dzien_kursu_tekst", "dzień kursu", "RRRR-MM-DD, pierwszy dzień roku albo najbliższy"),
+    ("kurs_tekst", "kurs EBC waluty", "jednostek waluty za 1 euro, np. 11,2345"),
+    ("zrodlo", "źródło kursu", "np. kurs EBC SEK z 2.01.2027"),
+    ("powod", "powód korekty", "np. literówka w kursie"),
+)
+_POLA_REZYGNACJI = (
+    ("panstwa_tekst", "państwa, z których rezygnujesz", "kody po przecinku, np. DE,CZ"),
+    ("zlozono_tekst", "dzień zgłoszenia rezygnacji", "RRRR-MM-DD, np. 2027-03-15"),
 )
 _KWARTALY = ((1, "I kwartał"), (2, "II kwartał"), (3, "III kwartał"), (4, "IV kwartał"))
 
@@ -137,6 +151,8 @@ class EkranSme(QWidget):
         self._przycisk_uprzednie.clicked.connect(self._wpisz_uprzednie)
         self._przycisk_dezaktywacja = QPushButton("Dezaktywuj numer EX…")
         self._przycisk_dezaktywacja.clicked.connect(self._dezaktywuj)
+        self._przycisk_rezygnacja = QPushButton("Rezygnuj ze zwolnienia w państwie…")
+        self._przycisk_rezygnacja.clicked.connect(self._rezygnuj)
 
         self._etykieta_kurs = QLabel("")
         self._etykieta_kurs.setWordWrap(True)
@@ -146,6 +162,8 @@ class EkranSme(QWidget):
         self._przycisk_kurs_waluty.clicked.connect(self._wpisz_kurs_waluty)
         self._przycisk_kurs_popraw = QPushButton("Popraw kurs euro EBC…")
         self._przycisk_kurs_popraw.clicked.connect(self._popraw_kurs)
+        self._przycisk_kurs_waluty_popraw = QPushButton("Popraw kurs EBC waluty…")
+        self._przycisk_kurs_waluty_popraw.clicked.connect(self._popraw_kurs_waluty)
 
         self._etykieta_obrot = QLabel("")
         self._etykieta_obrot.setWordWrap(True)
@@ -175,12 +193,14 @@ class EkranSme(QWidget):
         karta_profil.dodaj(self._przycisk_zwolnienie)
         karta_profil.dodaj(self._przycisk_uprzednie)
         karta_profil.dodaj(self._przycisk_dezaktywacja)
+        karta_profil.dodaj(self._przycisk_rezygnacja)
 
         karta_kurs = Karta("Kurs euro EBC roku")
         karta_kurs.dodaj(self._etykieta_kurs)
         karta_kurs.dodaj(self._przycisk_kurs)
         karta_kurs.dodaj(self._przycisk_kurs_waluty)
         karta_kurs.dodaj(self._przycisk_kurs_popraw)
+        karta_kurs.dodaj(self._przycisk_kurs_waluty_popraw)
 
         karta_obrot = Karta("Obrót UE wobec limitu")
         karta_obrot.dodaj(self._etykieta_obrot)
@@ -217,6 +237,8 @@ class EkranSme(QWidget):
             _SME_KURS,
             _SME_KURS_POPRAW,
             _SME_KURS_WALUTY,
+            _SME_KURS_WALUTY_POPRAW,
+            _SME_REZYGNACJA,
             _SME_INFORMACJA,
             _SME_ZLOZENIE,
         ):
@@ -260,17 +282,20 @@ class EkranSme(QWidget):
         elif id_polecenia == _SME_KURS:
             QMessageBox.information(self, "Kurs zapisany", f"Zapisano kurs euro EBC na rok {self._rok.value()}.")
             self.odswiez()
-        elif id_polecenia == _SME_KURS_POPRAW:
+        elif id_polecenia in (_SME_KURS_POPRAW, _SME_KURS_WALUTY_POPRAW):
             nieaktualne = tuple(wynik) if isinstance(wynik, (tuple, list)) else ()
             if nieaktualne:
                 QMessageBox.warning(
                     self,
                     "Kurs poprawiony, sprawdź faktury",
-                    "Obrót roku liczy się już nowym kursem. Te sprzedaże w złotych mogły dostać numer ze zwolnieniem "
+                    "Obrót roku liczy się już nowym kursem. Te sprzedaże mogły dostać numer ze zwolnieniem "
                     "przy starym kursie, sprawdź je:\n" + "\n".join(nieaktualne),
                 )
             else:
                 QMessageBox.information(self, "Kurs poprawiony", "Zapisano korektę kursu euro EBC.")
+            self.odswiez()
+        elif id_polecenia == _SME_REZYGNACJA:
+            QMessageBox.information(self, "Rezygnacja zapisana", "Zapisano rezygnację ze zwolnienia w państwach.")
             self.odswiez()
         elif id_polecenia == _SME_KURS_WALUTY:
             QMessageBox.information(self, "Kurs zapisany", "Zapisano kurs EBC waluty na ten rok.")
@@ -378,6 +403,35 @@ class EkranSme(QWidget):
             **dialog.wartosci(),
         )
 
+    def _rezygnuj(self) -> None:
+        dialog = _FormularzDialog("Rezygnacja ze zwolnienia SME", _POLA_REZYGNACJI, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_REZYGNACJA,
+            polecenia.rezygnuj_zwolnienie_sme,
+            opis="Zapis rezygnacji ze zwolnienia SME.",
+            **dialog.wartosci(),
+        )
+
+    def _popraw_kurs_waluty(self) -> None:
+        dialog = _FormularzDialog(
+            f"Korekta kursu EBC waluty na rok {self._rok.value()}", _POLA_KURSU_WALUTY_POPRAW, self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_KURS_WALUTY_POPRAW,
+            polecenia.popraw_kurs_waluty_sme,
+            opis=f"Korekta kursu EBC waluty na rok {self._rok.value()}.",
+            rok=self._rok.value(),
+            **dialog.wartosci(),
+        )
+
     def _popraw_kurs(self) -> None:
         dialog = _FormularzDialog(f"Korekta kursu euro EBC na rok {self._rok.value()}", _POLA_KURSU_POPRAW, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -410,10 +464,11 @@ class EkranSme(QWidget):
         )
 
     def _potwierdz_kurs(self, opis_kursu: str, dzien: str) -> bool:
-        """Kursu roku nie da się potem zmienić, a wpływa na każdą fakturę w walucie. Program pyta więc przed zapisem."""
+        """Kurs wpływa na każdą fakturę w walucie i na limit, więc program pyta przed zapisem."""
         pytanie = (
             f"Zapisać kurs {opis_kursu} z dnia {dzien} na rok {self._rok.value()}?\n\n"
-            "Tego kursu nie da się potem poprawić ani usunąć w programie. Wpływa na przeliczone faktury i limit."
+            "Wpływa na przeliczone faktury i limit. Błędny kurs poprawia się korektą "
+            "(„Popraw kurs euro EBC…” albo „Popraw kurs EBC waluty…”)."
         )
         odpowiedz = QMessageBox.question(self, "Potwierdź kurs EBC", pytanie)
         return odpowiedz == QMessageBox.StandardButton.Yes
@@ -482,6 +537,8 @@ class EkranSme(QWidget):
             self._przycisk_kurs,
             self._przycisk_kurs_popraw,
             self._przycisk_kurs_waluty,
+            self._przycisk_kurs_waluty_popraw,
+            self._przycisk_rezygnacja,
             self._przycisk_informacja,
             self._przycisk_zlozenie,
         ):

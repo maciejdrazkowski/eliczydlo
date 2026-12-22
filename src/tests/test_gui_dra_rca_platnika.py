@@ -29,7 +29,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
@@ -374,6 +374,8 @@ def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, po
     panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("311"))
     panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("art_30a"))
+    # Zasiłek z podstawy wymaga odpowiedzi za 12 miesięcy przed 2026-11 (commit a209aae56): bez nich odmowa.
+    panel._zasilek_czas_pracy.setText(czas_pracy_tak("2026-11"))
     panel._zasilek_od.setText("2026-11-01")
     panel._zasilek_do.setText("2026-11-10")
     panel._zasilek_porod.setText("2025-11-20")

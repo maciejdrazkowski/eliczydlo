@@ -2240,6 +2240,49 @@ def test_inny_plan_nie_przejmuje_szkicu_planu_w_wystawianiu(spolka):
     ).fetchone()[0] == "robocza"
 
 
+def test_wznow_planu_spolki_zostaje_wystawiana_gdy_dekretacja_nie_jest_pelna(spolka, monkeypatch):
+    """Dekretacja faktury offline przeszła, ale eksport po zapisie nie. Wynik `dokoncz_dekretacje` niesie
+    `nie_dokonczono`, więc wznowienie zostawia plan `wystawiana` z treścią zastrzeżenia, jak tor KPiR.
+    Bez poprawki polecenie zapisywało `wystawiona` i zdanie o domkniętych księgach, a błąd eksportu nie
+    trafiał do użytkownika."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.commit()
+    wywolania: list[object] = []
+
+    def dokoncz_z_zastrzezeniem(cfg_, conn_, faktura_id_, *, kontekst, termin):
+        wywolania.append(termin)
+        return SimpleNamespace(nie_dokonczono="Eksport audytowy nie przeszedł: test.")
+
+    monkeypatch.setattr(uslugi_ksiegi_dokumenty, "dokoncz_dekretacje", dokoncz_z_zastrzezeniem)
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki z niepełnym zapisem")
+    )
+
+    assert wywolania, "dekretacja nie została wywołana"
+    assert wynik.stan == "wystawiana"
+    assert "jest wystawiona offline" in wynik.opis
+    assert "zapis nie jest pełny" in wynik.opis
+    assert "Eksport audytowy nie przeszedł: test." in wynik.opis
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "wystawiana"
+
+
 def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolka):
     """Dekretacja faktury offline z zamkniętego okresu odmawia (`ksiegi.okres_zamkniety`), a wynik wznowienia
     niesie treść tej odmowy. Nie radzi `dokoncz-ksiegowanie --termin`: to polecenie dekretuje za datę

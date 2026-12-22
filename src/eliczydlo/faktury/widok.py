@@ -173,6 +173,9 @@ class SzkicDoWznowienia:
     vat_ue_ostatni: str | None
     zwolnienie_sme_kraj: str | None
     tryb_wystawienia: str | None
+    #: Faktura odrzucona, którą szkic zastępuje (wskazanie zapisane w szkicu). `None`, gdy szkic nikogo nie zastępuje.
+    zastepuje_numer: str | None
+    zastepuje_nabywca_nazwa: str | None
 
 
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
@@ -221,6 +224,12 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         for p in wiersze_pozycji
     )
 
+    zastepowana = conn.execute(
+        "SELECT z.numer, z.nabywca_nazwa FROM faktura_sprzedazy AS s "
+        "JOIN faktura_sprzedazy AS z ON z.id = s.zastepuje_fakture_id WHERE s.id = ?",
+        (szkic.id,),
+    ).fetchone()
+
     return SzkicDoWznowienia(
         id=szkic.id,
         numer=szkic.numer,
@@ -247,4 +256,6 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         vat_ue_ostatni=naglowek["vat_ue_ostatni"],
         zwolnienie_sme_kraj=naglowek["zwolnienie_sme_kraj"],
         tryb_wystawienia=naglowek["tryb_wystawienia"],
+        zastepuje_numer=None if zastepowana is None else zastepowana[0],
+        zastepuje_nabywca_nazwa=None if zastepowana is None else zastepowana[1],
     )

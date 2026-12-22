@@ -1871,6 +1871,7 @@ def odbiorca_urzedu_skarbowego(
 def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
     PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
+    uslugi_kpir.wymagaj_kpir(cfg)
     if _miesiac_na_ryczalcie(conn, okres, cfg.data_rozpoczecia):
         return None
     dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
