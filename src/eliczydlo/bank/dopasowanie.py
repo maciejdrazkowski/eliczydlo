@@ -67,6 +67,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
 _GROSZ = Decimal("0.01")
 
@@ -822,6 +823,24 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                     powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
                 )
             if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
+                przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
+                    conn, kandydat.typ, kandydat.faktura_id, abs(_dec(p["kwota"]))
+                )
+                if przekroczenie is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
+                duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                    conn,
+                    kandydat.typ,
+                    kandydat.faktura_id,
+                    date.fromisoformat(p["data_waluty"]),
+                    abs(_dec(p["kwota"])),
+                )
+                if duplikat is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
                     # Znacznik MPP idzie w tym samym zapisie co dopasowanie, inaczej licznik progu go nie widzi.
@@ -967,7 +986,7 @@ def _sprawdz_fakture_dopasowania(
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
     Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
     nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
-    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
+    przyjmuje kolejną płatność tylko do wysokości reszty do zapłaty (wpłata częściowa), a nadpłatę odmawia."""
     if typ == "sprzedaz":
         faktura = conn.execute(
             "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1004,11 +1023,35 @@ def _sprawdz_fakture_dopasowania(
         (faktura_id, pozycja_id),
     ).fetchone()
     if faktura["waluta"] == "PLN" and oplacona is not None:
-        raise BankError(
-            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
-            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
-            kod="bank.faktura_juz_oplacona",
-        )
+        # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
+        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
+        if reszta is None:
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.faktura_juz_oplacona",
+            )
+        if abs(kwota) > reszta:
+            raise BankError(
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.nadplata_faktury",
+            )
+
+
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    if typ == "sprzedaz":
+        from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
+
+        wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+        return rozrachunki.reszta_do_zaplaty(conn, wiersz)
+    brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+    wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
+    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    return reszta if reszta > 0 else None
 
 
 def zatwierdz_dopasowanie(
@@ -1056,6 +1099,14 @@ def zatwierdz_dopasowanie(
             pozycja_id,
             waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
         )
+        przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
+        if przekroczenie is not None:
+            raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
+        )
+        if duplikat is not None:
+            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)

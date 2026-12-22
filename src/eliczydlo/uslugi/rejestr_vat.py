@@ -34,7 +34,9 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
@@ -48,16 +50,27 @@ def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
     return sorted(int(r[0]) for r in rows if r[0])
 
 
+def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
+    """Lata eksportu sprzedazy: faktury, raporty kasy (RO) i dokumenty WEW, tak jak w JPK."""
+    return sorted(
+        {
+            rok
+            for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
+            for rok in _lata_w_rejestrze(conn, tabela)
+        }
+    )
+
+
 def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
-    """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla
-    każdego roku obecnego w `rejestr_vat_sprzedaz`. Nic nie drukuje —
-    wołający decyduje, jak pokazać listę plików."""
+    """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla każdego roku, w którym jest
+    sprzedaż: faktura, raport kasy albo dokument WEW. Nic nie drukuje — wołający decyduje, jak
+    pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
         rv_eksport.eksportuj_sprzedaz(conn, rok, eksport_dir / f"rejestr-vat-sprzedaz-{rok}.csv")
-        for rok in _lata_w_rejestrze(conn, "rejestr_vat_sprzedaz")
+        for rok in _lata_sprzedazy(conn)
     ]
 
 
@@ -256,7 +269,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
 
     Odmawia, gdy numeru nie ma albo gdy miesiąc raportu jest zamknięty: raport z zamkniętego
     miesiąca wszedł już do rozliczenia VAT, więc jego usunięcie zmieniłoby zamknięty rejestr.
-    Ślad zostaje w dzienniku zdarzeń. Zwraca numer usuniętego raportu."""
+    Wtedy błąd naprawia `storno_raportu_kasy`. Ślad zostaje w dzienniku zdarzeń. Zwraca numer usuniętego raportu."""
     numer = dowod.strip()
     if not numer:
         raise NieprawidloweDaneError(
@@ -268,11 +281,58 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
             if czy_miesiac_zamkniety(cfg, conn, okres):
                 raise NieprawidloweDaneError(
                     f"Raport {numer} należy do miesiąca {okres}, a ten jest zamknięty. Jego usunięcie "
-                    "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto.",
+                    "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto. Wpisz storno raportu "
+                    "(`rejestr-vat raport-kasy-storno`) z dnia w otwartym miesiącu.",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
     return numer
+
+
+def storno_raportu_kasy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
+) -> str:
+    """Storno raportu kasy (RO) po numerze `RO/RRRR/NNNN`: nowy wiersz z kwotami ze znakiem minus w miesiącu
+    `data_storna` (`raport_kasy.storno`). Działa też dla raportu z zamkniętego miesiąca, którego
+    usunąć nie wolno. Data storna musi być RRRR-MM-DD, nie wcześniejsza niż dzień raportu i nie może
+    wypaść w zamkniętym miesiącu. Zwraca komunikat z numerem storna; gdy JPK za miesiąc raportu jest
+    złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
+
+    Odmowy: `rejestr_vat.raport_kasy` (brak raportu, storno storna, drugie storno), `NieprawidloweDaneError`
+    (brak numeru, data, zamknięty miesiąc storna)."""
+    numer = dowod.strip()
+    if not numer:
+        raise NieprawidloweDaneError(
+            "Podaj numer raportu kasy do storna, np. RO/2026/0003.", kod="rejestr_vat.raport_kasy"
+        )
+    try:
+        dzien = date.fromisoformat(data_storna.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            f"Data storna {data_storna!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.raport_kasy"
+        ) from None
+    okres_storna = okres_miesieczny(dzien)
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            okres_raportu = raport_kasy.okres_raportu(conn, numer)
+            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
+                raise NieprawidloweDaneError(
+                    f"Miesiąc {okres_storna} jest zamknięty, więc storno nie może się w nim wpisać. "
+                    "Wpisz storno z dnia w otwartym miesiącu. Nic nie stornowano.",
+                    kod="rejestr_vat.raport_kasy_zamkniety",
+                )
+            _, numer_storna = raport_kasy.storno(conn, numer, dzien)
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, okres_raportu)
+    komunikat = (
+        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
+        f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
+    )
+    if jpk_zlozony:
+        komunikat += (
+            f" Za okres {okres_raportu} JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+            " (art. 109 ust. 3e ustawy o VAT)."
+        )
+    return komunikat
 
 
 def zapisz_dokument_wewnetrzny(
@@ -378,8 +438,23 @@ def _data_przemieszczenia(tekst: str, pole: str) -> date:
         ) from None
 
 
+def _wymagaj_czynnego_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, czynnosc: str) -> None:
+    """WDT (także z ustania i rozliczenia call-off) i wysyłka call-off wymagają statusu czynnego VAT na dzień
+    zdarzenia: WDT nie występuje, gdy sprzedaż jest zwolniona z art. 113 ust. 1 i 9 (art. 13 ust. 6 ustawy o VAT).
+    Dla zwolnionego program nie liczy progu WNT z art. 11 ust. 2, więc odmawia zamiast zgadywać. Status z kartoteki
+    na dzień zdarzenia (`podatki.profil`)."""
+    status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
+    if status != "czynny":
+        raise NieprawidloweDaneError(
+            f"{czynnosc} na {dzien.isoformat()} wymaga statusu czynnego VAT, a firma ma status {status}. "
+            "Podatnik zwolniony z art. 113 nie dokonuje WDT, a program nie liczy progu WNT dla zwolnionego, "
+            "więc tego zapisu nie przyjmuje. Zmień profil VAT na dzień zdarzenia, jeśli status się zmienił.",
+            kod="rejestr_vat.przemieszczenie",
+        )
+
 
 def zapisz_przemieszczenie(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -428,6 +503,8 @@ def zapisz_przemieszczenie(
                 punkt=punkt_wybor,
                 data_powrotu=powrot,
             )
+            if dokument.rodzaj in ("wdt", "wnt"):
+                _wymagaj_czynnego_vat(cfg, conn, dzien, f"Przemieszczenie {dokument.rodzaj.upper()}")
             rejestr_id, dowod = rv_przemieszczenia.zapisz(conn, dokument)
     return WynikPrzemieszczenia(
         rejestr_id=rejestr_id,
@@ -442,6 +519,7 @@ def zapisz_przemieszczenie(
 
 
 def zapisz_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -463,6 +541,7 @@ def zapisz_call_off(
     )
     with operacja(conn, kontekst):
         with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, wysylka.data_wysylki, "Wysyłka call-off")
             return rv_przemieszczenia.zapisz_call_off(conn, wysylka)
 
 
@@ -496,6 +575,7 @@ def powrot_call_off(
 
 
 def ustanie_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str, wartosc: str = ""
 ) -> tuple[int, str]:
     """Warunki call-off przestały być spełnione przed terminem dla części towaru (art. 13k): WDT dnia
@@ -504,12 +584,14 @@ def ustanie_call_off(
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
+            _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z art. 13 ust. 3 (ustanie warunków call-off)")
             return rv_przemieszczenia.ustanie_warunkow(
                 conn, call_off_id=call_off_id, data=dzien, powod=powod, wartosc=kwota
             )
 
 
 def rozlicz_call_off(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
 ) -> tuple[int, str]:
     """Po terminie bez przejęcia zapisuje WDT z art. 13 ust. 3 dnia następnego po terminie
@@ -517,4 +599,6 @@ def rozlicz_call_off(
     dzien = _data_przemieszczenia(na_dzien, "Dzień rozliczenia")
     with operacja(conn, kontekst):
         with transakcja(conn):
+            konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
+            _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
             return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
