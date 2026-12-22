@@ -79,7 +79,6 @@ def test_korekta_rr_przekazuje_wybory_i_czeka_na_oczywista_omylke(qtbot):
         "cena": "100",
         "oczywista_omylka": False,
         "przyczyna": None,
-        "data_przeplywu": None,
     }
 
 
