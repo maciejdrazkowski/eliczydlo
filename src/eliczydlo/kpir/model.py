@@ -1065,7 +1065,7 @@ def zaksieguj_przychod(
         )
     # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
     # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
-    if kraj_kontrahenta == "PL":
+    if kraj_kontrahenta == "PL" and nip_kontrahenta:
         stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
 
     # Remanent, otwartość miesiąca i kolejne Lp. czytają stan bazy — muszą
@@ -1083,7 +1083,8 @@ def zaksieguj_przychod(
 
         # Kol. 5: kod kraju ISO i identyfikator bez prefiksu (dla PL: "PL" + NIP). JPK_PKPiR
         # rozbija te dwa znaki na K_4A (kod kraju) i K_4B (numer).
-        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
+        # Brak kontrahenta (raport kasy, przychód bez NIP): kol. 5 zostaje pusta, a kol. 6-7 też.
+        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}" if nip_kontrahenta else None
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)

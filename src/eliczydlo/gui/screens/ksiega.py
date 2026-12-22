@@ -173,7 +173,6 @@ class _PrzychodDialog(QDialog):
         self._data = QLineEdit()
         self._data.setPlaceholderText("RRRR-MM-DD")
         self._nip = QLineEdit()
-        self._nazwa = QLineEdit()
         self._opis = QLineEdit()
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("1234,56")
@@ -184,8 +183,7 @@ class _PrzychodDialog(QDialog):
 
         formularz = QFormLayout()
         formularz.addRow("Data zdarzenia", self._data)
-        formularz.addRow("NIP kontrahenta", self._nip)
-        formularz.addRow("Nazwa kontrahenta", self._nazwa)
+        formularz.addRow("NIP kontrahenta (opcjonalnie)", self._nip)
         formularz.addRow("Opis zdarzenia", self._opis)
         formularz.addRow("Kwota netto (zł)", self._kwota)
         formularz.addRow("Numer dowodu", self._dowod)
@@ -204,8 +202,6 @@ class _PrzychodDialog(QDialog):
     def _zatwierdz(self) -> None:
         pola = (
             ("data zdarzenia", self._data),
-            ("NIP kontrahenta", self._nip),
-            ("nazwa kontrahenta", self._nazwa),
             ("opis", self._opis),
             ("kwota", self._kwota),
             ("numer dowodu", self._dowod),
@@ -225,7 +221,6 @@ class _PrzychodDialog(QDialog):
         return {
             "data_zdarzenia": date.fromisoformat(self._data.text().strip()),
             "nip_kontrahenta": self._nip.text().strip(),
-            "nazwa_kontrahenta": self._nazwa.text().strip(),
             "opis": self._opis.text().strip(),
             "kwota": self._kwota.text().strip(),
             "nr_dowodu": self._dowod.text().strip(),
