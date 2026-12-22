@@ -116,8 +116,8 @@ def test_kontrahenci_mpp_pokazuje_prog_z_rejestru(klient, konto, zegar, ustawien
     zaloguj(klient, zegar)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200
-    assert "Faktury powyżej 12 000 zł, dla których" in odp.text
-    assert "Faktury powyżej 15 000 zł" not in odp.text
+    assert "każda z oznaczeniem progu 12 000 zł" in odp.text
+    assert "oznaczeniem progu 15 000 zł" not in odp.text
 
 
 def test_czynnosci_pcc_pokazuje_termin_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
