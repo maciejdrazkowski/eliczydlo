@@ -399,6 +399,14 @@ def test_jpk_wyslany_za_okres_odmawia_storna_i_zostawia_ujecie(spolka, monkeypat
     (okres,) = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zal_id,)
     ).fetchone()
+    # Wysyłka JPK wskazuje deklarację swojego okresu (klucz obcy `jpk_v7m_wysylka.okres`, migracja 0006),
+    # więc deklaracja tego okresu powstaje pierwsza.
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'JPK_V7M.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
