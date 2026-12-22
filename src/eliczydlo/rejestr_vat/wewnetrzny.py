@@ -145,10 +145,12 @@ def _ostrzezenie_przekroczenia(conn: sqlite3.Connection, odbiorca: str, dzien: d
     przekracza próg (art. 7 ust. 4 pkt 1). Po przekroczeniu prezent przestaje być prezentem o małej wartości,
     więc wcześniejsze wyłączenia upadają. Program ich nie koryguje (zapisane dokumenty się nie zmieniają),
     tylko podaje, ile VAT należnego z nich brakuje w JPK."""
+    # Prezent bez prawa do odliczenia nie miał VAT do odzyskania (art. 7 ust. 2), więc nic z niego nie brakuje.
     wiersze = conn.execute(
         "SELECT dowod_sprzedazy, wartosc, stawka FROM rejestr_vat_wewnetrzny "
         "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ? "
-        "AND anulowany_powod IS NULL AND powod_braku_vat IS NOT NULL ORDER BY id",
+        "AND anulowany_powod IS NULL AND powod_braku_vat IS NOT NULL AND prawo_do_odliczenia = 'pelne' "
+        "ORDER BY id",
         (odbiorca, f"{dzien.year:04d}-%"),
     ).fetchall()
     if not wiersze:
@@ -165,7 +167,8 @@ def _ostrzezenie_przekroczenia(conn: sqlite3.Connection, odbiorca: str, dzien: d
         "bez podatku, więc prezent z tego dokumentu podlega VAT. Wcześniejsze prezenty tej osoby przestają "
         "być prezentami o małej wartości (art. 7 ust. 4 pkt 1 ustawy o VAT), a program ich nie koryguje. "
         f"Brakuje VAT należnego: {'; '.join(opisy)}, razem {formatuj_kwote(brakujacy_vat)} zł. "
-        "Żeby VAT trafił do JPK, anuluj je i wpisz od nowa jako przekazanie."
+        "Żeby VAT trafił do JPK, anuluj każdy z nich i od razu wpisz go od nowa jako prezent w ewidencji, "
+        "zanim anulujesz następny. Kwoty muszą zostać w sumie roku, bo inaczej następny prezent liczy się od zera."
     )
 
 

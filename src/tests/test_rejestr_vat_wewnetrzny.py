@@ -522,3 +522,41 @@ def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, ca
 
     assert main(argv + ["dokument-wewnetrzny-anuluj", "--numer", "WEW/2026/0001", "--powod", "drugi raz"]) == 1
     assert "ju\u017c anulowany" in capsys.readouterr().out
+
+
+def test_rada_z_ostrzezenia_zostawia_kwoty_w_sumie_roku(conn):
+    """Ręcznie: 60 zł i 40 zł bez VAT (razem 100 zł, w granicy progu), potem 1 zł z VAT: razem 101 zł, więc
+    ostrzeżenie. Rada: anulować każdy wcześniejszy prezent i od razu wpisać go od nowa jako prezent w ewidencji,
+    zanim anulujesz następny. Wtedy każdy ponownie wpisany prezent widzi sumę 101 zł i dostaje VAT: 60 zł × 23 % =
+    13,80 zł, 40 zł × 23 % = 9,20 zł. Kolejne 50 zł: razem 151 zł, VAT 50 × 23 % = 11,50 zł."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    _zapisz(conn, wartosc="60,00", **kw)
+    _zapisz(conn, wartosc="40,00", **kw)
+    trzeci = _zapisz(conn, wartosc="1,00", **kw)
+
+    assert "jako prezent" in trzeci.opis
+    assert "jako przekazanie" not in trzeci.opis
+
+    _anuluj(conn, "WEW/2026/0001")
+    po_60 = _zapisz(conn, wartosc="60,00", **kw)
+    _anuluj(conn, "WEW/2026/0002")
+    po_40 = _zapisz(conn, wartosc="40,00", **kw)
+    assert po_60.kwoty == {"k_19": Decimal("60.00"), "k_20": Decimal("13.80")}
+    assert po_40.kwoty == {"k_19": Decimal("40.00"), "k_20": Decimal("9.20")}
+
+    ostatni = _zapisz(conn, wartosc="50,00", **kw)
+    assert ostatni.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+    assert "przekracza" not in ostatni.opis
+
+
+def test_ostrzezenie_nie_wymienia_prezentu_bez_prawa_do_odliczenia(conn):
+    """Ręcznie: 60 zł bez prawa do odliczenia (VAT nigdy nie przysługiwał, art. 7 ust. 2), potem 50 zł z prawem:
+    razem 110 zł > 100 zł, więc 50 zł podlega VAT: 50 × 23 % = 11,50 zł. Ostrzeżenie nie wymienia 60 zł."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", ewidencja="tak")
+    bez_prawa = _zapisz(conn, wartosc="60,00", odliczenie="nie", **kw)
+    assert bez_prawa.powod_braku_vat is not None
+
+    z_prawem = _zapisz(conn, wartosc="50,00", odliczenie="tak", **kw)
+
+    assert z_prawem.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+    assert "przekracza" not in z_prawem.opis
