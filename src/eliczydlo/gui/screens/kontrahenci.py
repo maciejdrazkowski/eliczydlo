@@ -281,6 +281,7 @@ class EkranKontrahenci(QWidget):
         pasek = QHBoxLayout()
         pasek.addWidget(self._pole_nip)
         pasek.addWidget(self._przycisk_sprawdz)
+        pasek.addWidget(self._przycisk_dodaj)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 

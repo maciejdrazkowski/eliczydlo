@@ -1148,6 +1148,17 @@ def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_g
     assert wpisy == [("1112223344", "Ręczny Kontrahent")]
 
 
+def test_przycisk_dodaj_kontrahenta_jest_w_ukladzie_ekranu(qtbot, watek_gotowy):
+    """Przycisk „Dodaj kontrahenta…” musi należeć do ekranu i trafić do układu. Bez tego właściciel
+    nie widzi przycisku i nie doda karty z okna. Test sprawdza, że przycisk jest potomkiem ekranu."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    assert ekran.isAncestorOf(ekran._przycisk_dodaj)
+    assert ekran._przycisk_dodaj.isVisibleTo(ekran)
+
+
 def test_sprawdz_gus_testowy_nie_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     """DOWÓD BRAKU ZAPISU: okno domyślnie działa na środowisku testowym GUS, więc
     wynik nie trafia do `kontrahenci_cache`, czytany świeżym połączeniem."""
