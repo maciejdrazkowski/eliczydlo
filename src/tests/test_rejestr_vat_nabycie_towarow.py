@@ -1484,3 +1484,24 @@ def test_dowod_wywozu_zapisuje_wpis_dziennika(cfg_i_baza):
         "data_otrzymania": "2026-10-26",
         "dokument": "CMR 17/2026",
     }
+
+
+def test_wdt_dwie_stawki_krajowe_na_jednej_fakturze_bez_dowodu(cfg_i_baza):
+    # WDT bez dowodu: pozycja 1 000 zł po stawce 5 % (książki) i pozycja 1 000 zł po 23 % (gadżety). Każda pozycja
+    # niesie swoją stawkę, nie jedną na całą fakturę: 1 000 x 5 % = 50,00 zł, 1 000 x 23 % = 230,00 zł (art. 41 ust. 7a
+    # ustawy o VAT). Podstawy 1 000 zł i 1 000 zł (K_15 i K_19), podatki 50,00 zł i 230,00 zł (K_16 i K_20).
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        5,
+        data="2026-09-15",
+        nabywca_nip="123456789",
+        kod="DE",
+        pozycje=(("0 WDT", "1000.00"), ("0 WDT", "1000.00")),
+    )
+    poz = _pozycje_id(conn, faktura)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={poz[0]: "5", poz[1]: "23"})
+    dane = jpk_dane.zbierz(conn, "2026-11")
+    assert (dane.k_15, dane.k_16) == (Decimal("1000.00"), Decimal("50.00"))
+    assert (dane.k_19, dane.k_20) == (Decimal("1000.00"), Decimal("230.00"))
+    assert dane.odmowy_pozycji == ()
