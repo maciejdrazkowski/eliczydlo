@@ -161,16 +161,27 @@ def test_pusta_ksiega_pokazuje_realne_zera_nie_kreske(qtbot, tmp_path, pomost_za
         watek.wait()
 
 
-def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan):
+def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
+        wolania = []
+
+        def _licz(cfg, conn, okres, *, kontekst):
+            wolania.append(okres)
+            raise RuntimeError("wyliczenie nie powinno być zlecone poza zakresem")
+
+        monkeypatch.setattr(polecenia, "pobierz_wyliczenia_miesiaca", _licz)
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
 
         # data_rozpoczecia = 2026-07-14, więc styczeń tego samego roku
         # jest poza zakresem księgi.
         _pokaz_i_czekaj(qtbot, ekran, okres=f"{ROK}-01")
+        # Zlecenie wyliczenia (jeśli by poszło) jest już w kolejce wątku w chwili
+        # ustawienia `_stan`; czekamy, aż kolejka się opróżni, zanim spojrzymy na licznik.
+        qtbot.waitUntil(lambda: watek.zadan_w_toku() == 0, timeout=5000)
 
+        assert wolania == []
         assert ekran._wyliczenia is None
         assert "poza zakresem" in ekran._baner.text().lower()
         assert ekran._karta_pit._kwota.text() == "—"
@@ -181,7 +192,7 @@ def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan
         watek.wait()
 
 
-def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_zadan):
+def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Stan 9 ekranu: rok bez zakodowanego modułu stawek — karty „—",
     NIGDY `0,00 zł`, przyciski wyłączone."""
     cfg, watek, _ = _uruchom_watek(
@@ -191,8 +202,17 @@ def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_z
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
 
-        _pokaz_i_czekaj(qtbot, ekran, okres="2099-01")
+        wolania = []
 
+        def _licz(cfg, conn, okres, *, kontekst):
+            wolania.append(okres)
+            raise RuntimeError("wyliczenie nie powinno być zlecone bez stawek")
+
+        monkeypatch.setattr(polecenia, "pobierz_wyliczenia_miesiaca", _licz)
+        _pokaz_i_czekaj(qtbot, ekran, okres="2099-01")
+        qtbot.waitUntil(lambda: watek.zadan_w_toku() == 0, timeout=5000)
+
+        assert wolania == []
         assert ekran._wyliczenia is None
         assert "brak zakodowanych stawek" in ekran._baner.text().lower()
         assert ekran._karta_pit._kwota.text() == "—"
