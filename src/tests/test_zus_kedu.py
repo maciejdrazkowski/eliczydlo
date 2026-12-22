@@ -918,9 +918,14 @@ def test_cli_zlozenia_dodaj_z_plikiem_zlozonym(tmp_path: Path, capsys):
 def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path):
     """Pełny ZUS od 14. lipca 2026 z najniższą podstawą 5 652,00 zł: DRA za lipiec liczy składki
     z podstawy proporcjonalnej do dni (art. 18 ust. 9 u.s.u.s.), 5 652,00 × 18 / 31 = 3 281,81 zł.
-    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje."""
+    Ręczna suma za ten miesiąc nie jest potrzebna, więc program jej nie przyjmuje.
+    Ręcznie: emerytalna 3 281,81 × 19,52 % = 640,61 zł, rentowa × 8 % = 262,54 zł, wypadkowa
+    × 1,67 % = 54,81 zł; zdrowotna to minimum 9 % z 4 806,00 zł = 432,54 zł. IX.02 = 957,96 + 432,54."""
     _plik, cfg, conn = _baza(
-        tmp_path, zakres=("emerytalne", "zdrowotne"), podstawa_deklarowana="5652.00"
+        tmp_path,
+        zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu=None,
     )
     with pytest.raises(NieprawidloweDaneError, match="program liczy sam"):
         podatki_skladki_spoleczne.zapisz_skladke_reczna(
@@ -930,7 +935,17 @@ def test_dra_liczy_pierwszy_miesiac_z_proporcji_bez_recznej_sumy(tmp_path: Path)
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-07", dzis=DZIS)
     conn.close()
     assert wynik.sciezka.is_file()
-    assert b">3281.81<" in wynik.sciezka.read_bytes()
+    x = wynik.xml
+    assert wynik.do_zaplaty == Decimal("1390.50")
+    # Podstawa proporcjonalna idzie do X.02 i X.04, składki liczone od niej do bloku IV.
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:X/k:p2") == "3281.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p1") == "640.61"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p2") == "262.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p20") == "54.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p23") == "54.81"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "957.96"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:VI/k:p7") == "432.54"
+    assert _pole(x, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "1390.50"
 
 
 OSOBA_ZGLOSZENIA = kedu.OsobaZgloszenia(
