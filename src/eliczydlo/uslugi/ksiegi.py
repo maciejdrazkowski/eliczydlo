@@ -1023,8 +1023,9 @@ def ustal_polityke_rachunkowosci(
     konto_emerytalne: str | None = None,
     metoda_wyceny: str | None = None,
 ) -> int:
-    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia
-    Poprzednia zostaje domknięta, nie nadpisana."""
+    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
+    Poprzednia zostaje domknięta, nie nadpisana; wiersz startujący w tym samym dniu co
+    niezamknięty okres zostaje zastąpiony. Zamknięte okresy blokują zmianę swoich dni."""
     with operacja(conn, kontekst):
         return ksiegi_polityka.ustal(
             conn,

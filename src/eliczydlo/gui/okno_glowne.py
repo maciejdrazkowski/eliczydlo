@@ -1677,6 +1677,7 @@ class OknoGlowne(QMainWindow):
         zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
         (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
         firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+        Powrót powłoki na otwartą firmę odświeża okno.
 
         Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
         inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
