@@ -51,6 +51,11 @@
 <p class="komunikat komunikat-{{ rodzaj }}" role="{% if rodzaj == 'blad' %}alert{% else %}status{% endif %}">{{ tekst }}</p>
 {% endmacro %}
 
+{#- Zdanie pod wynikiem, który pochodzi z wcześniejszego wysłania tych samych danych. -#}
+{% macro nota_powtorki() %}
+<p class="przytlumiony">To wynik wcześniejszego zapisu tych samych danych: nic nie zapisano drugi raz. Żeby dodać drugi identyczny wpis, odśwież stronę.</p>
+{% endmacro %}
+
 {#- Wybór roku: zakładki-linki `?rok=` (bez <select> i bez „Pokaż”, działa bez JS).
     `lata` = lista napisów od najnowszego, `rok` = wybrany. -#}
 {% macro wybor_roku(rok, lata) %}

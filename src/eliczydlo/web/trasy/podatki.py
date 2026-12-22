@@ -829,8 +829,12 @@ def pobierz_xml_pit36l(
 # więc może trafić do `web.db`. Formę skali i JDG pilnuje usługa (odmowa domenowa).
 
 
-def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
-    return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
+def _wynik_pit36(wynik: dict[str, Any], stan: str) -> dict[str, Any]:
+    return {
+        "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
+        "blad": "blad" in wynik,
+        "powtorka": stan == "powtorka",
+    }
 
 
 def _strona_pit36(
@@ -922,7 +926,7 @@ def dane_pit36(
             odmowa_zwalnia_token=True,
         )
         return _strona_pit36(
-            request, kon, rok_zeznania, dane=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+            request, kon, rok_zeznania, dane=_wynik_pit36(wynik, stan), status=409 if stan == "w_toku" else 200
         )
 
 
@@ -1502,6 +1506,7 @@ def _strona_pit36_xml(
     wynik: Any = None,
     blad: str = "",
     komunikat_ulgi: str = "",
+    powtorka_ulgi: bool = False,
     status: int = 200,
     korekta: str = "",
     uzasadnienie: str = "",
@@ -1514,6 +1519,7 @@ def _strona_pit36_xml(
         "rok": str(rok),
         "blad": blad,
         "komunikat_ulgi": komunikat_ulgi,
+        "powtorka_ulgi": powtorka_ulgi,
         "korekta": korekta,
         "uzasadnienie": uzasadnienie,
         "prog_uzasadnienia_korekty": kwota(
@@ -1648,7 +1654,7 @@ def dodaj_ulge_pit36_strona(
             return {"tekst": f"Zapisano ulgę ({rodzaj}) za {rok_zeznania}."}
 
         # Odświeżenie strony ponawia POST z tym samym tokenem: wtedy zwracany jest wynik pierwszego zapisu.
-        wynik, _ = operacje.jednorazowo(
+        wynik, stan = operacje.jednorazowo(
             kon.ust,
             "podatki_pit36_ulga",
             token_operacji,
@@ -1658,7 +1664,9 @@ def dodaj_ulge_pit36_strona(
         )
         if "blad" in wynik:
             return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])
+        return _strona_pit36_xml(
+            request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"], powtorka_ulgi=stan == "powtorka"
+        )
 
 
 @router.post("/podatki/pit36-xml/ulga/usun")
@@ -1687,7 +1695,7 @@ def usun_ulge_pit36_strona(
             )
             return {"tekst": f"Usunięto wpis ({rodzaj}) za {rok_zeznania}."}
 
-        wynik, _ = operacje.jednorazowo(
+        wynik, stan = operacje.jednorazowo(
             kon.ust,
             "podatki_pit36_ulga_usun",
             token_operacji,
@@ -1697,4 +1705,6 @@ def usun_ulge_pit36_strona(
         )
         if "blad" in wynik:
             return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])
+        return _strona_pit36_xml(
+            request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"], powtorka_ulgi=stan == "powtorka"
+        )

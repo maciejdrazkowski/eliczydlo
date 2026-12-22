@@ -376,7 +376,9 @@ def test_usuniecie_nieistniejacej_wplaty_zwalnia_token_i_poprawka_usuwa_wplate(k
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
 
 
-def test_okres_nieistniejacej_wplaty_zwalnia_token_i_poprawka_ustala_okres(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+def test_okres_nieistniejacej_wplaty_zwalnia_token_i_poprawka_dochodzi_do_uslugi(klient, csrf_sesji, baza_ksiegowa):
+    """Po odmowie poprawiony numer wpłaty z tym samym tokenem dochodzi do usługi. Usługa odmawia z innego powodu
+    (JDG ma zaliczkę PIT, a okres wskazuje się tylko dla CIT), a nie z blokady tokenu."""
     assert klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=TOKEN + "w")).status_code == 200
     (id_wplaty,) = wiersze(baza_ksiegowa, "SELECT id FROM wplata")[0]
     token = TOKEN + "o2"
@@ -389,8 +391,8 @@ def test_okres_nieistniejacej_wplaty_zwalnia_token_i_poprawka_ustala_okres(klien
         "/podatki/wplata/okres",
         data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty), "okres_obrotowy": "1"},
     )
-    assert "Wskazano okres nr 1" in odp.text, odp.text
-    assert liczba_dziennika(ustawienia, "wplata_okres_ustalony") == 1
+    assert "tylko przy zaliczce CIT" in odp.text, odp.text
+    assert wiersze(baza_ksiegowa, "SELECT okres_obrotowy_id FROM wplata") == [(None,)]
 
 
 def test_skladki_spoleczne_wlasciciela_sa_na_stronie_i_zapisuja_sie_jak_w_cli(klient, csrf_sesji, baza_ksiegowa):
