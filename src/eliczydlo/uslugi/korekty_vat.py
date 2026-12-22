@@ -1392,8 +1392,9 @@ def _zapisz_zmiane_pojazdu(
     z `PODSTAWY_POJAZDU_PELNE` i zapisuje ją razem ze zmianą: bez podstawy program nie wie, czy pojazd jest
     wyłącznie firmowy, więc odmawia (art. 86a ust. 4 pkt 1 i art. 86a ust. 13 ustawy o VAT). Z pełnego odliczenia na 50 %
     (użytek mieszany, art. 86a ust. 1) zmiana jest korektą w dół, którą liczy `_korekty_pojazdu`.
-    Częściowe odliczenie inne niż 50 % wymagałoby proporcji z art. 90, której program dla pojazdu nie liczy,
-    więc odmawia. Zmiana dotyczy tylko nabycia pojazdu: wydatek (np. paliwo) nie ma korekty z art. 90b.
+    Udział po zmianie mnoży się przez proporcję art. 90 z chwili nabycia (art. 90b ust. 5), więc zapis niesie
+    odliczenie efektywne: 1 to pełne, a inna wartość to częściowe z tą proporcją. Częściowe odliczenie inne niż
+    50 % odmawia (udział z rejestru stawek). Zmiana dotyczy tylko nabycia pojazdu: wydatek (np. paliwo) nie ma korekty z art. 90b.
     Zwraca id wiersza zmiany."""
     rodzaj = conn.execute(
         "SELECT rodzaj_wiersza FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
@@ -1426,7 +1427,16 @@ def _zapisz_zmiane_pojazdu(
         if ostatni is not None
         else (zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     )
-    if _udzial_prawa(*obecny) == _udzial_prawa(prawo_do_odliczenia, proporcja):
+    # Odliczenie nabycia to udział razy proporcja art. 90 z chwili odliczenia. Art. 90b ust. 5 każe liczyć korektę z tej
+    # samej proporcji, więc zapis niesie odliczenie po zmianie już pomnożone przez nią (efektywny udział).
+    udzial_bazowy = Decimal(
+        conn.execute(
+            "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+        ).fetchone()[0]
+    )
+    proporcja_nabycia = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]) / udzial_bazowy
+    efektywny = _udzial_prawa(prawo_do_odliczenia, proporcja) * proporcja_nabycia
+    if _udzial_prawa(*obecny) == efektywny:
         raise NieprawidloweDaneError(
             "Prawo do odliczenia po zmianie jest takie samo jak przed nią: nie ma czego "
             "korygować.",
@@ -1441,20 +1451,6 @@ def _zapisz_zmiane_pojazdu(
             "obejmuje zmianę między pełnym a 50 %). Program dla pojazdu tej korekty jeszcze nie liczy, więc nie zapisuje "
             "kwoty w zastępstwie.",
             kod="korekty.pojazd_na_brak",
-        )
-    # Pojazd wpisany z proporcją art. 90 poniżej 100 % odlicza `baza * proporcja`. Zmiana na pełne albo częściowe
-    # wymagałaby proporcji roku zmiany, a program jej dla pojazdu nie liczy.
-    udzial_bazowy = Decimal(
-        conn.execute(
-            "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
-        ).fetchone()[0]
-    )
-    proporcja_nabycia = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]) / udzial_bazowy
-    if proporcja_nabycia != _JEDEN:
-        raise NieprawidloweDaneError(
-            f"Pojazd wpisano z proporcją art. 90 {proporcja_nabycia * 100:.0f} %. Zmiana na pełne albo częściowe "
-            "odliczenie wymagałaby proporcji roku zmiany, której program dla pojazdu nie liczy.",
-            kod="korekty.pojazd_proporcja_zmiana",
         )
     if prawo_do_odliczenia == "pelne":
         if podstawa_pelnego is None:
@@ -1477,34 +1473,30 @@ def _zapisz_zmiane_pojazdu(
             kod="korekty.podstawa_zbedna",
         )
     if prawo_do_odliczenia == "czesciowe":
-        _wymagaj_zmiany_na_pol_na_pol(conn, zakup, data_zmiany, proporcja, obecny)
+        _wymagaj_zmiany_na_pol_na_pol(conn, zakup, proporcja)
+    # Bez metody JPK program nie wie, w której deklaracji wejdzie korekta (art. 90b ust. 4): odmowa przed zapisem.
+    _okres_rozliczeniowy(conn, data_zmiany)
+    # Efektywny udział 1 to pełne odliczenie, a każdy inny (np. 50 % razy proporcja 80 %) to częściowe z tą proporcją.
     cur = conn.execute(
         "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
         "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego) VALUES (?, ?, ?, ?, ?)",
         (
             zakup["faktura_zakupu_id"],
             data_zmiany.isoformat(),
-            prawo_do_odliczenia,
-            str(proporcja) if proporcja is not None else None,
+            "pelne" if efektywny == _JEDEN else "czesciowe",
+            None if efektywny == _JEDEN else str(efektywny),
             podstawa_pelnego,
         ),
     )
     return int(cur.lastrowid or 0)
 
 
-def _wymagaj_zmiany_na_pol_na_pol(
-    conn: sqlite3.Connection,
-    zakup: sqlite3.Row,
-    data_zmiany: date,
-    proporcja: Decimal | None,
-    obecny: tuple[str, str | None],
-) -> None:
-    """Odmowa, gdy zmiana na 50 % nie jest korektą z art. 90b ust. 1 pkt 1, albo gdy zależy od proporcji z art. 90.
+def _wymagaj_zmiany_na_pol_na_pol(conn: sqlite3.Connection, zakup: sqlite3.Row, proporcja: Decimal | None) -> None:
+    """Odmowa, gdy zmiana na 50 % nie jest korektą z art. 90b ust. 1 pkt 1 i 2 (udział 50 %, bez przewozu 10 osób).
 
-    Korekta dotyczy tylko zmiany z pełnego odliczenia (pkt 1, odliczenie z art. 86a ust. 3 pkt 1 lit. a).
-    Pojazd przewożący co najmniej 10 osób (lit. b) i zmiana z braku odliczenia nie dają korekty z tego przepisu.
-    Gdy w roku nabycia albo w roku zmiany są sprzedaże zwolnione (K_10), proporcja z art. 90 ust. 5 wchodzi w
-    korektę, a program tej proporcji dla pojazdu nie liczy."""
+    Korekta dotyczy zmiany między pełnym a 50 % (pkt 1 i 2). Pojazd przewożący co najmniej 10 osób (lit. b) nie ma
+    tej korekty. Proporcja z art. 90 wchodzi w korektę tylko przez odliczenie z chwili nabycia (ust. 5), więc
+    sprzedaże zwolnione w roku zmiany nie blokują zapisu."""
     wystawiona = conn.execute(
         "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zakup["faktura_zakupu_id"],)
     ).fetchone()
@@ -1524,22 +1516,6 @@ def _wymagaj_zmiany_na_pol_na_pol(
             "(art. 86a ust. 3 pkt 1 lit. b), więc zmiana na 50 % nie daje korekty z art. 90b ust. 1 pkt 1.",
             kod="korekty.pojazd_10_osob",
         )
-    for rok in sorted({int(zakup["data_zakupu"][:4]), data_zmiany.year}):
-        if _zwolnione_w_roku(conn, rok):
-            raise NieprawidloweDaneError(
-                f"W {rok} r. są sprzedaże zwolnione od podatku (K_10). Proporcja z art. 90 ust. 5 wchodzi wtedy "
-                "w korektę pojazdu, a program tej proporcji nie liczy.",
-                kod="korekty.pojazd_zwolnienia",
-            )
-
-
-def _zwolnione_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
-    """Czy rejestr sprzedaży ma w roku `rok` sprzedaż zwolnioną (K_10)."""
-    wiersze = conn.execute(
-        "SELECT k_10 FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
-        (f"{rok:04d}-01", f"{rok:04d}-12"),
-    ).fetchall()
-    return any(_dec(w[0] or 0) != _ZERO for w in wiersze)
 
 
 def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, Decimal]:
@@ -1547,7 +1523,7 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     Korekta to różnica udziału VAT (np. 50 % na 100 %) razy VAT faktury, w kwocie proporcjonalnej
     do pozostałego okresu korekty (ust. 4): `pozostalo / okres`. Pojazd o wartości początkowej do 15 000 zł
     koryguje się tylko przy zmianie w ciągu 12 miesięcy od miesiąca nabycia (ust. 6), a jego okres korekty
-    to te same 12 miesięcy. Klucz to miesiąc zmiany `RRRR-MM`, bo korekta idzie w deklaracji za ten okres."""
+    to te same 12 miesięcy. Klucz to okres deklaracji zmiany (art. 90b ust. 4), patrz `_okres_rozliczeniowy`."""
     m0 = date.fromisoformat(zakup["data_zakupu"])
     okres_60 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
@@ -1571,7 +1547,7 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
         if pozostalo > 0 and w_oknie and nowy != udzial:
             kwota = _zaokr(vat * (nowy - udzial) * Decimal(pozostalo) / Decimal(int(okres_korekty)))
             if kwota != _ZERO:
-                klucz = _okres_dnia(dzien)
+                klucz = _okres_rozliczeniowy(conn, dzien)
                 kwoty[klucz] = kwoty.get(klucz, _ZERO) + kwota
         udzial = nowy
     return kwoty
@@ -1675,7 +1651,7 @@ def _korekty_do_15000(
     wynik: dict[str, Decimal] = {}
     for zmiana in zmiany:
         nowy = _udzial_prawa(zmiana["prawo_do_odliczenia"], zmiana["proporcja_odliczenia"])
-        okres = str(zmiana["data_zmiany"])[:7]
+        okres = _okres_rozliczeniowy(conn, date.fromisoformat(str(zmiana["data_zmiany"])[:10]))
         if okres <= ostatni:
             wynik[okres] = wynik.get(okres, _ZERO) + _zaokr(vat * (nowy - udzial))
         udzial = nowy
@@ -1856,6 +1832,23 @@ def _koniec_miesiaca(okres: str) -> date:
 
 def _okres_dnia(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
+
+
+def _okres_rozliczeniowy(conn: sqlite3.Connection, dzien: date) -> str:
+    """Okres `RRRR-MM` deklaracji, w której wchodzi korekta zmiany wykorzystania (art. 90b ust. 4 i art. 91 ust. 7c).
+    Przy miesięcznym JPK to miesiąc zmiany, a przy kwartalnym ostatni miesiąc kwartału, bo tak JPK kluczuje swój okres
+    (`_pierwszy_okres_roku`). Bez metody z profilu odmowa, bo program nie wie, w którym okresie wpisać korektę."""
+    okres = _okres_dnia(dzien)
+    kwartalny = podatki_profil.jpk_kwartalny(conn, okres, date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {okres} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego zależy, "
+            "w której deklaracji wchodzi korekta pojazdu (art. 90b ust. 4), więc uzupełnij profil podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    if not kwartalny:
+        return okres
+    return f"{dzien.year:04d}-{(dzien.month - 1) // 3 * 3 + 3:02d}"
 
 
 def _zaplacone_do(conn: sqlite3.Connection, faktura_sprzedazy_id: int, dzien: date) -> Decimal:

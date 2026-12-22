@@ -2700,12 +2700,33 @@ def test_pojazd_bez_obrotu_roku_poprzedniego_to_odmowa_bez_proporcji(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_pojazd_z_proporcja_60_nie_zmienia_sie_na_pelne(conn):
-    # Wpis 100 % z ewidencją przy proporcji 60 % odlicza 138 zł. Zmiana na pełne liczyłaby K_44 z 1 zamiast z 0,6,
-    # a program proporcji roku zmiany dla pojazdu nie liczy, więc odmawia.
+def test_pojazd_100_z_proporcja_60_zmiana_na_pol_na_pol_liczy_z_proporcji_nabycia(conn):
+    # Wpis 100 % z ewidencją przy proporcji 60 % odlicza 138 zł (230 x 0,6). Zmiana na 50 % w czerwcu 2027 daje
+    # odliczenie 69 zł (230 x 0,5 x 0,6), czyli efektywny udział 0,3 (art. 90b ust. 5: proporcja z chwili odliczenia).
+    # Korekta: VAT nieodliczony 92 zł, wartość początkowa 1 000 + 92 = 1 092 zł ≤ 15 000 zł, okres 12 miesięcy,
+    # od stycznia do czerwca minało 5, zostaje 7: K_44 = 230 x (0,3 - 0,6) x 7 / 12 = -40,25 zł w 06.2027.
     oznacz_profil_vat(conn)
     _sprzedaz_2026_proporcja_60(conn)
-    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    zapis = conn.execute("SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zmiana_przeznaczenia").fetchone()
+    assert zapis[0] == "czesciowe"
+    assert Decimal(zapis[1]) == Decimal("0.3")
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("-40.25")}
+
+
+def test_pojazd_100_z_proporcja_60_zmiana_na_pelne_nie_zmienia_odliczenia(conn):
+    # Pojazd 100 % z ewidencją przy proporcji 60 % odlicza 138 zł. Zmiana na pełne użytkowanie zostawia to samo
+    # odliczenie (230 x 1 x 0,6 = 138 zł), więc nie ma czego korygować: odmowa bez zapisu.
+    oznacz_profil_vat(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_pojazdu(
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
@@ -2714,7 +2735,7 @@ def test_pojazd_z_proporcja_60_nie_zmienia_sie_na_pelne(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
 
-    assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
+    assert blad.value.kod == "korekty.zmiana_bez_zmiany"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
@@ -2805,7 +2826,7 @@ def test_zmiana_pojazdu_na_brak_to_odmowa_bez_zapisu(conn):
 
 def test_pojazd_z_proporcja_zero_nie_zmienia_sie_na_pol_na_pol(conn):
     # Rok 2026 tylko ze sprzedazą zwolnioną (40 000 zł): proporcja art. 90 wynosi 0, więc pojazd 100 % wchodzi
-    # z prawem 'brak' (odliczenie 0 zł). Zmiana na 50 % liczyłaby K_44 z proporcji 0, czyli odmowa bez zapisu.
+    # z prawem 'brak' (odliczenie 0 zł). Zmiana na 50 % nadal daje 0 zł (0,5 x 0), więc nie ma czego korygować: odmowa bez zapisu.
     zwolnione = _dodaj_fakture_sprzedazy(conn, numer="ZW/2026", pozycje=(("zw", "40000.00", "0.00"),), data="2026-06-10")
     rv.zasilanie_sprzedaz(conn, zwolnione)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
@@ -2814,7 +2835,7 @@ def test_pojazd_z_proporcja_zero_nie_zmienia_sie_na_pol_na_pol(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2027, 3, 1), prawo="czesciowe", proporcja=Decimal("0.5"))
 
-    assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
+    assert blad.value.kod == "korekty.zmiana_bez_zmiany"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
@@ -2831,18 +2852,57 @@ def test_zmiana_pojazdu_z_przewozem_10_osob_na_pol_na_pol_to_odmowa(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
-def test_zmiana_na_pol_na_pol_przy_zwolnieniu_w_roku_to_odmowa(conn):
-    # Sprzedaż zwolniona w 2027 (K_10, 500 zł) wchodzi do proporcji z art. 90 ust. 5, a program tej proporcji dla
-    # pojazdu nie liczy. Pojazd 100 % z ewidencją, zmiana na 50 % w czerwcu: odmowa bez zapisu.
+def test_zmiana_na_pol_na_pol_przy_zwolnieniu_w_roku_liczy_z_odliczenia_nabycia(conn):
+    # Sprzedaż zwolniona w 2027 (K_10, 500 zł) nie blokuje zmiany: art. 90b ust. 5 bierze proporcję z chwili
+    # odliczenia (tu 100 %), a nie z roku zmiany. Pojazd 100 % z ewidencją (1 000 + 230 zł), zmiana na 50 % w czerwcu:
+    # VAT nieodliczony 0 zł, wartość 1 000 zł, okres 12 miesięcy, zostało 12 - 5 = 7 miesięcy.
+    # K_44 = 230 x (0,5 - 1) x 7 / 12 = -67,08 zł w 06.2027.
+    oznacz_profil_vat(conn)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
     faktura_zw = _dodaj_fakture_sprzedazy(conn, pozycje=(("zw", "500.00", "0.00"),), data="2027-03-10")
     rv.zasilanie_sprzedaz(conn, faktura_zw)
 
+    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("-67.08")}
+
+
+def test_pojazd_50_zmiana_na_pelne_z_ewidencja_liczy_korekte_w_gore(conn):
+    # Pojazd 50 % (115 zł) przechodzi na wyłączne użycie do działalności z ewidencją w czerwcu 2027. Art. 90b ust. 1 pkt 2
+    # daje korektę w górę: (1 - 0,5) x 230 x 7 / 12 = 67,08 zł w 06.2027 (okres i wiek zmiany jak wyżej).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=50)
+
+    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("67.08")}
+
+
+def test_zmiana_pojazdu_przy_kwartalnym_jpk_wchodzi_w_koniec_kwartalu(conn):
+    # Podatnik kwartalny: zmiana w lipcu 2027 wchodzi w deklaracji za III kwartał, czyli JPK za 09.2027 (art. 90b ust. 4).
+    # Miesiąc 07 nie jest okresem deklaracji, więc klucz to 09. Pozostało 12 - 6 = 6 miesięcy:
+    # K_44 = 230 x (0,5 - 1) x 6 / 12 = -57,50 zł.
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+
+    _zmien(conn, faktura, data_zmiany=date(2027, 7, 10), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-09": Decimal("-57.50")}
+
+
+def test_zmiana_pojazdu_bez_metody_jpk_to_odmowa_bez_zapisu(conn):
+    # Bez profilu nie wiadomo, czy podatnik jest kwartalny, a od tego zależy, w której deklaracji wejdzie korekta.
+    # Odmowa przed zapisem, a nie kwota w złym okresie.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
 
-    assert blad.value.kod == "korekty.pojazd_zwolnienia"
+    assert blad.value.kod == "korekty.brak_metody_jpk"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 

@@ -111,6 +111,11 @@ wołający:
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
   źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
+  Zmiana wykorzystania pojazdu (art. 90b ust. 1 pkt 1 i 2) zapisuje odliczenie po zmianie razy proporcję z chwili
+  nabycia (ust. 5), więc działa także przy proporcji poniżej 100 %, a sprzedaż zwolniona w roku zmiany jej nie blokuje.
+  Korekta idzie w deklaracji za miesiąc zmiany, a przy JPK kwartalnym za ostatni miesiąc kwartału. Bez metody JPK
+  w profilu program odmawia. Zmiana na brak odliczenia idzie torem art. 91 ust. 7 i odmawia, bo tej korekty dla pojazdu
+  program jeszcze nie liczy.
   Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
   `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
   poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
