@@ -144,6 +144,38 @@ def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
     assert "wpłata do 20.04.2027" in wyjscie
 
 
+def test_cli_druga_taka_sama_wyplata_odsetek_przechodzi_tylko_z_flaga_druga_wyplata(
+    tmp_path: Path, capsys
+) -> None:
+    # Dwa razy te same 5 000 zł z 10.03.2027: bez flagi to powtórka bez wiersza, z flagą dwa wiersze po 950 zł.
+    plik = _config_spolka(tmp_path)
+    argv = _argv(
+        plik, "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy", "--kwota", "5000", "--wyplata", "2027-03-10",
+    )
+
+    def pit_wpisow() -> list[int]:
+        conn = db.polacz(tmp_path / "dane" / "k.db")
+        try:
+            return [w[0] for w in conn.execute("SELECT pit_grosze FROM odsetki_wspolnika ORDER BY id")]
+        finally:
+            conn.close()
+
+    assert main(argv) == 0, capsys.readouterr().out
+    capsys.readouterr()
+
+    kod = main(argv)
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Taka wypłata odsetek już jest w rejestrze" in wyjscie
+    assert pit_wpisow() == [95000]
+
+    kod = main([*argv, "--druga-wyplata"])
+
+    assert kod == 0, capsys.readouterr().out
+    assert pit_wpisow() == [95000, 95000]
+
+
 def test_cli_pozyczka_od_wspolnika_zwolniona_bez_pozycji(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 
