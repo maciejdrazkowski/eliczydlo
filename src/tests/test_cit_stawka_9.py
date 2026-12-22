@@ -521,11 +521,11 @@ def test_zaliczka_kwartalna_odejmuje_podatek_do_konca_poprzedniego_kwartalu(spol
         def sprawdz(self) -> None:
             return None
 
-    monkeypatch.setattr(
-        podatki_cit,
-        "dochod_podatkowy",
-        lambda conn, *, okres, na_dzien: _Dochod(dochod_narastajaco[na_dzien]),
-    )
+    def _dochod_do_dnia(conn, *, okres, na_dzien: date) -> _Dochod:
+        znane = [d for d in dochod_narastajaco if d <= na_dzien]
+        return _Dochod(dochod_narastajaco[max(znane)] if znane else Decimal("0"))
+
+    monkeypatch.setattr(podatki_cit, "dochod_podatkowy", _dochod_do_dnia)
     marzec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
     assert marzec.naleznosc_za_miesiac == Decimal("2700")
     czerwiec = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-06")
