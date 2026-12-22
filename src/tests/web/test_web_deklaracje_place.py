@@ -406,6 +406,8 @@ def test_usuniecie_wyplaty_wspolnika_zostawia_slad_i_usuwa_wiersz(klient, konto,
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-blad" not in odp.text
+    # Wynik to samo potwierdzenie, więc widok przeładowuje się: lista wpisów i token formularza są nowe.
+    assert odp.headers.get("HX-Refresh") == "true"
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
     assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'") == [(1,)]
 
