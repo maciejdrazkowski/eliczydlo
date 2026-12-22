@@ -777,6 +777,9 @@ WYKAZ_STAWEK_AMORTYZACYJNYCH: tuple[WierszWykazu, ...] = (
 # Pozostałe liczby amortyzacji z ustawy o PIT: współczynnik degresywny, limity
 # jednorazowego odpisu i limity samochodu osobowego (art. 23 ust. 1 pkt 4).
 AMORT_DEGRESYWNA_WSPOLCZYNNIK = "amort_degresywna_wspolczynnik"
+#: Ten sam współczynnik w CIT (art. 16k ust. 1). Osobny klucz: CIT sprawdzono wstecz do 2000 r.,
+#: a PIT (art. 22k) zostaje przy 2026, bo jego historii nie sprawdzono.
+AMORT_DEGRESYWNA_WSPOLCZYNNIK_CIT = "amort_degresywna_wspolczynnik_cit"
 AMORT_JEDNORAZOWY_LIMIT_EURO = "amort_jednorazowy_limit_euro"
 AMORT_JEDNORAZOWY_PROG_ZL = "amort_jednorazowy_prog_zl"
 #: Najkrótsze okresy amortyzacji wartości niematerialnych i prawnych (art. 22m ust. 1), w miesiącach.
@@ -3909,6 +3912,22 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1991/350", "art. 22k ust. 1"),),
     ),
     Regula(
+        klucz=AMORT_DEGRESYWNA_WSPOLCZYNNIK_CIT,
+        wartosc=Decimal("2.0"),
+        obowiazuje_od=date(2000, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 16k ust. 1 ustawy o CIT (t.j. Dz.U. 2026 poz. 554): odpis w pierwszym roku "
+            "używania maszyny lub środka transportu (bez samochodów osobowych) z podwyższeniem "
+            "stawki Wykazu współczynnikiem nie wyższym niż 2,0. Ta sama wartość w tekstach jednolitych "
+            "Dz.U. 2000 nr 54 poz. 654, 2011 poz. 397, 2016 poz. 1888, 2019 poz. 865, 2021 poz. 1800, "
+            "2023 poz. 2805 i 2025 poz. 278. Lata 2001–2010 nie są sprawdzone osobno, a przed 2000 r. "
+            "nie sprawdzono wcale."
+        ),
+        podstawy=(Podstawa("DU/1992/86", "art. 16k ust. 1"),),
+        zakres=ZAKRES_AMORTYZACJA,
+    ),
+    Regula(
         klucz=AMORT_JEDNORAZOWY_LIMIT_EURO,
         wartosc=Decimal("50000"),
         obowiazuje_od=date(2026, 1, 1),
@@ -5583,6 +5602,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     AMORT_DEGRESYWNA_WSPOLCZYNNIK: (
         "art. 22k ust. 1 ustawy o PIT (współczynnik degresywny, najwyżej 2,0)"
+    ),
+    AMORT_DEGRESYWNA_WSPOLCZYNNIK_CIT: (
+        "art. 16k ust. 1 ustawy o CIT (współczynnik degresywny, najwyżej 2,0)"
     ),
     AMORT_JEDNORAZOWY_LIMIT_EURO: (
         "art. 22k ust. 7 ustawy o PIT (limit jednorazowych odpisów w euro)"

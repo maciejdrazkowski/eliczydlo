@@ -86,6 +86,7 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_brak_kursu_art38ae",
         "podatki.cit_kurs_nie_z_dnia_art38ae",
         "podatki.cit_art38ae_poza_programem",
+        "podatki.cit_stawka_bilansowa_nieustalona",
     }
 )
 

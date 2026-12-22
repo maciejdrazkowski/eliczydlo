@@ -34,8 +34,10 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
-from eliczydlo.bledy import KsiegiError
+from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.bledy import KsiegiError, PodatkiError
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
@@ -79,6 +81,9 @@ def _przyjmij_skladnik(
     nazwa: str = "Serwer",
     rodzaj_skladnika: str | None = "srodek_trwaly",
     stawka_podatkowa: Decimal = _STAWKA_PODATKOWA,
+    data_przyjecia: date = _PRZYJECIE,
+    wartosc: Decimal = _WARTOSC,
+    metoda: str = "liniowa",
 ) -> int:
     """Wiersz `srodek_trwaly` wstawiony wprost.
 
@@ -93,15 +98,16 @@ def _przyjmij_skladnik(
         """
         INSERT INTO srodek_trwaly (
             nazwa, kst, data_przyjecia, wartosc_poczatkowa,
-            stawka_amortyzacji_roczna, rodzaj_skladnika
-        ) VALUES (?, '491', ?, ?, ?, ?)
+            stawka_amortyzacji_roczna, rodzaj_skladnika, metoda_amortyzacji
+        ) VALUES (?, '491', ?, ?, ?, ?, ?)
         """,
         (
             nazwa,
-            _PRZYJECIE.isoformat(),
-            str(_WARTOSC),
+            data_przyjecia.isoformat(),
+            str(wartosc),
             str(stawka_podatkowa),
             rodzaj_skladnika,
+            metoda,
         ),
     )
     conn.commit()
@@ -214,11 +220,11 @@ def test_ostatnia_rata_jest_reszta(spolka) -> None:
     bilansowej zera — kwoty prawdziwe, bo raty tam już nie ma.
 
     MUTACJA-DOWOD (zastosowana i zmierzona): celem jest wyrażenie
-    `kwota = rata if pozostalo > rata else pozostalo` w
-    `ksiegi.amortyzacja._harmonogram`. Po sprowadzeniu go do samego
-    `rata` czerwienieje DOKŁADNIE ten test i tylko on — pozostałe
-    stawki tego pliku (20% i 10%) dzielą 12 000 zł bez reszty, więc
-    mutacja jest dla nich niewidoczna. Zmierzone: 1 failed, 28 passed."""
+    `kwota = min(kwota, pozostalo)` w `podatki.amortyzacja_stawki.rozklad_liniowy`.
+    Po sprowadzeniu do samego `rata` czerwienieje ten test i tylko on — pozostałe
+    stawki tego pliku (20% i 10%) dzielą 12 000 zł bez reszty, więc mutacja jest dla
+    nich niewidoczna. Pomiar 1 failed, 28 passed dotyczy kodu sprzed przeniesienia
+    arytmetyki do `podatki`; do powtórzenia."""
     conn, _ = spolka
     srodek_id = _przyjmij_skladnik(conn)
     uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
@@ -522,3 +528,452 @@ def test_bilans_otwarcia_i_odpisy_razem_domykaja_zestawienie(spolka) -> None:
     srodki = _wiersz(zestawienie, "010")
     umorzenie = _wiersz(zestawienie, _KONTO_UMORZENIA_ST)
     assert srodki.saldo_wn - umorzenie.saldo_ma == _WARTOSC - _RATA * 3
+
+
+# ---------------------------------------------------------------------
+# Plan podatkowy spółki: metoda z ewidencji (C046#1)
+# ---------------------------------------------------------------------
+
+
+def _suma_roku(plan, rok: str, pole: str) -> Decimal:
+    return sum((getattr(r, pole) for r in plan if r.miesiac.startswith(rok)), Decimal("0"))
+
+
+def test_plan_podatkowy_spolki_liczy_degresywna_z_ewidencji(spolka) -> None:
+    """Metoda z ewidencji wchodzi do planu podatkowego spółki tak samo jak do KPiR.
+
+    100 000 zł, stawka 14%, przyjęcie 2026-12: odpis 2027 to 28 000 zł (14% razy
+    współczynnik 2), 2028 to 20 160 zł (28% z 72 000 zł pozostałych). Przed poprawką
+    plan podatkowy był zawsze liniowy: 14 000 zł rocznie.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("100000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+
+    assert _suma_roku(plan, "2027", "kwota_podatkowa") == Decimal("28000.00")
+    assert _suma_roku(plan, "2028", "kwota_podatkowa") == Decimal("20160.00")
+    assert sum((r.kwota_podatkowa for r in plan), Decimal("0")) == Decimal("100000.00")
+
+
+def test_plan_podatkowy_jednorazowy_to_jedna_kwota_w_miesiacu_wprowadzenia(spolka) -> None:
+    """Jednorazowy odpis podatkowy to jedna kwota, nie 12 rat.
+
+    Miesiąc jak w KPiR (art. 22k ust. 8 PIT): wprowadzenie w styczniu 2027 daje odpis
+    12 000 zł w 2027-01. Bilansowa stawka nie jest ustalona, więc plan bilansowy jest pusty.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        stawka_podatkowa=Decimal("1"),
+        metoda="jednorazowa",
+    )
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    podatkowe = [(r.miesiac, r.kwota_podatkowa) for r in plan if r.kwota_podatkowa > Decimal("0")]
+
+    assert podatkowe == [("2027-01", Decimal("12000"))]
+
+
+def test_zmiana_stawki_po_odpisach_rozklada_tylko_reszte(spolka) -> None:
+    """Zmiana stawki bilansowej po zaksięgowanych odpisach rozkłada tylko resztę.
+
+    12 000 zł, bilansowa 50% (500 zł miesięcznie), dwanście odpisów za 2027 to 6 000 zł.
+    Zmiana na 20% dzieli resztę 6 000 zł ratami po 200 zł: 30 rat od stycznia 2028, suma
+    12 000 zł. Zaksięgowane raty zostają po 500 zł. Przed poprawką plan liczył cały
+    składnik od nowa, a zaksięgowane raty pokazywał po 200 zł.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.10"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    for numer in range(1, 13):
+        miesiac = f"2027-{numer:02d}"
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 20%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    zaksiegowane = [r for r in plan if r.zaksiegowany]
+    nowe = [r for r in plan if not r.zaksiegowany and r.kwota_bilansowa > Decimal("0")]
+
+    assert len(zaksiegowane) == 12
+    assert all(r.kwota_bilansowa == Decimal("500.00") for r in zaksiegowane)
+    assert len(nowe) == 30
+    assert nowe[0].miesiac == "2028-01"
+    assert all(r.kwota_bilansowa == Decimal("200.00") for r in nowe)
+    assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == Decimal("12000.00")
+
+
+# ---------------------------------------------------------------------
+# Korekta CIT z planu spółki (C046#2, C046#3)
+# ---------------------------------------------------------------------
+
+
+def _dwanascie_odpisow_potem_stawka_20(conn: sqlite3.Connection) -> int:
+    """12 000 zł, bilansowa 50% (500 zł miesięcznie), podatkowa 10% (100 zł), dwanaście
+    odpisów za 2027, potem zmiana bilansowej na 20%."""
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.10"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    for numer in range(1, 13):
+        miesiac = f"2027-{numer:02d}"
+        uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+            conn,
+            kontekst=kontekst_testowy(f"odpis {miesiac}"),
+            srodek_trwaly_id=srodek_id,
+            miesiac=miesiac,
+        )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 20%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+    return srodek_id
+
+
+def test_korekta_cit_bierze_zaksiegowane_raty_a_nie_nowy_plan(spolka) -> None:
+    """Korekta CIT za 2027 liczy zaksięgowane 500 zł, a nie nową ratę 200 zł.
+
+    Za każdy z dwunastu zaksięgowanych miesięcy: 500 − 100 (podatkowa) = 400 zł, razem
+    4 800 zł. Przed poprawką nowa rata 200 zł dawała 100 zł za miesiąc, czyli 1 200 zł.
+    """
+    conn, okres_id = spolka
+    _dwanascie_odpisow_potem_stawka_20(conn)
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC,
+    )
+
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("4800.00")
+    assert korekty[0].kierunek == "zwieksza"
+
+
+def test_koszt_podatkowy_po_koncu_planu_bilansowego_trafia_do_korekty(spolka) -> None:
+    """W trzecim roku bilansowa 50% (24 raty po 500 zł) już się skończyła, a podatkowa 20%
+    (60 rat po 200 zł) trwa. Korekta za 2029 zmniejsza dochód o 12 × 200 = 2 400 zł.
+
+    Składnik wchodzi do korekty bez względu na to, ile odpisów zaksięgowano: po końcu planu
+    bilansowego w księgach nie ma odpisu za żaden miesiąc. Raty 2027 i 2028 nie należą do 2029.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("12000"),
+        data_przyjecia=date(2026, 12, 15),
+        stawka_podatkowa=Decimal("0.20"),
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 50%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.50"),
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis 2027-01"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-01",
+    )
+    okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2029"),
+        nazwa="2029",
+        data_od=date(2029, 1, 1),
+        data_do=date(2029, 12, 31),
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    raty_2029 = [r for r in plan if r.miesiac.startswith("2029")]
+    assert len(raty_2029) == 12
+    assert all(r.kwota_bilansowa == Decimal("0") for r in raty_2029)
+    assert sum((r.kwota_podatkowa for r in raty_2029), Decimal("0")) == Decimal("2400.00")
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_2029),
+        na_dzien=date(2029, 12, 31),
+    )
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("2400.00")
+    assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_plan_podatkowy_degresywny_sprzed_2026_liczy_sie_wspolczynnikiem_2(spolka) -> None:
+    """Degresywna spółki z przyjęciem w 2025 r. liczy się współczynnikiem 2,0 z art. 16k ust. 1 CIT.
+
+    100 000 zł, stawka 14%, przyjęcie 2025-05-10, pierwsza rata 2025-06, siedem rat w 2025.
+    2025: 100 000 × 14% × 2 = 28 000 zł rocznie, za siedem miesięcy 16 333,33 zł.
+    2026: od pozostałych 83 666,67 zł, 83 666,67 × 28% = 23 426,67 zł.
+    2027: od pozostałych 60 240,00 zł, 60 240,00 × 28% = 16 867,20 zł.
+    Reguła współczynnika zaczynała się w 2026, więc przed poprawką ten plan odmawiał.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2025, 5, 10),
+        wartosc=Decimal("100000"),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+
+    plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+
+    assert _suma_roku(plan, "2025", "kwota_podatkowa") == Decimal("16333.33")
+    assert _suma_roku(plan, "2026", "kwota_podatkowa") == Decimal("23426.67")
+    assert _suma_roku(plan, "2027", "kwota_podatkowa") == Decimal("16867.20")
+
+
+def test_degresywna_sprzed_2000_odmawia_zamiast_zgadywac(spolka) -> None:
+    """Współczynnika za lata przed 2000 r. program nie zna (sprawdzono tylko od 2000 r.),
+    więc plan odmawia `podatki.brak_reguly` zamiast liczyć nieznanym współczynnikiem."""
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(1999, 5, 10),
+        wartosc=Decimal("100000"),
+        stawka_podatkowa=Decimal("0.14"),
+        metoda="degresywna",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_jednorazowy_odpis_przyjecia_w_grudniu_wchodzi_do_korekty_bez_dekretu(spolka) -> None:
+    """Składnik przyjęty w grudniu, bez żadnego odpisu w księgach.
+
+    Jednorazowy odpis podatkowy przypada w miesiącu wprowadzenia (art. 16k ust. 8 CIT), więc za
+    2027 r. wynik rachunkowy nie ma kosztu, a dochód ma 50 000 zł kosztu. Korekta zmniejsza
+    dochód o 50 000 zł. Przed poprawką składnik bez dekretu nie wchodził do korekt wcale.
+    """
+    conn, okres_id = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2027, 12, 15),
+        wartosc=Decimal("50000"),
+        metoda="jednorazowa",
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka bilansowa"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.20"),
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=date(2027, 12, 31),
+    )
+
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("50000.00")
+    assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_samochod_po_koncu_planu_bilansowego_odejmuje_koszt_po_limicie(spolka) -> None:
+    """Samochód osobowy 200 000 zł, spalinowy 120 g/km (limit 100 000 zł, udział 0,5).
+
+    Podatkowa 12% to 2 000 zł miesięcznie. Bilansowa 60% to 10 000 zł miesięcznie,
+    czyli 20 rat od stycznia 2027 do sierpnia 2028 bez reszty (200 000 / 10 000).
+    Odpis za styczeń 2027 zaksięgowany: nadwyżka 1 000 zł ponad limit trafia do nkup. W 2029 r. nie ma raty bilansowej, więc każdy miesiąc zmniejsza dochód o koszt
+    po limicie: 2 000 × 0,5 = 1 000 zł, razem 12 000 zł. Przed poprawką odejmowano pełne
+    2 000 zł, czyli 24 000 zł. Przy bilansowej 50% zostaje reszta 0,08 zł na 2029-01: ten miesiąc ma
+    zaplanowaną, niezaksięgowaną ratę, więc nie wchodzi do korekty i 2029 dałby 11 000 zł.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("200000"),
+        stawka_podatkowa=Decimal("0.12"),
+        data_przyjecia=date(2026, 12, 15),
+    )
+    conn.execute("UPDATE srodek_trwaly SET kst = '741' WHERE id = ?", (srodek_id,))
+    conn.commit()
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=120,
+        naped="spalinowy",
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 60%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.60"),
+    )
+    uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
+        conn,
+        kontekst=kontekst_testowy("odpis 2027-01"),
+        srodek_trwaly_id=srodek_id,
+        miesiac="2027-01",
+    )
+    okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2029"),
+        nazwa="2029",
+        data_od=date(2029, 1, 1),
+        data_do=date(2029, 12, 31),
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_2029),
+        na_dzien=date(2029, 12, 31),
+    )
+
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("12000.00")
+    assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_samochod_sprzed_2026_po_koncu_planu_bilansowego_ma_limit_150_000(spolka) -> None:
+    """Samochód osobowy 200 000 zł, spalinowy 120 g/km, przyjęty 2025-12-15.
+
+    Wprowadzony przed 1.01.2026 ma limit 150 000 zł (udział 150 000 / 200 000 = 0,75), a nie
+    100 000 zł. Podatkowa 12% to 2 000 zł miesięcznie od stycznia 2026. Bilansowa 60% to
+    10 000 zł miesięcznie, czyli 20 rat od stycznia 2026 do sierpnia 2027 bez reszty, więc w
+    2029 r. nie ma raty bilansowej. Każdy miesiąc zmniejsza dochód o koszt po limicie:
+    2 000 × 0,75 = 1 500 zł, razem 12 × 1 500 = 18 000 zł.
+    """
+    conn, _ = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        wartosc=Decimal("200000"),
+        stawka_podatkowa=Decimal("0.12"),
+        data_przyjecia=date(2025, 12, 15),
+    )
+    conn.execute("UPDATE srodek_trwaly SET kst = '741' WHERE id = ?", (srodek_id,))
+    conn.commit()
+    uslugi_ksiegi.ustaw_dane_samochodu(
+        conn,
+        kontekst=kontekst_testowy("dane samochodu"),
+        srodek_trwaly_id=srodek_id,
+        emisja_co2=120,
+        naped="spalinowy",
+    )
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn,
+        kontekst=kontekst_testowy("stawka 60%"),
+        srodek_trwaly_id=srodek_id,
+        stawka=Decimal("0.60"),
+    )
+    okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2029"),
+        nazwa="2029",
+        data_od=date(2029, 1, 1),
+        data_do=date(2029, 12, 31),
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_2029),
+        na_dzien=date(2029, 12, 31),
+    )
+
+    assert len(korekty) == 1
+    assert korekty[0].kwota == Decimal("18000.00")
+    assert korekty[0].kierunek == "zmniejsza"
+
+
+def test_jednorazowy_bez_stawki_z_kosztem_w_okresie_zatrzymuje_korekte(spolka) -> None:
+    """Jednorazowy odpis przyjęcia w grudniu 2027 bez stawki bilansowej.
+
+    Odpis podatkowy 50 000 zł przypada w grudniu 2027, więc składnik ma koszt podatkowy za 2027.
+    Bez stawki program nie wie, co jest w księgach, i nie zakłada zera: korekta zatrzymuje się
+    z nazwą składnika i kodem, zamiast po cichu pominąć 50 000 zł kosztu.
+    """
+    conn, okres_id = spolka
+    srodek_id = _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2027, 12, 15),
+        wartosc=Decimal("50000"),
+        metoda="jednorazowa",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn,
+            okres=uslugi_cit.okres_po_id(conn, okres_id),
+            na_dzien=date(2027, 12, 31),
+        )
+
+    assert blad.value.kod == "podatki.cit_stawka_bilansowa_nieustalona"
+    assert f"Składnik {srodek_id} („Serwer”)" in str(blad.value)
+    assert "ksiegi amortyzacja stawka --srodek" in str(blad.value)
+
+
+def test_liniowy_bez_stawki_z_kosztem_w_okresie_zatrzymuje_korekte(spolka) -> None:
+    """Odmowa nie dotyczy tylko metody jednorazowej: liniowy składnik bez stawki ma koszt w każdym
+    miesiącu 2027 i zatrzymuje korektę tak samo."""
+    conn, okres_id = spolka
+    _przyjmij_skladnik(conn)
+
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn,
+            okres=uslugi_cit.okres_po_id(conn, okres_id),
+            na_dzien=_KONIEC,
+        )
+
+    assert blad.value.kod == "podatki.cit_stawka_bilansowa_nieustalona"
+
+
+def test_bez_stawki_bez_kosztu_w_okresie_nie_zatrzymuje_korekty(spolka) -> None:
+    """Jednorazowy odpis z czerwca 2025 r. nie ma kosztu w 2027 r., więc składnik bez stawki nie
+    blokuje korekty za 2027 r. Odmowa dotyczy tylko okresu, w którym koszt jest."""
+    conn, okres_id = spolka
+    _przyjmij_skladnik(
+        conn,
+        data_przyjecia=date(2025, 6, 10),
+        wartosc=Decimal("50000"),
+        metoda="jednorazowa",
+    )
+
+    korekty = podatki_cit.korekty_amortyzacji(
+        conn,
+        okres=uslugi_cit.okres_po_id(conn, okres_id),
+        na_dzien=_KONIEC,
+    )
+
+    assert korekty == ()

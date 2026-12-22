@@ -697,3 +697,25 @@ def test_cit_miesiac_bez_okresu_obrotowego_to_nieznana_z_powodem(tmp_path, spolk
     cit = dane.wiersze[3]
     assert cit.nalezne.status == "nieznana"
     assert "okresu obrotowego" in cit.nalezne.powod
+
+
+def test_cit_skladnik_bez_stawki_bilansowej_z_kosztem_to_nieznana_z_powodem(tmp_path, spolka):
+    """Jednorazowy składnik z lutego 2027 bez stawki bilansowej ma koszt podatkowy przed marcem,
+    więc należne CIT są „nieznana” z komunikatem o stawce, a nie zerem ani wyjątkiem ekranu."""
+    cfg = _cfg_spolki(tmp_path / "spolka")
+    ustal_kartoteke_cit(spolka)
+    spolka.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa,
+            stawka_amortyzacji_roczna, rodzaj_skladnika, metoda_amortyzacji
+        ) VALUES ('Serwer', '491', '2027-02-10', '50000', '0.20', 'srodek_trwaly', 'jednorazowa')
+        """
+    )
+    spolka.commit()
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, spolka, 2027, dzisiaj=date(2027, 3, 25))
+
+    cit = dane.wiersze[3]
+    assert cit.nalezne.status == "nieznana"
+    assert "stawki amortyzacji bilansowej" in cit.nalezne.powod
