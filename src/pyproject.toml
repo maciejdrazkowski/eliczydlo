@@ -66,6 +66,9 @@ mcp = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m \"not ksef_test and not rclone_test and not siec_test\""
+# Test, który stoi ponad 300 s, wypisuje ślad wszystkich wątków. Bez tego zawieszony test (np. dialog modalny
+# otwarty bez zaślepki) zjada limit joba, a log nie mówi, który to był. Zrzut nie przerywa ani nie oblewa testu.
+faulthandler_timeout = 300
 # `gui` i `windows` NIE są w `addopts`: pełna bramka na laptopie biegnie z
 # nimi. Venv bez PySide6 (serwer, WSL) dokłada `-m "not gui and not
 # windows"` sam. Plik testów GUI i tak pomija

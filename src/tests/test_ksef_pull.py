@@ -738,6 +738,106 @@ def test_pull_zaksiegowany_wiersz_z_niezgodnym_skrotem_zostaje_bez_zmian(cfg):
     assert hash_dokumentu == _skrot_naglowka(xml_stary)
 
 
+KSEF_NAPRAWA_BLAD = "1111111111-20260801-010080615741-B1"
+KSEF_NAPRAWA_OK = "1111111111-20260801-010080615742-B2"
+KSEF_NOWA = "1111111111-20260803-010080615743-C3"
+
+
+def test_blad_jednego_wiersza_naprawy_nie_przerywa_pobierania_nowych_faktur(cfg):
+    """Dwa wiersze z niezgodnym skrótem do naprawy i jedna nowa faktura w tym samym pullu. KSeF odpowiada 500
+    na pobranie pierwszego wiersza. Dawniej ten wyjątek przerywał cały pull, więc nowa faktura nie trafiała do
+    bazy. Teraz błąd idzie do `naprawa_bledy` z numerem i powódem, wiersz zostaje bez zmian, drugi wiersz się
+    naprawia, a nowa faktura się pobiera.
+
+    Ręcznie: pobrania w kolejności B1 (500), B2 (zgodny), C3 (nowa): 3 GET-y, 1 błąd, 1 naprawa, 1 nowa."""
+    xml_stary_b1 = _fa3_xml("1111111111", "FV/1/08/B1 stara")
+    xml_zgodny_b1 = _fa3_xml("1111111111", "FV/1/08/B1")
+    xml_stary_b2 = _fa3_xml("1111111111", "FV/1/08/B2 stara")
+    xml_zgodny_b2 = _fa3_xml("1111111111", "FV/1/08/B2")
+    xml_nowa = _fa3_xml("1111111111", "FV/1/09/C3")
+    meta_b1 = _meta(KSEF_NAPRAWA_BLAD, "FV/1/08/B1", "1111111111", "2026-08-02T00:00:00+00:00")
+    meta_b2 = _meta(KSEF_NAPRAWA_OK, "FV/1/08/B2", "1111111111", "2026-08-02T00:00:00+00:00")
+    meta_nowa = _meta(KSEF_NOWA, "FV/1/09/C3", "1111111111", "2026-08-03T00:00:00+00:00")
+    sciezka_b1 = _zasiej_wiersz_ze_zlym_skrotem(cfg, meta_b1, xml_stary_b1, xml_zgodny_b1)
+    _zasiej_wiersz_ze_zlym_skrotem(cfg, meta_b2, xml_stary_b2, xml_zgodny_b2)
+    pobrane: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": HWM_PIERWSZY,
+                      "invoices": [meta_nowa]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{KSEF_NAPRAWA_BLAD}"):
+            pobrane.append(KSEF_NAPRAWA_BLAD)
+            return httpx.Response(500, text="chwilowy błąd KSeF")
+        for nr_ksef, xml in ((KSEF_NAPRAWA_OK, xml_zgodny_b2), (KSEF_NOWA, xml_nowa)):
+            if request.url.path.endswith(f"/invoices/ksef/{nr_ksef}"):
+                pobrane.append(nr_ksef)
+                return httpx.Response(
+                    200, content=xml,
+                    headers={"content-type": "application/xml", "x-ms-meta-hash": _skrot_naglowka(xml)},
+                )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as klient:
+        wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert len(wynik.naprawa_bledy) == 1
+    assert KSEF_NAPRAWA_BLAD in wynik.naprawa_bledy[0] and "500" in wynik.naprawa_bledy[0]
+    assert wynik.naprawione == [KSEF_NAPRAWA_OK]
+    assert wynik.nowe == [KSEF_NOWA]
+    assert pobrane == [KSEF_NAPRAWA_BLAD, KSEF_NAPRAWA_OK, KSEF_NOWA]
+    assert sciezka_b1.read_bytes() == xml_stary_b1, "wiersz z błędem zostaje bez zmian"
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = {
+            r["nr_ksef"]: r
+            for r in conn.execute(
+                "SELECT nr_ksef, hash_sha256_zgodny, data_wykonania FROM faktura_zakupu"
+            ).fetchall()
+        }
+        ile_bledow = conn.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ksef_pull_naprawa_blad'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert wiersze[KSEF_NAPRAWA_BLAD]["hash_sha256_zgodny"] == 0
+    assert wiersze[KSEF_NAPRAWA_OK]["hash_sha256_zgodny"] == 1
+    assert KSEF_NOWA in wiersze
+    assert ile_bledow == 1
+
+
+def test_naprawa_przelicza_date_wykonania_z_nowych_bajtow(cfg):
+    """Wiersz sprzed poprawki nie ma `data_wykonania` (wpisany bez P_6). Zgodny XML z KSeF ma P_6 = 2026-07-30, więc po
+    naprawie wiersz niesie tę datę. Data nie zostaje po starych bajtach. Liczby: P_6 = 30 lipca, wystawienie 1 sierpnia."""
+    xml_stary = _fa3_xml("1111111111", "FV/1/08/2026 stara")
+    xml_zgodny = _fa3_xml("1111111111", "FV/1/08/2026").replace(
+        b"<P_13_1>", b"<P_6>2026-07-30</P_6><P_13_1>", 1
+    )
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    _zasiej_wiersz_ze_zlym_skrotem(cfg, meta, xml_stary, xml_zgodny)
+    klient = _klient_faktur([], HWM_PIERWSZY, {KSEF_ZAKUPU: (xml_zgodny, _skrot_naglowka(xml_zgodny))}, [])
+
+    wynik = _pull(cfg, srodowisko="test", client=klient)
+
+    assert wynik.naprawione == [KSEF_ZAKUPU]
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        data_wykonania = conn.execute(
+            "SELECT data_wykonania FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert data_wykonania == "2026-07-30"
+
+
 def test_punkt_ciaglosci_nie_idzie_gdy_pobranie_w_oknie_padnie(cfg):
     """R105#4: pobranie XML drugiej faktury w oknie pada na 500. Punkt ciągłości zostaje na poprzedniej wartości,
     pierwsza faktura zostaje zapisana, a następny pull dociąga drugą i nie dubluje pierwszej."""

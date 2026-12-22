@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import httpx
 from PySide6.QtWidgets import QMessageBox, QWidget
 
-from eliczydlo.bledy import WynikNierozstrzygniety
+from eliczydlo.bledy import VatJpkError, WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
@@ -42,7 +42,7 @@ from eliczydlo.gui.screens.vat_jpk import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
+from eliczydlo.uslugi.jpk import KOD_WYNIK_NIEZNANY, WynikWysylkiIZapisu
 from tests.conftest import oznacz_profil_vat
 
 NIP_A = "1111111111"
@@ -298,7 +298,10 @@ def test_zmiana_podmiotu_po_kopii_czysci_wysylke_w_toku_i_jej_komunikat(
     okno_z_powloka.kontekst_powloki.kopia_odswiezona.emit()
     assert ekran._zlecona_wysylka == (OKRES_VAT, "JPK_V7M"), "odświeżona kopia wyczyściła wysyłkę w toku"
 
-    ekran._blad(_POL_WYSLIJ, httpx.ConnectError("bramka nie odpowiedziała"))
+    ekran._blad(
+        _POL_WYSLIJ,
+        VatJpkError("Wynik wysyłki JPK_V7M za 2026-11 jest nieznany.", kod=KOD_WYNIK_NIEZNANY),
+    )
     assert "nie ma rozstrzygnięcia" in ekran._etykieta_stan_wysylki.text(), (
         "kontrola pozytywna: komunikat o braku rozstrzygnięcia nie pojawił się przed zmianą podmiotu"
     )

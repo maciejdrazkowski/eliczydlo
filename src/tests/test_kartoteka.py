@@ -1412,6 +1412,49 @@ def test_awaria_przed_wysylka_cofa_plan_do_czekajacego(repo, capsys, monkeypatch
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
 
 
+def test_wystaw_z_planu_drukuje_kazde_ostrzezenie_dokladnie_raz(repo, capsys, monkeypatch):
+    """Wydruk `faktury wystaw-z-planu` ma komplet ostrzeżeń z wystawienia (biała lista, sekrety, VAT UE, termin,
+    limit zwolnienia, plik UPO), tak jak `faktury wystaw`, i każde tylko raz. Wynik usługi to atrapa z jedną treścią
+    na ostrzeżenie: sprawdzamy wydruk, a nie wystawienie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    wystawienie = SimpleNamespace(
+        numer="FV/2026/2",
+        status="wystawiona",
+        nr_ksef=None,
+        faktura_id=0,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=("BIALA-LISTA-1",),
+        ostrzezenia_bezpieczenstwa=("SEKRET-1",),
+        ostrzezenia_vat_ue=("VATUE-1",),
+        ostrzezenia_terminu=("TERMIN-1",),
+        ostrzezenia_limitu_vat=("LIMIT-1",),
+        ostrzezenie_pliku_upo="UPO-1",
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        sciezka_pdf=None,
+        odmowa_kpir=None,
+        nie_dokonczono=None,
+        dekret_id=None,
+        rejestr_vat_id=None,
+        rozrachunek_id=None,
+    )
+    monkeypatch.setattr(klienci_polecenia, "wystaw_fakture_z_planu", lambda *_a, **_k: wynik)
+
+    _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    )
+    wyjscie = capsys.readouterr().out
+    for tekst in ("BIALA-LISTA-1", "SEKRET-1", "VATUE-1", "TERMIN-1", "LIMIT-1", "UPO-1"):
+        assert wyjscie.count(tekst) == 1, tekst
+
+
 def _wznow(repo: Path, plan_id: int = 1) -> int:
     return _uruchom(repo, "faktury", "plan", "wznow", "--id", str(plan_id))
 
@@ -2195,6 +2238,49 @@ def test_inny_plan_nie_przejmuje_szkicu_planu_w_wystawianiu(spolka):
     assert conn.execute(
         "SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
     ).fetchone()[0] == "robocza"
+
+
+def test_wznow_planu_spolki_zostaje_wystawiana_gdy_dekretacja_nie_jest_pelna(spolka, monkeypatch):
+    """Dekretacja faktury offline przeszła, ale eksport po zapisie nie. Wynik `dokoncz_dekretacje` niesie
+    `nie_dokonczono`, więc wznowienie zostawia plan `wystawiana` z treścią zastrzeżenia, jak tor KPiR.
+    Bez poprawki polecenie zapisywało `wystawiona` i zdanie o domkniętych księgach, a błąd eksportu nie
+    trafiał do użytkownika."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.commit()
+    wywolania: list[object] = []
+
+    def dokoncz_z_zastrzezeniem(cfg_, conn_, faktura_id_, *, kontekst, termin):
+        wywolania.append(termin)
+        return SimpleNamespace(nie_dokonczono="Eksport audytowy nie przeszedł: test.")
+
+    monkeypatch.setattr(uslugi_ksiegi_dokumenty, "dokoncz_dekretacje", dokoncz_z_zastrzezeniem)
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki z niepełnym zapisem")
+    )
+
+    assert wywolania, "dekretacja nie została wywołana"
+    assert wynik.stan == "wystawiana"
+    assert "jest wystawiona offline" in wynik.opis
+    assert "zapis nie jest pełny" in wynik.opis
+    assert "Eksport audytowy nie przeszedł: test." in wynik.opis
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "wystawiana"
 
 
 def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolka):

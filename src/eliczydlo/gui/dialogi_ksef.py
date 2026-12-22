@@ -99,6 +99,14 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
     ("15", "15 — pozostałe wydatki"),
 )
 
+#: (kod przyczyny, etykieta) korekty zakupu z KSeF (art. 22 ust. 7c ustawy o PIT). `None` to zwykła faktura.
+#: Przyczynę wybiera człowiek: program nie zgaduje, czy to błąd rachunkowy, i bez wyboru przy korekcie odmawia.
+_PRZYCZYNY_KOREKTY: tuple[tuple[str | None, str], ...] = (
+    (None, "nie dotyczy (zwykła faktura)"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
+    ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
+)
+
 #: (kod, etykieta) — kategorie samochodu z art. 23 ust. 1 pkt 4, których limit stosuje też pkt 47a
 #: (ust. 5e dla a). Limity z rejestru reguł na dzień okna.
 def _kategorie_leasingu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -295,17 +303,34 @@ class ZaksiegujZakupDialog(QDialog):
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
         self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
         self._pole_leasing_wartosc = QLineEdit()
-        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu w zł, np. 200000")
+        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu z VAT nieodliczonym w zł, np. 200000")
         self._combo_leasing_kategoria = QComboBox()
         self._combo_leasing_kategoria.addItem("— wybierz —", None)
         for kod, etykieta in _kategorie_leasingu(date.today()):
             self._combo_leasing_kategoria.addItem(etykieta, kod)
         self._pole_leasing_czesc = QLineEdit()
         self._pole_leasing_czesc.setPlaceholderText(
-            "zł z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
+            "zł z VAT nieodliczonym z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
         )
         self._checkbox_leasing.toggled.connect(self._leasing_zmienione)
         self._leasing_zmienione(False)
+
+        # Samochód osobowy bez leasingu: składka (pkt 47) albo koszt używania (pkt 46a, 46). Program nie zgaduje
+        # użytku ani wartości do ubezpieczenia, więc oba podaje człowiek.
+        self._combo_samochod = QComboBox()
+        self._combo_samochod.addItem("— brak —", None)
+        for kod, etykieta in (
+            ("ubezpieczenie", "składka na ubezpieczenie samochodu (pkt 47)"),
+            ("uzywanie_mieszane", "koszt używania, samochód także do celów prywatnych (pkt 46a)"),
+            ("poza_majatkiem", "samochód spoza majątku firmy, koszty w 20 % (pkt 46)"),
+        ):
+            self._combo_samochod.addItem(etykieta, kod)
+        self._pole_samochod_wartosc = QLineEdit()
+        self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
+
+        self._combo_przyczyna = QComboBox()
+        for kod_przyczyny, etykieta in _PRZYCZYNY_KOREKTY:
+            self._combo_przyczyna.addItem(etykieta, kod_przyczyny)
 
         # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
         # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
@@ -337,6 +362,9 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
         formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
         formularz.addRow("Część opłaty objęta limitem:", self._pole_leasing_czesc)
+        formularz.addRow("Samochód osobowy (bez leasingu):", self._combo_samochod)
+        formularz.addRow("Wartość samochodu do ubezpieczenia:", self._pole_samochod_wartosc)
+        formularz.addRow("Przyczyna korekty (KSeF):", self._combo_przyczyna)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -385,6 +413,9 @@ class ZaksiegujZakupDialog(QDialog):
     def odliczenie(self) -> str:
         return self._combo_odliczenie.currentData()
 
+    def przyczyna_korekty(self) -> str | None:
+        return self._combo_przyczyna.currentData()
+
     def podstawa_czesciowego(self) -> str | None:
         """Źródło proporcji przy `czesciowe`, inaczej `None`. Pusty wybór też `None`: usługa odmawia."""
         if self._combo_odliczenie.currentData() != "czesciowe":
@@ -416,6 +447,16 @@ class ZaksiegujZakupDialog(QDialog):
             self._combo_leasing_kategoria.currentData(),
             parsuj_kwote(self._pole_leasing_czesc.text()),
         )
+
+    def samochod_zakupu(self):
+        """Rodzaj zakupu samochodu (`ubezpieczenie`, `uzywanie_mieszane`, `poza_majatkiem`) i wartość samochodu do
+        ubezpieczenia (tylko przy składce) z art. 23 ust. 1 pkt 46, 46a i 47. Bez wyboru dwa `None`. Kwotę parsuje
+        `core.kwoty.parsuj_kwote`; błędny tekst rzuca `NieprawidloweDaneError`."""
+        rodzaj = self._combo_samochod.currentData()
+        wartosc = self._pole_samochod_wartosc.text().strip()
+        if rodzaj is None and not wartosc:
+            return None, None
+        return rodzaj, parsuj_kwote(wartosc) if wartosc else None
 
 
 class RegulaZakupuDialog(QDialog):
@@ -1697,7 +1738,7 @@ class OdliczenieImportuDialog(QDialog):
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
         self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
-        self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
+        self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
         # VAT w koszcie KPiR przy księgowaniu: pole jest potrzebne tylko wtedy, gdy program o nie poprosi. Pusty

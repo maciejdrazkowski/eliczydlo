@@ -10,23 +10,27 @@ odtworzone dane celowo (błędna flaga załącznika 15), nie mockuje
 
 from __future__ import annotations
 
+import copy
 import sqlite3
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
+from lxml import etree
 
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
+    WieleTerminowError,
     dane_z_fa3,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
     termin_platnosci_z_xml,
 )
+from eliczydlo.oss.model import OssPozycja
 
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",
@@ -325,6 +329,77 @@ def test_nabywca_z_brakid_odtwarza_sie_jako_brak_id_bajt_w_bajt():
         dane_z_fa3(sprzedawca_bez_nip, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
 
 
+def _dane_oss_konsument_de() -> DaneFaktury:
+    """Sprzedaż OSS w PLN: 100,00 zł netto dla konsumenta z Niemiec (BrakID, KodKraju DE). Stawka
+    państwa 19 % jest w `P_12_XII`, a w Polsce nie ma VAT (np I, wsto). Kwota i stawka wzięte z opisu
+    sprzedaży, bez przeliczania."""
+    return DaneFaktury(
+        numer="FV/2027/1",
+        data_wystawienia=date(2027, 3, 15),
+        data_sprzedazy=date(2027, 3, 15),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=Podmiot(
+            nip="",
+            nazwa="Konsument",
+            adres_l1="Hauptstrasse 1",
+            adres_l2="10115 Berlin",
+            kod_kraju="DE",
+            rodzaj_id="brak_id",
+        ),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="np I",
+                oss=OssPozycja("wsto", Decimal("19"), "DE: 19 %"),
+            ),
+        ),
+        nabywca_rozlicza_podatek=False,
+    )
+
+
+def test_konsument_z_ue_przy_sprzedazy_oss_odtwarza_sie_bajt_w_bajt():
+    """Nabywca bez NIP z UE przy sprzedaży OSS niesie w FA(3) `BrakID` i kod kraju DE. Oznaczenie OSS jest
+    w bazie (`oss_wierszy`), więc odtworzenie dać ten sam dokument bajt w bajt. Bez poprawki odtworzenie
+    rzucało `ValueError`, bo BrakID był dopuszczony tylko dla kraju PL, i PDF takiej faktury nie dawał się odbudować."""
+    dane = _dane_oss_konsument_de()
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+    assert b"<BrakID>1</BrakID>" in xml
+    oss = (dane.pozycje[0].oss,)
+
+    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False, oss_wierszy=oss)
+
+    assert odtworzone.nabywca.rodzaj_id == "brak_id"
+    assert odtworzone.nabywca.kod_kraju == "DE"
+    assert odtworzone.pozycje[0].oss == OssPozycja("wsto", Decimal("19"), "DE: 19 %")
+    sprawdz_odtworzenie(odtworzone, xml)
+
+
+def test_brakid_z_ue_bez_sprzedazy_oss_i_sprzedaz_oss_w_walucie_odmawiaja():
+    """Konsument z UE bez oznaczenia OSS nie ma prawa do odtworzenia z BrakID (to nie jest sprzedaż OSS). Sprzedaż
+    OSS w walucie obcej niesie `KursWaluty` na wierszu, a program nie odtwarza waluty ani kursu z XML: odmowa, nie PDF
+    bez kursu."""
+    dane = _dane_oss_konsument_de()
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    with pytest.raises(ValueError, match="krajowy BrakID"):
+        dane_z_fa3(xml, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+
+    z_kursem = xml.replace(b"</P_12_XII>", b"</P_12_XII><KursWaluty>4.30</KursWaluty>")
+    assert z_kursem != xml
+    with pytest.raises(ValueError, match="KursWaluty"):
+        dane_z_fa3(
+            z_kursem,
+            zalacznik_15_wierszy=(False,),
+            usluga_budowlana=False,
+            oss_wierszy=(dane.pozycje[0].oss,),
+        )
+
+
 def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
     dane = DaneFaktury(
         numer="FV/2026/7",
@@ -486,6 +561,24 @@ def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
 
     with pytest.raises(ValueError, match="Nie ma faktury"):
         termin_platnosci_z_xml(conn, 99999)
+
+
+def test_termin_platnosci_z_xml_kilka_rat_to_odmowa_a_nie_pierwsza_rata(conn, tmp_path):
+    """Dokument z dwoma różnymi terminami (raty) nie daje pierwszego terminu. FA(3) nie podaje kwoty każdej
+    raty, więc odczyt zgłasza `WieleTerminowError`, a nie wybiera 24.09.2026 jako jedynego terminu."""
+    xml = etree.fromstring(
+        buduj_fa3(_dane_do_xml("FV/2026/13", date(2026, 9, 24)), data_wytworzenia=_WYTWORZENIE)
+    )
+    pierwsza_rata = next(el for el in xml.iter() if el.tag.endswith("}TerminPlatnosci"))
+    druga_rata = copy.deepcopy(pierwsza_rata)
+    next(el for el in druga_rata.iter() if el.tag.endswith("}Termin")).text = "2026-10-24"
+    pierwsza_rata.addnext(druga_rata)
+    sciezka = tmp_path / "FV_2026_13.xml"
+    sciezka.write_bytes(etree.tostring(xml, xml_declaration=True, encoding="UTF-8"))
+    id_raty = _wstaw_fakture(conn, "FV/2026/13", str(sciezka), 13)
+
+    with pytest.raises(WieleTerminowError, match="2 różnych terminów"):
+        termin_platnosci_z_xml(conn, id_raty)
 
 
 def test_round_trip_faktury_na_metodzie_kasowej():

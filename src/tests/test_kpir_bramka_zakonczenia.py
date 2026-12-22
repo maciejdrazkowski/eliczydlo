@@ -203,7 +203,8 @@ def test_korekta_otrzymana_po_zakonczeniu_ksieguje_sie_w_ostatnim_miesiacu(cfg, 
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn, korekta, miesiac="2026-06", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+        cfg, conn, korekta, miesiac="2026-06", kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="pozostale",
+        kontekst=kontekst,
     )
 
     assert wynik.wpis_id is not None
@@ -218,7 +219,8 @@ def test_korekta_otrzymana_po_zakonczeniu_w_lipcu_odmawia(cfg, conn, kontekst):
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn, korekta, miesiac="2026-07", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+            cfg, conn, korekta, miesiac="2026-07", kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="pozostale",
+            kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
