@@ -385,6 +385,98 @@ def test_migracja_0275_rodzaj_malzonka_wedlug_dlugosci_numeru(tmp_path):
     ]
 
 
+def _dane_umowy_placowej(conn) -> int:
+    """Ubezpieczony i umowa, do których wiążą się wiersze zasiłków (klucz obcy). Zwraca id umowy."""
+    ubezpieczony_id = conn.execute(
+        "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) VALUES ('Anna', 'Testowa', '90010112332', 'pracownik')"
+    ).lastrowid
+    return conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, wynagradzany, kod_tytulu, kup, "
+        "pit2, ppk, wymiar_etatu, ppk_rezygnacja) "
+        "VALUES (?, 'umowa_o_prace', '2027-01-01', 1, '011000', 'podstawowe', 0, 'nie_uczestniczy', '1/1', "
+        "'2027-01-05')",
+        (ubezpieczony_id,),
+    ).lastrowid
+
+
+def _wiersze(conn, tabela: str) -> list[dict]:
+    """Wszystkie kolumny wszystkich wierszy tabeli jako słowniki, po id. Porównanie słowników
+    wychwytuje kolumnę, która przy przebudowie tabeli znika albo zmienia wartość."""
+    conn.row_factory = sqlite3.Row
+    try:
+        return [dict(wiersz) for wiersz in conn.execute(f"SELECT * FROM {tabela} ORDER BY id")]
+    finally:
+        conn.row_factory = None
+
+
+def test_migracja_0275_zachowuje_wiersze_nieobecnosc_zus_rsa(tmp_path):
+    """Przebudowa `nieobecnosc_zus_rsa` (CHECK liczby dni z 1-30 na 1-31) przepisuje każdą kolumnę.
+    Wiersz z wartością w każdym polu ma po migracji te same wartości. Nowy limit działa na przebudowanej
+    tabeli, a 32 dni nadal odmawia."""
+    conn = db.polacz(tmp_path / "przed0275.db")
+    db.migruj(conn, katalog=_migracje_przed_0275(tmp_path))
+    umowa_id = _dane_umowy_placowej(conn)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "utworzono_ts, entity_id, liczba_dni, kwota, pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, "
+        "dziecko_do_2_lat, wniosek_30a_data, data_porodu, pobiera_zasilek_dla_bezrobotnych, "
+        "kwota_zasilku_bezrobotnego, przyczyna_100, dni_czesci_drugiego_rodzica, wymiar_pracy, "
+        "nie_wykorzystano_urlopu_rodzicielskiego, wyrownanie_do_100) "
+        "VALUES (?, '2027-03', '311', '2027-03-01', '2027-03-30', '2027-03-02T08:00:00.000Z', 'ENT-TESTOWY', 30, "
+        "'4314.50', 1, 'dziecko_do_8', 'art_30a', 1, '2027-02-10', '2027-03-15', 1, '1200.00', 'ciaza', 5, '0.5', 1, 0)",
+        (umowa_id,),
+    )
+    conn.commit()
+    przed = _wiersze(conn, "nieobecnosc_zus_rsa")
+    assert len(przed) == 1 and przed[0]["liczba_dni"] == 30
+
+    db.migruj(conn)
+
+    assert _wiersze(conn, "nieobecnosc_zus_rsa") == przed
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do, "
+        "liczba_dni) VALUES (?, '2027-04', '313', '2027-04-01', '2027-04-30', 31)",
+        (umowa_id,),
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, "
+            "okres_do, liczba_dni) VALUES (?, '2027-05', '313', '2027-05-01', '2027-05-31', 32)",
+            (umowa_id,),
+        )
+
+
+def test_migracja_0275_zachowuje_wiersze_faktura_import(tmp_path):
+    """Przebudowa `faktura_import` (nabywca_nip może być pusty) przepisuje każdą kolumnę. Po migracji
+    wiersz bez NIP-u nabywcy przechodzi, bo to właśnie zmienia ta migracja."""
+    conn = db.polacz(tmp_path / "przed0275.db")
+    db.migruj(conn, katalog=_migracje_przed_0275(tmp_path))
+    conn.execute(
+        "INSERT INTO faktura_import (numer, nabywca_nip, rok, data_wystawienia, data_sprzedazy, sprzedawca_nip, "
+        "nabywca_nazwa, nabywca_adres, netto, vat, brutto, waluta, termin_platnosci, sciezka_xml, plik_sha256, "
+        "utworzono_ts, entity_id) "
+        "VALUES ('FZ/2026/7', '1111111111', 2026, '2026-07-14', '2026-07-13', '2222222222', 'Testowa Spolka', "
+        "'Testowa 1, 00-001 Testowo', '100.00', '23.00', '123.00', 'EUR', '2026-08-13', "
+        "'/dane/xml/FZ_2026_7.xml', ?, '2026-07-15T09:00:00.000Z', 'ENT-TESTOWY')",
+        ("a" * 64,),
+    )
+    conn.commit()
+    przed = _wiersze(conn, "faktura_import")
+    assert len(przed) == 1 and przed[0]["waluta"] == "EUR"
+
+    db.migruj(conn)
+
+    assert _wiersze(conn, "faktura_import") == przed
+    conn.execute(
+        "INSERT INTO faktura_import (numer, nabywca_nip, rok, data_wystawienia, sprzedawca_nip, nabywca_nazwa, "
+        "netto, vat, brutto, sciezka_xml, plik_sha256) "
+        "VALUES ('FZ/2026/8', NULL, 2026, '2026-07-20', '2222222222', 'Konsument', '50.00', '0.00', '50.00', "
+        "'/dane/xml/FZ_2026_8.xml', ?)",
+        ("b" * 64,),
+    )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_import WHERE nabywca_nip IS NULL").fetchone()[0] == 1
+
+
 def test_swieza_baza_ma_ppk_rezygnacje_po_przebudowie_0149(conn: sqlite3.Connection):
     """0130 dodaje `umowa_placowa.ppk_rezygnacja`, a 0149 przebudowuje tabelę bez tej kolumny.
     0156 ją przywraca: na świeżej bazie INSERT umowy z rezygnacją z PPK przechodzi, a CHECK
