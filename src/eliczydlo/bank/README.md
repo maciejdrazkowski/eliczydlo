@@ -80,8 +80,10 @@ wymaga **podwójnego potwierdzenia jednocześnie**:
   przelewu) w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
   dokładnie jednej takiej faktury.
 - **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy LUB
-  jego NIP w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
-  dokładnie jednej takiej faktury.
+  numer KSeF faktury w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
+  dokładnie jednej takiej faktury. Sam NIP dostawcy daje `niepewne`: abonament
+  płaci tę samą kwotę za każdą fakturę tego dostawcy. Faktury opłacone
+  gotówką (`zaplata_bez_rachunku`) i pominięte nie są kandydatami.
 
 Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
 model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
