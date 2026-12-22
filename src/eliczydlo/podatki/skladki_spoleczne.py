@@ -1496,6 +1496,9 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
                 "miesiąc; miesiąc ze zmianą podstawy złóż w e-Płatniku.", kod="podatki.zakres_skladek_nieobslugiwany"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
+        # Art. 9 ust. 1-1a i art. 11 ust. 2 nie zależą od ulgi: preferencyjna podstawa nie zwalnia z tej odmowy.
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
         if wakacje:
             # Art. 18d: za miesiąc wakacji podstawą jest najniższa podstawa preferencyjna z art. 18a,
             # czyli 30 % minimalnego wynagrodzenia, a nie zadeklarowana.
@@ -1547,6 +1550,8 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
                 "mzp-podstawa`).", kod="podatki.podstawa_mzp_brak"
             )
         _zakres_jeden_w_miesiacu(okresy, miesiac)
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac, dni_podlegania, dni_miesiaca)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
         # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice

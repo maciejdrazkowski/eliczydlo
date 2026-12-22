@@ -1340,6 +1340,7 @@ def _baza_mzp(tmp_path: Path, *, forma: str = "liniowy"):
         kod_tytulu="05 90 00",
         zakres=ZAKRES_MZP,
         podstawa_deklarowana=PODSTAWA_MZP,
+        podstawa_er_z_etatu=None,
         od=date(2025, 1, 1),
         forma_profilu=forma,
     )
@@ -1651,3 +1652,33 @@ def test_chorobowa_z_dzialalnosci_przy_etacie_ponizej_minimum_zostaje(tmp_path: 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
     conn.close()
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
+
+
+def test_preferencyjne_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Kod 05 70 00 z podstawą preferencyjną 1 441,80 zł (30 % minimalnego wynagrodzenia) i chorobowym, przy etacie
+    4 806,00 zł w 2026 r. Etat równy minimum wyłącza emerytalną i rentową z działalności (art. 9 ust. 1 i 1a),
+    a dobrowolne chorobowe z działalności tego wymaga (art. 11 ust. 2). Ulga nie znosi tej odmowy, więc DRA za
+    wrzesień 2026 nie powstaje."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        kod_tytulu="05 70 00",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="1441.80",
+        podstawa_er_z_etatu="4806.00",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ustawy o systemie ubezpieczeń społecznych",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()
