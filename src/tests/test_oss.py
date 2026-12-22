@@ -998,3 +998,33 @@ def test_prog_z_poprzedniego_roku_liczy_tylko_wystawione_faktury(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, dostawa)
     assert blad.value.kod == "oss.brak_stawki_panstwa"
+
+
+def test_prog_rowny_42000_nie_przekracza_a_grosz_ponad_tak(cfg_i_baza):
+    """Przekroczenie to suma powyżej 42 000 zł: równo 42 000,00 zł z poprzedniego roku zostawia dostawę krajową,
+    a 0,01 zł więcej (42 000,01 zł) czyni dostawy roku zagranicznymi."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2026-06-10", netto="42000.00")
+    dostawa = _dane(pozycje=(_pozycja("np I", oss=OssPozycja("wsto")),), nabywca_kod="DE", data=date(2027, 3, 15))
+    sprzedaz.sprawdz_sprzedaz(conn, dostawa)  # bez stawki przechodzi: sprzedaż krajowa
+    _sprzedaz(conn, 2, data="2026-07-10", netto="0.01")
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.brak_stawki_panstwa"
+
+
+def test_deklaracja_zaokragla_raz_na_grupe_panstwo_stawka(cfg_i_baza):
+    """Dwie faktury DE 19 % po 1 000,00 zł przy kursie 4,25: po 235,294117... EUR każda. Grupa ma netto
+    470,588235... EUR, czyli 470,59, i VAT 89,411764... EUR, czyli 89,41. Zaokrąglenie na pozycję dałoby
+    netto 470,58 i VAT 89,42 (2 x 44,71). Oczekiwane wyłącznie z ręcznego rachunku."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00")
+    _sprzedaz(conn, 2, data="2027-03-05", netto="1000.00")
+    dekl = uslugi_oss.deklaracja(conn, 2027, 1)
+    assert [(w.kraj, w.stawka, w.netto_eur, w.vat_eur) for w in dekl.wiersze] == [
+        ("DE", Decimal("19"), Decimal("470.59"), Decimal("89.41"))
+    ]
+    assert dekl.vat_ogolem == Decimal("89.41")
