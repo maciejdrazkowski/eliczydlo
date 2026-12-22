@@ -41,6 +41,7 @@ def _zaladuj_wyciag(
     rachunek: str = "PL61109010140000071219812874",
     numer: str | None = "STMT0001",
     data_zamkniecia: str | None = "2026-09-30",
+    waluta: str | None = None,
 ) -> tuple[int, int]:
     """Zapisuje jeden wyciąg z pozycjami tą samą drogą co import MT940:
     najpierw pozycje, potem `zapisz_wyciagi` z wiązaniem po hashu."""
@@ -65,6 +66,7 @@ def _zaladuj_wyciag(
         data_zamkniecia=data_zamkniecia,
         pozycje=pozycje,
         zrodlo_pliku="test.sta",
+        waluta=waluta,
     )
     return bank_model.zapisz_wyciagi(conn, [wyciag])[0], len(raport.zaimportowane)
 
@@ -359,3 +361,29 @@ def test_poprzednik_bez_salda_zamkniecia_to_pozycja_nie_do_sprawdzenia_a_nie_zgo
     assert rozjazdy[0].roznica is None
     assert rozjazdy[0].saldo_zamkniecia is None
     assert "pełny plik" in rozjazdy[0].opis
+
+
+@pytest.mark.parametrize(
+    "waluta, tekst, zl_w_opisie",
+    [("EUR", "200,00 EUR", False), ("PLN", "200,00 zł", True), (None, "200,00 w nieznanej walucie", False)],
+)
+def test_rozjazd_pokazuje_walute_wyciagu_a_nie_zlote(conn, waluta, tekst, zl_w_opisie):
+    """Wyciągi z przerwą w łańcuchu: zamknięcie 1 000,00, następne otwarcie 1 200,00. Rozjazd 200,00 jednostek
+    waluty wyciągu. W euro to 200,00 EUR, a nie 200,00 zł; wyciąg bez zapisanej waluty to „w nieznanej walucie”."""
+    _zaladuj_wyciag(conn, saldo_otwarcia=Decimal("900.00"), saldo_zamkniecia=Decimal("1000.00"), waluta=waluta)
+    _zaladuj_wyciag(
+        conn,
+        saldo_otwarcia=Decimal("1200.00"),
+        saldo_zamkniecia=Decimal("1500.00"),
+        numer="STMT0002",
+        data_zamkniecia="2026-10-31",
+        waluta=waluta,
+    )
+
+    rozjazdy = uslugi_bank.rozjazdy_sald(conn)
+
+    assert len(rozjazdy) == 1
+    assert rozjazdy[0].roznica == Decimal("200.00")
+    assert rozjazdy[0].roznica_tekst == tekst
+    assert tekst in rozjazdy[0].opis
+    assert ("zł" in rozjazdy[0].opis) is zl_w_opisie

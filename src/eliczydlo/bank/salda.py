@@ -3,7 +3,7 @@
 Jedna kontrola, liczona nad bazą:
 
 **Ciąg sald** — saldo otwarcia wyciągu równa się saldu zamknięcia
-POPRZEDNIEGO wyciągu tego samego rachunku (kolejność po dacie
+POPRZEDNIEGO wyciągu tego samego rachunku i tej samej waluty (kolejność po dacie
 zamknięcia, remis po id). Rozerwanie łańcucha (brakujący wyciąg, dwa
 nakładające się wyciągi „od początku roku", poprawiony plik banku obok
 starego) ujawnia się dokładnie w tym miejscu.
@@ -51,6 +51,10 @@ class RozjazdSalda:
     roznica: Decimal | None
     #: Pełne zdanie po polsku: co jest nie tak i o ile.
     opis: str
+    #: Waluta salda z wyciągu (kod ISO); None dla wyciągów sprzed migracji 0354.
+    waluta: str | None
+    #: `roznica` z walutą do pokazania w tabelach; „nie sprawdzono”, gdy pary nie da się sprawdzić.
+    roznica_tekst: str
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,7 @@ class WyciagZBazy:
     saldo_otwarcia: Decimal
     saldo_zamkniecia: Decimal | None
     data_zamkniecia: str | None
+    waluta: str | None
 
     @property
     def etykieta(self) -> str:
@@ -78,14 +83,22 @@ def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
 
+def kwota_z_waluta(kwota: Decimal, waluta: str | None) -> str:
+    """Kwota z kodem waluty wyciągu: PLN jako „zł”, inna waluta jako kod ISO. Brak waluty (wyciąg sprzed migracji
+    0354) to „w nieznanej walucie”, nie „zł”: kwota w obcej walucie podpisana złotymi wyglądałaby na złotówki."""
+    if waluta is None:
+        return f"{formatuj_kwote(kwota)} w nieznanej walucie"
+    return f"{formatuj_kwote(kwota)} {'zł' if waluta == 'PLN' else waluta}"
+
+
 def wyciagi(conn: sqlite3.Connection) -> tuple[WyciagZBazy, ...]:
     """Wszystkie wyciągi z bazy w kolejności (rachunek, data zamknięcia, id)
     — tej samej, którą liczy ciąg sald."""
     rows = conn.execute(
         """
-        SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia
+        SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia, waluta
         FROM bank_wyciag
-        ORDER BY rachunek_wlasny, COALESCE(data_zamkniecia, data_otwarcia), id
+        ORDER BY rachunek_wlasny, COALESCE(waluta, ''), COALESCE(data_zamkniecia, data_otwarcia), id
         """
     ).fetchall()
     return tuple(
@@ -96,6 +109,7 @@ def wyciagi(conn: sqlite3.Connection) -> tuple[WyciagZBazy, ...]:
             saldo_otwarcia=_dec(r[3]),
             saldo_zamkniecia=_dec(r[4]) if r[4] is not None else None,
             data_zamkniecia=r[5],
+            waluta=r[6],
         )
         for r in rows
     )
@@ -118,6 +132,8 @@ def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> Rozjazd
         saldo_otwarcia=wyciag.saldo_otwarcia,
         saldo_zamkniecia=None,
         roznica=None,
+        waluta=wyciag.waluta,
+        roznica_tekst="nie sprawdzono",
         opis=(
             f"Nie da się sprawdzić zgodności sald wyciągu {wyciag.etykieta}: poprzedni wyciąg {poprzednik.etykieta} "
             "nie ma salda zamknięcia, bo plik został ucięty przed :62F:. Pobierz pełny plik tego wyciągu "
@@ -135,7 +151,9 @@ def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
     wynik: list[RozjazdSalda] = []
     poprzednik: WyciagZBazy | None = None
     for wyciag in wyciagi(conn):
-        if poprzednik is not None and poprzednik.rachunek_wlasny != wyciag.rachunek_wlasny:
+        if poprzednik is not None and (
+            poprzednik.rachunek_wlasny != wyciag.rachunek_wlasny or poprzednik.waluta != wyciag.waluta
+        ):
             poprzednik = None
         if (
             poprzednik is not None
@@ -160,12 +178,14 @@ def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
                         saldo_otwarcia=wyciag.saldo_otwarcia,
                         saldo_zamkniecia=poprzednik.saldo_zamkniecia,
                         roznica=roznica,
+                        waluta=wyciag.waluta,
+                        roznica_tekst=kwota_z_waluta(roznica, wyciag.waluta),
                         opis=(
                             f"Saldo otwarcia wyciągu {wyciag.etykieta} "
-                            f"({formatuj_kwote(wyciag.saldo_otwarcia)} zł) nie zgadza się z saldem "
+                            f"({kwota_z_waluta(wyciag.saldo_otwarcia, wyciag.waluta)}) nie zgadza się z saldem "
                             f"zamknięcia poprzedniego wyciągu {poprzednik.etykieta} "
-                            f"({formatuj_kwote(poprzednik.saldo_zamkniecia)} zł) — różnica "
-                            f"{formatuj_kwote(roznica)} zł. Między tymi wyciągami brakuje wyciągu "
+                            f"({kwota_z_waluta(poprzednik.saldo_zamkniecia, poprzednik.waluta)}) — różnica "
+                            f"{kwota_z_waluta(roznica, wyciag.waluta)}. Między tymi wyciągami brakuje wyciągu "
                             "albo bank podał salda z dwóch wersji. Zaimportuj brakujący wyciąg; "
                             "gdy rozjazd zostaje, rozstrzygnij go: "
                             f"python -m eliczydlo bank salda rozstrzygnij --wyciag {wyciag.wyciag_id} "

@@ -10073,7 +10073,6 @@ def _polecenie_bank_salda_rozstrzygnij(args: argparse.Namespace) -> int:
 
 def _polecenie_bank_salda(args: argparse.Namespace) -> int:
     from eliczydlo.bank import salda as bank_salda
-    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import bank as uslugi_bank
 
     cfg, conn = _otworz_baze(args)
@@ -10085,14 +10084,14 @@ def _polecenie_bank_salda(args: argparse.Namespace) -> int:
         )
     for w in wyciagi:
         zamkniecie = (
-            formatuj_kwote(w.saldo_zamkniecia) + " zł"
+            bank_salda.kwota_z_waluta(w.saldo_zamkniecia, w.waluta)
             if w.saldo_zamkniecia is not None
             else "nieznane (brak :62F: w pliku)"
         )
         print(
             f"wyciąg #{w.wyciag_id} rachunek {w.rachunek_wlasny} "
             f"(numer {w.numer or '—'}, zamknięcie {w.data_zamkniecia or '—'}): "
-            f"otwarcie {formatuj_kwote(w.saldo_otwarcia)} zł, zamknięcie {zamkniecie}"
+            f"otwarcie {bank_salda.kwota_z_waluta(w.saldo_otwarcia, w.waluta)}, zamknięcie {zamkniecie}"
         )
 
     rozjazdy = uslugi_bank.rozjazdy_sald(conn)
