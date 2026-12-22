@@ -1015,7 +1015,8 @@ def _odmow_poprawki_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int, rok
 def _odmow_po_zlozeniu_jpk(conn: sqlite3.Connection, roki: Sequence[int]) -> None:
     """Kontrola wspólna dla danych środka: poprawka przechodzi tylko, gdy JPK za pierwszy okres roku po najwcześniejszym
     z `roki` nie jest złożony i wysyłka za ten okres nie czeka na wynik. Dotyczy też poprawy oddania przy zmianie."""
-    okres = _pierwszy_okres_roku(conn, min(roki) + 1)
+    rok = min(roki) + 1
+    okres = f"{rok:04d}-{_pierwszy_okres_roku(conn, rok)}"
     if rv.jpk_zlozony_od(conn, okres):
         raise NieprawidloweDaneError(
             f"Złożono JPK za {okres} albo późniejszy, a w okresie {okres} wchodzi korekta K_44 tego środka. "
