@@ -827,6 +827,21 @@ def okres_kwartalny(conn: sqlite3.Connection, okres: str) -> bool:
     return podatki_profil.jpk_kwartalny(conn, okres, date.min) is True
 
 
+def _metoda_okresu_wiersza(conn: sqlite3.Connection, okres: str) -> bool | None:
+    """Metoda JPK za miesiąc obowiązku wiersza: `True` kwartalna, `False` miesięczna, `None`, gdy profil jej nie
+    rozstrzyga (brak kartoteki na ten miesiąc albo dzień czynny bez częstotliwości). `okres_kwartalny` zamienia `None`
+    na miesięczną, więc ustalanie pliku czyta metodę tutaj i odmawia przy `None`."""
+    return podatki_profil.jpk_kwartalny(conn, okres, date.min)
+
+
+def _zdanie_nieznanej_metody(dokument: str, rodzaj: str, okres_obowiazku: str, okres: str) -> str:
+    return (
+        f"Dokument {dokument} ({rodzaj}, obowiązek w {okres_obowiazku}) może wypaść w {okres}, a program nie zna "
+        f"metody JPK za {okres_obowiazku}: brak wpisu częstotliwości JPK w kartotece VAT na ten miesiąc. "
+        "Uzupełnij profil podatkowy albo kartotekę statusu VAT spółki (`vat-spolki popraw`), potem wygeneruj plik ponownie."
+    )
+
+
 def _wywozy(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     return conn.execute(_SQL_WYWOZY, (od, do)).fetchall()
@@ -885,8 +900,21 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         czesc_wywozu: dict[str, Decimal] | None = None
-        kwartalny = okres_kwartalny(conn, w["okres"])
-        for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
+        dowod = _dowod_z_wiersza(w, rodzaj)
+        kwartalny = _metoda_okresu_wiersza(conn, w["okres"])
+        wykazania_wiersza: tuple[Wykazanie, ...] = ()
+        if kwartalny is None:
+            # Metody nie znamy, a wiersz może wypaść w `okres` w każdej z dwóch metod. Wtedy plik odmawia z numerem
+            # dokumentu. Wykazania nie ma, ale zwykła sprzedaż wiersza (niżej) zależy tylko od jego okresu, więc zostaje.
+            if any(
+                wyk.okres == okres
+                for metoda in (False, True)
+                for wyk in wykazania(rodzaj, w["okres"], kwartalny=metoda, dowod=dowod)
+            ):
+                odmowy.append(_zdanie_nieznanej_metody(w["dowod_sprzedazy"], rodzaj, w["okres"], okres))
+        else:
+            wykazania_wiersza = wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=dowod)
+        for wyk in wykazania_wiersza:
             if wyk.okres != okres:
                 continue
             if wyk.zerowa:
