@@ -337,6 +337,16 @@ class PozycjaRemanentu:
         return _zaokraglij(self.wartosc * Decimal(self.stawka_vat) / Decimal("100"))
 
 
+def wartosc_spisu(pozycje: list[PozycjaRemanentu]) -> Decimal:
+    """Suma `PozycjaRemanentu.wartosc` spisu z natury. Okno ekranu zamknięcia
+    i adapter `klienci.formularze_remanentu` biorą wartość spisu stąd, zamiast
+    liczyć ją sami."""
+    suma = Decimal("0")
+    for pozycja in pozycje:
+        suma += pozycja.wartosc
+    return suma
+
+
 def zapisz_pozycje_remanentu(
     conn: sqlite3.Connection,
     remanent_id: int,
