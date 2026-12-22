@@ -114,7 +114,7 @@ def _przesuniecie_okresu(
     wykonania. Kwota musi być równa: inna oznacza błąd zapisu i zostaje niewyjaśniona. Waluta obca też zostaje,
     bo kurs PIT i kurs VAT różnią się, a tu nie ma ich rozdziału."""
     faktura = conn.execute(
-        "SELECT numer, data_wystawienia, data_wykonania, waluta FROM faktura_sprzedazy WHERE id = ?",
+        "SELECT numer, data_wystawienia, data_sprzedazy, waluta FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura["waluta"] != "PLN":
@@ -139,7 +139,7 @@ def _przesuniecie_okresu(
 
 
 def _opis_przesuniecia(faktura: sqlite3.Row, *, kpir: str, rejestr: str) -> str:
-    wykonana = faktura["data_wykonania"] or faktura["data_wystawienia"]
+    wykonana = faktura["data_sprzedazy"] or faktura["data_wystawienia"]
     return (
         f"faktura {faktura['numer']} (wystawiona {faktura['data_wystawienia']}, wykonana {wykonana}): "
         f"przesunięcie okresu, KPiR za {kpir}, rejestr VAT za {rejestr} — wyjaśnione."

@@ -780,7 +780,12 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
 
 class WieleTerminowError(ValueError):
     """Dokument FA(3) z kilkoma różnymi terminami płatności (raty). FA(3) nie podaje kwoty każdej raty,
-    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego."""
+    więc program nie wybiera jednego terminu i nie liczy 90 dni od pierwszego. `terminy` to daty rat, gdy da się je
+    odczytać (pusta krotka, gdy nie); z nich wiadomo, w których okresach mija 90 dni od którejś raty."""
+
+    def __init__(self, komunikat: str, terminy: tuple[date, ...] = ()) -> None:
+        super().__init__(komunikat)
+        self.terminy = terminy
 
 
 def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
@@ -791,10 +796,15 @@ def _termin_z_dokumentu(sciezka: Path, opis: str) -> date | None:
     if not daty:
         return None
     if len(daty) > 1:
+        try:
+            terminy = tuple(sorted(date.fromisoformat(d) for d in daty))
+        except ValueError:
+            terminy = ()
         raise WieleTerminowError(
             f"Dokument {opis} ma {len(daty)} różnych terminów płatności "
             f"({', '.join(sorted(daty))}), czyli raty. FA(3) nie podaje kwoty każdej raty, więc program "
-            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie."
+            "nie wybiera jednego terminu. Rozlicz 90 dni ręcznie.",
+            terminy=terminy,
         )
     return date.fromisoformat(daty.pop())
 

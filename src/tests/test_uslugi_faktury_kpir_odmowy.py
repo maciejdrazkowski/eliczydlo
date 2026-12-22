@@ -160,6 +160,7 @@ def test_korekta_zaliczki_nie_trafia_na_liste_niezaksiegowanych(conn, cfg, konte
             przyczyna="Zwiekszenie zaliczki",
             typ_korekty=typ_korekty,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -226,6 +227,7 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
             przyczyna="Zmniejszenie sprzedaży",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -280,6 +282,7 @@ def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac
             przyczyna="Zmniejszenie sprzedaży",
             typ_korekty=2,
             data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
             srodowisko="test",
             http=client,
         )
@@ -318,6 +321,7 @@ def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kont
                 przyczyna="Zmniejszenie sprzedazy",
                 typ_korekty=2,
                 data_wystawienia=date(2027, 1, 2),
+                dzisiaj=date(2027, 1, 2),
                 srodowisko="test",
                 http=client,
             )
@@ -376,6 +380,7 @@ def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys
         return SimpleNamespace(
             faktura=SimpleNamespace(numer="FV/2026/7"),
             odmowa_kpir=None,
+            nie_dokonczono=None,
             kpir_wpis_id=3,
             rejestr_vat_id=4,
             wizualizacja=None,
@@ -842,6 +847,7 @@ def test_wykonanie_zaliczki_odmawia_gdy_korekta_zaliczki_ma_otwarta_probe(conn, 
                 przyczyna="Zwiekszenie zaliczki",
                 typ_korekty=2,
                 data_wystawienia=date(2026, 8, 25),
+                dzisiaj=date(2026, 8, 25),
                 srodowisko="test",
                 http=client,
             )

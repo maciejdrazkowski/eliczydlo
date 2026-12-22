@@ -36,7 +36,7 @@ z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót na miesiące 
 5 i 6 ustawy o VAT: deklaracje miesięczne od pierwszego miesiąca kwartału, w którym zaszła
 przyczyna, albo następnego), bo ostatnia deklaracja przed okresem jest wtedy kwartalna.
 
-JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
+JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M. Gdy za rok poprzedni nie ma żadnego wpisu sprzedaży (rejestr sprzedaży ani raport kasy), a działalność trwa od wcześniej, zero jest pewne dopiero po potwierdzeniu zerowej sprzedaży poleceniem `maly-podatnik zerowa-sprzedaz potwierdz --rok RRRR`; `zerowa-sprzedaz cofnij --rok RRRR` je cofa. Potwierdzenie nie działa, gdy za ten rok pojawi się wpis sprzedaży: wtedy liczy się ewidencja.
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
 
@@ -257,7 +257,7 @@ python -m eliczydlo jpk v7k --okres 2026-12
     UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
     generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
     nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
-    `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
+    `--uzasadnienie TEKST`, który trafia do `P_ORDZU` w pliku i do `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
     Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
     nie niesie.

@@ -83,28 +83,29 @@ def _brak_polityki_na_dzien(plik: Path, capsys) -> None:
     assert "nie ma ustalonej polityki" in capsys.readouterr().out
 
 
+def _odmowa_ustal(plik: Path, capsys, tresc: str, *dodatkowe: str) -> None:
+    """Odmowa idzie jako `BŁĄD:` i kod 1, bez śladu stosu, i nie zapisuje polityki."""
+    assert _ustal(plik, *dodatkowe) == 1
+    wyjscie = capsys.readouterr().out
+    assert wyjscie.startswith("BŁĄD: ")
+    assert tresc in wyjscie
+    _brak_polityki_na_dzien(plik, capsys)
+
+
 def test_ustal_bez_oznaczenia_uchwaly_odmawia(spolka_z_okresem: Path, capsys) -> None:
-    with pytest.raises(ValueError, match="wymaga oznaczenia uchwały"):
-        _ustal(spolka_z_okresem, "--uchwala", " ")
-    _brak_polityki_na_dzien(spolka_z_okresem, capsys)
+    _odmowa_ustal(spolka_z_okresem, capsys, "wymaga oznaczenia uchwały", "--uchwala", " ")
 
 
 def test_ustal_od_dnia_innego_niz_pierwszy_odmawia(spolka_z_okresem: Path, capsys) -> None:
-    with pytest.raises(ValueError, match="pierwszego dnia roku obrotowego"):
-        _ustal(spolka_z_okresem, "--od", "2027-03-01")
-    _brak_polityki_na_dzien(spolka_z_okresem, capsys)
+    _odmowa_ustal(spolka_z_okresem, capsys, "pierwszego dnia roku obrotowego", "--od", "2027-03-01")
 
 
 def test_ustal_dla_dnia_bez_okresu_odmawia(spolka_z_okresem: Path, capsys) -> None:
-    with pytest.raises(ValueError, match="nie ma okresu obrotowego"):
-        _ustal(spolka_z_okresem, "--od", "2028-01-01")
-    _brak_polityki_na_dzien(spolka_z_okresem, capsys)
+    _odmowa_ustal(spolka_z_okresem, capsys, "nie ma okresu obrotowego", "--od", "2028-01-01")
 
 
 def test_konto_emerytalne_spoza_analityki_405_odmawia(spolka_z_okresem: Path, capsys) -> None:
-    with pytest.raises(ValueError, match="nie jest analityką konta 405"):
-        _ustal(spolka_z_okresem, "--konto-emerytalne", "401.EMER")
-    _brak_polityki_na_dzien(spolka_z_okresem, capsys)
+    _odmowa_ustal(spolka_z_okresem, capsys, "nie jest analityką konta 405", "--konto-emerytalne", "401.EMER")
 
 
 def test_konto_emerytalne_z_analityka_405_zapisuje(spolka_z_okresem: Path) -> None:
@@ -112,6 +113,4 @@ def test_konto_emerytalne_z_analityka_405_zapisuje(spolka_z_okresem: Path) -> No
 
 
 def test_konto_emerytalne_spoza_planu_kont_odmawia(spolka_z_okresem: Path, capsys) -> None:
-    with pytest.raises(ValueError, match="nie ma w planie kont"):
-        _ustal(spolka_z_okresem, "--konto-emerytalne", "405.EMRE")
-    _brak_polityki_na_dzien(spolka_z_okresem, capsys)
+    _odmowa_ustal(spolka_z_okresem, capsys, "nie ma w planie kont", "--konto-emerytalne", "405.EMRE")

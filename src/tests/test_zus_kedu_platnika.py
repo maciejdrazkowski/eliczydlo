@@ -29,6 +29,7 @@ VI.07 898,51, VII.03 291,47, IX.02 4876,67 = 2359,30 (właściciel) + 2517,37 (A
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import sqlite3
@@ -36,6 +37,7 @@ from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -56,10 +58,11 @@ from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import place as uslugi_place
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_uslugi_ryczalt import _dodaj
-from tests.test_zus_kedu import _wpis_kpir
+from tests.test_zus_kedu import _baza, _sciezka, _wpis_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -325,6 +328,34 @@ def test_brak_zatwierdzonej_listy_za_okres_odmowa_bez_pliku(tmp_path, conn, kont
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
     assert blad.value.kod == "zus.dra_rca_brak_listy"
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-11").exists()
+
+
+def test_koniec_jedynej_umowy_po_wyplacie_dra_i_rca_za_grudzien_powstaja(tmp_path, conn, kontekst):
+    """Jedyna umowa Anny kończy się 30.11, a lista za listopad wypłacona 10.12 niesie składki z kodem tytułu. Płatnik
+    nie ma już żadnej umowy, a DRA i RCA za grudzień (miesiąc wypłaty) powstają z tej listy. Ręcznie: 6000 zł brutto,
+    składki ubezpieczonego 822,60 (9,76 % + 1,5 % + 2,45 %), płatnika 1075,80 (9,76 % + 6,5 % + 1,67 %), IV.37 =
+    1898,40. Zdrowotna (9 % od 6000 − 822,60) = 465,97. FP+FS 2,45 % i FGŚ 0,1 % = 153,00. IX.02 = 2517,37.
+    Za styczeń nikt nie jest do zgłoszenia, więc DRA odmawia z powodem, a pliku nie ma."""
+    cfg = _cfg(tmp_path)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    umowa_id = conn.execute("SELECT id FROM umowa_placowa").fetchone()[0]
+    uslugi_place.zakoncz_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-11-30")
+
+    assert uslugi_zus.wymog_dra_rca(conn, "2026-12").wymagana is True
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.liczba_osob == 1
+    assert wynik.skladki_spoleczne == Decimal("1898.40")
+    assert wynik.zdrowotna == Decimal("465.97")
+    assert wynik.fp_fs_fgsp == Decimal("153.00")
+    assert wynik.do_zaplaty == Decimal("2517.37")
+    assert _blok_rca(etree.fromstring(wynik.xml), PESEL_PRACOWNIK) is not None
+
+    assert uslugi_zus.wymog_dra_rca(conn, "2027-01").wymagana is False
+    with pytest.raises(NieprawidloweDaneError) as odmowa:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=date(2027, 1, 10))
+    assert odmowa.value.kod == "zus.dra_rca_brak_osob"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
 
 
 PESEL_DZIELO = "85010100029"  # 1985-01-01, jak w test_place_dzielo_bez_tytulu.py
@@ -747,7 +778,7 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     _profil_ryczalt(conn)
     _wlasciciel_jdg(conn)
     _anna_zatwierdzona(cfg, conn, kontekst)
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     xml = etree.fromstring(wynik.xml)
@@ -970,7 +1001,8 @@ def test_bez_osob_wymog_mowi_nie_jest_wymagana_i_odmowa_ma_ten_sam_powod(tmp_pat
     assert wymog.wymagana is False
     assert wymog.zdanie == (
         "DRA i RCA płatnika za 2026-12 nie jest wymagana: brak osób zgłoszonych, "
-        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca."
+        "bo żadna umowa z kodem tytułu nie obejmuje tego miesiąca i nie ma w nim zatwierdzonej listy "
+        "z wypłatą z kodem tytułu."
     )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -1360,12 +1392,36 @@ def _jan_caly_listopad_na_zasilku(cfg, conn, kontekst) -> int:
     )
 
 
+def _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst) -> int:
+    """Jak `_jan_caly_listopad_na_zasilku`, plus cały grudzień 2026 na zasiłku (zasiłek za grudzień, miesiąc
+    należności 2026-12). Od `eba68896e` DRA za grudzień bez zatwierdzonej listy wymaga, żeby umowa z obowiązkiem
+    w miesiącu DRA też była cały czas na zasiłku, bo inaczej program nie wie, czy płaca za grudzień nie wypadła
+    w grudniu. Zwraca id zasiłku za listopad (ten, który DRA za grudzień niesie w ZUSRSA)."""
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    zasilek_listopadowy = uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(jan, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30"),
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            jan, miesiac_naleznosci="2026-12", okres_od_tekst="2026-12-01", okres_do_tekst="2026-12-31"
+        ),
+    )
+    return zasilek_listopadowy
+
+
 def test_wszyscy_na_zasilku_dra_bez_listy_przechodzi_z_zerowymi_sumami(tmp_path, conn, kontekst):
     # Ręcznie: zasiłek płaci ZUS, więc płatnik nie odprowadza składek od tej osoby. IV.37, VI.07,
     # VII.03 i IX.02 są zerami. Jan nie ma pozycji na liście, więc nie wchodzi do RCA (ani z zerem,
-    # ani wcale); zasiłek 313 niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
+    # ani wcale); zasiłek 313 za listopad niesie ZUSRSA. DRA ma ZUSDRA z zerowymi sumami i zero osób w III.p1.
     cfg = _cfg(tmp_path)
-    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
 
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
@@ -1405,24 +1461,37 @@ def test_wszyscy_na_zasilku_z_luka_w_miesiacu_odmawia_bez_pliku(tmp_path, conn, 
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
+def test_zasilek_tylko_za_listopad_nie_wystarcza_gdy_umowa_trwa_w_grudniu(tmp_path, conn, kontekst):
+    # Jan cały listopad na zasiłku, umowa trwa dalej, a za grudzień nie ma ani listy, ani zasiłku. Program nie wie,
+    # czy płaca za grudzień nie wypadła w grudniu, więc odmawia `zus.dra_rca_brak_listy` (reguła z `eba68896e`).
+    cfg = _cfg(tmp_path)
+    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_rca_brak_listy"
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+
+
 # --- punkt 2: usuwanie zasiłku ZUS przed złożeniem DRA ------------------------------------
 
 
 def test_usuniecie_zasilku_przed_zlozeniem_dra_oznacza_plik_nieaktualny(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek_id = _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
     uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
 
-    assert _liczba_zasilkow(conn) == 0
+    # Zostaje zasiłek za grudzień (miesiąc należności 2026-12), tylko listopadowy znika.
+    assert _liczba_zasilkow(conn) == 1
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
 
 def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    zasilek_id = _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    zasilek_id = _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     polecenia.odnotuj_zlozenie_dra_rca_kedu(
         cfg,
@@ -1437,7 +1506,7 @@ def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, ko
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
     assert blad.value.kod == "place.zasilek"
-    assert _liczba_zasilkow(conn) == 1
+    assert _liczba_zasilkow(conn) == 2
     assert wynik.sciezka.exists()
 
 
@@ -1445,7 +1514,7 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
     # Plik DRA za grudzień niesie zasiłek Jana z listopada. Dopisanie zasiłku Anny za listopad zmienia treść tej DRA
     # (ZUSRSA ma nową pozycję), więc plik na dysku dostaje nazwę `.nieaktualny`, jak przy usunięciu.
     cfg = _cfg(tmp_path)
-    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    _jan_caly_listopad_i_grudzien_na_zasilku(cfg, conn, kontekst)
     wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
     anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
 
@@ -1453,7 +1522,7 @@ def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path,
         cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
     )
 
-    assert _liczba_zasilkow(conn) == 2
+    assert _liczba_zasilkow(conn) == 3
     assert not wynik.sciezka.exists()
     assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
@@ -1757,7 +1826,7 @@ def _dane_jdg_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) ->
         okres="2026-04",
         nip=NIP_TESTOWY,
         regon=None,
-        nazwa_skrocona=None,
+        nazwa_skrocona="Testowa",
         platnik_osoba=kedu_platnika.PlatnikOsoba(
             pesel=PESEL_WLASCICIEL, nazwisko="Testowy", imie="Jan", data_urodzenia=DATA_URODZENIA_WLASCICIELA
         ),
@@ -2120,7 +2189,15 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-@pytest.mark.parametrize("kod", ["05 40 00", "05 70 00", "05 90 00"])
+def test_roczne_rozliczenie_bez_dzialalnosci_w_roku_skladkowym_to_brak(tmp_path, conn):
+    # JDG od 1.03.2027 nie ma roku składkowego 2026 do rozliczenia, więc kwiecień 2027 idzie bez bloku XII.
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2027, 3, 1))
+    assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", DZIS) is None
+
+
+# Baza trzyma kod tytułu w postaci kanonicznej (sześć cyfr, bez spacji, `kody_tytulu.znormalizuj`), a `05 40 00` to
+# tylko zapis do czytania. Parametr musi być kanoniczny, inaczej CHECK w migracji 0026 odrzuci zapis.
+@pytest.mark.parametrize("kod", ["054000", "057000", "059000"])
 def test_roczne_rozliczenie_zdrowotnej_z_dzialalnosci_nie_odmawia_przez_kod(tmp_path, conn, kontekst, kod):
     # Ulga na start (05 40), preferencyjne (05 70) i Mały ZUS Plus (05 90) płacą zdrowotną z działalności, więc kod
     # tytułu nie jest powodem odmowy. Kwoty czyta księga 2025 z kartoteki zbiegu tego testu, a nie kod, więc wynik jest ten
@@ -2486,6 +2563,49 @@ def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontek
     assert _liczba_zasilkow(conn) == 8
 
 
+def test_chorobowy_liczy_okres_zasilkowy_po_osobie_a_nie_po_umowie(tmp_path, conn, kontekst):
+    # Art. 9 ust. 1 ustawy zasiłkowej: wlicza się wszystkie okresy niezdolności, bez względu na umowę tej samej osoby.
+    # Ręcznie: umowa A 1.01–30.06.2026 to 31 + 28 + 31 + 30 + 31 + 30 = 181 dni zasiłku. Na umowie B od 1.07.2026
+    # zasiłek 1–31.07 (31 dni) daje 181 + 31 = 212 > 182: odmowa. Dzień 1.07 sam daje 181 + 1 = 182, czyli dokładnie
+    # limit: wolno. Przed poprawką licznik na umowie B startował od zera i zasiłek 1–31.07 przechodził.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_a = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy",
+        obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-06-30",
+    )
+    umowa_b = _osoba(
+        cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-07-01",
+    )
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg,
+        conn,
+        kontekst,
+        umowa_a,
+        [
+            ("2026-01", "2026-01-01", "2026-01-31"),
+            ("2026-02", "2026-02-01", "2026-02-28"),
+            ("2026-03", "2026-03-01", "2026-03-31"),
+            ("2026-04", "2026-04-01", "2026-04-30"),
+            ("2026-05", "2026-05-01", "2026-05-31"),
+            ("2026-06", "2026-06-01", "2026-06-30"),
+        ],
+    )
+    assert _liczba_zasilkow(conn) == 6
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-31")]
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 6
+
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg, conn, kontekst, umowa_b, [("2026-07", "2026-07-01", "2026-07-01")]
+    )
+    assert _liczba_zasilkow(conn) == 7
+
+
 def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path, conn, kontekst):
     # Płace za listopad wypłacone 10.12.2026 (Anna, 6000 zł, umowa do 30.11) i zlecenie za grudzień wypłacone
     # 29.12.2026 (Jan, 3000 zł, umowa od 1.12): jedna DRA za grudzień. Każda umowa ma pozycję na swojej liście.
@@ -2577,6 +2697,156 @@ def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, 
     assert wynik.skladki_spoleczne == Decimal("1918.20")
 
 
+def test_przekroczenie_limitu_daje_rca_iii_b_p2_a_bez_niego_pola_nie_ma():
+    # Ręcznie: III.B p2 to tekst "2" (informacja o przekroczeniu, płatnik składek). Składki właściciela z
+    # `_wlasciciel_kwiecien` nie zmieniają się: IV.37 = p29 = 1788,29 zł, bez względu na p2.
+    osoba = _wlasciciel_kwiecien(None)
+    dane = _dane_jdg_kwiecien(None)
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(
+        dataclasses.replace(dane, osoby=(dataclasses.replace(osoba, przekroczenie_limitu=True),)),
+        katalog_xsd=KATALOG_XSD,
+    ))
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2") == "2"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA/k:III/k:B/k:p29") == "1788.29"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1788.29"
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS) == []
+
+
+def test_limit_er_w_pozycji_ustawia_przekroczenie_tylko_gdy_e_lub_r_w_zakresie():
+    # Ręcznie: podstawa społeczna 30 000,00 zł, a E i R po wyczerpaniu rocznego limitu 0,00 zł. Z E i R w zakresie to
+    # przekroczenie. Bez E i R w zakresie podstawa E i R też wynosi 0,00 zł, ale to nie jest limit: flaga zostaje False.
+    pozycja = SimpleNamespace(
+        podstawa_er=Decimal("0.00"), podstawa_spoeczna=Decimal("30000.00"),
+        emerytalne_ubezpieczonego=Decimal("0.00"), rentowe_ubezpieczonego=Decimal("0.00"),
+        chorobowe_ubezpieczonego=Decimal("600.00"), emerytalne_platnika=Decimal("0.00"),
+        rentowe_platnika=Decimal("0.00"), wypadkowe_platnika=Decimal("500.00"),
+        podstawa_zdrowotnej=Decimal("30000.00"), zdrowotna=Decimal("2700.00"),
+    )
+    z_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
+    uslugi_zus._dodaj_pozycje(z_er, pozycja, ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
+    assert z_er.przekroczenie_limitu is True
+
+    bez_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
+    uslugi_zus._dodaj_pozycje(bez_er, pozycja, ("chorobowe", "wypadkowe"))
+    assert bez_er.przekroczenie_limitu is False
+
+
+def _dane_wakacje_wlasciciela(osoby, osoby_budzetowe) -> kedu_platnika.DaneDraRca:
+    # Dane jak `_dane_jdg_kwiecien`, bez innych kwot (zasiłki, FEP, FP/FS, nieobecności), żeby IX.02 było tylko
+    # składką właściciela i jego wakacji.
+    return dataclasses.replace(
+        _dane_jdg_kwiecien(None),
+        osoby=osoby,
+        osoby_budzetowe=osoby_budzetowe,
+        fp_fs=Decimal("0.00"),
+        fgsp=Decimal("0.00"),
+        fep=Decimal("0.00"),
+        liczba_pracownikow_fep=0,
+        nieobecnosci=(),
+        zasilki_z_ubezpieczenia_chorobowego=Decimal("0.00"),
+        wynagrodzenie_od_zasilkow=Decimal("0.00"),
+        zasilki_wypadkowe=Decimal("0.00"),
+    )
+
+
+def _wlasciciel_za_siebie(**skladki: Decimal) -> kedu_platnika.OsobaRca:
+    # Raport właściciela za siebie (kod zwykły 05 10 00). Zdrowotna 9 % × 4806,00 = 432,54 zł, jak w `_wlasciciel_kwiecien`.
+    # Składki E, R, W i chorobowe zostają zerowe, gdy idą z budżetu; `skladki` nadpisuje to, co właściciel płaci sam.
+    return kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel="44051401458", kod_tytulu="051000", wymiar=None,
+        podstawa_emerytalna=Decimal("0.00"), podstawa_wypadkowa=Decimal("0.00"),
+        emerytalne_ub=skladki.get("emerytalne_ub", Decimal("0.00")),
+        rentowe_ub=skladki.get("rentowe_ub", Decimal("0.00")),
+        chorobowe_ub=skladki.get("chorobowe_ub", Decimal("0.00")),
+        emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"), wypadkowe_pl=Decimal("0.00"),
+        podstawa_zdrowotna=Decimal("4806.00"), zdrowotna=Decimal("432.54"),
+        podstawa_chorobowa=skladki.get("podstawa_chorobowa", Decimal("0.00")),
+    )
+
+
+def _raport_budzetowy_wlasciciela(**skladki: Decimal) -> kedu_platnika.OsobaRca:
+    # Raport z kodem wakacyjnym 05 14 00 (budżet, III.B p15–p18). Bez zdrowotnej: ta idzie w raporcie za siebie.
+    return kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel="44051401458", kod_tytulu="051400", wymiar=None,
+        podstawa_emerytalna=skladki.get("podstawa_emerytalna", Decimal("0.00")),
+        podstawa_chorobowa=skladki.get("podstawa_chorobowa", Decimal("0.00")),
+        podstawa_wypadkowa=skladki.get("podstawa_wypadkowa", Decimal("0.00")),
+        emerytalne_ub=Decimal("0.00"), rentowe_ub=Decimal("0.00"), chorobowe_ub=Decimal("0.00"),
+        emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"), wypadkowe_pl=Decimal("0.00"),
+        podstawa_zdrowotna=Decimal("0.00"), zdrowotna=Decimal("0.00"),
+        budzet_emerytalne=skladki.get("budzet_emerytalne", Decimal("0.00")),
+        budzet_rentowe=skladki.get("budzet_rentowe", Decimal("0.00")),
+        budzet_chorobowe=skladki.get("budzet_chorobowe", Decimal("0.00")),
+        budzet_wypadkowe=skladki.get("budzet_wypadkowe", Decimal("0.00")),
+        ma_zdrowotna=False,
+    )
+
+
+def test_wakacje_chorobowa_z_budzetu_dwa_raporty_rca_i_dra_sumuja_sie():
+    # Przykład z instrukcji ZUS (wakacje, pełny ZUS 05 10 00 → 05 14 00), przeliczony na stawki 2026 (podstawa 5652,00 zł,
+    # jak w `_wlasciciel_kwiecien`). Ręcznie: E 19,52 % = 1103,27 zł, R 8 % = 452,16 zł, chorobowe 2,45 % = 138,47 zł,
+    # wypadkowe 1,67 % = 94,39 zł; razem 1788,29 zł. Zwolnienie obejmuje wszystko, więc właściciel nie płaci nic z tego,
+    # a zdrowotna 432,54 zł idzie w jego raporcie.
+    # Oczekiwane: raport budżetowy niesie 1788,29 zł w III.B p15–p18 i p29, DRA IV.10 1103,27, IV.11 452,16, IV.12 1555,43,
+    # IV.28 138,47, IV.29 94,39, IV.30 232,86; IV.37 = 0,00; IX.02 = 432,54 (sama zdrowotna).
+    budzet = _raport_budzetowy_wlasciciela(
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_chorobowa=Decimal("5652.00"),
+        podstawa_wypadkowa=Decimal("5652.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"), budzet_wypadkowe=Decimal("94.39"),
+    )
+    dane = _dane_wakacje_wlasciciela(osoby=(_wlasciciel_za_siebie(),), osoby_budzetowe=(budzet,))
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 2
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p4") == "5652.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p15") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p16") == "452.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p18") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1788.29"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA[1]/k:III/k:C", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p29") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:C/k:p4") == "432.54"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p10") == "1103.27"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p11") == "452.16"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p28") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p29") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "232.86"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wakacje_chorobowa_placona_samodzielnie_budzet_tylko_eir_i_wypadkowa():
+    # Ten sam miesiąc, ale właściciel sam płaci chorobowe 138,47 zł (dobrowolne, poza zwolnieniem). Budżet niesie E, R i W:
+    # 1103,27 + 452,16 + 94,39 = 1649,82 zł. Raport właściciela: podstawa chorobowa 5652,00, p9 = 138,47 zł, p29 = 138,47 zł.
+    # Ręcznie: IV.37 = 138,47 (tylko składka właściciela), IV.12 = 1555,43, IV.30 = 94,39, IX.02 = 138,47 + 432,54 = 571,01 zł.
+    budzet = _raport_budzetowy_wlasciciela(
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_wypadkowa=Decimal("5652.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_wypadkowe=Decimal("94.39"),
+    )
+    za_siebie = _wlasciciel_za_siebie(chorobowe_ub=Decimal("138.47"), podstawa_chorobowa=Decimal("5652.00"))
+    dane = _dane_wakacje_wlasciciela(osoby=(za_siebie,), osoby_budzetowe=(budzet,))
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "1649.82"
+    assert xml.xpath("/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17", namespaces=NS) == []
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p5") == "5652.00"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p9") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p29") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "1555.43"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "94.39"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "138.47"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "571.01"
+
+
 def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path, conn, kontekst):
     # DRA 12/2026 złożona 15.01.2027 z datą wypełnienia z pierwszego wygenerowania (10.12.2026). Dzień później
     # ponowne wygenerowanie tych samych danych ma dać te same bajty, a nie odmowę „innego pliku”.
@@ -2599,25 +2869,375 @@ def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path
     assert ponowny.sciezka.read_bytes() == wynik.xml
 
 
-def test_jdg_wakacje_skladkowe_odmawia_dra_rca_bez_pliku(tmp_path, conn, kontekst):
-    """Wakacje składkowe właściciela JDG (art. 16 ust. 4a) mają składki z budżetu, a blok właściciela w RCA
-    nie ma kolumny budżetu, więc program odmawia przed zapisem pliku, a nie zgaduje zestawienia."""
+def _ustaw_tryb_wakacji(monkeypatch, tryb: skladki_spoleczne.SkladkiSpoleczne) -> None:
+    monkeypatch.setattr(skladki_spoleczne, "tryb_skladek_w_miesiacu", lambda conn_, miesiac: tryb)
+
+
+def _pracownik_rca(pesel: str) -> kedu_platnika.OsobaRca:
+    """Pracownik na płacy 4300 zł, kod 01 10 00 (przykład 4 instrukcji wakacyjnej). Ręcznie: E ubezpieczonego 9,76 % =
+    419,68 zł, R 1,5 % = 64,50 zł, chorobowe 2,45 % = 105,35 zł; E płatnika 419,68 zł, R płatnika 6,5 % = 279,50 zł,
+    wypadkowe płatnika 1,67 % = 71,81 zł. Razem 1360,52 zł. Zdrowotna z 3710,47 zł (4300 minus E, R i chorobowe
+    ubezpieczonego) × 9 % = 333,94 zł."""
+    return kedu_platnika.OsobaRca(
+        nazwisko="NOWAK", imie="ANNA", pesel=pesel, kod_tytulu="011000", wymiar=(1, 1),
+        podstawa_emerytalna=Decimal("4300.00"), podstawa_chorobowa=Decimal("4300.00"),
+        podstawa_wypadkowa=Decimal("4300.00"), emerytalne_ub=Decimal("419.68"),
+        rentowe_ub=Decimal("64.50"), chorobowe_ub=Decimal("105.35"),
+        emerytalne_pl=Decimal("419.68"), rentowe_pl=Decimal("279.50"), wypadkowe_pl=Decimal("71.81"),
+        podstawa_zdrowotna=Decimal("3710.47"), zdrowotna=Decimal("333.94"),
+    )
+
+
+def test_kazdy_raport_rca_osobny_zusrca_z_jednym_blokiem_iii():
+    # Przykład 4 instrukcji wakacyjnej: raport z budżetem, raport właściciela i raport pracownika to trzy osobne
+    # ZUSRCA. Wcześniej pracownik szedł do ZUSRCA właściciela jako drugi blok III, a przykłady tak nie wpisują.
+    budzet = kedu_platnika.OsobaRca(
+        nazwisko="Testowy", imie="Jan", pesel=PESEL_WLASCICIEL, kod_tytulu="051400", wymiar=None,
+        podstawa_emerytalna=Decimal("5652.00"), podstawa_chorobowa=Decimal("0.00"),
+        podstawa_wypadkowa=Decimal("5652.00"), emerytalne_ub=Decimal("0.00"), rentowe_ub=Decimal("0.00"),
+        chorobowe_ub=Decimal("0.00"), emerytalne_pl=Decimal("0.00"), rentowe_pl=Decimal("0.00"),
+        wypadkowe_pl=Decimal("0.00"), podstawa_zdrowotna=Decimal("0.00"), zdrowotna=Decimal("0.00"),
+        budzet_emerytalne=Decimal("1103.27"), budzet_rentowe=Decimal("452.16"),
+        budzet_wypadkowe=Decimal("94.39"), ma_zdrowotna=False,
+    )
+    dane = _dane_wakacje_wlasciciela(
+        osoby=(_wlasciciel_za_siebie(), _pracownik_rca(_pesel_pracownika(2))), osoby_budzetowe=(budzet,)
+    )
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+    rca = xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)
+    assert len(rca) == 3
+    assert all(len(raport.xpath("k:III", namespaces=NS)) == 1 for raport in rca)
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p1/k:p1") == "0514"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[2]/k:III/k:B/k:p1/k:p1") == "0510"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:A/k:p4") == _pesel_pracownika(2)
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:B/k:p1/k:p1") == "0110"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:B/k:p29") == "1360.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSRCA[3]/k:III/k:C/k:p4") == "333.94"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:III/k:p1") == "2"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "1360.52"
+
+
+def test_wakacje_limit_30_krotnosci_przy_osiagnieciu_w_miesiacu_p2_i_podstawa_er(tmp_path, conn, monkeypatch):
+    # Przykład 6 instrukcji wakacyjnej: limit rocznej podstawy E i R osiągnięty w grudniu, zostaje 2 720,00 zł.
+    # Ręcznie: E 2 720 × 19,52 % = 530,94 zł, R 2 720 × 8 % = 217,60 zł, chorobowe 4 694,40 × 2,45 % = 115,01 zł,
+    # wypadkowe 4 694,40 × 1,67 % = 78,40 zł; razem 941,95 zł, z budżetu. Raport z budżetem niesie p2 = 2 i podstawę
+    # E/R po limicie (p4); raport właściciela za siebie p2 nie niesie. IV.37 = 0,00, IX.02 = zdrowotna 432,54 zł.
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn)
-    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
-    podatki_ubezpieczenie.zapisz_ulge(
-        conn,
-        okres_ubezpieczenia_id=okres_id,
-        rodzaj="wakacje_skladkowe",
-        obowiazuje_od=date(2026, 12, 1),
-        obowiazuje_do=date(2026, 12, 31),
-        podstawa_prawna="art. 17a ustawy o systemie ubezpieczeń społecznych",
-    )
-    _anna_zatwierdzona(cfg, conn, kontekst)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("530.94"), rentowe=Decimal("217.60"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), budzet_emerytalne=Decimal("530.94"), budzet_rentowe=Decimal("217.60"),
+        budzet_chorobowe=Decimal("115.01"), budzet_wypadkowe=Decimal("78.40"),
+        er_po_limicie=Decimal("2720.00"),
+    ))
 
-    with pytest.raises(NieprawidloweDaneError, match="wakacje składkowe") as blad:
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p2") == "2"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p4") == "2720.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p5") == "4694.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p6") == "4694.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p15") == "530.94"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p16") == "217.60"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p17") == "115.01"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p18") == "78.40"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "941.95"
+    assert len(etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS)) == 1
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p12") == "748.54"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p30") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IX/k:p2") == "432.54"
+
+
+def test_wakacje_limit_30_krotnosci_w_poprzednim_miesiacu_zero_er_i_p2(tmp_path, conn, monkeypatch):
+    # Przykład 5 instrukcji wakacyjnej: limit osiągnięty w październiku, więc w grudniu E i R są zerowe. Ręcznie:
+    # chorobowe 4 694,40 × 2,45 % = 115,01 zł, wypadkowe 4 694,40 × 1,67 % = 78,40 zł, razem 193,41 zł z budżetu.
+    # Raport z budżetem ma p2 = 2 i nie ma p4, p15 ani p16.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("0.00"), rentowe=Decimal("0.00"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), budzet_chorobowe=Decimal("115.01"), budzet_wypadkowe=Decimal("78.40"),
+        er_po_limicie=Decimal("0.00"),
+    ))
+
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p2") == "2"
+    assert len(etree.fromstring(wynik.xml).xpath("/k:KEDU/k:ZUSRCA/k:III/k:B/k:p2", namespaces=NS)) == 1
+    for pole in ("p4", "p15", "p16"):
+        assert not etree.fromstring(wynik.xml).xpath(f"/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:{pole}", namespaces=NS)
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSRCA[1]/k:III/k:B/k:p29") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p21") == "193.41"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p3") == "0.00"
+    assert _pole(etree.fromstring(wynik.xml), "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "0.00"
+
+
+def test_zwykly_miesiac_z_pracownikiem_niesie_jeden_zusrca_z_dwoma_blokami_iii():
+    # Miesiąc bez wakacji: układ jak przed rundą 8, czyli jeden ZUSRCA z blokami III właściciela (id 1) i
+    # pracownika (id 2). EWD 2.27 (tabele 9 i 10) i XSD t_RCA dopuszczają kilka bloków III w jednym raporcie. Osobny
+    # ZUSRCA na każdą parę wraca tylko w miesiącu wakacji. Ręcznie: właściciel E 1103,27 + R 452,16 + chorobowe 138,47
+    # + wypadkowe 94,39 = 1788,29 zł; pracownik 1360,52 zł (jak w `_pracownik_rca`); IV.37 = 1788,29 + 1360,52 = 3148,81 zł.
+    dane = dataclasses.replace(
+        _dane_jdg_kwiecien(None),
+        osoby=(_wlasciciel_kwiecien(None), _pracownik_rca(_pesel_pracownika(2))),
+    )
+
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    assert xml.xpath("/k:KEDU/k:ZUSRCA/k:III/@id_bloku", namespaces=NS) == ["1", "2"]
+    assert _pole(_blok_rca(xml, PESEL_WLASCICIEL), "k:B/k:p29") == "1788.29"
+    assert _pole(_blok_rca(xml, _pesel_pracownika(2)), "k:B/k:p29") == "1360.52"
+    assert _pole(xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p37") == "3148.81"
+
+
+def test_zwykly_miesiac_limit_30_krotnosci_niesie_p2_p4_i_p29_wlasciciela(tmp_path, conn, monkeypatch):
+    # Grudzień 2026 bez wakacji: właściciel JDG wyczerpuje roczny limit 30-krotności w tym miesiącu, zostaje 2 720,00 zł
+    # E i R (kwota z przykładu 6 instrukcji). Ręcznie: E 2 720 × 19,52 % = 530,94 zł, R 2 720 × 8 % = 217,60 zł,
+    # chorobowe 4 694,40 × 2,45 % = 115,01 zł, wypadkowe 4 694,40 × 1,67 % = 78,40 zł; p29 = 941,95 zł.
+    # III.B p2 = 2 (pole 02: płatnik przekazuje informację o przekroczeniu), p4 = podstawa E i R po limicie.
+    # Bez poprawki p2 w raporcie za siebie nie powstaje, bo `_platnik_jdg` nie ustawia flagi poza wakacjami.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("530.94"), rentowe=Decimal("217.60"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"), er_po_limicie=Decimal("2720.00"),
+    ))
+
+    # Bez pracowników `dra_rca_kedu_platnika` odmawia wymogiem; ta sama dana (`_dane_platnika`) idzie do `buduj_xml`.
+    dane, _uwaga = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    assert len(xml.xpath("/k:KEDU/k:ZUSRCA", namespaces=NS)) == 1
+    blok = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert _pole(blok, "k:B/k:p1/k:p1") == "0510"
+    assert _pole(blok, "k:B/k:p2") == "2"
+    assert _pole(blok, "k:B/k:p4") == "2720.00"
+    assert _pole(blok, "k:B/k:p5") == "4694.40"
+    assert _pole(blok, "k:B/k:p6") == "4694.40"
+    assert _pole(blok, "k:B/k:p7") == "530.94"
+    assert _pole(blok, "k:B/k:p8") == "217.60"
+    assert _pole(blok, "k:B/k:p9") == "115.01"
+    assert _pole(blok, "k:B/k:p10") == "78.40"
+    assert _pole(blok, "k:B/k:p29") == "941.95"
+
+
+def test_zwykly_miesiac_bez_przekroczenia_nie_niesie_p2_a_p4_to_pelna_podstawa(tmp_path, conn, monkeypatch):
+    # Ten sam właściciel w miesiącu bez przekroczenia limitu: p2 nie ma, p4 = pełna podstawa 4 694,40 zł.
+    # Ręcznie: E 916,35 zł (19,52 %), R 375,55 zł (8 %), chorobowe 115,01 zł, wypadkowe 78,40 zł; p29 = 1 485,31 zł
+    # (jak w przykładzie 1 instrukcji: 1.485,31 zł). Test pilnuje, że zwykły miesiąc nie dostaje p2 z poprawki.
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _ustaw_tryb_wakacji(monkeypatch, skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000", podstawa=Decimal("4694.40"), podstawa_chorobowej=Decimal("4694.40"),
+        emerytalne=Decimal("916.35"), rentowe=Decimal("375.55"), chorobowe=Decimal("115.01"),
+        wypadkowe=Decimal("78.40"),
+    ))
+
+    dane, _uwaga = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
+    xml = etree.fromstring(kedu_platnika.buduj_xml(dane, katalog_xsd=KATALOG_XSD))
+
+    blok = _blok_rca(xml, PESEL_WLASCICIEL)
+    assert blok.xpath("k:B/k:p2", namespaces=NS) == []
+    assert _pole(blok, "k:B/k:p4") == "4694.40"
+    assert _pole(blok, "k:B/k:p29") == "1485.31"
+
+
+# --- Wakacje składkowe a DRA właściciela ---
+
+
+def _budzet_wakacje_wlasciciela() -> skladki_spoleczne.SkladkiSpoleczne:
+    """Miesiąc wakacji składkowych właściciela na pełnym ZUS: składki za wszystkie ubezpieczenia finansuje budżet.
+    Ta sama kwota co w `test_dra_wakacje_skladkowe_bez_pracownikow_daje_plik_z_dwoma_rca`."""
+    return skladki_spoleczne.SkladkiSpoleczne(
+        kod_tytulu="051000",
+        podstawa=Decimal("5652.00"),
+        podstawa_chorobowej=Decimal("5652.00"),
+        emerytalne=Decimal("1103.27"),
+        rentowe=Decimal("452.16"),
+        chorobowe=Decimal("138.47"),
+        wypadkowe=Decimal("94.39"),
+        budzet_emerytalne=Decimal("1103.27"),
+        budzet_rentowe=Decimal("452.16"),
+        budzet_chorobowe=Decimal("138.47"),
+        budzet_wypadkowe=Decimal("94.39"),
+    )
+
+
+def test_dra_sprawdza_okres_i_platnika_zanim_rozpozna_wakacje(tmp_path, monkeypatch):
+    """Wakacje rozpoznaje się dopiero po sprawdzeniach z `_zbuduj_dra`. Spy na `wakacje_wlasciciela` wybucha,
+    więc test pada, gdyby wakacje liczono przed okresem, regułami i danymi płatnika. Wtedy odmowa szłaby przez tryb
+    składek: innym wyjątkiem i innym komunikatem. Bez poprawki ten test jest czerwony."""
+    _plik_config, cfg, conn = _baza(tmp_path, platnik=False)
+
+    def _nie_wolno(*_args, **_kwargs):
+        raise AssertionError("wakacje rozpoznane przed sprawdzeniami DRA")
+
+    monkeypatch.setattr(uslugi_zus, "wakacje_wlasciciela", _nie_wolno)
+    try:
+        with pytest.raises(KonfiguracjaError):
+            uslugi_zus.dra_kedu(cfg, conn, "2026-06", dzis=DZIS)
+        with pytest.raises(NieprawidloweDaneError, match="PESEL"):
+            uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+        with pytest.raises(NieprawidloweDaneError, match="PESEL"):
+            uslugi_zus.skladki_zus_wlasciciela_do_zaplaty(cfg, conn, "2026-09", DZIS)
+    finally:
+        conn.close()
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_odnotowanie_dra_wakacji_idzie_droga_platnika(tmp_path, monkeypatch):
+    """W miesiącu wakacji plik DRA to komplet płatnika (dwa RCA), więc odnotowanie idzie przez
+    `odnotuj_zlozenie_dra_rca` z SHA-256 z wydruku i wpisuje się do rejestru. Bez poprawki odmawia zawsze
+    (`zus.dra_platnika_inna_droga`), bo plik płatnika już leży na dysku, i nie zostawia wpisu."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+        oznacz_podmiot(conn)
+        id_wpisu = polecenia.odnotuj_zlozenie_dra_kedu(
+            cfg, conn, "2026-12", kontekst=kontekst_testowy(), zlozono="2027-01-15",
+            identyfikator=None, oczekiwany_sha256=wynik.sha256,
+        )
+        skroty = {z.sha256_pliku for z in uslugi_zlozenia.lista(conn, kanal="zus_dra", okres="2026-12")}
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert isinstance(id_wpisu, int)
+    assert wynik.sha256 in skroty
+
+
+def test_usuniecie_wakacji_po_komplecie_platnika_chowa_jego_plik(tmp_path):
+    """Usunięcie ulgi po komplecie: niezłożony plik płatnika za ten miesiąc dostaje `.nieaktualny` po zapisie
+    DRA właściciela. Stary komplet nie może zostać pod swoją nazwą i wyglądać jak bieżący."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    komplet = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    komplet.parent.mkdir(parents=True, exist_ok=True)
+    komplet.write_bytes(b"komplet platnika z wakacjami")
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraKedu)
+    assert not komplet.exists()
+    assert komplet.with_name(komplet.name + ".nieaktualny").read_bytes() == b"komplet platnika z wakacjami"
+
+
+def test_wakacje_wpisane_po_dra_wlasciciela_chowaja_jej_plik(tmp_path, monkeypatch):
+    """Wpisanie wakacji po DRA: plik właściciela za ten miesiąc, zapisany bez budżetu, dostaje `.nieaktualny`
+    po zapisie kompletu płatnika (dwa RCA)."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    wlasciciel = _sciezka(cfg, "2026-12")
+    wlasciciel.parent.mkdir(parents=True, exist_ok=True)
+    wlasciciel.write_bytes(b"dra wlasciciela bez wakacji")
+    _ustaw_tryb_wakacji(monkeypatch, _budzet_wakacje_wlasciciela())
+    try:
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    finally:
+        conn.close()
+    assert isinstance(wynik, uslugi_zus.PlikDraRcaKedu)
+    assert not wlasciciel.exists()
+    assert wlasciciel.with_name(wlasciciel.name + ".nieaktualny").read_bytes() == b"dra wlasciciela bez wakacji"
+    assert wynik.sciezka.exists()
+
+
+def test_zlozony_plik_drugiej_drogi_zostaje_pod_swoja_nazwa(tmp_path):
+    """Złożony komplet płatnika nie dostaje `.nieaktualny` po porządkowaniu drugiej drogi. Porządkowanie
+    wołane wprost, bo przy złożonym komplecie sam zapis DRA właściciela odmawia wcześniej (`już złożona`)."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    komplet = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    komplet.parent.mkdir(parents=True, exist_ok=True)
+    komplet.write_bytes(b"zlozony komplet")
+    try:
+        uslugi_zlozenia.odnotuj(
+            conn, kontekst=kontekst_testowy(), kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-09",
+            zlozono="2026-10-20 10:00", plik_zlozony=komplet,
+        )
+        uslugi_zus._przenies_druga_droge_nieaktualny(cfg, conn, "2026-09", zapisano_platnika=False)
+    finally:
+        conn.close()
+    assert komplet.read_bytes() == b"zlozony komplet"
+    assert not komplet.with_name(komplet.name + ".nieaktualny").exists()
+
+
+def test_jdg_z_lista_tylko_bez_tytulu_nie_odmawia_dra_wlasciciela(tmp_path, conn, kontekst):
+    """W JDG zatwierdzona lista z samą umową o dzieło bez tytułu nie zamyka DRA płatnika, bo blok właściciela
+    dokłada się niżej. Odmowa `zus.dra_rca_bez_tytulu` zostaje tylko dla spółki. Test idzie całą drogą do pliku:
+    umowa bez tytułu nie wchodzi do RCA, więc w deklaracji jest jedna osoba, właściciel."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.sciezka.exists()
+    assert wynik.liczba_osob == 1
+
+
+def _podstaw_blad_nazwy(monkeypatch, nazwa_starego: str) -> None:
+    """Zmiana nazwy na `.nieaktualny` nie udaje się tylko dla starego pliku (`OSError`); reszta idzie do prawdziwej funkcji."""
+    oryginalna = uslugi_zus.oznacz_plik_nieaktualny
+
+    def _podstawiona(sciezka, *, nadpisz_poprzedni):
+        if sciezka.name == nazwa_starego:
+            raise OSError("plik zablokowany przez inny program")
+        return oryginalna(sciezka, nadpisz_poprzedni=nadpisz_poprzedni)
+
+    monkeypatch.setattr(uslugi_zus, "oznacz_plik_nieaktualny", _podstawiona)
+
+
+def test_dra_wlasciciela_bez_zmiany_nazwy_pliku_platnika_zostawia_nowy_plik(tmp_path, monkeypatch):
+    """Zmiana nazwy starego pliku drugiej drogi nie udaje się (podstawiony `OSError`): nowy plik właściciela
+    zostaje pod swoją nazwą, a odmowa wskazuje stary plik płatnika jako nieaktualny. Wcześniej błąd szedł przez
+    `except` wokół zapisu, więc nowy plik dostawał `.nieaktualny`."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    stary = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-09")
+    stary.parent.mkdir(parents=True, exist_ok=True)
+    stary.write_bytes(b"komplet platnika sprzed zmiany")
+    _podstaw_blad_nazwy(monkeypatch, stary.name)
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    finally:
+        conn.close()
+    assert blad.value.kod == "zus.dra_druga_droga"
+    assert stary.name in str(blad.value)
+    assert stary.exists()
+    nowy = uslugi_zus.sciezka_pliku(cfg, "2026-09")
+    assert nowy.exists()
+    assert not nowy.with_name(nowy.name + ".nieaktualny").exists()
+
+
+def test_dra_platnika_bez_zmiany_nazwy_pliku_wlasciciela_zostawia_nowy_plik(tmp_path, conn, kontekst, monkeypatch):
+    """Ta sama reguła z drugiej strony: nieudana zmiana nazwy starego pliku właściciela nie oznacza nowego
+    pliku DRA płatnika jako nieaktualnego, a odmowa wskazuje stary plik."""
+    _profil_liniowy(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+    _wlasciciel_jdg(conn)
+    _anna_zatwierdzona(cfg, conn, kontekst)
+    stary = uslugi_zus.sciezka_pliku(cfg, "2026-12")
+    stary.parent.mkdir(parents=True, exist_ok=True)
+    stary.write_bytes(b"dra wlasciciela sprzed zmiany")
+    _podstaw_blad_nazwy(monkeypatch, stary.name)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
 
-    assert blad.value.kod == "zus.dra_kedu"
-    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
+    assert blad.value.kod == "zus.dra_druga_droga"
+    assert stary.name in str(blad.value)
+    assert stary.exists()
+    nowy = uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12")
+    assert nowy.exists()
+    assert not nowy.with_name(nowy.name + ".nieaktualny").exists()

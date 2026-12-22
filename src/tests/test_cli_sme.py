@@ -7,6 +7,7 @@ faktura 4 250,00 zł = 1 000,00 euro. Limit obrotu UE 100 000 euro (art. 113a us
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_sme import _zapisz_xml_sme
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
 
@@ -86,7 +88,7 @@ def _przygotuj_firme(repo: Path) -> None:
 
 def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
     """Jedna faktura sprzedaży do DE w euro: obrót UE roku bez kursu, bo euro idzie wprost.
-    Rejestru VAT nie zasilam: obrotowi SME nie jest potrzebny, a zw do DE bez XML rejestr odmawia."""
+    Rejestru VAT nie zasilam: obrotowi SME nie jest potrzebny. Zwolnienie SME idzie z XML (P_19C), więc faktura dostaje XML."""
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         db.migruj(conn)
@@ -98,6 +100,9 @@ def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
             (netto, faktura_id),
         )
         conn.commit()
+        _zapisz_xml_sme(
+            conn, faktura_id, numer="FV/2027/1", dzien=date(2027, 5, 31), kraj="DE", netto=netto, waluta="EUR"
+        )
     finally:
         conn.close()
 

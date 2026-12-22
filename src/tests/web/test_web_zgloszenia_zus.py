@@ -1,12 +1,11 @@
 """Zgłoszenia ZUS w KEDU 5.7 na stronie (ekran „Osoby i umowy”, sekcja „Zgłoszenia ZUS”).
 
 `POST /kartoteka-placowa/zgloszenie-zus` woła ten sam adapter co okno (`zapisz_zgloszenie_zus`), a przez niego usługę
-`zgloszenie_zus`, którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i
-`zus zgloszenie-platnika`. Plik leży w `dane/eksport/`; wydruk pokazuje SHA-256 bez PESEL-u i nazwiska. Każdy zapisany
+`zgloszenie_zus`, którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika`. Plik leży w `dane/eksport/`; wydruk pokazuje SHA-256 bez PESEL-u i nazwiska. Każdy zapisany
 plik ma wpis `zgloszenie_zus_zapisane` w dzienniku. `POST /kartoteka-placowa/zgloszenie-zus/pobierz` oddaje plik
 zapisany na nowo; inny SHA-256 niż na wydruku to 409. PESEL płatnika jest zmyślony (dane testowe ZUS).
 
-Forma prawna: ZUA właściciela tylko w JDG, ZUA pracownika z umowy w obu formach, ZPA tylko w spółce.
+Forma prawna: ZUA właściciela tylko w JDG, ZUA pracownika z umowy w obu formach. ZPA nie ma w programie.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ def _data_urodzenia_z_peselu(podmiot_web: Path, forma_prawna: str) -> None:
     podmiot_web.write_bytes(tekst.encode("utf-8"))
 
 
-def _platnik(conn) -> None:
+def _platnik(conn, *, zakres: tuple[str, ...] = ("zdrowotne",)) -> None:
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Platnikowy", pesel=PESEL_TESTOWY, rola="wlasciciel"
     )
@@ -56,7 +55,7 @@ def _platnik(conn) -> None:
         obowiazuje_od=date(2026, 7, 14),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
         podstawa_deklarowana=None,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
@@ -81,7 +80,8 @@ def _bez_danych_osobowych(tekst: str) -> None:
 def test_zua_wlasciciela_na_stronie_pokazuje_plik_sha256_i_wydruk_jak_w_cli(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, podmiot_web, capsys
 ):
-    _platnik(baza_ksiegowa)
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    _platnik(baza_ksiegowa, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
 
@@ -137,7 +137,7 @@ def test_zpa_w_spolce_odmawia_z_nip8_bez_pliku_i_wpisu(klient, csrf_sesji, ustaw
 
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    _platnik(baza_ksiegowa)
+    _platnik(baza_ksiegowa, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne"))
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     assert _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba="wlasciciel").status_code == 200
@@ -182,6 +182,8 @@ def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_s
     assert odp.status_code == 200
     assert f'action="{URL_ZGLOSZENIA}"' in odp.text
     assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
+    assert 'value="ZPA"' not in odp.text
+    assert 'name="data_wpisu"' not in odp.text
     assert "ZPA (zgłoszenie płatnika spółki)" not in odp.text
 
 

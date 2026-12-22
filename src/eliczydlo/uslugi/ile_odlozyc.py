@@ -89,6 +89,7 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.profil_cit_nieustalony",
         "podatki.cit_dzien_poza_okresem",
         "podatki.cit_brak_potwierdzenia_stawki",
+        "podatki.cit_status_niepotwierdzony_na_rok",
         "podatki.cit_kurs_nie_z_dnia_przepisu",
         "podatki.cit_forma_ryczalt",
         "podatki.cit_brak_odpowiedzi_art38ae",
@@ -399,7 +400,10 @@ def _pit_i_zdrowotna_miesiaca(
                 "działalność, nie spółka"
             ),
         )
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    try:
+        koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, conn, okres)
+    except KpirError as blad:
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
     if koniec_dzialalnosci is not None:
         if uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is None:
             # Za miesiąc po końcu działalności PIT i składka to prawdziwe zero, nie brak wiedzy: nic nie należy.
@@ -596,7 +600,10 @@ def _zaliczka_miesiaca(
         if blad.kod != "podatki.brak_profilu":
             raise
         raise _NieznanaMiesiaca(str(blad)) from blad
-    koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, okres)
+    try:
+        koniec_dzialalnosci = zakonczenie_przed_okresem(cfg, conn, okres)
+    except KpirError as blad:
+        raise _NieznanaMiesiaca(str(blad)) from blad
     try:
         wynik = uslugi_podatki.dane_zaliczki(
             cfg, conn, okres if koniec_dzialalnosci is None else koniec_dzialalnosci.strftime("%Y-%m")
@@ -625,12 +632,17 @@ def _miesiace_zakresu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_
     if cfg.data_rozpoczecia.year > rok:
         return []
     start = cfg.data_rozpoczecia.month if cfg.data_rozpoczecia.year == rok else 1
-    return [
-        okres
-        for okres in (f"{rok}-{m:02d}" for m in range(start, do_m + 1))
-        if zakonczenie_przed_okresem(cfg, okres) is None
-        or uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None
-    ]
+    okresy = [f"{rok}-{m:02d}" for m in range(start, do_m + 1)]
+    try:
+        return [
+            okres
+            for okres in okresy
+            if zakonczenie_przed_okresem(cfg, conn, okres) is None
+            or uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres) is not None
+        ]
+    except KpirError:
+        # Rozjazd daty końca: każdy miesiąc idzie do `_zaliczka_miesiaca`, które odmawia z obiema datami.
+        return okresy
 
 
 def _vat_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Decimal | None, str]:

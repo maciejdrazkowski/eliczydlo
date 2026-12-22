@@ -26,7 +26,8 @@ Odmowy (wyjątek, nie cicha pozycja):
 
 WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi do
 pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
-odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tropem.
+wymienia ją w ostrzeżeniu; odmawia tylko wtedy, gdy poza takimi dostawami nie ma żadnej
+pozycji. Korekta do takiej faktury idzie tym samym tropem.
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -71,7 +72,7 @@ class StanInformacji:
     pozycje: dict[Klucz, int]
     ostrzezenia: tuple[str, ...] = field(default=())
     #: Dostawy WDT z numerem VAT UE nabywcy, które wypadły z okresu (brak dowodu wywozu), i ich korekty.
-    #: Nie są pozycjami: `generuj` odmawia, dopóki takie wiersze są, a `informacja_wymagana` je liczy.
+    #: Nie są pozycjami: `generuj` podaje je w ostrzeżeniach, a `informacja_wymagana` je liczy.
     wykluczone: tuple[str, ...] = field(default=())
 
 
@@ -198,13 +199,13 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             "krajową (rejestr-vat przemieszczenie-stawka)."
         )
 
-    # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz dostaje wartość 1 jako
-    # znacznik obecności. Okres to miesiąc wysyłki.
+    # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz niesie obecność (1), a druga
+    # wysyłka tego samego nabywcy w tym miesiącu nie zmienia pozycji. Okres to miesiąc wysyłki.
     for kraj, nr_nabywcy in conn.execute(
         "SELECT kraj, nr_vat_nabywcy FROM rejestr_vat_call_off WHERE substr(data_wysylki, 1, 7) = ? AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
-        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
+        _ustaw_obecnosc(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA))
 
     # Powrót towaru z magazynu call-off (art. 13l ust. 2) to osobna pozycja grupy 4 z P_Cd = 2 za miesiąc
     # powrotu (art. 100 ust. 3 pkt 2). Pozycja wysyłki z jej miesiąca zostaje bez zmian, bo powrot dotyczy
@@ -215,7 +216,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         "WHERE z.rodzaj = 'powrot' AND substr(z.data, 1, 7) = ? AND z.anulowany_powod IS NULL AND c.anulowany_powod IS NULL ORDER BY z.id",
         (okres,),
     ).fetchall():
-        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
+        _ustaw_obecnosc(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT))
 
     ostrzezenia: list[str] = list(wykluczone)
     pozycje: dict[Klucz, int] = {}
@@ -228,15 +229,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
                 "okresu pierwotnego przez VAT-UEK, nie ujemną pozycją tego okresu.",
                 kod="vat_ue.ujemna_pozycja",
             )
-        kwota = zaokr_do_zlotych(suma)
-        if kwota == 0:
+        kwota_zl = zaokr_do_zlotych(suma)
+        if kwota_zl == 0:
             ostrzezenia.append(
                 f"Pozycja {klucz[0]} {klucz[1]} {klucz[2]} za {okres} ma sumę {suma} zł "
                 "i po zaokrągleniu do pełnych złotych daje 0: nie wchodzi do informacji. "
                 "Sprawdź, czy kwota jest właściwa."
             )
             continue
-        pozycje[klucz] = kwota
+        pozycje[klucz] = kwota_zl
     return StanInformacji(
         okres=okres, pozycje=pozycje, ostrzezenia=tuple(ostrzezenia), wykluczone=tuple(wykluczone)
     )
@@ -278,3 +279,9 @@ def _korzen(conn: sqlite3.Connection, faktura_id: int) -> tuple[int, str]:
 
 def _dodaj(sumy: dict[Klucz, Decimal], klucz: Klucz, kwota: Decimal) -> None:
     sumy[klucz] = sumy.get(klucz, Decimal("0")) + kwota
+
+
+def _ustaw_obecnosc(sumy: dict[Klucz, Decimal], klucz: Klucz) -> None:
+    """Pozycja call-off nie ma kwoty w XML, tylko obecność. Kolejna wysyłka albo powrót tego samego
+    nabywcy w okresie zostaje wartością 1, a nie sumą, bo inaczej zmiana liczby wysyłek wyglądałaby na korektę."""
+    sumy[klucz] = Decimal(1)

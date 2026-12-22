@@ -773,11 +773,14 @@ class _StatusOsobyDialog(QDialog):
         self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
         self._prawo = _combo(_PRAWO_EMERYTURY_RENTY)
         self._stopien = _combo(_STOPIEN_NIEPELNOSPRAWNOSCI)
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD, pierwszy dzień miesiąca")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("PESEL:", self._pesel)
         uklad_formularza.addRow("Emerytura lub renta:", self._prawo)
         uklad_formularza.addRow("Niepełnosprawność:", self._stopien)
+        uklad_formularza.addRow("Obowiązuje od:", self._od)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -797,6 +800,8 @@ class _StatusOsobyDialog(QDialog):
             brakujace.append("emerytura lub renta")
         if _wybrane(self._stopien) is None:
             brakujace.append("niepełnosprawność")
+        if not self._od.text().strip():
+            brakujace.append("obowiązuje od")
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -807,6 +812,7 @@ class _StatusOsobyDialog(QDialog):
             "pesel_tekst": self._pesel.text().strip(),
             "prawo_emerytury_renty": _wybrane(self._prawo),
             "stopien_tekst": _wybrane(self._stopien),
+            "od_dnia_tekst": self._od.text().strip(),
         }
 
 
@@ -1093,7 +1099,7 @@ class EkranKartotekaPlacowa(QWidget):
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
 
-        # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy, ZPA tylko dla spółki.
+        # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy.
         self.panel_zgloszenia_zus = PanelZgloszeniaZus(cfg, watek)
 
         self._przycisk_dodaj_umowe = QPushButton("+ Dodaj umowę…")

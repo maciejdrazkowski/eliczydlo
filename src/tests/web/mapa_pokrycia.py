@@ -147,8 +147,12 @@ MAPA: dict[str, Wpis] = {
     "uzupelnij_kurs_zakupu": Wpis("faktury_zakup", "2"),
     # Faktury VAT RR (art. 116 ustawy o VAT): rolnik, wystawienie i zapłata na ekranie zakupów.
     "dodaj_rolnika_rr": Wpis("faktury_zakup", "2"),
+    "zmien_rolnika_rr": Wpis("faktury_zakup", "2"),
     "wystaw_fakture_rr": Wpis("faktury_zakup", "2"),
     "zaplac_fakture_rr": Wpis("faktury_zakup", "2"),
+    "cofnij_zaplate_rr": Wpis("faktury_zakup", "2"),
+    "skoryguj_fakture_rr": Wpis("faktury_zakup", "2"),
+    "rozlicz_korekte_rr": Wpis("faktury_zakup", "2"),
     "wystaw_wezwanie_do_zaplaty": Wpis("faktury_sprzedaz", "2"),
     "pomin_fakture_zakupu": Wpis("faktury_zakup", "2"),
     "oznacz_zakup_jako_reprezentacje": Wpis("faktury_zakup", "2"),
@@ -220,7 +224,7 @@ MAPA: dict[str, Wpis] = {
     "usun_ulge_pit36": Wpis("podatki", "3"),
     # --- plik DRA w KEDU 5.7 i odnotowanie jego złożenia ---
     "zapisz_dra_kedu": Wpis("podatki", "3"),
-    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA, ZPA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
+    # Zgłoszenia ZUS (ZUA, ZZA, ZWUA) w kartotece „Osoby i umowy”, dla każdej formy; okno i strona wołają tę samą usługę.
     "zapisz_zgloszenie_zus": Wpis("kartoteka_placowa", "5"),
     "odnotuj_zlozenie_dra_kedu": Wpis("podatki", "3"),
     "oznacz_kontrole_zakonczona": Wpis("kontrola_miesiaca", "3"),
@@ -289,6 +293,7 @@ MAPA: dict[str, Wpis] = {
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
@@ -328,15 +333,19 @@ MAPA: dict[str, Wpis] = {
     # --- etap: kartoteki, księgi handlowe, centrum ---
     "zapisz_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "potwierdz_kurs_malego_podatnika": Wpis("profile_podatkowe", "5"),
+    "potwierdz_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
+    "cofnij_zerowa_sprzedaz_vat": Wpis("profile_podatkowe", "5"),
     "zapisz_podstawe_zaliczek_uproszczonych": Wpis("profile_podatkowe", "5"),
     "zaplanuj_zmiane_profilu_podatkowego": Wpis("profile_podatkowe", "5"),
     "popraw_profil_podatkowy": Wpis("profile_podatkowe", "5"),
     "ustaw_metode_kasowa_profilu": Wpis("profile_podatkowe", "5"),
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
+    "wznow_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
     "zakoncz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "anuluj_zakonczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     "zapisz_doreczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
@@ -353,6 +362,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_pismo_organu": Wpis("korespondencja_urzedu", "5"),
     "zapisz_odbior_pisma": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_schemat": Wpis("korespondencja_urzedu", "5"),
+    "zapisz_mdr_otrzymano": Wpis("korespondencja_urzedu", "5"),
     "zapisz_mdr_stosowanie": Wpis("korespondencja_urzedu", "5"),
     "zapisz_przekazanie_mdr": Wpis("korespondencja_urzedu", "5"),
     "ustaw_podmiot_powiazany_kontrahenta": Wpis("profile_podatkowe", "5"),
@@ -417,6 +427,7 @@ MAPA: dict[str, Wpis] = {
     "usun_wpis_wspolnika": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
+    "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),

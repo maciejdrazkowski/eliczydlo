@@ -70,6 +70,7 @@
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
     <label>Dzień otwarcia <input type="date" name="data" required></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <label>Koniec przyjętego roku obrotowego, RRRR-MM-DD (tylko gdy program o niego poprosi) <input type="text" name="koniec_roku" autocomplete="off"></label>
     <label>Potwierdzenie: wpisz dokładnie „OTWORZ LIKWIDACJE” i dzień otwarcia (np. OTWORZ LIKWIDACJE 2027-09-30) <input type="text" name="potwierdzenie" required autocomplete="off"></label>
     <button class="przycisk" type="submit">Otwórz likwidację</button>
   </form>
@@ -123,12 +124,23 @@
     <button class="przycisk" type="submit">Usuń wybrany okres</button>
   </form>
   {% endif %}
+  {% if opcje_zawieszen %}
+  <form method="post" action="/skrzynka/zawieszenie/wznow" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wznow_zawieszenia }}">
+    {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+    <label>Pierwszy dzień wykonywania działalności <input type="date" name="data_wznowienia" required></label>
+    <button class="przycisk" type="submit">Wznów wybrany okres</button>
+  </form>
+  {% endif %}
   <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
     <label>Zawieszenie od <input type="date" name="od" required></label>
     <label>Zawieszenie do <input type="date" name="do"></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <p class="przytlumiony">{{ warunek_art_22 }}</p>
+    <label>Urlopy pracowników (art. 22 ust. 2: nr umowy=rodzaj, np. 3=wychowawczy) <input type="text" name="urlopy"></label>
     <button class="przycisk" type="submit">Zapisz zawieszenie</button>
   </form>
 </section>
@@ -248,7 +260,7 @@
     <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th><th>Akcja</th></tr></thead>
     <tbody>
     {% for o in obnizenia_vat %}
-    <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 deklaracji {{ o.p_51 }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
+    <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 {{ o.p_51 }} zł, a Z {{ o.zobowiazanie }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
       <td>
         <details><summary>Usuń wpis obniżenia nr {{ o.id }}</summary>
         <form method="post" action="/skrzynka/rachunek/obnizenie/usun" class="w-wierszu">

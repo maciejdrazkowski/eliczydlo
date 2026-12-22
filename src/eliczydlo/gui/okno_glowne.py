@@ -11,6 +11,7 @@ wątku roboczego), wynik wraca sygnałem `wynik_gotowy`/`blad`.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, NamedTuple, Sequence, cast
 
 from PySide6.QtCore import Signal
@@ -1478,6 +1479,18 @@ class OknoGlowne(QMainWindow):
 
     # --- routing wyników ---
 
+    def _chwila_danych_pulpitu(self) -> datetime | None:
+        """Chwila, na którą stopka datuje dane Pulpitu. `None` znaczy „teraz”: lokalna baza
+        czyta na bieżąco. Okno zdalne czyta Pulpit z kopii ksiąg (`odczyt_lokalny`), więc dane
+        są z chwili pobrania kopii, a nie z chwili odczytu. Kopia zawsze ma datę, bo okno zdalne
+        startuje z kopii. Zmiana stanu kopii bez nowego odczytu nie zmienia danych na ekranie,
+        więc stopka nie przelicza się wtedy; nowa kopia i tak wymusza odczyt Pulpitu."""
+        if not isinstance(self._watek, WatekZdalny):
+            return None
+        pobrano = self._watek.aktualny_stan_kopii.pobrano
+        assert pobrano is not None, "okno zdalne ma kopię z datą, zanim odczyta Pulpit"
+        return pobrano.astimezone()
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         # Zapadka na zaległe odpowiedzi: wynik zlecony PRZED przełączeniem
         # podmiotu opisuje księgę kogoś innego niż ta, którą okno pokazuje
@@ -1495,7 +1508,7 @@ class OknoGlowne(QMainWindow):
             # której najbliżej prawdy da się napisać „dane na dzień".
             # Eksport (`_POL_EKSPORT`) świadomie stopki nie datuje — to
             # zapis pliku, nie odczyt danych okna.
-            self._stopka.wczytano()
+            self._stopka.wczytano(self._chwila_danych_pulpitu())
         elif id_polecenia == _POL_KSIEGA and self._ekran_ksiega is not None:
             self._ekran_ksiega.ustaw_wiersze(self._stan.rok_podatkowy, wynik)  # type: ignore[arg-type]
             self._naglowek.status.gotowe("Księga zaktualizowana.")
@@ -1672,8 +1685,8 @@ class OknoGlowne(QMainWindow):
         (`gui.przelaczanie.pozycje_podmiotow`). Nie okno komunikatu:
         program jest sprawny, tylko lista firm w nagłówku jest krótsza
         niż powinna, a modal na starcie kazałby to odklikać, zanim
-        cokolwiek widać."""
-        self._naglowek.status.blad(tekst)
+        cokolwiek widać. Ostrzeżenie jest przypięte: odpowiedzi „gotowe” z wątku go nie zasłaniają."""
+        self._naglowek.status.przypnij(tekst)
 
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
         """Użytkownik wskazał podmiot na liście w nagłówku.

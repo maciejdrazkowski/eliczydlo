@@ -244,7 +244,7 @@ def test_faktura_wystawiona_przed_wykonaniem_wyjasniona_przesunieciem_okresu(con
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/9", data="2026-09-30", pozycje=(("23", "1000.00", "230.00"),)
     )
-    conn.execute("UPDATE faktura_sprzedazy SET data_wykonania = '2026-10-02' WHERE id = ?", (faktura_id,))
+    conn.execute("UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-10-02' WHERE id = ?", (faktura_id,))
     conn.commit()
     rv.zasilanie_sprzedaz(conn, faktura_id)
     _zaksieguj_przychod_z_faktury(conn, faktura_id, "1000.00", miesiac="2026-09")

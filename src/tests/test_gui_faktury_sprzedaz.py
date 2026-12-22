@@ -885,8 +885,10 @@ def test_przycisk_dokancza_ksiegowanie_bez_dotykania_ksef(
     # czekamy na OBA identyfikatory, nie na pierwszy z brzegu sygnał.
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
-    assert ekran._model.wiersz(0).braki_ksiegowania == ""
-    assert ekran._przycisk_dokoncz.isEnabled() is False
+    # Scena nie ma pliku XML, więc PDF nie powstaje i odświeżenie zostawia braki. Braki po zatwierdzeniu
+    # (commit 0a093cc0f) pokazują wtedy „PDF albo eksport do dokończenia” zamiast pustego pola. Zapisy KPiR
+    # i rejestru VAT niżej dowodzą, że księgowanie się domknęło.
+    assert ekran._model.wiersz(0).braki_ksiegowania == "PDF albo eksport do dokończenia"
 
     # `_z_dysku`, NIE `conn` z góry: kliknięcie wyżej zleca `_POL_DOKONCZ`,
     # którego handler sam woła `self.odswiez` (kolejne dwa zadania —

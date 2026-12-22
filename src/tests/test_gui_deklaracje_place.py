@@ -39,7 +39,13 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
 from tests.test_place_lista import _umowa as _umowa_placowa
-from tests.test_place_pit11 import KATALOG_XSD, _adres_pracownika, _wartosc, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit11 import (
+    KATALOG_XSD,
+    _adres_pracownika,
+    _wartosc,
+    _wyplata_60000_z_zasilkiem,
+    zasiej_osobe_blokowana_ppk,
+)
 from tests.test_place_pit4r import _pola as _pola_pit4r
 from tests.test_place_pit4r import _rok_2026
 from tests.test_pit8ar_xml import _pola as _pola_pit8ar
@@ -248,6 +254,35 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     assert len(pliki) == 1
     assert [Path(p).name for p in panel[-1]] == [pliki[0].name]
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
+
+
+def test_wystaw_pit11_w_oknie_pokazuje_zablokowana_osobe_obok_wystawionej(qtbot, watek, monkeypatch):
+    """Okno wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a pozostała osoba dostaje plik."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zasiej_osobe_blokowana_ppk(cfg, conn, kontekst_testowy())
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    ekran._wystaw_pit11()
+    _czekaj(qtbot, ekran)
+
+    werdykt = ekran._werdykt_wyniku.text()
+    assert "Wystawiono PIT-11: 1 plik(ów)." in werdykt
+    assert (
+        "Nie wystawiono PIT-11 dla Jan Drugi (PESEL 850202" + "•" * 5 + "): PIT-11 za 2026 r. dla tej osoby nie powstaje"
+        in werdykt
+    )
 
 
 def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, monkeypatch):
@@ -794,11 +829,11 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
 
 
-def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
+def test_pozyczka_dla_wspolnika_pyta_o_oprocentowanie_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    # Kolejno: odpowiedź o podatniku VAT, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
+    # Kolejno: odpowiedź o oprocentowaniu, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
     odpowiedzi = iter(["tak", "Wspólnik Pierwszy", "2027-03-10", "100000"])
     monkeypatch.setattr(
         QInputDialog,
@@ -810,13 +845,35 @@ def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, w
     ekran._pozyczka_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    assert "nie podlega PCC" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("dla_wspolnika", 10000000)]
+
+
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_oprocentowaniu_nic_nie_zapisuje(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_DLA_WSPOLNIKA], True))
+    # Pusta odpowiedź to samo Enter: okno nie ma odpowiedzi domyślnej, więc odmawia przed kolejnymi pytaniami.
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    ekran._pozyczka_wspolnika()
+
+    assert ostrzezenia == ["Popraw pole: wpisz tak albo nie."]
+    assert ekran._zajety is False
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek, monkeypatch):

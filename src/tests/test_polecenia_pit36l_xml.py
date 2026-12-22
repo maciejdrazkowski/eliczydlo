@@ -128,9 +128,12 @@ def test_adapter_przepuszcza_odmowe_rok_bez_wzoru(tmp_path: Path):
     _plik_config, cfg, conn = _baza(tmp_path)
     _zbuduj_rok_2026(conn)
 
-    with pytest.raises(PodatkiError):
+    with pytest.raises(PodatkiError) as blad:
         polecenia.zapisz_xml_pit36l(cfg, conn, 2031, kontekst=kontekst_testowy())
     conn.close()
+
+    assert blad.value.kod == "podatki.brak_wzoru_dla_roku"
+    assert not (cfg.sciezka("biezace") / "2031" / "deklaracje" / "2031-pit36l.xml").exists()
 
 
 def test_odmowa_nieobslugiwanego_zeznania_idzie_do_klienta_jako_wyjatek_domenowy(

@@ -548,6 +548,7 @@ def zbadz_skladnik(
     przychod: str = Form(""),
     wpis_kpir: str = Form(""),
     powod_innego: str = Form(""),
+    ubezpieczony_dobrowolnie: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     srodek = _id(id)
@@ -558,6 +559,9 @@ def zbadz_skladnik(
         raise HTTPException(status_code=400, detail="Wybierz przyczynę zbycia z listy.")
     if not dokument.strip():
         raise HTTPException(status_code=400, detail="Podaj dokument zbycia.")
+    if ubezpieczony_dobrowolnie not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedź o ubezpieczeniu: tak, nie albo nie dotyczy.")
+    ubezpieczony = None if not ubezpieczony_dobrowolnie else ubezpieczony_dobrowolnie == "tak"
     data = _data(data_zbycia, "Data zbycia")
     kwota_przychodu = _kwota(przychod, "Przychód ze zbycia")
     wpis_faktury = _id(wpis_kpir)
@@ -575,6 +579,7 @@ def zbadz_skladnik(
                 przychod=kwota_przychodu,
                 przychod_z_kpir_wpisu_id=wpis_faktury,
                 powod_innego=powod_innego or None,
+                ubezpieczony_dobrowolnie=ubezpieczony,
             )
             return {
                 "tekst": f"{opis_zapisu_zbycia(wynik.zbycie)} "

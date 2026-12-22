@@ -1170,6 +1170,14 @@ def zaliczka_z_napisow(kwota_zaplaty: str, stawka: str, data_otrzymania: str) ->
         data = date.fromisoformat(data_otrzymania)
     except (NieprawidloweDaneError, ValueError) as blad:
         raise FakturyError(f"Zła kwota albo data zaliczki: {blad}", kod="faktury.zaliczka_dane") from blad
+    # Nowa zaliczka musi mieć dodatnią kwotę (`DaneFaktury` odmawia zera). Zero niesie tylko korekta KOR_ZAL, która
+    # zwraca całość; tę funkcję wołają wyłącznie nowe ZAL, więc odmowa jest tu, przed numerem i wysyłką.
+    if kwota <= 0:
+        raise FakturyError(
+            "Kwota zapłaty zaliczki musi być dodatnia. Zerową zaliczkę zwraca korekta zaliczki do 0,00 (KOR_ZAL), "
+            "a nowa zaliczka z kwotą 0 nie ma czego dokumentować.",
+            kod="faktury.zaliczka_dane",
+        )
     # Stawka zawężona do Literal zaliczki (S_P). Inna wartość to odmowa po polsku, nie wyjątek z `__post_init__`.
     stawka_zawezona = next((s for s in STAWKI_ZALICZKI if s == stawka), None)
     if stawka_zawezona is None:
@@ -1638,6 +1646,14 @@ class _PlanKorekty:
     ryczalt: bool
 
 
+def _okres_rejestru_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Okres JPK, w którym rejestr VAT ujął sprzedaż faktury, albo `None`, gdy wiersza nie ma."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
 def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
     wiersz = conn.execute(
         "SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1784,7 +1800,10 @@ def _przygotuj_korekte(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    dzisiaj: date,
     kpir: bool = True,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
     srodowisko: str | None = None,
 ) -> _PlanKorekty:
     """Wszystkie odmowy korekty — przed rezerwacją numeru (reguła 8).
@@ -1844,6 +1863,14 @@ def _przygotuj_korekte(
             f"nabywcy spoza Polski ({f['nabywca_kod_kraju']!r}) nie jest jeszcze "
             "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
             "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
+            kod="faktury.korekta_niedozwolona")
+    # Korekta idzie do KSeF w tym samym wywołaniu, więc jej data wystawienia to dzień wysyłki. Data z innego dnia
+    # wsteczna albo przyszła: wysyłka i rozliczenie w okresie VAT (art. 29a ust. 13c ustawy o VAT) by się rozjechały.
+    if data_wystawienia != dzisiaj:
+        raise FakturyError(
+            f"Korekta idzie do KSeF od razu, więc jej data wystawienia musi być dzisiejsza ({dzisiaj.isoformat()}), "
+            f"a podano {data_wystawienia.isoformat()}. Korekta z innej daty wymagałaby wysyłki w innym dniu niż "
+            "wystawienie, a program tego nie wykonuje. Wystaw korektę z dzisiejszą datą.",
             kod="faktury.korekta_niedozwolona")
     # Korekta z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) blokuje kolejną niezależnie od roku i statusu
     # szkicu. Straż przy wystawieniu (`odmow_gdy_otwarta`) patrzy tylko na szkic roku wystawienia, więc po zmianie
@@ -1926,6 +1953,24 @@ def _przygotuj_korekte(
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.
+    # Miesiąc obowiązku korygowanej to okres, który rejestr VAT ujął dla jej sprzedaży. Nie zgaduje się go z P_6:
+    # faktura wystawiona przed dostawą ma obowiązek z wystawienia (`rejestr_vat.model`).
+    okres_obowiazku = _okres_rejestru_sprzedazy(conn, f["id"])
+    # TypKorekty=1 ujmuje podwyższkę w okresie obowiązku, więc przejdzie tylko, gdy ten okres nie jest złożony w JPK
+    # i (na torze KPiR) nie jest zamknięty. Od tego zależy, czy komunikat może go wskazać (`faktury.korekta`).
+    from eliczydlo.uslugi import zamkniecie_okresu
+
+    # Ryczałt nie prowadzi KPiR, więc jego faktura nie ma miesiąca KPiR do sprawdzenia (jak niżej). O formie
+    # decyduje dzień wpisu, który miałaby korekta z TypKorekty=1.
+    dzien_typu_1 = _dzien_ksiegowy_korekty(conn, korygowana_id=f["id"], typ_korekty=1, data_wystawienia=data_wystawienia)
+    ryczalt_typu_1 = dzien_typu_1 is not None and podatki_profil.forma_ryczalt_dnia(conn, dzien_typu_1)
+    typ_1_mozliwy = False
+    if okres_obowiazku is not None and not rv_model.okres_zamkniety_jpk(conn, okres_obowiazku):
+        kpir_zamkniety = (
+            kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and not ryczalt_typu_1
+            and zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres_obowiazku)
+        )
+        typ_1_mozliwy = not kpir_zamkniety
     if f["seria"] == "ZAL":
         assert nowa_kwota_zaplaty is not None
         zbuduj_dane = faktury_korekta.przygotuj_korekte_zaliczki(
@@ -1936,6 +1981,10 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            okres_obowiazku=okres_obowiazku,
+            typ_1_mozliwy=typ_1_mozliwy,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
         )
     else:
         assert nowe_netto is not None
@@ -1947,6 +1996,10 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            okres_obowiazku=okres_obowiazku,
+            typ_1_mozliwy=typ_1_mozliwy,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
         )
 
     # Ryczałt nie prowadzi KPiR: korekta jego faktury nie ma wpisu do odtworzenia ani miesiąca do sprawdzenia.
@@ -2051,6 +2104,9 @@ def koryguj_i_zaksieguj(
     termin_platnosci: date | None = None,
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
+    dzisiaj: date,
 ) -> WynikWystawieniaIZaksiegowania:
     """Faktura korygująca sprzedaży FA(3) (`RodzajFaktury=KOR`, seria
     `FK/{rok}/{nr}`): wystawienie, wysyłka do KSeF, PDF, wpis KPiR z
@@ -2060,6 +2116,13 @@ def koryguj_i_zaksieguj(
     `nowe_netto` — nowa wartość netto pozycji korygowanej, po numerze
     pozycji (`NrWierszaFa` faktury korygowanej). Ilość, jednostka, nazwa i
     stawka zostają; cena jednostkowa wynika z nowej wartości.
+
+    `przyczyna_od_wystawienia` — przy podwyżce w innym miesiącu niż obowiązek podatkowy faktury (TypKorekty=2)
+    obowiązkowe: True, gdy przyczyna istniała już przy wystawieniu (odmowa, wskazuje TypKorekty=1), False, gdy
+    powstała później. Wtedy `data_przyczyny` to dzień, w którym powstała, i musi być w miesiącu korekty.
+    Inny miesiąc to odmowa z instrukcją (`faktury.korekta._sprawdz_podwyzke_z_innego_miesiaca`).
+
+    `dzisiaj` — dzień wysyłki (wołający podaje dzisiejszą datę): korekta online ma datę wystawienia równą dzisiejszej.
 
     Odmowy (`FakturyError`, kod `faktury.korekta_niedozwolona`) padają PRZED rezerwacją numeru i
     wysyłką (reguła 8) — `_przygotuj_korekte`. Wysyłka wyłącznie w trybie
@@ -2080,6 +2143,9 @@ def koryguj_i_zaksieguj(
         typ_korekty=typ_korekty,
         data_wystawienia=data_wystawienia,
         termin_platnosci=termin_platnosci,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
+        dzisiaj=dzisiaj,
         srodowisko=srodowisko,
     )
     marka = wizualizacja.marka_z_konfiguracji(cfg)
