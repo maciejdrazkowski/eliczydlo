@@ -23681,7 +23681,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_zaplac.add_argument(
         "--tytul",
         default=None,
-        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia",
+        help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia, chyba że podasz identyfikator dokumentu zapłaty (drukowany na fakturze)",
     )
     rr_zaplac.add_argument(
         "--dokument-zaplaty",

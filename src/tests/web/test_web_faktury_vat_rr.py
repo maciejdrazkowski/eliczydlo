@@ -12,7 +12,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
-from tests.web.dane_faktur import TOKEN, liczba
+from tests.web.dane_faktur import TOKEN, liczba, wiersz
 from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
@@ -369,6 +369,7 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
     assert 'id="wynik-rr-zaplac" aria-live="polite"' in tekst
 
 
+@pokrywa_mutacje("skoryguj_fakture_rr")
 def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, csrf_sesji, ustawienia):
     """Korekta idzie przez `polecenia.skoryguj_fakture_rr` (ta sama usluga co CLI `rr korekta`). Lista pokazuje wiersz
     KOREKTA z numerem faktury korygowanej, a oznaczenie omyłki jest wymagane."""
@@ -376,6 +377,8 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
     tekst_przed = klient.get("/faktury-zakup?rok=2027").text
     assert 'action="/faktury-zakup/rr/korekta"' in tekst_przed
     assert 'name="oczywista_omylka" required' in tekst_przed
+    # Korekta przed zapłatą nie ma zwrotu do rozliczenia, więc formularz nie pyta o dzień przepływu.
+    assert 'name="data_przeplywu"' not in tekst_przed
 
     odpowiedz = klient.post(
         "/faktury-zakup/rr/korekta",
@@ -389,12 +392,19 @@ def test_strona_wystawia_korekte_i_pokazuje_ja_przy_fakturze_pierwotnej(klient, 
         },
     )
     assert odpowiedz.status_code == 200
+    assert wiersz(ustawienia, "SELECT numer, rodzaj, korygowana_id FROM faktura_rr WHERE numer = 'RR/2027/0002'") == (
+        "RR/2027/0002",
+        "korekta",
+        1,
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup") == 0
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
     assert "RR/2027/0002 (KOREKTA do RR/2027/0001)" in tekst
     assert "korekta faktury RR/2027/0001" in tekst
 
 
+@pokrywa_mutacje("cofnij_zaplate_rr")
 def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustawienia):
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
     klient.post(
@@ -415,6 +425,10 @@ def test_strona_cofa_zaplate_i_wraca_formularz_zaplaty(klient, csrf_sesji, ustaw
         data={**_podstawa(csrf_sesji, TOKEN + "c"), "faktura_rr_id": "1"},
     )
     assert odpowiedz.status_code == 200
+    assert wiersz(
+        ustawienia, "SELECT data_zaplaty, faktura_zakupu_id, ma_prawo_odliczenia FROM faktura_rr WHERE numer = 'RR/2027/0001'"
+    ) == (None, None, None)
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dokument_zakupu = 'VAT_RR'") == 0
 
     tekst = klient.get("/faktury-zakup?rok=2027").text
     assert 'action="/faktury-zakup/rr/cofnij-zaplate"' not in tekst
@@ -517,3 +531,140 @@ def test_strona_zakupu_ma_pole_klasy_lub_jakosci_produktu_rr(klient, csrf_sesji,
     _rolnik_2027(ustawienia)
     tekst = klient.get("/faktury-zakup?rok=2027").text
     assert 'name="klasa_jakosc"' in tekst
+
+
+def _rolnik_2026(ustawienia) -> None:
+    """Remanent 2026 i rolnik ryczałtowy dla faktur z datami 2026. Rozliczenie przepływu bierze dziś z zegara,
+    więc zdarzenia z 2027 byłyby w przyszłości i odmówiłyby przed zapisem."""
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
+        oznacz_profil_vat(polaczenie)
+        polaczenie.execute(
+            "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
+            "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2026-01-02', 0)"
+        )
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+
+def _zaplacona_korekta_2026(klient, csrf_sesji, ustawienia) -> None:
+    """Faktura RR/2026/0001: 10 t po 1000 zł netto, zwrot 7 % = 700 zł, zapłacona przelewem z tytułem (odliczenie).
+    Korekta RR/2026/0002 z 05.05.2026 do 700 zł za tonę: 7000 zł netto, zwrot 490 zł."""
+    _rolnik_2026(ustawienia)
+    wystawienie = klient.post(
+        "/faktury-zakup/rr/wystaw",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "a"),
+            "rolnik_id": "1",
+            "data_nabycia": "2026-04-15",
+            "data_wystawienia": "2026-04-15",
+            "produkt": "Pszenica konsumpcyjna",
+            "klasa_jakosc": "klasa I",
+            "jednostka": "t",
+            "ilosc": "10",
+            "cena": "1000,00",
+            "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
+        },
+    )
+    assert wystawienie.status_code == 200
+    zaplata = klient.post(
+        "/faktury-zakup/rr/zaplac",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "b"),
+            "faktura_rr_id": "1",
+            "data_zaplaty": "2026-04-20",
+            "forma": "przelew",
+            "rachunek": "10203040506070809010111213",
+            "tytul_przelewu": "Zapłata faktury VAT RR/2026/0001 z 15.04.2026",
+        },
+    )
+    assert zaplata.status_code == 200
+    korekta = klient.post(
+        "/faktury-zakup/rr/korekta",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "c"),
+            "faktura_rr_id": "1",
+            "data_korekty": "2026-05-05",
+            "ilosc": "10",
+            "cena": "700",
+            "oczywista_omylka": "nie",
+        },
+    )
+    assert korekta.status_code == 200
+
+
+@pokrywa_mutacje("rozlicz_korekte_rr")
+def test_rozliczenie_korekty_zapisuje_wiersz_rejestru_w_okresie_przeplywu(klient, csrf_sesji, ustawienia):
+    """Zwrot zmniejsza odliczenie: w maju 2026 wiersz rejestru ma zmianę netto 7000 - 10000 = -3000 zł i zmianę
+    zwrotu 490 - 700 = -210 zł (art. 116 ust. 6a pkt 1). Odmowa przed dniem korekty zwalnia token, więc poprawka
+    z tym samym tokenem się udaje."""
+    _zaplacona_korekta_2026(klient, csrf_sesji, ustawienia)
+    assert "Rozlicz korektę RR/2026/0002" in klient.get("/faktury-zakup?rok=2026").text
+
+    dane = {
+        **_podstawa(csrf_sesji, TOKEN + "p"),
+        "korekta_rr_id": "2",
+        "rachunek": "",
+        "tytul_przelewu": "",
+        "dokument_zaplaty": "",
+    }
+    zle = klient.post("/faktury-zakup/rr/rozlicz-korekte", data={**dane, "data_przeplywu": "2026-05-01"})
+    assert zle.status_code == 400
+    assert "przed korektą" in zle.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dowod_zakupu = 'RR/2026/0002'") == 0
+
+    dobre = klient.post("/faktury-zakup/rr/rozlicz-korekte", data={**dane, "data_przeplywu": "2026-05-10"})
+    assert dobre.status_code == 200
+    assert wiersz(
+        ustawienia,
+        "SELECT okres, dokument_zakupu, prawo_do_odliczenia, k_42, k_43, bfk, dowod_zakupu "
+        "FROM rejestr_vat_zakup WHERE dowod_zakupu = 'RR/2026/0002'",
+    ) == ("2026-05", "VAT_RR", "pelne", "-3000.00", "-210.00", 1, "RR/2026/0002")
+    assert wiersz(ustawienia, "SELECT data_przeplywu, rozliczenie_prawo FROM faktura_rr WHERE numer = 'RR/2026/0002'") == (
+        "2026-05-10",
+        1,
+    )
+    assert 'action="/faktury-zakup/rr/rozlicz-korekte"' not in klient.get("/faktury-zakup?rok=2026").text
+
+
+@pokrywa_mutacje("zmien_rolnika_rr")
+def test_zmien_rolnika_zapisuje_adres_rachunek_i_wskazanie_w_bazie(klient, csrf_sesji, ustawienia):
+    """Adres, rachunek i wskazanie nabywcy w KSeF zmieniają się w wierszu rolnika. Nazwa i PESEL zostają."""
+    _rolnik_2027(ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik/zmien",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "m"),
+            "rolnik_id": "1",
+            "adres": "Wieś 7, 00-007 Wieś",
+            "rachunek": "",
+            "wskazany_w_ksef": "tak",
+        },
+    )
+
+    assert odpowiedz.status_code == 200
+    assert wiersz(
+        ustawienia, "SELECT nazwa, adres, pesel, rachunek, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = 1"
+    ) == ("Jan Kowalski", "Wieś 7, 00-007 Wieś", "44051401458", None, 1)
+
+
+def test_zmien_rolnika_z_zlym_numerem_to_400_i_nic_nie_zmienia(klient, csrf_sesji, ustawienia):
+    _rolnik_2027(ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik/zmien",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "n"),
+            "rolnik_id": "nie-liczba",
+            "adres": "Wieś 7, 00-007 Wieś",
+            "rachunek": "",
+            "wskazany_w_ksef": "nie",
+        },
+    )
+
+    assert odpowiedz.status_code == 400
+    assert wiersz(ustawienia, "SELECT adres, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = 1") == ("Wieś 1", 0)
