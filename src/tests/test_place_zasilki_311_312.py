@@ -152,6 +152,28 @@ def _opiekun(cfg, conn, kontekst) -> int:
     return _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun")
 
 
+def test_podstawa_przejeta_przy_zasilku_z_zus_odmawia_zamiast_pominac(tmp_path, conn, kontekst):
+    # Jan jest sam w 2026-11 (1 ≤ 20), więc ZUS wypłaca zasiłek: program nie liczy kwoty, a podstawa od płatnika
+    # nie ma zastosowania. Odmowa przed zapisem, a nie ciche pominięcie.
+    cfg = _cfg(tmp_path)
+    jan = _opiekun(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="nie ma zastosowania"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=jan,
+            miesiac_naleznosci="2026-11",
+            kod_swiadczenia="312",
+            okres_od_tekst="2026-11-02",
+            okres_do_tekst="2026-11-04",
+            rodzaj_opieki="dziecko_do_8",
+            inni_czlonkowie_moga_opiekowac=False,
+            podstawa_przejeta_tekst="5500,00",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
+
+
 def test_312_przyjete_z_rodzajem_i_zapisane_bez_kwoty_gdy_zus_wyplaca(tmp_path, conn, kontekst):
     # Jedna osoba zgłoszona do chorobowego w 2026-01: 1 ≤ 20, więc ZUS wypłaca (art. 61 ust. 1 pkt 2).
     # Wiersz z kodem 312, rodzajem opieki i bez dni i kwoty.

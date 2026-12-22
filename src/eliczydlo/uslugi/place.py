@@ -1582,7 +1582,8 @@ def _podstawa_przejeta(tekst: str | None) -> Decimal | None:
     """Podstawa wymiaru, od której płatnik przejmuje kontynuację niezdolności; pusty tekst to brak, a nie zero."""
     if tekst is None or not tekst.strip():
         return None
-    return _kwota_grosze(tekst, "Podstawa wymiaru przejęta od płatnika")
+    # Kwota zapisuje się w bazie z dwoma miejscami (CHECK podstawa_wymiaru): „5500” i „5500,5” to 5500.00 i 5500.50.
+    return _kwota_grosze(tekst, "Podstawa wymiaru przejęta od płatnika").quantize(Decimal("0.01"))
 
 
 def _podstawa_z_etatu(conn: sqlite3.Connection, umowa: UmowaPlacowa, pierwszy: date) -> Decimal | None:
@@ -2458,7 +2459,8 @@ def _przeniesiona_podstawa(
     przerwa jest krótsza niż miesiąc, zwraca jej zapisaną podstawę, żeby nie liczyć nowej z 12 miesięcy. Brak
     poprzedniej albo przerwa dłuższa niż miesiąc to `None`: nowa podstawa. Kontynuacja bez zapisanej podstawy
     (wpis sprzed migracji 0267 albo zasiłek wypłacany przez ZUS) bierze podstawę podaną przez płatnika; bez niej to
-    odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą."""
+    odmowa, bo program nie zgaduje. Podana podstawa przy zapisanej musi być tą samą kwotą. Podana podstawa bez
+    kontynuacji (brak poprzedniej niezdolności albo przerwa dłuższa niż miesiąc) to odmowa, a nie ciche pominięcie."""
     wiersz = conn.execute(
         "SELECT okres_do, podstawa FROM ("
         "SELECT okres_do, podstawa_wymiaru AS podstawa FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? "
@@ -2468,9 +2470,22 @@ def _przeniesiona_podstawa(
         (umowa_id, umowa_id, okres_od.isoformat()),
     ).fetchone()
     if wiersz is None:
+        if podstawa_przejeta is not None:
+            raise NieprawidloweDaneError(
+                f"Podstawa przejęta ({podstawa_przejeta}) podana, ale umowa nie ma wcześniejszej niezdolności w programie, "
+                f"więc nie ma kontynuacji, do której by się odnosiła. Program nie pomija jej po cichu: usuń pole.",
+                kod="place.zasilek",
+            )
         return None
     przerwa = (okres_od - date.fromisoformat(wiersz[0])).days - 1
     if przerwa > _PRZERWA_DLUZSZA_NA_PEWNO_DNI:
+        if podstawa_przejeta is not None:
+            raise NieprawidloweDaneError(
+                f"Podstawa przejęta ({podstawa_przejeta}) podana, ale przerwa {przerwa} dni od niezdolności zakończonej "
+                f"{wiersz[0]} jest dłuższa niż miesiąc: to nowa niezdolność z 12 miesięcy, a podstawa przejęta się jej "
+                "nie stosuje. Usuń pole.",
+                kod="place.zasilek",
+            )
         return None
     if przerwa > _PRZERWA_KROTSZA_NA_PEWNO_DNI:
         raise NieprawidloweDaneError(
@@ -2664,6 +2679,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     wyrownanie_kwota: Decimal | None = None
     podstawa: Decimal | None = None
     podstawa_przejeta = _podstawa_przejeta(podstawa_przejeta_tekst)
+    if not platnik_wyplaca and podstawa_przejeta is not None:
+        raise NieprawidloweDaneError(
+            "Podstawa przejęta od płatnika nie ma zastosowania: ZUS wypłaca ten zasiłek, więc program nie liczy "
+            "jego kwoty. Usuń pole.",
+            kod="place.zasilek",
+        )
     if platnik_wyplaca:
         liczba_dni = place_zasilki.liczba_dni_zasilkowych(
             okres_od, okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu(kod_swiadczenia, na_dzien=okres_od)

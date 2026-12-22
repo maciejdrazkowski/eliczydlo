@@ -298,6 +298,80 @@ def test_kontynuacja_bez_zapisanej_podstawy_przyjmuje_podstawe_od_platnika(tmp_p
     ).fetchone() == ("5500.00",)
 
 
+def _wpis_kontynuacji(cfg, conn, kontekst, lista_id: int, umowa_id: int, podstawa_przejeta_tekst: str | None):
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj="choroba",
+        okres_od_tekst="2026-11-10",
+        okres_do_tekst="2026-11-14",
+        przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        podstawa_przejeta_tekst=podstawa_przejeta_tekst,
+    )
+
+
+@pytest.mark.parametrize(
+    "tekst, zapisana, kwota",
+    [("5500", "5500.00", "733.33"), ("5000,5", "5000.50", "666.73")],
+)
+def test_podstawa_przejeta_bez_groszy_zapisuje_sie_z_dwoma_miejscami(tmp_path, conn, kontekst, tekst, zapisana, kwota):
+    # Podstawa od płatnika „5500” albo „5000,5” wchodzi do CHECK podstawa_wymiaru jako 5500.00 albo 5000.50.
+    # 5500 × 5 × 80 % / 30 = 733,33; 5000,50 × 5 × 80 % / 30 = 666,7333 → 666,73.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-05")
+    conn.execute("UPDATE nieobecnosc_listy_plac SET podstawa_wymiaru = NULL")
+
+    wynik = _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, tekst)
+
+    assert wynik.kwota == D(kwota)
+    assert conn.execute(
+        "SELECT podstawa_wymiaru FROM nieobecnosc_listy_plac WHERE id = ?", (wynik.id,)
+    ).fetchone() == (zapisana,)
+
+
+def test_podstawa_przejeta_bez_wczesniejszej_niezdolnosci_odmawia(tmp_path, conn, kontekst):
+    # Brak poprzedniej niezdolności w programie: podstawa od płatnika nie ma do czego się odnosić. Odmowa, nie pominięcie.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma wcześniejszej niezdolności"):
+        _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, "5500,00")
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone() == (0,)
+
+
+def test_podstawa_przejeta_przy_przerwie_dluzszej_niz_miesiac_odmawia(tmp_path, conn, kontekst):
+    # Poprzednia niezdolność w 2026-09 (do 5.09), nowa od 10.11: przerwa 65 dni, więc to nowa niezdolność z 12 miesięcy.
+    # Podstawa od płatnika się jej nie stosuje: odmowa. Bez niej wpis przechodzi z podstawą z historii.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+    conn.execute(
+        "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, okres_od, okres_do) "
+        "VALUES (?, '2026-09', '313', '2026-09-01', '2026-09-05')",
+        (umowa_id,),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest dłuższa niż miesiąc"):
+        _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, "5500,00")
+    assert _wpis_kontynuacji(cfg, conn, kontekst, lista_id, umowa_id, None).kwota > 0
+
+
 def test_ekwiwalent_wchodzi_do_brutto_pozycji(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
