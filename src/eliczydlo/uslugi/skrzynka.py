@@ -144,7 +144,6 @@ from eliczydlo.uslugi import umowy as uslugi_umowy
 from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz as oss_sprzedaz
-from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
@@ -5138,20 +5137,25 @@ def _vat_ue_do_zlozenia(conn: sqlite3.Connection, za: str) -> str | None:
 
 
 def _kwartaly_viu_do_niezlozone(conn: sqlite3.Connection, dzisiaj: date) -> list[tuple[int, int]]:
-    """Zakończone kwartały od zgłoszenia OSS, za które złożenie VIU-DO nie jest odnotowane. Bez zgłoszenia pusta lista."""
-    stan = uslugi_oss.stan(conn, dzisiaj)
-    if stan.rejestracja is None:
-        return []
-    # Kwartał wchodzi, gdy zaczyna się przed zakończeniem identyfikacji: sprzedaż w jego pierwszym dniu
-    # mogła już iść w OSS. Kwartały po zakończeniu VIU-DO nie obejmuje.
-    return [
+    """Zakończone kwartały z każdego okresu rejestracji w OSS, za które złożenie VIU-DO nie jest odnotowane. Bez
+    zgłoszenia pusta lista. Każdy okres bierze się osobno, bo po ponownej rejestracji ostatni okres nie obejmuje
+    kwartałów poprzedniego."""
+    kwartaly: set[tuple[int, int]] = set()
+    for poczatek, zakonczenie in oss_sprzedaz.okresy(conn):
+        # Kwartał wchodzi, gdy zaczyna się przed zakończeniem identyfikacji: sprzedaż w jego pierwszym dniu
+        # mogła już iść w OSS. Kwartały po zakończeniu VIU-DO nie obejmuje.
+        kwartaly.update(
+            (rok, kwartal)
+            for rok, kwartal in _zakonczone_kwartaly_od(poczatek, dzisiaj)
+            if zakonczenie is None or date(rok, 3 * kwartal - 2, 1) < zakonczenie
+        )
+    return sorted(
         (rok, kwartal)
-        for rok, kwartal in _zakonczone_kwartaly_od(stan.rejestracja, dzisiaj)
-        if (stan.zakonczenie is None or date(rok, 3 * kwartal - 2, 1) < stan.zakonczenie)
-        and not uslugi_zlozenia.czy_zlozono(
+        for rok, kwartal in kwartaly
+        if not uslugi_zlozenia.czy_zlozono(
             conn, kanal="inny", rodzaj="VIU-DO", okres=oss_sprzedaz.okres_viu_do(rok, kwartal)
         )
-    ]
+    )
 
 
 def terminy_zapisow(conn: sqlite3.Connection, dzisiaj: date) -> list[terminarz_model.Termin]:

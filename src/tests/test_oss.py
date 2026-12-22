@@ -441,6 +441,19 @@ def test_skrzynka_oss_wymienia_niezlozone_kwartaly_i_zdejmuje_zlozony(cfg_i_baza
     assert pozostale[0].termin == date(2027, 1, 31)
 
 
+def test_skrzynka_oss_pokazuje_viu_do_z_kazdego_okresu_rejestracji(cfg_i_baza):
+    """Dwa okresy: od 1.01.2026 do 1.04.2026 (zakończenie), potem od 1.07.2026, trwa. Dziś 10.05.2027.
+    Zakończone kwartały: 2026-K1 w pierwszym okresie (zaczyna się przed 1.04.2026), 2026-K2 nie (zaczyna się
+    1.04.2026, a to dzień bez rejestracji), 2026-K3, 2026-K4 i 2027-K1 w drugim. Stary kod patrzył tylko na ostatni
+    okres i gubił 2026-K1."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2026, 4, 1))
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 7, 1))
+    identyfikatory = [p.identyfikator for p in uslugi_skrzynka._pozycje_oss(conn, date(2027, 5, 10))]
+    assert identyfikatory == ["viu-do:2026-K1", "viu-do:2026-K3", "viu-do:2026-K4", "viu-do:2027-K1"]
+
+
 def test_skrzynka_oss_bez_zgloszenia_nie_ma_pozycji_vat_ue_oss(cfg_i_baza):
     """Bez zgłoszenia OSS nie ma obowiązku VIU-DO, więc skrzynka nie pokazuje pozycji."""
     cfg, conn = cfg_i_baza
