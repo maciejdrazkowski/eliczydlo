@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Ryczałt od dochodów spółek (ekran estoński): lista pozycji pokazuje opis pozycji, tak jak `estonski zestawienie`, bo pozycje o tym samym dniu i kwocie różnią się tylko opisem. Ostrzeżenie dodanej pozycji znika po zmianie roku i po zapisie, który nie dopisuje pozycji. Wcześniej doklejało się do każdego zestawienia.
 - Korekta faktury: po korekcie z niepełnym zapisem „Wystaw korektę” wraca dopiero po wpisaniu numeru innej faktury, a nie po restarcie okna. Ponowna korekta tej samej faktury nadal jest zablokowana. Wynik nierozstrzygnięty w oknie zdalnym też zostawia przycisk wyłączony, jak w kreatorze faktury.
 - Faktury sprzedaży, środowisko offline: dialog pokazuje środowisko zapisane przy fakturze przed wyborem, a podpowiedź mówi, że zapis można poprawić, dopóki faktura czeka na dosyłkę. Wcześniej podpowiedź twierdziła, że zapisanego nie zmienia, a dialog go nie pokazywał, więc wybór „prod” nadpisywał „test” w ciemno.
 - Faktury zakupu, call-off: lista otwartych wysyłek pokazuje też numery zdarzeń wysyłek zamkniętych, czyli tych, które przejęcie całej wartości zamknęło. Numer jest potrzebny do anulowania przejęcia, a CLI i strona podawały go już wcześniej. Okno zdalne czyta te zdarzenia z kopii bazy.
