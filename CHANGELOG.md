@@ -301,6 +301,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno zbycia składnika mówi, co znaczy wpisana kwota.
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
+- Strona: w pozycji faktury blok „Procedura OSS” i „Rodzaj pozycji z załącznika 15” zajmują cały wiersz, a pola OSS stoją obok siebie na szerokim ekranie.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md

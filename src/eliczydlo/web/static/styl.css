@@ -677,12 +677,15 @@ table.tabela .plakietka::before { margin-top: 7px; flex: none; }
 }
 .pozycja-faktury .pole { margin: 0; }
 .pozycja-faktury .pole label { margin: 0 0 4px; font-size: var(--t-s); color: var(--tekst-2); }
-.pozycja-faktury .pole-nazwa, .pozycja-faktury .pole-stawka, .pozycja-faktury .pole-zal15 { grid-column: 1 / -1; }
+/* Blok OSS i rodzaj z załącznika 15 zajmują cały wiersz: w siatce 80 px ich napisy się łamały. */
+.pozycja-faktury .pole-nazwa, .pozycja-faktury .pole-stawka, .pozycja-faktury .pole-zal15, .pozycja-faktury .pole-towar, .pozycja-faktury .pole-oss { grid-column: 1 / -1; }
+.pozycja-faktury .oss-pola { display: grid; gap: var(--o2) var(--o3); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1024px) {
   .pozycja-faktury { grid-template-columns: minmax(0, 3fr) 80px 80px minmax(0, 1fr); }
   .pozycja-faktury .pole-nazwa { grid-column: auto; }
   .pozycja-faktury .pole-stawka { grid-column: 1 / span 2; }
   .pozycja-faktury .pole-zal15 { grid-column: 3 / span 2; }
+  .pozycja-faktury .oss-pola { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .pozycja-faktury .segmenty-radio span { min-height: 30px; padding: 2px var(--o2); font-size: var(--t-s); }
 .pozycja-faktury fieldset.wybor-segmenty { margin: 0; }
