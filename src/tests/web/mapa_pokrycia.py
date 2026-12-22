@@ -408,6 +408,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_strate_cit8": Wpis("cit", "4"),
     "odlicz_strate_cit8": Wpis("cit", "4"),
     "usun_odliczenie_straty_cit8": Wpis("cit", "4"),
+    "usun_strate_cit8": Wpis("cit", "4"),
     "dodaj_rachunek": Wpis("rachunki_bankowe", "5"),
     "ustaw_rachunek_domyslny": Wpis("rachunki_bankowe", "5"),
     "dezaktywuj_rachunek": Wpis("rachunki_bankowe", "5"),
