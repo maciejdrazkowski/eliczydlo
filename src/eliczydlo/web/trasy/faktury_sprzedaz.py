@@ -811,6 +811,9 @@ def plany_faktur(request: Request) -> Response:
                 "nazwa": s.nazwa,
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
+                "token_znaczniki": operacje.nowy_token(),
+                "jst": s.jst,
+                "gv": s.gv,
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -983,10 +986,17 @@ def zaplanuj_podobna_plan(
     data_sprzedazy: str = Form(""),
     gtu: str = Form(""),
     tp: bool = Form(False),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
-    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki. Puste wybory JST i GV przechodzą
+    do usługi jako brak odpowiedzi, a usługa odmawia z komunikatem."""
     with otworz(request, EKRAN) as kon:
         wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
         sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
@@ -1000,6 +1010,12 @@ def zaplanuj_podobna_plan(
                 data_sprzedazy=sprzedaz,
                 gtu=gtu.strip(),
                 tp=tp,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
                 kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
@@ -1152,6 +1168,13 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_rozlicza_podatek": "",
         "vat_ue_posrednik": "",
         "vat_ue_ostatni": "",
+        # Pusto: znacznik JST i GV wybiera człowiek (bez domyślnej wartości), Podmiot3 wpisuje się przy „tak”.
+        "jst": "",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "",
+        "gv_nip": "",
+        "gv_nazwa": "",
         # Pusto: państwo zwolnienia SME wpisuje człowiek, a brak pola to zwykła faktura.
         "zwolnienie_sme_kraj": "",
         "kurs_vat": "",
@@ -2078,6 +2101,45 @@ def wznow_szablon_cykliczny(
     return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
 
 
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/znaczniki")
+def ustaw_znaczniki_szablonu_cyklicznego(
+    request: Request,
+    szablon_id: str,
+    token_operacji: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
+) -> Response:
+    """Odpowiedzi JST i GV szablonu cyklicznego (Podmiot3): ta sama usluga co `faktury cykliczne znaczniki` i okno.
+    Puste wybory tak/nie przechodza do uslugi jako brak odpowiedzi, a usluga odmawia z komunikatem."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: znaczniki szablonu cyklicznego nr {identyfikator}"),
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
+            )
+            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Znaczniki szablonu", wynik, stan_operacji)
+
+
 @router.post("/faktury-sprzedaz/nowa/odepnij-zastepowana")
 def odepnij_zastepowana_od_szkicu(
     request: Request, token_operacji: str = Form(""), rok: str = Form("")
@@ -2224,6 +2286,12 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -2279,6 +2347,12 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

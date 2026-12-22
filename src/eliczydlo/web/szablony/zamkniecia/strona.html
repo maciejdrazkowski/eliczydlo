@@ -22,13 +22,18 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_otworz }}">
     <label for="okres-nazwa">Nazwa okresu</label>
-    <input type="text" id="okres-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <input type="text" id="okres-nazwa" name="nazwa" required autocomplete="off">
     <label for="okres-od">Początek okresu</label>
     <input type="date" id="okres-od" name="od" required>
     <label for="okres-do">Koniec okresu</label>
     <input type="date" id="okres-do" name="do" required>
     <label for="okres-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
     <input type="text" id="okres-podstawa" name="podstawa" maxlength="200" autocomplete="off" placeholder="np. pierwszy okres spółki od 1.07.2026">
+    <label for="okres-podstawa-zamkniecia">Podstawa zamknięcia ksiąg (wymagana, gdy okres kończy się w połowie miesiąca)</label>
+    <select id="okres-podstawa-zamkniecia" name="podstawa_zamkniecia">
+      <option value="">— brak (koniec ostatniego dnia miesiąca) —</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
     <label><input type="checkbox" name="pierwszy_po_zmianie_roku" value="1"> Pierwszy okres po zmianie roku obrotowego (dłuższy niż 12 miesięcy, najwyżej 23; wymaga podstawy)</label>
     <label for="okres-poczatek">Początek przyjętego roku obrotowego (gdy nie 1 stycznia)</label>
     <input type="date" id="okres-poczatek" name="poczatek_roku_obrotowego">
@@ -48,6 +53,57 @@
     <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
     <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-popraw" class="formularz">
+    <h3>Popraw okres obrotowy</h3>
+    <p>Zmienia nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań; pole ustawione na „bez zmiany” zostaje, jak było. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_popraw_okres }}">
+    <label for="okres-poprawa">Okres do poprawy</label>
+    <select id="okres-poprawa" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-poprawa-nazwa">Nazwa okresu po poprawie</label>
+    <input type="text" id="okres-poprawa-nazwa" name="nazwa" required autocomplete="off">
+    <label for="okres-poprawa-od">Nowy początek okresu</label>
+    <input type="date" id="okres-poprawa-od" name="od" required>
+    <label for="okres-poprawa-do">Nowy koniec okresu</label>
+    <input type="date" id="okres-poprawa-do" name="do" required>
+    <label for="okres-poprawa-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
+    <input type="text" id="okres-poprawa-podstawa" name="podstawa" maxlength="200" autocomplete="off">
+    <label for="okres-poprawa-zamkniecie">Podstawa zamknięcia ksiąg (bez zmiany: zostaje zapisana)</label>
+    <select id="okres-poprawa-zamkniecie" name="podstawa_zamkniecia">
+      <option value="">bez zmiany</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
+    <label><input type="checkbox" name="bez_podstawy_zamkniecia" value="1"> Zdejmij podstawę zamknięcia ksiąg</label>
+    <label for="okres-poprawa-flaga">Pierwszy okres po zmianie roku obrotowego</label>
+    <select id="okres-poprawa-flaga" name="pierwszy_po_zmianie_roku">
+      <option value="">bez zmiany</option>
+      <option value="1">tak</option>
+      <option value="0">nie</option>
+    </select>
+    <label for="okres-poprawa-poczatek">Nowy początek przyjętego roku obrotowego (puste: bez zmiany)</label>
+    <input type="date" id="okres-poprawa-poczatek" name="poczatek_roku_obrotowego">
+    <label><input type="checkbox" name="bez_poczatku_roku_obrotowego" value="1"> Zdejmij początek roku obrotowego (wraca 1 stycznia)</label>
+    <button type="submit">Popraw okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-usun" class="nieodwracalne">
+    <h3>Usuń okres obrotowy</h3>
+    <p>Usuwa okres bez dekretów i powiązań. Okres zamknięty, z dekretami albo leżący między dwoma okresami program odmawia. Stan przed usunięciem idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_okres }}">
+    <label for="okres-usun-wybor">Okres do usunięcia</label>
+    <select id="okres-usun-wybor" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-usun-potwierdz">Aby potwierdzić, wpisz: <code>USUN OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
+    <input type="text" id="okres-usun-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Usuń okres</button>
   </form>
 
   <form method="post" action="/zamkniecia/wycena" class="formularz" hx-post="/zamkniecia/wycena" hx-target="#wynik-wycena">

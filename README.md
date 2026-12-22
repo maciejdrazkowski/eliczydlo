@@ -346,6 +346,8 @@ Okno ma ekrany: Pulpit, Faktury sprzedży i zakupu, Bank, Prognoza gotówki, Kon
 
 Spółka z o.o. otwiera i zamyka okres obrotowy na ekranie Zamknięcia (ta sama funkcja co `ksiegi okres otworz`, `ksiegi zamknij` i `ksiegi wynik-rozlicz`). Zamknięcie przeksięgowuje wynik na konto 860, pokazuje pieczęć okresu i jest nieodwracalne. Rozliczenie wyniku przenosi saldo 860 na konto 820 albo 801 pod datą uchwały; konto wybiera właściciel, program nie ma wartości domyślnej. Status VAT spółki, częstotliwość JPK i metodę kasową prowadzi kartoteka statusu VAT spółki (`vat-spolki ustal`, ekran „VAT i JPK”), a nie profil podatkowy, który jest dla osób fizycznych.
 
+Okres, który kończy się w połowie miesiąca (np. przy przekształceniu), wymaga podstawy zamknięcia ksiąg z art. 12 ust. 2 pkt 2–6 UoR: w oknie pole „Podstawa zamknięcia ksiąg”, w CLI `--podstawa-zamkniecia`. Bez niej program odmawia i nic nie zapisuje.
+
 **Strona**
 
 Ta sama logika jest dostępna przez przeglądarkę (FastAPI i HTMX, logowanie z hasłem, 2FA i kluczem dostępu). Aplikację tworzy fabryka `eliczydlo.web.aplikacja:utworz_aplikacje`:
@@ -362,7 +364,8 @@ Okno, strona i CLI wołają te same funkcje, więc wynik operacji nie zależy od
 ## Plany faktur
 
 Faktura sprzedaży może najpierw być planem: `faktury podobna` (wzór istniejącej faktury)
-albo `faktury cykliczne uruchom` (szablony). Wystawia ją dopiero zatwierdzenie: `faktury wystaw-z-planu`,
+albo `faktury cykliczne uruchom` (szablony). Odpowiedzi na JST i GV (`--jst`, `--gv`) podaje się przy zapisie planu,
+bo stara faktura ich nie przenosi. Wystawia ją dopiero zatwierdzenie: `faktury wystaw-z-planu`,
 strona Faktury sprzedaży albo lista planów. Odmowy przed numerem (rachunek własny, zamknięty miesiąc,
 art. 9a, otwarta próba KSeF) nie zużywają numeru, a ta sama logika działa w CLI, oknie i na stronie.
 Stany, daty i odmowy: `src/eliczydlo/faktury/README.md`, sekcja „Plany faktur (kartoteka)”.

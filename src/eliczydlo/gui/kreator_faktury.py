@@ -382,6 +382,23 @@ class KreatorFakturyDialog(QDialog):
         formularz_kontrahent.addRow("Nabywca rozlicza podatek (np I):", self._combo_rozlicza_podatek)
         formularz_kontrahent.addRow("Pośrednik w trójstronnej procedurze (WDT):", self._combo_posrednik)
         formularz_kontrahent.addRow("VAT UE ostatniego w kolejności:", self._pole_vat_ue_ostatni)
+        # Znaczniki JST i GV (Podmiot2) bez domyślnej wartości: pusty wybór odmawia przed rezerwacją numeru.
+        self._combo_jst = QComboBox()
+        self._combo_jst.addItems(["", "tak", "nie"])
+        self._combo_jst.setToolTip("Tak, gdy faktura dotyczy jednostki podrzędnej JST. Wybierz, program nie zgaduje.")
+        self._pole_jst_nip = QLineEdit()
+        self._pole_jst_nazwa = QLineEdit()
+        self._combo_gv = QComboBox()
+        self._combo_gv.addItems(["", "tak", "nie"])
+        self._combo_gv.setToolTip("Tak, gdy faktura dotyczy członka grupy VAT (nabywcą jest wtedy grupa). Wybierz, program nie zgaduje.")
+        self._pole_gv_nip = QLineEdit()
+        self._pole_gv_nazwa = QLineEdit()
+        formularz_kontrahent.addRow("Jednostka podrzędna JST (JST):", self._combo_jst)
+        formularz_kontrahent.addRow("NIP jednostki JST (przy tak):", self._pole_jst_nip)
+        formularz_kontrahent.addRow("Nazwa jednostki JST (przy tak):", self._pole_jst_nazwa)
+        formularz_kontrahent.addRow("Faktura dotyczy członka grupy VAT (GV):", self._combo_gv)
+        formularz_kontrahent.addRow("NIP członka grupy VAT (przy tak):", self._pole_gv_nip)
+        formularz_kontrahent.addRow("Nazwa członka grupy VAT (przy tak):", self._pole_gv_nazwa)
         formularz_kontrahent.addRow("", self._etykieta_weryfikacji)
         formularz_kontrahent.addRow("Nazwa:", self._pole_nazwa)
         formularz_kontrahent.addRow("Adres, linia 1:", self._pole_adres_l1)
@@ -845,6 +862,12 @@ class KreatorFakturyDialog(QDialog):
                 nabywca_rozlicza_podatek=self._combo_rozlicza_podatek.currentText(),
                 vat_ue_posrednik=self._combo_posrednik.currentText(),
                 vat_ue_ostatni=self._pole_vat_ue_ostatni.text(),
+                jst=self._combo_jst.currentText(),
+                jst_nip=self._pole_jst_nip.text(),
+                jst_nazwa=self._pole_jst_nazwa.text(),
+                gv=self._combo_gv.currentText(),
+                gv_nip=self._pole_gv_nip.text(),
+                gv_nazwa=self._pole_gv_nazwa.text(),
                 faktura_do_paragonu=self._checkbox_fp.isChecked(),
                 zwolnienie_sme_kraj=self._pole_zwolnienie_sme.text().strip(),
             ),
@@ -1179,6 +1202,12 @@ class KreatorFakturyDialog(QDialog):
             "nabywca_rozlicza_podatek": self._combo_rozlicza_podatek.currentText(),
             "vat_ue_posrednik": self._combo_posrednik.currentText(),
             "vat_ue_ostatni": self._pole_vat_ue_ostatni.text(),
+            "jst": self._combo_jst.currentText(),
+            "jst_nip": self._pole_jst_nip.text(),
+            "jst_nazwa": self._pole_jst_nazwa.text(),
+            "gv": self._combo_gv.currentText(),
+            "gv_nip": self._pole_gv_nip.text(),
+            "gv_nazwa": self._pole_gv_nazwa.text(),
             "zwolnienie_sme_kraj": self._pole_zwolnienie_sme.text().strip(),
             "faktura_do_paragonu": self._checkbox_fp.isChecked(),
         }

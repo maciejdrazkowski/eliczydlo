@@ -26,12 +26,16 @@ from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera
+from eliczydlo.gui.screens import ksiegi_dziennik as dziennik_modul
+from eliczydlo.gui.screens import ksiegi_obroty_salda as obroty_modul
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens import remanenty as remanenty_modul
 from eliczydlo.gui.screens import rozliczenie_roczne as rozliczenie_modul
 from eliczydlo.gui.screens import sprawozdanie as sprawozdanie_modul
 from eliczydlo.gui.screens import vat_jpk as vat_jpk_modul
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
+from eliczydlo.gui.screens.ksiegi_dziennik import EkranDziennik
+from eliczydlo.gui.screens.ksiegi_obroty_salda import EkranObrotySalda
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens import sme as sme_modul
@@ -440,3 +444,53 @@ def test_informacja_kwartalna_sme_ma_przycisk_pobrania(qtbot, okno, otwarte):
     assert "sme-informacja-2026-kw1.txt (na serwerze)" in ekran._etykieta_plik.text()
     assert str(plik) not in ekran._etykieta_plik.text()
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_plikow, plik, tresc)
+
+
+# --- księgi: wydruk dziennika i eksporty zestawienia (okno zdalne) -----------
+
+
+def _komunikaty_informacji(monkeypatch) -> list[str]:
+    """Treści komunikatów „informacja”; autouse wycisza okno, a tu zostaje lista do sprawdzenia."""
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "information", staticmethod(lambda _rodzic, _tytul, tresc, *a, **k: komunikaty.append(tresc))
+    )
+    return komunikaty
+
+
+def test_wydruk_dziennika_w_oknie_zdalnym_ma_przycisk_pobrania(qtbot, okno, otwarte, monkeypatch):
+    ekran = _ekran(qtbot, EkranDziennik, okno, ze_stanem=False)
+    komunikaty = _komunikaty_informacji(monkeypatch)
+    tresc = b"%PDF dziennik 2026"
+    plik = _plik_serwera(okno, "2026", "eksport", "dziennik-wydruk-2026.pdf", tresc=tresc)
+    assert ekran._panel_wydruku.isHidden()
+
+    ekran._wynik_gotowy(dziennik_modul._POL_WYDRUK, plik)
+
+    assert komunikaty == ["Zapisano dziennik-wydruk-2026.pdf (na serwerze)."]
+    _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_wydruku, plik, tresc)
+
+
+def test_zestawienie_obrotow_w_oknie_zdalnym_ma_przycisk_pobrania(qtbot, okno, otwarte, monkeypatch):
+    ekran = _ekran(qtbot, EkranObrotySalda, okno, ze_stanem=False)
+    komunikaty = _komunikaty_informacji(monkeypatch)
+    tresc = b"konto;wn;ma"
+    plik = _plik_serwera(okno, "2026", "eksport", "zestawienie-obrotow-2026.csv", tresc=tresc)
+
+    ekran._wynik_gotowy(obroty_modul._POL_ZAPISZ_CSV, plik)
+
+    assert komunikaty == ["Zestawienie obrotów i sald zapisane: zestawienie-obrotow-2026.csv (na serwerze)"]
+    assert str(plik) not in komunikaty[0]
+    _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, plik, tresc)
+
+
+def test_ksiega_konta_w_oknie_zdalnym_ma_przycisk_pobrania(qtbot, okno, otwarte, monkeypatch):
+    ekran = _ekran(qtbot, EkranObrotySalda, okno, ze_stanem=False)
+    komunikaty = _komunikaty_informacji(monkeypatch)
+    tresc = b"data;opis;kwota"
+    plik = _plik_serwera(okno, "2026", "eksport", "ksiega-konta-400.csv", tresc=tresc)
+
+    ekran._wynik_gotowy(obroty_modul._POL_ZAPISZ_KSIEGE, plik)
+
+    assert komunikaty == ["Księga konta zapisana: ksiega-konta-400.csv (na serwerze)"]
+    _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_eksportu, plik, tresc)

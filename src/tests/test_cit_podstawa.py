@@ -512,15 +512,23 @@ def test_zaliczki_roku_obrotowego_nie_licza_wplat_poprzedniego_roku(spolka_rok_o
 
 @pytest.fixture
 def spolka_likwidacja(tmp_path: Path):
-    """Okres do 29.09.2027 i okres od 30.09.2027: granica wypada w połowie września."""
+    """Rok 2027 otwarty do 31.12, a potem otwarcie likwidacji 30.09.2027 wpisane przez `uslugi_likwidacja.otworz`:
+    rok skraca się do 29.09 i zostaje otwarty, a okres likwidacji idzie od 30.09 do 31.12. Granica wypada w połowie
+    września, tak jak wpisuje ją użytkownik."""
     cfg, conn, ids = _zaloz(
         tmp_path,
         start=_START_2027,
-        okresy=(
-            ("przed likwidacją", _START_2027, date(2027, 9, 29)),
-            ("likwidacja", date(2027, 9, 30), _KONIEC_2027),
-        ),
+        okresy=(("2027", _START_2027, _KONIEC_2027),),
     )
+    uslugi_likwidacja.otworz(
+        cfg,
+        conn,
+        kontekst_testowy("otwarcie likwidacji"),
+        data_tekst="2027-09-30",
+        podstawa="uchwała nr 2/2027 Zgromadzenia Wspólników",
+        dzis=date(2027, 9, 30),
+    )
+    ids = {"przed likwidacją": ids["2027"], "likwidacja": uslugi_likwidacja.stan(conn).okres_id}
     # Okres przed likwidacją ma poprzedni rok dla progu art. 38ae, więc jego kurs NBP z 29.09.2027
     # (ostatni dzień roboczy) musi być zapisany, zanim stawka likwidacji się policzy.
     podatki_cit.zapisz_kurs_roku_art38ae(

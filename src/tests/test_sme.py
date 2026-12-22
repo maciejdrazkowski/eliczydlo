@@ -248,6 +248,7 @@ def _faktura_sme(
         )
         kursy = {"kurs": nbp, "kurs_pit": nbp}
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,
@@ -1383,6 +1384,8 @@ def _rozliczenie_sme(conn, tmp_path, zal_id: int) -> int:
         tmp_path,
         roz.id,
         DaneFaktury(
+            jst=False,
+            gv=False,
             numer=roz.numer,
             data_wystawienia=date(2026, 4, 30),
             data_sprzedazy=date(2026, 4, 30),

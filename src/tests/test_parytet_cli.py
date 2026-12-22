@@ -431,6 +431,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
         "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
     ),
+    ("eliczydlo.uslugi.dywidenda", "wpis_dywidendy"): (
+        "wspólnik, kwota i data wpisu do pytania o potwierdzenie przed cofnięciem dywidendy w oknie; "
+        "tylko odczyt, cofnięcie idzie przez `place cofnij-dywidende`"
+    ),
 }
 
 
@@ -698,6 +702,14 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
+        (_MODUL_ADAPTERA, "rozrachunki_lista"),
+        (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
+        (_MODUL_ADAPTERA, "wiekowanie_rozrachunkow"),
+        (_MODUL_ADAPTERA, "lista_zapisow_do_rozliczenia"),
+        (_MODUL_ADAPTERA, "otworz_rozrachunek"),
+        (_MODUL_ADAPTERA, "rozlicz_rozrachunek"),
+        (_MODUL_ADAPTERA, "cofnij_rozliczenie"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "korekta_rejestracji_oss"),
         (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),
@@ -718,6 +730,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
@@ -834,6 +847,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),

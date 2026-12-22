@@ -41,6 +41,7 @@ _WIERSZ = WierszPozycji(nazwa="Usługa", ilosc="1", jm="szt", cena_netto="1 000,
 
 def _pola(**zmiany: object) -> PolaFaktury:
     pola = PolaFaktury(
+        jst="nie", gv="nie",
         data_wystawienia="2027-03-10",
         data_sprzedazy="2027-03-10",
         miejsce_wystawienia="Gdańsk",
@@ -241,7 +242,7 @@ _NAGLOWEK_CLI = (
     "--adres-l2", "80-002 Gdańsk",
     "--pozycja", "Roboty:2:godz:80.00:23:tak",
     "--pozycja", "Materiał:1:kpl:5000.50:23",
-    "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--usluga-budowlana",
     "--tryb", "offline",
 )

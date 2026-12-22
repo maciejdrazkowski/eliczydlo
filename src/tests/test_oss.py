@@ -719,6 +719,7 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
             ostatni_roboczy -= timedelta(days=1)
         kurs_nbp = KursNbp(waluta=waluta, kurs=kurs, tabela="1/A/NBP/2027", data_publikacji=ostatni_roboczy)
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=data,
         data_sprzedazy=data,
@@ -965,6 +966,11 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
         ("200.5260250274", "Wn", Decimal("172.50")),
         ("700", "Ma", Decimal("150.00")),
+        ("220", "Ma", Decimal("22.50")),
+    ]
+    # Podatek państwa konsumenta idzie na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS).
+    # Ręcznie: 19 % z 100,00 = 19,00 i 7 % z 50,00 = 3,50, razem 22,50.
+    assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje if p.opis == "vat_panstwa_konsumenta"] == [
         ("220", "Ma", Decimal("22.50")),
     ]
     assert [p.konto_numer for p in pozycje if p.opis == "vat_panstwa_konsumenta"] == ["220"]

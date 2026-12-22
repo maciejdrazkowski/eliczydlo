@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.bledy import DokumentyError, KsiegiError, UstawieniaError
@@ -205,12 +206,14 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
     należy do okresu, w którym się KOŃCZY (II, otwartego), nie do I (zamkniętego).
     Gdyby predykat patrzył na pierwszy dzień miesiąca, czerwiec byłby zamknięty."""
     _zamknij_okres_2026(spolka)
-    uslugi_ksiegi.otworz_okres_obrotowy(
+    # Okres I kończy się dniem przed otwarciem likwidacji, więc zamknięcie ksiąg jest znane i koniec wypada w połowie
+    # miesiąca. Użytkownik takiego końca nie wpisze (`otworz_okres_obrotowy` odmawia), stąd model z flagą.
+    ksiegi_model.otworz_okres(
         spolka.conn,
-        kontekst=kontekst_testowy("okres I"),
         nazwa="2027-I",
         data_od=date(2027, 1, 1),
         data_do=date(2027, 6, 15),
+        zamkniecie_znane=True,
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
     uslugi_ksiegi.zamknij_okres(
@@ -225,6 +228,7 @@ def test_spolka_miesiac_przeciety_granica_okresow_nalezy_do_okresu_konczacego(sp
         data_od=date(2027, 6, 16),
         data_do=date(2028, 6, 30),
         podstawa="okres po zmianie roku obrotowego (test)",
+        pierwszy_po_zmianie_roku=True,
     )
     osoba.ustal(spolka.conn, nazwa="Anna Testowa", od=date(2027, 6, 16))
     czy = zamkniecie_okresu.czy_miesiac_zamkniety
