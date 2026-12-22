@@ -6702,7 +6702,7 @@ def wystaw_pit11(
         if p.ubezpieczony_id not in blokady:
             grupy.setdefault(p.ubezpieczony_id, []).append(p)
     zablokowane = () if pesel is not None else tuple(wiersz for _, wiersz in blokady.values())
-    if not grupy and blokady:
+    if not grupy and zablokowane:
         # Nikogo nie da się wystawić: odmowa z powodami wszystkich zablokowanych, nie ogólne "brak list".
         raise NieprawidloweDaneError(
             " ".join(wiersz.powod for wiersz in zablokowane),
