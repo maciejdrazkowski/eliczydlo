@@ -945,3 +945,22 @@ def test_wplaty_ikze_ponad_limit_2026_odmawiaja():
 
     with pytest.raises(PodatkiError, match="16956 zł"):
         pit36_ulgi.ikze_do_odliczenia(ulgi, ROK)
+
+
+def test_wplaty_ikze_2027_maja_limit_18059_40():
+    # Limit 2027 z obwieszczenia MRPiPS (M.P. 2026 poz. 1062, pkt 2): 18 059,40 zł. Wpłata 17 500,00 zł mieści
+    # się w limicie, a 18 059,41 zł przekracza go o grosz. Limit z 2026 (16 956 zł) odmówiłby obu.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("17500.00")),))
+    assert pit36_ulgi.ikze_do_odliczenia(ulgi, 2027) == Decimal("17500.00")
+
+    ponad = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2027, 3, 1), kwota=Decimal("18059.41")),))
+    with pytest.raises(PodatkiError, match="18059.40 zł"):
+        pit36_ulgi.ikze_do_odliczenia(ponad, 2027)
+
+
+def test_wplaty_ikze_po_2027_bez_reguly_odmawiaja():
+    # Okno limitu kończy się 31.12.2027: na 2028 program nie przenosi kwoty z 2027, tylko odmawia.
+    ulgi = _ulgi(ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(2028, 3, 1), kwota=Decimal("1000.00")),))
+    with pytest.raises(PodatkiError) as blad:
+        pit36_ulgi.ikze_do_odliczenia(ulgi, 2028)
+    assert blad.value.kod == "podatki.brak_reguly"

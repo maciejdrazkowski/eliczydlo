@@ -2039,7 +2039,7 @@ REGULY: tuple[Regula, ...] = (
         klucz=PIT_IKZE_LIMIT_JDG,
         wartosc=Decimal("16956"),
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2026, 12, 31),
         zrodlo=(
             "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w "
             "zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: limit wpłat na IKZE osoby "
@@ -2050,6 +2050,24 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(
             Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
             Podstawa("MP/2025/1156", "pkt 2"),
+        ),
+    ),
+    # Limit na 2027 z obwieszczenia MRPiPS z 27.10.2026 (M.P. 2026 poz. 1062, pkt 2). Okno zamknięte na
+    # 31.12.2027: na 2028 program odmawia (brak reguły), a nie liczy kwoty z 2027.
+    Regula(
+        klucz=PIT_IKZE_LIMIT_JDG,
+        wartosc=Decimal("18059.40"),
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=date(2027, 12, 31),
+        zrodlo=(
+            "art. 13a ust. 1a ustawy o IKE i IKZE (DU/2004/1205) w zw. z art. 26 ust. 1 pkt 2b ustawy o PIT: "
+            "limit wpłat na IKZE osoby prowadzącej pozarolniczą działalność, 2027 r. = 18 059,40 zł. "
+            "Obwieszczenie MRPiPS z 27.10.2026 (M.P. 2026 poz. 1062, pkt 2). Sprawdzone 22.12.2026."
+        ),
+        zakres=ZAKRES_ROCZNY,
+        podstawy=(
+            Podstawa("DU/2004/1205", "art. 13a ust. 1a"),
+            Podstawa("MP/2026/1062", "pkt 2"),
         ),
     ),
     Regula(
