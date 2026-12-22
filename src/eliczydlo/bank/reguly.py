@@ -66,7 +66,30 @@ RODZAJE = ("podatek", "zus", "prowizja")
 #: „podatek" — dokładnie te z `wplaty.RODZAJE`, które PŁACI osoba
 #: fizyczna na mikrorachunek. Składka zdrowotna (`zus`) ma rodzaj na
 #: stałe i go nie obejmuje.
-RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu")
+RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+
+#: Rodzaje wpłat na rachunek składkowy ZUS. Przelew na ten rachunek nie ma rodzaju z tytułu: obejmuje składki różnych
+#: rodzajów, więc właściciel podaje rodzaj przy zatwierdzeniu, a program nie zgaduje.
+RODZAJE_WPLAT_ZUS = ("skladka_zdrowotna", "skladki_spoleczne_wlasciciela", "skladki_zus_platnika")
+
+#: Wszystko, co zatwierdzenie propozycji może zapisać jako wpłatę (podatek i ZUS).
+RODZAJE_WPLAT_ZATWIERDZANE = RODZAJE_WPLAT_PODATKU + RODZAJE_WPLAT_ZUS
+
+_RODZAJE_PODATKU_JDG = ("zaliczka_pit", "vat", "zaliczka_ryczaltu", "zaliczka_pit4", "doplata_z_zeznania")
+_RODZAJE_PODATKU_SPOLKA = ("vat", "zaliczka_cit", "zaliczka_pit4")
+_RODZAJE_ZUS_SPOLKA = ("skladki_zus_platnika",)
+
+
+def rodzaje_podatku_dla_formy(forma_prawna: str) -> tuple[str, ...]:
+    """Rodzaje wpłat na mikrorachunek, które płaci podmiot tej formy. JDG płaci PIT, ryczałt i jako płatnik PIT-4
+    oraz dopłatę z zeznania; spółka CIT, VAT i jako płatnik PIT-4. Rodzaj spoza listy odmawia zatwierdzenia."""
+    return _RODZAJE_PODATKU_JDG if forma_prawna == "jdg" else _RODZAJE_PODATKU_SPOLKA
+
+
+def rodzaje_zus_dla_formy(forma_prawna: str) -> tuple[str, ...]:
+    """Rodzaje wpłat na rachunek składkowy ZUS dla formy. Spółka płaci tam wyłącznie składki płatnika z DRA (spółka
+    nie płaci składki zdrowotnej przedsiębiorcy). JDG płaci swoje składki i, gdy zatrudnia, składki płatnika."""
+    return RODZAJE_WPLAT_ZUS if forma_prawna == "jdg" else _RODZAJE_ZUS_SPOLKA
 
 _WSPACE = re.compile(r"\s+")
 
@@ -439,8 +462,8 @@ def zbadaj(
             rodzaj = "zus"
             uzasadnienie = (
                 "Rachunek odbiorcy jest rachunkiem składkowym ZUS z config.toml [zus]. "
-                "Przelew może obejmować kilka składek: przy zatwierdzeniu podaj kwotę "
-                "składki zdrowotnej, a gdy to inna składka, odrzuć propozycję."
+                "Przelew może obejmować kilka składek: przy zatwierdzeniu podaj rodzaj składki "
+                "i jej kwotę równą całemu przelewowi. Składki płatnika (DRA) idą tą samą drogą."
             )
 
     # Cecha 3: reguła tytułu zapisana przez użytkownika.
@@ -462,9 +485,7 @@ def zbadaj(
     rodzaj_wplaty_tytul, okres_tytul, opis_tytulu = _z_tytulu(opis, podatek=rodzaj == "podatek")
 
     rodzaj_wplaty: str | None = None
-    if rodzaj == "zus":
-        rodzaj_wplaty = "skladka_zdrowotna"
-    elif rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
+    if rodzaj == "podatek" and rodzaj_wplaty_tytul in RODZAJE_WPLAT_PODATKU:
         rodzaj_wplaty = rodzaj_wplaty_tytul
 
     okres: str | None = None

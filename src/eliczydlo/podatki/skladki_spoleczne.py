@@ -894,11 +894,14 @@ def miesiac_zawieszony_caly(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, date(rok, mies, 1), ostatni)
 
 
-def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None = None) -> int:
     """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
     ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
     na niego choćby jednym dniem; zbiór par (rok, miesiąc) sprawia, że okresy
     stykające się w tym samym miesiącu liczą go raz.
+
+    Miesiące po `data_zakonczenia` działalności (z configu) nie podlegają: tytuł ustął, tak jak
+    w składkach miesięcznych. Okres w kartotece bez daty końca tego nie zmienia.
 
     Liczba miesięcy roku kalendarzowego dochodu jest podstawą minimalnej
     rocznej składki (art. 81 ust. 2b), a nie liczba miesięcy roku składkowego."""
@@ -906,6 +909,8 @@ def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     for o in podatki_ubezpieczenie.okresy_osoby(conn, _id_wlasciciela(conn)):
         poczatek = max(o.obowiazuje_od, date(rok, 1, 1))
         koniec = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
+        if data_zakonczenia is not None:
+            koniec = min(koniec, data_zakonczenia)
         if koniec < poczatek:
             continue
         miesiace.update((rok, m) for m in range(poczatek.month, koniec.month + 1))

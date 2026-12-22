@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -251,10 +252,12 @@ def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
     )
     # Ewidencja pliku to miesiąc pliku: w marcu zakup bez zapłaty nie ma żadnego wiersza zakupu w ogóle.
     # Zwykły wiersz (bez metody kasowej) nie ma DokumentZakupu, więc sprawdzenie po tym elemencie go nie widzi.
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-03", Decimal("0"))
     marzec = etree.fromstring(v7k.generuj(conn, cfg, "2027-03", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     assert list(marzec.iter(f"{_NS}ZakupWiersz")) == []
 
     # Maj: dokładnie jeden wiersz zakupu w całym pliku, część z zapłaty 10.05, oznaczona MK, z K_42 i K_43.
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-05", Decimal("0"))
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     wiersze = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert len(wiersze) == 1

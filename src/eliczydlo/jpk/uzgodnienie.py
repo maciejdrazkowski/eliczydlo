@@ -399,8 +399,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
 
     # Strona JPK to ewidencja `zbierz` za okres. Wiersz bez kwot K nie wchodzi do pliku (SME), a FP jest poza
     # sumami deklaracji (`DaneOkresuJPK._sprzedaz_w_deklaracji`), więc tu też odpada.
+    # `z_nadwyzka=False`: uzgodnienie czyta tylko sprzedaż, więc brak deklaracji za poprzedni miesiąc (P_39) go nie dotyczy.
     wiersze = [
-        w for w in jpk_dane.zbierz(conn, okres).sprzedaz if w.kwoty and w.typ_dokumentu != "FP"
+        w
+        for w in jpk_dane.zbierz(conn, okres, z_nadwyzka=False).sprzedaz
+        if w.kwoty and w.typ_dokumentu != "FP"
     ]
     suma_jpk = sum((_netto_jpk(w) for w in wiersze), Decimal("0"))
 

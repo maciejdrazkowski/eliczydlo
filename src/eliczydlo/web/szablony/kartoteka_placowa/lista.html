@@ -237,6 +237,15 @@
       {{ pole("do", "Do", wymagane=False, podpowiedz="RRRR-MM-DD, puste gdy bez terminu", prefiks="znacznik-") }}
       {{ pole("podstawa", "Podstawa", podpowiedz="numer orzeczenia albo decyzji", prefiks="znacznik-") }}
     {% endcall %}
+    <p class="przytlumiony">Znaczniki z numerami. Błędny wpis usuwa się, a znacznik bez końca zamyka się ostatnim dniem okna (zamknięcie znacznika z końcem odmawia; wtedy usuń wpis i wpisz poprawny).</p>
+    {{ tabela(kolumny_znacznikow, wiersze_znacznikow, "Brak znaczników niepełnosprawności.") }}
+    {% call formularz("/kartoteka-placowa/znacznik/zamknij", "wynik-znacznik-zamknij", token_znacznik_zamknij, "Zamknij znacznik bez końca") %}
+      {{ pole("znacznik_id", "Numer znacznika z tabeli", podpowiedz="liczba", prefiks="znacznik-zamknij-") }}
+      {{ pole("do", "Ostatni dzień okna", podpowiedz="RRRR-MM-DD", prefiks="znacznik-zamknij-") }}
+    {% endcall %}
+    {% call formularz("/kartoteka-placowa/znacznik/usun", "wynik-znacznik-usun", token_znacznik_usun, "Usuń błędny znacznik") %}
+      {{ pole("znacznik_id", "Numer znacznika z tabeli", podpowiedz="liczba", prefiks="znacznik-usun-") }}
+    {% endcall %}
   </details>
   <details class="sekcja">
     <summary>Fundusz socjalny (ZFŚS) i wpłata PFRON</summary>

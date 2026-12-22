@@ -786,6 +786,7 @@ def test_v7m_odmowa_pozycji_zostawia_strone_z_pozycjami_zamiast_pobrania(
     assert odp.status_code == 200
     assert "Pozycje poza JPK" in odp.text
     assert "JPK_V7M_2026-09.xml" in odp.text
+    assert 'href="/vat-jpk/pobierz?okres=2026-09&amp;rodzaj=JPK_V7M"' in odp.text
     assert "Content-Disposition" not in odp.headers
 
 
@@ -1003,3 +1004,205 @@ def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
     assert "wygenerowano 2026-10-01" in sekcja.group(0)
     assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
     assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)
+
+
+@pytest.mark.parametrize(
+    "zle",
+    [
+        {"potwierdzenie": ""},
+        {"potwierdzenie": "WYSLIJ JPK 2026-09"},
+        {"potwierdzenie": "WYSLIJ JPK_V7K 2026-08"},
+        {"potwierdzenie": "wyslij jpk_v7k 2026-09"},
+    ],
+)
+def test_wysylka_v7k_zle_potwierdzenie_to_400_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, zle):
+    """Nieodwracalna wysyłka JPK_V7K wymaga dokładnie frazy `WYSLIJ JPK_V7K 2026-09`. Pusta, fraza V7M,
+    fraza innego okresu i fraza z innymi literami mają dać 400 przed kolejką. Bez tej kontroli zlecenie
+    poszłoby do workera i wysłało deklarację."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK_V7K {OKRES}", tryb="dane_autoryzujace")
+    assert klient.post("/vat-jpk/wyslij-v7k", data={**dane, **zle}).status_code == 400
+    assert _zadania(baza_ksiegowa) == []
+
+
+def test_strona_v7k_ma_podglad_upo_z_wysylki_i_z_pliku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Kwartalnik ma na stronie to samo co miesięcznik: podgląd UPO z wysyłki i wgranie UPO z pliku. Bez nich
+    po wysyłce JPK_V7K nie ma na ekranie żadnego potwierdzenia złożenia. Usługa `podglad_upo_wysylki` czyta
+    obie tabele wysyłek, więc link działa dla V7K bez zmian."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert f'href="/vat-jpk/podglad?okres={OKRES}&amp;typ=upo"' in strona.text
+    assert 'id="plik-podglad-upo"' in strona.text
+
+
+def _formularze_generowania(html_strony: str, trasa: str) -> list[str]:
+    return re.findall(rf'<form method="post" action="{re.escape(trasa)}".*?</form>', html_strony, re.S)
+
+
+def test_jpk_v7m_ma_jeden_formularz_generowania_z_wyborem_zwrotu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Na stronie jest jeden formularz „Wygeneruj JPK_V7M” i to on niesie wybór zwrotu nadwyżki, jak w oknie.
+    Dawniej obok był drugi formularz z wyborem zwrotu, a główny przycisk wysyłał bez niego: zapisana
+    deklaracja traciła `zwrot_termin` (ON CONFLICT w `jpk/v7m.py`), a plik szedł do urzędu bez zwrotu."""
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7m")
+    assert len(formularze) == 1, len(formularze)
+    assert 'name="zwrot_termin"' in formularze[0]
+    assert 'name="uzasadnienie"' in formularze[0]
+
+
+@pytest.mark.parametrize(("okres", "z_wyborem"), [("2026-08", False), ("2026-09", True)])
+def test_jpk_v7k_zwrot_tylko_w_ostatnim_miesiacu_kwartalu_i_jeden_formularz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, okres, z_wyborem
+):
+    """JPK_V7K: zwrot dotyczy deklaracji kwartalnej, czyli pliku za ostatni miesiąc kwartału (wrzesień).
+    Za sierpień formularz nie pokazuje wyboru, a za wrzesień wybór jest w tym samym formularzu co przycisk."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={okres}")
+
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7k")
+    assert len(formularze) == 1, len(formularze)
+    assert ('name="zwrot_termin"' in formularze[0]) is z_wyborem
+
+
+def test_odmowa_danych_okresu_to_komunikat_a_nie_500(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Odmowa danych okresu (np. import usług sprzed migracji 0216 bez wybranego prawa do odliczenia) wraca na stronę
+    jako komunikat z instrukcją naprawy. Dawniej odczyt nie był przechwycony: GET dawał 500, a nieudana generacja
+    wołała ten sam odczyt drugi raz i komunikat z generacji ginął. Treść ma być na stronie dokładnie raz."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    komunikat = "Uzupełnij: rejestr-vat import-uslug-odliczenie za 2026-09."
+
+    def odmowa(*_argumenty, **_slowa):
+        raise NieprawidloweDaneError(komunikat, kod="rejestr_vat.test_odmowy")
+
+    monkeypatch.setattr(polecenia, "pobierz_dane_okresu_jpk", odmowa)
+    monkeypatch.setattr(polecenia, "generuj_jpk_v7m", odmowa)
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert strona.status_code == 200
+    assert strona.text.count(komunikat) == 1
+
+    odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
+    assert odp.status_code == 409
+    assert odp.text.count(komunikat) == 1
+
+
+def test_zapisany_plik_pobiera_sie_z_trasy_i_jest_bajt_w_bajt_z_generacji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Po odmowie generatora strona pokazuje link do zapisanego pliku. Link oddaje dokładnie ten plik, który wyszedł
+    z generacji (ścieżka z wiersza `jpk_v7m_deklaracja`). Bez tej trasy użytkownik strony dostawał tylko ścieżkę
+    na dysku serwera. Sprzedaż 1000,00 zł netto i 230,00 zł VAT w 2026-09, bez zakupów."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute("SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)).fetchone()[0]
+
+    odp = klient.get(f"/vat-jpk/pobierz?okres={OKRES}&rodzaj=JPK_V7M")
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" in odp.headers
+    assert odp.content == Path(sciezka).read_bytes()
+    # Brak deklaracji V7K za ten okres: trasa odmawia komunikatem, nie plikiem.
+    assert klient.get(f"/vat-jpk/pobierz?okres={OKRES}&rodzaj=JPK_V7K").status_code == 409
+
+
+@pytest.mark.parametrize(("okres", "z_deklaracja", "pobranie"), [("2026-07", False, True), ("2026-09", True, False)])
+def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch, okres, z_deklaracja, pobranie
+):
+    """Kwartalnik ma WDT z odmową w sierpniu. Plik za lipiec (nie ostatni miesiąc kwartału) niesie tylko ewidencję
+    lipca, więc odmowa sierpnia do niego nie należy i strona oddaje plik. Plik za wrzesień niesie deklarację całego
+    kwartału, więc odmowa zostaje na stronie razem z linkiem do zapisanego pliku."""
+    from types import SimpleNamespace
+
+    from eliczydlo.jpk.dane import DaneKwartaluV7K
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    katalog = ustawienia.cfg.sciezka("biezace")
+    katalog.mkdir(parents=True, exist_ok=True)
+    plik = katalog / f"JPK_V7K_{okres}_test.xml"
+    plik.write_bytes(b"<JPK_V7K/>")
+    odmowa_sierpnia = "WDT z sierpnia 2026 bez stawki krajowej, poza JPK."
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7k",
+        lambda *_a, **_k: SimpleNamespace(
+            sciezka_xml=plik,
+            dane=DaneKwartaluV7K(
+                okres=okres,
+                kwartal=3,
+                z_deklaracja=z_deklaracja,
+                miesiac=SimpleNamespace(odmowy_pozycji=()),
+                kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,)),
+            ),
+        ),
+    )
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres=okres))
+
+    assert odp.status_code == 200
+    if pobranie:
+        assert "Content-Disposition" in odp.headers
+        assert odp.content == b"<JPK_V7K/>"
+    else:
+        assert "Content-Disposition" not in odp.headers
+        assert odmowa_sierpnia in odp.text
+        assert f'href="/vat-jpk/pobierz?okres={okres}&amp;rodzaj=JPK_V7K"' in odp.text

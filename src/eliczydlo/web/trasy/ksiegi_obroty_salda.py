@@ -15,7 +15,7 @@ from fastapi.responses import Response
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import Ekran, Kolumna, otworz, strona_ekranu
-from eliczydlo.web.okres_miesiaca import wykonaj_lub_409
+from eliczydlo.web.okres_miesiaca import okres_id_z_napisu, wykonaj_lub_409
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
@@ -51,9 +51,12 @@ def _wiersz(w: object) -> dict[str, str]:
 
 
 @router.get(EKRAN.sciezka)
-def obroty_salda(request: Request) -> Response:
+def obroty_salda(request: Request, okres_id: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
-        dane = polecenia.pobierz_obroty_i_salda(kon.cfg, kon.conn, kontekst=kon.kontekst("obroty i salda"))
+        dane = polecenia.pobierz_obroty_i_salda(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("obroty i salda"), okres_id=okres_id_z_napisu(okres_id)
+        )
+        okresy = polecenia.pobierz_okresy_obrotowe(kon.cfg, kon.conn, kontekst=kon.kontekst("obroty: lista okresów"))
         wiersze = [_wiersz(w) for w in dane.wiersze]
         if dane.sumy is not None:
             wiersze.append(_wiersz(dane.sumy))
@@ -70,19 +73,24 @@ def obroty_salda(request: Request) -> Response:
             "okres": okres,
             "liczba_kont": liczba_kont,
             "zgadza_sie": zgadza_sie,
+            "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
+            "okres_wybrany": "" if dane.okres_id is None else str(dane.okres_id),
             "tokeny_wydrukow": {"csv": operacje.nowy_token(), "ksiega": operacje.nowy_token()},
         },
     )
 
 
 @router.post("/ksiegi/obroty-salda/csv")
-def zestawienie_csv(request: Request, token_operacji: str = Form("")) -> Response:
-    """Zestawienie obrotów i sald za ostatni okres do pobrania (CSV). Ta sama funkcja co CLI `ksiegi obroty --csv`."""
+def zestawienie_csv(request: Request, token_operacji: str = Form(""), okres_id: str = Form("")) -> Response:
+    """Zestawienie obrotów i sald wybranego okresu do pobrania (CSV). Ta sama funkcja co CLI `ksiegi obroty --csv`."""
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         sciezka = wykonaj_lub_409(
             lambda: polecenia.zapisz_zestawienie_obrotow_csv(
-                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: zestawienie obrotów i sald CSV")
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: zestawienie obrotów i sald CSV"),
+                okres_id=okres_id_z_napisu(okres_id),
             )
         )
         return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))
@@ -94,8 +102,10 @@ def ksiega_konta_csv(
     konto: str = Form(""),
     z_analityka: bool = Form(False),
     token_operacji: str = Form(""),
+    okres_id: str = Form(""),
 ) -> Response:
-    """Księga główna jednego konta za ostatni okres do pobrania (CSV). Ta sama funkcja co CLI `ksiegi ksiega --csv`, z `--z-analityka` gdy pole zaznaczone."""
+    """Księga główna jednego konta wybranego okresu do pobrania (CSV). Ta sama funkcja co CLI `ksiegi ksiega --csv`,
+    z `--z-analityka` gdy pole zaznaczone."""
     numer = konto.strip()
     if not numer:
         raise HTTPException(status_code=400, detail="Brak numeru konta.")
@@ -107,6 +117,7 @@ def ksiega_konta_csv(
                 kon.conn,
                 kontekst=kon.kontekst(f"strona: księga konta {numer} CSV"),
                 konto_numer=numer,
+                okres_id=okres_id_z_napisu(okres_id),
                 z_analityka=z_analityka,
             )
         )

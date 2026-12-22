@@ -1670,6 +1670,14 @@ def _zeznanie_pit28_xml_zapisz(
     tymczasowy = sciezka_pliku.with_name(sciezka_pliku.name + ".tmp")
     tymczasowy.write_bytes(xml)
     os.replace(tymczasowy, sciezka_pliku)
+    # Zapis pliku urzędowego idzie do dziennika z SHA-256, jak eksport CIT-8 i JPK_EWP(4).
+    with transakcja(conn):
+        dziennik.zapisz(
+            conn,
+            operacja="ryczalt_pit28_xml_zapisz",
+            encja="ryczalt_pit28",
+            dane_po={"rok": rok, "sha256": hashlib.sha256(xml).hexdigest(), "plik": sciezka_pliku.name},
+        )
     return ZeznaniePit28Xml(
         rok=rok,
         sciezka=sciezka_pliku,

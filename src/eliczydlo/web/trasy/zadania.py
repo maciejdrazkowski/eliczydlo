@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
@@ -34,6 +35,28 @@ router = APIRouter()
 _ID_TOKENU_FORMULARZA = re.compile(r"tok-[a-z-]{1,40}")
 
 
+def widok_zadania(zadanie: kolejka.Zadanie | None, *, odnow_token: str = "") -> dict[str, Any] | None:
+    """Dane fragmentu `_zadanie.html` dla zadania kolejki; `None`, gdy zadania nie ma. Ekran, który
+    wstawia fragment w swojej stronie, bierze to samo co `fragment_zadania`. `odnow_token` opisuje
+    `fragment_zadania`."""
+    if zadanie is None:
+        return None
+    return {
+        "token": zadanie.token_operacji,
+        "rodzaj": zadanie.rodzaj,
+        "stan": zadanie.stan,
+        "zakonczone": zadanie.zakonczone,
+        "zlecono": zadanie.zlecono_ts,
+        "wynik": "" if zadanie.wynik is None else json.dumps(zadanie.wynik, ensure_ascii=False, indent=2),
+        "podsumowanie": podsumuj(zadanie.rodzaj, zadanie.wynik),
+        "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
+        "odpytuj": f"?odnow={odnow_token}" if odnow_token and not zadanie.zakonczone else "",
+        "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
+        if odnow_token and zadanie.stan == "zakonczone"
+        else None,
+    }
+
+
 def fragment_zadania(
     request: Request,
     zadanie: kolejka.Zadanie | None,
@@ -51,22 +74,7 @@ def fragment_zadania(
     dopiero, gdy zadanie `zakonczone`: kolejne zlecenie jest wtedy nowym zadaniem. W toku formularz
     trzyma token, więc ponowny klik trafia w to samo zadanie. Po `blad` token zostaje: kolejka każe
     sprawdzić listę i odświeżyć stronę, zanim ponowi się operację."""
-    widok = None
-    if zadanie is not None:
-        widok = {
-            "token": zadanie.token_operacji,
-            "rodzaj": zadanie.rodzaj,
-            "stan": zadanie.stan,
-            "zakonczone": zadanie.zakonczone,
-            "zlecono": zadanie.zlecono_ts,
-            "wynik": "" if zadanie.wynik is None else json.dumps(zadanie.wynik, ensure_ascii=False, indent=2),
-            "podsumowanie": podsumuj(zadanie.rodzaj, zadanie.wynik),
-            "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
-            "odpytuj": f"?odnow={odnow_token}" if odnow_token and not zadanie.zakonczone else "",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
-            if odnow_token and zadanie.stan == "zakonczone"
-            else None,
-        }
+    widok = widok_zadania(zadanie, odnow_token=odnow_token)
     return SZABLONY.TemplateResponse(
         request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
     )
