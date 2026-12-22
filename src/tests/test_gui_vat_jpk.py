@@ -1043,7 +1043,8 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
             f"eliczydlo.gui.screens.vat_jpk.QMessageBox.{metoda}",
             lambda *a, **k: komunikaty.append(a[2]),
         )
-    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+    # Odmowa okresu wraca sygnałem `blad`, a nie `wynik_gotowy`.
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()
 
     assert any(
