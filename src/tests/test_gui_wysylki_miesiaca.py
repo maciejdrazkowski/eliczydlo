@@ -171,7 +171,8 @@ def _pokaz_i_czekaj(qtbot, ekran) -> None:
     qtbot.waitUntil(
         lambda: ekran._stan is not None
         and ekran._wysylki is not None
-        and ekran._dane_jpk is not None,
+        and ekran._dane_jpk is not None
+        and not ekran._czeka,
         timeout=5000,
     )
 
@@ -356,9 +357,36 @@ def test_blad_polaczenia_przy_wysylce_pokazuje_zdanie_nie_dialog(
         tekst = ekran._etykieta_usluga_niedostepna.text()
         assert "nie odpowiada" in tekst.lower()
         assert "ministerstwa finansów" in tekst.lower()
+        # Wynik nieznany: nie ma zdania o ponowieniu, jest zdanie o sprawdzeniu w e-Urzędzie (C119#6).
+        assert "nie wysyłaj jej ponownie" in tekst.lower()
+        assert "e-urzędzie skarbowym" in tekst.lower()
+        assert "spróbuj ponownie" not in tekst.lower()
         assert len(zapadka_okien_bledu) == 0
         # Dane lokalne (co wysłano, co nie) pozostają widoczne, nie puste.
         assert ekran._panel_jpk._podpis.text() != ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_drugi_pokaz_kasuje_dane_poprzedniego_okresu(qtbot, tmp_path, pomost_zadan):
+    """C119#5: po obejrzeniu jednego okresu „Pokaż” dla innego nie może zostawić stanu ani kwot poprzedniego okresu.
+    Wtedy przycisk wysyłki liczyłby stary miesiąc pod nową nazwą okresu. Przed odpowiedziami na wszystkie zapytania
+    nowego okresu przycisk wysyłki jest wyłączony."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        assert ekran._dane_jpk is not None and ekran._wysylki is not None
+
+        ekran._pole_okres.setText("2026-11")
+        ekran._pokaz()
+
+        assert ekran._stan is None and ekran._wysylki is None
+        assert ekran._dane_jpk is None and ekran._dane_kwartalu is None
+        assert not ekran._przycisk_wyslij.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
