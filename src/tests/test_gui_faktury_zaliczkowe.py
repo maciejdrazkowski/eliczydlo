@@ -9,6 +9,8 @@ atrapą: prawdziwe wystawienie ZAL poszłoby do KSeF.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -105,6 +107,7 @@ def _wypelnij_zaliczke(ekran: EkranFakturyZaliczkowej) -> None:
     ekran._data_wystawienia.setText("2026-08-25")
     ekran._pozycja_nazwa.setText("Projekt")
     ekran._pozycja_cena.setText("3000,00")
+    ekran._pozycja_stawka.setText("23")
     ekran._kwota_zaplaty.setText("1230,00")
     ekran._stawka_zaliczki.setText("23")
     ekran._data_otrzymania.setText("2026-08-25")
@@ -158,8 +161,8 @@ def test_wybrany_tryb_vat_przekazuje_wartosc_do_adaptera(
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText(tryb)
-    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach, a formularz startuje z 23.
-    # Bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
+    # Zwolnienie z art. 113 wymaga stawki „zw” we wszystkich pozycjach. Okno nie wpisuje stawki samo,
+    # więc test podaje ją jawnie; bez tego podgląd odmawia przed dialogiem i adapter nie dostaje wywołania.
     ekran._pozycja_stawka.setText(stawka_pozycji)
     _zgoda_w_dialogu(monkeypatch, zgoda=True)
 
@@ -280,3 +283,107 @@ def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
     assert len(zebrane) == 1
     assert zebrane[0]["pola"]["data_sprzedazy"] == ""
     assert zebrane[0]["data_otrzymania"] == "2026-08-20"
+
+
+def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Po sukcesie ekran mówi numer, status, numer KSeF i ostrzeżenia jak kreator FV, a dane formularza znikają,
+    żeby kolejne kliknięcie nie wysłało tych samych danych jako drugiej faktury."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    ekran._przycisk_wystaw.setEnabled(False)
+    wystawienie = SimpleNamespace(
+        numer="ZAL/2026/1",
+        status="Przyjęta",
+        nr_ksef="7777777777-20260825-0000000000AA",
+        ostrzezenia_bialej_listy=["Konto nabywcy nie jest na białej liście."],
+        ostrzezenia_vat_ue=[],
+        ostrzezenia_bezpieczenstwa=[],
+        ostrzezenia_limitu_vat=[],
+        ostrzezenia_terminu=[],
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        odmowa_kpir=None,
+        nie_dokonczono=None,
+        ostrzezenie_zapisu="Zapis w KPiR po terminie.",
+    )
+
+    ekran._wynik_gotowy(ekran_modul._POL_WYSTAW, wynik)
+
+    assert "ZAL/2026/1" in ekran._komunikat.text()
+    assert "Przyjęta" in ekran._komunikat.text()
+    assert "7777777777-20260825-0000000000AA" in ekran._komunikat.text()
+    assert [(o.metoda, o.tytul) for o in zapadka_okien_bledu.statyczne] == [
+        ("warning", "Faktura wystawiona: ostrzeżenia")
+    ]
+    tekst_ostrzezen = zapadka_okien_bledu.statyczne[0].tekst
+    assert "Konto nabywcy nie jest na białej liście." in tekst_ostrzezen
+    assert "Zapis w KPiR po terminie." in tekst_ostrzezen
+    assert ekran._przycisk_wystaw.isEnabled() is True
+    assert ekran._nip.text() == ""
+    assert ekran._pozycja_cena.text() == ""
+    assert ekran._tryb_vat.currentText() == ""
+
+
+def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadka_okien_bledu):
+    """Wynik innego ekranu, który dociera przez wspólny sygnał, nie wpisuje „Dokument wystawiony.” i nie
+    odblokowuje przycisku wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._przycisk_wystaw.setEnabled(False)
+
+    ekran._wynik_gotowy("faktury_sprzedazy_lista", object())
+
+    assert ekran._komunikat.text() == ""
+    assert ekran._przycisk_wystaw.isEnabled() is False
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Zapis ZAL idzie przez `potwierdzone_w_dialogu`. W oknie zdalnym wątek bez tego odmawia (`okno.brak_potwierdzenia`),
+    więc ekran musi przekazać polecenie właśnie tą funkcją i dopiero po zgodzie w dialogu."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    def atrapa(cfg, conn, **kwargs):
+        raise FakturyError("atrapa adaptera: wystawienie zatrzymane przed KSeF")
+
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+    owiniete: list[tuple[object, object]] = []
+
+    def zawijaj(watek_polecenia, polecenie):
+        owiniete.append((watek_polecenia, polecenie))
+        return polecenie
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", zawijaj)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert owiniete == [(watek, atrapa)]
+
+
+def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """ROZ w księgach spółki: termin płatności z pola trafia do zlecenia, bo adapter bez niego odmawia
+    (`ksiegi.termin_niewskazany`) przed numerem."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    ekran._termin.setText("2026-09-30")
+
+    def atrapa_podgladu(cfg, conn, **kwargs):
+        raise FakturyError("atrapa podglądu: zatrzymane przed oknem potwierdzenia")
+
+    monkeypatch.setattr(polecenia, "podsumuj_zaliczkowa_z_formularza", atrapa_podgladu)
+
+    ekran._wystaw()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert ekran._zlecenie["rodzaj"] == "ROZ"
+    assert ekran._zlecenie["termin"] == "2026-09-30"

@@ -847,14 +847,15 @@ def usun_wygasle_sesje(conn: sqlite3.Connection, *, teraz: datetime) -> int:
     return int(conn.execute("DELETE FROM sesja WHERE wygasa_ts <= ?", (ts(teraz),)).rowcount)
 
 
-def zmien_podmiot_sesji(conn: sqlite3.Connection, skrot_tokenu: str, entity_id: str) -> bool:
-    """Podmiot (`entity_id`) zalogowanej sesji. Zmienia wyłącznie sesję o
-    tym skrócie; `False`, gdy sesji nie ma albo nie jest zalogowana. Czy
-    podmiot wolno wybrać, rozstrzyga wołający (rejestr podmiotów)."""
+def zmien_podmiot_sesji(conn: sqlite3.Connection, skrot_tokenu: str, entity_id: str, csrf: str) -> bool:
+    """Podmiot (`entity_id`) zalogowanej sesji i jej nowy token CSRF. Zmienia wyłącznie sesję o
+    tym skrócie; `False`, gdy sesji nie ma albo nie jest zalogowana. Nowy CSRF unieważnia formularze
+    otwarte przed przełączeniem, bo ich pola są związane z poprzednim podmiotem. Czy podmiot wolno
+    wybrać, rozstrzyga wołający (rejestr podmiotów)."""
     return (
         conn.execute(
-            "UPDATE sesja SET entity_id = ? WHERE skrot_tokenu = ? AND stan = 'zalogowana'",
-            (entity_id, skrot_tokenu),
+            "UPDATE sesja SET entity_id = ?, csrf = ? WHERE skrot_tokenu = ? AND stan = 'zalogowana'",
+            (entity_id, csrf, skrot_tokenu),
         ).rowcount
         == 1
     )

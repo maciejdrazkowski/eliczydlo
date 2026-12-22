@@ -38,7 +38,7 @@ def _oznacz_podmiot(conn, nip: str = _NIP, nazwa: str = "Kowalski.example") -> N
     conn.commit()
 
 
-def _ubezpieczony(conn, pesel: str = "87010112345") -> int:
+def _ubezpieczony(conn, pesel: str = "87010112349") -> int:
     kursor = conn.execute(
         "INSERT INTO ubezpieczony (imie, nazwisko, pesel, rola) "
         "VALUES ('Anna', 'Kowalska', ?, 'wlasciciel')",

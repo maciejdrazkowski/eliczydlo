@@ -59,8 +59,10 @@ def test_wpis_wspolnika_w_panelu_zapisuje_okres_i_zua_z_kodem_wspolnika(
     assert _wiersze_okresow(sciezka_bazy) == [("2027-03-01", None)]
 
     # ZUA wymaga danych z karty osoby: obywatelstwa, adresu i kodów. Bez nich usługa odmawia.
+    # Zbieg z JDG wymaga wybranego tytułu składek; wybór w panelu ma swój test niżej.
     with contextlib.closing(sqlite3.connect(sciezka_bazy)) as conn, conn:
         conn.execute(SQL_DANE_OSOBY)
+        conn.execute("UPDATE okres_wspolnika SET tytul_skladek = 'wspolnik'")
 
     kartoteka, zgloszenia = _zgloszenia_zus(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: zgloszenia._wybor_osoby.findData("wspolnik") != -1, timeout=10000)

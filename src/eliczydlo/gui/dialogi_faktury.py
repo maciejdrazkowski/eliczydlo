@@ -66,7 +66,7 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
         # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
         offline = tryb == "offline"
-        podatek_panstwa = sumy.vat_panstwa if isinstance(sumy, Sumy) else 0
+        podatek_panstwa = None if isinstance(sumy, PodgladZaliczki) else sumy.vat_panstwa
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
             f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"

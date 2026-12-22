@@ -20,7 +20,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.ksiegi import obroty_salda, osoba
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
@@ -151,9 +151,18 @@ def test_podglad_czyta_te_same_liczby_co_dane():
 def test_kazdy_rodzaj_roznicy_ma_pole_rpd():
     # Każdy rodzaj z katalogu CIT, poza amortyzacją (ta idzie po kierunku),
     # musi mieć pole RPD, a korekta z ewidencji musi dać pole, a nie wyjątek.
+    # Pary wpisane na sztywno z pozycji RPD (K_2, K_4, K_7, K_8), a nie ze słownika
+    # z modułu: porównanie ze słownikiem nie wykryje zamiany pól między sobą.
     katalog = set(podatki_cit.RODZAJE_ROZNIC) - {podatki_cit.RODZAJ_AMORTYZACJA}
+    oczekiwane = {
+        "nkup": "K_4",
+        "przychod_niepodatkowy": "K_2",
+        "koszt_podatkowy_spoza_ksiag": "K_8",
+        "przychod_podatkowy_spoza_ksiag": "K_7",
+    }
+    assert katalog == set(oczekiwane)
     assert set(kr_pd.POLE_RODZAJU_ROZNICY) == katalog
-    for rodzaj, pole in kr_pd.POLE_RODZAJU_ROZNICY.items():
+    for rodzaj, pole in oczekiwane.items():
         assert kr_pd._pole_korekty(rodzaj, "zwieksza") == pole
         assert kr_pd._pole_korekty(rodzaj, "zmniejsza") == pole
 
@@ -516,6 +525,27 @@ def test_ryczalt_w_kartotece_daje_znacznik_est_w_pliku(spolka_jpk):
     assert wynik.xml_bytes.count(b"<Znacznik_EST>1</Znacznik_EST>") == 1
 
 
+def test_cit_na_zasadach_ogolnych_nie_daje_znacznika_est(spolka_jpk):
+    """Spółka z profilem CIT innym niż ryczałt (`pozostaly`): plik bez `Znacznik_EST`, a nie każda obecność profilu."""
+    cfg, conn, okres_id = spolka_jpk
+    podatki_cit.ustal_profil(
+        conn, obowiazuje_od=date(_ROK, 1, 1), status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna", podstawa="Dane testowe: CIT na zasadach ogólnych",
+    )
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zakres(
+        cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
+    )
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    assert b"Znacznik_EST" not in wynik.xml_bytes
+
+
 def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
@@ -524,6 +554,150 @@ def test_nieznany_zakres_odmawia_przy_potwierdzeniu(spolka_jpk):
             cfg, conn, okres_id, ["wymyslony"], kontekst=kontekst_testowy(_KONTEKST_TESTU)
         )
     assert blad.value.kod == "ksiegi.jpk_kr_pd_nieznany_zakres"
+
+
+def _liczba_dziennika(conn, operacja: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+
+
+def test_obca_baza_nie_zapisuje_zakresu_w_dzienniku(spolka_jpk):
+    # Config spółki A, a w kontekście NIP innej spółki: zapis do cudzej bazy odmawia przed wpisem.
+    cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    przed = _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zakres")
+    with pytest.raises(BazaError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zakres(
+            cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst_testowy(_KONTEKST_TESTU, nip="1111111111")
+        )
+    assert blad.value.kod == "baza.niezgodny_podmiot"
+    assert _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zakres") == przed
+
+
+def test_obca_baza_nie_generuje_pliku_ani_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    with pytest.raises(BazaError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU, nip="1111111111"),
+            data_wytworzenia=DATA_WYTWORZENIA,
+        )
+    assert blad.value.kod == "baza.niezgodny_podmiot"
+    katalog = cfg.sciezka("biezace") / str(_ROK) / "jpk"
+    assert (list(katalog.glob("JPK_KR_PD_*.xml")) if katalog.exists() else []) == []
+    assert _liczba_dziennika(conn, "jpk.kr_pd.generuj") == 0
+
+
+def test_wpis_zakresu_niesie_koperte_polecenia_w_dzienniku(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    kontekst = kontekst_testowy("potwierdzenie z testu koperty")
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+    wiersz = conn.execute(
+        "SELECT command_id, source, reason FROM dziennik_zdarzen WHERE operacja = ?",
+        ("jpk.kr_pd.potwierdz_zakres",),
+    ).fetchone()
+    assert tuple(wiersz) == (kontekst.command_id, "test", "potwierdzenie z testu koperty")
+
+
+def _rpd_z_xml(xml: bytes) -> dict[str, str]:
+    """Pola RPD z pliku, czytane z XML (K_1..K_8 jako tekst, tak jak w pliku)."""
+    korzen = etree.fromstring(xml)
+    rpd = next(el for el in korzen if etree.QName(el).localname == "RPD")
+    return {etree.QName(pole).localname: pole.text for pole in rpd}
+
+
+def test_rpd_z_ewidencji_trafia_do_pol_xml_z_reczna_suma(spolka_jpk):
+    # Kwoty policzone RĘCZNIE z korekt wpisanych do ewidencji (zł):
+    #   nkup 6000,00 + 4000,00 = 10000,00 -> K_4 (dwa wpisy, więc także sumowanie)
+    #   przychód niepodatkowy 2500,50 -> K_2
+    #   przychód podatkowy spoza ksiąg 750,25 -> K_7
+    #   koszt podatkowy spoza ksiąg 400,00 -> K_8
+    #   K_1, K_3, K_5, K_6 bez źródła w ewidencji: zero, potwierdzone w dzienniku.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    for rodzaj, kwota in (
+        ("nkup", "6000.00"),
+        ("nkup", "4000.00"),
+        ("przychod_niepodatkowy", "2500.50"),
+        ("przychod_podatkowy_spoza_ksiag", "750.25"),
+        ("koszt_podatkowy_spoza_ksiag", "400.00"),
+    ):
+        podatki_cit.zapisz_roznice(
+            conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj=rodzaj,
+            kwota=Decimal(kwota), opis=f"Wpis testowy: {rodzaj}",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+        )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, ["K_1", "K_3", "K_5", "K_6"], kontekst=kontekst)
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    assert _rpd_z_xml(wynik.xml_bytes) == {
+        "K_1": "0.00", "K_2": "2500.50", "K_3": "0.00", "K_4": "10000.00",
+        "K_5": "0.00", "K_6": "0.00", "K_7": "750.25", "K_8": "400.00",
+    }
+
+
+def test_potwierdzenie_zera_odmawia_dla_pola_z_kwota(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="nkup",
+        kwota=Decimal("10000.00"), opis="Wpis testowy: nkup",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    przed = _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zera")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_jpk_kr_pd.potwierdz_zera(cfg, conn, okres_id, ["K_4"], kontekst=kontekst)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_potwierdzenie_niezerowe"
+    assert _liczba_dziennika(conn, "jpk.kr_pd.potwierdz_zera") == przed
+
+
+def test_amortyzacja_w_obu_kierunkach_i_ewidencja_w_k5_k8(spolka_jpk, monkeypatch):
+    # Amortyzacja liczy się z kartoteki środków trwałych, a ta jest poza tym testem, więc
+    # `korekty_amortyzacji` podmieniono na dwie korekty: zwiększającą 1234,00 zł (K_5) i
+    # zmniejszającą 300,00 zł (K_8). Koszt spoza ksiąg 400,00 zł też idzie do K_8: 300 + 400 = 700,00.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    podatki_cit.zapisz_roznice(
+        conn, okres_id=okres_id, data_ujecia=date(_ROK, 6, 30), rodzaj="koszt_podatkowy_spoza_ksiag",
+        kwota=Decimal("400.00"), opis="Wpis testowy: koszt spoza ksiąg",
+        podstawa_prawna="art. 16 ust. 1 ustawy o CIT (dane testowe)",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+
+    def amortyzacja(_conn, *, okres, na_dzien):
+        return (
+            podatki_cit.KorektaDochodu(
+                rodzaj=podatki_cit.RODZAJ_AMORTYZACJA, kierunek="zwieksza", kwota_grosze=123400,
+                opis="amortyzacja bilansowa wyższa", podstawa_prawna="dane testowe", roznica_id=None,
+            ),
+            podatki_cit.KorektaDochodu(
+                rodzaj=podatki_cit.RODZAJ_AMORTYZACJA, kierunek="zmniejsza", kwota_grosze=30000,
+                opis="amortyzacja podatkowa wyższa", podstawa_prawna="dane testowe", roznica_id=None,
+            ),
+        )
+
+    monkeypatch.setattr(podatki_cit, "korekty_amortyzacji", amortyzacja)
+    uslugi_jpk_kr_pd.potwierdz_zera(
+        cfg, conn, okres_id, ["K_1", "K_2", "K_3", "K_4", "K_6", "K_7"], kontekst=kontekst
+    )
+    uslugi_jpk_kr_pd.potwierdz_zakres(cfg, conn, okres_id, ["zalacznik_3"], kontekst=kontekst)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert _rpd_z_xml(wynik.xml_bytes) == {
+        "K_1": "0.00", "K_2": "0.00", "K_3": "0.00", "K_4": "0.00",
+        "K_5": "1234.00", "K_6": "0.00", "K_7": "0.00", "K_8": "700.00",
+    }
 
 
 def test_konto_bez_znacznika_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
@@ -672,6 +846,79 @@ def test_nip_kontrahenta_spoza_wzorca_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
     _potwierdz_wszystkie_zera(cfg, conn, okres_id)
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nip_kontrahenta_zly")
+
+
+KONTRAHENT_NIP = "5260250274"
+NR_KSEF = "5260250274-20260305-AB12CD-34EF56-7F"
+
+
+def _dokument_faktury(conn, nr_ksef: str | None) -> int:
+    """Faktura z NIP-em kontrahenta; data dokumentu 5.03.2026 inna niż data operacji 10.03.2026."""
+    cur = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, nr_ksef, sciezka, zrodlo, data_dokumentu) "
+        "VALUES ('faktura_sprzedazy', 'FS/2026/7', ?, ?, '20_BIEZACE/FS_2026_7.xml', 'wystawienie', '2026-03-05')",
+        (KONTRAHENT_NIP, nr_ksef),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def _dekret_z_faktury(conn, dokument_id: int) -> None:
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("123.00")),
+        ],
+        dokument_id=dokument_id,
+    )
+
+
+def test_dekret_z_faktury_niesie_nip_numer_ksef_i_daty_do_pliku(spolka_jpk):
+    # Policzone RĘCZNIE z faktury i dekretu: D_3 i T_1 = NIP kontrahenta 5260250274, D_4 = FS/2026/7,
+    # D_5 = Faktura, D_6 (data operacji) = 2026-03-10, D_7 (data dokumentu) = 2026-03-05, D_11 = 123,00 zł,
+    # D_12 = numer KSeF z faktury. Daty różne, więc zamiana D_6 z D_7 wychodzi na jaw.
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, NR_KSEF))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA
+    )
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    korzen = etree.fromstring(wynik.xml_bytes)
+    dziennik = korzen.find(f"{{{kr_pd.TNS}}}Dziennik")
+    pola = {etree.QName(el).localname: el.text for el in dziennik if etree.QName(el).localname.startswith("D_")}
+    assert pola["D_3"] == KONTRAHENT_NIP
+    assert pola["D_4"] == "FS/2026/7"
+    assert pola["D_5"] == "Faktura"
+    assert pola["D_6"] == "2026-03-10"
+    assert pola["D_7"] == "2026-03-05"
+    assert pola["D_11"] == "123.00"
+    assert pola["D_12"] == NR_KSEF
+    assert korzen.find(f"{{{kr_pd.TNS}}}Kontrahent").findtext(f"{{{kr_pd.TNS}}}T_1") == KONTRAHENT_NIP
+
+
+def test_faktura_bez_numeru_ksef_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, None))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_brak_nr_ksef")
+
+
+def test_zly_numer_ksef_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    _dekret_z_faktury(conn, _dokument_faktury(conn, "NIE-JEST-NUMEREM-KSEF"))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nr_ksef_zly")
 
 
 def test_zera_bez_potwierdzenia_odmawiaja_bez_pliku_i_bez_wpisu(spolka_jpk):

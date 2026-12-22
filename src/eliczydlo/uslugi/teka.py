@@ -21,6 +21,7 @@ import io
 import sqlite3
 import zipfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -28,6 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
 from eliczydlo.uslugi.wejscie import operacja
@@ -108,6 +110,22 @@ def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
     ]
 
 
+#: Polecenie budowy JPK_V7 wg `czestotliwosc_jpk` z profilu podatkowego.
+_POLECENIA_JPK = {
+    "miesieczna": "`jpk v7m --okres {okres}` (rozliczenie miesięczne)",
+    "kwartalna": "`jpk v7k --okres {okres}` (rozliczenie kwartalne)",
+}
+
+
+def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
+    """Polecenie dla częstotliwości z profilu obowiązującego pierwszego dnia okresu. Brak profilu
+    na ten dzień to oba polecenia: teka nie zgaduje, który JPK podatnik składa."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date.fromisoformat(f"{okres}-01"))
+    if profil is not None and profil.czestotliwosc_jpk in _POLECENIA_JPK:
+        return _POLECENIA_JPK[profil.czestotliwosc_jpk].format(okres=okres)
+    return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
+
+
 def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
     """JPK_V7M albo JPK_V7K za okres, ten plik, który użytkownik wygenerował (`jpk v7m`, `jpk v7k`).
     Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka ma być zbieraniem dowodów."""
@@ -120,8 +138,8 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
             return None, [f"{rodzaj} za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."]
         return _Wpis(f"jpk/{sciezka.name}", sciezka, rodzaj), []
     return None, [
-        f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem `jpk v7m --okres {okres}` "
-        f"(rozliczenie miesięczne) albo `jpk v7k --okres {okres}` (kwartalne) i dołóż do kolejnej teki."
+        f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem {_polecenie_jpk(conn, okres)} "
+        "i dołóż do kolejnej teki."
     ]
 
 
