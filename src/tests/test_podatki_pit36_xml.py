@@ -1281,6 +1281,26 @@ def test_malzonek_osobno_ponad_112000_nie_daje_ulgi(conn: sqlite3.Connection):
     assert etree.fromstring(xml).find(f".//{NS_PIT_O}P_50") is None
 
 
+def test_dziecko_odliczane_przez_malzonka_osobno_nie_wchodzi_do_ulgi_podatnika(conn: sqlite3.Connection):
+    # Dwoje dzieci po 12 miesięcy, ulgę na drugie odlicza małżonek rozliczający się osobno. Ulga na dwoje dzieci nie ma
+    # progu (art. 27f ust. 2 pkt 2), a przy rozliczeniu osobnym ulga małżonka jest w jego zeznaniu, nie w tym.
+    # Podatek 50 000 × 12 % − 3 600 = 2 400 zł; ulga podatnika 92,67 × 12 = 1 112,04 zł; 2 400 − 1 112,04 = 1 287,96 → 1 288 zł.
+    _rok_z_przychodem(conn, "50000.00")
+    xml = _xml_z_rozliczeniem(
+        conn,
+        stan=pit36_xml.STAN_MALZENSTWO,
+        malzonek_osobno=_osobno("62000.00"),
+        ulgi=_ulgi(
+            dzieci=(
+                _dziecko(id=1, miesiace=12),
+                _dziecko(id=2, miesiace=12, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
+            )
+        ),
+    )
+    assert _pozycja(xml, "P_306") == "1288"
+    assert _pit_o_pozycja(xml, "P_50") == "1112.04"
+
+
 def test_malzonek_osobno_ponad_112000_bez_orzeczenia_pyta_zamiast_zgadywac(conn: sqlite3.Connection):
     _rok_z_przychodem(conn, "50000.00")
     with pytest.raises(PodatkiError, match="--ma-orzeczenie"):

@@ -40,6 +40,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Płace: uzupełnienie wymiaru 1/1 w umowie sprzed migracji 0104 sprawdza tylko DRA, w których ta umowa ma pozycję na liście. Wcześniej odmawiało z powodu DRA, w której figurowała inna osoba.
 - Okno JPK: „Zapisz nadwyżkę” zapisuje P_39 za okres z pola okresu, a nie za okres nierozstrzygniętej próby wysyłki, która została zamknięta. Wcześniej kwota mogła pójść za inny miesiąc.
 - PIT-36, okno: „Usuń zapisany dochód małżonka rozliczającego się osobno” działa od pierwszego użycia. Zaznaczenie czyści pola dochodu i składek, więc program ich nie odrzuca jako dwóch sprzecznych wpisów.
+- PIT-36: przy rozliczeniu osobnym dziecko z ulgą odliczaną przez małżonka nie odmawia zeznania. Wpis liczy się do liczby dzieci i progu, a ulga zostaje w zeznaniu małżonka. Odmowa przy braku danych małżonka nie podpowiada już przepisania ulgi na podatnika.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
 - JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
