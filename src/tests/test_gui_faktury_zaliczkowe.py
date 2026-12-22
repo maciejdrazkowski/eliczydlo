@@ -312,6 +312,8 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
     ekran._tryb_vat.setCurrentText("vat")
+    ekran._okres_od.setText("2026-09-01")
+    ekran._okres_do.setText("2026-09-30")
     ekran._przycisk_wystaw.setEnabled(False)
     wystawienie = SimpleNamespace(
         numer="ZAL/2026/1",
@@ -346,6 +348,7 @@ def test_wystawienie_pokazuje_numer_ksef_i_ostrzezenia_i_czysci_dane(qtbot, wate
     assert ekran._nip.text() == ""
     assert ekran._pozycja_cena.text() == ""
     assert ekran._tryb_vat.currentText() == ""
+    assert (ekran._okres_od.text(), ekran._okres_do.text()) == ("", "")
 
 
 def test_wystawienie_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):

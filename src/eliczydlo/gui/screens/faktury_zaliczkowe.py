@@ -407,6 +407,8 @@ class EkranFakturyZaliczkowej(QWidget):
             self._miejsce,
             self._data_wystawienia,
             self._data_sprzedazy,
+            self._okres_od,
+            self._okres_do,
             self._pozycja_nazwa,
             self._pozycja_cena,
             self._pozycja_stawka,
