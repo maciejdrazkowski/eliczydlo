@@ -152,7 +152,8 @@ def zbuduj_raport(
         reszta, _, nadplata = naleznosci[int(f["id"])]
         if _korekta_w_naleznosci(conn, f, naleznosci):
             continue
-        if reszta is None and nadplata is None:
+        kwota_pozycji = reszta if nadplata is None else -nadplata
+        if kwota_pozycji is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
         try:
@@ -173,7 +174,7 @@ def zbuduj_raport(
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),
-                do_zaplaty=reszta if reszta is not None else -nadplata,
+                do_zaplaty=kwota_pozycji,
                 waluta=str(f["waluta"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
