@@ -190,6 +190,54 @@ def test_zamkniecie_roku_na_piaskownicy_zostawia_wiersz_dziennik_i_eksport(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku WHERE rok = ?", ROK) == 1
 
 
+def test_ten_sam_token_z_innym_miesiacem_zamyka_kolejny_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inny miesiąc pod tym samym tokenem to kolejne zamknięcie, a nie powtórka.
+    wpis_kosztowy(baza_ksiegowa, f"{ROK}-01")
+    wpis_kosztowy(baza_ksiegowa, f"{ROK}-02")
+    csrf = zaloguj(klient, zegar)
+
+    pierwszy = klient.post(
+        "/zamkniecia/miesiac",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": f"{ROK}-01", "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ {ROK}-01"},
+    )
+    drugi = klient.post(
+        "/zamkniecia/miesiac",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres": f"{ROK}-02", "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ {ROK}-02"},
+    )
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == 2
+
+
+def test_odmowa_miesiaca_przed_startem_zwalnia_token_i_poprawiony_miesiac_sie_zamyka(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Miesiąc przed początkiem księgi odmawia bramką przed pieczięcią, więc poprawiony miesiąc z tym samym tokenem ma się zamknąć.
+    wpis_kosztowy(baza_ksiegowa, f"{ROK}-01")
+    csrf = zaloguj(klient, zegar)
+    zly = {
+        "csrf": csrf,
+        "token_operacji": TOKEN_2,
+        "okres": f"{ROK - 1}-06",
+        "rok": str(ROK - 1),
+        "potwierdzenie": f"ZAMKNIJ {ROK - 1}-06",
+    }
+
+    odmowa = klient.post("/zamkniecia/miesiac", data=zly)
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == 0
+
+    poprawiony = klient.post(
+        "/zamkniecia/miesiac",
+        data={**zly, "okres": f"{ROK}-01", "rok": str(ROK), "potwierdzenie": f"ZAMKNIJ {ROK}-01"},
+    )
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca WHERE okres = ?", f"{ROK}-01") == 1
+
+
 def test_zamkniecie_roku_wymaga_pisemnego_potwierdzenia(klient, konto, zegar, ustawienia, baza_ksiegowa):
     rok_gotowy_do_zamkniecia(baza_ksiegowa)
     csrf = zaloguj(klient, zegar)

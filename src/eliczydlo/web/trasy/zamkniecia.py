@@ -240,7 +240,14 @@ def zamknij_miesiac(
             )
             return {"tekst": f"Miesiąc {okres} zamknięty. Eksporty: {_nazwy(pliki)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_miesiac",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres}")
         return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
 
@@ -274,7 +281,14 @@ def zamknij_miesiac_mimo(
             )
             return {"tekst": f"Miesiąc {okres} zamknięty mimo ostrzeżeń. Eksporty: {_nazwy(pliki)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac_mimo", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_miesiac_mimo",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres} mimo ostrzeżeń")
         return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
 
@@ -297,7 +311,9 @@ def zamknij_rok(
             )
             return {"tekst": f"Rok {wynik.rok} zamknięty, suma kontrolna {wynik.suma_kontrolna}. Eksporty: {_nazwy(wynik.eksport)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_rok", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zamknij_rok", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
         return _strona(request, kon, rok_i, None, wynik=opis, status=kod)
 
@@ -340,7 +356,14 @@ def otworz_okres(
             )
             return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "otworz_okres_obrotowy", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "otworz_okres_obrotowy",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Otwarcie okresu „{nazwa_okresu}”")
         return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
 
@@ -374,7 +397,13 @@ def zamknij_okres(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_okres", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_okres",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie okresu {id_okresu}")
         return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
@@ -416,6 +445,12 @@ def rozlicz_wynik(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rozlicz_wynik", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rozlicz_wynik",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis_wyniku, kod = widok_wyniku(wynik, stan, "Rozliczenie wyniku finansowego")
         return _strona(request, kon, data_uchwaly.year, None, wynik=opis_wyniku, status=kod)

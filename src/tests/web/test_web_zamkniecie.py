@@ -112,6 +112,23 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     assert "KpirError" not in ponowne.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
 
+
+def test_odmowa_miesiaca_przed_startem_zwalnia_token_i_poprawiony_okres_sie_zamyka(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Miesiąc przed początkiem księgi odmawia bramką przed pieczięcią: poprawiony okres z tym samym tokenem ma się zamknąć.
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+
+    odmowa = _zamknij(klient, csrf_sesji, "ZAMKNIJ 2025-06", token=TOKEN, okres="2025-06")
+
+    assert "przed początkiem prowadzonej księgi" in odmowa.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(0,)]
+
+    poprawiony = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}", token=TOKEN, okres=OKRES)
+
+    assert f"Miesiąc {OKRES} został zamknięty" in tekst_strony(poprawiony)
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_miesiaca") == [(1,)]
+
 @pokrywa_mutacje("domknij_miesiac")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_domkniecie_miesiaca_ksiegi_handlowe_zostawia_wpis_w_dzienniku(

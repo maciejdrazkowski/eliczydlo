@@ -61,6 +61,47 @@ def test_otwarcie_okresu_zapisuje_wiersz_raz(klient, konto, zegar, ustawienia, b
     # Ponowne wysłanie tym samym tokenem to powtórka wyniku, nie drugi okres.
     powtorka = klient.post("/zamkniecia/okres-otworz", data=dane)
     assert powtorka.status_code == 200
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_za_dlugiego_okresu_bez_podstawy_zwalnia_token_i_poprawiony_okres_sie_otwiera(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Okres dłuższy niż 12 miesięcy bez podstawy odmawia przed zapisem, więc poprawiony okres z tym samym tokenem ma się otworzyć.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    zly = {"csrf": csrf, "token_operacji": TOKEN_2, "nazwa": "2030", "od": "2030-01-01", "do": "2031-06-30"}
+
+    odmowa = klient.post("/zamkniecia/okres-otworz", data=zly)
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 0
+
+    poprawiony = klient.post("/zamkniecia/okres-otworz", data={**zly, "do": "2030-12-31"})
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inne daty pod tym samym tokenem to kolejny okres, a nie powtórka.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+
+    pierwszy = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2030", "od": "2030-01-01", "do": "2030-12-31"},
+    )
+    drugi = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2031", "od": "2031-01-01", "do": "2031-12-31"},
+    )
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2030', '2031')") == 2
+
     assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
     assert "wykonana drugi raz" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2

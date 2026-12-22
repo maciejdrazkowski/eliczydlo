@@ -153,7 +153,14 @@ def _odpowiedz_po_domknieciu(
     token_operacji: str,
     wykonaj: Callable[[], dict[str, str]],
 ) -> Response:
-    wynik, stan = operacje.jednorazowo(kon.ust, f"zamkniecie:{okres}", token_operacji, wykonaj)
+    wynik, stan = operacje.jednorazowo(
+        kon.ust,
+        f"zamkniecie:{okres}",
+        token_operacji,
+        wykonaj,
+        skrot_danych=request.state.skrot_danych,
+        odmowa_zwalnia_token=True,
+    )
     widok = {
         "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
         "blad": "blad" in wynik,
