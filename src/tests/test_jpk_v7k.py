@@ -398,6 +398,35 @@ def test_plik_za_miesiac_1_po_zlozonej_deklaracji_ostrzega_o_korekcie_miesiaca_3
     assert "skoryguj też plik za 2026-12" in wynik.ostrzezenie
 
 
+def test_plik_za_miesiac_1_z_p39_bez_ostrzezenia_gdy_deklaracja_sie_zgadza(conn, cfg, walidator):
+    """Ręcznie: deklaracja za wrzesień 2026 niesie P_62 = 100,00 zł, więc za grudzień P_39 = 100,00 zł. Sprzedaż
+    października 1000,00 zł netto, VAT 230,00 zł, bez zakupów. Deklaracja za grudzień: P_38 = 230, P_48 = 100 (P_39),
+    P_51 = 230 − 100 = 130, P_53 = 0. Plik za październik nie niesie P_39, więc bez poprawki liczy P_51 = 230 i fałszywie
+    wzywa do korekty. Z poprawką porównanie idzie z kwartałem za grudzień z P_39 wrześniowej deklaracji: brak ostrzeżenia."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2026-09', 1, 'x.xml', '100.00')"
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+    assert Decimal(_wiersz(conn, "2026-12")["p_51_do_zaplaty"]) == Decimal("130")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')"
+    )
+    conn.commit()
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "skoryguj też plik za 2026-12" not in wynik.ostrzezenie
+
+
 def test_generacja_v7k_zapisuje_plik_przez_dziennik(conn, cfg, walidator):
     """Plik JPK_V7K idzie jak V7M przez `core.plik_wyniku`: wpis `generacja_jpk_v7k` z SHA-256 i rozmiarem
     bajtów, a plik na dysku to dokładnie te bajty. Przed poprawką plik szedł przez zwykłe `write_bytes`

@@ -27,7 +27,7 @@ przez `core.plik_wyniku.zapisz_wpis_z_plikiem`, czyli dopiero po commicie."""
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -270,35 +270,45 @@ def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
 
 
 def ostrzezenie_zmiany_po_deklaracji(
-    conn: sqlite3.Connection, okres: str, dane: DaneKwartaluV7K
+    conn: sqlite3.Connection,
+    okres: str,
+    dane: DaneKwartaluV7K,
+    korekty: Mapping[str, jpk_dane.KorektyZakupu] | None,
 ) -> str:
     """Plik za miesiąc 1 lub 2 nie niesie deklaracji, więc kwoty kwartału mogą się zmienić po złożeniu
     deklaracji, a urząd o tym nie wie. Gdy za ostatni miesiąc kwartału jest przyjęte złożenie, a przeliczone kwoty
-    różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja."""
+    różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja.
+    Przeliczenie idzie za ostatni miesiąc z zapisanym terminem zwrotu i tymi samymi korektami, bo plik za miesiąc 1 albo 2
+    nie ma P_39 z poprzedniej deklaracji ani zwrotu, więc porównanie z nim dałoby fałszywe wezwanie."""
     if dane.z_deklaracja:
         return ""
     _, ostatni = podatki_postepowania.okres_kwartalu(okres)
     zlozono = conn.execute(
         "SELECT 1 FROM zlozenie WHERE rodzaj = 'JPK_V7K' AND okres = ? AND status = 'przyjete'", (ostatni,)
     ).fetchone()
-    zapisana = conn.execute(
+    wiersz = conn.execute(
         "SELECT p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
-        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia FROM jpk_v7k_deklaracja "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, zwrot_termin FROM jpk_v7k_deklaracja "
         "WHERE okres = ? AND z_deklaracja = 1",
         (ostatni,),
     ).fetchone()
-    if zlozono is None or zapisana is None or any(v is None for v in zapisana):
+    if zlozono is None or wiersz is None:
         return ""
-    k = dane.kwartal_dane
-    przeliczona = (
-        k.p_37_suma_podstaw,
-        k.p_38_podatek_nalezny,
-        k.p_48_podatek_naliczony,
-        k.p_51_do_zaplaty,
-        k.p_53_nadwyzka_naliczonego,
-        k.p_62_do_przeniesienia,
+    *zapisana, zwrot_zapisany = tuple(wiersz)
+    if any(v is None for v in zapisana):
+        return ""
+    przeliczona = jpk_dane.zbierz_kwartal(
+        conn, ostatni, korekty=korekty, zwrot_termin=zwrot_zapisany
+    ).kwartal_dane
+    przeliczone = (
+        przeliczona.p_37_suma_podstaw,
+        przeliczona.p_38_podatek_nalezny,
+        przeliczona.p_48_podatek_naliczony,
+        przeliczona.p_51_do_zaplaty,
+        przeliczona.p_53_nadwyzka_naliczonego,
+        przeliczona.p_62_do_przeniesienia,
     )
-    if all(Decimal(str(z)) == p for z, p in zip(zapisana, przeliczona, strict=True)):
+    if all(Decimal(str(z)) == p for z, p in zip(zapisana, przeliczone, strict=True)):
         return ""
     return (
         f"UWAGA: deklaracja kwartalna za {ostatni} została już złożona z innymi kwotami, niż liczy teraz "
@@ -537,7 +547,7 @@ def generuj(
             uwaga
             for uwaga in (
                 ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
-                ostrzezenie_zmiany_po_deklaracji(conn, okres, dane),
+                ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty),
             )
             if uwaga
         ),
