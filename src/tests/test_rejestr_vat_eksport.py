@@ -3,7 +3,9 @@ wzorzec co `test_eksport.py` dla `kpir.eksport`)."""
 
 from __future__ import annotations
 
+import csv
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -11,6 +13,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
@@ -52,6 +55,33 @@ def test_eksport_deterministyczny_bajt_w_bajt(conn, tmp_path):
     p1 = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "a.csv")
     p2 = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "b.csv")
     assert p1.read_bytes() == p2.read_bytes()
+
+
+def test_eksport_sprzedazy_wlicza_raport_kasy_i_wew_jak_jpk(conn, tmp_path):
+    """Sprzedaż bez faktury wchodzi do eksportu tak jak do JPK_V7 (`jpk.dane`): RO i WEW z tym samym
+    rokiem i kwotami K_19/K_20. Ręcznie: RO 1230,00 zł brutto na 23 % to 1000,00 + 230,00 zł; WEW przekazanie
+    500,00 zł na 23 % z prawem do odliczenia to 500,00 + 115,00 zł. Razem K_19 1500,00 zł, K_20 345,00 zł."""
+    raport = raport_kasy.przygotuj(data_raportu=date(2026, 3, 10), stawka="23", brutto=Decimal("1230.00"))
+    raport_kasy.zapisz(conn, raport)
+    dokument = wewnetrzny.przygotuj(
+        conn,
+        rodzaj="przekazanie",
+        data_zdarzenia=date(2026, 3, 12),
+        nazwa_odbiorcy="Jan Testowy",
+        wartosc=Decimal("500.00"),
+        stawka="23",
+        prawo_do_odliczenia="pelne",
+    )
+    wewnetrzny.zapisz(conn, dokument)
+
+    sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz-2026.csv")
+
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+    assert [w["typ_dokumentu"] for w in wiersze] == ["RO", "WEW"]
+    assert [w["dowod_sprzedazy"] for w in wiersze] == ["RO/2026/0001", "WEW/2026/0001"]
+    assert sum(Decimal(w["k_19"]) for w in wiersze) == Decimal("1500.00")
+    assert sum(Decimal(w["k_20"]) for w in wiersze) == Decimal("345.00")
 
 
 def test_eksport_zakup_wiersz(conn, tmp_path):

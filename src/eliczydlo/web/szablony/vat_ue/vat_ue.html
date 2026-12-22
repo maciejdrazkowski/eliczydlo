@@ -64,6 +64,14 @@
 
 <section aria-labelledby="naglowek-odliczenie">
   <div class="karta-naglowek"><h2 id="naglowek-odliczenie">Prawo do odliczenia nabycia zapisanego bez niego</h2></div>
+  <p class="podtytul">Nabycie zapisane po błędzie (np. z numerem VAT UE spoza 12 znaków) blokuje informację VAT-UE za swój okres. Usuń je tutaj i zapisz poprawne. Id podaje komunikat odmowy.</p>
+  <form method="post" action="/vat-ue/nabycie-usun">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun }}">
+    <label for="usun-id">Id nabycia</label>
+    <input type="text" id="usun-id" name="nabycie_id" inputmode="numeric" required>
+    <button type="submit">Usuń nabycie</button>
+  </form>
   <p class="podtytul">Nabycie zapisane przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id podaje komunikat odmowy.</p>
   <form method="post" action="/vat-ue/nabycie-odliczenie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
