@@ -1387,7 +1387,11 @@ def przypadek_offline(
             )
             return {"tekst": _opis_przypadku(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj)
+        # Odmowa przypadku (status, przypadek, data) wychodzi przed zapisem, więc zwalnia token: poprawione pola
+        # tym samym tokenem mają się wykonać.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
