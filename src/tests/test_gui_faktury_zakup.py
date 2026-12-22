@@ -705,7 +705,9 @@ def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
     ekran._ustaw_zajety(True)
     assert not ekran._zaslona.isHidden()
 
-    def _odmowa():
+    def _odmowa(cfg, conn, *, kontekst):
+        # `WatekBazy` woła polecenie jako `polecenie(cfg, conn, kontekst=...)`. Odmowa ma więc przyjąć te same
+        # argumenty i rzucić ten sam wyjątek co usługa, a nie `TypeError` z niedopasowanej sygnatury.
         raise NieprawidloweDaneError("Odmowa testowa: usługa nie przyjmuje tego zapisu.", kod="test.odmowa")
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
@@ -757,7 +759,9 @@ def test_wycofanie_dostawy_zwalnia_ekran_i_odswieza_liste(qtbot, watek_gotowy, p
     ekran._ustaw_zajety(True)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17):
-        ekran._kontekst.wyslij(watek, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17, lambda: tresc, opis="wycofanie testowe")
+        ekran._kontekst.wyslij(
+            watek, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17, lambda *_args, **_kwargs: tresc, opis="wycofanie testowe"
+        )
 
     qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
     assert ekran._zaslona.isHidden()
@@ -785,7 +789,9 @@ def test_zapis_dowodu_i_stawki_przemieszczenia_nie_mowi_o_anulowaniu(
     ekran._ustaw_zajety(True)
 
     with pomost_zadan.czekaj_na(qtbot, id_polecenia):
-        ekran._kontekst.wyslij(watek, id_polecenia, lambda: "WEW/2027/0001", opis="zapis testowy")
+        ekran._kontekst.wyslij(
+            watek, id_polecenia, lambda *_args, **_kwargs: "WEW/2027/0001", opis="zapis testowy"
+        )
 
     qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
     assert [tytul_okna for tytul_okna, _ in komunikaty] == [tytul]
