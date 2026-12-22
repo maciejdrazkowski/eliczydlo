@@ -476,3 +476,29 @@ def test_wyslij_bez_aktywnego_celu_odmawia_przed_rclone(
     assert wywolania == []
     assert _wpisy_dziennika(conn, "backup_wyslij") == []
     assert len(_wpisy_dziennika(conn, "backup_wyslij.nieudana")) == 1
+
+
+def test_stan_kopii_pokazuje_cele_wyslanego_zrzutu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, monkeypatch
+):
+    """Kolumna „Wysłano do” bierze cele z wpisu `backup_wyslij` w dzienniku. Atrapa
+    zwraca jeden cel dla zrzutu wysłanego, więc oczekiwana krotka ma jeden element;
+    zrzut niewysłany zostaje pustą krotką. Bez poprawki obie krotki były puste."""
+    katalog = cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True)
+    wyslany = katalog / "eliczydlo-20260101T000000Z.db"
+    wyslany.write_bytes(b"zrzut-wyslany")
+    (katalog / "eliczydlo-20260102T000000Z.db").write_bytes(b"zrzut-niewyslany")
+
+    def _atrapa_wyslij_do_celow(cfg_arg: Konfiguracja, zrzut_arg: Path, katalog_eksportu=None):
+        return [f"gdrive-crypt:db/{zrzut_arg.name}"]
+
+    monkeypatch.setattr(core_backup, "wyslij_do_celow", _atrapa_wyslij_do_celow)
+    uslugi_backup.wyslij(cfg, conn, wyslany, kontekst=kontekst)
+
+    stan = uslugi_backup.stan_kopii(cfg, conn, sprawdz_crypt=lambda _cfg: "")
+
+    assert {z.nazwa_pliku: z.wyslany_do for z in stan.zrzuty} == {
+        "eliczydlo-20260101T000000Z.db": ("gdrive-crypt:db/eliczydlo-20260101T000000Z.db",),
+        "eliczydlo-20260102T000000Z.db": (),
+    }

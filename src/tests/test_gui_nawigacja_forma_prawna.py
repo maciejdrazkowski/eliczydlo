@@ -84,7 +84,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 NIP_JDG = NIP_TESTOWY
-NIP_SPOLKA = "1132986013"
+NIP_SPOLKA = "1132986010"
 ROK = 2026
 
 #: Pozycje nawigacji, których podmiot na księgach handlowych mieć NIE MA

@@ -943,25 +943,47 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with pytest.raises(VatJpkError, match="jpk.brak_nierozstrzygnietej_proby|Nie ma"):
-        uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+        uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
 
     conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
         "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'jpk.bramka: 503')"
     )
     conn.commit()
-    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    proba_id = uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
 
     proby = _proby(conn)
     assert proby[0]["id"] == proba_id
     assert proby[0]["zakonczono_ts"] is not None
     assert proby[0]["wynik"] == "odrzucone"
+    assert proby[0]["numer_referencyjny"] is None
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
     wpis = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
     ).fetchone()
     assert wpis is not None
     assert "jpk.bramka: 503" in wpis[0]
+
+
+def test_zamknij_probe_v7m_przyjeta_zapisuje_numer_referencyjny(tmp_path, conn, kontekst):
+    """V7M: urząd przyjął deklarację za sierpień pod numerem `NR-2026-0812`. Próba zamyka się jako
+    `wyslane` z tym numerem, a nie jako fałszywe `odrzucone`, które otwierałoby drugą wysyłkę."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'jpk.bramka: 503')"
+    )
+    conn.commit()
+
+    proba_id = uslugi_jpk.zamknij_probe(
+        conn, "2026-08", "test", numer_referencyjny="NR-2026-0812", kontekst=kontekst
+    )
+
+    proby = _proby(conn)
+    assert proby[0]["id"] == proba_id
+    assert (proby[0]["wynik"], proby[0]["numer_referencyjny"]) == ("wyslane", "NR-2026-0812")
+    assert proby[0]["zakonczono_ts"] is not None
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
 
 
 # --- C119#1: plik na dysku ma odpowiadać obecnym danym ------------------------
@@ -1557,7 +1579,31 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
     assert blad.value.kod == "jpk.plik_nieaktualny"
 
 
-def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
+def test_zamknij_probe_przyjeta_zapisuje_numer_referencyjny_w_obu_tabelach(tmp_path, conn, kontekst):
+    """Urząd przyjął deklarację V7K za wrześnie pod numerem `NR-2026-0917`: próba zamyka się jako
+    `wyslane` z tym numerem, a krok 5 przestaje blokować zamknięcie. Dawniej jedyną drogą było `odrzucone`,
+    więc przyjęta deklaracja dałaby fałszywe „odrzucone”, które otwierało drugą wysyłkę."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'ConnectError')"
+    )
+    conn.commit()
+
+    proba_id = uslugi_jpk.zamknij_probe(
+        conn, "2026-09", "test", numer_referencyjny=" NR-2026-0917 ", kontekst=kontekst
+    )
+
+    wiersz = conn.execute(
+        "SELECT id, wynik, numer_referencyjny, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
+    ).fetchone()
+    assert tuple(wiersz) == (proba_id, "wyslane", "NR-2026-0917", 1)
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-09", "test", tabela="proba_wysylki_jpk_v7k") is None
+
+
+def test_zamknij_probe_odrzucona_w_v7k_nie_ma_numeru(tmp_path, conn, kontekst):
     # Plik kwartalny ma własną tabelę prób. Bez tego otwarta próba V7K blokowałaby wysyłkę na stałe.
     conn.execute(
         "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
@@ -1568,7 +1614,7 @@ def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
     )
     conn.commit()
 
-    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-09", "test", kontekst=kontekst)
+    proba_id = uslugi_jpk.zamknij_probe(conn, "2026-09", "test", numer_referencyjny="", kontekst=kontekst)
 
     wiersz = conn.execute(
         "SELECT id, wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
@@ -1605,5 +1651,5 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-09", "test") == ("JPK_V7K",)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "prod") == ()
 
-    uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
