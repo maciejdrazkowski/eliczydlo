@@ -214,6 +214,7 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "cofnij_przypisanie": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
     "odrzuc_propozycje_bankowa": Wpis("bank", "3"),

@@ -9167,6 +9167,27 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_cofnij(args: argparse.Namespace) -> int:
+    """Cofa przypisanie pozycji wyciągu do faktury: pozycja wraca do przejrzenia, a różnica kursowa KPiR
+    dostaje storno w bieżącym miesiącu. Odmowy (inna płatność tej faktury, rozliczenie w księgach) to BŁĄD."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pliki = uslugi_bank.cofnij_przypisanie(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wraca do przejrzenia.")
+    _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -19575,6 +19596,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_cofnij_parser = bank_sub.add_parser(
+        "cofnij",
+        help="cofnij przypisanie pozycji wyciągu do faktury: pozycja wraca do przejrzenia, storno różnicy kursowej w KPiR",
+    )
+    bank_cofnij_parser.add_argument("--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu")
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -23051,6 +23078,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "cofnij":
+            return _polecenie_bank_cofnij(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

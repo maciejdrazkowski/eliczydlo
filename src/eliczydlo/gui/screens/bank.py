@@ -116,6 +116,7 @@ _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
 _POL_DECYZJE = "bank_decyzje_propozycji"
 _POL_COFNIJ = "bank_cofnij_decyzje_propozycji"
+_POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
 _POL_SALDA = "bank_salda"
 _POL_ROZSTRZYGNIJ_SALDA = "bank_rozstrzygnij_salde"
 _POL_REGULY = "bank_reguly"
@@ -608,6 +609,8 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij = QPushButton("Rozstrzygnij…")
         self._przycisk_rozstrzygnij.setEnabled(False)
         self._przycisk_rozstrzygnij.clicked.connect(self._rozstrzygnij)
+        self._przycisk_cofnij_przypisanie = QPushButton("Cofnij przypisanie…")
+        self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -620,6 +623,7 @@ class EkranBank(QWidget):
         karta_do_przejrzenia.dodaj(self._tabela_do_przejrzenia)
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -940,6 +944,9 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_COFNIJ:
             self._ustaw_zajety(False)
             self._po_cofnieciu()
+        elif id_polecenia == _POL_COFNIJ_PRZYPISANIE:
+            self._ustaw_zajety(False)
+            self._po_cofnieciu_przypisania()
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1232,6 +1239,39 @@ class EkranBank(QWidget):
             decyzja.pozycja_id,
             opis=f"Cofnięcie decyzji o pozycji wyciągu #{decyzja.pozycja_id}.",
         )
+
+    def _cofnij_przypisanie(self) -> None:
+        # Id pozycji wpisuje właściciel, bo przypisana pozycja nie ma wiersza na tym ekranie. Program nie
+        # wybiera jej sam; potwierdzenie przed zapisem, bo cofnięcie zmienia KPiR (storno różnicy kursowej).
+        pozycja_id, wpisano = QInputDialog.getInt(
+            self, "Cofnij przypisanie", "Id pozycji wyciągu:", 1, 1, 2_000_000_000
+        )
+        if not wpisano:
+            return
+        potwierdzenie = QMessageBox.question(
+            self,
+            "Cofnąć przypisanie?",
+            f"Cofnąć przypisanie pozycji wyciągu #{pozycja_id} do faktury? Pozycja wróci do przejrzenia. "
+            "Różnica kursowa z KPiR dostanie storno w bieżącym miesiącu.",
+        )
+        if potwierdzenie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_PRZYPISANIE,
+            polecenia.cofnij_przypisanie,
+            pozycja_id,
+            opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja_id}.",
+        )
+
+    def _po_cofnieciu_przypisania(self) -> None:
+        QMessageBox.information(
+            self,
+            "Cofnięcie przypisania",
+            "Przypisanie cofnięte — pozycja wróciła do przejrzenia. Uruchom „Dopasuj automatycznie”, żeby ją zobaczyć na liście.",
+        )
+        self._pokaz()
 
     def _po_cofnieciu(self) -> None:
         QMessageBox.information(

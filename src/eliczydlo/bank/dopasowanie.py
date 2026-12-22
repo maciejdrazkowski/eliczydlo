@@ -69,6 +69,7 @@ from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.podatki import status_vat as podatki_status_vat
 
 _GROSZ = Decimal("0.01")
+_PLN = "PLN"
 
 #: Dopasowuje "FV/2026/1", "FV 2026/12", "FV-2026-3", "fv/2026/007" itd.
 #: — tolerancyjne na separator między serią a rokiem i między rokiem a
@@ -121,6 +122,12 @@ def _dec(wartosc: object) -> Decimal:
 
 def _zaokr(wartosc: Decimal) -> Decimal:
     return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _waluta_faktury(conn: sqlite3.Connection, typ: str, faktura_id: int) -> str:
+    tabela = "faktura_sprzedazy" if typ == "sprzedaz" else "faktura_zakupu"
+    wiersz = conn.execute(f"SELECT waluta FROM {tabela} WHERE id = ?", (faktura_id,)).fetchone()
+    return str(wiersz[0])
 
 
 def _numery_faktur_sprzedazy_w_opisie(opis: str) -> list[str]:
@@ -378,7 +385,7 @@ def obowiazek_108g(
     )
 
 
-def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
+def _uwaga_mpp_105a(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
     """Dopisek, gdy zakup ma P_18A = 1 (załącznik nr 15 albo 16) i płatność
     idzie od 1.01.2027 r. Odpowiedzialność solidarna nabywcy z art. 105a ust. 1
     wygasa przy zapłacie w mechanizmie podzielonej płatności (art. 105a ust. 3
@@ -386,6 +393,9 @@ def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
     if not numer_ksef_w_komunikacie(data_waluty):
         return ""
     if czy_mpp_z_dokumentu(wiersz["sciezka_xml"]) is not True:
+        return ""
+    if kwota_vat_w_opisie(opis) == _dec(wiersz["vat"]):
+        # Opis niesie /VAT/ z kwotą podatku tej faktury, więc zapłata poszła w MPP i nie ma czego ostrzegać.
         return ""
     return (
         "; UWAGA: zakup z załącznika nr 15 albo 16 (P_18A = 1). Zapłata poza "
@@ -405,7 +415,7 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
             "SELECT data_waluty, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
         ).fetchone()
         faktura = conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, "
+            "SELECT id, numer_faktury, sprzedawca_nip, vat, "
             "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
@@ -428,7 +438,7 @@ def _uwagi_zakupu(
         conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
     )
     return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek) + _uwaga_mpp_105a(
-        wiersz, data_waluty
+        wiersz, opis, data_waluty
     )
 
 
@@ -534,7 +544,7 @@ def _dopasuj_zakup(
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, vat, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
@@ -580,16 +590,19 @@ def _dopasuj_zakup(
                 conn, nip=w["sprzedawca_nip"], nr_ksef=w["nr_ksef"], data_platnosci=data_waluty
             ),
         )
+        # Dopisek 105a (zapłata poza MPP przy P_18A = 1) jest ostrzeżeniem o ryzyku, więc obniża pewność
+        # tak samo jak 108g. Sam w `powod` nikt by go w automacie nie zobaczył.
+        uwaga_105a = _uwaga_mpp_105a(w, opis, data_waluty)
         return Kandydat(
             faktura_id=w["id"],
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
-            pewnosc="niepewne" if uwaga_108g else "pewne",
+            pewnosc="niepewne" if uwaga_108g or uwaga_105a else "pewne",
             powod=(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
                 + uwaga_108g
-                + _uwaga_mpp_105a(w, data_waluty)
+                + uwaga_105a
             ),
         )
     if len(silne) > 1:
@@ -762,11 +775,17 @@ def pozycje_nierozliczone(conn: sqlite3.Connection, *, okres: str | None = None)
     )
 
 
-def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
+def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) -> RaportDopasowania:
     """MUTUJE bazę (patrz `pozycje_nierozliczone` wyżej, jeśli chodzi
     wyłącznie o odczyt liczby/listy nierozliczonych pozycji — ta funkcja
     NIE nadaje się do rysowania ekranu, bo przy okazji zapisuje 'pewne'
     dopasowania).
+
+    `roznica_w_kpir=True` (KPiR) oznacza, że różnicę kursową liczy program
+    przy zapłacie, a ta wymaga kursu NBP, którego automat nie zna. Para z
+    fakturą w walucie obcej nie jest więc zapisywana: idzie do przejrzenia z
+    uzasadnieniem, o jaki kurs chodzi. Spółka (`False`) rozlicza różnicę przy
+    domknięciu rozrachunków i tu nic nie zmienia.
 
     Przechodzi po wszystkich niedopasowanych pozycjach wyciągu
     (`faktura_sprzedazy_id IS NULL AND faktura_zakupu_id IS NULL`),
@@ -806,7 +825,25 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                 kandydat = replace(
                     kandydat,
                     pewnosc="niepewne",
-                    powod=f"{kandydat.powod}; faktura podlega MPP, a opis wyciągu nie mówi, jak zapłacono",
+                    powod=f"{kandydat.powod}; opis wyciągu nie mówi, czy zapłacono w MPP, odpowiedz przy rozstrzygnięciu (`--mpp`)",
+                )
+            if (
+                kandydat is not None
+                and kandydat.pewnosc == "pewne"
+                and roznica_w_kpir
+                and (waluta_faktury := _waluta_faktury(conn, kandydat.typ, kandydat.faktura_id)) != _PLN
+            ):
+                # Automat nie zapisuje pary z fakturą w walucie obcej bez różnicy kursowej: bez zapisu
+                # różnicy KPiR koszt (albo przychód) z art. 24c nie trafia do ksiąg, a późniejsze
+                # rozstrzygnięcie ręczne odmawia, bo pozycja jest już przypisana.
+                kandydat = replace(
+                    kandydat,
+                    pewnosc="niepewne",
+                    powod=(
+                        f"{kandydat.powod}; faktura w walucie {waluta_faktury}: różnicę kursową "
+                        "(art. 24c ustawy o PIT) liczy się przy zapłacie, a kursu program nie zna — "
+                        "podaj kurs NBP z ostatniego dnia roboczego przed zapłatą (`bank rozstrzygnij --kurs`)"
+                    ),
                 )
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
@@ -923,13 +960,21 @@ def _ustal_zaplate_mpp(
 
 
 def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
+    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1
+    albo P_18A nieodczytany (`obowiazek_mpp` = None, brak XML) to brak odpowiedzi: program nie zgaduje,
+    więc para idzie do przejrzenia. Tylko P_18A = 0 albo brak obowiązku pozwala zapisać 'pewne'."""
     try:
-        _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
+        znacznik = _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
     except BankError as blad:
         if blad.kod != "bank.mpp_brak_odpowiedzi":
             raise
         return True
-    return False
+    if znacznik is not None:
+        return False
+    faktura = conn.execute(
+        "SELECT brutto, sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    return obowiazek_mpp(_dec(faktura[0]), faktura[1], date.fromisoformat(pozycja["data_waluty"])) is not False
 
 
 def _sprawdz_fakture_dopasowania(
@@ -1090,6 +1135,75 @@ def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) 
     if faktura is not None and kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[0]):
         return 1
     return None
+
+
+def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int, *, data_cofniecia: date) -> None:
+    """Cofa przypisanie pozycji wyciągu do faktury, ręczne albo automatyczne, i oddaje pozycję do przejrzenia.
+
+    Jedyna droga naprawy błędnej pary. Para zapisana przez dawny automat bez różnicy kursowej też tędy
+    wraca do przejrzenia i dopiero stamtąd rozstrzyga się ją z kursem. Cofnięcie zdejmuje FK i znacznik MPP,
+    kasuje wiersze `roznica_kursowa` (wpisy KPiR dostają storno w miesiącu `data_cofniecia`) i zostawia
+    wpis w dzienniku. Odmawia, gdy:
+    - pozycja nie jest przypisana (`bank.pozycja_nieprzypisana`),
+    - ta sama faktura ma inną przypisaną pozycję (`bank.cofniecie_inna_zaplata`): późniejsza zapłata liczy
+      różnicę od wcześniejszej, więc nie cofa się wcześniejszej pod nią,
+    - przypisanie weszło już do rozliczeń rozrachunków (`bank.cofniecie_rozliczone`): tam poprawia się
+      storno dekretu, a nie wiersz wyciągu.
+    """
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+        if pozycja is None:
+            raise BankError(
+                f"Brak pozycji wyciągu id={pozycja_id}", kod="bank.nieznana_pozycja_wyciagu"
+            )
+        if pozycja["faktura_sprzedazy_id"] is not None:
+            typ, faktura_id, kolumna = "sprzedaz", pozycja["faktura_sprzedazy_id"], "faktura_sprzedazy_id"
+        elif pozycja["faktura_zakupu_id"] is not None:
+            typ, faktura_id, kolumna = "zakup", pozycja["faktura_zakupu_id"], "faktura_zakupu_id"
+        else:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} nie jest przypisana do faktury, więc nie ma czego cofnąć.",
+                kod="bank.pozycja_nieprzypisana",
+            )
+        inna = conn.execute(
+            f"SELECT id FROM wyciag_pozycja WHERE {kolumna} = ? AND id <> ? LIMIT 1",
+            (faktura_id, pozycja_id),
+        ).fetchone()
+        if inna is not None:
+            raise BankError(
+                f"Ta faktura jest też przypisana do pozycji wyciągu id={inna['id']}. Najpierw cofnij późniejszą "
+                "zapłatę; różnica kursowa liczy się od wcześniejszej zapłaty, więc pozycji nie cofa się pod nią.",
+                kod="bank.cofniecie_inna_zaplata",
+            )
+        rozliczona = conn.execute(
+            "SELECT 1 FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ? LIMIT 1", (pozycja_id,)
+        ).fetchone()
+        if rozliczona is not None:
+            raise BankError(
+                f"Pozycja wyciągu id={pozycja_id} jest już rozliczona w księgach (rozrachunek). Cofnięcie "
+                "przypisania nie zdejmuje tego rozliczenia, więc nie zostało wykonane.",
+                kod="bank.cofniecie_rozliczone",
+            )
+        roznice_kursowe.cofnij_pare(conn, pozycja_id=pozycja_id, data_cofniecia=data_cofniecia)
+        conn.execute(
+            "UPDATE wyciag_pozycja SET faktura_sprzedazy_id = NULL, faktura_zakupu_id = NULL, "
+            "pewnosc_dopasowania = NULL, zaplata_mpp = NULL WHERE id = ?",
+            (pozycja_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="dopasowanie_platnosci_cofniete",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "id": pozycja_id,
+                "typ": typ,
+                "faktura_id": faktura_id,
+                "zaplata_mpp": pozycja["zaplata_mpp"],
+            },
+            dane_po={"id": pozycja_id, "rozstrzygniecie": "cofniete"},
+        )
 
 
 def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool) -> None:

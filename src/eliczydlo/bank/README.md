@@ -172,8 +172,13 @@ po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku
 ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
 kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
 zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
-różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
-dopasowana automatycznie nie dostaje wpisu, a różnicę trzeba przypisać ręcznie.
+różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`, KPiR) nie liczy różnic,
+więc para z fakturą w walucie obcej nie jest przez niego zapisywana: idzie do przejrzenia z powodem o kursie NBP, a przypisuje się ją ręcznie
+z `kurs_platnosci` (`bank rozstrzygnij --kurs`). Spółka (`roznica_w_kpir=False`) nie zmienia się: różnicę liczy domknięcie rozrachunków.
+
+Para zapisana bez wiersza różnicy (dawny automat) i każde błędne przypisanie naprawia się `uslugi.bank.cofnij_przypisanie` (`bank cofnij --pozycja ID`):
+zdejmuje FK i znacznik MPP, kasuje wiersze `roznica_kursowa`, a wpis KPiR zostaje zastornowany ujemnym wpisem w miesiącu cofnięcia. Odmawia, gdy
+inna pozycja tej faktury jest przypisana (`bank.cofniecie_inna_zaplata`) albo pozycja jest już rozliczona w księgach (`bank.cofniecie_rozliczone`).
 
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
 `wyciag_pozycja` (kolumny w eksporcie CSV), więc — jak każda taka mutacja

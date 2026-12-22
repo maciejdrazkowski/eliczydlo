@@ -314,3 +314,35 @@ def zaksieguj_pare(
             wpis_id,
         ),
     )
+
+
+def cofnij_pare(conn: sqlite3.Connection, *, pozycja_id: int, data_cofniecia: date) -> None:
+    """Cofa różnice kursowe pozycji wyciągu: kasuje jej wiersze `roznica_kursowa` i storno każdego
+    wpisu KPiR, który one niosły. KPiR nie kasuje wpisów, więc storno to wpis o tych samych kwotach
+    ze znakiem ujemnym, w miesiącu `data_cofniecia`. Pozycja bez wierszy nic nie zmienia.
+
+    Zamknięty miesiąc storna to odmowa z KPiR, więc cała czynność się wycofuje razem z nim.
+    Wywołuje to `bank.dopasowanie.cofnij_przypisanie` w jednej transakcji z odpięciem FK."""
+    wiersze = conn.execute(
+        "SELECT kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ? ORDER BY id",
+        (pozycja_id,),
+    ).fetchall()
+    for (kpir_wpis_id,) in wiersze:
+        if kpir_wpis_id is None:
+            # Zerowa różnica nie miała wpisu KPiR, więc nie ma czego stornować.
+            continue
+        kpir = conn.execute(
+            "SELECT kol4_nr_dowodu, kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?",
+            (kpir_wpis_id,),
+        ).fetchone()
+        kpir_model.zaksieguj_roznice_kursowa(
+            conn,
+            rok=data_cofniecia.year,
+            miesiac=data_cofniecia.strftime("%Y-%m"),
+            data_zdarzenia=data_cofniecia,
+            numer_dowodu=kpir[0],
+            opis=f"Storno różnicy kursowej art. 24c do faktury {kpir[0]}",
+            kol10=Decimal("0") - Decimal(kpir[1]),
+            kol15=Decimal("0") - Decimal(kpir[2]),
+        )
+    conn.execute("DELETE FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))

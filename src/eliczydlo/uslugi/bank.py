@@ -186,7 +186,7 @@ def dopasuj_i_eksportuj(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        raport = bank_dopasowanie.dopasuj_wszystkie(conn)
+        raport = bank_dopasowanie.dopasuj_wszystkie(conn, roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir")
         return WynikDopasowania(
             dopasowane_automatycznie=raport.dopasowane_automatycznie,
             do_przejrzenia=list(raport.do_przejrzenia),
@@ -230,6 +230,17 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
+        return eksportuj_wyciagi(cfg, conn)
+
+
+def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
+    """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij`, ekran, strona). Pozycja wraca do przejrzenia,
+    a różnica kursowa KPiR dostaje storno w bieżącym miesiącu. Mutuje `wyciag_pozycja`, więc kończy się
+    regeneracją `wyciagi-{rok}.csv`. Odmowy i zasady: `bank.dopasowanie.cofnij_przypisanie`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_przypisanie(conn, pozycja_id, data_cofniecia=date.today())
         return eksportuj_wyciagi(cfg, conn)
 
 

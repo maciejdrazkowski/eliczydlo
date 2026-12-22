@@ -169,6 +169,7 @@ def _strona(
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_cofnij": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
@@ -551,6 +552,33 @@ def cofnij_decyzje_propozycji(
             kon.ust, f"bank_propozycja_cofnij:{pozycja}", token_operacji, wykonaj
         )
     return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
+
+
+@router.post("/bank/cofnij-przypisanie")
+def cofnij_przypisanie(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie przypisania pozycji wyciągu do faktury (jak CLI `bank cofnij`): pozycja wraca do
+    przejrzenia, a różnica kursowa KPiR dostaje storno. Odmowy (inna zapłata tej faktury, rozliczenie
+    w księgach) wracają jako wynik operacji, bez zmiany danych."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_przypisanie(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie przypisania, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: przypisanie cofnięte, pozycja wraca do przejrzenia."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_cofnij:{pozycja}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan)
 
 
 @router.post("/bank/salda-rozstrzygnij")

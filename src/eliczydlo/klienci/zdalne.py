@@ -301,6 +301,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
+    "cofnij_przypisanie",
     "cofnij_pominiecie_faktury_zakupu",
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",

@@ -921,3 +921,40 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
     kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
     assert Decimal(kol15) == Decimal("3.60")
+
+
+@pokrywa_mutacje("cofnij_przypisanie")
+def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: ręczne przypisanie płatności 1 230,00 zł do faktury sprzedaży, potem cofnięcie z sekcji
+    „Cofnięcie przypisania”. Skutek w bazie: pozycja nie wskazuje faktury, a dziennik ma wpis cofnięcia."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    przypisanie = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+            "token_operacji": TOKEN + "p",
+        },
+    )
+    assert przypisanie.status_code == 200
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+
+    odp = klient.post(
+        "/bank/cofnij-przypisanie",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "c"},
+    )
+
+    assert odp.status_code == 200 and "przypisanie cofnięte" in odp.text
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+    operacje = [
+        w[0]
+        for w in baza_ksiegowa.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'wyciag_pozycja' AND encja_id = ? ORDER BY id",
+            (pozycja_id,),
+        )
+    ]
+    assert operacje[-1] == "dopasowanie_platnosci_cofniete"

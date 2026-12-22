@@ -446,3 +446,51 @@ def test_oznaczenie_mpp_przy_fakturze_sprzedazy_odmawia(conn, tmp_path):
         )
 
     assert blad.value.kod == "bank.mpp_nie_dotyczy"
+
+
+# --- automat (`dopasuj_wszystkie`) przy zakupie z P_18A (C001#2) ---
+
+
+def test_automat_zakup_ponizej_progu_z_dopiskiem_105a_nie_zapisuje_pewne(conn, tmp_path):
+    """Faktura 12 000,00 zł brutto z P_18A = 1 zapłacona 5.01.2027 zwykłym przelewem. Próg MPP to 15 000 zł,
+    więc MPP nie obowiązuje (`obowiazek_mpp` = False), ale od 1.01.2027 zapłata poza MPP przy P_18A = 1 niesie
+    dopisek art. 105a. Dopisek ma obniżać pewność: automat nie zapisuje pary jako pewnej."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-A1", brutto="12000.00", vat="2000.00", data="2026-12-20")
+    pozycja = _platnosc(conn, data="2027-01-05", kwota="-12000.00", opis="PRZELEW FZ-A1 KSEF-FZ-A1")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert len(raport.do_przejrzenia) == 1
+    kandydat = raport.do_przejrzenia[0].kandydat
+    assert (kandydat.faktura_id, kandydat.pewnosc) == (faktura, "niepewne")
+    assert "art. 105a" in kandydat.powod
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
+def test_automat_zakup_bez_p18a_nie_zapisuje_pewne(conn, tmp_path):
+    """Brak odczytu P_18A (brak XML) to brak odpowiedzi o MPP. Program nie zgaduje: para idzie do przejrzenia."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-A2", p18a=None)
+    pozycja = _platnosc(conn, data="2027-01-05", opis="PRZELEW FZ-A2 KSEF-FZ-A2")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    kandydat = raport.do_przejrzenia[0].kandydat
+    assert (kandydat.faktura_id, kandydat.pewnosc) == (faktura, "niepewne")
+    assert "MPP" in kandydat.powod
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
+def test_automat_vat_w_opisie_daje_pewne_bez_dopisku_105a(conn, tmp_path):
+    """Faktura 24 600,00 zł brutto, VAT 4 600,00 zł, P_18A = 1. Opis niesie /VAT/ 4600,00 tej faktury, więc zapłata
+    poszła w MPP: automat zapisuje parę jako pewną, znacznik MPP = 1 i nie dokłada dopisku 105a."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-A3", data="2027-01-04")
+    pozycja = _platnosc(conn, data="2027-01-05", opis="/VAT/4600,00 PRZELEW FZ-A3 KSEF-FZ-A3")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == (pozycja,)
+    assert raport.do_przejrzenia == ()
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] == faktura
+    assert _znacznik(conn, pozycja) == 1

@@ -5305,6 +5305,15 @@ def zatwierdz_dopasowanie(
     )
 
 
+def cofnij_przypisanie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> list[Path]:
+    """Cofnięcie przypisania pozycji wyciągu do faktury: pozycja wraca do przejrzenia, a różnica kursowa
+    KPiR dostaje storno. Cienki wrapper na `uslugi.bank.cofnij_przypisanie` (GUI-odpowiednik `bank cofnij
+    --pozycja ...`). Odmowy `bank.cofniecie_*` i `bank.pozycja_nieprzypisana` przechodzą bez zmian."""
+    return uslugi_bank.cofnij_przypisanie(cfg, conn, pozycja_id, kontekst=kontekst)
+
+
 def oznacz_bez_dopasowania(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
 ) -> None:
