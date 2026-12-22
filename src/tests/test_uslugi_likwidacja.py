@@ -774,6 +774,20 @@ def test_otwarcie_odmawia_gdy_dekret_lezy_po_koncu_okresu(spolka):
     assert conn.execute("SELECT okres_id FROM dekret WHERE numer = 900").fetchone()[0] == okres_2027
 
 
+def test_otwarcie_1_03_koniec_okresu_likwidacji_w_roku_przestepnym_na_29_02(zaloz_spolke):
+    """Okres 1.03.2026 do 28.02.2027 kończy się dniem przed otwarciem 1.03.2027, więc nic nie skracamy.
+    Ręcznie: 1.03.2027 + 12 miesięcy to 1.03.2028, minus jeden dzień, czyli 29.02.2028 (2028 jest przestępny).
+    Dawny kod liczył 12 miesięcy od dnia przed otwarciem i wpisywał 28.02.2028, który nie jest końcem miesiąca."""
+    cfg, conn = zaloz_spolke([("2026/2027", date(2026, 3, 1), date(2027, 2, 28))])
+    wynik = _otworz(cfg, conn, data="2027-03-01")
+
+    assert wynik.koniec_okresu_likwidacji == date(2028, 2, 29)
+    assert _okresy(conn) == [
+        ("2026/2027", "2026-03-01", "2027-02-28", "otwarty"),
+        ("Likwidacja od 01.03.2027 do 29.02.2028", "2027-03-01", "2028-02-29", "otwarty"),
+    ]
+
+
 def test_rok_kalendarzowy_okres_do_30_06_likwidacja_od_01_07_konczy_sie_31_12(zaloz_spolke):
     """Rok kalendarzowy 2027 z okresem skróconym do 30.06 i likwidacją od 1.07.2027. Przyjęty rok
     zaczyna się 1.01 (okres zaczyna się 1.01), więc rok z dniem otwarcia kończy się 31.12.2027 (CIT art. 8 ust. 6).

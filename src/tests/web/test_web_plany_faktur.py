@@ -190,6 +190,37 @@ def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
 
 
+@pokrywa_mutacje("porzuc_plan")
+def test_odrzucenie_nieistniejacego_planu_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odmowa (nie ma takiego planu) nic nie zapisuje, więc ten sam token odrzuca poprawny plan."""
+    _wstaw_plan(baza_ksiegowa)
+    klient.post("/faktury-sprzedaz/plany/999/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    poprawna = klient.post("/faktury-sprzedaz/plany/1/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(ustawienia, "SELECT status FROM plan_faktury WHERE id = 1") == [("porzucona",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_kartoteki")
+def test_dodanie_pozycji_ten_sam_formularz_tym_samym_tokenem_zapisuje_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Ten sam formularz z tym samym tokenem: druga wysyłka to powtórka wyniku, bez drugiej pozycji w kartotece."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "pz",
+        "nazwa": "Hosting",
+        "jm": "mies",
+        "cena_netto": "50.00",
+        "stawka_vat": "23",
+        "zalacznik_15": "",
+    }
+    pierwsza = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+    druga = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+
+    assert pierwsza.status_code == druga.status_code == 200, druga.text
+    assert "nic nie zapisano drugi raz" in druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 1
+
+
 @pokrywa_mutacje("przygotuj_plany_cykliczne")
 def test_cykliczne_z_formularza_bez_szablonow_nie_dopisuje_planow(
     klient, csrf_sesji, ustawienia, baza_ksiegowa
@@ -826,6 +857,18 @@ def test_szablon_drugi_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(klient, cs
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
+
+
+def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
+    bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
+    całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True})
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1" in odp.text and "Najemca Sp. z o.o." in odp.text
 
 
 def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient, csrf_sesji, ustawienia, baza_ksiegowa):

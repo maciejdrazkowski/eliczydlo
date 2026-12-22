@@ -106,6 +106,8 @@ def utworz_kopie(request: Request, token_operacji: str = Form("")) -> Response:
             linie.append("Retencja nie usunęła żadnej kopii.")
         return linie
 
+    # Bez zwolnienia tokenu: zrzut i wpis w dzienniku są zatwierdzone przed retencją, więc jej błąd zostaje po
+    # zapisanej kopii. Formularz ma tylko token, a zwolnienie pozwoliłoby ponowić zrzut tym tokenem i dostać drugą kopię.
     return uruchom(
         request,
         EKRAN,
@@ -124,6 +126,8 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
         wynik = polecenia.sprawdz_integralnosc_bazy(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: integralność bazy"))
         return f"Wynik PRAGMA integrity_check: {wynik}"
 
+    # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
+    # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.
     return uruchom(
         request,
         EKRAN,

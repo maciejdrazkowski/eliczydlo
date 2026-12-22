@@ -30,7 +30,7 @@ Config i dane leżą poza katalogiem programu, w `%LOCALAPPDATA%\eLiczydło` (ta
 
 Przy pierwszym uruchomieniu configu jeszcze nie ma. Okno pokazuje wtedy ekran z dwiema drogami:
 
-- **Załóż nowy podmiot.** Formularz pyta o formę prawną (JDG albo spółka z o.o.), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole nie ma wartości domyślnej. Podmiot powstaje w katalogu wskazanym zmienną; gdy zmienna nie wskazuje pliku `config.toml`, program pyta o pusty katalog. Ekran pokazuje pola configu do uzupełnienia i czynności, których program nie wykona za użytkownika, a przycisk „Uruchom program z tym configiem” otwiera okno główne.
+- **Załóż nowy podmiot.** Formularz pyta o formę prawną (JDG, spółka z o.o. albo spółka cywilna), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole nie ma wartości domyślnej. Podmiot powstaje w katalogu wskazanym zmienną; gdy zmienna nie wskazuje pliku `config.toml`, program pyta o pusty katalog. Ekran pokazuje pola configu do uzupełnienia i czynności, których program nie wykona za użytkownika, a przycisk „Uruchom program z tym configiem” otwiera okno główne.
 - **Wskaż istniejący config.toml**, np. przeniesiony z innego komputera razem z katalogiem danych. Wskazanie działa na bieżące uruchomienie; żeby program otwierał ten config przy każdym starcie, ustaw na niego zmienną `ELICZYDLO_CONFIG` (Ustawienia systemu, „Edytuj zmienne środowiskowe dla konta”).
 
 To samo z wiersza poleceń:
@@ -116,7 +116,7 @@ Wszystkie cztery klucze są obowiązkowe, pusty klucz to odmowa startu. `host` t
 
 - **Kopia.** Pod paskiem środowiska stoi pasek kopii: „Kopia z 07:03 (4 min temu)” i przycisk „Odśwież kopię”.
 - **Zapis.** Po udanym zapisie okno pobiera nową kopię. Gdy ktoś zmienił dane na serwerze po pobraniu kopii, serwer odmawia („Kopia nieaktualna: odśwież kopię i powtórz operację.”), a okno samo pobiera nową kopię.
-- **Potwierdzenie.** Wystawienie faktury z wysyłką do KSeF, wysyłka JPK_V7M, zamknięcie miesiąca i roku oraz ręczne rozstrzygnięcie próby KSeF idą na serwer dopiero po potwierdzeniu w dialogu.
+- **Potwierdzenie.** Kroki nieodwracalne, między innymi wystawienie faktury z wysyłką do KSeF, wysyłka JPK_V7M i JPK_V7K, wysyłka e-mailem, zamknięcie miesiąca i roku oraz ręczne rozstrzygnięcie próby KSeF, idą na serwer dopiero po potwierdzeniu w dialogu.
 - **Bez sieci.** Okno wstaje z ostatniej zapisanej kopii i pracuje tylko do odczytu („Bez połączenia, tylko do odczytu: …”); „Odśwież kopię” próbuje wrócić do pracy z serwerem.
 - **Nie wiadomo, czy dotarło.** Gdy odpowiedź na zapis nie wróciła, kreator faktury wyłącza „Wystaw fakturę” (ponowienie groziłoby duplikatem w KSeF) i daje przycisk „Sprawdź stan polecenia”.
 - **Pliki.** PDF faktur, JPK, UPO i wydruki leżą na serwerze; przycisk przy pliku pobiera go do katalogu kopii i otwiera.
@@ -128,7 +128,7 @@ Najpierw na serwerze (punkt 10 `INSTALACJA-SERWERA.md`, „Wycofanie dostępu”
 
 ## Odinstalowanie
 
-Odinstalowanie (Ustawienia, Aplikacje) usuwa katalog programu, skróty i wpis na liście aplikacji. Zostają `config.toml`, baza i inne dane w `%LOCALAPPDATA%\eLiczydło` oraz zmienna `ELICZYDLO_CONFIG`, więc ponowna instalacja zastaje działającą księgę. Kto chce usunąć dane i zmienną, robi to ręcznie, najlepiej po zrobieniu kopii (`eliczydlo backup zrzut`).
+Odinstalowanie (Ustawienia, Aplikacje) usuwa katalog programu, skróty i wpis na liście aplikacji. Zostają `config.toml`, baza i inne dane w `%LOCALAPPDATA%\eLiczydło` oraz zmienna `ELICZYDLO_CONFIG`, więc ponowna instalacja zastaje działającą księgę. Kto chce usunąć dane i zmienną, robi to ręcznie: najpierw kopię, dopóki program jeszcze stoi (`& "$env:LOCALAPPDATA\Programs\eLiczydło\eliczydlo.exe" backup zrzut`), przenosi ją poza `%LOCALAPPDATA%\eLiczydło`, a po odinstalowaniu usuwa ten katalog i zmienną ręcznie. Instalator nie dodaje programu do PATH, więc polecenie trzeba podać z pełną ścieżką, jak wyżej.
 
 ## Licencje w katalogu programu
 

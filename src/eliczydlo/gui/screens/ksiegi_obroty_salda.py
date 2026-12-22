@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import ObrotyISalda, WierszObrotow, WierszOkresuObrotowego
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -220,6 +221,11 @@ class EkranObrotySalda(QWidget):
         pasek_eksportu.addWidget(self._przycisk_ksiega)
         karta_tabeli.uklad.addLayout(pasek_eksportu)
 
+        # Eksport zapisuje serwer (tryb zdalny): panel pobiera plik do katalogu podręcznego i otwiera go.
+        self._panel_eksportu = PanelPlikowSerwera(watek, self, nazwa_rodzaju="eksport zestawienia")
+        self._panel_eksportu.setObjectName("obroty_eksport_serwera")
+        karta_tabeli.uklad.addWidget(self._panel_eksportu)
+
         self._szczegoly = PanelSzczegolow()
         self._szczegoly_pusto = QLabel(_SZCZEGOLY_PUSTO)
         self._szczegoly_pusto.setProperty("rola", "podpis")
@@ -343,6 +349,7 @@ class EkranObrotySalda(QWidget):
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_stan.setText("")
         self._etykieta_werdykt.setText("")
+        self._panel_eksportu.ustaw_pliki([])
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._tabela)
@@ -360,10 +367,14 @@ class EkranObrotySalda(QWidget):
             self._pokaz(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPISZ_CSV:
             self._przycisk_csv.setEnabled(True)
-            QMessageBox.information(self, "Zapisano", f"Zestawienie obrotów i sald zapisane: {wynik}")
+            self._panel_eksportu.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Zestawienie obrotów i sald zapisane: {plik}")
         elif id_polecenia == _POL_ZAPISZ_KSIEGE:
             self._przycisk_ksiega.setEnabled(True)
-            QMessageBox.information(self, "Zapisano", f"Księga konta zapisana: {wynik}")
+            self._panel_eksportu.ustaw_pliki([str(wynik)])
+            plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
+            QMessageBox.information(self, "Zapisano", f"Księga konta zapisana: {plik}")
 
     def _wstaw(self, numer: int, wiersz: WierszObrotow) -> None:
         wartosci = (

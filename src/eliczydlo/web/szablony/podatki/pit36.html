@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import komunikat with context %}
+{% from "wspolne/makra.html" import komunikat, nota_powtorki with context %}
 {% block tytul %}PIT-36 za {{ rok }}{% endblock %}
 {% block naglowek_tytul %}PIT-36 za {{ rok }}{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}">{% endblock %}
@@ -11,6 +11,7 @@
       {{ komunikat("blad", dane.tekst) }}
     {% else %}
       <p id="dane-pit36-zapisane">{{ dane.tekst }}</p>
+      {% if dane.powtorka %}{{ nota_powtorki() }}{% endif %}
     {% endif %}
   {% endif %}
   {% include "podatki/_pit36_akcje.html" %}

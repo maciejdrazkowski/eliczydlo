@@ -56,17 +56,11 @@ modułu (jedna implementacja, dwa wejścia).
 
 ## Załącznik dodany tym ekranem wraca na listę roku
 
-`polecenia.zarejestruj_zalacznik_roczny` kopiuje plik do katalogu roku i rejestruje
-go z `data_dokumentu` równym końcowi roku. `uslugi.dokumenty.zalaczniki_roku`
-przypisuje dokumenty do roku po `data_dokumentu`, więc plik dodany tym ekranem
-widzi panel „Załączniki roczne” tego roku.
-
-Po udanej rejestracji ekran pokazuje, że plik skopiowano do katalogu roku.
-
-**Otwarta kwestia projektowa:** czy przycisk «Dodaj załącznik» ma pytać
-o datę dokumentu (i wtedy plik wchodzi do listy roku), czy załączniki
-roczne mają być przypisywane do roku wybranego w selektorze, niezależnie
-od tego, co jest w pliku.
+Ekran pyta o datę dokumentu, a `polecenia.zarejestruj_zalacznik_roczny` kopiuje
+plik do katalogu roku i rejestruje go z tą `data_dokumentu`. Data spoza roku
+ekranu to odmowa. `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku
+po `data_dokumentu`, więc plik dodany tym ekranem widzi panel „Załączniki roczne”
+tego roku.
 
 ## Dziewięć stanów
 
@@ -136,6 +130,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QInputDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -710,7 +705,7 @@ class EkranRozliczenieRoczne(QWidget):
             QMessageBox.information(
                 self,
                 "Załącznik zarejestrowany",
-                "Plik skopiowano do katalogu roku i wpisano do rejestru dokumentów z datą roku. "
+                "Plik skopiowano do katalogu roku i wpisano do rejestru dokumentów z podaną datą. "
                 "Pojawi się na liście „Załączniki roczne”.",
             )
             self._odswiez_po_mutacji()
@@ -766,6 +761,13 @@ class EkranRozliczenieRoczne(QWidget):
                 "„Pokaż” ponownie."
             )
             self._ustaw_stan_przyciskow()
+
+        if id_polecenia == _POL_ZAMKNIJ_ROK:
+            # Zamknięcie zatwierdza się w transakcji, a eksport biegnie PO niej.
+            # Błąd eksportu (pełny dysk, brak uprawnień) zostawia rok zamknięty w
+            # bazie, więc ekran czyta stan od nowa, zamiast zostawiać widok sprzed
+            # zamknięcia z aktywnym przyciskiem.
+            self._odswiez_po_mutacji()
 
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -844,21 +846,25 @@ class EkranRozliczenieRoczne(QWidget):
         dane = self._dane
         if dane is None:
             return
-        if self._watek.tryb_zdalny:
-            # Serwer przyjmuje tylko rozszerzenia z listy adaptera; plik z
-            # laptopa idzie na serwer jako bajty.
-            rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self,
-                f"Wybierz plik załącznika rocznego {dane.rok}",
-                filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
-            )
-        else:
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self, f"Wybierz plik załącznika rocznego {dane.rok}"
-            )
+        # Ten sam zbiór rozszerzeń co na stronie: adapter przyjmuje tylko je i sprawdza zawartość.
+        rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self,
+            f"Wybierz plik załącznika rocznego {dane.rok}",
+            filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
+        )
         if not sciezka:
             return
+        # Data dokumentu wyznacza rok, w którym załącznik trafia na listę. Program jej nie zgaduje:
+        # pyta, a anulowanie albo pusta odpowiedź to brak zapisu.
+        data, ok = QInputDialog.getText(
+            self,
+            f"Data dokumentu załącznika rocznego {dane.rok}",
+            f"Data dokumentu (RRRR-MM-DD, w roku {dane.rok}):",
+        )
+        if not ok or not data.strip():
+            return
+        data = data.strip()
         # Bez potwierdzenia: rejestracja pliku
         # jest odwracalna w tym sensie, że niczego nie zmienia w księdze,
         # a właściciel właśnie wskazał ten plik w oknie wyboru — drugie
@@ -869,7 +875,9 @@ class EkranRozliczenieRoczne(QWidget):
                 self._watek,
                 _POL_ZALACZNIK,
                 polecenia.zarejestruj_zalacznik_roczny,
-                PlikZLaptopa(Path(sciezka), dane.rok),
+                PlikZLaptopa(Path(sciezka)),
+                dane.rok,
+                data,
                 opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
             )
             return
@@ -879,7 +887,8 @@ class EkranRozliczenieRoczne(QWidget):
             polecenia.zarejestruj_zalacznik_roczny,
             sciezka,
             dane.rok,
-            opis=f"Rejestracja załącznika rocznego {dane.rok}: {sciezka}",
+            data,
+            opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
         )
 
     # --- straty z lat ubiegłych (art. 9 ust. 3) ---

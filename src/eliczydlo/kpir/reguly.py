@@ -410,6 +410,8 @@ def _wiersze_decyzji(conn: sqlite3.Connection) -> list[sqlite3.Row]:
             JOIN rejestr_vat_zakup rv ON rv.faktura_zakupu_id = k.zrodlo_id
             WHERE k.zrodlo_typ = 'faktura_zakupu'
               AND trim(f.sprzedawca_nip) <> ''
+              AND rv.anulowany_powod IS NULL
+              AND f.anulowany_powod IS NULL
             """
         )
     )

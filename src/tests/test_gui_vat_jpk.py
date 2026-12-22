@@ -1029,9 +1029,9 @@ def test_podglad_upo_z_pliku_uzytkownika(
     assert ekran._przycisk_podglad_upo_plik.isEnabled()
 
 
-def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):
-    """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
-    w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
+def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, zapadka_okien_bledu):
+    """WDT bez dowodu i bez stawki krajowej wchodzi za okres ze stawką krajową: JPK za ten okres odmawia z numerem
+    dokumentu i poleceniem uzupełnienia, zamiast pominąć dostawę po cichu."""
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -1053,16 +1053,14 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
 
     # Dostawa z października bez dowodu wypada w grudniu (art. 42 ust. 12 pkt 2): tam bez stawki.
     _pokaz_okres(qtbot, ekran, "2026-12")
-    komunikaty: list[str] = []
-    monkeypatch.setattr(
-        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
-        lambda *a, **k: komunikaty.append(a[2]),
-    )
-    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+    # Odmowa okresu wraca sygnałem `blad`, a nie `wynik_gotowy`.
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()
 
+    # `pokaz_blad_domenowy` otwiera `QMessageBox.exec` na instancji, więc treść odmowy łapie fikstura okien błędu.
     assert any(
-        "Pozycje poza JPK" in tekst and "rejestr-vat stawka-krajowa" in tekst for tekst in komunikaty
+        "nie można złożyć JPK" in okno.tekst and "rejestr-vat stawka-krajowa" in okno.tekst
+        for okno in zapadka_okien_bledu
     )
 
 
