@@ -512,10 +512,11 @@ def korekty_nabywcy_okresu(conn: sqlite3.Connection, okres: str) -> tuple[Wiersz
 
 
 def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
-    """Dzień, w którym JPK_V7 za `okres` został przyjęty przez urząd albo odnotowany jako
-    złożony. Brak takiego złożenia to None: termin wtedy zostaje 25. dniem."""
+    """Dzień, w którym JPK_V7M albo JPK_V7K za `okres` (miesiąc pliku) został przyjęty przez urząd albo
+    odnotowany jako złożony. Brak takiego złożenia to None: termin wtedy zostaje 25. dniem. Kwartalny podatnik
+    wysyła ten sam miesięczny plik w JPK_V7K, więc wcześniejsza wysyłka skraca termin tak samo."""
     wiersz = conn.execute(
-        f"SELECT zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+        f"SELECT zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK} OR {WARUNEK_JPK_V7K}) "
         "AND okres = ? AND status = 'przyjete' ORDER BY zlozono LIMIT 1",
         (okres,),
     ).fetchone()
@@ -742,6 +743,28 @@ def _data_przyjecia_z_ewidencji(conn: sqlite3.Connection, faktura_zakupu_id: int
     return None if wiersz is None else date.fromisoformat(str(wiersz[0])[:10])
 
 
+def _odmowa_innej_wartosci_skladnika(conn: sqlite3.Connection, zakup: sqlite3.Row) -> None:
+    """Gdy faktura ma wpis środka w ewidencji, jej wartość początkowa z ewidencji musi być równa wartości całej
+    faktury (netto plus VAT nieodliczony). Różnica znaczy, że faktura ma więcej niż ten jeden składnik (np. kilka
+    laptopów na jednej fakturze). Wtedy próg 15 000 zł i K_44 liczyłyby się od całej faktury, a program nie dzieli
+    kwoty faktury między składniki, więc odmawia (art. 91 ust. 2 i 7a ustawy o VAT)."""
+    wiersz = conn.execute(
+        "SELECT wartosc_poczatkowa FROM srodek_trwaly WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()
+    if wiersz is None:
+        return
+    wartosc_skladnika = _zaokr(Decimal(str(wiersz[0])))
+    wartosc_faktury = _zaokr(_wartosc_poczatkowa(conn, zakup))
+    if wartosc_skladnika != wartosc_faktury:
+        raise NieprawidloweDaneError(
+            f"Wartość początkowa składnika w ewidencji ({wartosc_skladnika} zł) różni się od wartości całej faktury "
+            f"#{zakup['faktura_zakupu_id']} ({wartosc_faktury} zł netto i VAT nieodliczony). Faktura ma więcej niż jeden "
+            "składnik albo składnik nie jest całą fakturą. Program nie dzieli kwoty faktury między składniki, "
+            "więc korekty nie liczy.",
+            kod="korekty.wartosc_skladnika_nie_faktury",
+        )
+
+
 @dataclass(frozen=True)
 class DaneSrodkaKorekty:
     """Oddanie do użytkowania i rodzaj środka, od których liczy się korekta. Miesiąc potrzebny
@@ -865,6 +888,7 @@ def zmiana_przeznaczenia(
                 "Data zmiany nie może być wcześniejsza niż data zakupu.",
                 kod="korekty.data_zmiany_przed_zakupem",
             )
+        _odmowa_innej_wartosci_skladnika(conn, zakup)
         data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
         if rok_oddania is not None and not 2004 <= rok_oddania <= 2100:
             raise NieprawidloweDaneError(

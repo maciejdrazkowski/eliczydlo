@@ -19,6 +19,7 @@ from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -2242,3 +2243,49 @@ def test_ulga_na_fakturze_bez_podatku_naleznego_to_odmowa(conn, monkeypatch):
 
     assert blad.value.kod == "korekty.brak_podatku_naleznego"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_jpk_v7k_wczesniejsza_wysylka_skraca_termin_vat26(conn):
+    # Kwartalny podatnik: pierwszy wydatek na auto 4.01.2027, termin z 25. dnia to 25.02.2027. JPK_V7K za 01.2027
+    # (miesięczny plik ewidencji) przyjęty przez urząd 10.02.2027, więc wcześniejsza wysyłka jest terminem
+    # (art. 86a ust. 12 ustawy o VAT): 10.02.2027, bez przesunięcia.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="jpk_v7k", rodzaj="JPK_V7K", okres="2027-01", zlozono="2027-02-10", status="przyjete"
+    )
+
+    terminy = korekty_vat.terminy_vat26(conn)
+
+    assert [(t.faktura_zakupu_id, t.termin) for t in terminy] == [(faktura, date(2027, 2, 10))]
+
+
+def test_wartosc_skladnika_inna_niz_faktura_to_odmowa_zmiany(conn):
+    # Faktura na trzy laptopy po 8 000 zł netto, VAT 23 %: netto 24 000 zł, VAT 5 520 zł. Ewidencja ma jeden
+    # składnik za 8 000 zł. Wartość początkowa faktury to 24 000 zł (prawo pełne, VAT nieodliczony 0), więc składnik
+    # nie jest całą fakturą: próg 15 000 zł i K_44 liczyłyby się od 24 000 zł. Program odmawia i nie zapisuje zmiany.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="24000.00", vat="5520.00", data="2026-03-05", przyjecie_ksef="2026-03-05"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop 1",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("8000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak")
+
+    assert blad.value.kod == "korekty.wartosc_skladnika_nie_faktury"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
