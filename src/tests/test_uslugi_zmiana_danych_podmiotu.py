@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
 from eliczydlo.uslugi import inicjacja
@@ -122,4 +122,23 @@ def test_spolka_nie_wpisuje_zmiany_w_ceidg(spolka):
         _zapisz(cfg, conn, date(2027, 3, 3))
 
     assert blad.value.kod == "podmiot.zmiana_danych_tylko_jdg"
+    assert _wpisy_zmian(conn) == 0
+
+
+def test_zmiana_danych_wpisuje_polecenie_zrodlo_i_powod_do_dziennika(jdg):
+    cfg, conn = jdg
+    kontekst = kontekst_testowy("zmiana danych z okna")
+
+    uslugi_zmiana.zapisz(cfg, conn, date(2027, 3, 3), kontekst=kontekst)
+
+    wpis = [w for w in dziennik.wpisy(conn, encja=uslugi_zmiana.ENCJA) if w["operacja"] == uslugi_zmiana.OPERACJA][-1]
+    assert (wpis["command_id"], wpis["source"], wpis["reason"]) == (kontekst.command_id, "test", "zmiana danych z okna")
+
+
+def test_zmiana_danych_odmawia_bazy_innego_podmiotu(jdg):
+    cfg, conn = jdg
+
+    with pytest.raises(BazaError):
+        uslugi_zmiana.zapisz(cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("obca baza", nip="5260250274"))
+
     assert _wpisy_zmian(conn) == 0

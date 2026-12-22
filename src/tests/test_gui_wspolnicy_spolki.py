@@ -254,6 +254,16 @@ def test_policz_zaliczki_z_ekranu_zapisuje_zaliczke_kazdego_wspolnika(qtbot, pod
                 forma_opodatkowania="liniowy",
                 obowiazuje_od=date(2027, 1, 1),
             )
+        for wspolnik in uslugi_spolka.wspolnicy(cfg, conn):
+            uslugi_spolka.zapisz_skladki_z_napisu(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("test spółki"),
+                wspolnik_id=wspolnik.id,
+                miesiac="2027-01",
+                spoleczne="0",
+                zdrowotna="0",
+            )
     finally:
         conn.close()
 

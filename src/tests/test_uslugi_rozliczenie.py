@@ -688,3 +688,60 @@ def test_liczebnik_odmienia_sie_po_polsku(ile, oczekiwane):
     """„3 warunek niespełniony" wygląda jak usterka programu i podważa
     zaufanie do reszty komunikatu, który mówi o pieczętowaniu księgi."""
     assert rozliczenie.liczebnik(ile, "warunek", "warunki", "warunków") == oczekiwane
+
+
+def test_zobowiazanie_zerowe_jest_oplacone_nie_nieoplacone():
+    """C187#9: zobowiązanie 0,00 zł (nadwyżka VAT naliczonego, zerowa zaliczka) nie ma czego wpłacić.
+    Przed poprawką `_status_zobowiazania(0,00; 0,00)` daje „nieoplacone” (0,00 ≤ 0 wpłat), a Płatności
+    dokładają do tego plakietkę „uwaga”, której nie da się zdjąć. Oczekiwane: „oplacone”."""
+    assert rozliczenie._status_zobowiazania(Decimal("0.00"), Decimal("0.00")) == "oplacone"
+    assert rozliczenie._status_zobowiazania(Decimal("0.00"), Decimal("100.00")) == "oplacone"
+    assert rozliczenie._status_zobowiazania(Decimal("250.00"), Decimal("0.00")) == "nieoplacone"
+
+
+def test_skladki_wspolnika_platnika_nie_dubluja_dra(conn, monkeypatch):
+    """C187#10: JDG jest wspólnikiem i płatnikiem pracowników. Składki właściciela są w DRA płatnika, a pozycja
+    właściciela bez kwoty dublowała wpłatę DRA w „zarejestrowano" i psuła „Do zapłaty razem". Oczekiwane: brak
+    pozycji właściciela (`None`). Przed poprawką funkcja zwraca pozycję bez kwoty, której `zaplacono` to cała wpłata DRA."""
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", lambda conn, okres: True)
+    monkeypatch.setattr(rozliczenie, "okres_wspolnika_w_miesiacu", lambda conn, okres: True)
+    assert rozliczenie._zobowiazanie_skladek_wspolnika(_cfg(), conn, OKRES, date(2026, 9, 1)) is None
+
+
+def _cfg_z_jpk(jpk: dict[str, str]) -> Konfiguracja:
+    dane = dict(_cfg().dane_surowe)
+    dane["jpk"] = jpk
+    return Konfiguracja(katalog_glowny=Path("."), dane_surowe=dane)
+
+
+def test_kwota_przychodu_pochodzi_z_roku_wysylki_minus_dwa(conn, monkeypatch):
+    """C185#4: JPK wysyłany w styczniu 2027 r. (za grudzień 2026) autoryzuje się kwotą za 2025 r.,
+    czyli rok wysyłki minus 2. Klucz `kwota_przychodu_2024` nie wystarcza: bez `kwota_przychodu_2025`
+    to brak blokujący. Liczby: sam klucz 2024 (1000,00 zł) zostawia brak za 2025, a klucz 2025 (2000,00 zł)
+    usuwa go. Bez poprawki sprawdzany jest stale klucz 2024, więc brak za 2025 nie pojawia się wcale."""
+    monkeypatch.setattr(rozliczenie, "_dzis", lambda: date(2027, 1, 10))
+
+    braki = rozliczenie.stan_miesiaca(
+        _cfg_z_jpk({"kwota_przychodu_2024": "1000.00"}), conn, "2026-12"
+    ).braki_konfiguracji
+    assert any("kwota_przychodu_2025" in brak for brak in braki)
+    assert not any("kwota_przychodu_2024" in brak for brak in braki)
+
+    braki = rozliczenie.stan_miesiaca(
+        _cfg_z_jpk({"kwota_przychodu_2025": "2000.00"}), conn, "2026-12"
+    ).braki_konfiguracji
+    assert not any("kwota_przychodu" in brak for brak in braki)
+
+
+def test_krok_4_jdg_z_odmowa_pit_nie_jest_zakonczony(conn, monkeypatch):
+    """C186#11: JDG z wpisami KPiR w miesiącu, a PIT-36L odmowny (np. brak okresu ubezpieczenia albo ryczałt).
+    Karta PIT i składki pokazuje myślnik z powodem, więc krok 4 nie może być „Zakończone”. Test podmienia
+    tylko odmowę wyliczenia i listę miesięcy KPiR. Bez poprawki krok 4 dostaje „Zakończone”."""
+    monkeypatch.setattr(rozliczenie, "_dane_pit_lub_powod", lambda cfg, conn, okres: (None, "odmowa testowa"))
+    monkeypatch.setattr(rozliczenie.kpir_widok, "miesiace_dostepne", lambda conn, rok: [OKRES])
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+    assert _krok(stan, 4).status == "Zablokowane"
+    assert _krok(stan, 4).powod_blokady == "odmowa testowa"

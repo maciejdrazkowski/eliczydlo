@@ -31,6 +31,12 @@ from tests.test_ksiegi_sprawozdanie_xml import _podpis, _teksty, _uzupelnij_conf
 
 _START_2027 = date(2027, 1, 1)
 _KONIEC_2027 = date(2027, 12, 31)
+
+
+@pytest.fixture(autouse=True)
+def _rok_2027_juz_po_dniu_bilansowym(monkeypatch: pytest.MonkeyPatch) -> None:
+    """e-Sprawozdanie za 2027 powstaje po 31.12.2027 (`ksiegi.xml_rok_niezakonczony`)."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 10))
 _OTWARCIE = Decimal("5000.00")
 
 

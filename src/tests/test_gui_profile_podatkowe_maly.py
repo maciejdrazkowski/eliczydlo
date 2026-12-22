@@ -121,7 +121,7 @@ def test_okno_pokazuje_zapisana_podstawe_i_brak_podstawy(qtbot, tmp_path, watek_
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_PODSTAWA_ODCZYT, timeout=5000):
         ekran._pokaz_podstawe()
     assert (
-        "Podstawa za 2027 r.: dochód z zeznania za 2026 r. 120000.00 zł, za 2025 r. brak wpisu." in pokazane[-1]
+        "Podstawa za 2027 r.: dochód z zeznania złożonego w 2026 r. (za 2025 r.) 120000.00 zł; dochód z zeznania złożonego w 2025 r. (za 2024 r.) brak wpisu." in pokazane[-1]
     )
 
     monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (2029, True))
