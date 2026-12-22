@@ -2116,6 +2116,7 @@ REGULY: tuple[Regula, ...] = (
             "art. 27f ust. 2 pkt 1 lit. a ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "łączne dochody małżonków pozostających w związku małżeńskim przez cały "
             "rok, nieprzekraczające kwoty 112 000 zł (dochody po składkach, ust. 2a). "
+            "Ten sam próg dotyczy też podatnika samotnie wychowującego dziecko (lit. b w zw. z art. 6 ust. 4c i 4g)."
         ),
         zakres=ZAKRES_ROCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
@@ -2128,7 +2129,9 @@ REGULY: tuple[Regula, ...] = (
         zrodlo=(
             "art. 27f ust. 2 pkt 1 lit. b ustawy o PIT (t.j. Dz.U. 2026 poz. 592): "
             "dochody podatnika niepozostającego w związku małżeńskim, nieprzekraczające "
-            "56 000 zł."
+            "56 000 zł, za wyjątkiem podatnika samotnie wychowującego małoletnie dziecko (art. 6 ust. 4c i 4g), "
+            "dla którego stosuje się kwotę z lit. a, 112 000 zł (klucz PIT_ULGA_DZIECKO_PROG_MALZENSKI). "
+            "Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Sprawdzone 22.12.2026."
         ),
         zakres=ZAKRES_ROCZNY,
         podstawy=(Podstawa("DU/1991/350", "art. 27f ust. 2 pkt 1"),),
