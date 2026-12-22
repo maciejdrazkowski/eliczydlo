@@ -326,7 +326,8 @@ def dodaj_kontrahenta(
             return {"wynik": f"Zapisano kontrahenta NIP {nip.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_dodaj:{nip.strip()}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"kontrahenci_dodaj:{nip.strip()}", token, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan)
 
@@ -366,7 +367,8 @@ def zapisz_zaw_nr(
 
         # Odmowa usługi przed zapisem (zły rachunek) zwalnia token, bo nic nie zostało zapisane.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_zaw_nr:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"kontrahenci_zaw_nr:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
 
