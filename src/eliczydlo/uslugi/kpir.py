@@ -751,6 +751,26 @@ def _prawo_domyslne(
     return "brak" if prawo == "brak" else "pelne"
 
 
+def _wymagaj_wyboru_pojazdu_z_reguly(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+    """Reguła sprzedawcy z podstawą pojazd_86a mówi, że zakup jest samochodem. Reguła nie księguje sama, więc bez
+    jawnie podanej podstawy program nie zna limitu kosztu i nie zaksięguje zakupu z domyślnym prawem, bo wyszłoby
+    z niego pełne koszty samochodu. Odmowa przed zapisem, z kodem zakupu pojazdu bez rodzaju."""
+    wiersz = conn.execute("SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    if wiersz is None:
+        return
+    regula = podpowiedz_reguly_zakupu(conn, wiersz[0])
+    if regula is None or regula.podstawa_czesciowego != "pojazd_86a":
+        return
+    raise NieprawidloweDaneError(
+        "Reguła tego sprzedawcy niesie odliczenie z podstawą pojazd_86a (art. 86a ustawy o VAT), czyli zakup jest "
+        "samochodem, a limit kosztu z art. 23 ust. 1 pkt 46, 46a i 47 PIT zależy od jego użytku, którego program nie "
+        "zna. Reguła nie księguje sama: podaj prawo do odliczenia, proporcję, źródło pojazd_86a i rodzaj samochodu "
+        "(w oknie i na stronie pole „Samochód osobowy”, w CLI `--samochod`: ubezpieczenie, uzywanie_mieszane, "
+        "poza_majatkiem albo bez_limitu). Program nie zakłada ani pełnego kosztu, ani limitu.",
+        kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
+    )
+
+
 def _prawo_zakupu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -758,6 +778,8 @@ def _prawo_zakupu(
     odliczenie: PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+    *,
+    samochod_podany: bool,
 ) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
     """Prawo, proporcja i źródło proporcji zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
     (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
@@ -769,7 +791,12 @@ def _prawo_zakupu(
     ).fetchone()
     if wpis is None:
         if odliczenie is None:
-            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
+            domyslne = _prawo_domyslne(cfg, conn, faktura_zakupu_id)
+            # Podane prawo to decyzja człowieka, także inna niż reguła (sprzedawca samochodu sprzedaje też inne rzeczy).
+            # Nieczynny nie ma wyboru odliczenia, więc u niego wystarcza rodzaj samochodu: z niego liczy się limit.
+            if podstawa_czesciowego is None and not (domyslne == "brak" and samochod_podany):
+                _wymagaj_wyboru_pojazdu_z_reguly(conn, faktura_zakupu_id)
+            return domyslne, proporcja, podstawa_czesciowego
         return odliczenie, proporcja, podstawa_czesciowego
     prawo_wpisu: PrawoDoOdliczenia = wpis[0]
     proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
@@ -1412,7 +1439,8 @@ def zaksieguj_zakup_i_eksportuj(
                 )
             else:
                 odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
-                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+                    cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego,
+                    samochod_podany=samochod is not None,
                 )
                 korekta_bledu, miesiac_zamkniety = decyzja
                 vat_nieodliczony = _vat_nieodliczony_z_faktury(
