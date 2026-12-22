@@ -6,6 +6,7 @@ i import usług liczyły tak samo (reguła 4 `AGENTS.md`)."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -21,7 +22,7 @@ def prawo_do_odliczenia(
 ) -> tuple[rv.PrawoDoOdliczenia, Decimal | None]:
     """Prawo i proporcja zapisywane w rejestrze według wyboru z formularza.
 
-    `pojazd-50` to połowa VAT z art. 86a ust. 1. `proporcja-art90` to współczynnik z obrotu roku
+    `pojazd-50` to udział z rejestru stawek (dziś połowa VAT, art. 86a ust. 1). `proporcja-art90` to współczynnik z obrotu roku
     poprzedniego (`korekty_vat.proporcja_roku`). Gdy program go nie ma, odmawia: nie zgaduje.
     """
     if wybor == "pelne":
@@ -29,7 +30,7 @@ def prawo_do_odliczenia(
     if wybor == "brak":
         return "brak", None
     if wybor == "pojazd-50":
-        return "czesciowe", Decimal("0.5")
+        return "czesciowe", korekty_vat.udzial_pojazdu_mieszanego(date(rok, 1, 1))
     if wybor == "proporcja-art90":
         proporcja = korekty_vat.proporcja_roku(conn, rok).proporcja
         if proporcja is None:

@@ -157,6 +157,14 @@ def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal
 # --- Pojazd (art. 86a) ---
 
 
+def udzial_pojazdu_mieszanego(na_dzien: date) -> Decimal:
+    """Udział VAT do odliczenia z pojazdu używanego także poza działalnością (art. 86a ust. 1), z rejestru stawek.
+
+    Jedna wartość dla zapisu, zmiany przeznaczenia i wyboru „pojazd-50” w formularzach. Etykiety w oknie i na
+    stronie biorą ją z tego samego rejestru, więc zapis nie może przyjąć innej (dziś 50 %)."""
+    return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
+
+
 def wejscie_pojazdu(
     conn: sqlite3.Connection,
     *,
@@ -171,7 +179,7 @@ def wejscie_pojazdu(
 ) -> None:
     """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT.
 
-    Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
+    Udział 50 % to udział z rejestru stawek (dziś połowa VAT, art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
     z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
     potwierdzonego ewidencją przebiegu (ust. 4 pkt 1), konstrukcji wykluczającej użycie prywatne
     (ust. 4 pkt 2 i ust. 9) albo przeznaczenia wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu
@@ -186,9 +194,8 @@ def wejscie_pojazdu(
             "Udział odliczenia z pojazdu to 50 albo 100 % (art. 86a ust. 1 i 3 ustawy o VAT).",
             kod="korekty.udzial_pojazdu",
         )
-    udzial = Decimal("0.5") if udzial_procent == 50 else _JEDEN
     # 100 % wymaga jednej z podstaw z ustawy. Bez żadnej program nie przyjmuje 100 %.
-    if udzial == _JEDEN and not (
+    if udzial_procent == 100 and not (
         przewoz_10_osob
         or ewidencja_przebiegu
         or konstrukcja_wyklucza_prywatne
@@ -206,7 +213,8 @@ def wejscie_pojazdu(
     with operacja(conn, kontekst), transakcja(conn):
         conn.row_factory = sqlite3.Row
         faktura = conn.execute(
-            "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+            "SELECT status_ksiegowania, data_wystawienia FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
         ).fetchone()
         if faktura is None:
             raise NieprawidloweDaneError(
@@ -226,6 +234,11 @@ def wejscie_pojazdu(
                 "nie zmieni się tutaj. Pojazd wpisuje się przed zaksięgowaniem.",
                 kod="korekty.pojazd_juz_w_rejestrze",
             )
+        udzial = (
+            udzial_pojazdu_mieszanego(date.fromisoformat(faktura["data_wystawienia"]))
+            if udzial_procent == 50
+            else _JEDEN
+        )
         conn.execute(
             "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, "
             "ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial) "
@@ -1025,7 +1038,10 @@ def _wymagaj_zmiany_na_pol_na_pol(
     Pojazd przewożący co najmniej 10 osób (lit. b) i zmiana z braku odliczenia nie dają korekty z tego przepisu.
     Gdy w roku nabycia albo w roku zmiany są sprzedaże zwolnione (K_10), proporcja z art. 90 ust. 5 wchodzi w
     korektę, a program tej proporcji dla pojazdu nie liczy."""
-    if proporcja != Decimal("0.5"):
+    wystawiona = conn.execute(
+        "SELECT data_wystawienia FROM faktura_zakupu WHERE id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()
+    if proporcja != udzial_pojazdu_mieszanego(date.fromisoformat(wystawiona[0])):
         raise NieprawidloweDaneError(
             "Pojazd używany w połowie do firmy odlicza 50 % VAT (art. 86a ust. 1). Inna proporcja wymagałaby "
             "art. 90, a program jej dla pojazdu nie liczy.",

@@ -175,12 +175,7 @@ def test_numer_ksef_w_komunikacie_mpp_od_1_stycznia_2027():
 
 def test_udzial_pojazdu_i_proporcja_odmawiaja_przed_wejsciem_ustawy():
     with pytest.raises(PodatkiError):
-        rv_korekty.udzial_pojazdu_art86a(
-            przewoz_10_osob=False,
-            wylacznie_dzialalnosc=False,
-            ewidencja_przebiegu=False,
-            na_dzien=date(2004, 4, 30),
-        )
+        rr.wartosc(rr.VAT_UDZIAL_POJAZDU_MIESZANEGO, date(2004, 4, 30))
     with pytest.raises(PodatkiError):
         rv_korekty.korekta_proporcji_ust10(
             Decimal("0.99"), Decimal("100"), na_dzien=date(2004, 4, 30)

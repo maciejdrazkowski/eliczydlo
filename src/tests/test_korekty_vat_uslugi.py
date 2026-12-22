@@ -4,6 +4,7 @@ w komentarzach: rachunek i jednostka z przepisu. Testy sprawdzają wiersze rejes
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -16,8 +17,10 @@ from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import prawo_odliczenia
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -1628,3 +1631,72 @@ def test_ulga_zaplata_bez_zlozenia_po_terminie_to_odmowa(conn, monkeypatch):
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wiersze_okresu(conn, "2026-05")
     assert blad.value.kod == "korekty.brak_zlozenia"
+
+
+# --- udział pojazdu z rejestru stawek: jedna reguła dla zapisu, zmiany i wyboru „pojazd-50” ---
+
+
+def _udzial_z_rejestru(monkeypatch, wartosc: Decimal) -> None:
+    nowe = tuple(
+        replace(r, wartosc=wartosc) if r.klucz == rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO else r
+        for r in rejestr_regul.REGULY
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
+
+
+def test_pojazd_50_zapisuje_udzial_z_rejestru_a_nie_stala(conn, monkeypatch):
+    # Rejestr stawek (i etykieta w oknie) mówi 30 %. Zapis bierze tę wartość: 230,00 zł × 0,3 = 69,00 zł.
+    # Stała 0,5 dałaby 115,00 zł, czyli inną kwotę niż pokazana użytkownikowi.
+    _udzial_z_rejestru(monkeypatch, Decimal("0.3"))
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_zakup "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert tuple(wiersz) == ("czesciowe", "0.3", "69.00")
+
+
+def test_wybor_pojazd_50_w_formularzu_idzie_z_rejestru(conn, monkeypatch):
+    # Wybór „pojazd-50” w formularzu zapisuje to samo co zapis pojazdu: 30 % z rejestru, nie 50 %.
+    _udzial_z_rejestru(monkeypatch, Decimal("0.3"))
+    assert prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027) == (
+        "czesciowe",
+        Decimal("0.3"),
+    )
+
+
+def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):
+    # Pojazd 100 % (ewidencja) od 01.2026, VAT 23 000 zł. Od 07.2026 użytek mieszany z udziałem 30 % z rejestru:
+    # korekta w dół to 23 000 × (1 − 0,3) × 54/60 = 14 490,00 zł w 2026-07 (art. 90b ust. 1 pkt 1 i ust. 4).
+    # Porównanie ze stałą 0,5 odrzuciłoby zmianę na 0,3 jako „inną proporcję”.
+    _udzial_z_rejestru(monkeypatch, Decimal("0.3"))
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        udzial_procent=100,
+        ewidencja_przebiegu=True,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 7, 15), prawo="czesciowe", proporcja=Decimal("0.3"))
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-07": Decimal("-14490.00")}

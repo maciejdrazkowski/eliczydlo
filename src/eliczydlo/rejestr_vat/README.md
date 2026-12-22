@@ -96,14 +96,15 @@ wołający:
   `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
   wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
-  Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
+  Pozostałe wydatki na pojazd idą z udziałem z rejestru stawek (dziś połową VAT,
+  `VAT_UDZIAL_POJAZDU_MIESZANEGO`). Tabela `rejestr_vat_pojazd`
   (migracja 0164) przechowuje udział. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd
   z udziałem 100 %, z ewidencją przebiegu i bez przewozu 10 osób (ust. 3 pkt 1 lit. b). Termin liczy `termin_vat26`:
   do 25. dnia miesiąca po pierwszym wydatku, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
-  `zasilanie_zakup_pojazdu` to ta sama reguła w postaci funkcji bez zapisu
-  pojazdu.
+  Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
+  przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
