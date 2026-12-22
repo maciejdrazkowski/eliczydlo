@@ -1340,3 +1340,38 @@ def test_pusty_status_w_configu_bez_profilu_to_nieustalony_nie_zgadniety(conn, t
     # Status na dzień nie jest ani czynny, ani zwolniony, ani niezarejestrowany: program go nie zgaduje.
     cfg = _cfg(tmp_path, status_vat="")
     assert zwolnienie_vat.status_vat_na_dzien(cfg, conn, date(2026, 9, 5)) == "nieustalony"
+
+
+def test_najem_art19a_ust5_pkt4_liczy_limit_dniem_wystawienia_a_zwykla_usluga_dniem_wykonania(conn):
+    # Najem (art. 19a ust. 5 pkt 4 lit. b) ma obowiązek z wystawieniem faktury, a przy spóźnieniu z upływem terminu
+    # płatności (ust. 7). Faktura za grudzień 2026 r. wystawiona 5.01.2027 r. z terminem 20.01.2027 r. ma obowiązek
+    # min(5.01, 20.01) = 5.01.2027 r., więc wchodzi do limitu 2027 r., jak w rejestrze VAT.
+    # Zwykła usługa z tymi samymi datami (ust. 1) ma obowiązek w dniu wykonania: 31.12.2026 r.
+    najem = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2027/1", data="2027-01-05", pozycje=(("zw", "1000.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', data_sprzedazy = '2026-12-31', "
+        "usluga_art19a_5pkt4 = 1, termin_platnosci = '2027-01-20' WHERE id = ?",
+        (najem,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, najem)
+
+    zwykla = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2027/2", data="2027-01-05", pozycje=(("zw", "500.00", "0.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET tryb_vat = 'zwolniony_113', data_sprzedazy = '2026-12-31', "
+        "termin_platnosci = '2027-01-20' WHERE id = ?",
+        (zwykla,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, zwykla)
+
+    assert [(w.numer, w.dzien, w.netto) for w in zwolnienie_vat._wiersze_roku(conn, 2027)] == [
+        ("FV/2027/1", date(2027, 1, 5), Decimal("1000.00"))
+    ]
+    assert [(w.numer, w.dzien, w.netto) for w in zwolnienie_vat._wiersze_roku(conn, 2026)] == [
+        ("FV/2027/2", date(2026, 12, 31), Decimal("500.00"))
+    ]

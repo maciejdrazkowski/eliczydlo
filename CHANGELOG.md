@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Limit zwolnienia z VAT liczy najem i inne usługi z art. 19a ust. 5 pkt 4 dniem wystawienia faktury albo upływu terminu płatności, tak jak rejestr VAT, a nie dniem wykonania. Faktura za grudzień, wystawiona w styczniu, wchodzi do limitu następnego roku.
 - Zakładanie podmiotu na serwerze z `systemd-credentials`: lista czynności kończy się wgraniem poświadczeń (`instaluj.sh poswiadczenia`) i restartem workera, bez których certyfikat KSeF nie trafia do usługi.
 - Zakładanie podmiotu w katalogu, w którym już stoi `config.toml` innego podmiotu: odmowa mówi, czyj to katalog i że trzeba wskazać inny. Nie radzi już usuwać wpisu tego podmiotu z rejestru.
 - Zestawienie „Należne a wpłacone” (ile odkładasz, rok): obniżenie VAT z art. 108d liczone z innego P_51 (po późnej fakturze) pokazuje VAT jako nieznany z powodem, zamiast odmawiać całego zestawienia. PIT, składka i CIT są liczone, a obniżenie trzeba wpisać ponownie.
