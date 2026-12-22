@@ -1211,3 +1211,96 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _zaplata_zakupu_bez_daty(conn: sqlite3.Connection) -> None:
+    """Zapłata 24 600,00 zł dopasowana do faktury zakupu bez daty zlecenia przelewu, jak zostawia dopasowanie."""
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    faktura_id = _zakup(conn, nr_ksef="KSEF-BEZ-ZL", numer="FZ/BEZ-ZL", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje_wyciagu(
+        conn, data_waluty="2027-01-05", kwota="-24600.00", opis="Przelew za FZ/BEZ-ZL"
+    )
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_wola_polecenie_z_pozycja_i_data(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Ekran pokazuje zapłatę za fakturę zakupu bez daty zlecenia. Przycisk „Ustaw datę zlecenia…” jest
+    wyłączony bez zaznaczenia i w trakcie zlecenia, a po wpisaniu daty woła `polecenia.ustaw_date_zlecenia` z tą
+    pozycją i tą datą."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        przekazane["pozycja_id"] = pozycja_id
+        return None
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(polecenia, "ustaw_date_zlecenia", _zapamietaj)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_bez_daty.item(0, 2).text() == "Przelew za FZ/BEZ-ZL"
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+
+        ekran._tabela_bez_daty.selectRow(0)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(True)
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(False)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+
+        pozycja_id = ekran._zaplaty_bez_daty[0].pozycja_id
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: przekazane.get("data_zlecenia") == "2027-01-04", timeout=5000)
+        assert przekazane["pozycja_id"] == pozycja_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_zapisuje_date_i_odswieza_liste(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno zapisuje datę tą samą usługą co CLI: pozycja dostaje `data_zlecenia`, a po zapisie lista jest pusta."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_daty.selectRow(0)
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 0, timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            zapisana = conn.execute(
+                "SELECT data_zlecenia FROM wyciag_pozycja WHERE opis = 'Przelew za FZ/BEZ-ZL'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zapisana == "2027-01-04"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

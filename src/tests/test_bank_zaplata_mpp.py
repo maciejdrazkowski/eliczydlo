@@ -639,3 +639,36 @@ def test_platnosc_w_euro_ponad_brutto_nie_daje_kolejnej_sankcji_ani_kosztu(conn,
         f"zaplata-poza-mpp-koszt:{przelewy[0]}",
         f"zaplata-poza-mpp-koszt:{przelewy[1]}",
     ]
+
+
+def test_odczyt_zaplat_bez_daty_zlecenia_zwraca_zaplate_i_po_ustawieniu_nie(conn, tmp_path):
+    """Zapłata 24 600,00 zł za zakup dopasowana bez daty zlecenia (tak zostawia dopasowanie) jest na liście.
+    Zapłata za zakup z datą zlecenia i pozycja bez faktury na liście nie trafiają. Po ustawieniu daty
+    4.01.2027 (przed datą waluty 5.01.2027) zapłata znika, a odczyt nic nie zapisuje."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-LST1")
+    bez_daty = _platnosc(conn, data="2027-01-05")
+    _rozstrzygnij(conn, bez_daty, faktura, zaplata_mpp=False)
+    faktura_z_data = _zakup(conn, tmp_path, numer="FZ-LST2", brutto="12000.00", vat="2000.00")
+    z_data = _platnosc(conn, data="2027-01-06", kwota="-12000.00")
+    dop.zatwierdz_dopasowanie(
+        conn, z_data, faktura_id=faktura_z_data, typ="zakup", zaplata_mpp=False, data_zlecenia=date(2027, 1, 4)
+    )
+    bez_faktury = _dodaj_pozycje(conn, data_waluty="2027-01-06", kwota=Decimal("-100.00"), opis="oplata bankowa")
+
+    zaplaty = dop.zaplaty_bez_daty_zlecenia(conn)
+
+    assert [z.pozycja_id for z in zaplaty] == [bez_daty]
+    assert zaplaty[0].faktura_zakupu_id == faktura
+    assert zaplaty[0].data_waluty == date(2027, 1, 5)
+    assert zaplaty[0].kwota == Decimal("-24600.00")
+    assert zaplaty[0].opis == "PRZELEW ZA FV"
+    assert bez_faktury not in [z.pozycja_id for z in zaplaty]
+
+    dop.ustaw_date_zlecenia(conn, bez_daty, data_zlecenia=date(2027, 1, 4))
+
+    assert dop.zaplaty_bez_daty_zlecenia(conn) == ()
+    assert _data_zlecenia_pozycji(conn, bez_daty) == "2027-01-04"
+
+
+def _data_zlecenia_pozycji(conn, pozycja_id: int) -> str | None:
+    return conn.execute("SELECT data_zlecenia FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0]

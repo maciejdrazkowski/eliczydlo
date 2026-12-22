@@ -116,6 +116,17 @@ class PozycjaNierozliczona:
     opis: str
 
 
+@dataclass(frozen=True)
+class ZaplataBezDatyZlecenia:
+    """Zapłata dopasowana do faktury zakupu, której nie wpisano daty zlecenia przelewu."""
+
+    pozycja_id: int
+    data_waluty: date
+    kwota: Decimal  # ujemna: wypłata za fakturę zakupu
+    opis: str
+    faktura_zakupu_id: int
+
+
 def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 
@@ -1249,6 +1260,27 @@ def ustaw_date_zlecenia(conn: sqlite3.Connection, pozycja_id: int, *, data_zlece
             dane_przed={"id": pozycja_id, "data_zlecenia": wiersz[3]},
             dane_po={"id": pozycja_id, "data_zlecenia": data_zlecenia.isoformat()},
         )
+
+
+def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple[ZaplataBezDatyZlecenia, ...]:
+    """Czysty ODCZYT: zapłaty dopasowane do faktury zakupu, którym nie wpisano daty zlecenia przelewu.
+    Dopasowanie automatyczne i wpisy sprzed migracji 0319 zostawiają ją pustą, a bez niej zapłata nie jest
+    oceniana (rachunek w wykazie, status VAT dostawcy, koszt), więc właściciel musi ją widzieć i uzupełnić
+    (`ustaw_date_zlecenia`). Nic nie zapisuje."""
+    wiersze = conn.execute(
+        "SELECT id, data_waluty, kwota, opis, faktura_zakupu_id FROM wyciag_pozycja "
+        "WHERE faktura_zakupu_id IS NOT NULL AND data_zlecenia IS NULL ORDER BY data_waluty, id"
+    ).fetchall()
+    return tuple(
+        ZaplataBezDatyZlecenia(
+            pozycja_id=w[0],
+            data_waluty=date.fromisoformat(w[1]),
+            kwota=_dec(w[2]),
+            opis=w[3] or "",
+            faktura_zakupu_id=w[4],
+        )
+        for w in wiersze
+    )
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:

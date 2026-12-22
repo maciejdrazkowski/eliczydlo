@@ -155,6 +155,11 @@ def _strona(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: rozjazdy sald wyciągów")
         )
     )
+    zaplaty, odmowa_zaplat = odczyt_lub_odmowa(
+        lambda: polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("bank: zapłaty bez daty zlecenia")
+        )
+    )
     reguly, odmowa_regul = odczyt_lub_odmowa(
         lambda: polecenia.pobierz_reguly_bankowe(
             kon.cfg, kon.conn, kontekst=kon.kontekst("bank: reguły tytułów")
@@ -171,6 +176,7 @@ def _strona(
             "decyzje": odmowa_decyzji,
             "rozjazdy": odmowa_sald,
             "reguly": odmowa_regul,
+            "bez_daty": odmowa_zaplat,
         },
         "stan": None,
         "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
@@ -181,6 +187,7 @@ def _strona(
         "decyzje": None,
         "rozjazdy": None,
         "reguly": None,
+        "zaplaty_bez_daty": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
@@ -236,6 +243,18 @@ def _strona(
                 "token": operacje.nowy_token(),
             }
             for r in reguly
+        ]
+    if zaplaty is not None:
+        kontekst["zaplaty_bez_daty"] = [
+            {
+                "id": str(z.pozycja_id),
+                "data": z.data_waluty.isoformat(),
+                "kwota": kwota(z.kwota),
+                "opis": z.opis,
+                "faktura": str(z.faktura_zakupu_id),
+                "token": operacje.nowy_token(),
+            }
+            for z in zaplaty
         ]
     kontekst["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "bank/bank.html", kontekst, status=status)

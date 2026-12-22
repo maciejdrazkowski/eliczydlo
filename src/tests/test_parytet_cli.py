@@ -703,6 +703,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
         # `bank zlecenie`: data zlecenia dopasowanej zapłaty, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
+        # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),

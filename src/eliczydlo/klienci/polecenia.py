@@ -94,7 +94,7 @@ if TYPE_CHECKING:
 
 from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
-from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
+from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
@@ -5615,6 +5615,14 @@ def pobierz_nierozliczone_pozycje_wyciagu(
     `bank.dopasowanie.pozycje_nierozliczone`, tego samego SELECT-a, z
     którego korzysta `dopasuj_wszystkie`, ale bez zapisu."""
     return uslugi_bank.nierozliczone_pozycje(conn, okres)
+
+
+def pobierz_zaplaty_bez_daty_zlecenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[ZaplataBezDatyZlecenia, ...]:
+    """Czysty odczyt zapłat za faktury zakupu bez daty zlecenia przelewu (`uslugi.bank.zaplaty_bez_daty_zlecenia`).
+    Okno, strona i `bank bez-daty-zlecenia` pokazują tę samą listę; datę ustawia `ustaw_date_zlecenia`."""
+    return uslugi_bank.zaplaty_bez_daty_zlecenia(conn)
 
 
 def dopasuj_wyciag_i_eksportuj(

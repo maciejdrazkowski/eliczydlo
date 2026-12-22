@@ -10486,6 +10486,29 @@ def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_bez_daty_zlecenia(args: argparse.Namespace) -> int:
+    """`bank bez-daty-zlecenia` — czysty odczyt zapłat za faktury zakupu bez daty zlecenia przelewu."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    zaplaty = klienci_polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+        cfg, conn, kontekst=_kontekst(cfg, "bank bez-daty-zlecenia")
+    )
+    conn.close()
+    if not zaplaty:
+        print("Brak zapłat za faktury zakupu bez daty zlecenia przelewu.")
+        return 0
+    for z in zaplaty:
+        print(
+            f"pozycja #{z.pozycja_id} z {z.data_waluty.isoformat()} — {formatuj_kwote(z.kwota)} zł, "
+            f"faktura zakupu #{z.faktura_zakupu_id}"
+        )
+        print(f"  tytuł: {z.opis}")
+    print("Datę ustawia: bank zlecenie --pozycja N --data RRRR-MM-DD")
+    return 0
+
+
 def _polecenie_bank_rachunek_ustaw_walute(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -20687,6 +20710,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data zlecenia przelewu (dzień z potwierdzenia banku); nie może być późniejsza niż data waluty",
     )
 
+    bank_sub.add_parser(
+        "bez-daty-zlecenia",
+        help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu (datę ustawia `bank zlecenie`)",
+    )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -24321,6 +24349,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_rozstrzygnij(args)
         if args.bank_polecenie == "zlecenie":
             return _polecenie_bank_zlecenie(args)
+        if args.bank_polecenie == "bez-daty-zlecenia":
+            return _polecenie_bank_bez_daty_zlecenia(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":

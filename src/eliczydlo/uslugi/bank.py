@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     # Import tylko dla adnotacji. W czasie działania `bank.dopasowanie`
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
-    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+    from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
     from eliczydlo.bank.model import WyciagBankowy
 
 
@@ -237,6 +237,14 @@ def nierozliczone_pozycje(conn: sqlite3.Connection, okres: str) -> tuple["Pozycj
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     return bank_dopasowanie.pozycje_nierozliczone(conn, okres=okres)
+
+
+def zaplaty_bez_daty_zlecenia(conn: sqlite3.Connection) -> tuple["ZaplataBezDatyZlecenia", ...]:
+    """Czysty ODCZYT dla okna, strony i `bank bez-daty-zlecenia`: zapłaty za faktury zakupu bez daty zlecenia
+    przelewu. Nic nie zapisuje, więc nie przyjmuje `Kontekst`. Datę ustawia `ustaw_date_zlecenia`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    return bank_dopasowanie.zaplaty_bez_daty_zlecenia(conn)
 
 
 def dopasuj_i_eksportuj(
