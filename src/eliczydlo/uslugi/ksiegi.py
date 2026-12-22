@@ -1374,7 +1374,9 @@ def _ocena(
 ) -> OcenaJednostki:
     """Status i badanie jednostki z rejestru reguł. Dla roku poprzedniego bierze
     wielkości z kolumny roku poprzedniego sprawozdania, a zatrudnienie z jego okresu."""
-    na_dzien = okres.data_do
+    # Progi wielkości i badania są progami roku obrotowego, który się zaczyna (art. 14 ust. 2-3 ustawy
+    # z 6.12.2024, DU/2024/1863), a nie roku, który się kończy.
+    na_dzien = okres.data_od
     mikro = ksiegi_sprawozdanie.Progi(
         aktywa=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_AKTYWA_ZL, na_dzien),
         przychody=rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL, na_dzien),
@@ -1402,15 +1404,14 @@ def _ocena(
                 "(art. 3 ust. 2 ustawy o rachunkowości), progi w euro nie da się przeliczyć"
             )
         else:
-            dzien_poprz = sprawozdanie.okres_poprzedni.data_do
             badanie = ksiegi_sprawozdanie.Progi(
                 aktywa=przelicz_euro(
-                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, dzien_poprz), kurs_eur
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, na_dzien), kurs_eur
                 ),
                 przychody=przelicz_euro(
-                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, dzien_poprz), kurs_eur
+                    rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, na_dzien), kurs_eur
                 ),
-                zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, dzien_poprz),
+                zatrudnienie=rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_ZATRUDNIENIE, na_dzien),
             )
             obowiazek = ksiegi_sprawozdanie.obowiazek_badania(poprzedni, badanie)
     kategoria = ksiegi_sprawozdanie.kategoria_jednostki(biezacy, poprzedni, mikro=mikro, mala=mala)

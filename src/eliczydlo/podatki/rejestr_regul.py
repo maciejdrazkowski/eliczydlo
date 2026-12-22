@@ -2804,14 +2804,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_AKTYWA_ZL,
         wartosc=Decimal("2000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a: suma aktywów "
-            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Wartość z tekstu "
-            "jednolitego z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
-            "obowiazuje_od to przyjęty początek 1.01.2016, NIE potwierdzona w tekście: przed "
-            "użyciem dla lat wcześniejszych trzeba ją ustalić z nowelizacji tego przepisu."
+            "ustawa z 29.09.1994 o rachunkowości, art. 3 ust. 1 pkt 1a lit. a w brzmieniu z ustawy z "
+            "6.12.2024 (Dz.U. 2024 poz. 1863, art. 1 pkt 2 lit. a; tekst z ELI DU/2024/1863): suma aktywów "
+            "bilansu jednostki mikro, 2 000 000 zł na koniec roku obrotowego. Od roku obrotowego "
+            "rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla wcześniejszych lat reguly "
+            "nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. a"),),
@@ -2819,13 +2819,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_PRZYCHODY_ZL,
         wartosc=Decimal("4000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b: przychody netto ze sprzedaży "
-            "towarów i produktów jednostki mikro, 4 000 000 zł za rok obrotowy. Tekst jednolity "
-            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
-            "jak w regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki mikro, "
+            "4 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. b"),),
@@ -2833,13 +2833,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MIKRO_ZATRUDNIENIE,
         wartosc=Decimal("10"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty jednostki mikro, 10 osób. Tekst jednolity z ELI "
-            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
-            "regule aktywów mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1a lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
+            "mikro, 10 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
+            "Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1a lit. c"),),
@@ -2847,13 +2847,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_AKTYWA_ZL,
         wartosc=Decimal("33000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a: suma aktywów bilansu jednostki "
-            "małej, 33 000 000 zł na koniec roku obrotowego. Tekst jednolity z ELI (DU/1994/591, "
-            "t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: "
-            "przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. a w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): suma aktywów bilansu jednostki małej, 33 000 000 zł na koniec roku "
+            "obrotowego. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). Dla "
+            "wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. a"),),
@@ -2861,13 +2861,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_PRZYCHODY_ZL,
         wartosc=Decimal("66000000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b: przychody netto ze sprzedaży "
-            "towarów i produktów jednostki małej, 66 000 000 zł za rok obrotowy. Tekst jednolity "
-            "z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od "
-            "jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): przychody netto ze sprzedaży towarów i produktów jednostki małej, "
+            "66 000 000 zł za rok obrotowy. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 "
+            "tej ustawy). Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. b"),),
@@ -2875,13 +2875,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_MALA_ZATRUDNIENIE,
         wartosc=Decimal("50"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2024, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty jednostki małej, 50 osób. Tekst jednolity z ELI "
-            "(DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data obowiazuje_od jak w "
-            "regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 3 ust. 1 pkt 1b lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1 pkt 2 lit. a): średnioroczne zatrudnienie w przeliczeniu na pełne etaty jednostki "
+            "małej, 50 osób. Od roku obrotowego rozpoczynającego się po 31.12.2023 (art. 14 ust. 3 tej ustawy). "
+            "Dla wcześniejszych lat reguły nie ma, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 1b lit. c"),),
@@ -2889,13 +2889,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_AKTYWA_EURO,
         wartosc=Decimal("3125000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b: suma aktywów bilansu "
-            "równowartość co najmniej 3 125 000 euro, przeliczona kursem NBP z dnia bilansowego "
-            "(art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone "
-            "16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. b w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1): suma aktywów bilansu równowartość co najmniej 3 125 000 euro, przeliczona kursem "
+            "NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego się po "
+            "31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. b"),),
@@ -2903,14 +2903,13 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_PRZYCHODY_EURO,
         wartosc=Decimal("6250000"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c: przychody netto ze sprzedaży "
-            "towarów i produktów co najmniej 6 250 000 euro, przeliczone kursem NBP z dnia "
-            "bilansowego (art. 3 ust. 2). Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, "
-            "sprawdzone 16.12.2026). Data obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, "
-            "do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. c w brzmieniu z ustawy z 6.12.2024 (Dz.U. 2024 "
+            "poz. 1863, art. 1): przychody netto ze sprzedaży towarów i produktów co najmniej 6 250 000 euro, "
+            "przeliczone kursem NBP z dnia bilansowego (art. 3 ust. 2). Stosuje się od roku obrotowego rozpoczynającego "
+            "się po 31.12.2024 (art. 14 ust. 2 tej ustawy). Wcześniejsze lata: brak reguły, program odmawia."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. c"),),
@@ -2918,13 +2917,14 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=UOR_BADANIE_ZATRUDNIENIE,
         wartosc=Decimal("50"),
-        obowiazuje_od=date(2016, 1, 1),
+        obowiazuje_od=date(2025, 1, 1),
         obowiazuje_do=None,
         zrodlo=(
-            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie "
-            "w przeliczeniu na pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. "
-            "Tekst jednolity z ELI (DU/1994/591, t.j. DU/2026/522, sprawdzone 16.12.2026). Data "
-            "obowiazuje_od jak w regule mikro: przyjęte 1.01.2016, do potwierdzenia."
+            "ustawa o rachunkowości, art. 64 ust. 1 pkt 4 lit. a: średnioroczne zatrudnienie w przeliczeniu na "
+            "pełne etaty co najmniej 50 osób w poprzednim roku obrotowym. Tekst jednolity z ELI DU/2026/522 "
+            "(sprawdzone 16.12.2026). Ustawa z 6.12.2024 (DU/2024/1863, art. 1) zmienia tylko lit. b i c, więc "
+            "start dla lit. a nie jest w niej zapisany. Program stosuje regułę od roku obrotowego po 31.12.2024 "
+            "tak jak pozostałe progi badania; wcześniejsze lata odmawiają."
         ),
         zakres=ZAKRES_INFORMACYJNY,
         podstawy=(Podstawa("DU/1994/591", "art. 64 ust. 1 pkt 4 lit. a"),),

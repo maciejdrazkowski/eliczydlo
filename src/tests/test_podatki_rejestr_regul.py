@@ -596,3 +596,33 @@ def test_termin_pcc_czyta_dni_z_rejestru(monkeypatch: pytest.MonkeyPatch):
     )
     monkeypatch.setattr(rejestr_regul, "REGULY", zmienione)
     assert pcc.termin_zaplaty(date(2027, 3, 10)) == date(2027, 3, 17)
+
+
+def test_progi_mikro_i_malej_jednostki_od_roku_obrotowego_2024() -> None:
+    """Art. 14 ust. 3 ustawy z 6.12.2024 (DU/2024/1863): progi z art. 3 ust. 1 pkt 1a-1b obowiązują od roku
+    obrotowego rozpoczynającego się po 31.12.2023. Dane fikcyjne; wartości z ustawy: mikro 2 000 000 zł
+    aktywów i 4 000 000 zł przychodów, mała 33 000 000 zł i 66 000 000 zł."""
+    dzien = date(2024, 1, 1)
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_AKTYWA_ZL, dzien) == Decimal("2000000")
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_PRZYCHODY_ZL, dzien) == Decimal("4000000")
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_MALA_AKTYWA_ZL, dzien) == Decimal("33000000")
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_MALA_PRZYCHODY_ZL, dzien) == Decimal("66000000")
+
+
+def test_progi_mikro_przed_rokiem_obrotowym_2024_odmawiaja() -> None:
+    """Przed 1.01.2024 reguły nie ma, więc program odmawia zamiast liczyć progiem z nowelizacji."""
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.UOR_MIKRO_AKTYWA_ZL, date(2023, 12, 31))
+    assert blad.value.kod == "podatki.brak_reguly"
+
+
+def test_progi_badania_od_roku_obrotowego_2025_nie_2024() -> None:
+    """Art. 14 ust. 2 ustawy z 6.12.2024: lit. b i c art. 64 ust. 1 pkt 4 od roku obrotowego po 31.12.2024.
+    Ręcznie: 2 500 000 euro x 1,25 = 3 125 000 euro, 5 000 000 euro x 1,25 = 6 250 000 euro. Rok 2024 odmawia."""
+    with pytest.raises(PodatkiError) as blad:
+        rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, date(2024, 1, 1))
+    assert blad.value.kod == "podatki.brak_reguly"
+    with pytest.raises(PodatkiError):
+        rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, date(2024, 1, 1))
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_AKTYWA_EURO, date(2025, 1, 1)) == Decimal("3125000")
+    assert rejestr_regul.wartosc(rejestr_regul.UOR_BADANIE_PRZYCHODY_EURO, date(2025, 1, 1)) == Decimal("6250000")
