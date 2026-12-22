@@ -287,7 +287,7 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     # Stary rozrachunek ROZ ma zostać domknięty przez storno dokumentu. Same salda kont tego nie pokazują: bez tej asercji
     # storno zrobione zwykłym czerwonym zapisem też przechodziłoby, a rozrachunek 615 zł zostałby otwarty.
     assert ksiegi_rozrachunki.rozrachunek(conn, roz.rozrachunek_id).rozliczony
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY).sprawdz()  # rzuca przy niezgodności
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY, konto_syntetyczne="200").sprawdz()  # rzuca przy niezgodności
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("0")
     assert _saldo(conn, "221") == Decimal("-207.00")
@@ -980,9 +980,10 @@ def test_korekta_fv_do_zera_zwraca_cala_fakture_bez_nowego_dekretu(spolka, ksef)
 
 def test_korekta_roz_do_zera_odmawia_przed_numerem(spolka, ksef) -> None:
     """F5, druga gałąź: korekta ROZ do 0,00 nie ma wyjścia w księgach, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
-    Odmowa pada w budowie treści, przed rezerwacją numeru i wysyłką do KSeF, a nic nie zostaje zapisane."""
+    Zaliczka 615,00 zł z zamówienia 1230,00 zł, więc sam ROZ (615,00 zł) powstaje, a odmowa korekty pada w budowie treści,
+    przed rezerwacją numeru i wysyłką do KSeF, i nic nie zostaje zapisane."""
     cfg, conn = spolka
-    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
     zal_id = zal.wystawienie.faktura_id
     roz = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
         cfg,
@@ -1276,7 +1277,7 @@ def test_ruch_po_stornie_zastepuje_stary_wiersz_i_nie_liczy_go_dwa_razy(spolka, 
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("-500.00")
     _wn_rowna_ma(conn)
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, ponowny.dekret_id)
     ]
     wpisy = conn.execute(
@@ -1308,7 +1309,7 @@ def test_ponowny_ruch_przy_czynnym_dekrecie_odmawia_i_nic_nie_zmienia(spolka, ks
 
     assert blad.value.kod == "ksiegi.pozycja_uzyta"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, zwrot.dekret_id)
     ]
     assert (
@@ -1341,9 +1342,13 @@ def test_ruch_zaliczki_blokuje_przypisanie_do_faktury_do_storna(spolka, ksef) ->
 
     assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
     assert "ruch zaliczki" in str(blad.value)
-    assert conn.execute("SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone() == (None, None)
+    assert tuple(
+        conn.execute(
+            "SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+        ).fetchone()
+    ) == (None, None)
     assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
-    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+    assert [tuple(w) for w in conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu")] == [
         (pozycja_id, zwrot.dekret_id)
     ]
 
