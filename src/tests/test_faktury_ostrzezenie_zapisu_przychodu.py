@@ -111,3 +111,31 @@ def test_web_dosylka_pokazuje_brak_wpisu_kpir_i_nieudane_domkniecie():
         "NIE DOMKNIĘTO księgowania faktury FV/2026/6: ksef.zapis: zapis kolumny 3. "
         "Ponowi się przy następnym biegu dosyłki.",
     ]
+
+
+def test_web_rozstrzygniecie_doszlej_bez_dekretu_spolki_mowi_co_dokonczyc():
+    # Spółka nie prowadzi KPiR, więc ostrzeżenie idzie z `brak_dekretu` (jak w CLI `_wypisz_kolumne3`).
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {"brak_wpisu_kpir": False, "brak_dekretu": True},
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+        podsumowania_zadan._DOKONCZ_KSIEGOWANIE,
+    ]
+
+
+def test_web_dosylka_spolki_bez_dekretu_mowi_co_dokonczyc():
+    wynik = [
+        {
+            "dosylka": {"faktura_id": 3, "numer": "FV/2026/7", "status": "przyjeta", "nr_ksef": "KSEF-7"},
+            "brak_wpisu_kpir": False,
+            "brak_dekretu": True,
+            "blad_domkniecia": None,
+        },
+    ]
+    assert podsumowania_zadan.podsumuj("ksef_dosylka", {"wynik": wynik}) == [
+        "Faktura FV/2026/7: status przyjeta, numer KSeF: KSEF-7.",
+        podsumowania_zadan._DOKONCZ_KSIEGOWANIE,
+    ]

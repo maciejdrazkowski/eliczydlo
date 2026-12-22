@@ -130,7 +130,7 @@ def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
         ]
         # Numer KSeF wpisuje się do księgi tylko przy istniejącym wpisie. Bez tej linii strona
         # pokazywała „przyjęta”, a przychodu w KPiR nie było, jak CLI ostrzega.
-        if _brak_wpisu_kpir(wynik):
+        if _brak_w_ksiegach(wynik.get("kpir") or {}):
             linie.append(_DOKONCZ_KSIEGOWANIE)
     elif r.get("wynik") == "nie_doszla":
         linie += [
@@ -168,9 +168,10 @@ def _numer_ksef_wystawienia(w: dict[str, Any]) -> str:
     return "(brak)"
 
 
-def _brak_wpisu_kpir(wynik: dict[str, Any]) -> bool:
-    kpir = wynik.get("kpir") or {}
-    return kpir.get("brak_wpisu_kpir") is True
+def _brak_w_ksiegach(flagi: dict[str, Any]) -> bool:
+    """JDG: brak wpisu KPiR; spółka: brak dekretu. CLI (`__main__._wypisz_kolumne3`) i okno
+    (`uslugi.ksef.opis_ksiegi_po_doszlej`) ostrzegają o obu, więc strona też."""
+    return flagi.get("brak_wpisu_kpir") is True or flagi.get("brak_dekretu") is True
 
 
 def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
@@ -359,7 +360,7 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
                 f"NIE DOMKNIĘTO księgowania faktury {numer}: {tekst(pozycja.get('blad_domkniecia'))}. "
                 "Ponowi się przy następnym biegu dosyłki."
             )
-        elif pozycja.get("brak_wpisu_kpir"):
+        elif _brak_w_ksiegach(pozycja):
             linie.append(_DOKONCZ_KSIEGOWANIE)
         linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(d.get("ostrzezenia_bezpieczenstwa"))]
     return linie
