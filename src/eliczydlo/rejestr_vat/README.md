@@ -279,11 +279,15 @@ walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokume
 jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
 Stawki będące środkiem trwałym i pozostałe mają w ewidencji zakupu osobne wiersze (K_40/K_41 i K_42/K_43).
 
-Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K`,
-to samo w oknie i na stronie): wiersz z kwotami ujemnymi tej samej stawki, kontrahenta, prawa do
-odliczenia i znacznika środka trwałego co nabycie pierwotne, z numerem noty. Wpisuje się go tylko w okresie nabycia pierwotnego, który
-nie ma złożonego JPK, i tylko do wysokości netto nabycia. Korekta w innym okresie idzie poza programem
-(korekta JPK i VAT-UEK za okres pierwotny), więc program odmawia (`rejestr_vat.nabycie_korekta_okres`).
+Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K
+--przyczyna-od-wystawienia tak|nie [--data-przyczyny RRRR-MM-DD]`, to samo w oknie i na stronie): wiersz z kwotami
+ujemnymi tej samej stawki, kontrahenta, prawa do odliczenia i znacznika środka trwałego co nabycie pierwotne, z numerem
+noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust. 1a ustawy o VAT), a nie data noty:
+`tak` (przyczyna istniała od wystawienia nabycia, pomyłka od początku) zostawia korektę w okresie nabycia,
+`nie` wymaga `--data-przyczyny` między obowiązkiem nabycia a datą noty. Brak odpowiedzi to odmowa
+(`rejestr_vat.nabycie_korekta_przyczyna`). Korekta w walucie obcej idzie po kursie i tabeli nabycia pierwotnego
+(art. 31b ust. 1), a limit liczy się w złotych: kursu korekta nie przyjmuje. Korekta do okresu z złożonym JPK
+wymaga potwierdzenia korekty ewidencji (zob. wpis nabycia poniżej).
 Usunięcie nabycia zapisanego po błędzie (`rejestr-vat nabycie-usun --id N`) działa tylko wtedy, gdy za okres
 nie złożono JPK ani (przy WNT) informacji VAT-UE i nie ma wysyłki bez wyniku (`rejestr_vat.nabycie_po_zlozeniu`).
 Wpisu wycofanego ani nabycia z korektami (także wycofanymi, bo wskazują jego `id`) usunąć się nie da. Pełny

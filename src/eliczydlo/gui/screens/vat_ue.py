@@ -87,6 +87,8 @@ class _Formularz:
     rodzaj: QComboBox
     odliczenie: QComboBox
     srodek: QComboBox
+    #: Przy korekcie nabycia: czy przyczyna istniała od wystawienia (okres korekty zależy od tego).
+    przyczyna: QComboBox | None = None
     #: Proporcja szacunkowa (art. 90 ust. 8), tylko przy formularzu z prawem do odliczenia.
     proporcja_szacunkowa: QLineEdit | None = None
 
@@ -104,6 +106,7 @@ def _formularz(
     rodzaj: bool = False,
     odliczenie: bool = False,
     srodek: bool = False,
+    przyczyna: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -147,7 +150,15 @@ def _formularz(
     wybor_srodka.addItem("nie: K_42/K_43", "nie")
     if srodek:
         uklad.addRow(QLabel("Środek trwały"), wybor_srodka)
+    # Przy korekcie nabycia odpowiedź decyduje o okresie, więc bez domyślnego wyboru.
+    wybor_przyczyny = QComboBox()
+    wybor_przyczyny.addItem("wybierz", None)
+    wybor_przyczyny.addItem("tak: przyczyna istniała od wystawienia nabycia (okres nabycia)", "tak")
+    wybor_przyczyny.addItem("nie: przyczyna powstała później (podaj jej datę)", "nie")
+    if przyczyna:
+        uklad.addRow(QLabel("Przyczyna obniżenia od wystawienia"), wybor_przyczyny)
     return _Formularz(
+        przyczyna=wybor_przyczyny,
         srodek=wybor_srodka,
         widget=widget,
         uklad=uklad,
@@ -320,12 +331,14 @@ class EkranVatUe(QWidget):
                 ("Numer noty korygującej", "dowod"),
                 ("Data noty (RRRR-MM-DD)", "data"),
                 ("Kwota zmniejszenia netto w walucie", "kwota"),
-            )
+                ("Data przyczyny (RRRR-MM-DD, przy „nie”)", "data_przyczyny"),
+            ),
+            przyczyna=True,
         )
         self._przycisk_korekta = QPushButton("Zapisz korektę nabycia")
         self._przycisk_korekta.clicked.connect(self.zapisz_korekte_nabycia)
         self._korekta_nabycia.uklad.addRow(self._przycisk_korekta)
-        self._karta_korekta = Karta("Korekta nabycia z UE (zmniejszenie podstawy w tym samym okresie)")
+        self._karta_korekta = Karta("Korekta nabycia z UE (zmniejszenie podstawy w okresie przyczyny)")
         self._karta_korekta.dodaj(self._korekta_nabycia.widget)
 
         self._wycofanie_nabycia = _formularz((
@@ -623,6 +636,8 @@ class EkranVatUe(QWidget):
             f["dowod"].text().strip(),
             f["data"].text().strip(),
             f["kwota"].text().strip(),
+            przyczyna_od_wystawienia=self._korekta_nabycia.przyczyna.currentData(),
+            data_przyczyny=f["data_przyczyny"].text().strip() or None,
             opis="Korekta nabycia z UE",
         )
 

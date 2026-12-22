@@ -851,6 +851,46 @@ def zapisz_dowod(
     return cur.lastrowid or 0
 
 
+def _data_obowiazku_korekty(
+    obowiazek_nabycia: date,
+    data_noty: date,
+    przyczyna_od_wystawienia: bool | None,
+    data_przyczyny: date | None,
+) -> date:
+    """Dzień, z którego miesiąc wyznacza okres korekty nabycia: dzień powstania przyczyny obniżenia podstawy
+    (art. 30a ust. 1a ustawy o VAT). Ten sam okres wyznacza miejsce obniżenia VAT naliczonego (art. 86 ust. 19c).
+
+    Program nie zgaduje, kiedy przyczyna powstała. `True` (przyczyna istniała od wystawienia nabycia, czyli pomyłka
+    od początku) zostawia korektę w okresie nabycia. `False` wymaga dnia przyczyny, między obowiązkiem nabycia
+    a datą noty. Brak odpowiedzi to odmowa."""
+    if przyczyna_od_wystawienia is None:
+        raise NieprawidloweDaneError(
+            "Podaj, czy przyczyna obniżenia istniała od wystawienia nabycia: tak (pomyłka od początku, korekta idzie "
+            "do okresu nabycia) albo nie (przyczyna powstała później, wtedy podaj jej datę). Program nie zgaduje okresu.",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    if przyczyna_od_wystawienia:
+        if data_przyczyny is not None:
+            raise NieprawidloweDaneError(
+                "Przy „tak” nie podaje się daty przyczyny: przyczyna istniała od nabycia, więc korekta idzie do "
+                "jego okresu. Usuń datę albo zmień odpowiedź na „nie”.",
+                kod="rejestr_vat.nabycie_korekta_przyczyna",
+            )
+        return obowiazek_nabycia
+    if data_przyczyny is None:
+        raise NieprawidloweDaneError(
+            "Przy „nie” podaj datę, w której przyczyna powstała (RRRR-MM-DD): ona wyznacza okres korekty.",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    if not obowiazek_nabycia <= data_przyczyny <= data_noty:
+        raise NieprawidloweDaneError(
+            f"Data przyczyny {data_przyczyny:%d.%m.%Y} musi być między obowiązkiem nabycia "
+            f"({obowiazek_nabycia:%d.%m.%Y}) a datą noty ({data_noty:%d.%m.%Y}).",
+            kod="rejestr_vat.nabycie_korekta_przyczyna",
+        )
+    return data_przyczyny
+
+
 def zapisz_korekte(
     conn: sqlite3.Connection,
     *,
@@ -858,14 +898,16 @@ def zapisz_korekte(
     dowod: str,
     data_wystawienia: date,
     kwota: Decimal,
+    przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
 ) -> WynikNabycia:
     """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
     stawki, kontrahenta i prawa do odliczenia co nabycie pierwotne. Kwota to wielkość zmniejszenia w walucie
     nabycia (dla PLN bez kursu).
 
-    Korekta w walucie obcej idzie po kursie i tabeli z nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT):
-    zmiana kursu nie zmienia podstawy, więc korekta nie niesie własnego kursu. Limit liczy się w złotych,
-    po tym samym kursie, co zapisane netto nabycia."""
+    Okres korekty to okres powstania przyczyny (`_data_obowiazku_korekty`), nie data noty. Korekta w walucie obcej
+    idzie po kursie i tabeli z nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT): zmiana kursu nie zmienia
+    podstawy. Limit liczy się w złotych, po tym samym kursie, co zapisane netto nabycia."""
     dowod_n = (dowod or "").strip()
     if not dowod_n:
         raise NieprawidloweDaneError("Podaj numer dokumentu korekty (noty).", kod="rejestr_vat.nabycie_dane")
@@ -880,23 +922,22 @@ def zapisz_korekte(
                 f"Nabycie id={nabycie_id} jest korektą. Korektę wpisuje się do nabycia pierwotnego.",
                 kod="rejestr_vat.nabycie_korekta",
             )
-        okres_korekty = okres_miesieczny(data_wystawienia)
-        if okres_korekty != pierwotne["okres"]:
-            raise NieprawidloweDaneError(
-                f"Korekta z {data_wystawienia:%d.%m.%Y} idzie do okresu {okres_korekty}, a nabycie {nabycie_id} "
-                f"jest w okresie {pierwotne['okres']}. Program wpisuje korektę tylko w okresie pierwotnego "
-                "nabycia; w innym okresie korektę składa się poza programem (JPK i VAT-UEK za okres pierwotny).",
-                kod="rejestr_vat.nabycie_korekta_okres",
-            )
+        data_obowiazku_korekty = _data_obowiazku_korekty(
+            date.fromisoformat(pierwotne["data_obowiazku"]),
+            data_wystawienia,
+            przyczyna_od_wystawienia,
+            data_przyczyny,
+        )
         if pierwotne["wycofane_dnia"] is not None:
             raise NieprawidloweDaneError(
                 f"Nabycie id={nabycie_id} jest wycofane z {pierwotne['wycofane_dnia']}: korektę wpisuje się do "
                 "wpisu aktywnego.",
                 kod="rejestr_vat.wycofane_juz",
             )
-        if rv.okres_zamkniety_jpk(conn, pierwotne["okres"]):
+        okres_korekty = okres_miesieczny(data_obowiazku_korekty)
+        if rv.okres_zamkniety_jpk(conn, okres_korekty):
             raise NieprawidloweDaneError(
-                f"Za okres {pierwotne['okres']} (albo późniejszy) złożono JPK, który niesie nabycie {nabycie_id}. "
+                f"Za okres {okres_korekty} (albo późniejszy) złożono JPK, który niesie ten okres. "
                 "Korekta idzie poza programem.",
                 kod="rejestr_vat.nabycie_okres_zlozony",
             )
@@ -924,7 +965,7 @@ def zapisz_korekte(
             nazwa_kontrahenta=pierwotne["nazwa_kontrahenta"],
             dowod=dowod_n,
             data_wystawienia=data_wystawienia,
-            data_obowiazku=data_wystawienia,
+            data_obowiazku=data_obowiazku_korekty,
             waluta=pierwotne["waluta"],
             kwota=kwota,
             stawka_vat=pierwotne["stawka_vat"],

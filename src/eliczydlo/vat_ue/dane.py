@@ -19,8 +19,10 @@ miesiąc wystawienia korekty) służy JPK/VAT-7, nie informacji podsumowującej.
 
 Odmowy (wyjątek, nie cicha pozycja):
   * WDT bez numeru VAT UE nabywcy (`rodzaj_id != 'vat_ue'`);
-  * ujemna suma pozycji po stronie kontrahenta: korekta zmniejszająca odnosi
-    się do okresu pierwotnego i idzie VAT-UEK, a nie ujemną pozycją;
+  * ujemna suma pozycji po stronie kontrahenta: informacja niesie tylko dodatnie pozycje.
+    Korekta zmniejszająca WNT idzie w JPK do okresu przyczyny (art. 30a ust. 1a), a w VAT-UE
+    korektą VAT-UEK za okres pierwotnego nabycia, poza programem. Gdy suma pozycji kontrahenta
+    w miesiącu jest ujemna, odmawiamy całej informacji za ten miesiąc, bez cichego pominięcia pozycji;
   * korekta, której korzeń nie ma wiersza w rejestrze (nie wiadomo, za który
     okres ją ująć).
 
@@ -223,8 +225,9 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         if suma < 0:
             raise VatUeError(
                 f"Suma pozycji {klucz[0]} dla kontrahenta {klucz[1]} {klucz[2]} za {okres} "
-                f"wynosi {suma} zł, czyli jest ujemna. Korekta zmniejszająca idzie do "
-                "okresu pierwotnego przez VAT-UEK, nie ujemną pozycją tego okresu.",
+                f"wynosi {suma} zł, czyli jest ujemna. Informacja VAT-UE nie niesie ujemnej pozycji: korektę "
+                "zmniejszającą składa się VAT-UEK za okres pierwotnego nabycia, poza programem. "
+                "Informacja za ten miesiąc nie powstanie.",
                 kod="vat_ue.ujemna_pozycja",
             )
         kwota_zl = zaokr_do_zlotych(suma)

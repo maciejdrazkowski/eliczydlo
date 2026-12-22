@@ -1480,6 +1480,7 @@ def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
     )
     assert korekta.okres == "2026-09"
     assert korekta.netto_pln == Decimal("-860.00")
@@ -1489,7 +1490,45 @@ def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
     assert netto_okresu == Decimal("3440.00")
 
 
-def test_korekta_w_innym_okresie_niz_nabycie_odmawia(cfg_i_baza):
+def test_korekta_z_przyczyna_pozniej_idzie_do_okresu_przyczyny(cfg_i_baza):
+    # Nabycie 1000 EUR z września (4 300,00 zł). Nota z 5 października, przyczyna powstała 3 października:
+    # korekta 200 EUR x 4,30 = -860,00 zł idzie do października, a wrześniowa podstawa zostaje 4 300,00 zł.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/2",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 10, 3),
+    )
+    assert korekta.okres == "2026-10"
+    assert korekta.netto_pln == Decimal("-860.00")
+    netto_wrzesnia = sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, _OKRES)), Decimal(0))
+    assert netto_wrzesnia == Decimal("4300.00")
+
+
+def test_korekta_pomylka_od_poczatku_zostaje_w_okresie_nabycia(cfg_i_baza):
+    # Nota z 5 października, ale przyczyna istniała od wystawienia nabycia (pomyłka od początku): okres wrześniowy.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/2",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+    )
+    assert korekta.okres == _OKRES
+    assert conn.execute(
+        "SELECT data_obowiazku FROM rejestr_vat_nabycie_towarow WHERE id = ?", (korekta.id,)
+    ).fetchone()[0] == "2026-09-10"
+
+
+def test_korekta_bez_odpowiedzi_o_przyczyne_odmawia(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -1500,7 +1539,42 @@ def test_korekta_w_innym_okresie_niz_nabycie_odmawia(cfg_i_baza):
             data_wystawienia=date(2026, 10, 5),
             kwota=Decimal("200"),
         )
-    assert blad.value.kod == "rejestr_vat.nabycie_korekta_okres"
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_przyczyna"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow WHERE koryguje_id IS NOT NULL").fetchone()[0] == 0
+
+
+def test_korekta_przyczyna_poza_zakresem_nabycia_i_noty_odmawia(cfg_i_baza):
+    # Obowiązek nabycia 10.09.2026. Przyczyna 30.08 jest przed nim, przyczyna 25.09 po dacie noty 20.09.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    for data_przyczyny in (date(2026, 8, 30), date(2026, 9, 25)):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            nabycie.zapisz_korekte(
+                conn,
+                nabycie_id=pierwotne.id,
+                dowod="DE-KOR/2026/2",
+                data_wystawienia=date(2026, 9, 20),
+                kwota=Decimal("200"),
+                przyczyna_od_wystawienia=False,
+                data_przyczyny=data_przyczyny,
+            )
+        assert blad.value.kod == "rejestr_vat.nabycie_korekta_przyczyna"
+
+
+def test_korekta_tak_z_data_przyczyny_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=pierwotne.id,
+            dowod="DE-KOR/2026/2",
+            data_wystawienia=date(2026, 10, 5),
+            kwota=Decimal("200"),
+            przyczyna_od_wystawienia=True,
+            data_przyczyny=date(2026, 10, 3),
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_przyczyna"
 
 
 def test_korekta_ponad_podstawe_odmawia(cfg_i_baza):
@@ -1514,6 +1588,7 @@ def test_korekta_ponad_podstawe_odmawia(cfg_i_baza):
             dowod="DE-KOR/2026/3",
             data_wystawienia=date(2026, 9, 20),
             kwota=Decimal("1001"),
+            przyczyna_od_wystawienia=True,
         )
     assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
 
@@ -1529,6 +1604,7 @@ def test_korekta_w_walucie_idzie_po_kursie_pierwotnym_bez_podawania_kursu(cfg_i_
         dowod="DE-KOR/2026/7",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
     )
     assert korekta.netto_pln == Decimal("-860.00")
     assert korekta.podatek_pln == Decimal("-197.80")
@@ -1544,18 +1620,53 @@ def test_limit_korekt_w_walucie_liczy_sie_w_zlotych_po_kursie_pierwotnym(cfg_i_b
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)
     nabycie.zapisz_korekte(
-        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/8", data_wystawienia=date(2026, 9, 20), kwota=Decimal("600")
+        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/8", data_wystawienia=date(2026, 9, 20), kwota=Decimal("600"), przyczyna_od_wystawienia=True
     )
     nabycie.zapisz_korekte(
-        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/9", data_wystawienia=date(2026, 9, 21), kwota=Decimal("400")
+        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/9", data_wystawienia=date(2026, 9, 21), kwota=Decimal("400"), przyczyna_od_wystawienia=True
     )
     netto_okresu = sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, _OKRES)), Decimal(0))
     assert netto_okresu == Decimal("0.00")
     with pytest.raises(NieprawidloweDaneError) as blad:
         nabycie.zapisz_korekte(
-            conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/10", data_wystawienia=date(2026, 9, 22), kwota=Decimal("1")
+            conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/10", data_wystawienia=date(2026, 9, 22), kwota=Decimal("1"), przyczyna_od_wystawienia=True
         )
     assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
+
+
+def test_korekta_nabycia_daje_pozycje_vat_ue_po_korekcie(cfg_i_baza):
+    # WNT 4 300,00 zł minus korekta 200 EUR x 4,30 = 860,00 zł w tym samym wrześniu: pozycja VAT-UE 3 440 zł.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+    )
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WNT", "DE", "123456789", 1): 3440}
+
+
+def test_korekta_z_przyczyna_w_miesiacu_bez_nabycia_nie_wchodzi_ujemna_pozycja_vat_ue(cfg_i_baza):
+    # Korekta z 3 października zmniejsza WNT z września. Październik nie ma nabycia tego kontrahenta, więc jego
+    # pozycja VAT-UE byłaby ujemna: informacja za październik odmawia z kodem, a wrześniowa zostaje 4 300 zł.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/2",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 10, 3),
+    )
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WNT", "DE", "123456789", 1): 4300}
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, "2026-10")
+    assert blad.value.kod == "vat_ue.ujemna_pozycja"
 
 
 def test_usun_nabycie_w_otwartym_okresie_zostawia_slad_w_dzienniku(cfg_i_baza):
@@ -1578,6 +1689,7 @@ def test_nabycie_z_korekta_nie_usuwa_sie_przed_korekta(cfg_i_baza):
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         nabycie.usun_nabycie(conn, nabycie_id=pierwotne.id)
@@ -1630,6 +1742,7 @@ def test_wycofanie_nabycia_z_korekta_odmawia_az_do_wycofania_korekty(cfg_i_baza)
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_towary_ue.wycofaj_nabycie(

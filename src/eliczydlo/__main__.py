@@ -10775,6 +10775,8 @@ def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
             dowod=args.dowod,
             data_wystawienia=args.data_wystawienia,
             kwota=args.kwota,
+            przyczyna_od_wystawienia=args.przyczyna_od_wystawienia,
+            data_przyczyny=args.data_przyczyny,
         )
         print(
             f"Korekta nabycia id={args.id} zapisana jako wiersz id={wynik.id} w okresie {wynik.okres}: "
@@ -23239,7 +23241,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     nabycie_korekta_parser.add_argument("--id", required=True, type=int, metavar="ID", help="id nabycia pierwotnego")
     nabycie_korekta_parser.add_argument("--dowod", required=True, help="numer noty korygującej")
-    nabycie_korekta_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD", help="data noty, w tym samym miesiącu co nabycie")
+    nabycie_korekta_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD", help="data noty (wystawienia korekty)")
+    nabycie_korekta_parser.add_argument(
+        "--przyczyna-od-wystawienia",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "tak: przyczyna obniżenia istniała od wystawienia nabycia (pomyłka od początku), korekta idzie do jego okresu; "
+            "nie: przyczyna powstała później, wtedy podaj --data-przyczyny (art. 30a ust. 1a ustawy o VAT)"
+        ),
+    )
+    nabycie_korekta_parser.add_argument(
+        "--data-przyczyny",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="dzień, w którym powstała przyczyna obniżenia (przy --przyczyna-od-wystawienia nie); jej miesiąc wyznacza okres korekty",
+    )
     nabycie_korekta_parser.add_argument("--kwota", required=True, help="wielkość zmniejszenia netto w walucie nabycia (dodatnia); kurs jak w nabyciu pierwotnym")
     stawka_krajowa_parser = rejestr_vat_sub.add_parser(
         "stawka-krajowa",

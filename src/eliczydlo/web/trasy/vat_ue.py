@@ -432,6 +432,8 @@ def korekta_nabycia(
     dowod: str = Form(""),
     data_wystawienia: str = Form(""),
     kwota: str = Form(""),
+    przyczyna_od_wystawienia: str = Form(""),
+    data_przyczyny: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not nabycie_id.strip().isdigit():
@@ -446,6 +448,8 @@ def korekta_nabycia(
             dowod,
             data_wystawienia,
             kwota,
+            przyczyna_od_wystawienia=przyczyna_od_wystawienia or None,
+            data_przyczyny=data_przyczyny or None,
             kontekst=kon.kontekst("vat-ue: korekta nabycia"),
         )
         return [f"Korekta zapisana w okresie {wynik.okres} (wiersz id {wynik.id})."]

@@ -13230,9 +13230,11 @@ def zapisz_korekte_nabycia_ue(
     data_wystawienia: str,
     kwota: str,
     *,
+    przyczyna_od_wystawienia: str | None,
+    data_przyczyny: str | None,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
-    """Korekta nabycia z UE: zmniejszenie podstawy, w okresie przyczyny (CLI, okno i strona)."""
+    """Korekta nabycia z UE: zmniejszenie podstawy w okresie przyczyny (CLI, okno i strona)."""
     return uslugi_towary_ue.zapisz_korekte(
         conn,
         kontekst=kontekst,
@@ -13240,6 +13242,8 @@ def zapisz_korekte_nabycia_ue(
         dowod=dowod,
         data_wystawienia=data_wystawienia,
         kwota=kwota,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
     )
 
 

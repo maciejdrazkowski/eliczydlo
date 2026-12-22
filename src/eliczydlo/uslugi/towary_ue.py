@@ -60,6 +60,24 @@ def _srodek(tekst: str | None) -> bool | None:
     return wartosc == "tak"
 
 
+def _opcjonalna_data(nazwa: str, tekst: str | None) -> date | None:
+    if tekst is None or not tekst.strip():
+        return None
+    return _data(nazwa, tekst)
+
+
+def _przyczyna_od_wystawienia(tekst: str | None) -> bool | None:
+    """Odpowiedź `tak` albo `nie` z formularza. None, gdy nie podano: korekta odmawia z kodem, bo okres zależy od niej."""
+    if tekst is None or not tekst.strip():
+        return None
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"przyczyna od wystawienia {tekst!r}: wpisz tak albo nie.", kod="rejestr_vat.nabycie_korekta_przyczyna"
+        )
+    return wartosc == "tak"
+
+
 def _wymagany_srodek(tekst: str | None) -> bool:
     """Przy zapisie nabycia wybór jest obowiązkowy: bez niego nie wiadomo, czy K_40/K_41 czy K_42/K_43."""
     wybor = _srodek(tekst)
@@ -319,9 +337,12 @@ def zapisz_korekte(
     dowod: str,
     data_wystawienia: str,
     kwota: str,
+    przyczyna_od_wystawienia: str | None,
+    data_przyczyny: str | None,
 ) -> rv_nabycie.WynikNabycia:
-    """Korekta nabycia z UE (zmniejszenie podstawy). Ta sama funkcja dla CLI, okna i strony. Kurs i tabelę
-    bierze z nabycia pierwotnego, więc korekta ich nie przyjmuje."""
+    """Korekta nabycia z UE (zmniejszenie podstawy). Okres korekty wyznacza dzień przyczyny: `tak` (przyczyna od
+    wystawienia nabycia) zostawia ją w okresie nabycia, `nie` wymaga `data_przyczyny`. Kurs i tabelę bierze z nabycia
+    pierwotnego, więc korekta ich nie przyjmuje. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         return rv_nabycie.zapisz_korekte(
             conn,
@@ -329,6 +350,8 @@ def zapisz_korekte(
             dowod=dowod,
             data_wystawienia=_data("Data wystawienia korekty", data_wystawienia),
             kwota=parsuj_kwote(kwota),
+            przyczyna_od_wystawienia=_przyczyna_od_wystawienia(przyczyna_od_wystawienia),
+            data_przyczyny=_opcjonalna_data("Data przyczyny", data_przyczyny),
         )
 
 

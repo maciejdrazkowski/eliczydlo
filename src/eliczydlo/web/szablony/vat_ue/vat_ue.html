@@ -91,7 +91,7 @@
 </section>
 <section aria-labelledby="naglowek-korekta-nabycia">
   <div class="karta-naglowek"><h2 id="naglowek-korekta-nabycia">Korekta nabycia z UE</h2></div>
-  <p class="podtytul">Zmniejszenie podstawy nabycia w tym samym okresie, co nabycie pierwotne. Korekta za inny okres idzie poza programem.</p>
+  <p class="podtytul">Zmniejszenie podstawy nabycia. Korekta idzie do okresu, w którym powstała przyczyna obniżenia: przy „tak” zostaje w okresie nabycia, przy „nie” wpisz datę przyczyny. Kurs i tabela idą z nabycia pierwotnego.</p>
   <form method="post" action="/vat-ue/korekta-nabycia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
@@ -103,6 +103,14 @@
     <input type="text" id="kor-data" name="data_wystawienia" required>
     <label for="kor-kwota">Kwota zmniejszenia netto w walucie nabycia</label>
     <input type="text" id="kor-kwota" name="kwota" required>
+    <label for="kor-przyczyna">Przyczyna obniżenia istniała od wystawienia nabycia?</label>
+    <select id="kor-przyczyna" name="przyczyna_od_wystawienia" required>
+      <option value="">wybierz</option>
+      <option value="tak">tak: pomyłka od początku, okres nabycia</option>
+      <option value="nie">nie: przyczyna powstała później, podaj jej datę</option>
+    </select>
+    <label for="kor-data-przyczyny">Data przyczyny (RRRR-MM-DD, tylko przy „nie”)</label>
+    <input type="text" id="kor-data-przyczyny" name="data_przyczyny">
     <button type="submit">Zapisz korektę nabycia</button>
   </form>
 </section>
