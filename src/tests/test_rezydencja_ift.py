@@ -463,6 +463,7 @@ def _umowa_dzielo(cfg, conn, nip: str = NIP_TESTOWY_SPOLKA) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="3000,00",
     )
 
 

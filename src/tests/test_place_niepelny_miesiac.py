@@ -49,7 +49,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None, wymiar_etatu="1/1") -> int:
+def _umowa(
+    cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=None, wymiar_etatu="1/1",
+    naleznosc_umowy_tekst=None,
+) -> int:
     kod = "011000" if rodzaj == "umowa_o_prace" else "041100"
     kup = "podstawowe" if rodzaj == "umowa_o_prace" else "procent20"
     argumenty = {
@@ -67,6 +70,7 @@ def _umowa(cfg, conn, kontekst, *, rodzaj="umowa_o_prace", od="2026-11-15", do=N
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
         "wymiar_etatu": wymiar_etatu if rodzaj == "umowa_o_prace" else None,
+        "naleznosc_umowy_tekst": naleznosc_umowy_tekst,
     }
     return uslugi_place.zapisz_umowe_placowa(cfg, conn, kontekst=kontekst, **argumenty)
 
@@ -166,7 +170,9 @@ def test_bez_dni_umowa_od_polowy_miesiaca_nadal_odmawia(tmp_path, conn, kontekst
 
 def test_dni_dla_zlecenia_odmawiaja(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", od="2026-01-01")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, rodzaj="umowa_zlecenia", od="2026-01-01", naleznosc_umowy_tekst="2600,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="wyłącznie umowy o pracę") as blad:
