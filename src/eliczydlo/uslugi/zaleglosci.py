@@ -1483,7 +1483,7 @@ def zaleglosci(
             brak_pliku_zeznania = (
                 " Program nie zna podatku z tego zeznania (nie ma w rejestrze pliku, który złożono). Jeśli "
                 "dopłata pokryła cały podatek z zeznania, tej kwoty nie wpłacaj: zostały tylko odsetki."
-                if doplata > 0 and plik_zeznania is None
+                if doplata > 0 and zlozono_zeznanie is not None and plik_zeznania is None
                 else ""
             )
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
