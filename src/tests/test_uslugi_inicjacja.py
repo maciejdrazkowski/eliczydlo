@@ -273,7 +273,13 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
 
 
 #: Puste miejsca w poleceniach z listy i wartości, którymi test je wypełnia.
-_PODSTAWIENIA = {"<kwota>": "0", "<id>": "1", "<nazwa>": "2026", "<koniec>": "2027-08-31"}
+_PODSTAWIENIA = {
+    "<kwota>": "0",
+    "<id>": "1",
+    "<nazwa>": "2026",
+    "<koniec>": "2027-08-31",
+    "<imię i nazwisko>": "Anna Testowa",
+}
 
 
 def test_czynnosci_na_serwerze_wypisuja_polecenia_systemd_creds(

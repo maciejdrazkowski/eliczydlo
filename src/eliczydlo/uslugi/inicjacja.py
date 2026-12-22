@@ -791,6 +791,11 @@ def _czynnosci_wlasciciela(
             "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
         )
         czynnosci.append(
+            f'Wskaż osobę odpowiedzialną za zapisy: eliczydlo --config "{plik}" ksiegi osoba ustal '
+            f"--nazwa <imię i nazwisko> --od {cfg.data_rozpoczecia.isoformat()}. "
+            "Program nie zgaduje tej osoby; bez niej dziennik nie przyjmuje zapisów."
+        )
+        czynnosci.append(
             f'Załóż plan kont: eliczydlo --config "{plik}" ksiegi konto zasiej '
             f"--od {cfg.data_rozpoczecia.isoformat()}. Wzorzec programu wolno przed tym poprawić (--plik)."
         )
