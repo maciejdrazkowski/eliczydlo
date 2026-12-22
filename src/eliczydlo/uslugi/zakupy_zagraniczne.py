@@ -401,7 +401,7 @@ def ustaw_odliczenie(
     Zmiana prawa zapisanego na imporcie w innym miesiącu niż miesiąc importu to albo poprawa błędu
     (`poprawa_bledu`: rejestr i KPiR w miesiącu importu), albo zmiana przeznaczenia z art. 91 ust. 7c-7d
     ustawy o VAT (`zmiana_przeznaczenia`), której program nie obsługuje. Program nie zgaduje: bez
-    `rodzaj_zmiany` pyta odmową, a zmiany przeznaczenia odmawia."
+    `rodzaj_zmiany` pyta odmową, a zmiany przeznaczenia odmawia.
 
     Rok do proporcji z art. 90 to rok obowiązku podatkowego. Faktura sprzed migracji 0144 go nie ma,
     więc bierze się okres jej wiersza w rejestrze VAT: miesiąc, w którym import wykazano w JPK.
