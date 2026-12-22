@@ -887,8 +887,10 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
 @pokrywa_mutacje("powrot_call_off")
 @JDG
 def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    # Powroty z 2027 r. nie mogą wyprzedzać dnia programu: zegar ustawiony po nich, jak przy ustaniu.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot").status_code == 200
 
@@ -954,8 +956,9 @@ def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
 
 @JDG
 def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-czesc").status_code == 200
 
@@ -988,8 +991,9 @@ def test_call_off_powrot_czesciowy_zostawia_reszte_wysylki_otwarta(
 
 @JDG
 def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie-czesc").status_code == 200
 
@@ -1013,6 +1017,8 @@ def test_call_off_ustanie_czesciowe_daje_wdt_tylko_za_czesc(
 def test_strona_pokazuje_opisy_punktow_z_ustawy_i_liste_otwartych_wysylek(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    # Wysyłka call-off wymaga statusu czynnego VAT (`_wymagaj_czynnego_vat`), więc firma czynna musi mieć profil.
+    oznacz_profil_vat(baza_ksiegowa)
     # Etykiety punktów art. 13 ust. 4 idą z jednego źródła (`OPISY_PUNKTOW_WYLACZEN`), tak jak w oknie.
     strona = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
     for _kod, opis in OPISY_PUNKTOW_WYLACZEN:
@@ -2019,8 +2025,9 @@ def test_stawka_krajowa_przemieszczenia_na_stronie_zapisuje_sie(
 @pokrywa_mutacje("zapisz_call_off", "powrot_call_off", "anuluj_call_off", "anuluj_zdarzenie_call_off")
 @JDG
 def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-anuluj-call-off-dodaj").status_code == 200
     powrot = klient.post(
