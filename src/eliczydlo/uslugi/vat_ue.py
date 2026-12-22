@@ -287,7 +287,7 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
         if jest.wykluczone:
             raise VatUeError(
                 f"Za {okres} nie ma pozycji VAT-UE poza WDT bez dowodu wywozu, więc plik nie ma czego zawierać. "
-                "Wpisz dowód wywozu albo popraw stawkę tych faktur na krajową:\n- "
+                "Wpisz dowód wywozu tych dostaw:\n- "
                 + "\n- ".join(jest.wykluczone),
                 kod="vat_ue.wdt_bez_dowodu",
             )

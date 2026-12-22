@@ -195,8 +195,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for numer, kwota in rv_nabycie.wdt_przemieszczen_bez_wykazania(conn, okres):
         wykluczone.append(
             f"WDT z przemieszczenia {numer} ({kwota} zł) nie wchodzi do informacji VAT-UE za {okres}: brak "
-            "zapisanego dowodu wywozu w terminie. Wpisz dowód (rejestr-vat przemieszczenie-dowod) albo stawkę "
-            "krajową (rejestr-vat przemieszczenie-stawka)."
+            "zapisanego dowodu wywozu w terminie. Wpisz dowód (rejestr-vat przemieszczenie-dowod)."
         )
     # Brak dowodu w miesiącu obowiązku jest już w `wykluczone`; tu idą dowód po terminie i wypadnięcie z okresu.
     pominiete.extend(

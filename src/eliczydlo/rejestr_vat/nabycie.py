@@ -1301,8 +1301,8 @@ def wywoz_przemieszczen_do_okresu(
                     if dla_jpk
                     else f"Przemieszczenie {numer} (WDT, {Decimal(w['wartosc'])} zł z {w['okres']}) za {okres} "
                     f"wchodzi ze stawką krajową, a stawki nie ma, więc nie wchodzi do informacji VAT-UE za {okres}, "
-                    "bo VAT-UE nie niesie stawki krajowej. "
-                    f"Wpisz: {komenda}."
+                    "bo VAT-UE nie niesie stawki krajowej. Stawka krajowa nie zmienia tej informacji, a JPK za "
+                    f"{okres} odmawia, dopóki stawki nie ma."
                 )
                 continue
             else:

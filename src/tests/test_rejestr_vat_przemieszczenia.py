@@ -1900,6 +1900,30 @@ def test_wew_dowod_po_terminie_stawki_krajowej_daje_dwie_korekty_jak_faktura(cfg
     assert [p.naprawa for p in korekty] == ["złóż korektę JPK za 2027-03", "złóż korektę JPK za 2027-05"]
 
 
+def test_vat_ue_wew_bez_dowodu_radzi_tylko_dowod_nie_stawke(cfg_i_baza):
+    # SA4: komunikat VAT-UE o WEW bez dowodu ma radzić dowód. Stawka krajowa nie wchodzi do VAT-UE (art. 100 ust. 1 pkt 1
+    # ustawy o VAT), więc nie może być radą w tym zdaniu. Przemieszczenie 20 000 zł z 15.03.2027 bez dowodu, miesięcznie.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    wykluczone = vat_dane.zbierz(conn, "2027-03").wykluczone
+    zdanie = next(z for z in wykluczone if "WEW/2027/0001" in z)
+    assert "rejestr-vat przemieszczenie-dowod" in zdanie
+    assert "przemieszczenie-stawka" not in zdanie
+    assert "albo stawkę" not in zdanie
+
+
+def test_vat_ue_wew_bez_stawki_krajowej_nie_radzi_wpisu_stawki(cfg_i_baza):
+    # SA4: WDT z przemieszczenia z 15.01.2027 bez dowodu wchodzi ze stawką krajową za marzec. Brak stawki nie odmawia VAT-UE,
+    # tylko zostawia uwagę w ostrzeżeniach. Uwaga mówi, że VAT-UE stawki nie niesie, a nie każe jej wpisywać.
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    ostrzezenia = vat_dane.zbierz(conn, "2027-03").ostrzezenia
+    zdanie = next(o for o in ostrzezenia if "WEW/2027/0001" in o)
+    assert "nie wchodzi do informacji VAT-UE za 2027-03" in zdanie
+    assert "Wpisz" not in zdanie
+    assert "przemieszczenie-stawka" not in zdanie
+
+
 def _wystapienia_wew_w_roku(conn, rok: int, numer: str) -> list[tuple[str, dict[str, Decimal]]]:
     """Okresy roku, w których `wywoz_przemieszczen_do_okresu` (JPK i VAT-UE) wykazuje WDT z przemieszczenia, z kwotami K."""
     wynik: list[tuple[str, dict[str, Decimal]]] = []
