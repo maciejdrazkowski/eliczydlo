@@ -108,7 +108,8 @@ def kontrahenci(request: Request) -> Response:
                 "faktura": p.faktura.numer_faktury,
                 "dostawca": p.faktura.sprzedawca_nazwa,
                 "nip": p.faktura.sprzedawca_nip,
-                "brutto": kwota(p.faktura.brutto),
+                "brutto": kwota(p.faktura.brutto) if p.faktura.waluta == "PLN" else p.faktura.opis_brutto,
+                "brutto_opis": p.faktura.opis_brutto,
                 "wystawiona": p.faktura.data_wystawienia,
                 "tytul": p.tytul_przelewu
                 or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
@@ -255,7 +256,8 @@ def sprawdz_rachunek(
                     "nip": faktura.sprzedawca_nip,
                     "rachunek": rachunek,
                     "faktura_zakupu_id": faktura.faktura_zakupu_id,
-                    "kwota": str(faktura.brutto),
+                    # Bez kursu NBP program nie zna kwoty w złotych: kwota zostaje pusta, a sprawdzenie idzie dalej.
+                    **({} if faktura.brutto_pln is None else {"kwota": str(faktura.brutto_pln)}),
                 },
                 kontekst=kon.kontekst(
                     f"strona: sprawdzenie rachunku dostawcy przed zapłatą faktury {faktura.numer_faktury}"

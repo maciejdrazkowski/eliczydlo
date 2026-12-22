@@ -847,7 +847,7 @@ class EkranKontrahenci(QWidget):
                 pozycja.numer_faktury,
                 pozycja.sprzedawca_nazwa,
                 pozycja.sprzedawca_nip,
-                f"{formatuj_kwote(pozycja.brutto)} zł",
+                pozycja.opis_brutto,
                 pozycja.data_wystawienia,
                 platnosc.tytul_przelewu
                 or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
@@ -891,7 +891,7 @@ class EkranKontrahenci(QWidget):
             pozycja.sprzedawca_nip,
             rachunek,
             faktura_zakupu_id=pozycja.faktura_zakupu_id,
-            kwota=pozycja.brutto,
+            kwota=pozycja.brutto_pln,
             opis=(
                 "Sprawdzenie rachunku dostawcy przed zapłatą faktury "
                 f"{pozycja.numer_faktury}"

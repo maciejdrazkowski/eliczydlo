@@ -305,7 +305,7 @@ class KomunikatKosztu:
 
 def komunikat_kosztu(
     *,
-    brutto: Decimal,
+    brutto: Decimal | None,
     data_wystawienia: date,
     platnosci: Sequence[Platnosc],
 ) -> KomunikatKosztu:
@@ -325,6 +325,18 @@ def komunikat_kosztu(
     Wyłączenie liczy się w miesiącu płatności. Płatność oznaczona jako MPP nie wyłącza kosztu
     jako przelew spoza wykazu (art. 22p ust. 4 pkt 3 PIT). Komunikat nie ocenia zapłaty poza MPP
     (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to osobna kontrola przelewu."""
+    if brutto is None:
+        # Faktura w walucie obcej bez kursu NBP: bez brutto w złotych nie wiadomo, czy próg jest przekroczony,
+        # więc program nie podaje żadnej kwoty kosztu ani ostrzeżenia.
+        return KomunikatKosztu(
+            wylaczenia=(),
+            nieustalone=(),
+            ostrzezenia=(),
+            tekst=(
+                "Faktura w walucie obcej bez kursu NBP: nie wiadomo, czy transakcja przekracza 15 000 zł, "
+                "więc nie podaję kwoty kosztu. Uzupełnij kurs faktury (kurs uzupelnij) i sprawdź komunikat ponownie."
+            ),
+        )
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(

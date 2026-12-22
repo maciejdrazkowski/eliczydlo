@@ -22,7 +22,7 @@ from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
@@ -30,6 +30,7 @@ from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
+from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kontrahenci.bialalista import (
     KomunikatKosztu,
@@ -97,14 +98,33 @@ class FakturaDoSprawdzenia:
     numer_faktury: str
     sprzedawca_nip: str
     sprzedawca_nazwa: str
+    #: Brutto w walucie faktury (`waluta`).
     brutto: Decimal
     data_wystawienia: str
+    #: Kod ISO waluty faktury; `PLN` dla faktury w złotych.
+    waluta: str
+    #: Brutto w złotych wg kursu NBP zapisanego na fakturze (dla PLN równe `brutto`). `None`, gdy faktura w
+    #: walucie obcej nie ma kursu: program nie wie wtedy, czy transakcja przekracza 15 000 zł, i nie podaje kwoty.
+    brutto_pln: Decimal | None
     #: Numer KSeF faktury albo None dla faktury spoza KSeF (np. import
     #: usług). Tytuł przelewu z art. 108g ustawy o VAT składa się tylko
     #: dla faktur z numerem; składanie jest w JEDNYM miejscu
     #: (`bank.dopasowanie.tytul_przelewu_za_fakture_zakupu`), tu tylko
     #: dane jadą do klientów.
     nr_ksef: str | None = None
+
+    @property
+    def opis_brutto(self) -> str:
+        """Brutto dla człowieka: w złotych, a dla waluty obcej z walutą faktury i złotymi wg kursu
+        z faktury, albo z dopiskiem, że kursu brak i kwoty w złotych nie ma."""
+        if self.waluta == "PLN":
+            return f"{formatuj_kwote(self.brutto)} zł"
+        if self.brutto_pln is None:
+            return f"{formatuj_kwote(self.brutto)} {self.waluta} (brak kursu NBP, kwoty w złotych nie ma)"
+        return (
+            f"{formatuj_kwote(self.brutto)} {self.waluta} "
+            f"({formatuj_kwote(self.brutto_pln)} zł wg kursu NBP z faktury)"
+        )
 
 
 def _znormalizuj(rachunek: str) -> str:
@@ -183,9 +203,10 @@ def faktury_wymagajace_sprawdzenia(
     prog: Decimal | None = None,
 ) -> list[FakturaDoSprawdzenia]:
     """Faktury zakupu o wartości PRZEKRACZAJĄCEJ próg (ustawa mówi
-    „przekraczającej 15 000 zł", więc dokładnie 15 000 zł listy nie
-    trafia), dla których nie ma jeszcze
-    POZYTYWNEGO sprawdzenia rachunku.
+    „przekraczającej 15 000 zł", więc dokładnie 15 000 zł listy
+    nie trafia), dla których nie ma jeszcze
+    POZYTYWNEGO sprawdzenia rachunku. Faktura w walucie bez kursu NBP trafia na listę: nie wiadomo, czy
+    przekracza próg, a sprawdzenie rachunku jest wtedy bezpieczniejsze.
 
     Odpowiedź odmowna i nieudane zapytanie NIE zdejmują faktury z tej
     listy — sprawdzenie zakończone „nie ma go w wykazie" jest powodem,
@@ -196,13 +217,24 @@ def faktury_wymagajace_sprawdzenia(
     policzyć z zapisanych dowodów."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
-    return _faktury_zakupu(
+    bez_sprawdzenia = _faktury_zakupu(
         conn,
-        "WHERE CAST(f.brutto AS REAL) > ? AND NOT EXISTS ("
+        "WHERE NOT EXISTS ("
         "SELECT 1 FROM weryfikacja_rachunku AS w "
         "WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1)",
-        (float(prog),),
+        (),
     )
+    return [f for f in bez_sprawdzenia if f.brutto_pln is None or f.brutto_pln > prog]
+
+
+def _brutto_pln(brutto: Decimal, waluta: str, kurs_nbp: str | None) -> Decimal | None:
+    """Brutto w złotych. PLN bez przeliczenia; walutę obcą kursem zapisanym na fakturze, czyli tym samym, który
+    daje netto w KPiR (art. 11a ust. 2 PIT), do grosza. Bez kursu `None`: program nie zgaduje progu ani kwoty."""
+    if waluta == "PLN":
+        return brutto
+    if not kurs_nbp:
+        return None
+    return przelicz_na_zlote(brutto, Decimal(kurs_nbp.replace(",", ".")))
 
 
 def _faktury_zakupu(
@@ -214,7 +246,7 @@ def _faktury_zakupu(
     try:
         wiersze = conn.execute(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, "
-            "f.brutto, f.data_wystawienia, "
+            "f.brutto, f.waluta, f.kurs_nbp, f.data_wystawienia, "
             "CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef "
             "FROM faktura_zakupu AS f " + warunek_sql + " ORDER BY f.data_wystawienia, f.id",
             parametry,
@@ -228,8 +260,10 @@ def _faktury_zakupu(
             numer_faktury=w["numer_faktury"],
             sprzedawca_nip=w["sprzedawca_nip"],
             sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
-            brutto=Decimal(w["brutto"]),
+            brutto=Decimal(str(w["brutto"])),
             data_wystawienia=w["data_wystawienia"],
+            waluta=w["waluta"],
+            brutto_pln=_brutto_pln(Decimal(str(w["brutto"])), w["waluta"], w["kurs_nbp"]),
             nr_ksef=w["nr_ksef"],
         )
         for w in wiersze
@@ -252,7 +286,7 @@ def faktury_do_sprawdzenia_rachunku(
     rachunek można sprawdzić ponownie w dniu zlecenia przelewu."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
-    return [f for f in faktury_do_zaplaty(conn) if f.brutto > prog]
+    return [f for f in faktury_do_zaplaty(conn) if f.brutto_pln is None or f.brutto_pln > prog]
 
 
 @dataclass(frozen=True)
@@ -956,7 +990,7 @@ def komunikat_kosztu_faktury(
     conn.row_factory = sqlite3.Row
     try:
         faktura = conn.execute(
-            "SELECT sprzedawca_nip, brutto, data_wystawienia, kraj_dostawcy, art17_dostawa "
+            "SELECT sprzedawca_nip, brutto, waluta, kurs_nbp, data_wystawienia, kraj_dostawcy, art17_dostawa "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
@@ -1019,7 +1053,7 @@ def komunikat_kosztu_faktury(
         conn.row_factory = poprzednie
 
     return komunikat_kosztu(
-        brutto=Decimal(faktura["brutto"]),
+        brutto=_brutto_pln(Decimal(str(faktura["brutto"])), faktura["waluta"], faktura["kurs_nbp"]),
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
         platnosci=platnosci,
     )
@@ -1125,7 +1159,8 @@ class PlatnoscDoZaplaty:
     #: Zapłaty z wyciągu i bez rachunku pokrywają brutto. Faktura zostaje na liście, bo po zapłacie wpisuje się
     #: ZAW-NR i czyta skutek w kosztach, ale tytułu przelewu już nie ma i do zbiorczego nie wchodzi.
     zaplacona: bool = False
-    #: Brutto przekracza próg 15 000 zł na dzień płatności: sprawdzenie rachunku jest obowiązkowe.
+    #: Brutto w złotych przekracza próg 15 000 zł albo nie wiadomo, bo faktura w walucie nie ma kursu NBP:
+    #: wtedy sprawdzenie rachunku jest obowiązkowe.
     powyzej_progu: bool = False
     #: Data ostatniego pozytywnego sprawdzenia rachunku tej faktury w wykazie MF; `None`, gdy go nie było.
     sprawdzony_dnia: date | None = None
@@ -1172,9 +1207,9 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     for faktura in faktury_do_zaplaty(conn):
         if faktura.faktura_zakupu_id in pominiete:
             continue
-        zaplacona = _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
+        zaplacona = faktura.brutto_pln is not None and _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto_pln
         sprawdzony_dnia = _ostatnie_pozytywne_sprawdzenie(conn, faktura.faktura_zakupu_id)
-        powyzej_progu = faktura.brutto > prog
+        powyzej_progu = faktura.brutto_pln is None or faktura.brutto_pln > prog
         # Zapłacona faktura wraca na listę tylko wtedy, gdy zapłata może mieć skutek w kosztach: powyżej progu
         # i bez pozytywnego sprawdzenia rachunku, czyli tam, gdzie liczy się ZAW-NR.
         if zaplacona and (not powyzej_progu or sprawdzony_dnia is not None):

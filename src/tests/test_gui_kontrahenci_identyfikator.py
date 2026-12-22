@@ -32,6 +32,8 @@ def _platnosc(faktura_id: int, numer: str, nip: str) -> PlatnoscDoZaplaty:
         sprzedawca_nazwa="Dostawca testowy",
         brutto=Decimal("24600.00"),
         data_wystawienia="2027-03-02",
+        waluta="PLN",
+        brutto_pln=Decimal("24600.00"),
         nr_ksef=f"KSEF-{numer}",
     )
     return PlatnoscDoZaplaty(

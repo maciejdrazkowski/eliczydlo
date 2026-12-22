@@ -321,3 +321,47 @@ def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     assert lista[zaplacona].zaplacona and lista[zaplacona].tytul_przelewu is None
     assert "zapłacona" in (lista[zaplacona].komunikat_mpp or "")
     assert not lista[czeka].zaplacona and lista[czeka].przelew_zbiorczy is None
+
+
+def _faktura_w_euro(conn, numer: str, kurs_nbp: str | None) -> int:
+    """Faktura 4 000,00 EUR z kursem NBP na fakturze (albo bez kursu, gdy `kurs_nbp` to None)."""
+    faktura = _zasiej_fakture(conn, "4000.00", "2026-12-01", numer)
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = ? WHERE id = ?", (kurs_nbp, faktura))
+    conn.commit()
+    return faktura
+
+
+def test_faktura_w_euro_progi_liczy_sie_w_zlotych(conn):
+    """4 000,00 EUR przy kursie NBP 4,0000 to 16 000,00 zł: powyżej 15 000 zł, więc trafia na listę sprawdzenia
+    rachunku. Samo 4 000 nie przekracza progu, więc bez przeliczenia faktura by na niej nie była."""
+    faktura = _faktura_w_euro(conn, "FZ/EUR-1", "4,0000")
+
+    assert [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)] == [faktura]
+    lista = {p.faktura.faktura_zakupu_id: p for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))}
+    assert lista[faktura].faktura.brutto_pln == Decimal("16000.00")
+    assert lista[faktura].powyzej_progu
+
+
+def test_komunikat_kosztu_faktury_w_euro_wylacza_koszt_w_zlotych(conn):
+    """Faktura 4 000,00 EUR (16 000,00 zł wg kursu 4,0000), zapłata 16 000 zł na rachunek spoza wykazu,
+    dostawca czynny, bez ZAW-NR: 16 000,00 zł wypada z kosztów w 12.2026."""
+    faktura = _faktura_w_euro(conn, "FZ/EUR-2", "4,0000")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-2")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert wynik.wylaczenia == ((2026, 12, Decimal("16000.00")),)
+
+
+def test_faktura_w_euro_bez_kursu_nie_podaje_kwoty_i_trafia_na_liste(conn):
+    """Faktura 4 000,00 EUR bez kursu NBP: program nie wie, czy przekracza 15 000 zł, więc trafia na listę
+    sprawdzenia rachunku, a komunikat kosztu nie podaje żadnej kwoty (także 16 000,00 zł, których nie zna)."""
+    faktura = _faktura_w_euro(conn, "FZ/EUR-3", None)
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-3")
+
+    assert faktura in [f.faktura_zakupu_id for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)]
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    assert (wynik.wylaczenia, wynik.nieustalone, wynik.ostrzezenia) == ((), (), ())
+    assert "bez kursu NBP" in wynik.tekst
+    assert "16000" not in wynik.tekst and "16 000" not in wynik.tekst

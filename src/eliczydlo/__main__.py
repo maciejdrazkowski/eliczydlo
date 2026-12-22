@@ -5623,7 +5623,6 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale.
     Tytuł przelewu i komunikat MPP składa `uslugi.kontrahenci.do_zaplaty`
     (ta sama lista w oknie i na stronie)."""
-    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
@@ -5645,12 +5644,13 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         faktura = pozycja.faktura
         print()
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
-        print(f"    brutto {formatuj_kwote(faktura.brutto)} zł, wystawiona {faktura.data_wystawienia}")
+        print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
+        kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
         print(
             "    kontrahenci sprawdz-rachunek "
             f"--nip {faktura.sprzedawca_nip} "
             f"--faktura {faktura.faktura_zakupu_id} "
-            f"--kwota {faktura.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
+            f"{kwota_polecenia}--rachunek NUMER_RACHUNKU_Z_FAKTURY"
         )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")

@@ -145,7 +145,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaw_nr }}">
     <div class="pole"><label for="zaw-nr-faktura">Faktura</label>
-    <select id="zaw-nr-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }} zł</option>{% endfor %}</select></div>
+    <select id="zaw-nr-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <div class="pole"><label for="zaw-nr-rachunek">Rachunek, na który zapłacono</label>
     <input type="text" id="zaw-nr-rachunek" name="rachunek" inputmode="numeric" autocomplete="off" placeholder="Numer rachunku z faktury" required></div>
     <div class="pole"><label for="zaw-nr-data">Data złożenia ZAW-NR</label>
@@ -157,7 +157,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaplata }}">
     <div class="pole"><label for="zaplata-faktura">Faktura</label>
-    <select id="zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }} zł</option>{% endfor %}</select></div>
+    <select id="zaplata-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <div class="pole"><label for="zaplata-data">Data zapłaty</label>
     <input type="date" id="zaplata-data" name="data_zaplaty" required></div>
     <div class="pole"><label for="zaplata-kwota">Kwota zapłaty gotówką, zł</label>
@@ -167,7 +167,7 @@
   <div id="zadanie-zaplata" aria-live="polite"></div>
   <form method="get" action="/kontrahenci/komunikat-kosztu" hx-get="/kontrahenci/komunikat-kosztu" hx-target="#komunikat-kosztu" class="w-wierszu">
     <div class="pole"><label for="komunikat-faktura">Faktura</label>
-    <select id="komunikat-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }} zł</option>{% endfor %}</select></div>
+    <select id="komunikat-faktura" name="faktura_zakupu_id">{% for f in do_zaplaty %}<option value="{{ f.id }}">{{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</option>{% endfor %}</select></div>
     <button type="submit">Pokaż komunikat kosztu</button>
   </form>
   <div id="komunikat-kosztu" aria-live="polite"></div>
@@ -175,7 +175,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_identyfikator }}">
     <fieldset><legend>Faktury jednego dostawcy, co najmniej dwie (identyfikator zbiorczy KSeF)</legend>
-    {% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto }} zł</label><br>{% endfor %}
+    {% for f in do_zaplaty %}<label><input type="checkbox" name="faktury" value="{{ f.id }}"> {{ f.faktura }}, {{ f.dostawca }}, {{ f.brutto_opis }}</label><br>{% endfor %}
     </fieldset>
     <div class="pole"><label for="identyfikator-potwierdzenie">Wpisz dokładnie: {{ fraza_identyfikator }}</label>
     <input type="text" id="identyfikator-potwierdzenie" name="potwierdzenie" autocomplete="off" required></div>
