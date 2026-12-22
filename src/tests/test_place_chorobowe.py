@@ -118,7 +118,7 @@ def test_termin_wyplaty_listopad_2026_bez_przesuniecia():
 
 # --- usługa: liczenie kwoty na liście ----------------------------------------------
 
-def _lista_listopad(cfg, conn, kontekst) -> int:
+def _lista_listopad(cfg, conn, kontekst, nieobecnosci: str = "wystepuja") -> int:
     return uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -126,7 +126,7 @@ def _lista_listopad(cfg, conn, kontekst) -> int:
         miesiac_tekst="2026-11",
         data_wyplaty_tekst="2026-12-10",
         numer_tekst="11/2026",
-        nieobecnosci="wystepuja",
+        nieobecnosci=nieobecnosci,
     )
 
 
@@ -454,11 +454,12 @@ def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kont
 def test_droga_z_komunikatu_zatwierdza_te_sama_liste(tmp_path, conn, kontekst):
     # Ekwiwalent sprzed poprawki z pozycją na roboczej liście. Droga z komunikatu na tej samej liście: usuń pozycję,
     # wpisz ekwiwalent ponownie z podstawą 6000,00 (5 dni: 6000 × 5 / 20,92 = 1434,03), dodaj pozycję od nowa.
-    # Lista się zatwierdza, a brutto to 6000 + 1434,03 = 7434,03.
+    # Lista się zatwierdza, a brutto to 6000 + 1434,03 = 7434,03. Lista bez nieobecności: oświadczenie „brak”,
+    # bo ten test nie ma żadnej nieobecności do wpisania.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
     _stopa(cfg, conn, kontekst)
-    lista_id = _lista_listopad(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst, nieobecnosci="brak")
     uslugi_place.zapisz_ekwiwalent_urlopu_listy(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
