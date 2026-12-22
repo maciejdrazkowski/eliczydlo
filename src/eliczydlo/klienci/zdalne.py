@@ -86,6 +86,9 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
+        # Pulpit bez połączenia: ten sam ekran z kopii laptopa. Zaległości VAT bez XML zakupu są zgłoszone z powodem.
+        "pobierz_dane_pulpitu_z_kopii",
+        "pobierz_zalegle_terminy",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -315,7 +318,6 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_stan_rozliczenia_miesiaca",
         "pobierz_wysylki_miesiaca",
         "pobierz_gotowosc_roku",
-        "pobierz_zalegle_terminy",
         "pobierz_prognoze_gotowki",
         "pobierz_ile_odlozyc",
         "pobierz_zestawienie_nalezne_wplacone",

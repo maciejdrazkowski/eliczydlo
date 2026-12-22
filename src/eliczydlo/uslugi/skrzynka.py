@@ -3389,7 +3389,7 @@ def _obowiazki_likwidacji_bez_terminu(otwarta: uslugi_likwidacja.Likwidacja) -> 
 
 
 def _pozycje_zaleglosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, z_kopii: bool
 ) -> tuple[PozycjaSkrzynki, ...]:
     """Obowiązki PO TERMINIE — z tej
     samej funkcji, co polecenie `rozliczenie zaleglosci` i karta Pulpitu
@@ -3399,7 +3399,7 @@ def _pozycje_zaleglosci(
     Okres, dla którego program nie umiał rozstrzygnąć, czy obowiązek
     istnieje (`nie_sprawdzono`), idzie jako pozycja `Do decyzji` BEZ
     daty — milczenie wyglądałoby jak „nic nie zalega” (reguła 5)."""
-    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj, z_kopii=z_kopii)
     koniec = _koniec_podmiotu(cfg, conn)
     pozycje = [
         PozycjaSkrzynki(
@@ -7080,7 +7080,8 @@ def skrzynka_pracy(
         ("Likwidacja", lambda: _pozycje_likwidacji_bez_terminu(cfg, conn)),
         ("Zamknięcie okresu przed likwidacją", lambda: _pozycje_zamkniecia_przed_likwidacja(conn, dzisiaj)),
         ("Dosyłki offline24", lambda: _pozycje_offline_niedoslane(conn, dzisiaj)),
-        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj)),
+        # Bez certyfikatu skrzynka liczy się z kopii laptopa; zaległości VAT bez XML zakupu idą wtedy do nie_sprawdzono.
+        ("Zaległości", lambda: _pozycje_zaleglosci(cfg, conn, dzisiaj, z_kopii=not certyfikat_sprawdzony)),
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),

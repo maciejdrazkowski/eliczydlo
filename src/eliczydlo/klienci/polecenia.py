@@ -369,6 +369,18 @@ def pobierz_dane_pulpitu(
     nich nie mogą liczyć z dwóch różnych dat."""
     return dane_pulpitu(cfg, conn, rok, dzisiaj=dzisiaj)
 
+def pobierz_dane_pulpitu_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    dzisiaj: date | None = None,
+) -> DanePulpitu:
+    """Pulpit bez połączenia z serwerem: ta sama funkcja, z kopią laptopa. Zaległości VAT bez XML zakupu idą do
+    `nie_sprawdzono` z powodem, a nie do kwoty."""
+    return dane_pulpitu(cfg, conn, rok, dzisiaj=dzisiaj, z_kopii=True)
+
 
 def pobierz_stan_ksiegi(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst

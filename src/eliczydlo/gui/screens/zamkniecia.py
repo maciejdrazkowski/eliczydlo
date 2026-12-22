@@ -72,6 +72,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
@@ -117,6 +118,8 @@ _POL_ROZLICZ_WYNIK = "zamkniecia_rozlicz_wynik"
 _POL_WYCEN_ZOBOWIAZANIA = "zamkniecia_wycen_zobowiazania"
 _POL_WYCENY = "zamkniecia_wyceny"
 _POL_COFNIJ_WYCENE = "zamkniecia_cofnij_wycene"
+#: Odczyty danych ekranu zamknięć (bez zapisu): błąd połączenia przy nich to baner, nie okno błędu.
+_ODCZYTY_ZAMKNIEC = frozenset({_POL_GOTOWOSC_ROKU, _POL_OKRESY, _POL_REMANENT_POCZATKOWY, _POL_REMANENT_KONCOWY, _POL_WYCENY})
 
 _NAPIS_BRAK_OKRESU = "— wybierz okres —"
 _KONTA_PODZIALU_WYNIKU = (("820 Rozliczenie wyniku finansowego", "820"), ("801 Kapitał zapasowy", "801"))
@@ -814,6 +817,11 @@ class EkranZamkniecia(QWidget):
 
         uklad = QVBoxLayout(wnetrze)
         uklad.addWidget(self._naglowek)
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i odśwież ekran, a dane zamknięcia wrócą z serwera.",
+            parent=self,
+        )
+        uklad.addWidget(self._banner_polaczenia)
         # Miesiąc i rok to KPiR (`kpir.model`, `kpir.zamkniecie_roku`). Spółka z o.o. ich nie ma: bez
         # chowania tych sekcji przycisk remanentu świeci, a odmowa `wymagaj_ksiege_podatkowej` przychodzi
         # dopiero po wpisaniu spisu i potwierdzeniu. Predykat ten sam co sekcja okresu obrotowego.
@@ -919,6 +927,8 @@ class EkranZamkniecia(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Odpowiedź serwera znaczy, że połączenie wróciło: baner o braku połączenia znika.
+        self._banner_polaczenia.hide()
         if id_polecenia == _POL_MIESIACE_ROKU:
             self._pokaz_miesiace(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_STAN_MIESIACA:
@@ -1134,6 +1144,9 @@ class EkranZamkniecia(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
+        # Odczyt danych zamknięcia bez połączenia to baner, nie okno błędu. Zapisy zostają oknem.
+        if id_polecenia in _ODCZYTY_ZAMKNIEC and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -158,8 +159,14 @@ class EkranIleOdlozyc(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem wpisz okres ponownie.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_wplat, 1)
@@ -201,6 +208,7 @@ class EkranIleOdlozyc(QWidget):
             return
         self._dane = None
         self._zestawienie = None
+        self._banner_polaczenia.hide()
         self._odczyty_w_toku = 2
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
@@ -297,6 +305,11 @@ class EkranIleOdlozyc(QWidget):
     def _blad_wplat(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Odczyt bez połączenia nie jest czynnością użytkownika: baner mówi, czego brakuje, bez okna błędu.
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            self._dane = None
+            self._zakoncz_odczyt()
+            return
         self._dane = None
         self._tabela_wplat.setRowCount(0)
         self._etykieta_vat.setText("VAT z dopasowanych wpłat: NIE WIADOMO — błąd wczytywania.")
@@ -309,6 +322,10 @@ class EkranIleOdlozyc(QWidget):
 
     def _blad_zestawienia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            self._zestawienie = None
+            self._zakoncz_odczyt()
             return
         self._zestawienie = None
         self._tabela_zestawienia.setRowCount(0)
