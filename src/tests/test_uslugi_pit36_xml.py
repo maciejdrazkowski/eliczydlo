@@ -21,6 +21,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
@@ -219,6 +220,27 @@ def test_dane_pit36_ujemna_kwota_malzonka_odmawia(jdg):
     assert blad.value.kod == "podatki.pit36_malzonek_kwota"
     assert "przychodów" in str(blad.value)
     assert _liczba_zeznan_pit36(conn) == 0
+
+
+def test_wydruk_pit36_pokazuje_zwrot_i_jest_jeden_dla_cli_okna_i_strony():
+    """Zwrot 300,00 zł z ulgi na dzieci (poz. 418) przy dopłacie 500,00 zł: do zapłaty 500 - 300 = 200,00 zł
+    (poz. 433, 434 po zwrocie). CLI wypisuje `wydruk_zeznania_pit36`, okno i strona `polecenia`, które wołają tę samą funkcję."""
+    wynik = uslugi_podatki.ZeznaniePit36Xml(
+        rok=ROK,
+        sciezka=Path("2026-pit36.xml"),
+        sposob_rozliczenia=1,
+        podatek_nalezny=Decimal("500.00"),
+        podatek_do_zaplaty=Decimal("200.00"),
+        nadplata=Decimal("0"),
+        dodatkowy_zwrot=Decimal("300.00"),
+        zalacznik_pit_o=False,
+        sha256="ab" * 32,
+    )
+    wydruk = uslugi_podatki.wydruk_zeznania_pit36(wynik)
+    assert "Dodatkowy zwrot z ulgi na dzieci (poz. 418): 300.00 zł" in wydruk
+    assert "Do zapłaty (poz. 433, 434 po zwrocie): 200.00 zł" in wydruk
+    assert "Nadpłata" not in wydruk
+    assert polecenia.wydruk_kontrolny_xml_pit36(wynik) == wydruk
 
 
 def _zloz_pit36(conn, *, sha256: str) -> None:

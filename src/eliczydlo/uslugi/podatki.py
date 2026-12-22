@@ -4819,17 +4819,20 @@ def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
 
 
 def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
-    """Tekst po zapisie zeznania PIT-36: ścieżka pliku i kwoty z pozycji wzoru.
-    CLI `podatki pit36-xml`, okno i strona pokazują ten sam tekst."""
+    """Jedyny wydruk zapisanego zeznania PIT-36: kwoty z pozycji wzoru, dodatkowy zwrot, uzasadnienie
+    korekty, ścieżka i skrót. CLI `podatki pit36-xml` wypisuje go wprost, okno i strona przez
+    `klienci.polecenia.wydruk_kontrolny_xml_pit36`, więc wszystkie trzy pokazują ten sam tekst."""
     linie = [
-        f"Zeznanie PIT-36 za {wynik.rok} zapisane: {wynik.sciezka}",
-        f"Sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
+        f"Zeznanie PIT-36(32) za {wynik.rok}, sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
         f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
+        f"Załącznik PIT/O: {'tak (poz. 525)' if wynik.zalacznik_pit_o else 'nie'}",
     ]
     if wynik.cel_zlozenia == 2:
         linie.insert(1, "Korekta zeznania (CelZlozenia 2), plik obok złożonego zeznania pierwotnego.")
+    if wynik.dodatkowy_zwrot:
+        linie.append(f"Dodatkowy zwrot z ulgi na dzieci (poz. 418): {wynik.dodatkowy_zwrot} zł")
     if wynik.podatek_do_zaplaty:
-        linie.append(f"Do zapłaty (poz. 433): {wynik.podatek_do_zaplaty} zł")
+        linie.append(f"Do zapłaty (poz. 433, 434 po zwrocie): {wynik.podatek_do_zaplaty} zł")
     if wynik.nadplata:
         linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
     if wynik.uzasadnienie is not None:
@@ -4838,4 +4841,6 @@ def wydruk_zeznania_pit36(wynik: ZeznaniePit36Xml) -> str:
             "więc dołącz je do zeznania na piśmie:"
         )
         linie.append(wynik.uzasadnienie)
+    linie.append(f"Plik: {wynik.sciezka}")
+    linie.append(f"SHA-256: {wynik.sha256}")
     return "\n".join(linie)
