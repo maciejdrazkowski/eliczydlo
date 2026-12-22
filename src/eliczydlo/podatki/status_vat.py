@@ -28,6 +28,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik as core_dziennik
@@ -150,13 +151,15 @@ def ustal_spolki(
     obowiazuje_od: date,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
-    """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`
+    """Zapisuje kartotekę statusu VAT społki obowiązującą od `obowiazuje_od`
     i zwraca jej `id`. Otwarta poprzednia zostaje DOMKNIĘTA dniem
     poprzedzającym, nie nadpisana: rok zamknięty ma zostać przy statusie,
     który wtedy obowiązywał.
 
-    Bramę formy prawnej stawia `uslugi.vat_spolki`, przed tą funkcją."""
+    Bramę formy prawnej i kontrolę częstotliwości/metody stawia `uslugi.vat_spolki`, przed tą funkcją."""
     _sprawdz_status_i_podstawe(status_vat, podstawa)
     with transakcja(conn):
         otwarty = conn.execute(
@@ -178,9 +181,16 @@ def ustal_spolki(
                 (koniec.isoformat(), int(otwarty[0])),
             )
         cur = conn.execute(
-            f"INSERT INTO {_TABELA_SPOLKI} (obowiazuje_od, obowiazuje_do, status_vat, podstawa) "  # noqa: S608
-            "VALUES (?, NULL, ?, ?)",
-            (obowiazuje_od.isoformat(), status_vat, podstawa.strip()),
+            f"INSERT INTO {_TABELA_SPOLKI} "  # noqa: S608
+            "(obowiazuje_od, obowiazuje_do, status_vat, podstawa, czestotliwosc_jpk, metoda_kasowa) "
+            "VALUES (?, NULL, ?, ?, ?, ?)",
+            (
+                obowiazuje_od.isoformat(),
+                status_vat,
+                podstawa.strip(),
+                czestotliwosc_jpk,
+                None if metoda_kasowa is None else int(metoda_kasowa),
+            ),
         )
         kartoteka_id = wymagany_lastrowid(cur)
         core_dziennik.zapisz(
@@ -192,6 +202,8 @@ def ustal_spolki(
                 "obowiazuje_od": obowiazuje_od.isoformat(),
                 "status_vat": status_vat,
                 "podstawa": podstawa.strip(),
+                "czestotliwosc_jpk": czestotliwosc_jpk,
+                "metoda_kasowa": metoda_kasowa,
             },
         )
     return kartoteka_id
@@ -203,6 +215,8 @@ def popraw_spolki(
     obowiazuje_od: date,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
     powod: str,
     nowy_od: date | None = None,
 ) -> int:
@@ -222,8 +236,8 @@ def popraw_spolki(
         )
     with transakcja(conn):
         okresy = conn.execute(
-            f"SELECT id, obowiazuje_od, obowiazuje_do, status_vat, podstawa FROM {_TABELA_SPOLKI} "  # noqa: S608
-            "ORDER BY obowiazuje_od"
+            f"SELECT id, obowiazuje_od, obowiazuje_do, status_vat, podstawa, czestotliwosc_jpk, metoda_kasowa "  # noqa: S608
+            f"FROM {_TABELA_SPOLKI} ORDER BY obowiazuje_od"
         ).fetchall()
         wiersz = next((w for w in okresy if str(w[1]) == obowiazuje_od.isoformat()), None)
         if wiersz is None:
@@ -233,10 +247,17 @@ def popraw_spolki(
                 kod="podatki.status_vat_spolki",
             )
         kartoteka_id = int(wiersz[0])
-        dane_przed: dict[str, str] = {"status_vat": str(wiersz[3]), "podstawa": str(wiersz[4])}
-        dane_po: dict[str, str] = {
+        dane_przed: dict[str, Any] = {
+            "status_vat": str(wiersz[3]),
+            "podstawa": str(wiersz[4]),
+            "czestotliwosc_jpk": wiersz[5],
+            "metoda_kasowa": None if wiersz[6] is None else bool(wiersz[6]),
+        }
+        dane_po: dict[str, Any] = {
             "status_vat": status_vat,
             "podstawa": podstawa.strip(),
+            "czestotliwosc_jpk": czestotliwosc_jpk,
+            "metoda_kasowa": metoda_kasowa,
             "powod": powod.strip(),
         }
         if nowy_od is not None and nowy_od != obowiazuje_od:
@@ -278,8 +299,15 @@ def popraw_spolki(
                 )
             dane_po["obowiazuje_od"] = nowy_od.isoformat()
         conn.execute(
-            f"UPDATE {_TABELA_SPOLKI} SET status_vat = ?, podstawa = ? WHERE id = ?",  # noqa: S608
-            (status_vat, podstawa.strip(), kartoteka_id),
+            f"UPDATE {_TABELA_SPOLKI} SET status_vat = ?, podstawa = ?, czestotliwosc_jpk = ?, metoda_kasowa = ? "  # noqa: S608
+            "WHERE id = ?",
+            (
+                status_vat,
+                podstawa.strip(),
+                czestotliwosc_jpk,
+                None if metoda_kasowa is None else int(metoda_kasowa),
+                kartoteka_id,
+            ),
         )
         core_dziennik.zapisz(
             conn,

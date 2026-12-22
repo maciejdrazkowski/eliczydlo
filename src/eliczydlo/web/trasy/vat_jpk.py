@@ -362,12 +362,29 @@ _KOLUMNY_KARTOTEKI_SPOLKI = (
     Kolumna("od", "Obowiązuje od"),
     Kolumna("do", "Obowiązuje do"),
     Kolumna("status", "Status VAT"),
+    Kolumna("jpk", "JPK"),
+    Kolumna("metoda", "Metoda kasowa"),
 )
 _STATUSY_VAT_SPOLKI = (
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
     ("niezarejestrowany", "Niezarejestrowany"),
 )
+_CZESTOTLIWOSCI_VAT_SPOLKI = (
+    ("miesieczna", "Miesięczna"),
+    ("kwartalna", "Kwartalna"),
+)
+_METODY_KASOWE_VAT_SPOLKI = (
+    ("tak", "Tak"),
+    ("nie", "Nie"),
+)
+
+
+def _metoda_kasowa_z_formularza(tekst: str) -> bool | None:
+    """„tak”/„nie” z formularza na odpowiedź; pusty napis to brak odpowiedzi (`None`), nie „nie”."""
+    if tekst not in ("tak", "nie", ""):
+        raise HTTPException(status_code=400, detail=f"metoda kasowa: podaj tak albo nie, jest {tekst!r}.")
+    return None if not tekst else tekst == "tak"
 
 
 def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
@@ -378,9 +395,14 @@ def _kartoteka_spolki(kon: KontekstEkranu) -> dict[str, Any]:
     )
     return {
         "zrodlo": dane.zrodlo,
-        "wiersze": [{"od": od, "do": do, "status": status} for od, do, status in dane.wiersze],
+        "wiersze": [
+            {"od": od, "do": do, "status": status, "jpk": jpk, "metoda": metoda}
+            for od, do, status, jpk, metoda in dane.wiersze
+        ],
         "kolumny": _KOLUMNY_KARTOTEKI_SPOLKI,
         "statusy": _STATUSY_VAT_SPOLKI,
+        "czestotliwosci": _CZESTOTLIWOSCI_VAT_SPOLKI,
+        "metody_kasowe": _METODY_KASOWE_VAT_SPOLKI,
         "dzisiaj": kon.teraz.date().isoformat(),
         "token": operacje.nowy_token(),
     }
@@ -906,15 +928,19 @@ def ustal_kartoteke_spolki(
     obowiazuje_od: str = Form(""),
     status_vat: str = Form(""),
     podstawa: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    metoda_kasowa: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         numer = polecenia.ustal_kartoteke_vat_spolki(
             kon.cfg,
             kon.conn,
-            kontekst=kon.kontekst(f"strona: kartoteka statusu VAT spółki od {obowiazuje_od.strip()}"),
+            kontekst=kon.kontekst(f"strona: kartoteka statusu VAT społki od {obowiazuje_od.strip()}"),
             obowiazuje_od_tekst=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk or None,
+            metoda_kasowa=_metoda_kasowa_z_formularza(metoda_kasowa),
         )
         return [f"Zapisano kartotekę statusu VAT spółki nr {numer}: {status_vat} od {obowiazuje_od.strip()}."]
 
@@ -936,19 +962,23 @@ def popraw_kartoteke_spolki(
     obowiazuje_od: str = Form(""),
     status_vat: str = Form(""),
     podstawa: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    metoda_kasowa: str = Form(""),
     powod: str = Form(""),
     nowy_od: str = Form(""),
 ) -> Response:
-    """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
+    """Poprawa wpisu kartoteki statusu VAT społki. Ta sama usługa co CLI `vat-spolki popraw`."""
 
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         numer = polecenia.popraw_kartoteke_vat_spolki(
             kon.cfg,
             kon.conn,
-            kontekst=kon.kontekst(f"strona: poprawa wpisu kartoteki statusu VAT spółki od {obowiazuje_od.strip()}"),
+            kontekst=kon.kontekst(f"strona: poprawa wpisu kartoteki statusu VAT społki od {obowiazuje_od.strip()}"),
             obowiazuje_od_tekst=obowiazuje_od,
             status_vat=status_vat,
             podstawa=podstawa,
+            czestotliwosc_jpk=czestotliwosc_jpk or None,
+            metoda_kasowa=_metoda_kasowa_z_formularza(metoda_kasowa),
             powod=powod,
             nowy_od_tekst=nowy_od,
         )

@@ -41,7 +41,17 @@ _STATUSY = (
     ("zwolniony", "Zwolniony"),
     ("niezarejestrowany", "Niezarejestrowany"),
 )
-_KOLUMNY = ("Obowiązuje od", "Obowiązuje do", "Status VAT")
+_CZESTOTLIWOSCI = (
+    ("", "Nie dotyczy"),
+    ("miesieczna", "Miesięczna"),
+    ("kwartalna", "Kwartalna"),
+)
+_METODY_KASOWE = (
+    ("", "Nie dotyczy"),
+    ("tak", "Tak"),
+    ("nie", "Nie"),
+)
+_KOLUMNY = ("Obowiązuje od", "Obowiązuje do", "Status VAT", "JPK", "Metoda kasowa")
 
 
 class PanelKartotekiVatSpolki(QGroupBox):
@@ -69,6 +79,14 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._wybor.setObjectName("vat_spolki_status")
         for wartosc, napis in _STATUSY:
             self._wybor.addItem(napis, wartosc)
+        self._wybor_jpk = QComboBox()
+        self._wybor_jpk.setObjectName("vat_spolki_jpk")
+        for wartosc, napis in _CZESTOTLIWOSCI:
+            self._wybor_jpk.addItem(napis, wartosc)
+        self._wybor_metody = QComboBox()
+        self._wybor_metody.setObjectName("vat_spolki_metoda")
+        for wartosc, napis in _METODY_KASOWE:
+            self._wybor_metody.addItem(napis, wartosc)
         self._pole_podstawa = QLineEdit()
         self._pole_podstawa.setObjectName("vat_spolki_podstawa")
         self._pole_podstawa.setPlaceholderText("skąd wiadomo, np. zgłoszenie VAT-R albo zwolnienie z art. 113")
@@ -92,6 +110,10 @@ class PanelKartotekiVatSpolki(QGroupBox):
         formularz.addWidget(QLabel("Od (RRRR-MM-DD):"))
         formularz.addWidget(self._pole_od)
         formularz.addWidget(self._wybor)
+        formularz.addWidget(QLabel("JPK:"))
+        formularz.addWidget(self._wybor_jpk)
+        formularz.addWidget(QLabel("Metoda kasowa:"))
+        formularz.addWidget(self._wybor_metody)
         formularz.addWidget(self._przycisk)
 
         formularz_powodu = QHBoxLayout()
@@ -135,6 +157,8 @@ class PanelKartotekiVatSpolki(QGroupBox):
             obowiazuje_od_tekst=self._pole_od.text(),
             status_vat=str(self._wybor.currentData()),
             podstawa=self._pole_podstawa.text(),
+            czestotliwosc_jpk=self._czestotliwosc_z_okna(),
+            metoda_kasowa=self._metoda_z_okna(),
             opis="Zapis kartoteki statusu VAT spółki",
         )
 
@@ -147,10 +171,22 @@ class PanelKartotekiVatSpolki(QGroupBox):
             obowiazuje_od_tekst=self._pole_od.text(),
             status_vat=str(self._wybor.currentData()),
             podstawa=self._pole_podstawa.text(),
+            czestotliwosc_jpk=self._czestotliwosc_z_okna(),
+            metoda_kasowa=self._metoda_z_okna(),
             powod=self._pole_powod.text(),
             nowy_od_tekst=self._pole_nowy_od.text(),
-            opis="Poprawa wpisu kartoteki statusu VAT społki",
+            opis="Poprawa wpisu kartoteki statusu VAT spółki",
         )
+
+    def _czestotliwosc_z_okna(self) -> str | None:
+        """Wybór z listy jako odpowiedź: pusta pozycja to brak odpowiedzi, a nie domyślna wartość."""
+        wartosc = str(self._wybor_jpk.currentData())
+        return wartosc or None
+
+    def _metoda_z_okna(self) -> bool | None:
+        """„Tak”/„Nie” jako odpowiedź; pusta pozycja to brak odpowiedzi (`None`), nie „nie”."""
+        wartosc = str(self._wybor_metody.currentData())
+        return None if not wartosc else wartosc == "tak"
 
     def _zablokuj_przyciski(self) -> None:
         self._przycisk.setEnabled(False)

@@ -186,12 +186,16 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-") }}
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-") }}
+      {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK (przy statusie czynny)", kartoteka_spolki.czestotliwosci, pusta="nie dotyczy", wymagane=False, radio_do=0, prefiks="vat-spolki-") }}
+      {{ wybor("metoda_kasowa", "Metoda kasowa (przy statusie czynny)", kartoteka_spolki.metody_kasowe, pusta="nie dotyczy", wymagane=False, radio_do=0, prefiks="vat-spolki-") }}
     {% endcall %}
     <p class="przytlumiony">Popraw wpis zmienia status i podstawę okresu, który zaczyna się tą datą. Wymaga powodu, zostaje w dzienniku z wartością przed i po. Okres, który jest już w złożonym JPK, program odmawia.</p>
     {% call formularz("/vat-jpk/spolka/popraw", "wynik-vat-spolki-popraw", kartoteka_spolki.token, "Popraw wpis od tej daty") %}
       {{ pole("obowiazuje_od", "Początek poprawianego okresu", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-popraw-") }}
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-popraw-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-popraw-") }}
+      {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK (przy statusie czynny)", kartoteka_spolki.czestotliwosci, pusta="nie dotyczy", wymagane=False, radio_do=0, prefiks="vat-spolki-popraw-") }}
+      {{ wybor("metoda_kasowa", "Metoda kasowa (przy statusie czynny)", kartoteka_spolki.metody_kasowe, pusta="nie dotyczy", wymagane=False, radio_do=0, prefiks="vat-spolki-popraw-") }}
       {{ pole("nowy_od", "Nowy początek (puste = bez zmiany daty)", wymagane=False, typ="date", podpowiedz="tylko dla ostatniego okresu; poprzedni okres domknie się dniem przed nim", prefiks="vat-spolki-popraw-") }}
       {{ pole("powod", "Powód korekty", podpowiedz="co było wpisane źle i dlaczego", prefiks="vat-spolki-popraw-") }}
     {% endcall %}
