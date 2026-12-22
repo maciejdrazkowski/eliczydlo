@@ -9,6 +9,17 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Próg 50 000 zł z załącznika nr 15: od miesiąca przekroczenia wiersz VAT w płatnościach i wyliczeniach rozlicza miesiąc miesięcznie i podaje powód, zamiast „Bez wpłaty VAT w tym miesiącu”.
+- Popraw profil: złożony JPK_V7K za okres obowiązkowego przejścia na miesięczne jest ostrzeżeniem w CLI, oknie i na stronie, jak przy zmianie profilu.
+- Popraw formy w roku, który zaczął się w środku roku: liniowy albo skala przestawia wszystkie nieryczałtowe profile tego roku, z blokadą złożonych plików.
+- Zmiana ze skali albo liniowego na ryczałt od dnia innego niż 1 stycznia jest odmawiana, poza pierwszym profilem roku rozpoczęcia działalności (art. 9 ust. 1 ustawy o zryczałtowanym podatku dochodowym).
+- Powrót z miesięcznych na kwartalne po obowiązkowym przejściu ostrzega o okresie z art. 99 ust. 3a pkt 2, 4a i 4b, gdy podstawa jest zapisana w dzienniku.
+- Odmowa zmiany od dnia początku profilu radzi poprawienie profilu w miejscu, a nie późniejszą datę. Komunikat progu podaje późniejszy z dwóch kwartałów.
+- Nagłówki „Zaliczka PIT” zamiast „Zaliczka PIT-36L” na stronie Podatki, w oknie Podatki i w Wyliczeniach, bo PIT-36L płaci tylko podatnik liniowy.
+- Strona profili: zmiany przestawionych profili zostają na ekranie po zapisie, a pusta metoda kasowa przy zmianie znaczy „bez zmian”.
+- Wspólnik spółki: zapis z formularza odświeża widok, więc listy i tokeny pokazują stan z bazy.
+- Okno faktury: zapisany rodzaj z załącznika nr 15 potwierdza numer faktury, lp i rodzaj.
+- Zdanie o wyłączeniach z progu mówi o dostawach z poz. 92 załącznika nr 15 na stacjach paliw i gazu sieciowego (art. 99 ust. 3b).
 - README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
 - Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
 - Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.
