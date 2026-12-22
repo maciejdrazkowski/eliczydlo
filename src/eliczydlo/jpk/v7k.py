@@ -41,9 +41,8 @@ from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.faktury.model import przelicz_na_pln
-from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk import v7m
@@ -51,6 +50,7 @@ from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
