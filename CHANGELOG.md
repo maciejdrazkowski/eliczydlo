@@ -17,6 +17,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
 - JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
 - Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
+- Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
 
 ## 0.2.0 (2026-12-XX)
 

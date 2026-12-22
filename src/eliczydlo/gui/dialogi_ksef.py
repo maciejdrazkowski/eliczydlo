@@ -725,6 +725,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     nazwa_dostawcy: str
     kraj_dostawcy: str
     nr_vat_dostawcy: str
+    adres_dostawcy: str | None
     data_wystawienia: str
     data_wykonania: str
     data_zaplaty: str
@@ -1183,6 +1184,8 @@ class ZakupZagranicznyDialog(QDialog):
         self._kraj.setPlaceholderText("np. IE, US")
         self._nr_vat = QLineEdit()
         self._nr_vat.setPlaceholderText("np. IE1234567T")
+        self._adres = QLineEdit()
+        self._adres.setPlaceholderText("ulica, kod i miejscowość (K_5B w JPK_PKPiR)")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._data_wykonania = PoleDatyBezWartosciPoczatkowej()
@@ -1243,6 +1246,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
         formularz.addRow("Numer VAT:", self._nr_vat)
+        formularz.addRow("Adres dostawcy (K_5B):", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
@@ -1308,6 +1312,7 @@ class ZakupZagranicznyDialog(QDialog):
             "nazwa_dostawcy": self._dostawca.text().strip(),
             "kraj_dostawcy": self._kraj.text().strip(),
             "nr_vat_dostawcy": self._nr_vat.text().strip(),
+            "adres_dostawcy": self._adres.text().strip() or None,
             "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
             "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
             "waluta": self._waluta.text().strip(),
@@ -1518,6 +1523,37 @@ class OdliczenieImportuDialog(QDialog):
 
     def vat_zaksiegowany(self) -> str | None:
         return self._vat_zaksiegowany.text().strip() or None
+
+class AdresDostawcyDialog(QDialog):
+    """Adres dostawcy (K_5B w JPK_PKPiR) faktury spoza KSeF, która go nie ma. Zapis robi ekran wywołaniem
+    `polecenia.uzupelnij_adres_dostawcy_zakupu` (ta sama usługa co `kpir zaksieguj adres-dostawcy` i strona).
+    Pusty adres odmawia usługa, a okno niczego nie uzupełnia."""
+
+    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Adres dostawcy faktury spoza KSeF")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                f"Faktura {numer_faktury} nie ma adresu dostawcy: JPK_PKPiR za jej okres odmawia, "
+                "dopóki go nie wpiszesz."
+            )
+        )
+        formularz = QFormLayout()
+        self._adres = QLineEdit()
+        self._adres.setPlaceholderText("ulica, kod i miejscowość")
+        formularz.addRow("Adres dostawcy (K_5B):", self._adres)
+        uklad.addLayout(formularz)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def adres(self) -> str:
+        return self._adres.text().strip()
+
 
 class ZadekretujFaktureZakupuDialog(QDialog):
     """Zbiera parametry dekretacji (konto kosztu, prawo do odliczenia
