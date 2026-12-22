@@ -30,6 +30,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
+    ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -224,7 +225,7 @@ KOLUMNY_ZNACZNIKOW = (
 )
 
 
-def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+def _wiersze_znacznikow(znaczniki: list[ZnacznikNiepelnosprawnosci]) -> list[dict[str, str]]:
     """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
     return [
         {

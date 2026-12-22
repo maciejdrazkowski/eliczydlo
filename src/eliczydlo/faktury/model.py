@@ -231,6 +231,8 @@ class PodgladZaliczki:
     vat: Decimal
     brutto: Decimal
     mpp_obowiazkowy_opis: str
+    #: Treść ostrzeżenia art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma. Okno pyta o zgodę przed zleceniem.
+    ostrzezenie_9a: str | None
 
 
 def podsumuj_pozycje(
