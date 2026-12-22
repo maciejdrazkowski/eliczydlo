@@ -323,14 +323,20 @@ def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: 
 
 
 def rozdziel_zaplate_zakupu(
-    conn: sqlite3.Connection, pozycja_id: int, *, przydzialy: list[tuple[int, Decimal]], kontekst: Kontekst
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    kontekst: Kontekst,
+    zaplata_mpp: bool | None = None,
 ) -> None:
     """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
-    Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję."""
+    Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
+    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy)
+        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp)
 
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:

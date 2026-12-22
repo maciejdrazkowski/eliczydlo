@@ -1086,6 +1086,19 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
     return obowiazek_mpp(conn, faktura_id, date.fromisoformat(pozycja["data_waluty"])) is not False
 
 
+def _odpowiedz_mpp_dla_przydzialu(
+    conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int, zaplata_mpp: bool | None
+) -> bool | None:
+    """Odpowiedź z przelewu na pytanie o MPP, zastosowana tylko do faktury, która jej wymaga: albo
+    obowiązek MPP nie jest pewny (brak odczytu P_18A, brak `/VAT/`), albo opis już odpowiada. Faktura bez obowiązku
+    i bez `/VAT/` dostaje `None`, a odpowiedź na nią nie wpływa na zapis."""
+    if zaplata_mpp is None:
+        return None
+    if _brak_odpowiedzi_mpp(conn, pozycja, faktura_id):
+        return zaplata_mpp
+    return zaplata_mpp if _ustal_zaplate_mpp(conn, pozycja, faktura_id, None) is not None else None
+
+
 def _sprawdz_fakture_dopasowania(
     conn: sqlite3.Connection,
     typ: str,
@@ -1427,14 +1440,22 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int) -> None:
 
 
 def rozdziel_zaplate_zakupu(
-    conn: sqlite3.Connection, pozycja_id: int, *, przydzialy: list[tuple[int, Decimal]]
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    zaplata_mpp: bool | None = None,
 ) -> None:
     """Rozdziela JEDEN wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
 
     Suma przydziałów musi być równa kwocie wydatku: resztę program nie przypisuje sam, bo nie wie, do której
     faktury należy. Każda faktura przechodzi te same sprawdzenia co pojedyncze przypisanie (status, już opłacona,
     waluta, przekroczenie brutto), a VAT kasowy czyta przydziały jako zapłaty tej faktury z datą wyciągu. Zapis to
-    wiersze `wyciag_pozycja_przypisanie_zakup`; FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu."""
+    wiersze `wyciag_pozycja_przypisanie_zakup`; FK na pozycji zostaje NULL, więc pozycja nie wraca do automatu.
+
+    `zaplata_mpp` to jedna odpowiedź na cały przelew. Stosuje się ją tylko do faktur, które jej wymagają
+    (`_odpowiedz_mpp_dla_przydzialu`). Znacznik każdego przydziału ustala ta sama funkcja co przy pojedynczym
+    przypisaniu, z tą samą odmową `bank.mpp_brak_odpowiedzi`, gdy brakuje odpowiedzi."""
     if not przydzialy:
         raise BankError("Rozdział zapłaty wymaga przynajmniej jednej faktury.", kod="bank.rozdzial_pusty")
     identyfikatory = [faktura_id for faktura_id, _ in przydzialy]
@@ -1476,6 +1497,7 @@ def rozdziel_zaplate_zakupu(
                 kod="bank.rozdzial_suma",
             )
         data_wydatku = date.fromisoformat(pozycja["data_waluty"])
+        zapisane: list[dict[str, object]] = []
         for faktura_id, kwota_przydzialu in przydzialy:
             faktura = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
             if faktura is not None and _dec(faktura[0]) <= 0:
@@ -1499,20 +1521,20 @@ def rozdziel_zaplate_zakupu(
             )
             if duplikat is not None:
                 raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
+            odpowiedz = _odpowiedz_mpp_dla_przydzialu(conn, pozycja, faktura_id, zaplata_mpp)
+            znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, odpowiedz)
             conn.execute(
-                "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze) "
-                "VALUES (?, ?, ?)",
-                (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2))),
+                "INSERT INTO wyciag_pozycja_przypisanie_zakup (pozycja_id, faktura_zakupu_id, kwota_grosze, zaplata_mpp) "
+                "VALUES (?, ?, ?, ?)",
+                (pozycja_id, faktura_id, int(kwota_przydzialu.scaleb(2)), znacznik_mpp),
             )
+            zapisane.append({"faktura_id": faktura_id, "kwota": str(kwota_przydzialu), "zaplata_mpp": znacznik_mpp})
         dziennik.zapisz(
             conn,
             operacja="zaplata_rozdzielona",
             encja="wyciag_pozycja",
             encja_id=pozycja_id,
-            dane_po={
-                "id": pozycja_id,
-                "przydzialy": [{"faktura_id": f, "kwota": str(k)} for f, k in przydzialy],
-            },
+            dane_po={"id": pozycja_id, "przydzialy": zapisane},
         )
 
 
@@ -1521,7 +1543,7 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
     Odmawia, gdy pozycja nie jest rozdzielona albo rozdział wszedł już do rozliczeń rozrachunków."""
     with transakcja(conn):
         przydzialy = conn.execute(
-            "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+            "SELECT faktura_zakupu_id, kwota_grosze, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup "
             "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
             (pozycja_id,),
         ).fetchall()
@@ -1547,7 +1569,9 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
             encja_id=pozycja_id,
             dane_przed={
                 "id": pozycja_id,
-                "przydzialy": [{"faktura_id": f, "kwota_grosze": k} for f, k in przydzialy],
+                "przydzialy": [
+                    {"faktura_id": f, "kwota_grosze": k, "zaplata_mpp": m} for f, k, m in przydzialy
+                ],
             },
         )
 

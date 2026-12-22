@@ -8,6 +8,9 @@ CREATE TABLE IF NOT EXISTS wyciag_pozycja_przypisanie_zakup (
     pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
     faktura_zakupu_id INTEGER NOT NULL REFERENCES faktura_zakupu (id),
     kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    -- Czy ta faktura zapłacona w mechanizmie podzielonej płatności (art. 108a ust. 1a ustawy o VAT), jak w 0232.
+    -- NULL znaczy „nie rozstrzygnięto”: dla każdego przydziału osobno, bo jedna zapłata może płacić różne faktury.
+    zaplata_mpp INTEGER CHECK (zaplata_mpp IN (0, 1)),
     entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (pozycja_id, faktura_zakupu_id)
 );

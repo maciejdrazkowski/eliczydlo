@@ -149,6 +149,26 @@ dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Obie zapisują do
 `dopasowanie_platnosci_brak`) — to mutacja księgowa dokonana ręcznie, ma
 zostać ślad kto i kiedy.
 
+Rozdział jednej zapłaty zakupu na kilka faktur (`dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, *,
+przydzialy, zaplata_mpp=None)`, cofnięcie: `cofnij_rozdzial_zakupu`) zapisuje przydziały w
+`wyciag_pozycja_przypisanie_zakup` (migracja 0323). FK na pozycji zostaje NULL, więc pozycja nie wraca do
+automatu. Pozycja rozdzielona nie da się rozstrzygnąć ani przypisaniem, ani „brakiem dopasowania”: odmowa
+`bank.rozdzial_juz_rozdzielona`. Rozdział odmawia przed pierwszym zapisem, gdy:
+
+- suma przydziałów nie równa się wydatkowi (`bank.rozdzial_suma`);
+- przydział jest niedodatni albo ma ułamek grosza (`bank.rozdzial_kwota`);
+- rachunek albo faktura nie jest w złotych (`bank.rozdzial_waluta_faktury`); rachunek bez wpisu w kartotece
+  albo bez waluty dostaje podpowiedź, co uzupełnić, a nie domyślne PLN;
+- faktura ma brutto <= 0 (`bank.rozdzial_brutto_niedodatnie`);
+- faktura jest już opłacona albo przydział przekracza resztę brutto (`bank.faktura_juz_oplacona`,
+  `bank.nadplata_faktury`). Reszta odejmuje też przydziały rozdziału.
+
+`zaplata_mpp` to jedna odpowiedź na przelew, stosowana tylko do faktur, które jej wymagają: P_18A = 1 powyżej
+progu albo P_18A nieodczytany, gdy opis wyciągu nie niesie `/VAT/` z kwotą tej faktury. Każdy przydział zapisuje
+swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze to odmowa `bank.mpp_brak_odpowiedzi`, tak
+jak przy pojedynczym przypisaniu. Okno, strona i polecenie `bank rozdziel-zakupu` nie przekazują jeszcze tej
+odpowiedzi, więc rozdział faktury wymagającej MPP odmawia do czasu jej przekazania.
+
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
 pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
 `dopasuj_wszystkie()` NIGDY nie nadpisuje ręcznej decyzji „brak

@@ -5,6 +5,7 @@ Dane fikcyjne. Liczby policzone ręcznie: faktury 1 000,00 zł i 230,00 zł, wyd
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -64,12 +65,12 @@ def _wydatek_z_rachunku(conn, *, rachunek: str, kwota: str, hash_pozycji: str) -
     return int(kursor.lastrowid or 0)
 
 
-def _wydatek(conn, *, kwota: str, data: str = "2026-09-05") -> int:
+def _wydatek(conn, *, kwota: str, data: str = "2026-09-05", opis: str = "") -> int:
     pozycja = bank_model.PozycjaWyciagu(
         rachunek_wlasny="PL0",
         data_waluty=data,
         kwota=Decimal(kwota),
-        opis="",
+        opis=opis,
         zrodlo_pliku="test.sta",
         typ_zrodla="mt940",
     )
@@ -78,6 +79,39 @@ def _wydatek(conn, *, kwota: str, data: str = "2026-09-05") -> int:
 
 def _liczba_przydzialow(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0]
+
+
+def _znaczniki(conn) -> list[tuple[int, int | None]]:
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup ORDER BY faktura_zakupu_id"
+        )
+    ]
+
+
+def _faktura_zakupu_p18a(conn, tmp_path, *, nr: str, brutto: str, vat: str, p18a: str) -> int:
+    # Faktura z dokumentem FA(3) i polem P_18A: bez niego program nie wie, czy zapłata podlega MPP.
+    sciezka = tmp_path / f"{nr}.xml"
+    sciezka.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">'
+        f"<Fa><Adnotacje><P_18A>{p18a}</P_18A></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    netto = str(Decimal(brutto) - Decimal(vat))
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, ?, ?, 'Dostawca Testowy', '1122003017', '2027-01-04', '2027-01-04', '2027-01-04',
+                  '2027-01-04', ?, ?, ?, 'PLN', ?, 'ok')
+        """,
+        (f"KSEF-{nr}", nr, NIP_DOSTAWCY, netto, vat, brutto, str(sciezka)),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
 
 
 def test_identyfikator_z_bazy_obejmuje_faktury_w_opisie(conn):
@@ -281,3 +315,58 @@ def test_rozdzial_odmawia_kwoty_z_ulamkiem_grosza_i_niedodatniej(conn):
         )
     assert zerowa.value.kod == "bank.rozdzial_kwota"
     assert _liczba_przydzialow(conn) == 0
+
+
+def test_odpowiedz_mpp_z_rozdzialu_dotyczy_tylko_faktury_ktora_jej_wymaga(conn, tmp_path):
+    # Faktura 24 600,00 zł (VAT 4 600,00 zł, P_18A = 1) wymaga odpowiedzi. Faktura 230,00 zł (P_18A = 0) nie.
+    # Jedna odpowiedź „tak” na przelew 24 830,00 zł: pierwsza dostaje 1, druga zostaje bez znacznika (NULL).
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="MPP-1", brutto="24600.00", vat="4600.00", p18a="1")
+    zwykla = _faktura_zakupu_p18a(conn, tmp_path, nr="ZW-1", brutto="230.00", vat="39.76", p18a="0")
+    pozycja = _wydatek(conn, kwota="-24830.00", data="2027-01-05")
+
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(mpp, Decimal("24600.00")), (zwykla, Decimal("230.00"))], zaplata_mpp=True
+    )
+
+    assert _znaczniki(conn) == [(mpp, 1), (zwykla, None)]
+
+
+def test_rozdzial_bez_odpowiedzi_mpp_odmawia_przed_zapisem(conn, tmp_path):
+    # Faktura 24 600,00 zł z P_18A = 1 podlega MPP. Bez odpowiedzi i bez /VAT/ w opisie to odmowa.
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="MPP-2", brutto="24600.00", vat="4600.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-24600.00", data="2027-01-05")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(mpp, Decimal("24600.00"))])
+
+    assert blad.value.kod == "bank.mpp_brak_odpowiedzi"
+    assert _liczba_przydzialow(conn) == 0
+
+
+def test_opis_z_vat_rozstrzyga_mpp_a_sprzeczna_odpowiedz_odmawia(conn, tmp_path):
+    # Opis niesie /VAT/4600,00: to kwota VAT tej faktury, więc zapłata była w MPP bez pytania.
+    # Odpowiedź „nie” na taki przelew jest sprzeczna i odmawia przed zapisem.
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="MPP-3", brutto="24600.00", vat="4600.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-24600.00", data="2027-01-05", opis="PRZELEW /VAT/4600,00")
+
+    with pytest.raises(BankError) as sprzeczne:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(mpp, Decimal("24600.00"))], zaplata_mpp=False)
+    assert sprzeczne.value.kod == "bank.mpp_sprzeczne"
+    assert _liczba_przydzialow(conn) == 0
+
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(mpp, Decimal("24600.00"))])
+    assert _znaczniki(conn) == [(mpp, 1)]
+
+
+def test_cofniecie_rozdzialu_zapisuje_znacznik_mpp_w_dzienniku(conn, tmp_path):
+    mpp = _faktura_zakupu_p18a(conn, tmp_path, nr="MPP-4", brutto="24600.00", vat="4600.00", p18a="1")
+    pozycja = _wydatek(conn, kwota="-24600.00", data="2027-01-05")
+    dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(mpp, Decimal("24600.00"))], zaplata_mpp=True)
+
+    dop.cofnij_rozdzial_zakupu(conn, pozycja)
+
+    dane_przed = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'zaplata_rozdzial_cofniety'"
+    ).fetchone()[0]
+    # 24 600,00 zł to 2 460 000 groszy; znacznik 1 to odpowiedź „tak” zapisana przy rozdziale.
+    assert json.loads(dane_przed)["przydzialy"] == [{"faktura_id": mpp, "kwota_grosze": 2460000, "zaplata_mpp": 1}]
