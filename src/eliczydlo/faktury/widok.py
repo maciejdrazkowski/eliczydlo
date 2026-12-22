@@ -74,6 +74,8 @@ class WierszFaktury:
     #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
     #: Okno i strona pokazują je przed zmianą, żeby człowiek widział stare i nowe środowisko.
     srodowisko_offline: str | None = None
+    #: Seria faktury (`FV`, `FK`, `ZAL`, `ROZ`). Ponowienie korekty w spółce wyłącza przycisk w `uslugi`.
+    seria: str = "FV"
     #: Szkic, którego ostatnia próba wysyłki została zamknięta jako „nie doszła” (wynik `WYNIK_NIE_DOSZLA`).
     #: Tylko taki szkic można wysłać ponownie tą samą treścią. Okno i strona pokazują akcję wyłącznie wtedy.
     ponowienie_mozliwe: bool = False
@@ -127,6 +129,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
                 and w["status"] in ("wyslana", "przyjeta", "offline")
             ),
             srodowisko_offline=w["srodowisko_offline"],
+            seria=w["seria"],
             ponowienie_mozliwe=bool(w["ponowienie_mozliwe"]),
             srodowisko_proby=w["srodowisko_proby"],
         )

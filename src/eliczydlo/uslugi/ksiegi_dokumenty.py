@@ -944,12 +944,15 @@ def wiersze_roku_z_brakami_w_ksiegach(
     }
     wiersze = faktury_roku(conn, rok)
     po_zatwierdzeniu = uslugi_faktury.braki_po_zatwierdzeniu(conn, [w.id for w in wiersze])
+    # Korekta FK w spółce nie ma ponowienia: dekretacja jej nie księguje, a wysłanie po raz drugi zostawiłoby
+    # korektę w KSeF bez storna. Przycisk znika, a odmowa usługi stoi przed wysyłką (`faktury koryguj` wznawia szkic).
     return tuple(
         replace(
             w,
             braki_ksiegowania=", ".join(
                 z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
             ),
+            ponowienie_mozliwe=w.ponowienie_mozliwe and w.seria != "FK",
         )
         for w in wiersze
     )
