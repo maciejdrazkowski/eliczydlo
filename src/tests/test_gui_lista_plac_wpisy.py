@@ -5,12 +5,15 @@ bez umowy ani pustego pola. Zapis i odmowy usługi testują testy usługi i stro
 
 from __future__ import annotations
 
+import inspect
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.gui.screens import lista_plac as ekran_lista
 
@@ -102,3 +105,46 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     assert len(wywolania) == 1
     assert "miesięczna podstawa" in wywolania[0][-1]
     assert dialog.result() == 0
+
+
+def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecenia(qtbot, monkeypatch):
+    """Okno dokłada do wpisu 331 `lista_id` i rodzaj choroby. Zaakceptowany dialog wysyła kwargi, które muszą
+    pasować do podpisu `polecenia.dodaj_nieobecnosc_listy_plac`: zmiana podpisu albo brakujące pole daje błąd
+    tutaj, a nie TypeError przy wpisywaniu wynagrodzenia chorobowego. `opis` to opis zlecenia dla powłoki, nie pole usługi."""
+    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), object())
+    qtbot.addWidget(ekran)
+    lista = SimpleNamespace(id=7, numer="11/2026", status=ekran_lista.STATUS_ROBOCZY)
+    ekran._zaznaczona_lista = lambda: lista
+    monkeypatch.setattr(ekran_lista, "_opis_listy", lambda _lista: "Lista 11/2026")
+    monkeypatch.setattr(ekran_lista._DodajNieobecnoscDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        ekran_lista._DodajNieobecnoscDialog,
+        "dane",
+        lambda self: {
+            "umowa_id": 3,
+            "okres_od_tekst": "2026-11-01",
+            "okres_do_tekst": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy_tekst": "2025-11:tak:0,00",
+            "dni_u_innych_platnikow_tekst": "30",
+            "podstawa_przejeta_tekst": "5500,5",
+        },
+    )
+    wyslane: list[tuple[str, object, dict]] = []
+    monkeypatch.setattr(
+        ekran._kontekst,
+        "wyslij",
+        lambda watek, nazwa, polecenie, **kwargi: wyslane.append((nazwa, polecenie, kwargi)),
+    )
+
+    ekran._dodaj_nieobecnosc()
+
+    assert len(wyslane) == 1
+    nazwa, polecenie, kwargi = wyslane[0]
+    assert nazwa == "lista_plac_dodaj_nieobecnosc"
+    assert polecenie is ekran_lista.polecenia.dodaj_nieobecnosc_listy_plac
+    assert kwargi["lista_id"] == 7
+    assert kwargi["rodzaj"] == ekran_lista.polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA
+    assert kwargi["umowa_id"] == 3
+    polecenie_kwargi = {k: v for k, v in kwargi.items() if k != "opis"}
+    inspect.signature(polecenie).bind_partial(**polecenie_kwargi)
