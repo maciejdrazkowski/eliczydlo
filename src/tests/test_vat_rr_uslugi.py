@@ -116,6 +116,49 @@ def test_wydruk_rr_niesie_klase_zapisana_przy_wystawieniu(cfg, conn, monkeypatch
     assert zapisane[0].klasa_jakosc == "klasa I"
 
 
+def test_wydruk_rr_niesie_kazdy_element_z_art_116(cfg, conn, monkeypatch):
+    """Test sprawdza treść na papierze, a nie nazwę pliku ani nagłówek %PDF. Każdy
+    element z art. 116 ust. 2 i 3 ustawy o VAT musi się na wydruku znaleźć, bo bez
+    niego faktura RR jest nieważna. Wartości liczone ręcznie: 10 t × 1000,00 zł =
+    10000,00 zł netto; zwrot 7 % = 700,00 zł; należność 10700,00 zł, słownie
+    „dziesięć tysięcy siedemset złotych 00/100”."""
+    from reportlab.platypus import Paragraph
+
+    teksty: list[str] = []
+
+    class PrzechwyconyAkapit(Paragraph):
+        def __init__(self, tekst, styl, *args, **kwargs):
+            teksty.append(tekst)
+            super().__init__(tekst, styl, *args, **kwargs)
+
+    monkeypatch.setattr(rr_pdf, "Paragraph", PrzechwyconyAkapit)
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+
+    vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
+
+    oczekiwane = [
+        "Faktura VAT RR nr RR/2027/0001",
+        "Data nabycia: 2027-04-15   Data wystawienia: 2027-04-15",
+        f"Jan Kowalski, Wieś 1, 00-001 Wieś, PESEL {PESEL_ROLNIKA}",
+        f"{cfg.firma_nazwa}, {cfg.firma_adres}, NIP {cfg.firma_nip}",
+        "Pszenica konsumpcyjna",
+        "klasa I",
+        "t",
+        "10000.00",
+        "7 %",
+        "700.00",
+        "10700.00",
+        "Należność ogółem wraz z kwotą zryczałtowanego zwrotu podatku: 10700.00 zł, "
+        "słownie: dziesięć tysięcy siedemset złotych 00/100.",
+        rr_pdf.OSWIADCZENIE_ROLNIKA,
+        "Zapłata: przelewem dnia 2027-04-20 na rachunek 10203040506070809010111213.",
+    ]
+    for element in oczekiwane:
+        assert element in teksty, element
+
+
 def _zaplac(cfg, conn, faktura_rr_id: int, **zmiany):
     dane = dict(
         faktura_rr_id=faktura_rr_id,
