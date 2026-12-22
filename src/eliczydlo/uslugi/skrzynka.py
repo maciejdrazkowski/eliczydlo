@@ -121,6 +121,7 @@ from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
@@ -6073,16 +6074,40 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     ) + _pozycje_korekt_ewidencji_wdt(conn)
 
 
-def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.KorektaEwidencjiWdt) -> bool:
-    """Czy po dowodzie złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
-    Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Złożenie
-    przed dowodem też się nie liczy: wtedy nie niosło 0 % dla tej dostawy."""
+def _dzien_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> date | None:
+    """Dzień w Polsce, w którym dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
+    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
     wiersz = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
-        "AND status <> 'odrzucone' AND zlozono >= ? LIMIT 1",
-        (korekta.okres, korekta.dowod.isoformat()),
+        "SELECT d.ts FROM dziennik_zdarzen d "
+        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
+        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
+        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
+        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
+        (numer,),
     ).fetchone()
-    return wiersz is not None
+    return None if wiersz is None else dzien_w_polsce(str(wiersz[0]))
+
+
+def _dzien_zlozenia(zlozono: str, zrodlo: str | None) -> date:
+    """Dzień złożenia: wysyłka programu zapisuje chwilę w UTC (Z), więc dzień liczy się w Polsce; wpis ręczny to data."""
+    return dzien_w_polsce(zlozono) if zrodlo == "program" else date.fromisoformat(zlozono[:10])
+
+
+def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.KorektaEwidencjiWdt) -> bool:
+    """Czy po wpisie dowodu do programu złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
+    Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Porównanie
+    idzie z dniem WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
+    niesie. Złożenie w tym samym dniu co wpis nie zamyka pozycji, bo program nie wie, czy było przed wpisem, czy po nim.
+    Bez wpisu w dzienniku pozycja zostaje."""
+    wpis = _dzien_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    if wpis is None:
+        return False
+    wiersze = conn.execute(
+        f"SELECT zlozono, zrodlo FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
+        "AND status <> 'odrzucone'",
+        (korekta.okres,),
+    ).fetchall()
+    return any(_dzien_zlozenia(str(zlozono), zrodlo) > wpis for zlozono, zrodlo in wiersze)
 
 
 def _pozycje_korekt_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:

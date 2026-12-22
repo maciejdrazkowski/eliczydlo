@@ -2005,12 +2005,55 @@ def test_korekta_ewidencji_znika_dopiero_po_zlozeniu_jpk_v7k_za_jej_miesiac(cfg_
     _wdt(cfg, conn)
     _dowod(conn, data="2027-06-10")
     assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 11))) == 1
+    # Złożenie liczy się od dnia wpisu dowodu (dziennik), a nie od zegara bazy: wpis ustawiam na dzień dowodu.
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET ts = '2027-06-10T09:00:00.000Z' "
+        "WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
+    )
+    conn.commit()
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-20", okres="2027-05")
     assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 21))) == 1
 
     zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-22", okres="2027-04")
     assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 23)) == []
+
+
+def test_korekta_ewidencji_porownuje_zlozenie_z_dniem_wpisu_dowodu_nie_z_datą_otrzymania(cfg_i_baza):
+    """SB3: dowód z 27.02.2027, plik za styczeń wysłany 28.02, a dowód wpisany do programu 1.03.2027 (dziennik
+    `rejestr_vat.przemieszczenie.dowod`). Plik z 28.02 jeszcze nie niesie 0 % dla tej dostawy, więc korekta zostaje.
+    Znika dopiero po złożeniu po wpisie (2.03). W dzienniku chwila zapisu to 1.03.2027 10:00 czasu polskiego, czyli
+    09:00 UTC; w teście ustawiam ją jawnie, bo zwykły zapis dziennika bierze zegar bazy."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    _dowod(conn, data="2027-02-27")
+    conn.execute(
+        "UPDATE dziennik_zdarzen SET ts = '2027-03-01T09:00:00.000Z' "
+        "WHERE operacja = 'rejestr_vat.przemieszczenie.dowod'"
+    )
+    conn.commit()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-02-28", okres="2027-01")
+    assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 3, 2))) == 1
+
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-03-02", okres="2027-01")
+    assert _korekty_ewidencji_skrzynki(conn, date(2027, 3, 3)) == []
+
+
+def test_korekta_ewidencji_bez_wpisu_dowodu_w_dzienniku_zostaje(cfg_i_baza):
+    """SB3: dowód jest w tabeli, ale nie ma wpisu dziennika, więc program nie wie, kiedy trafił do niego. Nie zgaduje:
+    pozycja zostaje także po złożeniu 2.03.2027."""
+    cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _wdt(cfg, conn, data="2027-01-15", wartosc="20000,00")
+    conn.execute(
+        "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+        "VALUES ((SELECT id FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = 'WEW/2027/0001'), "
+        "'2027-02-27', 'CMR 2027/0001')"
+    )
+    conn.commit()
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-03-02", okres="2027-01")
+    assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 3, 3))) == 1
 
 
 def test_kwartalny_dowod_przed_terminem_ewidencji_nie_daje_korekty(cfg_i_baza):
