@@ -608,6 +608,29 @@ def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
 @JDG
+def test_odmowa_niepelnej_zaliczki_zwalnia_token_i_zestaw_pelny_pod_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Zaliczka na połowę zamówienia odmawia przed zapisem, więc token zostaje zwolniony. Zestaw obu zaliczek
+    # pod tym samym tokenem ma zapisać przychód dwa razy po 500,00 zł netto, a nie oddać zapamiętaną odmowę.
+    pierwsza = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    druga = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "data_wykonania": "2026-09-10"}
+
+    odmowa = klient.post("/faktury-zaliczkowe/wykonanie", data={**dane, "zaliczka": str(pierwsza)})
+
+    assert "nie pokryła całości" in odmowa.text, odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+    poprawiona = klient.post("/faktury-zaliczkowe/wykonanie", data={**dane, "zaliczka": [str(pierwsza), str(druga)]})
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "1000.00 zł netto" in poprawiona.text, poprawiona.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 2
+
+
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
 def test_zestaw_dwoch_zaliczek_jednego_zamowienia_daje_przychod_razem(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
