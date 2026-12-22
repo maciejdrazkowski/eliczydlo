@@ -6,6 +6,7 @@ Druga wysyłka tego samego dnia to odmowa i zero nowych wpisów.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from decimal import Decimal
 
@@ -33,6 +34,11 @@ def test_zmiana_danych_zostawia_wpis_w_dzienniku(klient, csrf_sesji, baza_ksiego
     assert odp.status_code == 200
     assert "Wpisano zmianę danych z dnia 03.03.2027" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", OPERACJA) == przed + 1
+    # Termin w skrzynce liczy się z dziennika, nie z komunikatu: sprawdzamy datę zapisaną w wpisie.
+    dane_po = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC LIMIT 1", (OPERACJA,)
+    ).fetchone()[0]
+    assert json.loads(dane_po)["data_zmiany"] == "2027-03-03"
 
 
 def test_strona_pokazuje_liczbe_dni_zmiany_z_rejestru(klient, csrf_sesji, monkeypatch):

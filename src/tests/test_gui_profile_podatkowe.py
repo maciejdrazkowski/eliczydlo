@@ -1093,6 +1093,73 @@ def test_dialog_bez_formy_statusu_i_jpk_odmawia_z_lista_pol(qtbot, monkeypatch):
     assert dialog.result() != QDialog.DialogCode.Accepted
 
 
+def test_zawieszenie_z_ekranu_przekazuje_urlopy_pracownikow(qtbot, watek_gotowy, monkeypatch):
+    """Drugi formularz zawieszenia ma pole „Urlopy pracowników” i przekazuje je do tej samej usługi co CLI.
+    Bez tego pola JDG z pracownikiem na urlopie dostawała odmowę, mimo że art. 22 ust. 2 na to pozwala."""
+    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wywolania: list[dict] = []
+
+    def zapisz(cfg_, conn, *, kontekst, od_tekst, do_tekst, podstawa, urlopy_tekst=""):
+        wywolania.append({"urlopy_tekst": urlopy_tekst})
+        return 1
+
+    class _Dialog:
+        def __init__(self, parent=None) -> None:
+            pass
+
+        def exec(self) -> QDialog.DialogCode:
+            return QDialog.DialogCode.Accepted
+
+        def od(self) -> str:
+            return "2027-02-01"
+
+        def do(self) -> str | None:
+            return "2027-03-31"
+
+        def podstawa(self) -> str:
+            return "wniosek testowy"
+
+        def urlopy(self) -> str:
+            return "1=wychowawczy"
+
+    monkeypatch.setattr(ekran_profili, "_ZawieszenieDialog", _Dialog)
+    monkeypatch.setattr(polecenia, "zapisz_zawieszenie", zapisz)
+    ekran._zawies_dzialalnosc()
+    qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+    assert wywolania == [{"urlopy_tekst": "1=wychowawczy"}]
+
+
+def test_okno_wznawia_zaznaczony_okres_datą_wpisaną_przez_czlowieka(qtbot, watek_gotowy, monkeypatch):
+    """„Wznów zaznaczony okres…” pyta o pierwszy dzień wykonywania działalności i wysyła go do tej samej
+    usługi co CLI i strona. Program nie zgaduje daty wznowienia."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-06-30")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_zawieszen.selectRow(0)
+    assert ekran._przycisk_wznow_zawieszenie.isEnabled()
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_kw: ("2027-04-01", True))
+    ekran._wznow_zawieszenie()
+    qtbot.waitUntil(lambda: ekran._tabela_zawieszen.item(0, 2).text() == "2027-03-31", timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    assert [(z.od, z.do) for z in uslugi_zawieszenie.lista(conn)] == [
+        (date(2027, 2, 1), date(2027, 3, 31))
+    ]
+    conn.close()
+
+
 def _odpowiedzi_sposobu_z_dialogu(monkeypatch, **pola):
     """Dialog profilu z odpowiedziami o zaliczki, pośrednika, wpłaty ryczałtu i metodę kasową: każda inna niż domyślna,
     więc zapis bez nich nie wygląda jak zapis z nimi. Podmieniane są tylko gettery, które testy czytają."""

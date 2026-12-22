@@ -83,6 +83,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
+        "pobierz_skrzynke_pracy_z_kopii",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -229,7 +231,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_roznice_cit",
         "zaliczki_cit_bez_okresu",
         "pobierz_rozjazdy_sald",
-        "pobierz_skrzynke_pracy",
         "pobierz_slowniki_historii",
         "pobierz_sprawozdanie",
         "pobierz_srodki_trwale",
@@ -304,6 +305,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
+        # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
+        # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
+        # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
+        "pobierz_skrzynke_pracy",
     }
 )
 
@@ -559,6 +564,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_podatkowy",
     "zapisz_zawieszenie",
     "usun_zawieszenie",
+    "wznow_zawieszenie",
     "zapisz_postepowanie_podatkowe",
     "zakoncz_postepowanie_podatkowe",
     "zapisz_doreczenie_postepowania",
