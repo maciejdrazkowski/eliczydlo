@@ -208,14 +208,11 @@ def test_import_33a_k25_k26_i_imp_w_zakupie_przechodzi_xsd(cfg_i_baza):
         dowod="23PL123456789012ABC",
         nazwa_dostawcy="Shenzhen Parts Ltd",
         data_dopuszczenia=date(2026, 9, 5),
-        waluta="USD",
-        kwota=Decimal("2000"),
+        kwota=Decimal("7400"),
         stawka_vat="23",
         prawo_do_odliczenia="pelne",
-        kurs=Decimal("3.70"),
-        tabela_nbp="170/A/NBP/2026",
     )
-    # 2000 USD x 3,70 = 7400,00 zł; 23 % z 7400 = 1702,00 zł (K_26 = K_43).
+    # Podstawa 7400,00 zł z dokumentu celnego; 23 % z 7400 = 1702,00 zł (K_26 = K_43).
     assert (wynik.netto_pln, wynik.podatek_pln) == (Decimal("7400.00"), Decimal("1702.00"))
 
     dane = jpk_dane.zbierz(conn, _OKRES)

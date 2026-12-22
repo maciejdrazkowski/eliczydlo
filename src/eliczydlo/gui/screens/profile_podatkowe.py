@@ -203,6 +203,8 @@ class _ProfilDialog(QDialog):
         tekst_info: str | None,
         wykaz_urzedow: tuple[WpisUrzedu, ...],
         parent: QWidget | None = None,
+        *,
+        zmiana: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
@@ -231,6 +233,11 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
+        if zmiana:
+            # Przy zmianie profilu brak wyboru zostawia obecną odpowiedź.
+            self._wplaty_ryczaltu.setCurrentIndex(-1)
+            for pole in (self._wplaty_ryczaltu, self._zaliczki_sposob, self._posrednik):
+                pole.setPlaceholderText("bez zmian")
 
         # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
         # wyboru: program nie ma prawa zgadywać urzędu (reguła „Program nie
@@ -333,8 +340,10 @@ class _ProfilDialog(QDialog):
     def czestotliwosc_jpk(self) -> str:
         return str(self._czestotliwosc_jpk.currentData())
 
-    def wplaty_ryczaltu(self) -> str:
-        return str(self._wplaty_ryczaltu.currentData())
+    def wplaty_ryczaltu(self) -> str | None:
+        wybor = self._wplaty_ryczaltu.currentData()
+        return None if wybor is None else str(wybor)
+
     def zaliczki_sposob(self) -> str | None:
         # `None` = brak wyboru, czyli zaliczki miesięczne jak dotychczas.
         wybor = self._zaliczki_sposob.currentData()
@@ -1035,7 +1044,7 @@ class EkranProfilePodatkowe(QWidget):
             nip_urzedu=dialog.nip_urzedu(),
             wylaczenia_art113=dialog.wylaczenia_art113(),
             metoda_kasowa=dialog.metoda_kasowa(),
-            wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
+            wplaty_ryczaltu=dialog.wplaty_ryczaltu() or "miesieczna",
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
         )
@@ -1270,6 +1279,7 @@ class EkranProfilePodatkowe(QWidget):
             "deklaracji.",
             podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
+            zmiana=True,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

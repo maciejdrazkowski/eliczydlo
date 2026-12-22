@@ -209,15 +209,12 @@ def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, 
             "dowod": "23PL123456789012ABC",
             "dostawca": "Shenzhen Parts Ltd",
             "data_dopuszczenia": "2026-09-05",
-            "waluta": "USD",
-            "kwota": "2000",
+            "kwota": "7400",
             "stawka": "23",
             "odliczenie": "pelne",
-            "kurs": "3,70",
-            "tabela": "170/A/NBP/2026",
         },
     )
-    # 2000 USD x 3,70 = 7400,00 zł; 23 % = 1702,00 zł.
+    # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
     assert "Import zapisany w okresie 2026-09: podstawa 7400.00 zł, VAT 1702.00 zł, do odliczenia 1702.00 zł (K_43)." in odp.text
     wiersz = baza_ksiegowa.execute(
         "SELECT rodzaj, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"

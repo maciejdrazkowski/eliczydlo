@@ -619,7 +619,7 @@ def _baza_do_wystawienia(repo: Path, capsys) -> None:
     warunek wstępny księgowania przez CLI w świeżej bazie (wzorzec
     `test_cli_faktury_wystaw_ostrzezenie_bialej_listy`)."""
     assert _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
         "--iban", IBAN_WLASNY, "--domyslny",
     ) == 0
     assert _uruchom(
@@ -1094,7 +1094,7 @@ def test_plan_lista_podglad_odrzuc_przez_cli(repo, capsys):
 
 def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
     assert _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
         "--iban", IBAN_WLASNY, "--domyslny",
     ) == 0
     assert _uruchom(

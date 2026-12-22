@@ -1044,7 +1044,7 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
     # spółki — stąd osobno, przed pomiarem katalogu eksportu.
     z_configiem(
         "bank rachunek dodaj",
-        "bank", "rachunek", "dodaj",
+        "bank", "rachunek", "dodaj", "--waluta", "PLN",
         "--nazwa", "Odbiorcza sp. z o.o.",
         "--iban", _IBAN_CLI,
         "--domyslny",

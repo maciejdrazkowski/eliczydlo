@@ -57,7 +57,7 @@ def _polacz(repo: Path):
 
 def _bootstrap(repo: Path) -> None:
     """Zakłada bazę tą samą drogą co CLI, zanim cokolwiek zostanie dopisane."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
 
 
 def _przygotuj_podatek(repo: Path) -> int:

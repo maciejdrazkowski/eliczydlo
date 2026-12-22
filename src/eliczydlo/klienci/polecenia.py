@@ -3300,7 +3300,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
-    wplaty_ryczaltu: str = "miesieczna",
+    wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:
@@ -11370,11 +11370,8 @@ def zapisz_import_ue(
     dowod: str,
     nazwa_dostawcy: str,
     data_dopuszczenia: str,
-    waluta: str,
     kwota: str,
     stawka_vat: str,
-    kurs: str | None,
-    tabela_nbp: str | None,
     odliczenie: str | None,
     *,
     kontekst: Kontekst,
@@ -11386,12 +11383,9 @@ def zapisz_import_ue(
         dowod=dowod,
         nazwa_dostawcy=nazwa_dostawcy,
         data_dopuszczenia=data_dopuszczenia,
-        waluta=waluta,
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
-        kurs=kurs,
-        tabela_nbp=tabela_nbp,
     )
 
 

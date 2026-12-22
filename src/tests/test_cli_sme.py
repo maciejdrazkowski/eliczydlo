@@ -76,7 +76,7 @@ def _wystaw_sme(repo: Path, kraj: str = "DE") -> int:
 
 
 def _przygotuj_firme(repo: Path) -> None:
-    _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny")
+    _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny")
     _uruchom(repo, "kpir", "remanent", "--rok", "2027", "--data", "2027-01-01", "--wartosc", "0", "--spis-pusty")
 
 

@@ -2273,7 +2273,7 @@ def zaplanuj_zmiane_profilu(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
-    wplaty_ryczaltu: str = "miesieczna",
+    wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
 ) -> WynikZapisuProfilu:

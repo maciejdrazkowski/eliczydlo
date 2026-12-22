@@ -216,10 +216,7 @@ def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, po
         ("dowod", "23PL123456789012ABC"),
         ("dostawca", "Shenzhen Parts Ltd"),
         ("data_dopuszczenia", "2026-09-05"),
-        ("waluta", "EUR"),
-        ("kwota", "1000"),
-        ("kurs", "4,30"),
-        ("tabela", "173/A/NBP/2026"),
+        ("kwota", "4300"),
     ):
         pola[nazwa].setText(tekst)
     ekran._import.stawka.setCurrentIndex(ekran._import.stawka.findText("23"))
@@ -228,7 +225,7 @@ def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, po
     with pomost_zadan.czekaj_na(qtbot, _POL_IMPORT, timeout=5000):
         ekran.zapisz_import()
 
-    # 1000 EUR x 4,30 = 4300,00 zł (podstawa, K_25 i K_42); 23 % z 4300 = 989,00 zł (VAT, K_26 i K_43).
+    # Podstawa 4300,00 zł z dokumentu celnego (K_25 i K_42); 23 % z 4300 = 989,00 zł (VAT, K_26 i K_43).
     assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
     assert _wiersze(
         tmp_path / "test.db",

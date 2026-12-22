@@ -444,7 +444,7 @@ def zaplanuj(
     nip_urzedu: str = Form(""),
     wylaczenia_art113: str = Form(""),
     metoda_kasowa: str = Form(""),
-    wplaty_ryczaltu: str = Form("miesieczna"),
+    wplaty_ryczaltu: str = Form(""),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
 ) -> Response:
@@ -470,7 +470,7 @@ def zaplanuj(
             nip_urzedu=nip_urzedu.strip() or None,
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
-            wplaty_ryczaltu=wplaty_ryczaltu,
+            wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
         )

@@ -106,15 +106,12 @@ def test_nabycie_import_z_wiersza_polecen_idzie_do_k25_k26(repo, capsys):
         "--dowod", "23PL123456789012ABC",
         "--dostawca", "Shenzhen Parts Ltd",
         "--data-dopuszczenia", "2026-09-05",
-        "--waluta", "USD",
-        "--kwota", "2000",
+        "--kwota", "7400",
         "--stawka", "23",
         "--odliczenie", "pelne",
-        "--kurs", "3,70",
-        "--tabela", "170/A/NBP/2026",
     ]
     assert _uruchom(repo, *argv) == 0
-    # 2000 USD x 3,70 = 7400,00 zł; 23 % = 1702,00 zł.
+    # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
     wyjscie = capsys.readouterr().out
     assert "7400.00 zł (K_25, K_42)" in wyjscie
     assert "1702.00 zł (K_26), do odliczenia 1702.00 zł (K_43)" in wyjscie
@@ -148,12 +145,9 @@ def test_nabycie_odliczenie_uzupelnia_prawo_wiersza(repo, capsys):
         "--dowod", "23PL123456789012ABC",
         "--dostawca", "Shenzhen Parts Ltd",
         "--data-dopuszczenia", "2026-09-05",
-        "--waluta", "USD",
-        "--kwota", "2000",
+        "--kwota", "7400",
         "--stawka", "23",
         "--odliczenie", "pelne",
-        "--kurs", "3,70",
-        "--tabela", "170/A/NBP/2026",
     ]
     assert _uruchom(repo, *argv_zapis) == 0
     capsys.readouterr()

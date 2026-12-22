@@ -304,17 +304,15 @@ def zapisz_import(
     dowod: str,
     nazwa_dostawcy: str,
     data_dopuszczenia: date,
-    waluta: str,
     kwota: Decimal,
     stawka_vat: str,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
-    kurs: Decimal | None = None,
-    tabela_nbp: str | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
-    `kwota` to podstawa opodatkowania z dokumentu celnego (wartość celna z cłem),
+    `kwota` to podstawa opodatkowania w złotych z dokumentu celnego (wartość celna z cłem). Kursu nie ma:
+    walutę przelicza się według przepisów celnych (art. 31a ust. 3), a nie po kursie średnim NBP.
     `dowod` to numer zgłoszenia celnego. Okres rozliczenia wynika z dnia
     dopuszczenia towaru, a ten dzień wpisuje użytkownik z dokumentu celnego."""
     return _zapisz(
@@ -326,11 +324,11 @@ def zapisz_import(
         dowod=dowod,
         data_wystawienia=data_dopuszczenia,
         data_obowiazku=data_dopuszczenia,
-        waluta=waluta,
+        waluta="PLN",
         kwota=kwota,
         stawka_vat=stawka_vat,
-        kurs=kurs,
-        tabela_nbp=tabela_nbp,
+        kurs=None,
+        tabela_nbp=None,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
     )

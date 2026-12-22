@@ -234,12 +234,9 @@ def nabycie_import(
     dowod: str = Form(""),
     dostawca: str = Form(""),
     data_dopuszczenia: str = Form(""),
-    waluta: str = Form(""),
     kwota: str = Form(""),
     stawka: str = Form("23"),
     odliczenie: str = Form(""),
-    kurs: str = Form(""),
-    tabela: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_import_ue(
@@ -248,11 +245,8 @@ def nabycie_import(
             dowod,
             dostawca,
             data_dopuszczenia,
-            waluta,
             kwota,
             stawka,
-            kurs or None,
-            tabela or None,
             odliczenie or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
         )

@@ -151,9 +151,7 @@
     <input type="text" id="imp-dostawca" name="dostawca" required>
     <label for="imp-data">Data dopuszczenia (RRRR-MM-DD)</label>
     <input type="text" id="imp-data" name="data_dopuszczenia" required>
-    <label for="imp-waluta">Waluta (kod ISO)</label>
-    <input type="text" id="imp-waluta" name="waluta" maxlength="3" required>
-    <label for="imp-kwota">Podstawa w walucie</label>
+    <label for="imp-kwota">Podstawa w złotych z dokumentu celnego</label>
     <input type="text" id="imp-kwota" name="kwota" inputmode="decimal" required>
     <label for="imp-stawka">Stawka VAT</label>
     <select id="imp-stawka" name="stawka">
@@ -167,10 +165,6 @@
       <option value="proporcja-art90">proporcja z art. 90</option>
       <option value="brak">brak prawa (art. 88)</option>
     </select>
-    <label for="imp-kurs">Kurs NBP (poza PLN)</label>
-    <input type="text" id="imp-kurs" name="kurs" inputmode="decimal">
-    <label for="imp-tabela">Numer tabeli NBP (np. 170/A/NBP/2026)</label>
-    <input type="text" id="imp-tabela" name="tabela">
     <button type="submit">Zapisz import</button>
   </form>
 </section>

@@ -60,7 +60,7 @@ def _rachunek(repo: Path, rachunek_id: int) -> tuple:
 
 
 def test_dodaj_zapisuje_rachunek_z_nipem_firmy_dociagnietym_z_cfg(repo, capsys):
-    kod = _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1)
+    kod = _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1)
 
     assert kod == 0
     assert "dodany do kartoteki" in capsys.readouterr().out
@@ -70,7 +70,7 @@ def test_dodaj_zapisuje_rachunek_z_nipem_firmy_dociagnietym_z_cfg(repo, capsys):
 
 def test_dodaj_z_domyslny_ustawia_flage_od_razu(repo, capsys):
     kod = _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1, "--domyslny"
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1, "--domyslny"
     )
 
     assert kod == 0
@@ -79,7 +79,7 @@ def test_dodaj_z_domyslny_ustawia_flage_od_razu(repo, capsys):
 
 def test_dodaj_zly_iban_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys):
     kod = _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_ZLA_SUMA
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_ZLA_SUMA
     )
 
     assert kod == 1
@@ -87,8 +87,8 @@ def test_dodaj_zly_iban_konczy_sie_bledem_a_nie_tracebackiem(repo, capsys):
 
 
 def test_ustaw_domyslny_przelacza_flage(repo, capsys):
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1) == 0
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "bank", "rachunek", "ustaw-domyslny", "--id", "2")
@@ -110,7 +110,7 @@ def test_dodac_a_potem_wystawic_fakture_juz_sie_da(repo, capsys):
     """Sedno: bez rachunku domyślnego `faktury wystaw` odmawia;
     po `bank rachunek dodaj --domyslny` droga jest otwarta."""
     kod = _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1, "--domyslny"
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1, "--domyslny"
     )
     assert kod == 0
     wiersz = _rachunek(repo, 1)
@@ -160,7 +160,7 @@ def test_lista_pustej_kartoteki_wypisuje_przyjazny_komunikat(repo, capsys):
 
 
 def test_lista_wypisuje_dodany_rachunek_jako_aktywny(repo, capsys):
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_OK_1) == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "bank", "rachunek", "lista")
@@ -178,8 +178,8 @@ def test_dezaktywuj_rachunek_niedomyslny_znika_z_listy_aktywnych(repo, capsys):
     bazie — sprawdza to `test_dezaktywacja_nie_usuwa_wiersza_z_bazy`
     obok), ale `bank rachunek lista`, jedyny sposób, w jaki właściciel
     ogląda kartotekę, przestaje go pokazywać jako aktywny."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "bank", "rachunek", "dezaktywuj", "--id", "2", "--powod", "rachunek zamknięty w banku")
@@ -202,8 +202,8 @@ def test_dezaktywacja_nie_usuwa_wiersza_z_bazy(repo, capsys):
     `rachunek_bankowy`, tylko `aktywny` spada do 0 — nigdy `DELETE`
     (sprawdzone w `bank/rachunki.py::dezaktywuj_rachunek`, nie
     założone z docstringu)."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
     capsys.readouterr()
 
     assert _uruchom(repo, "bank", "rachunek", "dezaktywuj", "--id", "2", "--powod", "test") == 0
@@ -221,7 +221,7 @@ def test_dezaktywuj_rachunek_domyslny_odmawia(repo, capsys):
     odmawia tego PRZED zapisem (sprawdzone w kodzie, nie założone) —
     CLI ma tylko przepuścić `BankError` jako `BŁĄD:`, nie
     duplikować reguły."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "bank", "rachunek", "dezaktywuj", "--id", "1", "--powod", "test")
@@ -232,7 +232,7 @@ def test_dezaktywuj_rachunek_domyslny_odmawia(repo, capsys):
 
 
 def test_dezaktywuj_pustego_powodu_odmawia(repo, capsys):
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1) == 0
     capsys.readouterr()
 
     kod = _uruchom(repo, "bank", "rachunek", "dezaktywuj", "--id", "1", "--powod", "")
@@ -256,7 +256,7 @@ def test_faktura_wystawiona_przed_dezaktywacja_niesie_iban_mimo_niej(repo, capsy
     referencja do żywego wiersza kartoteki — dezaktywacja rachunku
     (po przełączeniu domyślnego na inny) nie może cofnąć się i
     zmienić numeru na już wydrukowanej fakturze."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "A", "--iban", _IBAN_OK_1, "--domyslny") == 0
     assert _uruchom(
         repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01", "--wartosc", "0",
         "--spis-pusty"
@@ -267,7 +267,7 @@ def test_faktura_wystawiona_przed_dezaktywacja_niesie_iban_mimo_niej(repo, capsy
 
     # Przełącz domyślny na nowy rachunek, żeby dezaktywacja A-ka
     # (już nie-domyślnego) w ogóle mogła się udać.
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "B", "--iban", _IBAN_OK_2) == 0
     assert _uruchom(repo, "bank", "rachunek", "ustaw-domyslny", "--id", "2") == 0
     capsys.readouterr()
 

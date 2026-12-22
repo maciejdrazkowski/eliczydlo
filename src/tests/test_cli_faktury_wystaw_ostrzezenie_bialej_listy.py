@@ -110,7 +110,7 @@ def test_ostrzezenie_bialej_listy_trafia_na_terminal_bez_wewnetrznego_print(repo
     `wystaw` (usuniętemu w tej zmianie)."""
     assert (
         _uruchom(
-            repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+            repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
             "--iban", _IBAN_WLASNY, "--domyslny",
         )
         == 0

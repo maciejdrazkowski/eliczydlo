@@ -386,7 +386,7 @@ def zaplanuj_zmiane(
     nip_urzedu: str | None = None,
     wylaczenia_art113: tuple[str, ...] | None = None,
     metoda_kasowa: bool | None = None,
-    wplaty_ryczaltu: str = "miesieczna",
+    wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
 ) -> int:
@@ -406,9 +406,18 @@ def zaplanuj_zmiane(
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
-            "SELECT id, obowiazuje_od, status_vat, czestotliwosc_jpk FROM profil_podatkowy "
-            "WHERE obowiazuje_do IS NULL"
+            "SELECT id, obowiazuje_od, status_vat, czestotliwosc_jpk, forma_opodatkowania, wplaty_ryczaltu, "
+            "zaliczki_sposob, posrednik_art2pkt25b FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
         ).fetchone()
+        # Brak odpowiedzi to „bez zmian”: sposób wpłat obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b
+        # ustawy o ryczałcie), więc zmiana urzędu w środku roku nie może go po cichu przestawić na miesięczny.
+        if otwarty is not None:
+            if wplaty_ryczaltu is None and forma_opodatkowania == otwarty["forma_opodatkowania"]:
+                wplaty_ryczaltu = otwarty["wplaty_ryczaltu"]
+            if zaliczki_sposob is None and "ryczalt" not in (forma_opodatkowania, otwarty["forma_opodatkowania"]):
+                zaliczki_sposob = otwarty["zaliczki_sposob"]
+            if posrednik_art2pkt25b is None and otwarty["posrednik_art2pkt25b"] is not None:
+                posrednik_art2pkt25b = bool(otwarty["posrednik_art2pkt25b"])
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
@@ -443,7 +452,7 @@ def zaplanuj_zmiane(
             nip_urzedu=nip_urzedu,
             wylaczenia_art113=wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
-            wplaty_ryczaltu=wplaty_ryczaltu,
+            wplaty_ryczaltu=wplaty_ryczaltu or "miesieczna",
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
         )

@@ -64,7 +64,7 @@ def spolka(tmp_path: Path) -> Path:
     # Bez domyślnego rachunku własnego `faktury.wystaw` odmawia obu
     # formom prawnym (`FakturyError`, brak domyślnego rachunku) — warunek wstępny
     # wystawienia, bez związku z torem księgowym.
-    assert main(["--config", str(plik), "bank", "rachunek", "dodaj",
+    assert main(["--config", str(plik), "bank", "rachunek", "dodaj", "--waluta", "PLN",
                  "--nazwa", "Testowa sp. z o.o.",
                  "--iban", _IBAN_WLASNY, "--domyslny"]) == 0
     return plik

@@ -103,7 +103,7 @@ def _wystaw_fakture_offline(repo: Path) -> int:
 
 def test_odmowa_limitu_vat_trafia_na_terminal_i_nie_rezerwuje_numeru(repo, capsys):
     _uruchom(
-        repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa",
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
         "--iban", _IBAN_WLASNY, "--domyslny",
     )
     # Księgowanie przychodu z faktury wymaga remanentu początkowego jako

@@ -707,7 +707,7 @@ class EkranCit(QWidget):
         if not ok:
             return
         odpowiedzi: dict[str, str] = {"naped": "", "emisja_co2_tekst": "", "wartosc_tekst": "", "czesc_tekst": ""}
-        pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt netto (zł)"),
+        pytania = [("data_tekst", "Data ujęcia (RRRR-MM-DD)"), ("kwota_tekst", "Koszt: netto z VAT nieodliczonym (zł)"),
                    ("opis", "Opis")]
         if rodzaj == "leasing":
             pytania += [("wartosc_tekst", "Wartość samochodu (zł)"),

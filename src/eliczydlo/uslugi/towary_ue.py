@@ -86,14 +86,11 @@ def zapisz_import(
     dowod: str,
     nazwa_dostawcy: str,
     data_dopuszczenia: str,
-    waluta: str,
     kwota: str,
     stawka_vat: str,
     odliczenie: str | None,
-    kurs: str | None = None,
-    tabela_nbp: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
-    """Import towarów rozliczany w deklaracji: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
+    """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
         prawo, proporcja = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
@@ -102,13 +99,10 @@ def zapisz_import(
             dowod=dowod,
             nazwa_dostawcy=nazwa_dostawcy,
             data_dopuszczenia=dopuszczenie,
-            waluta=waluta,
             kwota=parsuj_kwote(kwota),
             stawka_vat=stawka_vat,
             prawo_do_odliczenia=prawo,
             proporcja=proporcja,
-            kurs=_opcjonalna_kwota(kurs),
-            tabela_nbp=tabela_nbp,
         )
 
 

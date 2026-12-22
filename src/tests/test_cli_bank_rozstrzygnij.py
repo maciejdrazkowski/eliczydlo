@@ -56,7 +56,7 @@ def _przygotuj_pozycje_niepewna(repo: Path) -> tuple[int, int]:
     `test_bank_dopasowanie.py` — `bank import-mt940`/`import-csv`
     testują parsowanie plików, nie to tutaj. Zwraca (faktura_id,
     pozycja_id)."""
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
 
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
@@ -124,7 +124,7 @@ def test_rozstrzygnij_brak_dopasowania_zapisuje_rozstrzygniecie(repo, capsys):
 
 
 def test_rozstrzygnij_nieznana_pozycja_konczy_sie_bledem(repo, capsys):
-    _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN)
+    _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN)
     capsys.readouterr()
 
     kod = _uruchom(
@@ -142,7 +142,7 @@ def test_rozstrzygnij_zagraniczna_zaplata_bez_kursu_odmawia_z_kursem_zapisuje_ro
     from eliczydlo.kpir import model as kpir_model
     from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja
 
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -200,7 +200,7 @@ def test_rozstrzygnij_zakup_z_mpp_bez_odpowiedzi_odmawia_a_z_odpowiedzia_zapisuj
     Z `--mpp nie` zapisuje znacznik 0, który rodzi pozycję skrzynki (art. 108a ust. 7 VAT)."""
     from tests.test_bank_zaplata_mpp import _platnosc, _zakup
 
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:
@@ -254,7 +254,7 @@ def test_rozstrzygnij_zaplata_z_rachunku_pln_bierze_kwote_waluty_z_cli(repo, cap
     from eliczydlo.kpir import model as kpir_model
     from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja
 
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
     cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
     conn = db.polacz(cfg.sciezka("baza_danych"))
     try:

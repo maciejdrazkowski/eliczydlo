@@ -140,7 +140,8 @@ def zapisz_podstawe(
     """Zapisuje dochody z zeznań wpisane przez człowieka i wpis w dzienniku.
 
     Co najmniej jedna kwota musi być podana, a każda, jeśli jest, nie może być ujemna:
-    ujemny dochód z zeznania oznaczałby stratę, której ta podstawa nie obsługuje."""
+    ujemny dochód z zeznania oznaczałby stratę, której ta podstawa nie obsługuje.
+    Kwota niepodana zostaje taka, jaka była."""
     if dochod_r1 is None and dochod_r2 is None:
         raise NieprawidloweDaneError(
             f"Podaj dochód z zeznania złożonego w {rok - 1} (za {rok - 2}, --dochod-r1) albo z zeznania "
@@ -162,8 +163,9 @@ def zapisz_podstawe(
         conn.execute(
             "INSERT INTO zaliczka_uproszczona_podstawa (rok_podatkowy, dochod_r1, dochod_r2) "
             "VALUES (?, ?, ?) "
-            "ON CONFLICT (rok_podatkowy) DO UPDATE SET dochod_r1 = excluded.dochod_r1, "
-            "dochod_r2 = excluded.dochod_r2, wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            "ON CONFLICT (rok_podatkowy) DO UPDATE SET "
+            "dochod_r1 = COALESCE(excluded.dochod_r1, dochod_r1), "
+            "dochod_r2 = COALESCE(excluded.dochod_r2, dochod_r2), wpisano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
             (
                 rok,
                 None if dochod_r1 is None else str(dochod_r1),

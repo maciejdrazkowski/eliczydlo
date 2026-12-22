@@ -27,7 +27,7 @@
       {{ pole("wlasciciel_nazwa", "Nazwa właściciela", nazwa_firmy) }}
       {{ pole("iban", "IBAN") }}
       {{ pole("nazwa_banku", "Nazwa banku", wymagane=False) }}
-      {{ pole("waluta", "Waluta", "PLN") }}
+      {{ pole("waluta", "Waluta (ISO 4217)", podpowiedz="np. PLN albo EUR") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="domyslny" value="1"> Ustaw od razu jako rachunek domyślny</label></p>
     {% endcall %}
   </details>

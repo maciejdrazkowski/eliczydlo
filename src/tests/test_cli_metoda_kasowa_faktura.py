@@ -83,7 +83,7 @@ def _wystaw_fakture_offline(repo: Path) -> int:
 
 
 def test_cli_metoda_kasowa_tak_odmawia_fakture_bez_wpisu_nabywcy_w_wykazie(repo, capsys):
-    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN_WLASNY, "--domyslny") == 0
     assert _uruchom(repo, "podatki", "profil", "ustaw-metode-kasowa", "--id", "1", "--metoda-kasowa", "tak") == 0
     assert "metodę kasową w profilu nr 1: tak" in capsys.readouterr().out
 

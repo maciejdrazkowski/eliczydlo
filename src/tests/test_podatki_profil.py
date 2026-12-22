@@ -107,6 +107,18 @@ def test_zaplanuj_zmiane_domyka_poprzedni_dniem_wczesniejszym(tmp_path, conn):
     assert nowy.forma_opodatkowania == "skala"
 
 
+def test_zaplanuj_zmiane_bez_odpowiedzi_zostawia_sposob_wplat_i_posrednika(conn):
+    # Zmiana urzędu w środku roku nie przestawia po cichu zaliczek kwartalnych na miesięczne.
+    zmiana = dict(status_vat="czynny", czestotliwosc_jpk="miesieczna", kod_urzedu_skarbowego="1435", nazwa_urzedu="US", adres_urzedu="X")
+    profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne",
+        posrednik_art2pkt25b=True, **zmiana,
+    )
+    nowy_id = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 5, 1), forma_opodatkowania="liniowy", **zmiana)
+    nowy = next(p for p in profil.lista(conn) if p.id == nowy_id)
+    assert (nowy.zaliczki_sposob, nowy.posrednik_art2pkt25b) == ("kwartalne", True)
+
+
 def test_zaplanuj_zmiane_bez_otwartego_profilu_po_prostu_zaklada(tmp_path, conn):
     nowy_id = profil.zaplanuj_zmiane(
         conn,

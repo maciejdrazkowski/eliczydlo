@@ -57,7 +57,7 @@ def spolka(tmp_path: Path) -> Path:
     main(["--config", str(plik), "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", _START.isoformat()])
     assert main(["--config", str(plik), "ksiegi", "konto", "zasiej",
                  "--od", _START.isoformat()]) == 0
-    assert main(["--config", str(plik), "bank", "rachunek", "dodaj",
+    assert main(["--config", str(plik), "bank", "rachunek", "dodaj", "--waluta", "PLN",
                  "--nazwa", "Testowa sp. z o.o.",
                  "--iban", _IBAN_WLASNY, "--domyslny"]) == 0
     assert main(["--config", str(plik), "vat-spolki", "ustal",

@@ -40,7 +40,7 @@ def jdg(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     plik = tmp_path / "config.toml"
-    assert main(["--config", str(plik), "bank", "rachunek", "dodaj", "--nazwa", "Jan Kowalski",
+    assert main(["--config", str(plik), "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Jan Kowalski",
                  "--iban", _IBAN_WLASNY, "--domyslny"]) == 0
     # Księgowanie przychodu z faktury wymaga remanentu początkowego jako pozycji nr 1 księgi.
     assert main(["--config", str(plik), "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
