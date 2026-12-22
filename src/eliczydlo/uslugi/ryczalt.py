@@ -19,7 +19,7 @@ import json
 import os
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -66,7 +66,8 @@ _FORMA_RYCZALT = "ryczalt"
 #: Limit przychodu roku poprzedniego, do którego wolno wpłacać ryczałt co kwartał (art. 21 ust. 1b).
 _LIMIT_WPLAT_KWARTALNYCH_EURO = Decimal("200000")
 _KOLUMNY_WIERSZA = (
-    "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, podmiot_powiazany"
+    "id, data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id, podmiot_powiazany, "
+    "najem_prywatny"
 )
 
 
@@ -85,6 +86,9 @@ class PrzychodRyczaltu:
     korygowany_id: int | None
     #: Przychód od podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b i pkt 4 od 2027 r.).
     podmiot_powiazany: bool
+    #: Najem prywatny (art. 6 ust. 1a) z punktu 4. `None` dla innych punktów i dla wpisów
+    #: punktu 4 sprzed migracji 0252, których cechy program nie zna.
+    najem_prywatny: bool | None
 
 
 @dataclass(frozen=True)
@@ -142,6 +146,22 @@ def _sprawdz_kwote(kwota: Decimal, czego: str) -> Decimal:
             f"Kwota {czego} ma więcej niż dwa miejsca po przecinku.", kod="ryczalt.kwota_za_dokladna"
         )
     return kwota.quantize(_GROSZ)
+
+
+def _sprawdz_cechy_najmu(punkt: str, najem_prywatny: bool | None) -> None:
+    """Punkt 4 wymaga cechy najmu prywatnego, bo od niej zależy odliczenie składki (art. 11 ust. 1a)
+    i próg składki zdrowotnej. Program nie zgaduje, czy wpis to najem, czy działalność."""
+    if punkt == podatki_ryczalt.PUNKT_PROGOWY and najem_prywatny is None:
+        raise NieprawidloweDaneError(
+            "Punkt 4 obejmuje najem prywatny (art. 6 ust. 1a) i działalność (lit. b-g). "
+            "Podaj, czy to najem prywatny: tak albo nie.",
+            kod="ryczalt.najem_brak_cechy",
+        )
+    if punkt != podatki_ryczalt.PUNKT_PROGOWY and najem_prywatny is not None:
+        raise NieprawidloweDaneError(
+            f"Cecha najmu prywatnego dotyczy punktu 4, a wpis ma punkt {punkt}.",
+            kod="ryczalt.najem_nie_dotyczy",
+        )
 
 
 def _sprawdz_wpis(kwota: Decimal, numer_dowodu: str, czego: str) -> tuple[Decimal, str]:
@@ -202,6 +222,7 @@ def _z_wiersza(r: tuple[Any, ...]) -> PrzychodRyczaltu:
         stawka_procent=str(r[6]),
         korygowany_id=None if korygowany is None else int(korygowany),
         podmiot_powiazany=bool(int(r[8])),
+        najem_prywatny=None if r[9] is None else bool(int(r[9])),
     )
 
 
@@ -216,13 +237,14 @@ def _wstaw_wiersz(
     stawka_procent: str,
     korygowany_id: int | None,
     podmiot_powiazany: bool,
+    najem_prywatny: bool | None,
 ) -> int:
     cur = conn.execute(
         """
         INSERT INTO ryczalt_przychod
             (data_wpisu, data_uzyskania, numer_dowodu, kwota, punkt, stawka_procent, korygowany_id,
-             podmiot_powiazany)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             podmiot_powiazany, najem_prywatny)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             data_wpisu.isoformat(),
@@ -233,6 +255,7 @@ def _wstaw_wiersz(
             stawka_procent,
             korygowany_id,
             int(podmiot_powiazany),
+            None if najem_prywatny is None else int(najem_prywatny),
         ),
     )
     return wymagany_lastrowid(cur)
@@ -299,12 +322,14 @@ def dodaj_przychod(
     data_wpisu: date,
     dzisiaj: date,
     podmiot_powiazany: bool = False,
+    najem_prywatny: bool | None = None,
 ) -> PrzychodRyczaltu:
     """Dopisuje przychód do ewidencji. Odmawia przed zapisem, gdy punkt jest poza tą
     wersją (8), kwota lub numer dowodu są złe, data wpisu jest z przyszłości,
     data uzyskania jest po dacie wpisu, flaga podmiotu powiązanego nie pasuje do punktu,
     wpis punktu 4 przekracza próg albo profil nie ma formy ryczałtu."""
     punkt_znormalny = punkt.strip().lower()
+    _sprawdz_cechy_najmu(punkt_znormalny, najem_prywatny)
     kwota, numer = _sprawdz_wpis(kwota, numer_dowodu, "przychodu")
     _sprawdz_daty(data_uzyskania=data_uzyskania, data_wpisu=data_wpisu, dzisiaj=dzisiaj)
     stawka = _stawka_wpisu_z_bazy(
@@ -329,6 +354,7 @@ def dodaj_przychod(
                 stawka_procent=stawka_tekst,
                 korygowany_id=None,
                 podmiot_powiazany=podmiot_powiazany,
+                najem_prywatny=najem_prywatny,
             )
             dziennik.zapisz(
                 conn,
@@ -353,6 +379,7 @@ def dodaj_przychod(
         stawka_procent=stawka_tekst,
         korygowany_id=None,
         podmiot_powiazany=podmiot_powiazany,
+        najem_prywatny=najem_prywatny,
     )
 
 
@@ -421,6 +448,7 @@ def skoryguj_przychod(
             punkt = wpis.punkt
             stawka = wpis.stawka_procent
             powiazany = wpis.podmiot_powiazany
+            najem = wpis.najem_prywatny
             if punkt == podatki_ryczalt.PUNKT_PROGOWY:
                 _sprawdz_kolejnosc_pkt_4(conn, data_uzyskania)
             id_korekty = _wstaw_wiersz(
@@ -433,6 +461,7 @@ def skoryguj_przychod(
                 stawka_procent=stawka,
                 korygowany_id=id_wpisu,
                 podmiot_powiazany=powiazany,
+                najem_prywatny=najem,
             )
             dziennik.zapisz(
                 conn,
@@ -456,7 +485,54 @@ def skoryguj_przychod(
         stawka_procent=stawka,
         korygowany_id=id_wpisu,
         podmiot_powiazany=powiazany,
+        najem_prywatny=najem,
     )
+
+
+def etykieta_najmu(wpis: PrzychodRyczaltu) -> str:
+    """Kolumna cechy najmu w liście wpisów okna i strony. Cechę ma tylko punkt 4 (art. 6 ust. 1a);
+    wpis punktu 4 sprzed migracji 0252 pokazuje "nieustalona", bo program jej nie zna i nie zgaduje."""
+    if wpis.punkt != podatki_ryczalt.PUNKT_PROGOWY:
+        return ""
+    if wpis.najem_prywatny is None:
+        return "nieustalona"
+    return "najem prywatny" if wpis.najem_prywatny else "działalność"
+
+
+def ustaw_najem_prywatny(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, najem_prywatny: bool
+) -> PrzychodRyczaltu:
+    """Ustala cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252, której program nie zna.
+    Wpis z ustaloną cechą nie zmienia się: odmawia, gdy cecha już jest, i gdy wpis ma inny punkt.
+    Zmiana cechy zapisanego wpisu to sprawa księgi, nie edycji. Zwraca wpis po zapisie."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            wpis = _wpis_o_id(conn, id_wpisu)
+            if wpis is None:
+                raise NieprawidloweDaneError(
+                    f"Nie ma wpisu nr {id_wpisu} w ewidencji ryczałtu.", kod="ryczalt.korekta_brak_wpisu"
+                )
+            if wpis.punkt != podatki_ryczalt.PUNKT_PROGOWY:
+                raise NieprawidloweDaneError(
+                    f"Cecha najmu prywatnego dotyczy punktu 4, a wpis nr {id_wpisu} ma punkt {wpis.punkt}.",
+                    kod="ryczalt.najem_nie_dotyczy",
+                )
+            if wpis.najem_prywatny is not None:
+                raise NieprawidloweDaneError(
+                    f"Wpis nr {id_wpisu} ma już ustaloną cechę najmu prywatnego.", kod="ryczalt.najem_ustalony"
+                )
+            conn.execute(
+                "UPDATE ryczalt_przychod SET najem_prywatny = ? WHERE id = ?",
+                (int(najem_prywatny), id_wpisu),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="ryczalt_najem_ustal",
+                encja="ryczalt_przychod",
+                encja_id=id_wpisu,
+                dane_po={"najem_prywatny": "tak" if najem_prywatny else "nie"},
+            )
+            return replace(wpis, najem_prywatny=najem_prywatny)
 
 
 def _wiersze(conn: sqlite3.Connection, od: date, do: date) -> tuple[PrzychodRyczaltu, ...]:
@@ -743,6 +819,9 @@ class SkladkaZdrowotnaRyczaltu:
     miesiac: str
     #: Przychody roku od 1 stycznia do końca miesiąca; od nich liczy się składka (art. 81 ust. 2f).
     przychod_narastajaco: Decimal
+    #: Podstawa progu: przychody z działalności bez najmu prywatnego, pomniejszone o składki społeczne
+    #: zapłacone (art. 81 ust. 2g). Od niej liczy się składka i idzie do DRA.
+    przychod_do_progu: Decimal
     #: Podstawa wymiaru (procent przeciętnego wynagrodzenia), nie dochod z działalności.
     podstawa: Decimal
     #: Stawka składki (9 %), z którą liczy się `skladka`.
@@ -755,6 +834,8 @@ class RozliczenieZdrowotnejRyczaltu:
     rok: int
     miesiace: int
     przychod_roku: Decimal
+    #: Podstawa progu roku, jak w `SkladkaZdrowotnaRyczaltu.przychod_do_progu`.
+    przychod_do_progu: Decimal
     skladka_roczna: Decimal
     #: Suma wpłat składki zdrowotnej, których dzień wpłaty mieści się w roku.
     zaplacona: Decimal
@@ -786,6 +867,26 @@ def _pary_kwota_stawka(wiersze: tuple[PrzychodRyczaltu, ...]) -> tuple[tuple[Dec
     return tuple((w.kwota, Decimal(w.stawka_procent) / Decimal("100")) for w in wiersze)
 
 
+def _podzial_najmu(
+    wiersze: tuple[PrzychodRyczaltu, ...],
+) -> tuple[tuple[PrzychodRyczaltu, ...], tuple[PrzychodRyczaltu, ...]]:
+    """Wiersze podzielone na `(przychody z działalności, najem prywatny)`. Najem prywatny to punkt 4
+    z cechą najmu (art. 6 ust. 1a). Punkt 4 bez ustalonej cechy odmawia: bez niej nie wiadomo, czy
+    odliczać składkę i według którego progu liczyć."""
+    for w in wiersze:
+        if w.punkt == podatki_ryczalt.PUNKT_PROGOWY and w.najem_prywatny is None:
+            raise PodatkiError(
+                f"Wpis nr {w.id} punktu 4 nie ma ustalonej cechy najmu prywatnego (art. 6 ust. 1a). "
+                f"CO ZROBIĆ: ustal ją poleceniem `ryczalt przychod najem-ustaw --id {w.id} --najem tak|nie`, "
+                "w oknie Ryczałt przyciskiem „Cecha najmu wpisu…” albo na stronie Ryczałt w sekcji "
+                "„Cecha najmu wpisu punktu 4”.",
+                kod="ryczalt.najem_nieustalony",
+            )
+    najem = tuple(w for w in wiersze if w.punkt == podatki_ryczalt.PUNKT_PROGOWY and w.najem_prywatny)
+    dzialalnosc = tuple(w for w in wiersze if not (w.punkt == podatki_ryczalt.PUNKT_PROGOWY and w.najem_prywatny))
+    return dzialalnosc, najem
+
+
 def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[ZaliczkaRyczaltu]:
     """Zaliczki za każdy miesiąc od stycznia do `nr` włącznie. Odliczenie składki zdrowotnej
     (art. 11 ust. 1a) idzie narastająco, więc miesiąc liczy się po poprzednich. Odliczenie i jego
@@ -796,8 +897,7 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
     for m in range(1, nr + 1):
         okres = f"{rok}-{m:02d}"
         wiersze = _wiersze(conn, date(rok, m, 1), _ostatni_dzien_miesiaca(rok, m))
-        art_6 = tuple(w for w in wiersze if w.punkt != podatki_ryczalt.PUNKT_PROGOWY)
-        najem = tuple(w for w in wiersze if w.punkt == podatki_ryczalt.PUNKT_PROGOWY)
+        art_6, najem = _podzial_najmu(wiersze)
         zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
             conn,
             rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -971,20 +1071,42 @@ def zaliczka_kwartalna(
     )
 
 
+def przychod_do_progu(conn: sqlite3.Connection, *, do_miesiaca: str) -> Decimal:
+    """Podstawa progu składki zdrowotnej ryczałtu narastająco do `do_miesiaca` (RRRR-MM) włącznie:
+    przychody z działalności roku, bez najmu prywatnego (art. 6 ust. 1a), pomniejszone o składki
+    społeczne właściciela zapłacone do końca tego miesiąca za okresy na ryczałcie (art. 81 ust. 2g
+    ustawy o świadczeniach). Składki wyższe od przychodu nie dają ujemnej podstawy: wynik poniżej zera
+    to 0 zł, bo DRA (blok XI p13) i KEDU nie przyjmują kwoty ujemnej. To jedyna funkcja, która tu liczy:
+    składkę miesięczną, roczną i DRA biorą tę samą kwotę."""
+    rok, nr = _rok_i_miesiac(do_miesiaca)
+    wiersze = _wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr))
+    dzialalnosc, _najem = _podzial_najmu(wiersze)
+    skladki = podatki_wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        rok=rok,
+        do_miesiaca=do_miesiaca,
+        forma="ryczalt",
+    )
+    return max(Decimal("0"), _suma_kwot(dzialalnosc) - skladki)
+
+
 def skladka_zdrowotna_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> SkladkaZdrowotnaRyczaltu:
-    """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od przychodów
-    narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
+    """Składka zdrowotna ryczałtu należna za `miesiac` (RRRR-MM), liczona od podstawy progu
+    (`przychod_do_progu`) narastająco od stycznia do końca tego miesiąca (art. 81 ust. 2f). Czysty odczyt."""
     rok, nr = _rok_i_miesiac(miesiac)
     _wymaga_formy_ryczalt(conn, date(rok, nr, 1))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), _ostatni_dzien_miesiaca(rok, nr)))
-    podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, przychod)
+    do_progu = przychod_do_progu(conn, do_miesiaca=miesiac)
+    podstawa = podatki_ryczalt.podstawa_zdrowotna_ryczalt_miesieczna(rok, do_progu)
     stopa = podatki_ryczalt.stawka_zdrowotna_ryczalt(rok)
     return SkladkaZdrowotnaRyczaltu(
         miesiac=miesiac,
         przychod_narastajaco=przychod,
+        przychod_do_progu=do_progu,
         podstawa=podstawa,
         stopa=stopa,
-        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, przychod),
+        skladka=podatki_ryczalt.skladka_zdrowotna_ryczalt_miesieczna(rok, do_progu),
     )
 
 
@@ -996,8 +1118,11 @@ def rozliczenie_zdrowotnej_roku(
     jej z ewidencji, więc podaje ją wołający. Czysty odczyt."""
     _wymaga_formy_ryczalt(conn, date(rok, 1, 1))
     przychod = _suma_kwot(_wiersze(conn, date(rok, 1, 1), date(rok, 12, 31)))
-    skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, przychod)
-    zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
+    do_progu = przychod_do_progu(conn, do_miesiaca=f"{rok}-12")
+    skladka_roczna = podatki_ryczalt.skladka_roczna_zdrowotna_ryczalt(rok, miesiace, do_progu)
+    # Art. 81 ust. 2j: różnica wobec składek za poszczególne miesiące roku, więc wpłaty liczone są za okresy,
+    # a nie według dnia przelewu. Grudzień zapłacony w styczniu należy do roku, którego dotyczy.
+    zaplacona = podatki_wplaty.suma_zaplacona_za_okresy_do(
         conn,
         rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
         rok=rok,
@@ -1008,6 +1133,7 @@ def rozliczenie_zdrowotnej_roku(
         rok=rok,
         miesiace=miesiace,
         przychod_roku=przychod,
+        przychod_do_progu=do_progu,
         skladka_roczna=skladka_roczna,
         zaplacona=zaplacona,
     )
@@ -1030,6 +1156,8 @@ class Pit28Ryczaltu:
     przychod_pkt_4: Decimal
     #: Zaliczka za każdy miesiąc w groszach (art. 21 ust. 1), przed zaokrągleniem do pełnych złotych.
     zaliczki_miesieczne: tuple[Decimal, ...]
+    #: Zaliczki WPŁACONE za każdy miesiąc roku z wpłat rodzaju `zaliczka_ryczaltu` (PIT-28 poz. 236 to ich suma).
+    wplacone_zaliczki_miesieczne: tuple[Decimal, ...]
 
 
 KOD_PIT28_XML_NAJEM = "ryczalt.pit28_xml_najem"
@@ -1044,6 +1172,42 @@ def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
     return [m for m in miesiace if podatki_deklaracja.forma_w_okresie(conn, m) == _FORMA_RYCZALT]
 
 
+def _zaliczki_pit_na_ryczalcie(conn: sqlite3.Connection, rok: int) -> tuple[str, ...]:
+    """Okresy roku na ryczałcie, za które wpłacono zaliczkę PIT-36L. PIT-28 poz. 236 ich nie bierze,
+    więc bez odmowy kwota znikniełaby z zeznania bez śladu."""
+    pit = podatki_wplaty.sumy_po_okresach(conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
+    okresy = []
+    for okres in sorted(pit):
+        if pit[okres] == 0:
+            continue
+        profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, int(okres[5:7]), 1))
+        if profil is not None and profil.forma_opodatkowania == _FORMA_RYCZALT:
+            okresy.append(okres)
+    return tuple(okresy)
+
+
+def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, ...]:
+    """Zaliczki ryczałtu WPŁACONE za każdy miesiąc roku (per okres, nie per dzień przelewu, art. 21 ust. 1).
+    Brak wpłat to zera, a nie wyliczenie: PIT-28 poz. 236 pokazuje tylko to, co zapłacono. Wpłata zaliczki
+    PIT-36L za miesiąc na ryczałcie odmawia: program nie zgaduje, czy to błąd rodzaju, czy inna forma."""
+    na_ryczalcie = _zaliczki_pit_na_ryczalcie(conn, rok)
+    if na_ryczalcie:
+        # Wpłaty szuka się po okresie, nie po roku przelewu: zaliczka za grudzień zapłacona w styczniu też blokuje.
+        numery = [w.id for w in podatki_wplaty.lista(conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT) if w.okres in na_ryczalcie]
+        polecenia = "; ".join(f"`podatki wplata przeklasyfikuj --id {n} --potwierdzam`" for n in numery)
+        raise PodatkiError(
+            f"Wpłaty zaliczki PIT-36L za miesiące na ryczałcie w {rok} r.: {', '.join(na_ryczalcie)}. "
+            "PIT-28 bierze tylko wpłaty zaliczki ryczałtu, więc te kwoty byłyby pominięte. "
+            f"CO ZROBIĆ: po potwierdzeniu, że wpłata była zaliczką ryczałtu za ten miesiąc, przeklasyfikuj każdą z nich: {polecenia}. "
+            "W oknie Podatki zaznacz wpłatę i wybierz „Zmień na zaliczkę ryczałtu”; na stronie Podatki jest ten sam przycisk przy wpłacie.",
+            kod="ryczalt.wplata_pit_na_ryczalcie",
+        )
+    wplacone = podatki_wplaty.sumy_po_okresach(
+        conn, rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
+    )
+    return tuple(wplacone.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(1, 13))
+
+
 def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
     składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
@@ -1055,7 +1219,7 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
     )
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
     wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
-    art_6 = tuple(w for w in wiersze if w.punkt != podatki_ryczalt.PUNKT_PROGOWY)
+    art_6, najem = _podzial_najmu(wiersze)
     zaplacona = podatki_wplaty.suma_zaplacona_do_miesiaca(
         conn,
         rodzaj=podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
@@ -1071,13 +1235,10 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
         forma="ryczalt",
     )
     wg_stawki: dict[Decimal, Decimal] = {}
-    pkt_4 = Decimal("0")
-    for w in wiersze:
-        if w.punkt == podatki_ryczalt.PUNKT_PROGOWY:
-            pkt_4 += w.kwota
-        else:
-            stawka = Decimal(w.stawka_procent)
-            wg_stawki[stawka] = wg_stawki.get(stawka, Decimal("0")) + w.kwota
+    for w in art_6:
+        stawka = Decimal(w.stawka_procent)
+        wg_stawki[stawka] = wg_stawki.get(stawka, Decimal("0")) + w.kwota
+    pkt_4 = _suma_kwot(najem)
     return Pit28Ryczaltu(
         rok=rok,
         przychod_roku=_suma_kwot(wiersze),
@@ -1087,6 +1248,7 @@ def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
         przychod_wg_stawki=wg_stawki,
         przychod_pkt_4=pkt_4,
         zaliczki_miesieczne=tuple(z.zaliczka for z in zaliczki),
+        wplacone_zaliczki_miesieczne=_wplacone_zaliczki_roku(conn, rok),
     )
 
 
@@ -1176,9 +1338,9 @@ def _zeznanie_pit28_xml_zapisz(
     dane = pit28_roczny(conn, rok=rok)
     if dane.przychod_pkt_4 != Decimal("0"):
         raise PodatkiError(
-            "W roku są przychody punktu 4 (najem prywatny). Zeznanie XML ich nie obsługuje: "
-            "odliczenie składki zdrowotnej dotyczy tylko przychodów z pozarolniczej działalności, "
-            "a program nie rozdziela ich od najmu. Złóż zeznanie z wydruku `ryczalt pit28`.",
+            "W roku są przychody najmu prywatnego (art. 6 ust. 1a, punkt 4 z cechą najmu). Zeznanie XML "
+            "ich nie obsługuje. Przychody z działalności, także punktu 4, są w zeznaniu. "
+            "Złóż zeznanie z wydruku `ryczalt pit28`.",
             kod=KOD_PIT28_XML_NAJEM,
         )
     sposoby = {_sposob_wplat(conn, rok, nr) for nr in range(1, 13)}
@@ -1226,7 +1388,7 @@ def _zeznanie_pit28_xml_zapisz(
             przychody=dane.przychod_wg_stawki,
             odliczenie_zdrowotnej=dane.odliczenie_zdrowotnej_roku,
             skladki_spoleczne=dane.skladki_spoleczne_roku,
-            zaliczki=dane.zaliczki_miesieczne,
+            zaliczki=dane.wplacone_zaliczki_miesieczne,
             kwartalnie=sposoby == {"kwartalna"},
         )
     )

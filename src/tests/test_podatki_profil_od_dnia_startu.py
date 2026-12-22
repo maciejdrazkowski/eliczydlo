@@ -80,9 +80,7 @@ def test_forma_miesiaca_startu_jest_z_dnia_rozpoczecia(conn: sqlite3.Connection)
 def test_skladka_za_lipiec_wg_profilu_od_dnia_rozpoczecia(conn: sqlite3.Connection):
     _profil(conn)
 
-    wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2026-07", skladki_spoleczne=Decimal("0"), od_dzialalnosci=START
-    )
+    wynik = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-07", od_dzialalnosci=START)
 
     assert (wynik.forma, wynik.skladka) == ("liniowy", MINIMUM_2026)
 

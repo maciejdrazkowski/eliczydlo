@@ -132,7 +132,7 @@ _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
 _KOLUMNY_REGUL = ("Wzorzec", "Rodzaj", "Etykieta")
 _KOLUMNY_SALD = ("Wyciąg", "Rachunek", "Różnica")
-_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "skladka_zdrowotna")
+_RODZAJE_WPLAT_DLG = ("", "zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna")
 _RODZAJE_REGUL_DLG = ("prowizja", "podatek", "zus")
 
 

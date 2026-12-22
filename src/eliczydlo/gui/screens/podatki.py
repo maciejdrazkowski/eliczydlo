@@ -110,6 +110,7 @@ _POL_ZAPISZ_PIT36L = "podatki_zapisz_pit36l"
 _POL_WPLATY_LISTA = "podatki_wplaty_lista"
 _POL_WPLATA_ZAPISZ = "podatki_wplata_zapisz"
 _POL_WPLATA_USUN = "podatki_wplata_usun"
+_POL_WPLATA_PRZEKLASYFIKUJ = "podatki_wplata_przeklasyfikuj"
 _POL_PLATNOSCI = "podatki_platnosci"
 _POL_SKLADKA_ZDROWOTNA = "podatki_skladka_zdrowotna"
 _POL_ZRODLA_REGULY = "podatki_zrodla_reguly"
@@ -618,6 +619,7 @@ class EkranPodatki(QWidget):
         self._pole_uwagi_wplaty.setPlaceholderText("uwagi (nieobowiązkowe)")
         self._przycisk_zapisz_wplate = QPushButton("Zapisz wpłatę")
         self._przycisk_usun_wplate = QPushButton("Usuń zaznaczoną")
+        self._przycisk_na_ryczalt = QPushButton("Zmień na zaliczkę ryczałtu…")
         self._przycisk_odswiez_wplaty = QPushButton("Odśwież")
 
         formularz_wplaty = QFormLayout()
@@ -630,6 +632,7 @@ class EkranPodatki(QWidget):
         pasek_wplaty = QHBoxLayout()
         pasek_wplaty.addWidget(self._przycisk_zapisz_wplate)
         pasek_wplaty.addWidget(self._przycisk_usun_wplate)
+        pasek_wplaty.addWidget(self._przycisk_na_ryczalt)
         pasek_wplaty.addStretch()
         pasek_wplaty.addWidget(self._przycisk_odswiez_wplaty)
 
@@ -776,6 +779,7 @@ class EkranPodatki(QWidget):
         self._przycisk_edeklaracje_status.clicked.connect(self._sprawdz_status_edeklaracji)
         self._przycisk_zapisz_wplate.clicked.connect(self._zapisz_wplate)
         self._przycisk_usun_wplate.clicked.connect(self._usun_wplate)
+        self._przycisk_na_ryczalt.clicked.connect(self._przeklasyfikuj_na_ryczalt)
         self._przycisk_odswiez_wplaty.clicked.connect(self._odswiez_wplaty)
         self._przycisk_pokaz_platnosci.clicked.connect(self._pobierz_platnosci)
         self._przycisk_przelicz_skladke.clicked.connect(self._przelicz_skladke)
@@ -1109,18 +1113,15 @@ class EkranPodatki(QWidget):
         )
 
     def _zapisz_wplate(self) -> None:
+        # Brak wybranego rodzaju nie jest cichym powrotem: pusty rodzaj idzie do usługi, która odmawia
+        # i mówi, co wybrać.
         rodzaj = self._wybor_rodzaju_wplaty.currentData()
-        if rodzaj is None:
-            # Lista jeszcze się nie wypełniła (pierwsze odświeżenie w toku)
-            # — cichy powrót jest tu poprawny: nie ma czego zapisać, a
-            # okno komunikatu straszyłoby bez powodu.
-            return
         self._przycisk_zapisz_wplate.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
             _POL_WPLATA_ZAPISZ,
             polecenia.zapisz_wplate,
-            rodzaj,
+            rodzaj if rodzaj is not None else "",
             self._pole_data_wplaty.text(),
             self._pole_okres_wplaty.text(),
             self._pole_kwota_wplaty.text(),
@@ -1157,6 +1158,36 @@ class EkranPodatki(QWidget):
             polecenia.usun_wplate,
             int(id_wplaty),
             opis=f"Usunięcie wpłaty podatku (id {int(id_wplaty)})",
+        )
+
+    def _przeklasyfikuj_na_ryczalt(self) -> None:
+        wiersz = self._tabela_wplat.currentRow()
+        if wiersz < 0:
+            QMessageBox.warning(
+                self, "Nic nie zaznaczono", "Zaznacz w tabeli wpłatę zaliczki PIT za miesiąc na ryczałcie."
+            )
+            return
+        element = self._tabela_wplat.item(wiersz, 0)
+        if element is None:
+            return
+        id_wplaty = int(element.data(Qt.ItemDataRole.UserRole))
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zmienić rodzaj wpłaty?",
+            "Potwierdź, że ta wpłata była zaliczką ryczałtu za ten miesiąc. Program zmieni jej rodzaj na "
+            "zaliczkę ryczałtu; kwota, data i przelew zostaną. Jeśli urząd zaksięgował ją na symbol PIT, "
+            "wyjaśnij to w urzędzie.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._przycisk_na_ryczalt.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPLATA_PRZEKLASYFIKUJ,
+            polecenia.przeklasyfikuj_zaliczke_na_ryczalt,
+            id_wplaty,
+            potwierdzono=True,
+            opis=f"Zmiana rodzaju wpłaty na zaliczkę ryczałtu (id {id_wplaty})",
         )
 
     def _policz_pit36l(self) -> None:
@@ -1327,6 +1358,11 @@ class EkranPodatki(QWidget):
             self._przycisk_usun_wplate.setEnabled(True)
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
+        elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
+            self._przycisk_na_ryczalt.setEnabled(True)
+            self._uniewaznij_wyliczenia()
+            self._odswiez_wplaty()
+            QMessageBox.information(self, "Zmieniono rodzaj wpłaty", str(wynik))
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
             self._pokaz_dane_platnosci(wynik)  # type: ignore[arg-type]
@@ -1365,6 +1401,8 @@ class EkranPodatki(QWidget):
             self._przycisk_zapisz_wplate.setEnabled(True)
         elif id_polecenia == _POL_WPLATA_USUN:
             self._przycisk_usun_wplate.setEnabled(True)
+        elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
+            self._przycisk_na_ryczalt.setEnabled(True)
         elif id_polecenia == _POL_PLATNOSCI:
             self._przycisk_pokaz_platnosci.setEnabled(True)
         elif id_polecenia == _POL_SKLADKA_ZDROWOTNA:
@@ -1410,9 +1448,18 @@ class EkranPodatki(QWidget):
         self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEAKTUALNE)
 
     def _pokaz_ewidencje_wplat(self, dane) -> None:
-        if self._wybor_rodzaju_wplaty.count() == 0:
+        # Lista rodzajów zależy od roku (zaliczka ryczałtu tylko w roku na ryczałcie), więc przebudowuje
+        # się, gdy zestaw kodów się zmienił. Gdy się nie zmienił, zostaje wybór podatnika.
+        kody_wyboru = [kod for kod, _nazwa in dane.rodzaje]
+        kody_w_oknie = [
+            self._wybor_rodzaju_wplaty.itemData(i) for i in range(self._wybor_rodzaju_wplaty.count())
+        ]
+        if kody_w_oknie != kody_wyboru:
+            self._wybor_rodzaju_wplaty.clear()
             for kod, nazwa in dane.rodzaje:
                 self._wybor_rodzaju_wplaty.addItem(nazwa, kod)
+            # Bez wyboru domyślnego: pierwszy rodzaj na liście nie jest zaznaczony, więc nie da się go zatwierdzić przez nieuwagę.
+            self._wybor_rodzaju_wplaty.setCurrentIndex(-1)
 
         if not dane.pozycje:
             # Naprawa: rok NAPRAWDĘ bez ani jednej wpłaty (nie

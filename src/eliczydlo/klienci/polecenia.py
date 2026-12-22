@@ -2998,6 +2998,16 @@ def usun_wplate(
     return uslugi_podatki.usun_wplate(cfg, conn, id_wplaty, kontekst=kontekst)
 
 
+def przeklasyfikuj_zaliczke_na_ryczalt(
+    cfg: Konfiguracja, conn: sqlite3.Connection, id_wplaty: int, *, kontekst: Kontekst, potwierdzono: bool
+) -> str:
+    """Okno i strona zmieniają zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu. Zwraca zdanie po
+    zmianie, to samo co CLI `podatki wplata przeklasyfikuj`."""
+    return uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+        cfg, conn, id_wplaty, kontekst=kontekst, potwierdzono=potwierdzono
+    ).zdanie
+
+
 def zapisz_wydruk_zaliczki(
     cfg: Konfiguracja, conn: sqlite3.Connection, miesiac: str, *, kontekst: Kontekst
 ) -> Path:
@@ -10857,10 +10867,12 @@ def dodaj_przychod_ryczalt(
     numer_dowodu: str,
     data_wpisu: date | None = None,
     podmiot_powiazany: bool = False,
+    najem_prywatny: bool | None = None,
     kontekst: Kontekst,
 ) -> uslugi_ryczalt.PrzychodRyczaltu:
     """Wpis przychodu do ewidencji. `kwota` to tekst z formularza (przecinek
-    albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę."""
+    albo kropka). Bez `data_wpisu` wpis dostaje dzisiejszą datę. Punkt 4 wymaga
+    `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
         conn,
@@ -10872,7 +10884,9 @@ def dodaj_przychod_ryczalt(
         data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
         podmiot_powiazany=podmiot_powiazany,
+        najem_prywatny=najem_prywatny,
     )
+
 
 
 def skoryguj_przychod_ryczalt(
@@ -10899,6 +10913,21 @@ def skoryguj_przychod_ryczalt(
         data_uzyskania=data_uzyskania,
         data_wpisu=dzisiaj if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
+    )
+
+
+def ustaw_najem_prywatny_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    najem_prywatny: bool,
+    kontekst: Kontekst,
+) -> uslugi_ryczalt.PrzychodRyczaltu:
+    """Cecha najmu prywatnego wpisu punktu 4 sprzed migracji 0252, której program nie zna. Okno, strona
+    i CLI `ryczalt przychod najem-ustaw` wołają tę samą usługę."""
+    return uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst, id_wpisu=id_wpisu, najem_prywatny=najem_prywatny
     )
 
 

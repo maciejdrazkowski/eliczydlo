@@ -40,6 +40,8 @@ def _wpisz(conn, *, data, kwota: str, punkt: str, powiazany: bool = False, dowod
         data_wpisu=data,
         dzisiaj=DZISIAJ_2027,
         podmiot_powiazany=powiazany,
+        # Testy punktu 4 dotyczą progów i stawek punktu 4, które obejmują najem prywatny.
+        najem_prywatny=True if punkt == "4" else None,
     )
 
 

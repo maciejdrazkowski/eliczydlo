@@ -98,6 +98,7 @@ def _dodaj(
     data_uzyskania=date(2026, 3, 1),
     data_wpisu=None,
     dzisiaj=DZISIAJ,
+    najem_prywatny: bool | None = None,
 ):
     # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
     # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
@@ -110,6 +111,7 @@ def _dodaj(
         numer_dowodu=dowod,
         data_wpisu=data_uzyskania if data_wpisu is None else data_wpisu,
         dzisiaj=dzisiaj,
+        najem_prywatny=najem_prywatny,
     )
 
 
@@ -820,6 +822,7 @@ def test_tekst_pit28_nie_zaokragla_i_podaje_symbol_ppe():
         przychod_wg_stawki={Decimal("12"): Decimal("10000")},
         przychod_pkt_4=Decimal("0"),
         zaliczki_miesieczne=(Decimal("1170.10"),) + (Decimal("0"),) * 11,
+        wplacone_zaliczki_miesieczne=(Decimal("0"),) * 12,
     )
     tekst = uslugi_ryczalt.tekst_pit28(wynik)
     assert "suma 12 miesięcy: 1170,10 zł" in tekst
@@ -859,7 +862,7 @@ def _obliczenie_xml(wynik: uslugi_ryczalt.Pit28Ryczaltu) -> pit28_xml.Obliczenie
             przychody=wynik.przychod_wg_stawki,
             odliczenie_zdrowotnej=wynik.odliczenie_zdrowotnej_roku,
             skladki_spoleczne=wynik.skladki_spoleczne_roku,
-            zaliczki=wynik.zaliczki_miesieczne,
+            zaliczki=wynik.wplacone_zaliczki_miesieczne,
             kwartalnie=False,
         )
     )
@@ -896,7 +899,8 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     assert obl.poz["P_105"] == Decimal("2500.00")
     assert obl.poz["P_202"] == Decimal("86041")
     assert obl.ryczalt_nalezny == Decimal("10325")
-    assert obl.nadplata == Decimal("2599")
+    # Wpłaty ryczałtu (P_236) i do zapłaty z nadpłatą sprawdza zeznanie XML w test_uslugi_ryczalt_pit28_xml.py,
+    # bo tam kwoty idą z zapisu pliku, a nie z pomocnika.
 
 
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
@@ -925,17 +929,188 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
         conn.close()
 
 
+def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
+    # Przychód 10 000 zł z pkt 2b (12 %) i zero składki zdrowotnej: zaliczka 10 000 × 12 % = 1 200 zł
+    # (art. 21 ust. 1 ustawy o zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako
+    # `zaliczka_ryczaltu` (PPE), a nie PIT-36L. Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert pozycja.kwota == Decimal("1200")
+    assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
+
+    def krok_6() -> str:
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        return next(k.status for k in stan.kroki if k.numer == 6)
+
+    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Zakończone"
+
+
+@pytest.mark.parametrize(("forma", "oferowana"), [("ryczalt", True), ("skala", False)])
+def test_wybor_rodzaju_oferuje_zaliczke_ryczaltu_tylko_w_roku_na_ryczalcie(tmp_path, forma, oferowana):
+    # Okno i strona biorą listę rodzajów wpłat z `uslugi.podatki.dane_ewidencji_wplat`. W roku na ryczałcie
+    # wpłatę zaliczki ryczałtu trzeba móc wpisać (PIT-28 poz. 236 bierze tylko ją), a na skali nie.
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma=forma)
+    try:
+        kody = {kod for kod, _nazwa in uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026).rodzaje}
+    finally:
+        conn.close()
+    assert (wplaty.RODZAJ_ZALICZKA_RYCZALTU in kody) is oferowana
+
+
 def test_najem_prywatny_nie_dostaje_odliczenia_ani_nie_podnosi_limitu(baza):
     # Składka 498,35 zł za luty zapłacona 20.03 daje połowę 249,18 zł. Odliczenie to najwyżej przychód
     # z art. 6 ust. 1, czyli 100 zł; najem 5 000 zł go nie podnosi. Zaliczka: (100 − 100) × 12 % = 0 zł
     # i 5 000 × 8,5 % = 425 zł od najmu bez odliczenia.
     _cfg, conn = baza
     _dodaj(conn, kwota="100", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    _dodaj(conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2))
+    _dodaj(
+        conn, kwota="5000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 3, 2), najem_prywatny=True
+    )
     _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
     wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
     assert wynik.odliczenie_zdrowotnej == Decimal("100.00")
     assert wynik.zaliczka == Decimal("425.00")
+
+
+def test_prog_skladki_zdrowotnej_pomniejsza_przychod_o_skladki_spoleczne(baza):
+    # Art. 81 ust. 2g: przychody pomniejsza się o zapłacone składki społeczne. Przychód 65 000 zł, zapłacone
+    # składki społeczne 10 000 zł: podstawa progu 55 000 zł, a to poniżej 60 000 zł, więc 60 % przeciętnego
+    # wynagrodzenia i składka 9 % z 5 537,20 zł = 498,35 zł (przed zmianą 830,58 zł, z pełnego przychodu).
+    _cfg, conn = baza
+    _dodaj(conn, kwota="65000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 6, 20),
+        okres="2026-01",
+        kwota=Decimal("10000"),
+    )
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
+    assert wynik.przychod_narastajaco == Decimal("65000")
+    assert wynik.przychod_do_progu == Decimal("55000")
+    assert wynik.skladka == Decimal("498.35")
+
+
+def test_najem_prywatny_nie_wchodzi_do_progu_skladki_zdrowotnej(baza):
+    # Działalność 50 000 zł i najem prywatny 20 000 zł: próg liczy się z 50 000 zł (60 %), składka 498,35 zł,
+    # a nie z 70 000 zł (830,58 zł).
+    _cfg, conn = baza
+    _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 1, 15))
+    _dodaj(
+        conn, kwota="20000", punkt="4", dowod="FV/N", data_uzyskania=date(2026, 1, 16), najem_prywatny=True
+    )
+    wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac="2026-06")
+    assert wynik.przychod_do_progu == Decimal("50000")
+    assert wynik.skladka == Decimal("498.35")
+
+
+def test_dzialalnosc_punktu_4_dostaje_odliczenie_a_najem_nie(baza):
+    # Noclegi (pkt 4 lit. c) to działalność, nie najem prywatny (art. 6 ust. 1a), więc wchodzą w odliczenie
+    # połowy składki (art. 11 ust. 1a). Ręcznie: składka 498,35 zł, odliczenie 249,18 zł, zaliczka
+    # (10 000 − 249,18) × 8,5 % = 828,82 zł. Przed poprawką odliczenia nie było, a zaliczka wynosiła 850,00 zł.
+    _cfg, conn = baza
+    _dodaj(
+        conn, kwota="10000", punkt="4", dowod="FV/noclegi", data_uzyskania=date(2026, 3, 2), najem_prywatny=False
+    )
+    _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
+    wynik = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert wynik.odliczenie_zdrowotnej == Decimal("249.18")
+    assert wynik.zaliczka == Decimal("828.82")
+
+
+def test_punkt_4_bez_cechy_najmu_odmawia_przed_zapisem(baza):
+    _cfg, conn = baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(conn, kwota="1000", punkt="4", dowod="FV/x", data_uzyskania=date(2026, 3, 1))
+    assert blad.value.kod == "ryczalt.najem_brak_cechy"
+    with pytest.raises(NieprawidloweDaneError) as blad_innego:
+        _dodaj(conn, kwota="1000", punkt="2b", dowod="FV/y", data_uzyskania=date(2026, 3, 1), najem_prywatny=True)
+    assert blad_innego.value.kod == "ryczalt.najem_nie_dotyczy"
+
+
+def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza):
+    # Wpis punktu 4 bez cechy (sprzed migracji 0252) nie dostaje cichej wartości: zaliczka odmawia z nazwą
+    # polecenia, a po `ustaw_najem_prywatny` liczy się jak wpis z cechą.
+    _cfg, conn = baza
+    wpis = uslugi_ryczalt._wstaw_wiersz(
+        conn,
+        data_wpisu=date(2026, 3, 2),
+        data_uzyskania=date(2026, 3, 2),
+        numer_dowodu="FV/stary",
+        kwota=Decimal("10000"),
+        punkt="4",
+        stawka_procent="8.5",
+        korygowany_id=None,
+        podmiot_powiazany=False,
+        najem_prywatny=None,
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")
+    assert blad.value.kod == "ryczalt.najem_nieustalony"
+    assert f"najem-ustaw --id {wpis} " in str(blad.value)
+    uslugi_ryczalt.ustaw_najem_prywatny(
+        conn, kontekst=kontekst_testowy(), id_wpisu=wpis, najem_prywatny=False
+    )
+    _zdrowotna(conn, data_wplaty=date(2026, 3, 20), okres="2026-02", kwota="498.35")
+    assert uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03").odliczenie_zdrowotnej == Decimal("249.18")
+    with pytest.raises(NieprawidloweDaneError) as ponownie:
+        uslugi_ryczalt.ustaw_najem_prywatny(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis, najem_prywatny=True
+        )
+    assert ponownie.value.kod == "ryczalt.najem_ustalony"
+
+
+def test_roczna_zdrowotna_liczy_wplaty_za_okresy_a_nie_dzien_przelewu(tmp_path):
+    # Grudzień 2025 był na liniowym, cały 2026 na ryczałcie, przychód 50 000 zł (poniżej 60 000 zł, 60 %).
+    # Dwanaście wpłat po 498,35 zł za miesiące 2026, ostatnia za grudzień zapłacona 20.01.2027. Grudniowa wpłata
+    # z 2025 r. (zapłacona w 2026) nie należy do roku 2026, bo jej okres jest na liniowym.
+    # Wpłaty za okresy: 12 × 498,35 = 5 980,20 zł. Roczna składka: 9 228,64 × 60 % × 12 = 66 446,21 zł po zaokrągleniu,
+    # × 9 % = 5 980,16 zł. Różnica −0,04 zł to nadpłata, którą zwraca ZUS na wniosek (art. 81 ust. 2i), a nie dopłata 0 zł.
+    # Przed poprawką liczono wpłaty z dnia przelewu: w 2026 r. weszło 11 × 498,35 zł, a grudzień wypadał w 2027 r.
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        _dodaj(conn, kwota="50000", punkt="1", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _zdrowotna(conn, data_wplaty=date(2026, 1, 20), okres="2025-12", kwota="498.35")
+        for m in range(1, 13):
+            data_wplaty = date(2026, m + 1, 20) if m < 12 else date(2027, 1, 20)
+            _zdrowotna(conn, data_wplaty=data_wplaty, okres=f"2026-{m:02d}", kwota="498.35")
+        wynik = uslugi_ryczalt.rozliczenie_zdrowotnej_roku(conn, rok=2026, miesiace=12)
+        assert wynik.zaplacona == Decimal("5980.20")
+        assert wynik.skladka_roczna == Decimal("5980.16")
+        assert wynik.doplata == Decimal("-0.04")
+    finally:
+        conn.close()
 
 
 def test_skladki_spoleczne_ida_do_zeznania_a_nie_do_zaliczek(baza):

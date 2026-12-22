@@ -66,6 +66,7 @@ _RODZAJE_WPLAT_FORMULARZ = (
     "zaliczka_pit",
     "vat",
     "zaliczka_cit",
+    "zaliczka_ryczaltu",
     "skladka_zdrowotna",
 )
 
@@ -456,7 +457,7 @@ def zatwierdz_propozycje(
     if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
         raise HTTPException(
             status_code=400,
-            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit albo skladka_zdrowotna.",
+            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu albo skladka_zdrowotna.",
         )
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:

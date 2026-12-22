@@ -388,6 +388,26 @@ def test_propozycje_zawezaja_okresem_daty_waluty(cfg, conn):
 # --- decyzje użytkownika (usługi) ---------------------------------------
 
 
+def test_zatwierdzenie_ppe_tworzy_zaliczke_ryczaltu(cfg, conn):
+    # Symbol PPE (wykaz MF, część II, Lp. 21) z okresem miesięcznym to zaliczka ryczałtu: propozycja
+    # ma rodzaj `zaliczka_ryczaltu` i zatwierdzenie tworzy wpłatę tego rodzaju, a nie zaliczkę PIT.
+    assert bank_reguly._z_tytulu("PPE 26M08 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_ryczaltu",
+        "2026-08",
+    )
+    assert bank_reguly._z_tytulu("PPE 26K03 / NIP 1122003017", podatek=True)[:2] == (None, None)
+    pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPE 26M08 / NIP 1122003017", rachunek=MIKRO)
+    wynik = uslugi_bank.zatwierdz_propozycje(
+        cfg, conn, pozycja_id, kontekst=kontekst_testowy("zatwierdzenie propozycji ryczałtu")
+    )
+    assert wynik.rodzaj_wplaty == "zaliczka_ryczaltu"
+    assert wynik.okres == "2026-08"
+    wiersz = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU)[0]
+    assert wiersz.id == wynik.wplata_id
+    assert wiersz.okres == "2026-08"
+    assert wiersz.kwota == Decimal("1073.00")
+
+
 def test_zatwierdzenie_podatku_z_okresem_z_tytulu_tworzy_wplate(cfg, conn):
     pozycja_id = _pozycja(conn, kwota=Decimal("-1073.00"), opis="PPL 26M11 / NIP 1122003017", rachunek=MIKRO)
     wynik = uslugi_bank.zatwierdz_propozycje(

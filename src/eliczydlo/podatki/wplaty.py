@@ -95,6 +95,10 @@ RODZAJ_DOPLATA_Z_ZEZNANIA = "doplata_z_zeznania"
 #: więc liczy się dzień wpłaty; okres to miesiąc, za który składka się należy.
 #: Migracja 0135.
 RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA = "skladki_spoleczne_wlasciciela"
+#: Zaliczka na podatek ryczałtowy (art. 21 ust. 1 i 1a ustawy o zryczałtowanym podatku dochodowym),
+#: wpłacona na mikrorachunek. Okres to miesiąc, za który zaliczka się należy: wpłata kwartalna to jeden
+#: wpis na dowolny miesiąc kwartału, a PIT-28 sumuje kwartał do poz. 241, 244, 247 i 250. Migracja 0252.
+RODZAJ_ZALICZKA_RYCZALTU = "zaliczka_ryczaltu"
 
 RODZAJE = (
     RODZAJ_SKLADKA_ZDROWOTNA,
@@ -105,6 +109,7 @@ RODZAJE = (
     RODZAJ_ZALICZKA_PIT4,
     RODZAJ_DOPLATA_Z_ZEZNANIA,
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+    RODZAJ_ZALICZKA_RYCZALTU,
 )
 
 #: Rodzaje należące do TORU PIT — czyli te, o które w ogóle może
@@ -121,6 +126,10 @@ RODZAJE = (
 #: Dopłata z zeznania do tego toru nie należy: tor składa zobowiązania MIESIĄCA
 #: (krok 6 czeka na każdy rodzaj z toru w okresie), a dopłata ma okres roczny.
 RODZAJE_TORU_PIT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_PIT, RODZAJ_VAT)
+
+#: Tor miesiąca na ryczałcie: zaliczkę płaci `zaliczka_ryczaltu` (PPE, art. 21 ust. 1), a nie
+#: `zaliczka_pit` (PIT-36L). Składka zdrowotna i VAT są te same co w torze PIT.
+RODZAJE_TORU_RYCZALT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_RYCZALTU, RODZAJ_VAT)
 
 #: To samo dla toru CIT. Składki zdrowotnej przedsiębiorcy tu nie ma —
 #: spółka jej nie płaci, płaci ją osoba fizyczna prowadząca działalność.
@@ -141,6 +150,7 @@ NAZWY_RODZAJOW = {
     RODZAJ_ZALICZKA_CIT: "zaliczka CIT (mikrorachunek)",
     RODZAJ_SKLADKI_ZUS_PLATNIKA: "składki ZUS płatnika (DRA, rachunek składkowy)",
     RODZAJ_ZALICZKA_PIT4: "zaliczka PIT-4 (mikrorachunek)",
+    RODZAJ_ZALICZKA_RYCZALTU: "zaliczka ryczałtu (mikrorachunek)",
     RODZAJ_DOPLATA_Z_ZEZNANIA: "dopłata z zeznania (mikrorachunek)",
     RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA: "składki społeczne właściciela (ZUS, rachunek składkowy)",
 }
@@ -172,6 +182,11 @@ class Wplata:
 
 
 def _sprawdz_rodzaj(rodzaj: str) -> None:
+    if not rodzaj:
+        raise NieprawidloweDaneError(
+            "Nie wybrano rodzaju wpłaty. Wybierz jeden z: " + ", ".join(RODZAJE) + ".",
+            kod="podatki.wplata_bez_rodzaju",
+        )
     if rodzaj not in RODZAJE:
         raise NieprawidloweDaneError(
             f"Nieznany rodzaj wpłaty „{rodzaj}”. Dopuszczalne: "
@@ -285,6 +300,18 @@ def usun(conn: sqlite3.Connection, id_wplaty: int) -> None:
         if kursor.rowcount == 0:
             raise NieprawidloweDaneError(
                 f"Nie ma wpłaty o numerze {id_wplaty} — nic nie usunięto.", kod="podatki.wplata"
+            )
+
+
+def zmien_rodzaj(conn: sqlite3.Connection, id_wplaty: int, rodzaj: str) -> None:
+    """Zmienia tylko rodzaj wpisu (przeklasyfikowanie). Kwota, data, okres i dokument zostają.
+    Brak wiersza to błąd, jak przy `usun`."""
+    _sprawdz_rodzaj(rodzaj)
+    with transakcja(conn):
+        kursor = conn.execute("UPDATE wplata SET rodzaj = ? WHERE id = ?", (rodzaj, id_wplaty))
+        if kursor.rowcount == 0:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpłaty o numerze {id_wplaty} — nic nie zmieniono.", kod="podatki.wplata"
             )
 
 
@@ -470,6 +497,7 @@ def suma_zaplacona_za_okresy_do(
     rok: int,
     do_miesiaca: str,
     do_dnia: date | None = None,
+    forma: str | None = None,
 ) -> Decimal:
     """Suma wpłat ZA okresy od stycznia `rok` do `do_miesiaca` włącznie —
     niezależnie od tego, kiedy pieniądze wyszły z rachunku.
@@ -497,10 +525,18 @@ def suma_zaplacona_za_okresy_do(
     `do_dnia` liczą się wszystkie wpłaty ZA te okresy."""
     _sprawdz_rodzaj(rodzaj)
     sprawdz_okres(do_miesiaca)
-    zapytanie = "SELECT kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
+    if forma is not None and forma not in podatki_profil.FORMY_OPODATKOWANIA:
+        raise NieprawidloweDaneError(
+            f"Forma „{forma}” nie istnieje. Dopuszczalne: "
+            + ", ".join(podatki_profil.FORMY_OPODATKOWANIA) + ".",
+            kod="podatki.wplata_forma",
+        )
+    zapytanie = "SELECT okres, kwota FROM wplata WHERE rodzaj = ? AND okres >= ? AND okres <= ?"
     parametry: list[str] = [rodzaj, f"{rok:04d}-01", do_miesiaca]
     if do_dnia is not None:
         zapytanie += " AND data_wplaty <= ?"
         parametry.append(do_dnia.isoformat())
     rows = conn.execute(zapytanie, parametry).fetchall()
-    return sum((Decimal(r[0]) for r in rows), Decimal("0"))
+    if forma is not None:
+        rows = [r for r in rows if _forma_okresu(conn, r[0]) == forma]
+    return sum((Decimal(r[1]) for r in rows), Decimal("0"))

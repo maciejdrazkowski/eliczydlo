@@ -118,6 +118,7 @@ from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
@@ -1436,9 +1437,13 @@ def stan_miesiaca(
     # podatku, którego ona nie płaci. To jest pierwszy konsument
     # `RODZAJE_TORU_CIT` (`podatki/wplaty.py:100`), wcześniej stałej
     # bez ani jednego wołającego.
-    rodzaje_toru = (
-        wplaty.RODZAJE_TORU_CIT if ksiegi_handlowe else wplaty.RODZAJE_TORU_PIT
-    )
+    rodzaje_toru: tuple[str, ...]
+    if ksiegi_handlowe:
+        rodzaje_toru = wplaty.RODZAJE_TORU_CIT
+    elif _forma_ryczalt_okresu(cfg, conn, okres):
+        rodzaje_toru = wplaty.RODZAJE_TORU_RYCZALT
+    else:
+        rodzaje_toru = wplaty.RODZAJE_TORU_PIT
     zaplacone = {w.rodzaj for w in wplaty.lista(conn, rok=rok) if w.okres == okres}
     status_6: Status = "Zakończone" if set(rodzaje_toru) <= zaplacone else "Oczekuje"
 
@@ -3331,6 +3336,58 @@ def _tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str,
     return podatki_mikrorachunek.tytul_przelewu(symbol, rok=rok, miesiac=miesiac, nip=nip)
 
 
+def _forma_ryczalt_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy okres płaci na ryczałcie: forma z profilu obowiązującego pierwszego dnia okresu
+    (od startu działalności). Brak profilu daje `False`, więc krok 6 zostaje przy PIT-36L i jego
+    odmowie, bez zgadywania formy."""
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+    try:
+        return podatki_profil.obowiazujacy(conn, dzien).forma_opodatkowania == "ryczalt"
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return False
+
+
+def _zaliczka_ryczaltu_kroku6(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    termin: str,
+    odbiorca: str,
+    rachunek: str,
+) -> ZobowiazanieDoZaplaty:
+    """Zaliczka ryczałtu za miesiąc na ryczałcie (art. 21 ust. 1, symbol PPE) w kroku 6.
+
+    Kwotę liczy ta sama usługa co `ryczalt zaliczka`. Odmowa (np. profil z wpłatami kwartalnymi)
+    idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
+    nazwa = "Zaliczka ryczałtu (PIT-28)"
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    zaplacono = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
+    ).get(okres, Decimal("0"))
+    try:
+        zaliczka = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres)
+    except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+        return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_RYCZALTU, nazwa, str(blad), zaplacono)
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        nazwa=nazwa,
+        kwota_tekst=f"{formatuj_kwote(zaliczka.zaliczka)} zł",
+        termin=termin,
+        odbiorca=odbiorca,
+        rachunek=rachunek,
+        tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
+            podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU, rok=rok, miesiac=miesiac, nip=cfg.firma_nip
+        ),
+        zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+        status=_status_zobowiazania(zaliczka.zaliczka, zaplacono),
+        kwota=zaliczka.zaliczka,
+        zaplacono=zaplacono,
+    )
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3379,7 +3436,11 @@ def _platnosci_miesiaca_jdg(
     wplacono_pit = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(
         okres, Decimal("0")
     )
-    if wynik is None:
+    if _forma_ryczalt_okresu(cfg, conn, okres):
+        pit = _zaliczka_ryczaltu_kroku6(
+            cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
+        )
+    elif wynik is None:
         pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit)
     else:
         pit = ZobowiazanieDoZaplaty(

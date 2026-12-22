@@ -16,12 +16,14 @@ from eliczydlo.bledy import PodatkiError
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import deklaracja, profil as podatki_profil, rejestr_regul
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from tests.conftest import zasiej_zbieg_tytulow
 
 
@@ -76,7 +78,7 @@ def test_brak_profilu_odmawia_kodem(conn: sqlite3.Connection):
     assert blad.value.kod == "podatki.brak_profilu"
 
     with pytest.raises(PodatkiError) as blad:
-        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))
+        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
     assert blad.value.kod == "podatki.brak_profilu"
 
 
@@ -271,10 +273,8 @@ def test_skladka_za_miesiac_wg_profilu_liniowy_zgadza_sie_ze_skladka_za_miesiac(
     _z_dochodem_lipca(conn)
     _profil(conn, forma_opodatkowania="liniowy")
 
-    bezposrednio = deklaracja.skladka_za_miesiac(conn, "2026-08", skladki_spoleczne=Decimal("0"))
-    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
+    bezposrednio = deklaracja.skladka_za_miesiac(conn, "2026-08")
+    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
 
     assert wg_profilu.forma == "liniowy"
     assert (
@@ -295,15 +295,9 @@ def test_skladka_za_miesiac_wg_profilu_skala_zgadza_sie_ze_skladka_za_miesiac_sk
     _z_dochodem_lipca(conn)
     _profil(conn, forma_opodatkowania="skala")
 
-    bezposrednio_skala = deklaracja.skladka_za_miesiac_skala(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
-    bezposrednio_liniowy = deklaracja.skladka_za_miesiac(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
-    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2026-08", skladki_spoleczne=Decimal("0")
-    )
+    bezposrednio_skala = deklaracja.skladka_za_miesiac_skala(conn, "2026-08")
+    bezposrednio_liniowy = deklaracja.skladka_za_miesiac(conn, "2026-08")
+    wg_profilu = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
 
     assert wg_profilu.forma == "skala"
     assert (
@@ -324,4 +318,41 @@ def test_skladka_za_miesiac_wg_profilu_ryczalt_odmawia(conn: sqlite3.Connection)
     _profil(conn, forma_opodatkowania="ryczalt")
 
     with pytest.raises(PodatkiError):
-        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08", skladki_spoleczne=Decimal("0"))
+        deklaracja.skladka_za_miesiac_wg_profilu(conn, "2026-08")
+
+
+def test_strata_miesiaca_wnosi_zero_a_podstawa_jest_narastajaca(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+):
+    """Art. 81 ust. 2c pkt 3-4 ustawy o świadczeniach: dochód za kolejne miesiące jest
+    różnicą narastających przychodów i kosztów pomniejszoną o dochody poprzednich miesięcy.
+    Ręcznie, skala 2026, przychody I-IV: 0, 5 000, 10 000, 30 000; koszty 10 000 w każdym.
+    Dochód narastająco: I -10 000 (wnosi 0), II -15 000 (0), III -15 000 (0), IV 5 000.
+    Podstawa składki za maj to dochód kwietnia = 5 000 zł; 9% = 450,00 zł.
+    Przed poprawką podstawą był sam dochód kwietnia, 20 000 zł, czyli 1 800,00 zł.
+    Składki społeczne zerowe, żeby test dotyczył wyłącznie narastania."""
+    przychody = {1: Decimal("0"), 2: Decimal("5000"), 3: Decimal("10000"), 4: Decimal("30000")}
+    monkeypatch.setattr(
+        deklaracja,
+        "_suma_przychodu_miesiaca",
+        lambda _conn, miesiac: przychody.get(int(miesiac[5:7]), Decimal("0")),
+    )
+    monkeypatch.setattr(
+        deklaracja,
+        "_suma_kosztow_miesiaca",
+        lambda _conn, _miesiac: Decimal("10000"),
+    )
+    monkeypatch.setattr(
+        podatki_skladki_spoleczne,
+        "odliczenie_miesiaca",
+        lambda _conn, _miesiac: SimpleNamespace(odliczenie_pit=Decimal("0")),
+    )
+    od = date(2026, 1, 1)
+
+    assert deklaracja.dochod_podstawy_skladki(conn, "2026-04", od_dzialalnosci=od) == Decimal("5000")
+    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac_skala(
+        conn, "2026-05", od_dzialalnosci=od
+    )
+    assert miesiac_podstawy == "2026-04"
+    assert dochod_podstawy == Decimal("5000")
+    assert skladka == Decimal("450.00")

@@ -341,9 +341,7 @@ def test_miesiac_w_zawieszeniu_bez_skladek_i_bez_okresu(miesieczny):
 def test_skladka_zdrowotna_za_zawieszony_miesiac_jest_zero(miesieczny):
     _cfg, conn = miesieczny
     _wpisz(conn, "2027-02-01", "2027-03-31")
-    wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, "2027-03", skladki_spoleczne=Decimal("0.00")
-    )
+    wynik = deklaracja.skladka_za_miesiac_wg_profilu(conn, "2027-03")
     assert wynik.skladka == Decimal("0")
     assert wynik.dochod_podstawy == Decimal("0")
 

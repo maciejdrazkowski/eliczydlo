@@ -235,6 +235,7 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
                 "okres": w.okres,
                 "kwota": kwota_lub_tekst(w.kwota_dec, w.kwota),
                 "rodzaj": w.rodzaj_nazwa,
+                "przeklasyfikowalna": w.przeklasyfikowalna,
                 "uwagi": w.uwagi,
                 "token": operacje.nowy_token(),
             }
@@ -490,6 +491,35 @@ def usun_wplate(
             return {"tekst": f"Usunięto wpłatę #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_usun:{numer}", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
+
+
+@router.post("/podatki/wplata/przeklasyfikuj")
+def przeklasyfikuj_na_ryczalt(
+    request: Request,
+    id_wplaty: str = Form(""),
+    potwierdzam: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    if not id_wplaty.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpłaty.")
+    numer = int(id_wplaty)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            zdanie = polecenia.przeklasyfikuj_zaliczke_na_ryczalt(
+                kon.cfg,
+                kon.conn,
+                numer,
+                kontekst=kon.kontekst(f"strona: zmiana rodzaju wpłaty na zaliczkę ryczałtu (id {numer})"),
+                potwierdzono=potwierdzam == "on",
+            )
+            return {"tekst": f"{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"podatki_wplata_przeklasyfikuj:{numer}", token_operacji, wykonaj
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 

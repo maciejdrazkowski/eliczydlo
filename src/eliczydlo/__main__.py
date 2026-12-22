@@ -3022,6 +3022,27 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_wplata_przeklasyfikuj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, "podatki wpłata przeklasyfikuj"),
+            potwierdzono=args.potwierdzam,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(wynik.zdanie)
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     from decimal import Decimal
 
@@ -11841,6 +11862,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
             data_wpisu=data_wpisu,
             dzisiaj=dzisiaj,
             podmiot_powiazany=args.podmiot_powiazany,
+            najem_prywatny=None if args.najem_prywatny is None else args.najem_prywatny == "tak",
         )
     except BladProgramuError as blad:
         print(f"BŁĄD: {blad}")
@@ -11851,6 +11873,30 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
         f"Zapisano wpis {wpis.id}: uzyskanie {wpis.data_uzyskania.isoformat()}, punkt {wpis.punkt}, "
         f"stawka {wpis.stawka_procent}%, kwota {wpis.kwota}, dowód {wpis.numer_dowodu}."
     )
+    return 0
+
+
+def _polecenie_ryczalt_najem_ustaw(args: argparse.Namespace) -> int:
+    """`ryczalt przychod najem-ustaw --id --najem tak|nie`: cecha najmu prywatnego wpisu punktu 4,
+    której program nie zna (wpis sprzed migracji 0252). Ta sama funkcja co okno i strona
+    (adapter `klienci.polecenia.ustaw_najem_prywatny_ryczalt`)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.ustaw_najem_prywatny_ryczalt(
+            cfg,
+            conn,
+            id_wpisu=args.id,
+            najem_prywatny=args.najem == "tak",
+            kontekst=_kontekst(cfg, f"ryczalt: cecha najmu wpisu {args.id}"),
+        )
+    except BladProgramuError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Ustalono cechę najmu wpisu {args.id}: {args.najem}.")
     return 0
 
 
@@ -16437,6 +16483,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wplata_usun = wplata_sub.add_parser("usun", help="usuń błędnie wpisaną wpłatę")
     wplata_usun.add_argument("--id", type=int, required=True)
 
+    wplata_przeklasyfikuj = wplata_sub.add_parser(
+        "przeklasyfikuj",
+        help="zmień zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu (wymaga --potwierdzam)",
+    )
+    wplata_przeklasyfikuj.add_argument("--id", type=int, required=True)
+    wplata_przeklasyfikuj.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="potwierdzam, że wpłata była zaliczką ryczałtu za ten miesiąc (program nie zgaduje rodzaju)",
+    )
+
     wplata_lista = wplata_sub.add_parser("lista", help="pokaż ewidencję wpłat")
     wplata_lista.add_argument(
         # Ten sam zbiór co `podatki.wplaty.RODZAJE` (przez stałą, nie przez
@@ -18388,7 +18445,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     bank_propozycje_zatwierdz_parser.add_argument(
         "--rodzaj",
         default=None,
-        choices=["zaliczka_pit", "vat", "zaliczka_cit", "skladka_zdrowotna"],
+        choices=["zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna"],
         help="korekta rodzaju wpłaty, gdy tytuł go nie podaje jednoznacznie",
     )
     bank_propozycje_zatwierdz_parser.add_argument(
@@ -20520,8 +20577,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przychód od podmiotu powiązanego (wymagany dla punktu 1b; dla punktu 4 od 1.01.2027 r.)",
     )
     ryczalt_dodaj.add_argument(
+        "--najem-prywatny",
+        choices=["tak", "nie"],
+        default=None,
+        help="dla punktu 4 wymagane: tak to najem prywatny (art. 6 ust. 1a), nie to działalność (lit. b-g)",
+    )
+    ryczalt_dodaj.add_argument(
         "--data-wpisu", default=None, metavar="YYYY-MM-DD", help="data wpisu (domyślnie dziś)"
     )
+    ryczalt_najem_ustaw = ryczalt_przychod_sub.add_parser(
+        "najem-ustaw",
+        help="ustal cechę najmu prywatnego wpisu punktu 4 sprzed migracji 0252 (cecha nieznana)",
+    )
+    ryczalt_najem_ustaw.add_argument("--id", required=True, type=int, help="numer wpisu punktu 4")
+    ryczalt_najem_ustaw.add_argument("--najem", required=True, choices=["tak", "nie"])
     ryczalt_skoryguj = ryczalt_przychod_sub.add_parser(
         "skoryguj", help="korekta wpisu: osobny wiersz z kwotą ujemną, wskazujący wpis pierwotny"
     )
@@ -21007,6 +21076,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_wplata_dodaj(args)
             if args.wplata_polecenie == "usun":
                 return _polecenie_podatki_wplata_usun(args)
+            if args.wplata_polecenie == "przeklasyfikuj":
+                return _polecenie_podatki_wplata_przeklasyfikuj(args)
             if args.wplata_polecenie == "lista":
                 return _polecenie_podatki_wplata_lista(args)
         if args.podatki_polecenie == "decyzja":
@@ -21712,6 +21783,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_ryczalt_dodaj(args)
         if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "skoryguj":
             return _polecenie_ryczalt_skoryguj(args)
+        if args.ryczalt_polecenie == "przychod" and args.ryczalt_przychod_polecenie == "najem-ustaw":
+            return _polecenie_ryczalt_najem_ustaw(args)
         if args.ryczalt_polecenie == "ewidencja":
             return _polecenie_ryczalt_ewidencja(args)
         if args.ryczalt_polecenie == "jpk-ewp":

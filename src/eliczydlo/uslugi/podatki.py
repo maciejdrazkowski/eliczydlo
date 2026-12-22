@@ -323,6 +323,9 @@ class WierszWplaty:
     uwagi: str
     #: `kwota` jako `Decimal` — ekran WWW formatuje ją sam; `kwota` (napis) zostaje dla okna.
     kwota_dec: Decimal | None = None
+    #: Zaliczka PIT za miesiąc na ryczałcie: można ją przeklasyfikować na zaliczkę ryczałtu
+    #: (`przeklasyfikuj_zaliczke_na_ryczalt`). Ten sam predykat co odmowa PIT-28.
+    przeklasyfikowalna: bool = False
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,24 @@ class DaneEwidencjiWplat:
     #: (kod, nazwa) do wypełnienia listy wyboru rodzaju — okno nie ma
     #: powielać słownika kodów technicznych własnym literałem.
     rodzaje: tuple[tuple[str, str], ...]
+
+
+def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy w `rok` obowiązywał profil z formą ryczałtu (choćby część roku)."""
+    poczatek, koniec = date(rok, 1, 1), date(rok, 12, 31)
+    return any(
+        p.forma_opodatkowania == "ryczalt"
+        and p.obowiazuje_od <= koniec
+        and (p.obowiazuje_do is None or p.obowiazuje_do >= poczatek)
+        for p in podatki_profil.lista(conn)
+    )
+
+
+def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy `okres` (RRRR-MM) ma profil ryczałtu na swój pierwszy dzień. Ten sam predykat, którym
+    PIT-28 odmawia zaliczki PIT za miesiąc na ryczałcie (`ryczalt._zaliczki_pit_na_ryczalcie`)."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    return profil is not None and profil.forma_opodatkowania == "ryczalt"
 
 
 def dane_ewidencji_wplat(
@@ -360,9 +381,17 @@ def dane_ewidencji_wplat(
     # tabela `wplata` jest jedna dla obu torów i tak ma zostać.
     # Składki społeczne właściciela są w tym zbiorze, a nie w `RODZAJE_TORU_PIT`,
     # bo ten drugi to krok zaliczki miesiąca (patrz `wplaty.RODZAJE_EWIDENCJI_PIT`).
-    rodzaje_do_podsumowania = (
-        (rodzaj,) if rodzaj is not None else wplaty.RODZAJE_EWIDENCJI_PIT
-    )
+    rodzaje_do_podsumowania: tuple[str, ...]
+    if rodzaj is not None:
+        rodzaje_do_podsumowania = (rodzaj,)
+    elif _ryczalt_w_roku(conn, rok):
+        # Zaliczka ryczałtu (PIT-28 poz. 236) jest wpłatą tylko dla roku na ryczałcie; w innym roku
+        # lista wyboru jej nie oferuje, żeby przedsiębiorca na skali nie zapisał wpłaty bez znaczenia.
+        # Zaliczka ryczałtu idzie NA KOŃCU: dotychczasowe rodzaje zachowują kolejność, a lista nie ma
+        # wyboru domyślnego (okno i strona zostawiają pole puste), więc nie ma czego zatwierdzić przez nieuwagę.
+        rodzaje_do_podsumowania = (*wplaty.RODZAJE_EWIDENCJI_PIT, wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    else:
+        rodzaje_do_podsumowania = wplaty.RODZAJE_EWIDENCJI_PIT
 
     czesci = []
     for r in rodzaje_do_podsumowania:
@@ -380,6 +409,7 @@ def dane_ewidencji_wplat(
                 rodzaj_nazwa=w.rodzaj_nazwa,
                 uwagi=w.uwagi or "",
                 kwota_dec=w.kwota,
+                przeklasyfikowalna=w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT and _miesiac_na_ryczalcie(conn, w.okres),
             )
             for w in pozycje
         ),
@@ -822,6 +852,103 @@ def usun_wplate(
                 else None
             ),
         )
+
+
+@dataclass(frozen=True)
+class WynikPrzeklasyfikowania:
+    id: int
+    #: Zdanie po zmianie, to samo w oknie, na stronie i w CLI.
+    zdanie: str
+
+
+def przeklasyfikuj_zaliczke_na_ryczalt(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    id_wplaty: int,
+    *,
+    kontekst: Kontekst,
+    potwierdzono: bool,
+) -> WynikPrzeklasyfikowania:
+    """Zmienia rodzaj wpłaty `zaliczka_pit` za miesiąc na ryczałcie na `zaliczka_ryczaltu`.
+
+    Kwota, data wpłaty, okres, potwierdzenie przelewu i powiązanie z wyciągiem zostają. Zmienia się
+    rodzaj w wierszu wpłaty i, gdy wpłata jest wskazana przez decyzję bankową, także rodzaj tej decyzji.
+    Dziennik dostaje stary i nowy rodzaj. Program nie wie, czy urząd zaksięgował wpłatę na symbol PIT,
+    dlatego zmiana wymaga potwierdzenia użytkownika i zdanie po wyniku przypomina o wyjaśnieniu w urzędzie.
+    Złożone zeznanie, do którego wpłata wchodzi jako zaliczka PIT, blokuje zmianę (jak usunięcie)."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    if not potwierdzono:
+        raise NieprawidloweDaneError(
+            "Zmiana rodzaju wpłaty wymaga potwierdzenia, że wpłata była zaliczką ryczałtu za ten miesiąc.\n"
+            "CO ZROBIĆ: powtórz polecenie z `--potwierdzam` albo potwierdź zmianę w oknie Podatki.",
+            kod="podatki.przeklasyfikowanie_bez_potwierdzenia",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wplata = next((w for w in wplaty.lista(conn) if w.id == id_wplaty), None)
+        if wplata is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpłaty o numerze {id_wplaty}, więc nie ma czego przeklasyfikować.", kod="podatki.wplata"
+            )
+        if wplata.rodzaj != wplaty.RODZAJ_ZALICZKA_PIT:
+            raise NieprawidloweDaneError(
+                f"Wpłata {id_wplaty} ma rodzaj „{wplata.rodzaj}”. Zmienić można tylko zaliczkę PIT na zaliczkę ryczałtu.",
+                kod="podatki.przeklasyfikowanie_rodzaju",
+            )
+        if not _miesiac_na_ryczalcie(conn, wplata.okres):
+            raise NieprawidloweDaneError(
+                f"Wpłata {id_wplaty} jest za {wplata.okres}, a ten miesiąc nie jest na ryczałcie, więc nie jest "
+                "zaliczką ryczałtu.",
+                kod="podatki.przeklasyfikowanie_nie_ryczalt",
+            )
+        zeznanie = _zeznanie_obejmujace_wplate(
+            conn, rodzaj=wplata.rodzaj, data_wplaty=wplata.data_wplaty, okres=wplata.okres
+        )
+        if zeznanie is not None:
+            nazwa, rok = zeznanie
+            raise NieprawidloweDaneError(
+                f"Wpłata {id_wplaty} weszła do złożonego zeznania {nazwa} za {rok}. Program nie zmienia rodzaju wpłaty "
+                "wchodzącej do złożonego zeznania.\n"
+                "CO ZROBIĆ: zmiana podstawy zeznania wymaga korekty zeznania poza programem.",
+                kod="podatki.wplata_zlozone_zeznanie",
+            )
+        decyzja = conn.execute(
+            "SELECT rodzaj_wplaty FROM bank_propozycja_decyzja WHERE wplata_id = ?", (id_wplaty,)
+        ).fetchone()
+        wplaty.zmien_rodzaj(conn, id_wplaty, wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        if decyzja is not None:
+            conn.execute(
+                "UPDATE bank_propozycja_decyzja SET rodzaj_wplaty = ? WHERE wplata_id = ?",
+                (wplaty.RODZAJ_ZALICZKA_RYCZALTU, id_wplaty),
+            )
+        stan_przed = _stan_wplaty_dziennika(wplata)
+        stan_po = {**stan_przed, "rodzaj": wplaty.RODZAJ_ZALICZKA_RYCZALTU}
+        dziennik.zapisz(
+            conn,
+            operacja="wplata_przeklasyfikowana",
+            encja="wplata",
+            encja_id=id_wplaty,
+            dane_przed=stan_przed,
+            dane_po=stan_po,
+        )
+    return WynikPrzeklasyfikowania(
+        id=id_wplaty,
+        zdanie=(
+            f"Wpłata {id_wplaty} za {wplata.okres} ({formatuj_kwote(wplata.kwota)} zł) jest zaliczką "
+            "ryczałtu, a nie zaliczką PIT. Program nie zmienia tego, co przyjął urząd: jeśli urząd "
+            "zaksięgował ją na symbol PIT, wyjaśnij to w urzędzie."
+        ),
+    )
+
+
+def _stan_wplaty_dziennika(w: wplaty.Wplata) -> dict[str, str | int | None]:
+    return {
+        "rodzaj": w.rodzaj,
+        "data_wplaty": w.data_wplaty.isoformat(),
+        "okres": w.okres,
+        "kwota": str(w.kwota),
+        "uwagi": w.uwagi,
+        "dokument_id": w.dokument_id,
+    }
 
 
 # --- Zakładka "Składka zdrowotna i ZUS" ---

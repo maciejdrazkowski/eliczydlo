@@ -848,6 +848,10 @@ _R8_ADRES_PIT36 = AdresPolski(
 _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dane_zaliczki": lambda cfg, conn: uslugi_podatki.dane_zaliczki(cfg, conn, _R8_OKRES),
     "symbol_zaliczki_pit": lambda cfg, conn: uslugi_podatki.symbol_zaliczki_pit(cfg, conn, _R8_OKRES),
+    # Zmienia zaliczkę PIT za miesiąc na ryczałcie na zaliczkę ryczałtu: rodzaj PIT przedsiębiorcy, więc brama JDG.
+    "przeklasyfikuj_zaliczke_na_ryczalt": lambda cfg, conn: uslugi_podatki.przeklasyfikuj_zaliczke_na_ryczalt(
+        cfg, conn, 1, kontekst=kontekst_testowy("reguła 8"), potwierdzono=True
+    ),
     "tytul_doplaty_z_zeznania": lambda cfg, conn: uslugi_podatki.tytul_doplaty_z_zeznania(
         cfg, conn, 2026
     ),
@@ -1207,7 +1211,7 @@ def _r8_zapisz_wiersz_wplaty(conn: sqlite3.Connection) -> int:
 
 @pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
 def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
-    """Reguła 8, lista A: każda z 20 funkcji `uslugi.podatki` liczących
+    """Reguła 8, lista A: każda z 37 funkcji `uslugi.podatki` liczących
     PIT albo składkę zdrowotną przedsiębiorcy ODMAWIA spółce — i robi to
     W USŁUDZE, bo test woła funkcję wprost, z pominięciem dyspozytora
     `__main__` (przyczyna źródłowa: do `wymagaj_kpir`
@@ -1303,8 +1307,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 36 and len(_R8_JAWNIE_WSPOLNE) == 14, (
-        "Zestawienie wylicza 36 funkcji pod bramą i 14 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 37 and len(_R8_JAWNIE_WSPOLNE) == 14, (
+        "Zestawienie wylicza 37 funkcji pod bramą i 14 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "

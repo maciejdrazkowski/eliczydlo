@@ -314,7 +314,8 @@ def _zdrowotna_ryczalt(
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal]:
     """Składka zdrowotna ryczałtu za `okres` z ewidencji (art. 81 ust. 2f): ta sama usługa co
     okno i strona, `uslugi.ryczalt.skladka_zdrowotna_miesiaca`. Zwraca wynik, podstawę wymiaru
-    (procent przeciętnego wynagrodzenia, nie dochód) i przychód narastająco w roku. W bloku XI DRA
+    (procent przeciętnego wynagrodzenia, nie dochód) i podstawę progu narastająco w roku (przychód bez
+    najmu prywatnego, pomniejszony o składki społeczne). W bloku XI DRA
     podstawa idzie do p16, przychód do p13, składka do p17 (forma ryczałtu nie ma wiersza dochodu,
     więc `dochod_podstawy` zostaje zerem)."""
     wynik = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres)
@@ -328,14 +329,13 @@ def _zdrowotna_ryczalt(
             stopa_klucz=rejestr_regul.SKLADKA_ZDROWOTNA_STAWKA_OGOLNA,
         ),
         wynik.podstawa,
-        wynik.przychod_narastajaco,
+        wynik.przychod_do_progu,
     )
 
 
 def _zdrowotna_wlasciciela(
     conn: sqlite3.Connection,
     okres: str,
-    tryb: podatki_skladki_spoleczne.SkladkiSpoleczne,
     podstawa_minimalna: Decimal,
     od_dzialalnosci: date,
 ) -> tuple[deklaracja.SkladkaZaMiesiacWgProfilu, Decimal, Decimal | None]:
@@ -358,9 +358,7 @@ def _zdrowotna_wlasciciela(
                 kod="zus.dra_kedu",
             )
         return wynik_ryczaltu, podstawa_ryczaltu, przychod_ryczaltu
-    wynik = deklaracja.skladka_za_miesiac_wg_profilu(
-        conn, okres, skladki_spoleczne=tryb.odliczenie_pit, od_dzialalnosci=od_dzialalnosci
-    )
+    wynik = deklaracja.skladka_za_miesiac_wg_profilu(conn, okres, od_dzialalnosci=od_dzialalnosci)
     podstawa = max(wynik.dochod_podstawy, podstawa_minimalna)
     # Sprawdzenie niezależne od `deklaracja`: składka = stopa × podstawa, nie
     # mniej niż minimum, HALF_UP do grosza. Rozjazd podstawy i składki
@@ -503,7 +501,7 @@ def _zbuduj_dra(
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, tryb, podstawa_minimalna, cfg.data_rozpoczecia)
+    wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
     # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
     # (wspólnik z tytułem JDG płaci tylko zdrowotną); okres wspólnika bez pełnego miesiąca odmawia w `skladka_zdrowotna_za_miesiac`.
     wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
@@ -954,7 +952,7 @@ def _platnik_jdg(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, pierwszy_dzien
     )
     wynik, podstawa, przychod = _zdrowotna_wlasciciela(
-        conn, okres, tryb, minimalna, cfg.data_rozpoczecia
+        conn, okres, minimalna, cfg.data_rozpoczecia
     )
     if tryb.budzet_suma != 0:
         raise NieprawidloweDaneError(
