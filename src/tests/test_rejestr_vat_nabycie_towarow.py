@@ -2023,7 +2023,9 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
 
 
-def _wnt_druga_stawka(conn, *, stawka: str = "5", kurs: Decimal = Decimal("4.30"), kwota: str = "500"):
+def _wnt_druga_stawka(
+    conn, *, stawka: str = "5", kurs: Decimal = Decimal("4.30"), kwota: str = "500", srodek_trwaly: bool | None = None
+):
     return nabycie.zapisz_wnt(
         conn,
         dowod="DE-FV/2026/9",
@@ -2036,6 +2038,7 @@ def _wnt_druga_stawka(conn, *, stawka: str = "5", kurs: Decimal = Decimal("4.30"
         kwota=Decimal(kwota),
         stawka_vat=stawka,
         prawo_do_odliczenia="pelne",
+        srodek_trwaly=srodek_trwaly,
         kurs=kurs,
         tabela_nbp="173/A/NBP/2026",
     )
@@ -2626,7 +2629,8 @@ def test_grupa_zakupu_bierze_vat_z_wierszy_a_brak_odpada_przed_grupowaniem(cfg_i
     # K_42/K_43 idzie tylko druga stawka: 2 150,00 i 107,50. Dotychczas pierwszy wiersz wyrzucał całą grupę.
     _cfg, conn = cfg_i_baza
     pierwsza = _wnt(conn)
-    _wnt_druga_stawka(conn)
+    # Ten sam dokument, więc druga stawka dostaje tę samą odpowiedź o środku trwałym co pierwsza (bez niej JPK odmawia).
+    _wnt_druga_stawka(conn, srodek_trwaly=False)
     conn.execute(
         "UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = 'brak', vat_do_odliczenia_pln = NULL WHERE id = ?",
         (pierwsza.id,),
