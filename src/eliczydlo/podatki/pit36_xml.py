@@ -259,6 +259,7 @@ def wylicz(
     malzonek: DaneMalzonkaP36 | None,
     ulgi: pit36_ulgi.UlgiZeznania,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
     stan_cywilny: str | None = None,
     malzonek_osobno: DochodMalzonkaOsobnoP36 | None = None,
 ) -> Obliczenie:
@@ -268,7 +269,7 @@ def wylicz(
 
     `stan_cywilny` (`STAN_MALZENSTWO` albo `STAN_INNY`) i `malzonek_osobno` (dochód i składki małżonka
     rozliczającego się osobno) wchodzą do progu ulgi na dzieci. Przy dzieciach stan jest wymagany."""
-    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia)
     if dane.korekta_remanentowa != _ZERO:
         raise _odmowa(
             f"Rok {rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł. Program nie "

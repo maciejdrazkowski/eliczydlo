@@ -162,7 +162,11 @@ def formy_wystepujace_w_roku(
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> DaneRoczneP36:
     """Liczy komplet danych do PIT-36 za `rok` — WYŁĄCZNIE dla roku, w
     którym CAŁY okres (od miesiąca startowego księgi do grudnia) ma formę
@@ -206,7 +210,12 @@ def wylicz(
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn,
+        miesiac_startowy,
+        f"{rok}-12",
+        rok=rok,
+        od_dzialalnosci=od_dzialalnosci,
+        data_zakonczenia=data_zakonczenia,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -246,7 +255,7 @@ def wylicz(
     # i limitów, a suma nie przekracza dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy
+        conn, rok=rok, miesiac_startowy=miesiac_startowy, data_zakonczenia=data_zakonczenia
     )
     # Dochód z działalności do wydruku (nie mniej niż zero, strata nie kompensuje pracy).
     dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))

@@ -1490,14 +1490,16 @@ def _wplacone_zaliczki_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal
     return tuple(wplacone.get(f"{rok}-{m:02d}", Decimal("0")) for m in range(1, 13))
 
 
-def pit28_roczny(conn: sqlite3.Connection, *, rok: int) -> Pit28Ryczaltu:
+def pit28_roczny(
+    conn: sqlite3.Connection, *, rok: int, data_zakonczenia: date | None = None
+) -> Pit28Ryczaltu:
     """Dane do PIT-28 za `rok` z ewidencji: przychód, suma zaliczek miesięcznych i odliczenie
     składki, a przy zeznaniu XML także przychód według stawek. Czysty odczyt; wymaga formy
     ryczałtu od 1 stycznia roku albo od startu działalności. Odmawia, gdy składka społeczna za miesiąc na ryczałcie nie
     jest zapłacona w całości, tak jak PIT-36L: inaczej poz. 98 byłaby zaniżona bez ostrzeżenia."""
     _wymaga_formy_ryczalt(conn, _pierwszy_dzien_roku(conn, rok))
     podatki_skladki_spoleczne.sprawdz_zaplacone_za_miesiace(
-        conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok)
+        conn, rok=rok, miesiace=_miesiace_ryczaltu(conn, rok), data_zakonczenia=data_zakonczenia
     )
     zaliczki = _zaliczki_roku_do(conn, rok, 12)
     wiersze = _wiersze(conn, date(rok, 1, 1), date(rok, 12, 31))
@@ -1617,7 +1619,7 @@ def _zeznanie_pit28_xml_zapisz(
             "Brak wzoru dla tego roku, program nie zgaduje struktury.",
             kod=pit28_xml.KOD_BRAK_WZORU,
         )
-    dane = pit28_roczny(conn, rok=rok)
+    dane = pit28_roczny(conn, rok=rok, data_zakonczenia=cfg.data_zakonczenia)
     if dane.przychod_pkt_4 != Decimal("0"):
         raise PodatkiError(
             "W roku są przychody najmu prywatnego (art. 6 ust. 1a, punkt 4 z cechą najmu). Zeznanie XML "

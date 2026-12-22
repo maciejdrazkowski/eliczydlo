@@ -1552,7 +1552,9 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return pit36_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -1586,7 +1588,9 @@ def pobierz_dane_danina_solidarnosciowa(
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
     funkcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return danina_solidarnosciowa.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return danina_solidarnosciowa.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_danina_solidarnosciowa(
@@ -3856,6 +3860,7 @@ def _pozycja_pit36l(
     *,
     stawki_dostepne: bool,
     od_dzialalnosci: date,
+    data_zakonczenia: date | None = None,
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36_roczny.wylicz` albo `podatki.pit36l_roczny.wylicz`, wybrane po formie roku — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -3889,11 +3894,15 @@ def _pozycja_pit36l(
         )
     try:
         if skala:
-            pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
         elif ryczalt:
-            uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+            uslugi_ryczalt.pit28_roczny(conn, rok=rok, data_zakonczenia=data_zakonczenia)
         else:
-            pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36l_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=nazwa,
@@ -4289,7 +4298,13 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne, od_dzialalnosci=cfg.data_rozpoczecia),
+            _pozycja_pit36l(
+                conn,
+                rok,
+                stawki_dostepne=stawki_dostepne,
+                od_dzialalnosci=cfg.data_rozpoczecia,
+                data_zakonczenia=cfg.data_zakonczenia,
+            ),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
@@ -4474,7 +4489,9 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
-    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    dane = pit36l_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
@@ -4505,7 +4522,9 @@ def _zeznanie_pit36l_xml_zapisz(
         uzasadnienie=uzasadnienie,
         na_dzien=dzis,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     pozycje = pit36l_xml.pozycje(
         dane,
         zaliczki,
@@ -4701,7 +4720,9 @@ def _zeznanie_pit36_xml_zapisz(
         adres=dane_zeznania.adres,
         kod_urzedu=kod_urzedu,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
         conn,
@@ -4710,6 +4731,7 @@ def _zeznanie_pit36_xml_zapisz(
         malzonek=dane_zeznania.malzonek,
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
+        data_zakonczenia=cfg.data_zakonczenia,
         stan_cywilny=dane_zeznania.stan_cywilny,
         malzonek_osobno=dane_zeznania.malzonek_osobno,
     )
