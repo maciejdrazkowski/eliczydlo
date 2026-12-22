@@ -7578,6 +7578,9 @@ class GotowoscRoku:
     #: Liczone tu, PRZED kliknięciem, żeby ekran pokazał stan, nie okno
     #: błędu po fakcie.
     remanent_poczatkowy_blokada: str
+    #: Zdanie, dlaczego remanentu końcowego nie zapisze się na 31.12 (przyszła data albo dzień zakończenia
+    #: działalności w roku). Puste, gdy wolno; ekran gasi przycisk tym tekstem.
+    remanent_koncowy_blokada: str
     #: (okres, zamkniety) dla każdego miesiąca roku w zakresie księgi.
     miesiace: tuple[tuple[str, bool], ...]
     #: Komunikat `kpir.rok_niekompletny` — puste, gdy rok jest kompletny
@@ -7637,6 +7640,9 @@ def pobierz_gotowosc_roku(
         except RozliczenieError as blad:
             powod_niegotowosci = str(blad)
 
+    remanent_koncowy_blokada = (
+        "" if remanent_koncowy_obecny else uslugi_kpir.blokada_remanentu_koncowego(cfg, conn, rok)
+    )
     return GotowoscRoku(
         rok=rok,
         zamkniety=zamkniety,
@@ -7645,6 +7651,7 @@ def pobierz_gotowosc_roku(
         remanent_poczatkowy_tekst=remanent_poczatkowy_tekst,
         remanent_koncowy_tekst=remanent_koncowy_tekst,
         remanent_poczatkowy_blokada=remanent_poczatkowy_blokada,
+        remanent_koncowy_blokada=remanent_koncowy_blokada,
         miesiace=miesiace,
         powod_niekompletnosci=powod_niekompletnosci,
         powod_niegotowosci=powod_niegotowosci,

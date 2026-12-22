@@ -466,6 +466,15 @@ def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ksiegi, "_dzis", lambda: date.max)
 
+
+@pytest.fixture(autouse=True)
+def _remanent_koncowy_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remanent końcowy na 31.12 roku z testu to spis z przyszłości dla zegara CI, który jeszcze nie minął.
+    Odmowę daty przyszłej sprawdza `test_zapisz_remanent_koncowy_odmawia_daty_przyszlej` w test_kpir_zamkniecie_roku."""
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date.max)
+
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.

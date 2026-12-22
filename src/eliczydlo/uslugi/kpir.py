@@ -1372,6 +1372,24 @@ class WynikRemanentuKoncowego:
     ciaglosc: kpir_model.CiaglaoscRemanentow
 
 
+def _dzis() -> date:
+    return zegar.teraz().date()
+
+
+def blokada_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    """Zdanie, dlaczego remanentu końcowego roku `rok` nie da się teraz zapisać na 31.12, albo "" gdy się da.
+
+    Ten sam tekst czyta ekran Zamknięcia, żeby przycisk gasł z powodem przed kliknięciem; domena odmawia tego samego."""
+    dzis = _dzis()
+    if date(rok, 12, 31) > dzis:
+        return (
+            f"Remanent końcowy na 31.12.{rok} zapisze się dopiero po tym dniu, a dziś jest {dzis.isoformat()}."
+        )
+    return kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+        rok, dni_spisow_zakonczenia(cfg, conn)
+    ) or ""
+
+
 def dni_spisow_zakonczenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> frozenset[date]:
     """Dni, na które spis z natury idzie drogą spisu zakończenia: koniec działalności z configu
     i wpis przekształcenia. Na te dni remanent roczny odmawia przed zapisem."""
@@ -1421,6 +1439,7 @@ def zapisz_remanent_koncowy_i_eksportuj(
             pozycje=pozycje,
             dni_spisu_zakonczenia=dni_spisow_zakonczenia(cfg, conn),
             ze_spisu_zakonczenia=ze_spisu_zakonczenia,
+            dzis=_dzis(),
         )
         # Jw. `zapisz_remanent_i_eksportuj` — czysty odczyt, ślad (jeśli
         # jest) zostawiony już wewnątrz `zapisz_remanent_koncowy`.

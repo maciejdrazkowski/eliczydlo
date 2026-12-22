@@ -1158,7 +1158,7 @@ class EkranZamkniecia(QWidget):
             if gotowosc.remanent_poczatkowy_obecny:
                 powod_poczatkowy = (
                     f"Remanent początkowy dla roku {gotowosc.rok} już jest zapisany "
-                    "— zmiana wymaga storna, nie edycji."
+                    "— program nie zmienia zapisanego remanentu."
                 )
             else:
                 powod_poczatkowy = gotowosc.remanent_poczatkowy_blokada
@@ -1169,6 +1169,7 @@ class EkranZamkniecia(QWidget):
             and gotowosc is not None
             and gotowosc.remanent_poczatkowy_obecny
             and not gotowosc.remanent_koncowy_obecny
+            and not gotowosc.remanent_koncowy_blokada
         )
         self._przycisk_remanent_koncowy.setEnabled(mozna_koncowy)
         powod_koncowy = ""
@@ -1176,12 +1177,14 @@ class EkranZamkniecia(QWidget):
             if gotowosc.remanent_koncowy_obecny:
                 powod_koncowy = (
                     f"Remanent końcowy dla roku {gotowosc.rok} już jest zapisany "
-                    "— zmiana wymaga storna, nie edycji."
+                    "— program nie zmienia zapisanego remanentu."
                 )
             elif not gotowosc.remanent_poczatkowy_obecny:
                 powod_koncowy = (
                     "Brak remanentu początkowego — musi być wpisany jako pierwszy."
                 )
+            else:
+                powod_koncowy = gotowosc.remanent_koncowy_blokada
         self._przycisk_remanent_koncowy.setToolTip(powod_koncowy)
 
         self._przycisk_odswiez.setEnabled(not zajety)

@@ -113,6 +113,7 @@ def zapisz_remanent_koncowy(
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
     dni_spisu_zakonczenia: frozenset[date] = frozenset(),
     ze_spisu_zakonczenia: bool = False,
+    dzis: date | None = None,
 ) -> int:
     """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
     zakończyła się w tym roku, na dzień zakończenia.
@@ -146,6 +147,12 @@ def zapisz_remanent_koncowy(
     `przeksztalcenie spis`) niesie stawki VAT składników spisu. Bez tego remanent roczny na ten dzień
     zapisywałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT). Ten sam powód odmawia remanentu
     na 31.12, gdy dzień z tej listy wypada w roku `rok`."""
+    # Spis z natury na dzień, który jeszcze nie nadszedł, nie ma czego opisać. `dzis` podaje usługa, testy podają wprost.
+    if dzis is not None and data_spisu > dzis:
+        raise ValueError(
+            f"Spis na dzień {data_spisu.isoformat()} jeszcze nie nadszedł (dziś {dzis.isoformat()}). "
+            "Remanentu z datą przyszłą nie zapisuje się."
+        )
     # Dzień spisu zakończenia sprawdzany pierwszy: na ten dzień obowiązuje tylko droga spisu z pozycjami.
     if data_spisu in dni_spisu_zakonczenia and data_spisu.year == rok:
         if not ze_spisu_zakonczenia:
