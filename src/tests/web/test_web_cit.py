@@ -18,6 +18,7 @@ import html
 import json
 import re
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -98,22 +99,88 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text
 
 
+def _zasiej_dochod_i_zaliczke(ustawienia, conn, okres_id: int) -> None:
+    """Przychód 100 000,00 zł w marcu (konto 700 Ma, 200 Wn) i zaliczka 2 000,00 zł za sierpień.
+
+    Ręcznie: dochód 100 000,00 zł; limit roku 2 000 000 euro × 4,2763 = 8 553 000 zł, więc 9 %;
+    podatek narastająco 9 % × 100 000 = 9 000,00 zł; zaliczki zapłacone 2 000,00 zł; dopłata
+    9 000 − 2 000 = 7 000,00 zł (różnica ponad próg art. 25 ust. 18, czyli 1000 zł, idzie w całości).
+    Te cztery liczby są różne, więc pomylenie pola z innym widać na stronie.
+    """
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(ROK, 3, 10),
+        data_zaksiegowania=date(ROK, 3, 10),
+        opis="Sprzedaż testowa",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("100000")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100000")),
+        ],
+    )
+    polecenia.zapisz_wplate(
+        ustawienia.cfg,
+        conn,
+        "zaliczka_cit",
+        f"{ROK}-09-20",
+        f"{ROK}-08",
+        "2000,00",
+        "sierpień",
+        kontekst=kontekst,
+        okres_obrotowy_id=okres_id,
+    )
+
+
+def _wartosc_pary(tekst: str, etykieta: str) -> str:
+    """Wartość z pary `<dt>etykieta</dt><dd>wartość</dd>`. Pary nie ma albo jest więcej niż jedna: wyjątek."""
+    pary = re.findall(rf"<dt>{re.escape(etykieta)}</dt><dd>([^<]*)</dd>", tekst)
+    assert len(pary) == 1, (etykieta, pary)
+    return pary[0]
+
+
 @SPOLKA
 def test_zaliczka_i_zestawienie_roczne_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    _zasiej_dochod_i_zaliczke(ustawienia, baza_ksiegowa, okres_id)
     zaloguj(klient, zegar)
     kontekst = _kontekst(ustawienia)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     z = polecenia.policz_zaliczke_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, miesiac="2026-09")
+    assert (z.dochod, z.podatek_narastajaco, z.zaplacono, z.do_zaplaty) == (
+        "100000,00",
+        "9000,00",
+        "2000,00",
+        "7000,00",
+    )
     odp = klient.get("/cit?miesiac=2026-09")
     assert odp.status_code == 200
-    for napis in (z.stawka, z.dochod, z.podatek_narastajaco, z.do_zaplaty, z.wersja_regul):
-        assert html.escape(napis) in odp.text
+    tekst = html.unescape(odp.text)
+    assert _wartosc_pary(tekst, "Dochód podatkowy") == z.dochod
+    assert _wartosc_pary(tekst, "Podatek narastająco") == z.podatek_narastajaco
+    assert _wartosc_pary(tekst, "Zaliczki zapłacone") == z.zaplacono
+    assert _wartosc_pary(tekst, "DO ZAPŁATY") == z.do_zaplaty
+    assert _wartosc_pary(tekst, "Stawka") == z.stawka
+    assert _wartosc_pary(tekst, "Wersja reguł CIT") == z.wersja_regul
     e = polecenia.pobierz_ewidencje_roczna_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_id=okres_id)
+    assert (e.dochod, e.podatek_nalezny, e.zaliczki_zaplacone, e.do_zaplaty, e.nadplata) == (
+        "100000,00",
+        "9000,00",
+        "2000,00",
+        "7000,00",
+        "0,00",
+    )
     odp = klient.get(f"/cit?okres_id={okres_id}")
     assert odp.status_code == 200
-    for napis in (e.okres_nazwa, e.stawka, e.podatek_nalezny, e.do_zaplaty, e.nadplata):
-        assert html.escape(napis) in odp.text
+    tekst = html.unescape(odp.text)
+    assert html.escape(e.okres_nazwa) in odp.text
+    assert _wartosc_pary(tekst, "Dochód podatkowy") == e.dochod
+    assert _wartosc_pary(tekst, "Podatek należny") == e.podatek_nalezny
+    assert _wartosc_pary(tekst, "Zaliczki zapłacone") == e.zaliczki_zaplacone
+    assert _wartosc_pary(tekst, "Dopłata") == e.do_zaplaty
+    assert _wartosc_pary(tekst, "Nadpłata") == e.nadplata
+    assert _wartosc_pary(tekst, "Stawka") == e.stawka
+    assert _wartosc_pary(tekst, "Wersja reguł CIT") == e.wersja_regul
     for w in e.wiersze:
         assert html.escape(w.tytul) in odp.text
     # Ekran tylko do odczytu: dziennik rośnie wyłącznie o odczyty wykonane przez sam test (adapter nie dopisuje).
