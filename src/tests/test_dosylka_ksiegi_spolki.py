@@ -24,6 +24,7 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -37,6 +38,7 @@ _KONIEC = date(2027, 12, 31)
 _ZAPLATA = date(2027, 3, 20)
 _DOSTAWA = date(2027, 4, 5)
 _TERMIN = date(2027, 4, 20)
+_PLATNOSC = date(2027, 4, 10)
 _NIP_ODBIORCY = "1111111111"
 
 _SPRZEDAWCA = Podmiot(nip=NIP_TESTOWY, nazwa="Testowa sp. z o.o.", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa")
@@ -237,7 +239,7 @@ def test_nieudany_storno_zostawia_odrzucenie_i_pozycje_w_skrzynce(spolka, monkey
     def zamkniety_okres(*args, **kwargs):
         raise KsiegiError("Test: zamknięty okres, storno pomocniczego nie wchodzi.")
 
-    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_pomocniczy", zamkniety_okres)
+    monkeypatch.setattr(ksiegi_dekretacja, "stornuj_dekret", zamkniety_okres)
 
     pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
 
@@ -278,3 +280,281 @@ def test_blad_dowodu_przy_stornie_nie_zatrzymuje_partii(spolka, monkeypatch):
     assert [(p.dosylka.faktura_id, p.dosylka.status) for p in pozycje] == [(pierwsza, "odrzucona"), (druga, "przyjeta")]
     assert "Test: brak wiersza dokumentu." in pozycje[0].dosylka.storno_nieudane
     assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'przyjeta'", druga) == 1
+
+
+def _odpowiedzi(*wyniki):
+    """Kolejne odpowiedzi KSeF w kolejności wysyłki: dosyłka bierze faktury po id, czyli ZAL przed ROZ."""
+    kolejka = iter(wyniki)
+    return lambda *a, **k: next(kolejka)
+
+
+def _fv(numer: str) -> DaneFaktury:
+    return DaneFaktury(
+        numer=numer,
+        data_wystawienia=_DOSTAWA,
+        data_sprzedazy=_DOSTAWA,
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=_POZYCJE,
+    )
+
+
+def _wystaw_fv(cfg: Konfiguracja, conn: sqlite3.Connection, *, zastepuje_fakture_id: int | None = None):
+    return ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        _fv,
+        kontekst=kontekst_testowy("wystawienie FV"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="FV",
+        zastepuje_fakture_id=zastepuje_fakture_id,
+    )
+
+
+def _wystaw_zal_na(cfg: Konfiguracja, conn: sqlite3.Connection, kwota: str, *, zastepuje_fakture_id: int | None = None):
+    return ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, kwota),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+        zastepuje_fakture_id=zastepuje_fakture_id,
+    )
+
+
+def _wystaw_roz(cfg: Konfiguracja, conn: sqlite3.Connection, zaliczki_ids: tuple[int, ...]):
+    return ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _roz(numer, uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)),
+        kontekst=kontekst_testowy("wystawienie ROZ"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=_TERMIN,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ROZ",
+        zaliczki_ids=zaliczki_ids,
+    )
+
+
+def _zaplac(conn: sqlite3.Connection, rozrachunek_id: int, kwota: str) -> None:
+    """Wpłata odbiorcy z dekretem `wplata_od_odbiorcy`, rozliczona na rozrachunku tej faktury, jak przy wpłacie z wyciągu."""
+    wartosc = Decimal(kwota)
+    wplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=wartosc),
+        data_operacji=_PLATNOSC,
+        data_zaksiegowania=_PLATNOSC,
+        opis="Wpłata odbiorcy w teście dosyłki",
+        nip=_NIP_ODBIORCY,
+        dokument_id=None,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn, rozrachunek_id=rozrachunek_id, zapis_id=wplata.zapis_rozrachunkowy_id, kwota=wartosc
+    )
+
+
+def _salda_syntetyczne(conn: sqlite3.Connection) -> dict[str, int]:
+    """Saldo Wn minus Ma w groszach po każdym koncie syntetycznym (część przed kropką), bez zer.
+    Storno wchodzi z przeciwnym znakiem, więc saldo po stornie wraca do stanu sprzed dekretu."""
+    salda: dict[str, int] = {}
+    for konto, strona, kwota in conn.execute("SELECT konto_numer, strona, kwota_grosze FROM zapis").fetchall():
+        syntetyczne = str(konto).split(".")[0]
+        salda[syntetyczne] = salda.get(syntetyczne, 0) + (int(kwota) if strona == "Wn" else -int(kwota))
+    return {konto: saldo for konto, saldo in salda.items() if saldo != 0}
+
+
+def test_jpk_wyslany_za_okres_odmawia_storna_i_zostawia_ujecie(spolka, monkeypatch):
+    """A-1 spółka: ZAL 1230,00 offline w okresie z wysłanym JPK_V7M. KSeF odrzuca ZAL przy dosyłce: odrzucenie
+    zostaje, storno odmawia z okresem i statusem JPK, wiersz rejestru i dekrety zostają. Ręcznie: wpłata Wn 130
+    1230,00, ZAL Wn 201 230,00 i Ma 221 230,00, więc saldo 201 Ma 1000,00. Bez poprawki storno zdejmuje ujęcie,
+    więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id = _wystaw_zal(cfg, conn).wystawienie.faktura_id
+    (okres,) = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zal_id,)
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
+        (okres,),
+    )
+    conn.commit()
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "JPK_V7M" in powod and okres in powod and "przetworzone" in powod
+    assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'odrzucona'", zal_id) == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", zal_id) == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
+    assert _salda_syntetyczne(conn) == {"130": 123000, "201": -100000, "221": -23000}
+    assert _scalar(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_storno_odrzuconej_nieudane'") == 1
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(conn)] == [
+        f"odrzucona-w-ksiegach:{zal_id}"
+    ]
+
+
+def test_storno_fv_oplaconej_w_calosci_odmawia_przed_zapisem(spolka, monkeypatch):
+    """A-2 spółka: FV 1230,00 zapłacona w całości, KSeF odrzuca. Storno odmawia (rozrachunek rozliczony wpłatą)
+    przed jakimkolwiek zapisem: odrzucenie zostaje, dekrety i rozliczenie wracają z odmową w wyniku. Ręcznie: 700
+    Ma 1000,00, VAT 221 Ma 230,00, wpłata Wn 130 1230,00, rozrachunek zamknięty, więc saldo odbiorcy zero."""
+    cfg, conn = spolka
+    fv = _wystaw_fv(cfg, conn)
+    fv_id = fv.wystawienie.faktura_id
+    _zaplac(conn, fv.rozrachunek_id, "1230.00")
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "rozliczony" in powod
+    assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'odrzucona'", fv_id) == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", fv_id) == 1
+    assert _salda_syntetyczne(conn) == {"130": 123000, "221": -23000, "700": -100000}
+
+
+def test_storno_fv_z_wplata_czesciowa_odmawia_zamiast_przypinac_wplaty(spolka, monkeypatch):
+    """A-2 spółka: FV 1230,00 z wpłatą 500,00 przed dosyłką. Storno odmawia, bo wpłata jest rozliczeniem
+    rozrachunku spoza dekretu. Bez poprawki storno przechodziło, zamykało rozrachunek zapisem storna i zostawiało
+    wpłatę przypiętą do zamkniętego rozrachunku, więc test jest czerwony. Ręcznie: wpłata Wn 130 500,00, saldo
+    odbiorcy Wn 1230,00 minus Ma 500,00 równa się 730,00."""
+    cfg, conn = spolka
+    fv = _wystaw_fv(cfg, conn)
+    fv_id = fv.wystawienie.faktura_id
+    _zaplac(conn, fv.rozrachunek_id, "500.00")
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "rozliczony" in powod
+    assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'odrzucona'", fv_id) == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 1
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", fv_id) == 1
+    assert _salda_syntetyczne(conn) == {"130": 50000, ksiegi_rozrachunki.KONTO_ODBIORCY: 73000, "221": -23000, "700": -100000}
+
+
+def test_fv_oplacona_przed_dosylka_idzie_do_ksef_z_numerem(spolka, monkeypatch):
+    """A-5: FV spółki zapłacona w całości przed dosyłką jest wysyłana i dostaje numer KSeF. Zapłata nie wstrzymuje
+    wysyłki, bo storno idzie dopiero po odrzuceniu."""
+    cfg, conn = spolka
+    fv = _wystaw_fv(cfg, conn)
+    fv_id = fv.wystawienie.faktura_id
+    _zaplac(conn, fv.rozrachunek_id, "1230.00")
+    _podstaw_ksef(monkeypatch, _przyjmuj_kolejno())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    assert [p.dosylka.status for p in pozycje] == ["przyjeta"]
+    assert pozycje[0].dosylka.nr_ksef == "SPOLKA-KSEF-0001"
+    assert _scalar(
+        conn,
+        "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'przyjeta' AND nr_ksef = ?",
+        fv_id,
+        "SPOLKA-KSEF-0001",
+    ) == 1
+
+
+def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, monkeypatch):
+    """A-3 spółka: ZAL 615,00 zapłacona, ROZ 1230,00 z rozliczeniem zaliczki 500,00 netto, KSeF odrzuca ROZ.
+    Pomocniczy rozliczenie zdejmuje przed głównym, więc storno przechodzi i nic nie zostaje osierocone: 0 rozliczeń,
+    zgodność z księgą zero. Ręcznie przed ROZ: 130 Wn 615,00, 201 Ma 500,00 (615 wpłata minus 115 VAT), 221 Ma 115,00.
+    Bez poprawki główny stornuje się pierwszy i rozliczenie zostaje bez podstawy, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
+    roz = _wystaw_roz(cfg, conn, (zal_id,))
+    roz_id = roz.wystawienie.faktura_id
+    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 1
+    _podstaw_ksef(monkeypatch, _odpowiedzi(_Wynik("SPOLKA-KSEF-0001"), _Wynik(None, odrzucona=True)))
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    statusy = {p.dosylka.faktura_id: p.dosylka for p in pozycje}
+    assert statusy[zal_id].status == "przyjeta"
+    assert statusy[roz_id].status == "odrzucona"
+    assert statusy[roz_id].storno_nieudane is None
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 2
+    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 0
+    assert _salda_syntetyczne(conn) == {"130": 61500, "201": -50000, "221": -11500}
+    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DOSTAWA)
+    assert zgodnosc.saldo_ksiegi == zgodnosc.suma_rozrachunkow == Decimal("0")
+
+
+def test_roz_oplacona_reszta_odmawia_storna_przed_zapisem(spolka, monkeypatch):
+    """A-3 spółka, druga połowa: ROZ, której resztę (615,00) zapłacono wpłatą, KSeF odrzuca. Rozrachunek jest
+    rozliczony wpłatą spoza ROZ, więc storno odmawia przed zapisem: rozliczenia zaliczki i wpłaty zostają (2),
+    wiersz rejestru na miejscu. Ręcznie: 130 Wn 615,00 + 615,00 = 1230,00, 201 Ma 500,00, 221 Ma 115,00."""
+    cfg, conn = spolka
+    zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
+    roz = _wystaw_roz(cfg, conn, (zal_id,))
+    roz_id = roz.wystawienie.faktura_id
+    _zaplac(conn, roz.rozrachunek_id, "615.00")
+    _podstaw_ksef(monkeypatch, _odpowiedzi(_Wynik("SPOLKA-KSEF-0001"), _Wynik(None, odrzucona=True)))
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+
+    statusy = {p.dosylka.faktura_id: p.dosylka for p in pozycje}
+    assert statusy[roz_id].status == "odrzucona"
+    powod = statusy[roz_id].storno_nieudane
+    assert powod is not None and "rozliczony" in powod
+    assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 2
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 1
+    assert _salda_syntetyczne(conn) == {"130": 123000, "201": -50000, "221": -11500}
+
+
+def test_zastepcza_fv_po_stornie_dosylki_nie_odmawia(spolka, monkeypatch):
+    """Pkt 5: po udanym stornie odrzuconej FV (bez wpłaty) zastępcza FV przechodzi. Zdjęcie ujęcia na fakturze
+    już zdjętej nic nie robi i nie odmawia. Ręcznie: zastępcza niesie 700 Ma 1000,00, 221 Ma 230,00, odbiorca Wn
+    1230,00, a odrzucona zostawia po sobie zero."""
+    cfg, conn = spolka
+    odrzucona_id = _wystaw_fv(cfg, conn).wystawienie.faktura_id
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+    assert pozycje[0].dosylka.storno_nieudane is None
+    assert _salda_syntetyczne(conn) == {}
+
+    zastepcza_id = _wystaw_fv(cfg, conn, zastepuje_fakture_id=odrzucona_id).wystawienie.faktura_id
+
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", odrzucona_id) == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", zastepcza_id) == 1
+    assert _salda_syntetyczne(conn) == {"700": -100000, "221": -23000, ksiegi_rozrachunki.KONTO_ODBIORCY: 123000}
+
+
+def test_zastepcza_zal_po_stornie_dosylki_nie_odmawia(spolka, monkeypatch):
+    """Pkt 5 dla ZAL: po udanym stornie odrzuconej zaliczki (wpłata i VAT) zastępcza ZAL przechodzi. Ręcznie:
+    zastępcza niesie wpłatę Wn 130 1230,00, 201 Ma 1000,00 (1230 wpłata minus 230 VAT), 221 Ma 230,00."""
+    cfg, conn = spolka
+    odrzucona_id = _wystaw_zal(cfg, conn).wystawienie.faktura_id
+    _podstaw_ksef(monkeypatch, lambda *a, **k: _Wynik(None, odrzucona=True))
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(cfg, conn, kontekst=kontekst_testowy("dosyłka"))
+    assert pozycje[0].dosylka.storno_nieudane is None
+    assert _salda_syntetyczne(conn) == {}
+
+    zastepcza_id = _wystaw_zal_na(cfg, conn, "1230.00", zastepuje_fakture_id=odrzucona_id).wystawienie.faktura_id
+
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", odrzucona_id) == 0
+    assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", zastepcza_id) == 1
+    assert _salda_syntetyczne(conn) == {"130": 123000, "201": -100000, "221": -23000}
