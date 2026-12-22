@@ -95,7 +95,9 @@ class Spolka:
         self.plik_config = plik_config
         self.sciezka_bazy = sciezka_bazy
 
-def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str, czestotliwosc_zaliczek_cit: str = "miesieczna"):
+def _zaloz_spolke(
+    tmp_path: Path, czestotliwosc_jpk: str, czestotliwosc_zaliczek_cit: str = "miesieczna", *, data_do: date = _KONIEC
+):
     """Spółka z o.o. z otwartym okresem obrotowym 2026, zasianym planem
     kont i kartoteką podatkową — czyli podmiot, któremu program ma już
     czym odpowiedzieć.
@@ -117,7 +119,12 @@ def _zaloz_spolke(tmp_path: Path, czestotliwosc_jpk: str, czestotliwosc_zaliczek
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
+        conn,
+        kontekst=kontekst,
+        nazwa="2026",
+        data_od=_START,
+        data_do=data_do,
+        podstawa=None if data_do == _KONIEC else "okres testowy dłuższy niż 12 miesięcy",
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
@@ -160,6 +167,12 @@ def spolka_kwartalna(tmp_path: Path):
     """Ta sama spółka na JPK VAT kwartalnym: miesiące 1 i 2 kwartału nie mają
     wiersza VAT, a wrzesień niesie jedną wpłatę za cały kwartał. Zaliczki CIT zostają miesięczne."""
     yield from _zaloz_spolke(tmp_path, "kwartalna")
+
+
+@pytest.fixture
+def spolka_13_miesiecy(tmp_path: Path):
+    """Spółka z okresem obrotowym 1.01.2026-31.01.2027: trzynaście miesięcy, z miesiącem spoza roku 2026."""
+    yield from _zaloz_spolke(tmp_path, "miesieczna", data_do=date(2027, 1, 31))
 
 
 @pytest.fixture
@@ -539,6 +552,28 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
 
     Dawniej wystarczało, że za okres była jakakolwiek wpłata każdego rodzaju z toru, więc 100,00 zł
     przy należnej kwocie większej niż 100,00 zł już zamykało krok. Pozycje czyta ten sam kod co ekran Płatności."""
+    # Sprzedaż sierpniowa: 1000,00 zł netto, VAT 230,00 zł. Bez niej VAT wynosi 0 i nie ma czego domykać.
+    faktura_id = _wstaw_fakture_sprzedazy(spolka.conn)
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        spolka.cfg,
+        spolka.conn,
+        faktura_id,
+        kontekst=kontekst_testowy("sprzedaż sierpniowa do ksiąg"),
+        termin=_TERMIN,
+    )
+    # Sama sprzedaż 1000,00 zł netto to podatek 9 % = 90,00 zł, poniżej progu 1000 zł z art. 25 ust. 18 CIT, więc zaliczki nie ma.
+    # Druga sprzedaż sierpnia 20 000,00 zł netto za gotówkę: dochód narastająco 21 000,00 zł, 9 % = 1 890,00 zł (ponad próg).
+    uslugi_ksiegi.zaksieguj_dekret(
+        spolka.conn,
+        kontekst=kontekst_testowy("sprzedaż sierpniowa za gotówkę do ksiąg"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="FV/2026/8 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
     # Nadwyżka za sierpień wpisana przez człowieka (zero), bo deklaracji za lipiec w programie nie ma.
     uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, _OKRES, "0", kontekst=kontekst_testowy("krok 6 spółki"))
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
@@ -548,10 +583,28 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
         wplaty.RODZAJ_ZALICZKA_CIT,
         wplaty.RODZAJ_VAT,
     )
-    _zaplac_naleznosci(spolka.conn, platnosci, data_wplaty=date(2026, 9, 20))
+    cit, vat = platnosci.pozycje
+    assert vat.kwota == Decimal("230.00")
+    assert cit.kwota == Decimal("1890.00")
 
-    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
-    assert stan.kroki[5].status == "Zakończone"
+    def krok_6() -> str:
+        return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).kroki[5].status
+
+    # C320#3: kontrola ujemna. Bez żadnej wpłaty i po samym VAT-cie krok 6 zostaje „Oczekuje”, a rodzaje wpłat
+    # są zapisane jawnie, nie przez stałą `RODZAJE_TORU_CIT`, której test nie mógłby zepsuć.
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn, rodzaj=wplaty.RODZAJ_VAT, okres=_OKRES, kwota=vat.kwota, data_wplaty=date(2026, 9, 20)
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        okres=_OKRES,
+        kwota=cit.kwota,
+        data_wplaty=date(2026, 9, 20),
+    )
+    assert krok_6() == "Zakończone"
 
 
 def test_wplata_z_nastepnego_roku_zamyka_krok_6_za_poprzedni_okres(spolka_kwartalna) -> None:
@@ -596,13 +649,27 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
             PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("230.00")),
         ],
     )
+    # Druga sprzedaż wrześniowa za gotówkę na 20 000,00 zł netto: dochód narastająco 21 000,00 zł, zaliczka CIT
+    # 9 % = 1 890,00 zł (ponad próg 1000 zł z art. 25 ust. 18). Sama faktura 1000,00 zł dałaby podatek 90,00 zł,
+    # poniżej progu, czyli zaliczkę 0. VAT zostaje 230,00 zł.
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż wrześniowa za gotówkę do ksiąg"),
+        data_operacji=date(2026, 9, 5),
+        data_zaksiegowania=date(2026, 9, 5),
+        opis="FV/2026/10 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
     )
     vat = platnosci.pozycje[1]
     assert vat.kwota == Decimal("230.00")
     cit = platnosci.pozycje[0]
-    assert cit.kwota is not None and cit.kwota > 0
+    assert cit.kwota == Decimal("1890.00")
     # Zaliczka CIT zapłacona co do grosza, więc jedyną przyczyną „Oczekuje” jest niedobór VAT: 230,00 − 229,00 = 1,00 zł.
     wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=cit.kwota, data_wplaty=date(2026, 10, 5)
@@ -679,6 +746,36 @@ def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
         wplaty.RODZAJ_VAT,
     ), [p.nazwa for p in wrzesien.pozycje]
     assert wrzesien.pozycje[0].termin == "2026-10-20"
+
+def test_krok_6_kwartalnika_w_sierpniu_domyka_sie_samym_vatem(spolka) -> None:
+    """C320#2: sierpień spółki na zaliczkach kwartalnych nie ma zobowiązania CIT (kalendarz zaliczek), więc krok 6
+    domyka się wpłatą samego VAT-u. Ręcznie: faktura 1000,00 zł netto + 23% = 230,00 zł VAT za sierpień, VAT
+    miesięczny, więc należne 230,00 zł. Przed poprawką krok 6 wymagał też zaliczki CIT i zostawał „Oczekuje”."""
+    uslugi_cit.ustal_profil(
+        spolka.conn,
+        kontekst=kontekst_testowy("kartoteka kwartalna"),
+        obowiazuje_od=date(2026, 2, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="uchwała ZW nr 2/2026 — zaliczki kwartalne",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(spolka.conn, numer="FV/2026/8", data="2026-08-05")
+    rejestr_vat_model.zasilanie_sprzedaz(spolka.conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, "2026-08", dzisiaj=date(2026, 9, 1)
+    )
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (wplaty.RODZAJ_VAT,)
+    assert platnosci.pozycje[0].kwota == Decimal("230.00")
+
+    def krok_6() -> str:
+        return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-08").kroki[5].status
+
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn, rodzaj=wplaty.RODZAJ_VAT, okres="2026-08", kwota=Decimal("230.00"), data_wplaty=date(2026, 9, 20)
+    )
+    assert krok_6() == "Zakończone"
+
 
 def test_kwartalnik_spolki_w_sierpniu_bez_wiersza_vat_tylko_informacja(spolka_kwartalna) -> None:
     """Krok 6, metoda kwartalna: sierpień (miesiąc 2 kwartału) nie ma wiersza
@@ -1098,6 +1195,79 @@ def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
     assert "okresu obrotowego" in str(blad.value)
     assert "CO ZROBIĆ" in str(blad.value)
 
+    # Blokada w miesiącu okresu odmawia roku. Próba KSeF z 6.08.2026 leży w miesiącu 2026-08,
+    # więc rok 2026 ma się nie zamknąć (ręcznie: 1 blokada, jeden miesiąc, kod rozliczenie.rok_niegotowy).
+    _wstaw_wyslana_fakture_z_proba(
+        spolka.conn, numer="FV/2026/8/2", nr_w_roku=82, data=date(2026, 8, 6)
+    )
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2026)
+    assert odmowa.value.kod == "rozliczenie.rok_niegotowy"
+    assert "2026-08" in str(odmowa.value)
+
+
+def _wstaw_wyslana_fakture_z_proba(
+    conn: sqlite3.Connection, *, numer: str, nr_w_roku: int, data: date
+) -> int:
+    """Faktura sprzedaży wysłana do KSeF bez zakończonej próby (`proba_wysylki_ksef`), jak w teście bramki okresu."""
+    conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status
+        ) VALUES (?, ?, ?, ?, ?, ?, '1112223344',
+                  'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230', 'wyslana')
+        """,
+        (numer, data.year, nr_w_roku, data.isoformat(), data.isoformat(), NIP_TESTOWY),
+    )
+    faktura_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = ?", (numer,)).fetchone()[0]
+    conn.execute("INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) VALUES (?, 'test')", (faktura_id,))
+    conn.commit()
+    return faktura_id
+
+
+def test_roku_spolki_pyta_o_trzynasty_miesiac_okresu(spolka_13_miesiecy) -> None:
+    """Okres 1.01.2026-31.01.2027 ma trzynaście miesięcy. Bramka roku pyta o cały okres obrotowy,
+    nie o dwanaście miesięcy kalendarza: otwarta próba KSeF ze stycznia 2027 zamyka rok 2026.
+    Bez tego miesiąca w zbiorze bramka przepuściłaby rok z wiszącą wysyłką."""
+    cfg, conn = spolka_13_miesiecy.cfg, spolka_13_miesiecy.conn
+    uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026)
+
+    _wstaw_wyslana_fakture_z_proba(conn, numer="FV/2027/1/1", nr_w_roku=11, data=date(2027, 1, 15))
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as odmowa:
+        uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2026)
+    assert odmowa.value.kod == "rozliczenie.rok_niegotowy"
+    assert "2027-01" in str(odmowa.value)
+
+
+def test_zamkniecie_okresu_dluzszego_niz_rok_odmawia_przed_pieczecia(spolka_13_miesiecy) -> None:
+    """Pieczęć okresu 13-miesięcznego nie może zapaść przy wiszącej próbie KSeF ze stycznia 2027.
+
+    Odmowa idzie z usługi `zamknij_okres_obrotowy`, więc CLI, okno i strona (wszystkie przez
+    `polecenia.zamknij_okres`) dostają ten sam kod, a w bazie nie ma ani zamknięcia, ani zmiany statusu.
+
+    MUTACJA-DOWOD: usunięcie bramki z `zamknij_okres_obrotowy` przepuszcza zamknięcie: test czerwony."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = spolka_13_miesiecy.cfg, spolka_13_miesiecy.conn
+    _wstaw_wyslana_fakture_z_proba(conn, numer="FV/2027/1/1", nr_w_roku=11, data=date(2027, 1, 15))
+    okres_id = uslugi_ksiegi.okresy(conn)[0].id
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_rozliczenie.zamknij_okres_obrotowy(
+            cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu usługi")
+        )
+    assert blad.value.kod == "rozliczenie.rok_niegotowy"
+    assert "2027-01" in str(blad.value)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad_klienta:
+        polecenia.zamknij_okres(cfg, conn, okres_id, kontekst=kontekst_testowy("zamknięcie okresu klienta"))
+    assert blad_klienta.value.kod == "rozliczenie.rok_niegotowy"
+
+    assert conn.execute("SELECT COUNT(*) FROM zamkniecie_okresu").fetchone()[0] == 0
+    assert conn.execute("SELECT status FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()[0] == "otwarty"
+
 
 def _zaliczka_cit_testowa(*, podatek_narastajaco: str, zaplacono: str):
     """Zaliczka CIT kwietnia z ręcznie zadanymi kwotami; dochód i stawka nie wchodzą do należności."""
@@ -1311,7 +1481,7 @@ def test_zamkniecie_okresu_odmawia_przy_otwartej_probie_ksef(spolka) -> None:
     nie blokowała zamknięcia. Okres 2026 nie jest jeszcze zakończony według daty testu, więc bez bramki
     odmowa byłaby `ksiegi.okres_trwa`, nie `rozliczenie.rok_niegotowy`.
 
-    MUTACJA-DOWOD: usunięcie wywołania `waliduj_gotowosc_okresu_obrotowego` z `polecenia.zamknij_okres`
+    MUTACJA-DOWOD: usunięcie wywołania `waliduj_gotowosc_okresu_obrotowego` z `zamknij_okres_obrotowy`
     daje `KsiegiError` zamiast `RozliczenieError`: test czerwony."""
     from eliczydlo.klienci import polecenia
     from tests.conftest import NIP_TESTOWY, kontekst_testowy

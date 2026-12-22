@@ -136,6 +136,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_stawke_przemieszczenia": Wpis("faktury_zakup", "2"),
     "anuluj_call_off": Wpis("faktury_zakup", "2"),
     "anuluj_zdarzenie_call_off": Wpis("faktury_zakup", "2"),
+    "wycofaj_dostawe_art17": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),
@@ -240,6 +241,9 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    # Rozdział wpłaty na kilka faktur i cofnięcie przypisania: okno, strona i CLI wołają te same usługi.
+    "rozdziel_wplate": Wpis("bank", "3"),
+    "cofnij_przypisanie": Wpis("bank", "3"),
     # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
@@ -248,6 +252,8 @@ MAPA: dict[str, Wpis] = {
     "ustaw_znacznik_mpp": Wpis("bank", "3"),
     "uzupelnij_roznice_kursowa": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
+    "rozlicz_rozrachunek": Wpis("bank", "3"),
+    "cofnij_rozliczenie": Wpis("bank", "3"),
     "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
     "odrzuc_propozycje_bankowa": Wpis("bank", "3"),
@@ -417,6 +423,8 @@ MAPA: dict[str, Wpis] = {
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
     "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
+    # Brutto z praw autorskich pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-autorskie`).
+    "ustaw_autorskie_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),

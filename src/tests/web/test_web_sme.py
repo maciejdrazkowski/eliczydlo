@@ -103,7 +103,8 @@ def test_zapis_numeru_ex_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, u
     ]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane") == przed + 1
 
-    # Ten sam token to ten sam wynik: drugi POST z innym numerem nie zmienia zapisu.
+    # Ten sam token z innymi danymi to nowa próba, a nie powtórka. Zwolnienie jest czynne, więc usługa odmawia zmiany
+    # numeru i nic nie zapisuje.
     powtorka = _post(klient, csrf_sesji, f"{ADRES}/zwolnienie", TOKEN, numer_ex="PL999999EX", panstwa="DE", od="2026-01-01")
     assert powtorka.status_code == 200
     assert wiersze(ustawienia, "SELECT numer_ex FROM zwolnienie_sme") == [(NUMER_EX,)]
@@ -189,6 +190,31 @@ def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwa
     assert drugie.content != pierwsze.content
 
 
+@pokrywa_mutacje("wydruk_informacji_sme")
+def test_informacja_po_odmowie_poprawiony_rok_z_tym_samym_tokenem_oddaje_plik(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty rok to odmowa przed zapisem pliku, więc ten sam token wykonuje poprawione pobranie. Drugie wysłanie
+    tych samych danych oddaje ten sam plik i nie zostawia drugiego w katalogu eksportu."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    token = TOKEN + "informacja-po-odmowie"
+    plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
+
+    odmowa = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="", kwartal="1")
+    assert odmowa.status_code == 400 and "komunikat-blad" in odmowa.text, odmowa.text
+    assert not plik.exists()
+
+    poprawka = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="2026", kwartal="1")
+    assert poprawka.status_code == 200, poprawka.text
+    assert "sme-informacja-2026-kw1.txt" in poprawka.headers["content-disposition"]
+    assert poprawka.content == plik.read_bytes()
+
+    powtorka = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="2026", kwartal="1")
+    assert powtorka.status_code == 200
+    assert powtorka.content == plik.read_bytes()
+    assert [p.name for p in plik.parent.glob("sme-informacja-2026-kw1*")] == ["sme-informacja-2026-kw1.txt"]
+
+
 def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Formularz SME z `data-nowy-token` (wydruk oddaje plik) dostaje nowy token po wysłaniu w `ui.js`.
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
@@ -223,16 +249,21 @@ def test_zlozenie_drugi_raz_tym_samym_tokenem_nie_dopisuje_wiersza(
 ):
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
-    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
 
     assert drugi.status_code == 200
-    # Odpowiedź to zapisany wynik pierwszego wysłania (data 2026-05-04), a nie odmowa usługi „już odnotowane z dnia
-    # 04.05.2026”, którą dostałoby drugie wysłanie z inną datą, gdyby token nie działał.
+    # Odpowiedź to zapisany wynik pierwszego wysłania, a nie odmowa usługi „już odnotowane z dnia 04.05.2026”, którą
+    # dostałoby drugie wysłanie, gdyby token nie działał.
     assert "Odnotowano złożenie informacji za 1. kwartał 2026 r. z dnia 2026-05-04." in drugi.text
-    assert "To wynik wcześniejszego wysyłania" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert "komunikat-blad" not in drugi.text
     assert "już odnotowane" not in drugi.text
     assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(1,)]
+
+    # Inna data z tym samym tokenem to nowe wysłanie, więc odmawia usługa, a wpis zostaje bez zmian.
+    inna_data = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+    assert "już odnotowane z dnia 04.05.2026" in inna_data.text
+    assert wiersze(ustawienia, "SELECT count(*), min(data_zlozenia) FROM sme_informacja_zlozona") == [(1, "2026-05-04")]
 
 
 def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):

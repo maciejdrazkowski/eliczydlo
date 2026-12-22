@@ -24,6 +24,7 @@ from eliczydlo.faktury.odtworz import nr_ksef_korygowanych_zakupu
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki.momenty import okres_miesieczny
 
 _GROSZ = Decimal("0.01")
@@ -140,8 +141,16 @@ def wymagaj_metody_kasowej(
     """Odmowa, gdy profil obowiązujący `dzien` nie pozwala na metodę kasową: profil musi być
     kwartalny (art. 99 ust. 2 ustawy o VAT), a podatnik mały (art. 2 pkt 25). `jpk` to nazwa pliku
     ("V7M" albo "V7K") przy generowaniu JPK; przy wystawianiu faktury `None`."""
-    profil = podatki_profil.obowiazujacy(conn, dzien)
-    if profil.czestotliwosc_jpk != "kwartalna":
+    kartoteka = kartoteka_vat.wymagaj_na_dzien(conn, dzien)
+    if kartoteka.czestotliwosc_jpk is None:
+        # Stary wiersz spółki bez częstotliwości: program nie wie, czy metoda kasowa jest dopuszczalna.
+        raise PodatkiError(
+            f"Kartoteka VAT na dzień {dzien.isoformat()} nie ma częstotliwości JPK, więc program nie "
+            "rozstrzyga, czy metoda kasowa jest dopuszczalna. Uzupełnij kartotekę statusu VAT spółki "
+            "(`vat-spolki popraw`).",
+            kod="podatki.profil",
+        )
+    if kartoteka.czestotliwosc_jpk != "kwartalna":
         raise PodatkiError(podatki_profil.TEKST_METODA_KASOWA_TAK, kod="podatki.profil")
     if jpk == "V7M":
         raise PodatkiError(
@@ -302,6 +311,13 @@ def zaplaty_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> li
     ):
         if Decimal(kwota) > 0:
             zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota)))
+    # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) to zapłaty tej faktury z datą wpłaty.
+    for data_waluty, kwota_grosze in conn.execute(
+        "SELECT p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota_grosze).scaleb(-2)))
     for data_zaplaty, kwota in conn.execute(
         "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),

@@ -409,7 +409,9 @@ def test_storno_faktury_przez_uslugi_domyka_rozrachunek(gotowa: sqlite3.Connecti
 
     assert uslugi_ksiegi.rozrachunek(gotowa, rozrachunek_id).pozostalo == Decimal("0.00")
     assert uslugi_ksiegi.rozliczenia_rozrachunku(gotowa, rozrachunek_id)[0].kwota == Decimal("1230.00")
-    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(gotowa, na_dzien=date(2027, 4, 1))
+    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
+        gotowa, na_dzien=date(2027, 4, 1), konto_syntetyczne="200"
+    )
     assert zgodnosc.zgodne, zgodnosc.roznica
 
 

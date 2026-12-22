@@ -235,7 +235,7 @@ def test_dwa_rozne_zlozenia_po_kolei_zapisuja_oba_po_przeladowaniu_widoku(klient
     pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
     assert _przeladowanie_widoku(pierwszy)
-    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-odnotuj")
+    nowy = _token_formularza(klient.get(f"/wysylki?okres={OKRES}").text, "/wysylki/odnotuj")
     assert nowy is not None and nowy != TOKEN
     drugi = klient.post(
         "/wysylki/odnotuj",
@@ -261,7 +261,7 @@ def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klie
     )
     assert "Zmieniono status złożenia" in pierwszy.text
     assert _przeladowanie_widoku(pierwszy)
-    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-status")
+    nowy = _token_formularza(klient.get(f"/wysylki?okres={OKRES}").text, "/wysylki/status")
     assert nowy is not None and nowy != TOKEN
     drugi = klient.post(
         "/wysylki/status",
@@ -272,20 +272,21 @@ def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klie
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 2
 
 
-def _token_oob(html: str, id_pola: str) -> str | None:
-    """Token podmieniony w odpowiedzi przez `hx-swap-oob` dla pola o `id_pola`."""
-    trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
+def _token_formularza(html: str, akcja: str) -> str | None:
+    """Token z formularza strony, który wysyła na `akcja`."""
+    trafienie = re.search(
+        rf'<form[^>]*action="{re.escape(akcja)}".*?name="token_operacji" value="([^"]+)"', html, re.DOTALL
+    )
     return trafienie.group(1) if trafienie else None
 
 
-def test_po_odmowie_domeny_odnotowanie_wysyla_sie_nowym_tokenem(klient, csrf_sesji, baza_ksiegowa):
-    """C245#9 (wysyłki): odmowa domeny zamyka token. Odpowiedź podmienia token formularza, więc poprawione
-    wysłanie (ta sama fraza, poprawna data) odnotowuje złożenie, a nie zwraca starej odmowy. Ręcznie: jeden wiersz."""
+def test_po_odmowie_domeny_odnotowanie_wysyla_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa domeny niczego nie zapisała, więc zwalnia token: poprawione wysłanie tym samym tokenem (ta sama
+    fraza, poprawna data) odnotowuje złożenie, a nie zwraca blokady ani starej odmowy. Ręcznie: jeden wiersz."""
     odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
     assert "nie jest ani" in odmowa.text
-    nowy = _token_oob(odmowa.text, "tok-odnotuj")
-    assert nowy is not None and nowy != TOKEN
-    poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, token_operacji=nowy))
+    assert 'name="token_operacji"' not in odmowa.text
+    poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
 
@@ -296,9 +297,9 @@ def test_drugie_klikniecie_po_sukcesie_nie_zapisuje_drugiego_wpisu(klient, csrf_
     a drugie kliknięcie tą samą operacją zapisywało drugi wpis. Ręcznie: jeden wiersz w rejestrze."""
     pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
-    assert _token_oob(pierwszy.text, "tok-odnotuj") is None
+    assert 'name="token_operacji"' not in pierwszy.text
     drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
 
 
@@ -313,7 +314,7 @@ def test_drugie_klikniecie_zmiany_statusu_po_sukcesie_nie_pisze_drugiego_wpisu_w
     dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
     pierwszy = klient.post("/wysylki/status", data=dane)
     assert "Zmieniono status złożenia" in pierwszy.text
-    assert _token_oob(pierwszy.text, "tok-status") is None
+    assert 'name="token_operacji"' not in pierwszy.text
     drugi = klient.post("/wysylki/status", data=dane)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

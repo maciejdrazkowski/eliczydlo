@@ -66,10 +66,29 @@ def _kwartaly_zlozenia() -> QComboBox:
     return wybor
 
 
+_NAPIS_WYBIERZ_MIESIAC = "— wybierz —"
+
+
 def _miesiace() -> QComboBox:
+    """Lista miesięcy IOSS: pierwsza pozycja to „— wybierz —”, bez wartości domyślnej. Program nie zgaduje
+    miesiąca deklaracji, więc bez wyboru nie idzie żadne zlecenie."""
     wybor = QComboBox()
-    wybor.addItems([str(m) for m in range(1, 13)])
+    wybor.addItem(_NAPIS_WYBIERZ_MIESIAC, None)
+    for m in range(1, 13):
+        wybor.addItem(str(m), m)
     return wybor
+
+
+def _rok_i_miesiac_ioss(rok_tekst: str, miesiac: QComboBox) -> tuple[int, int] | str:
+    """Rok i miesiąc IOSS z pól okna. Zwraca krotkę albo komunikat, który mówi, czego brakuje.
+    Brak miesiąca i brak roku to dwa różne komunikaty, żeby właściciel wiedział, co wpisać."""
+    rok = rok_tekst.strip()
+    if not rok.isdigit():
+        return "Podaj rok deklaracji IOSS (liczbę, np. 2027)."
+    numer = miesiac.currentData()
+    if numer is None:
+        return "Wybierz miesiąc deklaracji IOSS z listy (1-12)."
+    return int(rok), int(numer)
 
 
 class EkranOss(QWidget):
@@ -526,29 +545,44 @@ class EkranOss(QWidget):
         )
 
     def zarejestruj_ioss(self) -> None:
+        numer = self._numer_im.text().strip().upper()
+        dzien = self._dzien_zgloszenia_ioss.text().strip()
+        # Zgłoszenia nie da się w programie zmienić ani powtórzyć, więc numer IM i dzień idą do potwierdzenia
+        # przed zapisem. Ten sam tekst, który usługa zapisze, pokazuje się właścicielowi.
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Zgłosić IOSS z numerem IM {numer} od {dzien}?",
+            podtytul="Zgłoszenie do procedury importu IOSS jest jedno na podmiot.",
+            skutki=(
+                "Zgłoszenia nie da się w programie zmienić ani powtórzyć. Zgłoszenie do procedury składa się "
+                "w e-Urzędzie Skarbowym; program niczego nie wysyła."
+            ),
+        ):
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZGLOSZENIE,
             polecenia.zarejestruj_ioss,
-            numer_im=self._numer_im.text().strip(),
-            data_zgloszenia=self._dzien_zgloszenia_ioss.text().strip(),
+            numer_im=numer,
+            data_zgloszenia=dzien,
             posrednik_numer_im=self._posrednik_ioss.text().strip() or None,
             opis="Zgłoszenie IOSS",
         )
 
     def pokaz_ioss_deklaracje(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok deklaracji IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_DEKLARACJA,
             polecenia.wydruk_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Deklaracja IOSS",
         )
 
@@ -567,49 +601,52 @@ class EkranOss(QWidget):
         )
 
     def odnotuj_ioss_zlozenie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok deklaracji IOSS, którą odnotować (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZLOZENIE,
             polecenia.zloz_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             zlozono=self._dzien_zlozenia_ioss.text().strip(),
             identyfikator=self._identyfikator_ioss.text().strip() or None,
             opis="Złożenie VIOSS-DO",
         )
 
     def pokaz_ioss_zestawienie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok zestawienia IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZESTAWIENIE_LISTA,
             polecenia.lista_zestawienia_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Zestawienie miesięczne IOSS",
         )
 
     def dodaj_ioss_zestawienie(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok wpisu do zestawienia IOSS (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_ZESTAWIENIE_DODAJ,
             polecenia.zapisz_zestawienie_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             kraj=self._kraj_ioss.text().strip(),
             stawka_panstwa=self._stawka_ioss.text().strip(),
             netto=self._netto_ioss.text().strip(),
@@ -633,33 +670,35 @@ class EkranOss(QWidget):
         )
 
     def potwierdz_ioss_brak_sprzedazy(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok miesiąca, którego brak sprzedaży potwierdzasz (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_BRAK_SPRZEDAZY,
             polecenia.potwierdz_brak_sprzedazy_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             potwierdzono=self._dzien_braku_ioss.text().strip(),
             opis="Potwierdzenie braku sprzedaży IOSS",
         )
 
     def cofnij_ioss_brak_sprzedazy(self) -> None:
-        rok = self._rok_ioss.text().strip()
-        if not rok.isdigit():
-            self._wynik.setPlainText("Podaj rok miesiąca, którego potwierdzenie cofasz (liczbę, np. 2027).")
+        okres = _rok_i_miesiac_ioss(self._rok_ioss.text(), self._miesiac_ioss)
+        if isinstance(okres, str):
+            self._wynik.setPlainText(okres)
             return
+        rok, miesiac = okres
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_IOSS_BRAK_COFNIECIE,
             polecenia.cofnij_brak_sprzedazy_ioss,
-            rok=int(rok),
-            miesiac=int(self._miesiac_ioss.currentText()),
+            rok=rok,
+            miesiac=miesiac,
             opis="Cofnięcie potwierdzenia braku sprzedaży IOSS",
         )
 

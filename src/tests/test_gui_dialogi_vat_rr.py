@@ -68,6 +68,8 @@ def _faktura(podpowiedz: str | None) -> WierszRR:
         tytul_przelewu_podpowiedz=podpowiedz,
         rodzaj="faktura",
         numer_korygowanej=None,
+        do_rozliczenia=False,
+        data_przeplywu=None,
     )
 
 
@@ -232,3 +234,22 @@ def test_zmien_rolnika_nie_ma_wartosci_startowych_i_klucze_jak_usluga(qtbot):
     }
     podpis = set(inspect.signature(polecenia.zmien_rolnika_rr).parameters) - {"cfg", "conn", "kontekst"}
     assert set(okno.parametry()) == podpis
+
+
+def test_zmien_rolnika_wpisuje_zapisany_rachunek_a_pusty_zapis_go_nie_kasuje(qtbot):
+    # Zapisany NRB wypełnia pole. Pusty zapis go zostawia; usuwa go dopiero zaznaczenie „Usuń zapisany rachunek”.
+    numer = "10203040506070809010111213"
+    rolnik = WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True, rachunek=numer)
+    okno = ZmienRolnikaRRDialog([rolnik])
+    qtbot.addWidget(okno)
+
+    okno._rolnik.setCurrentIndex(0)
+    assert okno._rachunek.text() == numer
+    okno._adres.setText("Wieś 2, 00-002 Wieś")
+    okno._wskazany.setCurrentIndex(1)
+    okno._rachunek.clear()
+    assert okno.parametry()["rachunek"] == numer
+
+    okno._usun_rachunek.setChecked(True)
+    assert not okno._rachunek.isEnabled()
+    assert okno.parametry()["rachunek"] is None

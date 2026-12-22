@@ -254,16 +254,33 @@ def test_kurs_ebc_z_nastepnego_dnia_nie_zastepuje_kursu_z_dnia_publikacji_konca_
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
-        conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
+        conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.30"), zrodlo="test"
     )
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
     assert "2027-03-31" in str(blad.value)
     uslugi_oss.ustaw_kurs_ebc(
-        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.30"), zrodlo="test"
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
     )
-    assert uslugi_oss.deklaracja(conn, 2027, 1).kurs_ebc_pln == Decimal("4.30")
+    dekl = uslugi_oss.deklaracja(conn, 2027, 1)
+    # Kurs z 31.03 (4,25), nie z 1.04 (4,30): 8 500 zł / 4,25 = 2 000 EUR.
+    assert dekl.kurs_ebc_dzien == date(2027, 3, 31)
+    assert dekl.kurs_ebc_pln == Decimal("4.25")
+
+
+def test_kurs_ebc_koniec_kwartalu_w_sobote_bierze_poniedzialek(cfg_i_baza):
+    """30.09.2028 to sobota: EBC nie publikuje, więc kurs z 2.10.2028 (poniedziałek) liczy się za III kwartał.
+    Ręcznie: 8 500 zł / 4,25 = 2 000 EUR netto, VAT 19 % = 380 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    _sprzedaz(conn, 1, data="2028-08-10", netto="8500.00")
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2028, 10, 2), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    dekl = uslugi_oss.deklaracja(conn, 2028, 3)
+    assert dekl.kurs_ebc_dzien == date(2028, 10, 2)
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("2000.00"), Decimal("380.00")),)
 
 
 def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
@@ -276,6 +293,160 @@ def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
+
+
+def test_deklaracja_liczy_dostawy_od_rejestracji(cfg_i_baza):
+    """Rejestracja 1.06.2027. Sprzedaż z kwietnia i maja rozliczona poza OSS nie wchodzi do VIU-DO za II kwartał.
+    Ręcznie: DE 19 %, 300 EUR netto, VAT 57,00 EUR. Bez poprawki wyszłoby 1 800 EUR i VAT 342,00 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 6, 1))
+    _sprzedaz(conn, 1, data="2027-04-10", netto="1000.00", waluta="EUR")
+    _sprzedaz(conn, 2, data="2027-05-10", netto="500.00", waluta="EUR")
+    _sprzedaz(conn, 3, data="2027-06-10", netto="300.00", waluta="EUR")
+    dekl = uslugi_oss.deklaracja(conn, 2027, 2)
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("300.00"), Decimal("57.00")),)
+    assert dekl.vat_ogolem == Decimal("57.00")
+
+
+def test_deklaracja_ze_sprzedaza_oss_bez_zgloszenia_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-04-10", netto="1000.00", waluta="EUR")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja(conn, 2027, 2)
+    assert blad.value.kod == "oss.brak_rejestracji"
+
+
+def test_dostawa_z_wczesniejsza_data_nie_przesuwa_progu_po_cichu(cfg_i_baza):
+    """Próg 42 000 zł w 2027 (bez rejestracji). Wystawiono krajowo dostawę z 31.03 na 40 000 zł (pod progiem).
+    Teraz faktura z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł > 42 000 zł, więc dostawa z 31.03 miała iść
+    w kraju konsumenta. Program odmawia. Kontrola: 1 000 zł daje 41 000 zł, próg nieprzekroczony, przechodzi."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "FV/2027/1" in str(blad.value)
+    mala = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                 data=date(2027, 3, 1), cena=Decimal("1000"))
+    sprzedaz.sprawdz_sprzedaz(conn, mala)
+
+
+def test_przesuniecie_progu_po_zakonczeniu_rejestracji_liczy_rejestracje_z_dnia_faktury(cfg_i_baza):
+    """Rejestracja od 1.01.2027 zakończona 1.02.2027, bez sprzedaży w procedurze, więc bez wiążącego wyboru.
+    Krajowo 31.03 na 40 000 zł, potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł > 42 000 zł.
+    Faktura z 31.03 nie jest w rejestracji, więc to próg ją przesuwa i program odmawia. Początek zakończonego
+    okresu uznany za trwającą rejestrację przepuściłby tę dostawę bez słowa."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "FV/2027/1 z 2027-03-31" in str(blad.value)
+
+
+def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_baza):
+    """Krajowo 31.03 na 40 000 zł (pod progiem), potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł.
+    Bez potwierdzenia odmowa wymienia fakturę z 31.03. Po potwierdzeniu dostawa zapisuje się i zostaje krajowa;
+    sprzedaż z 1.04 za 1 000 zł widzi przekroczony próg: 40 000 + 5 000 + 1 000 = 46 000 zł (art. 22a ust. 2).
+    Bez poprawki odmowa nie wymienia faktury z 31.03 i nie ma potwierdzenia."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "1 z 2027-03-31" in str(blad.value)
+    # Komunikat podaje fakt i numery; sposób potwierdzenia dopisuje klient (CLI, strona, okno).
+    assert "--potwierdzam" not in str(blad.value)
+    assert "Korektę tych faktur wystawia się poza programem" in str(blad.value)
+    sprzedaz.sprawdz_sprzedaz(conn, dostawa, potwierdzono_przesuniecie=True)
+    _sprzedaz(conn, 2, data="2027-03-01", netto="5000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    _sprzedaz(conn, 3, data="2027-04-01", netto="1000.00", stawka_vat="np I", oss_rodzaj="wsto",
+              stawka_panstwa="19", zrodlo="test: DE 19 %")
+    stan = uslugi_oss.stan(conn, date(2027, 4, 1))
+    assert stan.suma_biezacy_rok == Decimal("46000")
+    assert stan.przekroczony
+
+
+def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
+    """Zamówienie 25 000 zł (WSTO, DE): ZAL na 10 000 zł i ROZ na 15 000 zł reszty. Próg liczy 25 000 zł.
+    Ta sama dostawa nie wchodzi dwa razy, a pozycje zamówienia są na obu fakturach. Ręcznie: 10 000 + 15 000 = 25 000.
+    Bez poprawki wyszłoby 50 000 zł."""
+    cfg, conn = cfg_i_baza
+    zal = _sprzedaz(conn, 1, data="2027-02-10", netto="25000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL', netto = '10000.00' WHERE id = ?", (zal,))
+    roz = _sprzedaz(conn, 2, data="2027-03-10", netto="25000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ROZ', netto = '15000.00' WHERE id = ?", (roz,))
+    conn.commit()
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("25000")
+
+
+def test_zaliczka_wchodzi_do_progu_udzialem_pozycji_wsto(cfg_i_baza):
+    """Zamówienie: towar WSTO 1 000 zł i usługa poza_oss 45 000 zł, razem 46 000 zł. ZAL na 46 000 zł netto.
+    Do progu wchodzi udział WSTO: 46 000 x 1 000 / 46 000 = 1 000 zł, próg 42 000 zł nieprzekroczony.
+    Bez poprawki liczyłoby się całe netto faktury, 46 000 zł, i próg byłby przekroczony."""
+    cfg, conn = cfg_i_baza
+    zal = _sprzedaz(conn, 1, data="2027-02-10", netto="46000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL', netto = '46000.00' WHERE id = ?", (zal,))
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET cena_netto = '1000.00', wartosc_netto = '1000.00' "
+        "WHERE faktura_id = ?",
+        (zal,),
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj) "
+        "VALUES (?, 2, 'Usługa', '1', 'szt', '45000.00', '45000.00', '23', '0', '45000.00', 'poza_oss')",
+        (zal,),
+    )
+    conn.commit()
+    stan = uslugi_oss.stan(conn, date(2027, 3, 31))
+    assert stan.suma_biezacy_rok == Decimal("1000")
+    assert not stan.przekroczony
+
+
+def test_zaliczka_z_pozycja_poza_oss_przechodzi_prog_udzialem_wsto(cfg_i_baza):
+    """To samo zamówienie na nowej fakturze ZAL: 56 580 zł brutto przy stawce 23 % to 46 000 zł netto
+    (56 580 x 100 / 123). Udział WSTO to 1 000 zł, więc próg nie jest przekroczony i faktura idzie krajowo.
+    Bez poprawki próg liczyłby 46 000 zł, dostawa wyszłaby za granicę i odmowa `oss.brak_stawki_panstwa`."""
+    cfg, conn = cfg_i_baza
+    pozycje = (
+        PozycjaFaktury(nazwa="Towar", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000"),
+                       stawka_vat="np I", oss=OssPozycja("wsto")),
+        PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("45000"),
+                       stawka_vat="23", oss=OssPozycja("poza_oss")),
+    )
+    zal = replace(
+        _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 2, 10)),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("56580.00"), stawka="23", data_otrzymania=date(2027, 2, 10)),
+    )
+    assert zal.netto == Decimal("46000.00")
+    sprzedaz.sprawdz_sprzedaz(conn, zal)
+
+
+def test_konsument_z_ue_z_identyfikatorem_nr_id_to_konsument(cfg_i_baza):
+    """Nabywca z UE bez numeru VAT UE z identyfikatorem spoza UE (`nr_id`) to konsument (art. 22a i 28k).
+    Pozycja bez oznaczenia OSS to odmowa, tak jak przy `brak_id`."""
+    cfg, conn = cfg_i_baza
+    dane = _dane(pozycje=(_pozycja("23", oss=None),), nabywca_kod="DE", data=date(2027, 3, 15),
+                 rodzaj_id="nr_id", nip="1234567890")
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.pozycja_bez_oznaczenia"
 
 
 def test_wydruk_deklaracji_ma_kwoty_termin_i_kurs(cfg_i_baza):
@@ -516,7 +687,8 @@ def _pozycja(stawka_vat: str, *, oss: OssPozycja | None):
 
 
 def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
-          kurs: Decimal | None = None, cena: Decimal | None = None) -> DaneFaktury:
+          kurs: Decimal | None = None, cena: Decimal | None = None,
+          rodzaj_id: str = "brak_id", nip: str = "") -> DaneFaktury:
     """Dane faktury w pamięci: `cena` zastępuje cenę netto pozycji (wartość sprzedaży w `waluta`)."""
     if cena is not None:
         pozycje = tuple(
@@ -526,12 +698,12 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
             for p in pozycje
         )
     nabywca = Podmiot(
-        nip="",
+        nip=nip,
         nazwa="Konsument",
         adres_l1="ul. Testowa 1",
         adres_l2="10-000 Berlin",
         kod_kraju=nabywca_kod,
-        rodzaj_id="brak_id",
+        rodzaj_id=rodzaj_id,
     )
     sprzedawca = Podmiot(
         nip=NIP_SPRZEDAWCY,

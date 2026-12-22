@@ -227,7 +227,6 @@ def _widok_pit36l(dane: Any) -> dict[str, Any]:
 def _widok_wplat(dane: Any) -> dict[str, Any]:
     return {
         "rodzaje": [(kod, nazwa) for kod, nazwa in dane.rodzaje],
-        "okresy": [(numer, opis) for numer, opis in dane.okresy],
         "podsumowanie": dane.podsumowanie,
         "wiersze": [
             {
@@ -239,9 +238,7 @@ def _widok_wplat(dane: Any) -> dict[str, Any]:
                 "przeklasyfikowalna": w.przeklasyfikowalna,
                 "uwagi": w.uwagi,
                 "okres_obrotowy": w.okres_obrotowy,
-                "wymaga_okresu": w.wymaga_okresu,
                 "token": operacje.nowy_token(),
-                "token_okresu": operacje.nowy_token(),
             }
             for w in dane.pozycje
         ],
@@ -468,16 +465,12 @@ def zapisz_wplate(
     okres: str = Form(""),
     kwota_wplaty: str = Form(""),
     uwagi: str = Form(""),
-    okres_obrotowy: str = Form(""),
 ) -> Response:
     """Zapis wpłaty podatku do ewidencji. Napisy idą PROSTO do usługi
     (parsowanie kwoty i daty siedzi po stronie domeny); odmowa usługi
     wraca jako komunikat, a ewidencja zostaje bez zmian."""
     if not rodzaj.strip():
         raise HTTPException(status_code=400, detail="Wybierz rodzaj wpłaty.")
-    if okres_obrotowy.strip() and not okres_obrotowy.strip().isdigit():
-        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
-    okres_obrotowy_id = int(okres_obrotowy) if okres_obrotowy.strip() else None
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -491,12 +484,20 @@ def zapisz_wplate(
                 kwota_wplaty,
                 uwagi,
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
-                okres_obrotowy_id=okres_obrotowy_id,
             )
             # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
+        # Odmowa zwalnia token: wszystkie padają przed zatwierdzeniem wpłaty. Tytuł przelewu czyta się po nim,
+        # ale jego brak usługa podaje w zdaniu, a nie odmową.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_wplata",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -528,7 +529,14 @@ def ustal_okres_wplaty(
             )
             return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_okres:{numer}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"podatki_wplata_okres:{numer}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -543,12 +551,20 @@ def usun_wplate(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.usun_wplate(
+            zdanie = polecenia.usun_wplate(
                 kon.cfg, kon.conn, numer, kontekst=kon.kontekst(f"strona: usunięcie wpłaty podatku (id {numer})")
             )
-            return {"tekst": f"Usunięto wpłatę #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+            tekst = f"Usunięto wpłatę #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"podatki_wplata_usun:{numer}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"podatki_wplata_usun:{numer}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
 
@@ -576,7 +592,12 @@ def przeklasyfikuj_na_ryczalt(
             return {"tekst": f"{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"podatki_wplata_przeklasyfikuj:{numer}", token_operacji, wykonaj
+            kon.ust,
+            f"podatki_wplata_przeklasyfikuj:{numer}",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
 
@@ -805,8 +826,12 @@ def pobierz_xml_pit36l(
 # więc może trafić do `web.db`. Formę skali i JDG pilnuje usługa (odmowa domenowa).
 
 
-def _wynik_pit36(wynik: dict[str, Any]) -> dict[str, Any]:
-    return {"tekst": str(wynik.get("tekst", wynik.get("blad", ""))), "blad": "blad" in wynik}
+def _wynik_pit36(wynik: dict[str, Any], stan: str) -> dict[str, Any]:
+    return {
+        "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
+        "blad": "blad" in wynik,
+        "powtorka": stan == "powtorka",
+    }
 
 
 def _pola_dane_pit36_strony(kon: KontekstEkranu, rok: int) -> dict[str, str]:
@@ -900,9 +925,16 @@ def dane_pit36(
             )
             return {"tekst": f"Dane zeznania PIT-36 za {rok_zeznania} zapisane."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_dane", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_pit36_dane",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return _strona_pit36(
-            request, kon, rok_zeznania, dane=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+            request, kon, rok_zeznania, dane=_wynik_pit36(wynik, stan), status=409 if stan == "w_toku" else 200
         )
 
 
@@ -1087,7 +1119,14 @@ def odnotuj_dra_kedu(
                 f"złożeń, SHA-256 pliku {sha256})."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_kedu_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "dra_kedu_odnotuj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan)
 
 
@@ -1117,7 +1156,14 @@ def zapisz_okres_wspolnika_strona(
             )
             return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_okres", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_okres",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1139,7 +1185,14 @@ def zamknij_okres_wspolnika_strona(
             )
             return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_zamknij",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1161,7 +1214,14 @@ def ustaw_tytul_skladek_wspolnika_strona(
             )
             return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_tytul", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_tytul",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1189,7 +1249,14 @@ def ustaw_chorobowa_wspolnika_strona(
             )
             return {"tekst": komunikat}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_chorobowa",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1214,7 +1281,14 @@ def popraw_okres_wspolnika_strona(
             )
             return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_popraw", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_popraw",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1235,7 +1309,14 @@ def usun_okres_wspolnika_strona(
             )
             return {"tekst": f"Usunięto okres wspólnika nr {id_okresu}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "wspolnik_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
@@ -1389,6 +1470,8 @@ async def wgraj_zeznanie(
                     return {"blad": str(blad)}
                 return {"tekst": f"Plik „{nazwa}” zapisany w katalogu deklaracji {rok_i}. Odśwież stronę, aby wybrać go z listy."}
 
+            # Odmowa pliku wraca jako wynik `blad`, nie wyjątek, a poprawiony plik ma inny skrót: zwolnienie
+            # tokenu nie jest tu potrzebne.
             wynik, stan = operacje.jednorazowo(
                 kon.ust, "edeklaracje_plik", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
             )
@@ -1431,6 +1514,7 @@ def _strona_pit36_xml(
     wynik: Any = None,
     blad: str = "",
     komunikat_ulgi: str = "",
+    powtorka_ulgi: bool = False,
     status: int = 200,
     korekta: str = "",
     uzasadnienie: str = "",
@@ -1443,6 +1527,7 @@ def _strona_pit36_xml(
         "rok": str(rok),
         "blad": blad,
         "komunikat_ulgi": komunikat_ulgi,
+        "powtorka_ulgi": powtorka_ulgi,
         "korekta": korekta,
         "uzasadnienie": uzasadnienie,
         "prog_uzasadnienia_korekty": kwota(
@@ -1577,10 +1662,19 @@ def dodaj_ulge_pit36_strona(
             return {"tekst": f"Zapisano ulgę ({rodzaj}) za {rok_zeznania}."}
 
         # Odświeżenie strony ponawia POST z tym samym tokenem: wtedy zwracany jest wynik pierwszego zapisu.
-        wynik, _ = operacje.jednorazowo(kon.ust, "podatki_pit36_ulga", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_pit36_ulga",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])
+        return _strona_pit36_xml(
+            request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"], powtorka_ulgi=stan == "powtorka"
+        )
 
 
 @router.post("/podatki/pit36-xml/ulga/usun")
@@ -1609,7 +1703,16 @@ def usun_ulge_pit36_strona(
             )
             return {"tekst": f"Usunięto wpis ({rodzaj}) za {rok_zeznania}."}
 
-        wynik, _ = operacje.jednorazowo(kon.ust, "podatki_pit36_ulga_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "podatki_pit36_ulga_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])
+        return _strona_pit36_xml(
+            request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"], powtorka_ulgi=stan == "powtorka"
+        )

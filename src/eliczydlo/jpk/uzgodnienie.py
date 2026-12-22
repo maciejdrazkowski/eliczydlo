@@ -244,9 +244,7 @@ def _miesiac_wywozu_w_jpk(conn: sqlite3.Connection, faktura_id: int, okres: str)
     sam odczyt co `jpk.dane.zbierz` (`rejestr_vat.nabycie.wywoz_do_okresu`), do pięciu miesięcy naprzód."""
     for n in range(1, 6):
         miesiac = _miesiac_po(okres, n)
-        wiersze, _odmowy = rv_nabycie.wywoz_do_okresu(
-            conn, miesiac, kwartalny=rv_nabycie.okres_kwartalny(conn, miesiac)
-        )
+        wiersze, _odmowy = rv_nabycie.wywoz_do_okresu(conn, miesiac)
         if any(w["faktura_sprzedazy_id"] == faktura_id for w, _kwoty in wiersze):
             return miesiac
     return None

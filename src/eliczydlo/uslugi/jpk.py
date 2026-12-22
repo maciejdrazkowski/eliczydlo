@@ -397,6 +397,14 @@ def _wymagaj_metody_kasowej_jpk(
         )
 
 
+def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
+    """Ekran, na którym podmiot uzupełnia częstotliwość JPK i metodę kasową. Spółka z o.o. ma je
+    w kartotece statusu VAT spółki (`uslugi.vat_spolki`), a JDG w profilu podatkowym."""
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        return "kartoteka statusu VAT spółki (CLI `vat-spolki ustal`, ekran „VAT i JPK”)"
+    return "ekran kartoteki „Profile podatkowe”"
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -423,9 +431,9 @@ def _wymagaj_metody_kwartalnej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
-            "czynnego podatnika VAT z częstotliwością JPK „kwartalna”, obejmujący "
-            f"ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
+            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
+            "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj "
+            "JPK_V7K ponownie.\n"
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
@@ -466,9 +474,8 @@ def _wymagaj_metody_miesiecznej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
-            "czynnego podatnika VAT z częstotliwością JPK, obejmujący ten okres, "
-            "po czym wygeneruj JPK_V7M ponownie.\n"
+            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
+            "z częstotliwością JPK, obejmujący ten okres, po czym wygeneruj JPK_V7M ponownie.\n"
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )
@@ -619,18 +626,35 @@ def _wymagaj_brak_zaleglego_zapisu(conn: sqlite3.Connection, sciezka: Path, rodz
         )
 
 
+def _wymagaj_stawek_krajowych(odmowy: tuple[str, ...], okres: str, *, skutek: str) -> None:
+    """Pliku nie ma, dopóki w danych okresu jest dostawa bez stawki krajowej albo z niepotwierdzoną: bez niej
+    plik zaniża podatek należny, a program stawki nie zgaduje (art. 41 ust. 7a i art. 42 ust. 12 ustawy o VAT).
+    Podgląd i rozliczenia czytają te same dane i działają dalej."""
+    if odmowy:
+        raise VatJpkError(
+            f"Za {okres} nie można złożyć JPK: dostawy bez stawki krajowej albo z niepotwierdzoną stawką należą do "
+            f"tego pliku. {skutek}. Uzupełnij:\n" + "\n".join(f"- {odmowa}" for odmowa in odmowy),
+            kod="jpk.brak_stawki_krajowej",
+        )
+
+
 def _wymagaj_zgodnosci_pliku_v7m(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Plik JPK_V7M na dysku ma być tym, który dałby obecny stan rejestrów. Sprzedaż dopisana po
     generowaniu wyszłaby do urzędu w starej deklaracji (C119#1). Odmowa stoi PRZED wierszem próby:
-    nic nie wyszło, więc nie zostaje ślad blokujący kolejne podejście."""
+    nic nie wyszło, więc nie zostaje ślad blokujący kolejne podejście. Dostawa bez stawki krajowej
+    też odmawia: plik bez niej zgadza się z rejestrami, ale zaniża podatek."""
+    korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+    _wymagaj_stawek_krajowych(
+        jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie wysłano"
+    )
     zwrot = zwrot_zapisany_v7m(conn, okres)
     oczekiwany = jpk_v7m.xml_okresu(
         conn,
         cfg,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        korekty=korekty,
         data_wytworzenia=jpk_v7m.czas_wytworzenia_z_pliku(xml_bytes),
         zwrot_termin=zwrot,
         uzasadnienie=jpk_v7m.uzasadnienie_z_pliku(xml_bytes),
@@ -645,12 +669,16 @@ def _wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
+    korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+    _wymagaj_stawek_krajowych(
+        jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku, okres, skutek="Nic nie wysłano"
+    )
     zwrot = zwrot_zapisany_v7k(conn, okres)
     oczekiwany = jpk_v7k.xml_kwartalu(
         conn,
         cfg,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        korekty=korekty,
         data_wytworzenia=jpk_v7m.czas_wytworzenia_z_pliku(xml_bytes),
         zwrot_termin=zwrot,
         uzasadnienie=jpk_v7m.uzasadnienie_z_pliku(xml_bytes),
@@ -1469,11 +1497,16 @@ def generuj_v7m(
     with operacja(conn, kontekst):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
+        korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+        # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
+        _wymagaj_stawek_krajowych(
+            jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie zapisano"
+        )
         return jpk_v7m.generuj(
             conn,
             cfg,
             okres,
-            korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+            korekty=korekty,
             data_wytworzenia=data_wytworzenia,
             zwrot_termin=zwrot_termin,
             uzasadnienie=uzasadnienie,
@@ -1502,11 +1535,18 @@ def generuj_v7k(
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
+        korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
+        _wymagaj_stawek_krajowych(
+            jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku,
+            okres,
+            skutek="Nic nie zapisano",
+        )
         return jpk_v7k.generuj(
             conn,
             cfg,
             okres,
-            korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+            korekty=korekty,
             data_wytworzenia=data_wytworzenia,
             zwrot_termin=zwrot_termin,
             uzasadnienie=uzasadnienie,

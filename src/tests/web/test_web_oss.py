@@ -388,6 +388,7 @@ def test_zla_data_stanu_to_odmowa_na_stronie(klient, konto, zegar, ustawienia, b
 
 @pokrywa_mutacje("zarejestruj_ioss")
 def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Potwierdzenie to napis z numerem IM i dniem, wpisany tak samo jak w polach: bez tego zgłoszenie nie idzie.
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/ioss-zgloszenie",
@@ -397,12 +398,50 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
             "numer_im": "im123456789k",
             "data_zgloszenia": "2026-12-01",
             "posrednik": "",
+            "potwierdzenie": "ZGŁOS IOSS IM123456789K OD 2026-12-01",
         },
     )
     assert "Zgłoszenie IOSS z numerem IM IM123456789K zapisane." in odp.text
     assert baza_ksiegowa.execute("SELECT numer_im, data_zgloszenia FROM ioss_rejestracja").fetchall() == [
         ("IM123456789K", "2026-12-01")
     ]
+
+
+@pokrywa_mutacje("zarejestruj_ioss")
+@pytest.mark.parametrize(
+    "potwierdzenie",
+    ["", "ZGŁOS IOSS IM123456789K OD 2026-12-02", "ZGŁOS IOSS IM999999999Z OD 2026-12-01"],
+)
+def test_zgloszenie_ioss_bez_zgodnej_frazy_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, potwierdzenie
+):
+    # Zgłoszenia nie da się zmienić ani powtórzyć, więc brak frazy albo fraza z innym numerem lub dniem to odmowa
+    # przed zapisem. Odmowa wraca w fragmencie strony (jak przy korekcie i rejestracji), a nie jako 400.
+    # MUTACJA: usuń wywołanie `potwierdz` z `ioss_zgloszenie` — test czerwienieje.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/oss/ioss-zgloszenie",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "numer_im": "IM123456789K",
+            "data_zgloszenia": "2026-12-01",
+            "posrednik": "",
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+    assert "Potwierdzenie nie zgadza się z wymaganym napisem. Wpisz dokładnie: ZGŁOS IOSS IM123456789K OD 2026-12-01" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+
+
+def test_strona_oss_bez_domyslnego_miesiaca_ioss(klient, konto, zegar, ustawienia):
+    # Wiersz miesiąca bez wyboru: pierwsza pozycja listy jest pusta, a nie "1". Program nie zgaduje miesiąca deklaracji.
+    # MUTACJA: przywróć `ioss_miesiac: str = "1"` w `oss()` albo usuń pustą opcję z selectu — test czerwienieje.
+    zaloguj(klient, zegar)
+    odp = klient.get("/oss")
+    assert odp.status_code == 200
+    assert re.search(r'<select id="ioss-miesiac" name="ioss_miesiac">\s*<option value="">', odp.text)
+    assert not re.search(r'<option value="1"[^>]*selected', odp.text)
 
 
 @pokrywa_mutacje("zloz_ioss")
@@ -634,6 +673,45 @@ def test_zapis_ioss_bez_miesiaca_odmawia_i_nic_nie_zapisuje(
     odp = klient.post(adres, data={"csrf": csrf, "token_operacji": TOKEN, **dane})
     assert "Wybierz miesiąc (1-12)." in odp.text
     assert baza_ksiegowa.execute(zapytanie).fetchone()[0] == oczekiwane
+
+
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_ten_sam_token_inne_dane_daja_nowy_zapis(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Skrót danych formularza w kluczu operacji: ten sam token z innym kursem to nowy zapis, a nie powtórka."""
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "dzien": "2027-03-31", "zrodlo": "EBC, kurs referencyjny"}
+    klient.post("/oss/kurs-ebc", data={**dane, "kurs": "4,25"})
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.25"
+    klient.post("/oss/kurs-ebc", data={**dane, "kurs": "4,30"})
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.30"
+
+
+@pokrywa_mutacje("ustaw_kurs_ebc_oss")
+def test_kurs_ebc_ten_sam_token_te_same_dane_to_powtorka_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Ten sam token i te same dane to powtórka wyniku pierwszego wysłania: drugi POST nic nie zapisuje."""
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "dzien": "2027-03-31", "kurs": "4,25", "zrodlo": "EBC, kurs referencyjny"}
+    klient.post("/oss/kurs-ebc", data=dane)
+    baza_ksiegowa.execute("UPDATE oss_kurs_ebc SET kurs_pln = '4.99' WHERE dzien = '2027-03-31'")
+    baza_ksiegowa.commit()
+    klient.post("/oss/kurs-ebc", data=dane)
+    assert baza_ksiegowa.execute("SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = '2027-03-31'").fetchone()[0] == "4.99"
+
+
+@pokrywa_mutacje("zloz_viu_do")
+def test_zlozenie_po_odmowie_poprawione_dane_z_tym_samym_tokenem_zapisuja_sie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Odmowa bez roku zwalnia token: poprawiony formularz z tym samym tokenem odnotowuje złożenie."""
+    csrf = zaloguj(klient, zegar)
+    token = "token-oss-zloz-po-odmowie-0123"
+    dane = {"csrf": csrf, "token_operacji": token, "kwartal": "1", "zlozono": "2027-04-20", "identyfikator": ""}
+    odp = klient.post("/oss/zloz", data={**dane, "rok": ""})
+    assert "Podaj rok deklaracji VIU-DO" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 0
+    odp = klient.post("/oss/zloz", data={**dane, "rok": "2027"})
+    assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchone()[0] == 1
 
 
 def test_formularze_zapisu_ioss_zaczynaja_sie_od_pustego_wyboru_miesiaca(klient, konto, zegar, ustawienia):
