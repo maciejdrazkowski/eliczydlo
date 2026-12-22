@@ -1125,3 +1125,17 @@ def test_netto_i_vat_zakupu_rr_po_korekcie_to_stan_biezacy(cfg, conn):
     # Lista zakupów roku pokazuje tę samą wartość, a nie wystawienie 7000 zł z wiersza faktury.
     wiersz = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == fz_id)
     assert (wiersz.netto, wiersz.vat, wiersz.brutto) == (Decimal("700.00"), Decimal("49.00"), Decimal("749.00"))
+
+
+def test_wiersze_rr_niosa_date_wplywu_dla_zaplaty_i_korekty(cfg, conn):
+    # Wiersz rejestru VAT RR bez daty wpływu trafia w roku utraty zwolnienia do „Do decyzji” (naliczony_przed_utrata
+    # bierze NULL za przed utratą), więc wypadałby z P_48. Faktura RR wpływa dniem wystawienia (15.04.2027), a korekta
+    # dniem swojego wystawienia (5.05.2027). Bez poprawki obie daty są NULL.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    korekta = _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700", oczywista_omylka=False)
+    _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 12))
+
+    wplywy = dict(conn.execute("SELECT dowod_zakupu, data_wplywu FROM rejestr_vat_zakup WHERE dowod_zakupu LIKE 'RR/%'").fetchall())
+    assert wplywy == {"RR/2027/0001": "2027-04-15", "RR/2027/0002": "2027-05-05"}

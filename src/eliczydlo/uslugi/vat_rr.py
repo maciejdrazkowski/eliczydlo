@@ -614,9 +614,9 @@ def zaplac_fakture(
             """
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
-                data_zakupu, nr_ksef, off, bfk, dokument_zakupu, imp,
+                data_zakupu, data_wplywu, nr_ksef, off, bfk, dokument_zakupu, imp,
                 prawo_do_odliczenia, srodek_trwaly, k_42, k_43
-            ) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 1, 'VAT_RR', 0, ?, 0, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 'VAT_RR', 0, ?, 0, ?, ?)
             """,
             (
                 miesiac,
@@ -624,6 +624,7 @@ def zaplac_fakture(
                 _identyfikator_dostawcy(rolnik),
                 rolnik[0],
                 numer,
+                data_wystawienia.isoformat(),
                 data_wystawienia.isoformat(),
                 prawo,
                 k42,
@@ -1292,9 +1293,9 @@ def rozlicz_korekte(
                 """
                 INSERT INTO rejestr_vat_zakup (
                     okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
-                    data_zakupu, nr_ksef, off, bfk, dokument_zakupu, imp,
+                    data_zakupu, data_wplywu, nr_ksef, off, bfk, dokument_zakupu, imp,
                     prawo_do_odliczenia, srodek_trwaly, k_42, k_43
-                ) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 1, 'VAT_RR', 0, ?, 0, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 'VAT_RR', 0, ?, 0, ?, ?)
                 """,
                 (
                     okres_vat,
@@ -1302,6 +1303,7 @@ def rozlicz_korekte(
                     _identyfikator_dostawcy(rolnik),
                     rolnik[0],
                     numer_korekty,
+                    data_korekty.isoformat(),
                     data_korekty.isoformat(),
                     prawo,
                     str(d_netto) if decyzja.ma_prawo else None,
