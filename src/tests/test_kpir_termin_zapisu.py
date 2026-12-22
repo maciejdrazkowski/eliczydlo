@@ -94,6 +94,7 @@ def _przychod(conn, cfg, *, miesiac: str = "2026-08"):
         opis="Usługa",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
 
 
