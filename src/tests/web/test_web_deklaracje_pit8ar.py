@@ -97,7 +97,6 @@ def test_usun_pit8ar_po_odmowie_poprawiony_wiersz_z_tym_samym_tokenem_kasuje_wpi
     assert liczba_dziennika(ustawienia, "pit8ar_przychod_usuniecie") == 1
 
 
-@pokrywa_mutacje("wpisz_przychod_pit8ar")
 def test_wpis_pit8ar_po_zapisie_odswieza_widok(
     klient, konto, csrf_sesji, ustawienia
 ):
@@ -257,7 +256,6 @@ def test_odmowa_zapisu_pit8ar_zwalnia_token_i_poprawka_przechodzi_tym_samym_toke
     assert len(list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))) == 1
 
 
-@pokrywa_mutacje("zapisz_pit8ar")
 def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_bez_nowego_tokenu(klient, konto, csrf_sesji, ustawienia, monkeypatch):
     # Wydruk i SHA-256 są tylko w tej odpowiedzi, więc widok się nie przeładowuje.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)

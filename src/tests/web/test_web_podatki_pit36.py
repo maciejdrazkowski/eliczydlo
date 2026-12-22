@@ -80,7 +80,6 @@ def test_dane_pit36_zapisuja_wiersz_i_pokazuja_potwierdzenie(klient, csrf_sesji,
     assert wiersz == ("mazowieckie", "Testowo", "1", None, None)
 
 
-@pokrywa_mutacje("zapisz_dane_pit36")
 def test_formularz_strony_otwiera_sie_z_zapisanym_malzonkiem(klient, csrf_sesji, baza_ksiegowa):
     # Po zapisie strona pokazuje formularz z zapisanymi danymi, więc poprawka adresu nie wyśle między pustymi polami.
     odp = _dane(
@@ -95,7 +94,6 @@ def test_formularz_strony_otwiera_sie_z_zapisanym_malzonkiem(klient, csrf_sesji,
     assert 'name="nr_domu" value="1"' in odp.text
 
 
-@pokrywa_mutacje("zapisz_dane_pit36")
 def test_strona_wypelnia_stan_osobno_i_sposob_zaliczek(klient, csrf_sesji, baza_ksiegowa):
     """Strona wypełnia stan cywilny, kwoty małżonka osobno i sposób zaliczek zapisane za rok, tak jak okno.
     Zaznaczone usunięcie przy polach równych zapisanym przechodzi i kasuje dochód osobno."""

@@ -1,7 +1,7 @@
 """Faktura ROZ po nieudanej próbie: zaliczka zaksięgowana po próbie blokuje ponowienie przed wysyłką.
 
-Próba ROZ zamknięta jako „nie doszła” zostawia szkic. Potem zaliczka z tego szkicu zostaje zaksięgowana przy wykonaniu
-(wpis KPiR). Ponowienie wysłałoby pełne netto zamówienia drugi raz, więc `sprawdz_zaliczki_do_rozliczenia` ma odmówić
+Próba ROZ zamknięta jako „nie doszła” zostawia szkic. Potem nabywca dopłaca resztę drugą zaliczką, a obie, bo razem
+pokrywają całe zamówienie, zostają zaksięgowane przy wykonaniu (wpisy KPiR). Ponowienie wysłałoby pełne netto zamówienia drugi raz, więc `sprawdz_zaliczki_do_rozliczenia` ma odmówić
 PRZED wysyłką. Atrapa KSeF ma jedno żądanie, a w KPiR zostaje tylko wpis z wykonania zaliczki.
 """
 
@@ -76,9 +76,11 @@ def test_zaliczka_zaksiegowana_po_probie_roz_blokuje_ponowienie_przed_wysylka(cf
     )
     roz_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
 
-    # Zaliczka zostaje zaksięgowana przy wykonaniu już PO próbie ROZ: od tej chwili jej netto jest w KPiR.
+    # Już PO próbie ROZ przychodzi druga zaliczka na resztę: 615,00 + 615,00 = 1230,00 zł, czyli całe zamówienie.
+    # Wykonanie księguje obie, więc od tej chwili netto zaliczki ze szkicu ROZ jest w KPiR.
+    druga_id = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="615.00")
     uslugi_faktury.zaksieguj_wykonanie_zaliczki(
-        cfg, conn, (zal_id,), data_wykonania=date(2026, 9, 10), kontekst=kontekst
+        cfg, conn, (zal_id, druga_id), data_wykonania=date(2026, 9, 10), kontekst=kontekst
     )
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", (zal_id,)
