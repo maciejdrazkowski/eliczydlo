@@ -636,6 +636,8 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         ekran._pole_okres.setText(OKRES)
 
         def wypelnij(self):
+            # Kanał bez domyślnej wartości: dla „ZUS DRA” to `zus_dra` z KANALY (zlozenia/model.py).
+            self._kanal.setCurrentText("zus_dra")
             self._rodzaj.setCurrentText("ZUS DRA")
             self._zlozono.setText("2026-09-01 11:03")
             self._identyfikator.setText("01 08-2026")
@@ -655,11 +657,11 @@ def test_odnotowanie_zlozenia_z_okna_zapisuje_wpis_recznie(
         conn = sqlite3.connect(sciezka_bazy)
         try:
             wiersz = conn.execute(
-                "SELECT rodzaj, okres, kwota, status, zrodlo FROM zlozenie"
+                "SELECT kanal, rodzaj, okres, kwota, status, zrodlo FROM zlozenie"
             ).fetchone()
         finally:
             conn.close()
-        assert wiersz == ("ZUS DRA", OKRES, "432.54", "przyjete", "recznie")
+        assert wiersz == ("zus_dra", "ZUS DRA", OKRES, "432.54", "przyjete", "recznie")
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -893,4 +895,3 @@ def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
     finally:
         watek.zatrzymaj()
         watek.wait()
-
