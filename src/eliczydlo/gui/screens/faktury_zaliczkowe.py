@@ -441,9 +441,9 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        # Po wysyłce, która poszła do KSeF, a zapis nie jest pełny, „Wystaw dokument” ma zostać wyłączony. Błąd
-        # innego polecenia tego ekranu (np. listy zaliczek zlecanej po wysyłce) go nie włącza. Wynik nierozstrzygnięty
-        # zostawia przycisk wyłączony: zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        # Przycisk wystawienia wraca tylko po błędzie podglądu albo samego wystawienia. Błąd innego polecenia tego
+        # ekranu go nie włącza, bo wysyłka może już być w KSeF. Wynik nierozstrzygnięty zostawia przycisk wyłączony:
+        # zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
         nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
         if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
             self._przycisk_wystaw.setEnabled(False)
