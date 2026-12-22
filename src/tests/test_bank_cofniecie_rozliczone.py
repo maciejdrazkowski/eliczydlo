@@ -86,19 +86,22 @@ def test_rozdzial_wydatku_odmawia_pozycji_rozliczonej_w_ksiegach(spolka):
         proporcja=None,
         srodek_trwaly=False,
     )
-    rozrachunek_id = conn.execute("SELECT id FROM rozrachunek ORDER BY id LIMIT 1").fetchone()[0]
-    zapis_id = conn.execute("SELECT id FROM zapis ORDER BY id LIMIT 1").fetchone()[0]
     kursor = conn.execute(
         "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
-        "hash_pozycji) VALUES ('PL61109010140000071219812874', ?, '-1230.00', 'Przelew za FZ 7/2027', "
-        "'wyciag.mt940', 'mt940', 'hash-rozdzial-zakupu-ksiegi')",
-        (_TERMIN.isoformat(),),
+        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', ?, '-1230.00', "
+        "'Przelew za FZ 7/2027', 'wyciag.mt940', 'mt940', 'hash-rozdzial-zakupu-ksiegi', ?, 'pewne')",
+        (_TERMIN.isoformat(), faktura_id),
     )
     pozycja_id = int(kursor.lastrowid or 0)
+    conn.commit()
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_id]
+    # Zdejmujemy FK wprost, żeby odmowa była tą z rozdziału (rozliczenie), a nie „pozycja już przypisana”.
     conn.execute(
-        "INSERT INTO rozliczenie_rozrachunku (rozrachunek_id, zapis_id, kwota_grosze, wyciag_pozycja_id) "
-        "VALUES (?, ?, 123000, ?)",
-        (rozrachunek_id, zapis_id, pozycja_id),
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = NULL, pewnosc_dopasowania = 'niepewne' WHERE id = ?",
+        (pozycja_id,),
     )
     conn.commit()
 
