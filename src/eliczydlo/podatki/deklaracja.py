@@ -583,7 +583,7 @@ def _przychod_roku_do_progu(conn: sqlite3.Connection, rok: int) -> Decimal:
             f"Program nie ma przychodu za {rok} r. (brak KPiR, zamknięcia roku i rejestru VAT za ten rok), "
             "więc nie zna limitu małego podatnika na bieżący rok. CO ZROBIĆ: wpisz księgę za "
             f"{rok} r. albo zamknij ten rok w programie. Nowy przedsiębiorca w roku rozpoczęcia działalności "
-            "progu nie potrzebuje: podaje to poleceniem `podatki profil zapisz --wczesniejsza-dzialalnosc nie`.",
+            "progu nie potrzebuje: podaje to poleceniem `podatki profil popraw` z `--wczesniejsza-dzialalnosc nie`.",
             kod="podatki.przychod_roku_nieznany",
         )
     profil = podatki_profil.obowiazujacy(conn, date(rok, 12, 31))
@@ -779,7 +779,7 @@ def wylicz_narastajaco(
             raise PodatkiError(
                 f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "
                 f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Ustaw zaliczki miesięczne "
-                "poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+                "poleceniem `podatki profil popraw --zaliczki miesieczne`.",
                 kod="podatki.zaliczki_uproszczone_niedozwolone",
             )
         dochod_uproszczony = zaliczki_sposob.dochod_podstawy_uproszczonej(conn, rok_efektywny)

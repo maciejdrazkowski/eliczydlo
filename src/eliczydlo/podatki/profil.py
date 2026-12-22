@@ -58,7 +58,7 @@ from __future__ import annotations
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from collections.abc import Iterable
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from eliczydlo.core.config import Konfiguracja
@@ -732,31 +732,25 @@ def popraw(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> tuple[ProfilPodatkowy, ProfilPodatkowy]:
     """Korekta błędnie wpisanego profilu W MIEJSCU: ten sam wiersz, ten sam okres obowiązywania.
     Zwraca (przed, po), żeby wołający wpisał oba stany do dziennika.
 
     Brak wartości zostawia zapisaną: pusty NIP, brak `wylaczenia_art113`, brak `metoda_kasowa` i brak
-    `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
+    `wplaty_ryczaltu`, `zaliczki_sposob`, `posrednik_art2pkt25b`, `wczesniejsza_dzialalnosc`. Wyczyszczenie NIP i odpowiedzi o wyłączenia
     to osobne, jawne flagi `wyczysc_*`. Metodę kasową przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma;
     jej zmianę robi wyłącznie `ustaw_metode_kasowa`. Sprawdza ją razem z nowymi wartościami: zmiana na
     miesięczny JPK przy odpowiedzi „tak” jest odmową.
 
     Odmawia, gdy za okres profilu jest już złożony plik zawierający te dane (`zlozony_okres_profilu`):
-    złożony plik zostaje, a jego liczb program nie przelicza po cichu.
+    złożony plik zostaje, a jego liczb program nie przelicza po cichu. Odpowiedź o wcześniejszej działalności
+    nie wchodzi do żadnego złożonego pliku, więc korekta, która zmienia tylko ją, przechodzi także po złożeniu.
 
     Zgodność sposobu zaliczek uproszczonych z pozostałymi profilami roku nie odmawia korekty: zapisany stan i tak
     może się z nimi rozjechać, więc wołający pyta `sprzeczne_z_profilem` i ostrzega."""
     with transakcja(conn):
         przed = _wczytaj(conn, profil_id)
-        zlozony = zlozony_okres_profilu(conn, przed)
-        if zlozony is not None:
-            raise PodatkiError(
-                f"Profil nr {profil_id} nie może się zmienić: za jego okres jest już złożony {zlozony}. "
-                "Złożony plik zostaje bez zmian, więc poprawka nie przeliczy jego liczb. "
-                "Zmianę od kolejnego okresu wpisz poleceniem `podatki profil zaplanuj-zmiane`.",
-                kod="podatki.profil.okres_zlozony",
-            )
         nip = (nip_urzedu or "").strip() or None
         if wyczysc_nip and nip is not None:
             raise NieprawidloweDaneError(
@@ -784,6 +778,33 @@ def popraw(
         wplaty = przed.wplaty_ryczaltu if wplaty_ryczaltu is None else wplaty_ryczaltu
         zaliczki = przed.zaliczki_sposob if zaliczki_sposob is None else zaliczki_sposob
         posrednik = przed.posrednik_art2pkt25b if posrednik_art2pkt25b is None else posrednik_art2pkt25b
+        wczesniejsza = (
+            przed.wczesniejsza_dzialalnosc if wczesniejsza_dzialalnosc is None else wczesniejsza_dzialalnosc
+        )
+        po_zmianie_pol = replace(
+            przed,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nowy_nip,
+            wylaczenia_art113=None if nowe_wylaczenia is None else tuple(sorted(set(nowe_wylaczenia))),
+            metoda_kasowa=nowa_metoda,
+            wplaty_ryczaltu=wplaty,
+            zaliczki_sposob=zaliczki,
+            posrednik_art2pkt25b=posrednik,
+        )
+        if po_zmianie_pol != przed:
+            zlozony = zlozony_okres_profilu(conn, przed)
+            if zlozony is not None:
+                raise PodatkiError(
+                    f"Profil nr {profil_id} nie może się zmienić: za jego okres jest już złożony {zlozony}. "
+                    "Złożony plik zostaje bez zmian, więc poprawka nie przeliczy jego liczb. "
+                    "Zmianę od kolejnego okresu wpisz poleceniem `podatki profil zaplanuj-zmiane`.",
+                    kod="podatki.profil.okres_zlozony",
+                )
         _sprawdz_pola(
             forma_opodatkowania=forma_opodatkowania,
             status_vat=status_vat,
@@ -808,8 +829,8 @@ def popraw(
         conn.execute(
             "UPDATE profil_podatkowy SET forma_opodatkowania = ?, status_vat = ?, czestotliwosc_jpk = ?, "
             "kod_urzedu_skarbowego = ?, nazwa_urzedu = ?, adres_urzedu = ?, nip_urzedu = ?, "
-            "wylaczenia_art113 = ?, metoda_kasowa = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ? "
-            "WHERE id = ?",
+            "wylaczenia_art113 = ?, metoda_kasowa = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ?, "
+            "wczesniejsza_dzialalnosc = ? WHERE id = ?",
             (
                 forma_opodatkowania,
                 status_vat,
@@ -823,6 +844,7 @@ def popraw(
                 wplaty,
                 zaliczki,
                 None if posrednik is None else int(posrednik),
+                None if wczesniejsza is None else int(wczesniejsza),
                 profil_id,
             ),
         )
@@ -847,6 +869,7 @@ def pola_do_dziennika(profil: ProfilPodatkowy) -> dict[str, object]:
         "wplaty_ryczaltu": profil.wplaty_ryczaltu,
         "zaliczki_sposob": profil.zaliczki_sposob,
         "posrednik_art2pkt25b": profil.posrednik_art2pkt25b,
+        "wczesniejsza_dzialalnosc": profil.wczesniejsza_dzialalnosc,
     }
 
 

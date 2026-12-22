@@ -20,7 +20,7 @@
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
-  {{ wybor("wczesniejsza_dzialalnosc", "Wcześniejsza działalność w roku startu albo w dwóch latach przed nim, także małżonka we wspólności (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
+  {{ wybor("wczesniejsza_dzialalnosc", "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
@@ -130,7 +130,7 @@
   </details>
   <details class="sekcja">
     <summary>Popraw błędnie wpisany profil</summary>
-    <p class="przytlumiony">Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres obowiązywania, bez nowego wpisu. Odmowa, gdy za okres profilu jest już złożony JPK albo zeznanie PIT, bo złożony plik zostaje bez zmian. Zmiana od nowej daty to „Zaplanuj zmianę profilu”. Puste pole zostawia zapisaną wartość; NIP i odpowiedź o wyłączeniach czyści się osobnym zaznaczeniem. Metodę kasową korekta przyjmuje tylko wtedy, gdy zapisanej jeszcze nie ma; jej zmienia sekcja niżej.</p>
+    <p class="przytlumiony">Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres obowiązywania, bez nowego wpisu. Odmowa, gdy za okres profilu jest już złożony JPK albo zeznanie PIT, bo złożony plik zostaje bez zmian. Sama odpowiedź o wcześniejszej działalności przechodzi także po złożeniu, bo nie zmienia złożonego pliku. Zmiana od nowej daty to „Zaplanuj zmianę profilu”. Puste pole zostawia zapisaną wartość; NIP i odpowiedź o wyłączeniach czyści się osobnym zaznaczeniem. Metodę kasową korekta przyjmuje tylko wtedy, gdy zapisanej jeszcze nie ma; jej zmienia sekcja niżej.</p>
     {% call formularz("/profile-podatkowe/popraw", "wynik-popraw", token_popraw, "Popraw profil") %}
       {{ wybor("profil_id", "Profil do poprawienia", profile_do_popraw, pusta="— wybierz profil —") }}
       {{ pola_profilu("popraw-", zmiana=True, korekta=True) }}

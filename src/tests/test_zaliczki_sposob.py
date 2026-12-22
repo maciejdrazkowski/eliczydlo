@@ -26,6 +26,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import zaliczki_sposob as podatki_zaliczki
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaliczki_sposob as uslugi_zaliczki
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 
@@ -482,3 +483,73 @@ def test_skrzynka_kwartalna_bez_odpowiedzi_daje_odmowe_zamiast_terminu(conn, mon
     assert brak is None
     assert odmowa is not None
     assert odmowa.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+
+# --- korekta odpowiedzi o wcześniejszej działalności (profil.popraw) ---------------------
+
+
+def _korekta(conn, pid: int, **nadpisz) -> None:
+    """Korekta w miejscu z polami, które wypełnia okno i strona; reszta zostaje jak była zapisana."""
+    pola = dict(
+        profil_id=pid,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    pola.update(nadpisz)
+    podatki_profil.popraw(conn, **pola)
+
+
+def _odpowiedz_w_wierszu(conn, pid: int) -> int | None:
+    wartosc = conn.execute("SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy WHERE id = ?", (pid,)).fetchone()[0]
+    return None if wartosc is None else int(wartosc)
+
+
+def test_korekta_z_braku_odpowiedzi_na_nie_otwiera_kwartalne(conn):
+    # Profil kwartalny w roku startu bez odpowiedzi: bramka odmawia. Korekta „nie” zapisuje 0 w wierszu
+    # i bramka przechodzi, bo nowy przedsiębiorca nie ma badania limitu.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15))
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+def test_korekta_tak_na_nie_zdejmuje_odmowe_kwartalnych(conn):
+    # „Tak” w roku startu wymaga przychodu roku poprzedniego, którego w tej bazie nie ma. Korekta na „nie”
+    # zdejmuje ten wymóg bez przychodu.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
+    with pytest.raises(PodatkiError) as blad:
+        podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15))
+    assert blad.value.kod == "podatki.przychod_roku_nieznany"
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"
+
+
+def test_korekta_odpowiedzi_przechodzi_po_zlozonym_jpk_a_zmiana_pola_z_pliku_odmawia(conn):
+    # Złożony JPK_V7M za okres profilu niesie formę i urząd, a nie odpowiedź o wcześniejszej działalności.
+    # Zmiana urzędu za ten okres nadal odmawia i zostawia wiersz bez zmian; sama odpowiedź przechodzi.
+    pid = _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    zlozenia_model.zapisz(
+        conn, kanal="jpk_v7m", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        _korekta(conn, pid, nazwa_urzedu="Inny Urząd")
+    assert blad.value.kod == "podatki.profil.okres_zlozony"
+    assert _odpowiedz_w_wierszu(conn, pid) is None
+
+    _korekta(conn, pid, wczesniejsza_dzialalnosc=False)
+
+    assert _odpowiedz_w_wierszu(conn, pid) == 0
+    assert podatki_deklaracja.sposob_zaliczek_za_okres(conn, "2026-03", date(2026, 3, 15)) == "kwartalne"

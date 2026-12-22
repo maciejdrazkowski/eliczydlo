@@ -3315,6 +3315,15 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
     return 0
 
 
+#: Pytanie o wcześniejszą działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). Pomoc CLI
+#: dokłada do niego tylko, co znaczy brak wyboru.
+_PYTANIE_WCZESNIEJSZA_DZIALALNOSC = (
+    "czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność "
+    "gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli "
+    "istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h)"
+)
+
+
 def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
     """`tak`/`nie` z wiersza poleceń. Brak argumentu zostaje brakiem odpowiedzi (`None`), a o tym,
     czy profil go wymaga, decyduje usługa."""
@@ -3853,6 +3862,7 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -19003,7 +19013,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zapisz.add_argument(
         "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
-        help="czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h); brak wyboru to brak odpowiedzi",
+        help=_PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru to brak odpowiedzi",
     )
 
     profil_zaplanuj = profil_sub.add_parser(
@@ -19058,7 +19068,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zaplanuj.add_argument(
         "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
-        help="czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h); brak wyboru zostawia obecną odpowiedź",
+        help=_PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru zostawia obecną odpowiedź",
     )
 
     profil_popraw = profil_sub.add_parser(
@@ -19104,6 +19114,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik z art. 2 pkt 25 lit. b ustawy o VAT; brak wyboru zostawia zapisaną odpowiedź",
+    )
+    profil_popraw.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help=(
+            _PYTANIE_WCZESNIEJSZA_DZIALALNOSC
+            + "; brak wyboru zostawia zapisaną odpowiedź. Sama ta odpowiedź przechodzi także po złożeniu JPK albo PIT"
+        ),
     )
     profil_popraw.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],

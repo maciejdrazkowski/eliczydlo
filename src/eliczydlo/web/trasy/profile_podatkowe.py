@@ -64,9 +64,14 @@ def _opcja_profilu_popraw(profil: ProfilPodatkowy) -> str:
     nip = profil.nip_urzedu or "brak"
     wylaczenia = "nie podano" if profil.wylaczenia_art113 is None else ",".join(profil.wylaczenia_art113) or "brak"
     metoda = "nie podano" if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie")
+    wczesniejsza = (
+        "nie podano"
+        if profil.wczesniejsza_dzialalnosc is None
+        else ("tak" if profil.wczesniejsza_dzialalnosc else "nie")
+    )
     return (
         f"{profil.obowiazuje_od.isoformat()} — {profil.etykieta_formy}; NIP urzędu: {nip}; "
-        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}"
+        f"wyłączenia art. 113: {wylaczenia}; metoda kasowa: {metoda}; wcześniejsza działalność: {wczesniejsza}"
     )
 
 KOLUMNY_ZAWIESZEN = (
@@ -545,6 +550,7 @@ def popraw(
     metoda_kasowa: str = Form(""),
     wyczysc_nip: str = Form(""),
     wyczysc_wylaczenia_art113: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -574,6 +580,7 @@ def popraw(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
         return Wynik(
             (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),

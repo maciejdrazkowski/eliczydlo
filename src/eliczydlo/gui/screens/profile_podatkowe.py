@@ -287,7 +287,7 @@ class _ProfilDialog(QDialog):
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
         uklad_formularza.addRow(
-            "Wcześniejsza działalność w roku startu albo w dwóch latach przed nim, także małżonka (art. 22k ust. 11 ustawy o PIT):",
+            "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT):",
             self._wczesniejsza_dzialalnosc,
         )
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
@@ -344,6 +344,12 @@ class _ProfilDialog(QDialog):
         ustaw(
             self._metoda_kasowa,
             None if profil.metoda_kasowa is None else ("tak" if profil.metoda_kasowa else "nie"),
+        )
+        ustaw(
+            self._wczesniejsza_dzialalnosc,
+            None
+            if profil.wczesniejsza_dzialalnosc is None
+            else ("tak" if profil.wczesniejsza_dzialalnosc else "nie"),
         )
 
     def _sprobuj_zaakceptowac(self) -> None:
@@ -1415,7 +1421,8 @@ class EkranProfilePodatkowe(QWidget):
         dialog = _ProfilDialog(
             f"Popraw profil podatkowy nr {profil.id}",
             "Korekta zmienia zapisany profil w miejscu: ten sam numer i ten sam okres. Odmowa, gdy za okres "
-            "profilu jest już złożony JPK albo zeznanie PIT. Zmiana od nowej daty to „Zaplanuj zmianę profilu”.",
+            "profilu jest już złożony JPK albo zeznanie PIT. Sama odpowiedź o wcześniejszej działalności "
+            "przechodzi także po złożeniu, bo nie zmienia złożonego pliku. Zmiana od nowej daty to „Zaplanuj zmianę profilu”.",
             podatki_urzedy.wykaz_dla(self._cfg),
             parent=self,
             zmiana=True,
@@ -1444,6 +1451,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
         )
 
     def _potwierdz_kurs(self) -> None:

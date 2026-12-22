@@ -698,6 +698,30 @@ def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf
     assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1
 
 
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_ze_strony_zapisuje_wczesniejsza_dzialalnosc_i_pokazuje_ja(klient, konto, csrf_sesji, ustawienia):
+    """Korekta ze strony wpisuje odpowiedź o wcześniejszej działalności, a wybór profilu ją pokazuje.
+    Zapisany profil ma NULL, więc etykieta mówi „nie podano”; puste pole w korekcie zostawia już zapisaną odpowiedź."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", czestotliwosc_jpk="kwartalna", metoda_kasowa="nie")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    assert "wcześniejsza działalność: nie podano" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="nie",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+    assert "wcześniejsza działalność: nie" in klient.get("/profile-podatkowe").text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pid), status_vat="czynny", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc="",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert wiersze(ustawienia, "SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy") == [(0,)]
+
+
 def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, ustawienia):
     """Data doręczenia, wszczęcia i zakończenia, początek zawieszenia i początek profilu startują puste.
     Wstępnie wpisany dzisiejszy dzień liczyłby 14-dniowy termin korekty od dziś, a nie od doręczenia."""

@@ -412,6 +412,38 @@ def test_popraw_z_cli_przyjmuje_metode_kasowa_i_czysci_nip_tylko_jawnie(repo, ca
     assert nip is None
 
 
+def _wczesniejsza_profilu_1(repo: Path) -> int | None:
+    _cfg, conn = _polacz(repo)
+    try:
+        wiersz = conn.execute("SELECT wczesniejsza_dzialalnosc FROM profil_podatkowy WHERE id = 1").fetchone()
+    finally:
+        conn.close()
+    return wiersz[0]
+
+
+def test_popraw_z_cli_wpisuje_wczesniejsza_dzialalnosc(repo, capsys):
+    """Kwartalny profil zapisany bez odpowiedzi o wcześniejszej działalności ma NULL. `popraw
+    --wczesniejsza-dzialalnosc nie` wpisuje 0 i nie rusza reszty profilu. Przed tą zmianą `popraw` nie znał tej opcji."""
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0
+    assert _wczesniejsza_profilu_1(repo) is None
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "popraw", "--id", "1",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        "--wczesniejsza-dzialalnosc", "nie",
+    )
+
+    assert kod == 0
+    assert _wczesniejsza_profilu_1(repo) == 0
+
+
 def test_ustaw_metode_kasowa_zapisuje_wiersz_profilu_i_dziennik(repo, capsys):
     # Kwartalny profil bez odpowiedzi odmawia zapisu, więc zakładamy go z "nie" (wartość 0 w bazie).
     assert _uruchom(repo, *_ZAPISZ_KWARTALNY, "--metoda-kasowa", "nie") == 0

@@ -109,10 +109,11 @@ def kwartalne_dopuszczone(
     if rok_startu == rok and wczesniejsza_dzialalnosc is None:
         raise PodatkiError(
             f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi, czy "
-            "w tym roku albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej "
-            "prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
-            "Program nie zgaduje tego. Odpowiedz w profilu poleceniem "
-            "`podatki profil zapisz --wczesniejsza-dzialalnosc tak|nie`.",
+            "w tym roku albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie "
+            "albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała "
+            "wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
+            "Program nie zgaduje tego. Odpowiedz w profilu poleceniem `podatki profil popraw` z "
+            "`--wczesniejsza-dzialalnosc tak|nie`; pozostałe wymagane pola podaj z zapisanego profilu.",
             kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
         )
     if rok_startu == rok:
@@ -127,7 +128,7 @@ def kwartalne_dopuszczone(
         )
     raise PodatkiError(
         f"Zaliczki kwartalne za {rok} rok nie przysługują. {przyczyna} "
-        "Ustaw zaliczki miesięczne poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
+        "Ustaw zaliczki miesięczne poleceniem `podatki profil popraw --zaliczki miesieczne`.",
         kod="podatki.zaliczki_kwartalne_niedozwolone",
     )
 

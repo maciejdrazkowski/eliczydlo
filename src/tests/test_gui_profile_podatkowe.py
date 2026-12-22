@@ -679,6 +679,7 @@ def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_go
         metoda_kasowa=True,
         zaliczki_sposob="kwartalne",
         posrednik_art2pkt25b=False,
+        wczesniejsza_dzialalnosc=False,
     )
     (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
     conn.close()
@@ -691,6 +692,7 @@ def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_go
     assert dialog.zaliczki_sposob() == "kwartalne"
     assert dialog.posrednik() is False
     assert dialog.metoda_kasowa() is True
+    assert dialog.wczesniejsza_dzialalnosc() is False
 
 
 def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
@@ -1160,6 +1162,27 @@ def test_zaplanuj_zmiane_przekazuje_odpowiedzi_sposobu_zaliczek_posrednika_i_wpl
         ("2026-01-01", "2026-12-31", None, None, "miesieczna"),
         ("2027-01-01", None, "kwartalne", 1, "kwartalna"),
     ]
+
+
+def test_popraw_z_ekranu_przekazuje_wczesniejsza_dzialalnosc(qtbot, watek_gotowy, monkeypatch):
+    """Korekta z okna wysyła odpowiedź o wcześniejszej działalności do tej samej funkcji co CLI i strona.
+    Dialog startuje zapisaną odpowiedzią, a tu sprawdzamy, że jego getter trafia do wysyłki."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_profil", lambda: profil)
+    _monkeypatch_dialog(monkeypatch, wynik=QDialog.DialogCode.Accepted, wczesniejsza_dzialalnosc=False)
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *_a, **k: wyslane.append(k))
+
+    ekran._popraw_profil()
+
+    assert len(wyslane) == 1
+    assert wyslane[0]["wczesniejsza_dzialalnosc"] is False
 
 
 def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypatch):
