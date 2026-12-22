@@ -1551,7 +1551,7 @@ def _zadekretuj_fakture(
     termin: date | None,
     konta: Mapping[str, str] | None,
     data_zdarzenia: date | None = None,
-) -> tuple[ksiegi_dekretacja.WynikDekretacji | None, tuple[int, ...]]:
+) -> tuple[ksiegi_dekretacja.WynikDekretacji, tuple[int, ...]]:
     """Dekret faktury spółki i jego dekrety pomocnicze, wszystko w tej samej transakcji.
 
     FV: sprzedaż krajowa (netto, VAT, brutto z faktury).
@@ -1597,11 +1597,6 @@ def _zadekretuj_fakture(
                 f"Faktura ZAL {numer} nie niesie kwoty zaliczki, więc nie ma czego zadekretować.",
                 kod="ksiegi.dokument_niespojny",
             )
-        if zaliczka.kwota_zaplaty == 0:
-            # Korekta do 0,00 zwraca całą zaliczkę: samo storno jest ruchem, a nowy dekret byłby pusty (zero nie ma
-            # zapisów, a dziennik odmawia dekretu bez zapisów). Wpłata zostaje zobowiązaniem wobec nabywcy aż do
-            # zwrotu z wyciągu, a rejestr VAT niesie różnicę. Stąd `None`: brak dekretu, nie błąd.
-            return None, ()
         data_zaplaty = zaliczka.data_otrzymania if data_zdarzenia is None else data_zdarzenia
         data_zaksiegowania_zal = max(data_zaplaty, dane.data_wystawienia)
         # Korekta (`data_zdarzenia`) nie zapisuje wpłaty: ta zostaje tak, jak ją zaksięgowano przy wystawieniu.
@@ -1958,8 +1953,6 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                     termin=termin,
                     konta=konta,
                 )
-                # Nowa ZAL z kwotą 0 odmawia `DaneFaktury`, więc przy wystawieniu dekret zawsze powstaje.
-                assert dekret is not None
                 _zapisz_pomocnicze(
                     conn,
                     seria=seria,
@@ -2198,17 +2191,23 @@ def koryguj_zadekretuj_i_zasil_rejestr(
     for dzien_storna in daty_do_storna:
         ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
     lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
-    stan_probe = faktury_korekta.stan_po_korekcie(
-        plan.korygowana, plan.zbuduj_dane("PROBA"), lp_zmienione
-    )
-    _sprawdz_dekret_przed_numerem(
-        conn,
-        seria=plan.seria,
-        dane=stan_probe,
-        termin=termin_platnosci,
-        konta=konta,
-        data_zdarzenia=data_wystawienia,
-    )
+    probe = plan.zbuduj_dane("PROBA")
+    zerowa_zaliczka = plan.seria == "ZAL" and probe.zaliczka is not None and probe.zaliczka.kwota_zaplaty == 0
+    if zerowa_zaliczka:
+        # Korekta do 0,00 nie ma stanu po korekcie do zbudowania: `DaneFaktury` odmawia zaliczki 0 bez
+        # korekty, a po stornie nie powstaje dekret. Przed numerem zostaje więc tylko osoba odpowiedzialna
+        # na dzień storna (zapis storna ją wymaga, a jej brak wykrywa się dopiero po wysyłce do KSeF).
+        ksiegi_osoba.wymagaj_obowiazujacej(conn, data_wystawienia)
+    else:
+        stan_probe = faktury_korekta.stan_po_korekcie(plan.korygowana, probe, lp_zmienione)
+        _sprawdz_dekret_przed_numerem(
+            conn,
+            seria=plan.seria,
+            dane=stan_probe,
+            termin=termin_platnosci,
+            konta=konta,
+            data_zdarzenia=data_wystawienia,
+        )
 
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
@@ -2233,7 +2232,6 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             rachunek_bank=wynik.rachunek_bank,
             metoda_kasowa=wynik.metoda_kasowa,
         )
-        stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
         srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
         sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
 
@@ -2273,15 +2271,22 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                     data_zaksiegowania=data_wystawienia,
                     opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
                 )
-            dekret, dekrety_dodatkowe = _zadekretuj_fakture(
-                conn,
-                seria=plan.seria,
-                dane=stan,
-                dokument_id=dokument_nowej,
-                termin=termin_platnosci,
-                konta=konta,
-                data_zdarzenia=data_wystawienia,
-            )
+            dekret: ksiegi_dekretacja.WynikDekretacji | None
+            dekrety_dodatkowe: tuple[int, ...]
+            if zerowa_zaliczka:
+                # Storno zwraca całą zaliczkę: nowego dekretu nie ma, więc i dekretu pomocniczego też.
+                dekret, dekrety_dodatkowe = None, ()
+            else:
+                stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)
+                dekret, dekrety_dodatkowe = _zadekretuj_fakture(
+                    conn,
+                    seria=plan.seria,
+                    dane=stan,
+                    dokument_id=dokument_nowej,
+                    termin=termin_platnosci,
+                    konta=konta,
+                    data_zdarzenia=data_wystawienia,
+                )
             _zapisz_pomocnicze(
                 conn,
                 seria=plan.seria,
