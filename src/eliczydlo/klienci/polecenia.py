@@ -7154,6 +7154,8 @@ def zapisz_umowe_placowa(
     dzielo_na_rzecz_pracodawcy: bool | None = None,
     naleznosc_umowy_tekst: str | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> int:
     """„+ Dodaj umowę płatną”: osoba z kartoteki i jej umowa w jednej
     czynności. Odmowy (kod niezgodny z rodzajem, nakładanie się umów, PPK,
@@ -7184,6 +7186,8 @@ def zapisz_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         naleznosc_umowy_tekst=naleznosc_umowy_tekst,
         naleznosc_nieokreslona=naleznosc_nieokreslona,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 
@@ -7212,6 +7216,8 @@ def skoryguj_umowe_placowa(
     dzielo_na_rzecz_pracodawcy: bool | None = None,
     naleznosc_umowy_tekst: str | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
     gdy zmiana dotyka okresu rozliczonego w DRA."""
@@ -7239,6 +7245,8 @@ def skoryguj_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         naleznosc_umowy_tekst=naleznosc_umowy_tekst,
         naleznosc_nieokreslona=naleznosc_nieokreslona,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 
@@ -14058,6 +14066,7 @@ def zapisz_wnt_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -14077,6 +14086,7 @@ def zapisz_wnt_ue(
         tabela_nbp=tabela_nbp,
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -14093,6 +14103,7 @@ def zapisz_import_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
+    potwierdzono_korekte_jpk: bool = False,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -14106,6 +14117,7 @@ def zapisz_import_ue(
         odliczenie=odliczenie,
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
     )
 
 
@@ -14118,9 +14130,10 @@ def ustaw_odliczenie_nabycia_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
-) -> None:
-    """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
-    uslugi_towary_ue.ustaw_odliczenie(
+) -> str:
+    """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
+    Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst."""
+    return uslugi_towary_ue.ustaw_odliczenie(
         conn,
         kontekst=kontekst,
         nabycie_id=nabycie_id,
@@ -14169,6 +14182,28 @@ def wycofaj_dowod_ue(
     )
 
 
+def opis_nabycia_do_potwierdzenia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Opis nabycia UE przed skasowaniem, o który pyta okno. Tylko odczyt: kontekst nie zapisuje dziennika."""
+    return uslugi_towary_ue.opis_nabycia_do_potwierdzenia(conn, nabycie_id=nabycie_id)
+
+
+def opis_dowodu_do_potwierdzenia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Opis dowodu wywozu przed wycofaniem, o który pyta okno. Tylko odczyt: kontekst nie zapisuje dziennika."""
+    return uslugi_towary_ue.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura_id)
+
+
 def zapisz_dowod_wdt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -14190,6 +14225,33 @@ def zapisz_dowod_wdt_ue(
     )
 
 
+def zapisz_korekte_nabycia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    dowod: str,
+    data_wystawienia: str,
+    kwota: str,
+    *,
+    przyczyna_od_wystawienia: str | None,
+    data_przyczyny: str | None,
+    potwierdzono_korekte_jpk: bool = False,
+    kontekst: Kontekst,
+) -> rv_nabycie.WynikNabycia:
+    """Korekta nabycia z UE: zmniejszenie podstawy w okresie przyczyny (CLI, okno i strona)."""
+    return uslugi_towary_ue.zapisz_korekte(
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        dowod=dowod,
+        data_wystawienia=data_wystawienia,
+        kwota=kwota,
+        przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
+        potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+    )
+
+
 def pozycje_wywozu_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
 ) -> str:
@@ -14203,6 +14265,7 @@ def zapisz_stawke_krajowa_ue(
     faktura_id: int,
     stawka_vat: str | None = None,
     *,
+    cena: str | None,
     stawki_pozycji: str | None = None,
     kontekst: Kontekst,
 ) -> None:
@@ -14211,6 +14274,7 @@ def zapisz_stawke_krajowa_ue(
         conn,
         kontekst=kontekst,
         faktura_sprzedazy_id=faktura_id,
+        cena=cena,
         stawka_vat=stawka_vat,
         stawki_pozycji=stawki_pozycji,
     )

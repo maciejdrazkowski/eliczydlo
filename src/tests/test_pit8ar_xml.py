@@ -312,6 +312,7 @@ def _zlecenie(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str) -> int:
         nazwisko="Testowy",
         pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia",
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
         obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst=None,
         wynagradzany=True,
@@ -322,7 +323,6 @@ def _zlecenie(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         wymiar_etatu=None,
-        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
     )
 
 

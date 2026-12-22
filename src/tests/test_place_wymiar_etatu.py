@@ -17,6 +17,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -25,12 +26,15 @@ from tests.test_zus_kedu_platnika import (
     DZIS,
     _cfg,
     _dziennik_zasilku,
+    _lista_z_pozycjami,
     _lista_zatwierdzona,
     _osoba,
     _pesel_nr,
     _pole,
     _stopa_od_2025,
     _zasilek,
+    PESEL_PRACOWNIK,
+    PESEL_ZARZAD,
 )
 
 MIESIACE_PODSTAWY = ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]
@@ -506,6 +510,338 @@ def test_korekta_bez_wymiaru_gdy_zlozenie_dra_odrzucone_odmawia(tmp_path, conn, 
         _skoryguj(cfg, conn, kontekst, umowa_id)
     assert blad.value.kod == "place.dra_wymiar_brak_pliku"
     assert conn.execute("SELECT wymiar_etatu FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_zwolnienie_bezrobotny_50_odmawia_przy_zapisie_gdy_w_dniu_zdarzenia_brakuje_50_lat(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1976 ma w dniu 31.12.2025 ukończone 49 lat, więc zwolnienie „bezrobotny 50+” (zdarzenie:
+    zawarcie umowy z PUP) jest niezgodne z wiekiem. Zapis odmawia z kodem place.zwolnienie_fp i nie wpisuje umowy.
+    Przed poprawką zapis przechodził, a goły ValueError wychodził dopiero przy liczeniu listy."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="50 lat") as blad:
+        _osoba(
+            cfg, conn, kontekst, 1, pesel=PESEL_ZARZAD, obowiazuje_od_tekst="2026-01-01",
+            zwolnienie_fp="bezrobotny_50", zwolnienie_fp_data="2025-12-31",
+        )
+    assert blad.value.kod == "place.zwolnienie_fp"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone() == (0,)
+
+
+def test_zwolnienie_bezrobotny_50_przechodzi_w_dniu_50_urodzin(tmp_path, conn, kontekst):
+    """Ta sama osoba, urodzona 1.01.1976, ma w dniu 1.01.2026 dokładnie 50 lat. Granica jest włączona: zapis przechodzi
+    i zwolnienie trafia do wiersza."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    _osoba(
+        cfg, conn, kontekst, 1, pesel=PESEL_ZARZAD, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="bezrobotny_50", zwolnienie_fp_data="2026-01-01",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "bezrobotny_50", "2026-01-01",
+    )
+
+
+def test_zwolnienie_bezrobotny_do_30_odmawia_gdy_w_dniu_zdarzenia_jest_36_lat(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1990 ma 36 lat w dniu 10.06.2026. „Bezrobotny do 30 lat” wymaga wieku poniżej 30, więc
+    zapis odmawia z kodem place.zwolnienie_fp i nie wpisuje umowy."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="poniżej 30 lat") as blad:
+        _osoba(
+            cfg, conn, kontekst, 1, pesel=PESEL_PRACOWNIK, obowiazuje_od_tekst="2026-06-10",
+            zwolnienie_fp="bezrobotny_do_30", zwolnienie_fp_data="2026-06-10",
+        )
+    assert blad.value.kod == "place.zwolnienie_fp"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa").fetchone() == (0,)
+
+
+def test_zwolnienie_bezrobotny_do_30_przechodzi_w_dniu_29_urodzin(tmp_path, conn, kontekst):
+    """Osoba urodzona 1.01.1990 ma w dniu 31.12.2019 ukończone 29 lat, czyli poniżej 30: zapis przechodzi."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    _osoba(
+        cfg, conn, kontekst, 1, pesel=PESEL_PRACOWNIK, obowiazuje_od_tekst="2020-01-01",
+        zwolnienie_fp="bezrobotny_do_30", zwolnienie_fp_data="2019-12-31",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "bezrobotny_do_30", "2019-12-31",
+    )
+
+
+def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_przed_zmiana_przechodzi(tmp_path, conn, kontekst):
+    """Umowa o pracę od 1.01.2026 bez zwolnienia i złożona DRA za marzec 2026. Zwolnienie po powrocie z urlopu
+    (zdarzenie 10.06.2026) zaczyna działać od 1.07.2026, więc marzec płaci tak samo przed i po korekcie i DRA za marzec
+    nie blokuje zmiany. Przed poprawką cały okres umowy wchodził do sprawdzenia i korekta odmawiała."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-03", zlozono="2026-03-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "powrot_z_urlopu", "2026-06-10",
+    )
+
+
+def test_zwolnienie_fp_przy_zlozonej_dra_z_miesiacem_zmiany_odmawia(tmp_path, conn, kontekst):
+    """Ta sama umowa, ale złożona DRA za lipiec 2026, czyli pierwszy miesiąc działania zwolnienia. Zmiana dotyka tej
+    deklaracji, więc korekta odmawia z nazwanym okresem, a zwolnienie w wierszu zostaje puste."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-07-20"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
+        _skoryguj(
+            cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+            zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+        )
+    assert blad.value.kod == "place.dra"
+    assert "2026-07" in str(blad.value)
+    assert conn.execute("SELECT zwolnienie_fp FROM umowa_placowa").fetchone() == (None,)
+
+
+def test_zmiana_daty_zwolnienia_przesuwajacej_start_przed_zlozona_dra_przechodzi(tmp_path, conn, kontekst):
+    """Zwolnienie zapisane ze zdarzeniem 10.06.2026 działa od lipca 2026. Korekta przesuwa zdarzenie na 10.02.2026, więc
+    zwolnienie działa od marca. Złożona DRA za luty 2026 nie ma zmienionego miesiąca i korekta przechodzi. Przed poprawką
+    cały okres od 1.01.2026 wchodził do sprawdzenia, więc DRA za luty blokowała zmianę."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-02", zlozono="2026-02-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-02-10",
+    )
+    assert conn.execute("SELECT zwolnienie_fp_data FROM umowa_placowa").fetchone() == ("2026-02-10",)
+
+
+def test_uzupelnienie_z_nieokreslonej_na_kwote_zlecenia_przy_zlozonej_dra_przechodzi(tmp_path, conn, kontekst):
+    """Zlecenie z odpowiedzią „nieokreślona” i złożona DRA za listopad 2026. Korekta wpisuje kwotę 200,00. Kwota nie
+    zmienia składek, a zatwierdzonej pozycji tu nie ma, więc korekta przechodzi i zapisuje 200,00 bez flagi."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20",
+        naleznosc_nieokreslona=True, obowiazuje_od_tekst="2026-01-01",
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-11", zlozono="2026-11-20"
+    )
+    _skoryguj(
+        cfg, conn, kontekst, umowa_id,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu=None,
+        obowiazuje_od_tekst="2026-01-01", naleznosc_umowy_tekst="200,00",
+    )
+    kwota, nieokreslona = conn.execute(
+        "SELECT naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa"
+    ).fetchone()
+    assert (Decimal(str(kwota)), nieokreslona) == (Decimal("200"), 0)
+
+
+def test_dobrowolne_chorobowe_limit_250_procent_idzie_na_osobe_i_miesiac(tmp_path, conn, kontekst):
+    """Zlecenie z dobrowolnym chorobowym i dwie listy za sierpień 2026, obie wypłacone 10.09.2026: 20 000 zł na
+    pierwszej (zatwierdzonej) i 10 000 zł na drugiej. Limit art. 20 ust. 3 u.s.u.s. to 250 % prognozy 2026 (9 420 zł),
+    czyli 23 550,00 zł na osobę i miesiąc. Ręcznie: pierwsza pozycja 20 000 × 2,45 % = 490,00 zł; druga dostaje
+    resztę 23 550 − 20 000 = 3 550 zł, a 3 550 × 2,45 % = 86,975, w górę do grosza 86,98 zł. Razem 576,98 zł,
+    jak przy jednym limicie na cały miesiąc. Przed poprawką każda pozycja dostała pełny limit: 245,00 zł, razem 735,00 zł."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(
+        cfg, conn, kontekst, 1, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20",
+        dobrowolne_chorobowe=True, naleznosc_umowy_tekst="30000,00", obowiazuje_od_tekst="2026-01-01",
+    )
+    lista_a = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-A"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_a, umowa_id=umowa_id, brutto_tekst="20000"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_a)
+    lista_b = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-08", data_wyplaty_tekst="2026-09-10", numer_tekst="8/2026-B"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_b, umowa_id=umowa_id, brutto_tekst="10000"
+    )
+    skladki = [
+        Decimal(str(w[0]))
+        for w in conn.execute("SELECT chorobowe_ubezpieczonego FROM pozycja_listy_plac ORDER BY id").fetchall()
+    ]
+    assert skladki == [Decimal("490.00"), Decimal("86.98")]
+
+
+def _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od: str = "2026-01-01") -> int:
+    _stopa_od_2025(cfg, conn, kontekst)
+    return _osoba(
+        cfg,
+        conn,
+        kontekst,
+        1,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        dobrowolne_chorobowe=True,
+        naleznosc_umowy_tekst="30000,00",
+        obowiazuje_od_tekst=obowiazuje_od,
+    )
+
+
+def _zeruj_podstawe_chorobowa(conn) -> None:
+    """Pozycje sprzed migracji 0476 nie mają zapisanej podstawy chorobowej: ten stan odtwarza NULL."""
+    conn.execute("UPDATE pozycja_listy_plac SET podstawa_chorobowa = NULL")
+
+
+def _rca_osoby(conn):
+    """Zbiór RCA jednej osoby z zatwierdzonych list (III.B: podstawa chorobowa i składki)."""
+    zbiory, _fp_fs, _fgsp = uslugi_zus._zbierz_osoby(conn, place_lista.lista_list(conn))
+    (osoba,) = zbiory.values()
+    return osoba
+
+
+def test_rca_podstawa_chorobowa_po_limicie_na_osobe_i_miesiac(tmp_path, conn, kontekst):
+    """Zlecenie z dobrowolnym chorobowym: 20 000 zł i 10 000 zł w jednym miesiącu, obie listy zatwierdzone. Limit to
+    23 550,00 zł na osobę i miesiąc (250 % prognozy 9 420 zł). Ręcznie: pierwsza pozycja mieści się w limicie w całości,
+    20 000 × 2,45 % = 490,00 zł. Druga dostaje resztę 23 550 − 20 000 = 3 550 zł, a 3 550 × 2,45 % = 86,975, czyli 86,98 zł.
+    RCA: podstawa chorobowa 20 000 + 3 550 = 23 550,00 zł, czyli równa limitowi, a składki 490,00 + 86,98 = 576,98 zł.
+    Podstawa E i R bez zmian: 20 000 + 10 000 = 30 000,00 zł, bo roczny limit E i R nie jest bliski. Emerytalne
+    30 000 × 9,76 % = 2 928,00 zł (1 952,00 + 976,00), rentowe 30 000 × 1,5 % = 450,00 zł (300,00 + 150,00)."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "20000")]
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-B", pozycje=[(umowa_id, "10000")]
+    )
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+    assert osoba.podstawa_er == Decimal("30000.00")
+    assert osoba.emerytalne_ub == Decimal("2928.00")
+    assert osoba.rentowe_ub == Decimal("450.00")
+
+
+def test_stara_pozycja_bez_podstawy_ponizej_limitu_przechodzi(tmp_path, conn, kontekst):
+    """Pozycja sprzed migracji 0476 (NULL) na 5 000 zł. Suma dobrowolnych podstaw osoby w miesiącu to 5 000 zł, a limit
+    to 23 550 zł, więc przycięta podstawa równa się pełnej: 5 000,00 zł. Składka 5 000 × 2,45 % = 122,50 zł."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "5000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("5000.00")
+    assert osoba.chorobowe_ub == Decimal("122.50")
+
+
+def test_stara_jedyna_pozycja_powyzej_limitu_dostaje_limit_gdy_skladka_sie_zgadza(tmp_path, conn, kontekst):
+    """Jedyna pozycja osoby sprzed migracji 0476 (NULL), 30 000 zł. Składkę policzono od limitu:
+    23 550,00 × 2,45 % = 576,975, czyli 576,98 zł, więc podstawą w RCA jest limit 23 550,00 zł."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+
+
+def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, conn, kontekst):
+    """Dwie pozycje osoby sprzed migracji 0476 (NULL): 20 000 zł i 10 000 zł, razem ponad limit 23 550,00 zł.
+    Nie wiadomo, jak je przycięto, więc RCA odmawia i nazywa listy, których to dotyczy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    for numer, kwota in (("8/2026-A", "20000"), ("8/2026-B", "10000")):
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer=numer, pozycje=[(umowa_id, kwota)]
+        )
+    _zeruj_podstawe_chorobowa(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _rca_osoby(conn)
+
+    assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
+    assert "lista nr 8/2026-A" in str(blad.value)
+    assert "lista nr 8/2026-B" in str(blad.value)
+
+
+@pytest.mark.parametrize("kolejnosc", [("2025-12", "2026-01"), ("2026-01", "2025-12")])
+def test_limit_chorobowej_z_miesiaca_wyplaty_niezalezny_od_kolejnosci_list(tmp_path, conn, kontekst, kolejnosc):
+    """Zlecenie z dobrowolnym chorobowym, dwie listy wypłacone 10.01.2026, po 12 000 zł: za grudzień 2025 i za styczeń 2026.
+    Limit bierze się z miesiąca wypłaty, czyli ze stycznia 2026: 250 % prognozy 9 420 zł = 23 550,00 zł. Pierwsza
+    pozycja w kolejności mieści się w limicie w całości: 12 000 × 2,45 % = 294,00 zł. Druga dostaje resztę
+    23 550 − 12 000 = 11 550 zł, a 11 550 × 2,45 % = 282,975, czyli 282,98 zł. RCA: podstawa 12 000 + 11 550 = 23 550,00 zł,
+    składki 294,00 + 282,98 = 576,98 zł, bez względu na to, która lista jest pierwsza. Przed poprawką limit listy za
+    grudzień był z roku 2025 (prognoza 8 673 zł, limit 21 682,50 zł), więc przy kolejności styczeń, grudzień wychodziło
+    294,00 + 237,22 = 531,22 zł."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od="2025-01-01")
+    for miesiac in kolejnosc:
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac=miesiac, wyplata="2026-01-10", numer=f"{miesiac}-A",
+            pozycje=[(umowa_id, "12000")],
+        )
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+
+
+def test_rca_limit_starej_pozycji_z_miesiaca_wyplaty(tmp_path, conn, kontekst):
+    """Pozycja sprzed migracji 0476 (NULL) za grudzień 2025, wypłacona 10.01.2026, 30 000 zł. Składkę zapisano od limitu
+    z miesiąca wypłaty: 23 550,00 × 2,45 % = 576,975, czyli 576,98 zł. RCA bierze limit z tego samego miesiąca, więc
+    podstawa to 23 550,00 zł i składka się zgadza. Limit z grudnia 2025 (21 682,50 zł) dałby 21 682,50 × 2,45 % = 531,22 zł,
+    to nie zgadza się z zapisaną składką i RCA by odmówił."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od="2025-01-01")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2025-12", wyplata="2026-01-10", numer="12/2025-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+
+
+def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):
+    """Pracownik z obowiązkową składką chorobową nie ma limitu 250 %: 30 000 zł na umowie o pracę. Pozycja sprzed
+    migracji 0476 (NULL) też idzie w całości i nie jest odmawiana. Ręcznie: podstawa chorobowa 30 000,00 zł,
+    składka 30 000 × 2,45 % = 735,00 zł."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("30000.00")
+    assert osoba.chorobowe_ub == Decimal("735.00")
 
 
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
