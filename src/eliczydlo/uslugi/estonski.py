@@ -647,13 +647,16 @@ def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:
 
 
 def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
-    """Stan ryczałtu za rok: zawiadomienia, oświadczenia i pozycje. Czysty odczyt."""
+    """Stan ryczałtu za rok: zawiadomienia, oświadczenia i pozycje. Czysty odczyt.
+
+    Zawiadomienie obowiązuje w roku swojego okresu i w latach późniejszych: ryczałt trwa 4 lata i przedłuża
+    się na kolejne (art. 28f ust. 1–2 ustawy o CIT). Rezygnacji z ryczałtu program nie zapisuje."""
     conn.row_factory = sqlite3.Row
     zawiadomienia = tuple(
         _zawiadomienie_z_wiersza(w)
         for w in conn.execute(
             "SELECT id, okres_od, data_zlozenia FROM estonski_zawiadomienie "
-            "WHERE substr(okres_od, 1, 4) = ? ORDER BY okres_od",
+            "WHERE substr(okres_od, 1, 4) <= ? ORDER BY okres_od",
             (f"{rok:04d}",),
         ).fetchall()
     )

@@ -1098,8 +1098,8 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
     if dni > 366:
         print(
-            "  Okres dłuższy niż rok — to jest dopuszczalne (pierwszy okres "
-            "wolno połączyć z rokiem następnym)."
+            "  Okres dłuższy niż rok: dopuszczalny tylko jako pierwszy okres spółki z drugiej połowy roku "
+            "albo po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza."
         )
     conn.close()
     return 0
@@ -12348,6 +12348,8 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
             for zaw in zestawienie.zawiadomienia:
                 print(f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}.")
+                for kod, spelnia in sorted(zestawienie.oswiadczenia.get(zaw.okres_od.isoformat(), {}).items()):
+                    print(f"  {kod}: {'tak' if spelnia else 'nie'}")
             if not zestawienie.zawiadomienia:
                 print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
             if zestawienie.status_stawki is None:
@@ -12398,9 +12400,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
             if args.rr_polecenie == "wystaw":
                 try:
                     data_nabycia = date.fromisoformat(args.data_nabycia)
-                    data_wystawienia = (
-                        data_nabycia if args.data_wystawienia is None else date.fromisoformat(args.data_wystawienia)
-                    )
+                    data_wystawienia = date.fromisoformat(args.data_wystawienia)
                 except ValueError:
                     print("BŁĄD: data w zapisie RRRR-MM-DD nie jest poprawną datą.")
                     return 1
@@ -12515,13 +12515,15 @@ def _polecenie_rr_rolnik(args: argparse.Namespace) -> int:
     except ValueError:
         print(f"BŁĄD: --data-oswiadczenia {args.data_oswiadczenia!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
+    # PESEL nie idzie argumentem: zostaje w historii powłoki i w dzienniku systemd-run (jak w `place`).
+    pesel = None if args.nip else _pesel_z_wejscia(None)
     cfg, conn = _otworz_baze(args)
     try:
         rolnik_id = uslugi_vat_rr.dodaj_rolnika(
             conn,
             nazwa=args.nazwa,
             adres=args.adres,
-            pesel=args.pesel,
+            pesel=pesel,
             nip=args.nip,
             rachunek=args.rachunek,
             data_oswiadczenia=data_oswiadczenia,
@@ -13800,6 +13802,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
             data_tekst=args.data,
             rok_od_tekst=args.rok_od,
             dzieci_tekst=args.dzieci,
+            skasuj=args.skasuj,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21141,7 +21144,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
     place_umowa_zwolnienie = place_umowa_sub.add_parser(
         "zwolnienie",
-        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; bez --rodzaj kasuje je",
+        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; z --skasuj kasuje je",
     )
     place_umowa_zwolnienie.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zwolnienie.add_argument(
@@ -21157,6 +21160,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_zwolnienie.add_argument(
         "--dzieci", default=None, metavar="LICZBA", help="pkt 153: liczba dzieci w roku, co najmniej 4",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--skasuj", action="store_true", help="kasuje zwolnienie z umowy; bez innych danych i bez --rodzaj",
     )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",
@@ -22076,8 +22082,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_rolnik_dodaj = rr_rolnik_sub.add_parser("dodaj", help="zapisz rolnika (PESEL albo NIP)")
     rr_rolnik_dodaj.add_argument("--nazwa", required=True, help="imię i nazwisko albo nazwa rolnika")
     rr_rolnik_dodaj.add_argument("--adres", required=True, help="adres zamieszkania rolnika")
-    rr_rolnik_dodaj.add_argument("--pesel", default=None, help="PESEL rolnika (11 cyfr)")
-    rr_rolnik_dodaj.add_argument("--nip", default=None, help="NIP rolnika (10 cyfr)")
+    rr_rolnik_dodaj.add_argument(
+        "--nip", default=None, help="NIP rolnika (10 cyfr); bez niego PESEL czyta się z wejścia standardowego"
+    )
     rr_rolnik_dodaj.add_argument(
         "--rachunek", default=None, help="numer NRB rolnika (26 cyfr), bez niego zwrot nie wchodzi do odliczenia"
     )
@@ -22094,7 +22101,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_wystaw.add_argument("--rolnik", required=True, type=int, help="numer rolnika (`rr rolnik dodaj`)")
     rr_wystaw.add_argument("--data-nabycia", required=True, metavar="YYYY-MM-DD", help="dzień nabycia produktów")
     rr_wystaw.add_argument(
-        "--data-wystawienia", default=None, metavar="YYYY-MM-DD", help="data wystawienia (domyślnie dzień nabycia)"
+        "--data-wystawienia", required=True, metavar="YYYY-MM-DD",
+        help="data wystawienia faktury RR: od niej zależy seria numeru i miesiąc kosztu w KPiR",
     )
     rr_wystaw.add_argument("--produkt", required=True, help="nazwa produktu rolnego, np. pszenica konsumpcyjna")
     rr_wystaw.add_argument(

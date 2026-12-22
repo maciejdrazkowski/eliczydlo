@@ -5853,6 +5853,7 @@ def ustaw_zwolnienie_art21_umowy(
         data_tekst=data_tekst,
         rok_od_tekst=rok_od_tekst,
         dzieci_tekst=dzieci_tekst,
+        skasuj=rodzaj is None,
     )
 
 
