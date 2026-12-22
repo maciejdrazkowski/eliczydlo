@@ -28,12 +28,14 @@ import pytest
 
 from decimal import Decimal
 
+from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
+from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
@@ -577,6 +579,95 @@ def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, ba
         "/vat-jpk/podglad-plik", data={"csrf": csrf, "token_operacji": "", "typ": "jpk"}, files=pliki
     )
     assert odp.status_code in (400, 409, 422)
+
+
+def _zasiej_sprzedaz_23(conn, nr_w_roku: int, data: str, netto: str, vat: str) -> None:
+    """Faktura sprzedaży 23 % do rejestru VAT (ta sama forma co `_zasiej_sprzedaz` w testach eksportu)."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef
+        ) VALUES (?, 2026, ?, ?, ?, ?, '1112223344', 'Odbiorca Testowy', 'ul. Testowa 1', 'vat', ?, ?, ?,
+                  'przyjeta', ?)
+        """,
+        (
+            f"FV/2026/{nr_w_roku}", nr_w_roku, data, data, NIP_TESTOWY, netto, vat,
+            str(Decimal(netto) + Decimal(vat)), f"1234567890-{data.replace('-', '')}-ABCDEF123456-A1",
+        ),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', ?, ?, '23', ?, ?)
+        """,
+        (faktura_id, netto, netto, vat, str(Decimal(netto) + Decimal(vat))),
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    conn.commit()
+
+
+def test_sumy_podatnika_kwartalnego_sa_za_miesiac_i_tak_sie_nazywaja(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Podatnik kwartalny ogląda wrzesień (miesiąc 3 kwartału). Sprzedaż VAT: lipiec 230,00 zł, sierpień
+    460,00 zł, wrzesień 690,00 zł. Sekcja sum pokazuje P_38 = 690,00 zł za sam wrzesień i mówi, że to nie kwota
+    za kwartał (ta byłaby 1 380,00 zł). Przed poprawką sekcja nie mówiła, czyja to kwota."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-07-10", "1000.00", "230.00")
+    _zasiej_sprzedaz_23(baza_ksiegowa, 2, "2026-08-10", "2000.00", "460.00")
+    _zasiej_sprzedaz_23(baza_ksiegowa, 3, "2026-09-10", "3000.00", "690.00")
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert "Sumy za miesiąc 2026-09 z rejestrów VAT" in strona.text
+    assert "nie za kwartał" in strona.text
+    p_38 = re.search(r'P_38 \(należny\)</div>\s*<div class="wartosc">([^<]*)</div>', strona.text)
+    assert p_38 is not None and "690,00" in p_38.group(1)
+
+
+def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Formularz „Podgląd JPK z pliku” na stronie wysyła plik pod nazwą, której czeka trasa (`plik`).
+    Nazwę pola bierzemy z wyrenderowanego formularza, nie z testu: stara nazwa `plik-podglad-jpk`
+    dawała 422 i martwy przycisk, a test z ręcznie podaną nazwą tego nie widział."""
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get(f"/vat-jpk?okres={OKRES}").text
+    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik".*?</form>', strona, re.S)
+    jpk = [f for f in formularze if 'value="jpk"' in f]
+    assert len(jpk) == 1
+    nazwy = re.findall(r'<input type="file" id="[^"]*" name="([^"]+)"', jpk[0])
+    assert len(nazwy) == 1
+    zly_plik = _jpk_reczny(
+        pola={**_pola_rekeczne(), "P_38": "9999"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={nazwy[0]: ("cudzy.xml", zly_plik, "application/xml")},
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "ROZBIEŻNOŚCI" in odp.text
 
 
 def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
