@@ -312,10 +312,10 @@ def _dodaj_wiersz_pozycji_remanentu(tabela: QTableWidget) -> None:
     wiersz = tabela.rowCount()
     tabela.insertRow(wiersz)
     tabela.setItem(wiersz, _INDEKS_REM_NAZWA, QTableWidgetItem(""))
-    tabela.setItem(wiersz, _INDEKS_REM_ILOSC, QTableWidgetItem("1"))
+    tabela.setItem(wiersz, _INDEKS_REM_ILOSC, QTableWidgetItem(""))
     tabela.setItem(wiersz, _INDEKS_REM_JM, QTableWidgetItem("szt."))
-    tabela.setItem(wiersz, _INDEKS_REM_CENA, QTableWidgetItem("0,00"))
-    item_wartosc = QTableWidgetItem("0,00 zł")
+    tabela.setItem(wiersz, _INDEKS_REM_CENA, QTableWidgetItem(""))
+    item_wartosc = QTableWidgetItem("—")
     item_wartosc.setFlags(item_wartosc.flags() & ~Qt.ItemFlag.ItemIsEditable)
     tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_OBLICZONA, item_wartosc)
     tabela.setItem(wiersz, _INDEKS_REM_WARTOSC_ARKUSZA, QTableWidgetItem(""))
@@ -347,11 +347,11 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
     item_wartosc.setText(f"{formatuj_kwote(ilosc * cena)} zł")
 
 
-def _zbierz_pozycje_remanentu(tabela: QTableWidget) -> list[PozycjaRemanentu]:
-    """Czyta wiersze tabeli i oddaje je `klienci.formularze_remanentu.zbierz_spis`
-    (parsowanie przez `core.kwoty.parsuj_kwote`, sprawdzenie „wartości z
-    arkusza”, pominięcie wierszy bez nazwy). Brak pozycji to pusta lista —
-    odmowę z komunikatem ma dialog (`_sprobuj_zatwierdzic`)."""
+def _zbierz_pozycje_remanentu(tabela: QTableWidget, *, spis_pusty: bool) -> list[PozycjaRemanentu]:
+    """Czyta wiersze tabeli i oddaje je wraz ze stanem pola „spis pusty” do
+    `klienci.formularze_remanentu.zbierz_spis` (parsowanie przez `core.kwoty.parsuj_kwote`,
+    sprawdzenie „wartości z arkusza”, odmowa wiersza bez nazwy i pozycji przy zaznaczonym
+    pustym spisie). Odmowę (`NieprawidloweDaneError`) pokazuje dialog."""
     wiersze: list[tuple[str, str, str, str, str]] = []
     for wiersz in range(tabela.rowCount()):
         teksty = []
@@ -366,14 +366,15 @@ def _zbierz_pozycje_remanentu(tabela: QTableWidget) -> list[PozycjaRemanentu]:
             assert item is not None
             teksty.append(item.text())
         wiersze.append((teksty[0], teksty[1], teksty[2], teksty[3], teksty[4]))
-    try:
-        return zbierz_spis(wiersze, spis_pusty=False).pozycje
-    except NieprawidloweDaneError as blad:
-        # „spis pusty" zaznaczony przy wpisanych pozycjach to jedyna odmowa,
-        # którą ten poziom rozwiązuje sam (pusta lista); reszta idzie do dialogu
-        if blad.kod == "remanent.brak_pozycji_spisu":
-            return []
-        raise
+    return zbierz_spis(wiersze, spis_pusty=spis_pusty).pozycje
+
+
+def _tytul_odmowy_spisu(blad: NieprawidloweDaneError) -> str:
+    return {
+        "remanent.niezgodnosc_z_arkuszem": "Niezgodność z arkuszem",
+        "remanent.brak_pozycji_spisu": "Brak pozycji",
+        "remanent.pozycja_bez_nazwy": "Brak nazwy pozycji",
+    }.get(blad.kod, "Nieprawidłowa wartość")
 
 
 class _PotwierdzRemanentDialog(QDialog):
@@ -519,39 +520,21 @@ class _RemanentPoczatkowyDialog(QDialog):
             _odswiez_wartosc_obliczona(self._tabela_pozycji, item.row())
 
     def _synchronizuj_stan_pozycji(self, zaznaczone: bool) -> None:
-        """Zaznaczenie „spis pusty” wyłącza tabelę pozycji (nie tylko
-        WALIDUJE ich brak, żeby ekran STRUKTURALNIE nie pozwolił na
-        oba stany naraz — sprzeczność, którą CLI musi dopiero
-        odrzucić, tu w ogóle się nie da wpisać)."""
+        """Zaznaczenie „spis pusty” wyłącza tabelę pozycji, ale wiersze w niej zostają:
+        odznaczenie ich nie kasuje. Przy zapisie `zbierz_spis` odmawia, gdy któryś wiersz
+        jest wpisany, więc oba stany naraz nie przechodzą."""
         self._tabela_pozycji.setEnabled(not zaznaczone)
         self._przycisk_dodaj_pozycje.setEnabled(not zaznaczone)
         self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
 
     def _sprobuj_zatwierdzic(self) -> None:
-        if self._pole_spis_pusty.isChecked():
-            self._pozycje_wynik = []
-            self.accept()
-            return
         try:
-            pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
-        except NieprawidloweDaneError as e:
-            if e.kod == "remanent.niezgodnosc_z_arkuszem":
-                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
-            else:
-                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        if not pozycje:
-            QMessageBox.warning(
-                self,
-                "Brak pozycji",
-                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
-                "wykonany — nic nie było do wymienienia”. Spis z natury "
-                "wymienia towary, nie samą sumę (§ 21 ust. 2 rozporządzenia "
-                "DU/2025/1299) — remanent bez żadnego z nich nie jest sporządzonym "
-                "spisem.",
+            self._pozycje_wynik = _zbierz_pozycje_remanentu(
+                self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
-        self._pozycje_wynik = pozycje
         self.accept()
 
     def data_spisu(self):
@@ -653,30 +636,13 @@ class _RemanentKoncowyDialog(QDialog):
         self._przycisk_usun_pozycje.setEnabled(not zaznaczone)
 
     def _sprobuj_zatwierdzic(self) -> None:
-        if self._pole_spis_pusty.isChecked():
-            self._pozycje_wynik = []
-            self.accept()
-            return
         try:
-            pozycje = _zbierz_pozycje_remanentu(self._tabela_pozycji)
-        except NieprawidloweDaneError as e:
-            if e.kod == "remanent.niezgodnosc_z_arkuszem":
-                QMessageBox.warning(self, "Niezgodność z arkuszem", str(e))
-            else:
-                QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
-            return
-        if not pozycje:
-            QMessageBox.warning(
-                self,
-                "Brak pozycji",
-                "Podaj co najmniej jedną pozycję spisu albo zaznacz „Spis "
-                "wykonany — nic nie było do wymienienia”. Spis na 31.12 nie "
-                "da się sporządzić wstecz — remanent bez żadnego z nich nie "
-                "jest spisem sporządzonym na tę datę (§ 21 ust. 2 rozporządzenia "
-                "DU/2025/1299: spis wymienia towary, nie samą sumę).",
+            self._pozycje_wynik = _zbierz_pozycje_remanentu(
+                self._tabela_pozycji, spis_pusty=self._pole_spis_pusty.isChecked()
             )
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, _tytul_odmowy_spisu(e), str(e))
             return
-        self._pozycje_wynik = pozycje
         self.accept()
 
     def pozycje(self) -> list[PozycjaRemanentu]:

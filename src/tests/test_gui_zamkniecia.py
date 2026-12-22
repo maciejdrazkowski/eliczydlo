@@ -28,6 +28,7 @@ from decimal import Decimal
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -40,6 +41,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -1131,3 +1133,210 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         zdarzenie_styczen.set()
         watek.zatrzymaj()
         watek.wait()
+
+
+# --- Furtka „Zamknij mimo ostrzeżeń” i wpis remanentu z pustym spisem --------
+
+
+def _problem_do_furtki(*, obchodzalna: bool) -> Problem:
+    """Blokada zamknięcia. Obchodzalna to miękki duplikat (program podejrzewa, nie wie);
+    nieobchodzalna to otwarta próba wysyłki (program wie, że czegoś nie wie)."""
+    if obchodzalna:
+        return Problem(
+            kod="mozliwy_duplikat",
+            krok=1,
+            priorytet="Wysoki",
+            numer_dokumentu="F/1",
+            opis="Możliwy duplikat dokumentu F/1.",
+            etykieta_akcji="Porównaj",
+            cel_nawigacji="Faktury zakupu",
+            blokuje_zamkniecie=True,
+            blokuje_wysylke=False,
+            obchodzalna=True,
+            rozwiazanie="Sprawdź ręcznie, czy to duplikat.",
+        )
+    return Problem(
+        kod="proba_wysylki_otwarta",
+        krok=5,
+        priorytet="Wysoki",
+        numer_dokumentu="",
+        opis="Próba wysyłki JPK bez rozstrzygnięcia.",
+        etykieta_akcji="Rozstrzygnij",
+        cel_nawigacji="Wysyłka",
+        blokuje_zamkniecie=True,
+        blokuje_wysylke=True,
+        obchodzalna=False,
+        rozwiazanie="Rozstrzygnij próbę wysyłki na ekranie Wysyłki.",
+    )
+
+
+def _stan_z_blokadami(okres: str, problemy: tuple[Problem, ...]) -> StanRozliczenia:
+    """Miesiąc, którego zamknięcie odmawia z podanymi blokadami; pola bez znaczenia dla furtki neutralne."""
+    return StanRozliczenia(
+        okres=okres,
+        kroki=(),
+        problemy=problemy,
+        braki_konfiguracji=(),
+        niedostepne_sprawdzenia=(),
+        zamkniety=False,
+        poza_zakresem_ksiegi=False,
+        mozna_zamknac=False,
+        powod_odmowy_zamkniecia="Są blokady zamknięcia.",
+    )
+
+
+def test_furtka_mimo_ostrzezen_widoczna_tylko_gdy_wszystkie_blokady_obchodzalne(
+    qtbot, tmp_path, pomost_zadan
+):
+    """C103#10: furtka pokazuje się, gdy wszystkie blokady są obchodzalne, a chowa się, gdy
+    choć jedna nie jest. Predykat `furtka_widoczna` czyta tylko `problemy` i flagi stanu, więc
+    stan podstawiony na ekran daje dokładnie te same wejścia co prawdziwy miesiąc z blokadą.
+    Ręcznie: dwie blokady, z których jedna nieobchodzalna, dają zero furtek."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None
+            and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+        assert not ekran._przycisk_mimo_ostrzezen.isHidden()
+        assert ekran._przycisk_mimo_ostrzezen.isEnabled()
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01",
+            (_problem_do_furtki(obchodzalna=True), _problem_do_furtki(obchodzalna=False)),
+        )
+        ekran._ustaw_stan_przyciskow()
+        assert ekran._przycisk_mimo_ostrzezen.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C103#10: klik „Zamknij mimo ostrzeżeń…” zamyka miesiąc z flagą obejścia i uzasadnieniem
+    przepisanym z dialogu. Dialog zastępuje auto-odpowiedź z tekstem, a `polecenia.zamknij_miesiac`
+    jest szpiegowany: bez `mimo_ostrzezen=True` albo bez uzasadnienia asercja padnie.
+    Ręcznie: uzasadnienie wpisane w dialogu wraca do domeny bez zmian, miesiąc ma zapis w bazie."""
+    uzasadnienie = "Sprawdziłem oba dokumenty — to nie duplikat."
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None
+            and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        def _exec_z_uzasadnieniem(self):
+            self._pole_uzasadnienie.setPlainText(uzasadnienie)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
+
+        wywolania: list[tuple[str, dict]] = []
+        oryginalny_zamknij = polecenia.zamknij_miesiac
+
+        def szpieg_zamknij_miesiac(cfg, conn, okres, *, kontekst, **kwargs):
+            wywolania.append((okres, kwargs))
+            return oryginalny_zamknij(cfg, conn, okres, kontekst=kontekst, **kwargs)
+
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", szpieg_zamknij_miesiac)
+        bledy: list[tuple] = []
+        monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *a, **k: bledy.append(a))
+        monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        qtbot.waitUntil(
+            lambda: _z_dysku(
+                sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01")
+            )
+            is True,
+            timeout=5000,
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert bledy == []
+    assert len(wywolania) == 1
+    okres, kwargs = wywolania[0]
+    assert okres == f"{ROK}-01"
+    assert kwargs["mimo_ostrzezen"] is True
+    assert kwargs["uzasadnienie"] == uzasadnienie
+
+
+def test_nowy_wiersz_spisu_bez_ceny_nie_zapisuje_zera(qtbot):
+    """C102#5: nowy wiersz ma puste ilość i cenę, więc sama nazwa to odmowa, a nie pozycja
+    „1 szt. × 0,00 zł”. Ręcznie: brak kwoty to brak kwoty, nie zero; zapis ma się nie udać."""
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    okno._tabela_pozycji.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ekran_modul._zbierz_pozycje_remanentu(okno._tabela_pozycji, spis_pusty=False)
+    assert blad.value.kod == "kwoty.nieprawidlowa_kwota"
+
+
+def test_spis_pusty_przy_wpisanej_pozycji_odmawia_zamiast_zapisac_zero(qtbot, monkeypatch):
+    """C102#3: zaznaczenie „spis pusty” przy wpisanej pozycji nie kończy się cichym zapisem 0 zł.
+    Ręcznie: 1 szt. × 5000,00 zł = 5000,00 zł; remanent zapisany jako 0 zł byłby błędny o tę kwotę."""
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    tabela = okno._tabela_pozycji
+    tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
+    tabela.item(0, ekran_modul._INDEKS_REM_ILOSC).setText("1")
+    tabela.item(0, ekran_modul._INDEKS_REM_CENA).setText("5000,00")
+    okno._pole_spis_pusty.setChecked(True)
+
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
+    okno._sprobuj_zatwierdzic()
+
+    assert okno.result() != QDialog.DialogCode.Accepted
+    assert [a[1] for a in ostrzezenia] == ["Brak pozycji"]
+
+
+def test_spis_pusty_bez_pozycji_zatwierdza_pusta_liste(qtbot):
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    okno._pole_spis_pusty.setChecked(True)
+
+    okno._sprobuj_zatwierdzic()
+
+    assert okno.result() == QDialog.DialogCode.Accepted
+    assert okno.pozycje() == []
