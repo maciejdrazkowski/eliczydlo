@@ -271,7 +271,7 @@ def test_stan_aplikacji_nie_przenosi_roku_miedzy_podmiotami(qtbot, przelacznik_n
     )
 
 
-def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(przelacznik_na_a):
+def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(qtbot, przelacznik_na_a):
     """Rok wybrany w firmie A jest w magazynie NA DYSKU, zanim
     `przelacz` zdąży porzucić jej `StanAplikacji`.
 
