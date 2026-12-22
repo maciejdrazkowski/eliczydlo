@@ -344,7 +344,7 @@ def test_awaria_ksiegowania_wycofuje_wszystko_ale_zostawia_slad(conn, cfg, monke
     )
     assert (
         conn.execute(
-            "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (wynik.faktura_id,)
+            "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (wynik.wystawienie.faktura_id,)
         ).fetchone()[0]
         == 0
     )

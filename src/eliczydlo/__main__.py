@@ -11886,30 +11886,31 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
         print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    # Faktura już istnieje: pól, których zapis nie wytworzył, nie drukuje się jako wyniku, a kod wyjścia to 1.
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, uslugi_faktury.WynikWystawieniaIZaksiegowania):
-        print(
-            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-        )
-        if wynik.odmowa_kpir is not None:
-            print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
-        if wynik.nie_dokonczono is not None:
-            print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+        if wynik.kpir_wpis_id is not None:
+            print(
+                f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+                f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+            )
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
-        print(f"  dekret księgowań rachunkowych: id={wynik.dekret_id}")
-        if wynik.nie_dokonczono is not None:
-            print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+        if wynik.dekret_id is not None:
+            print(f"  dekret księgowań rachunkowych: id={wynik.dekret_id}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.rozrachunek_id is not None:
             print(f"  rozrachunek: id={wynik.rozrachunek_id}")
-    if uslugi_faktury.zastrzezenie_po_wysylce(wynik) is not None:
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
         print(
             f"  plan nr {args.plan} zostaje `wystawiana`: księgi nie są domknięte. Po karencji "
             f"(30 minut) `faktury plan wznow --id {args.plan}` dopisze brakujące wpisy bez ponownej wysyłki."
@@ -11921,7 +11922,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         cfg, args, opis="faktury wystaw-z-planu — jednorazowe środowisko", conn=conn
     )
     conn.close()
-    return 0
+    return 1 if zastrzezenie is not None else 0
 
 
 def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace) -> list[dict]:

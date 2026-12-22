@@ -240,9 +240,9 @@ def nie_dokonczono_po_wysylce(
     blad: Exception,
     polecenie: str | None = None,
 ) -> str:
-    """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padl wyjątkiem (rejestr VAT,
+    """Zdanie dla właściciela, gdy faktura JEST w KSeF, a zapis po wysyłce padł wyjątkiem (rejestr VAT,
     PDF, eksport, dekret spółki). Transakcja księgująca wycofała się w całości albo zapis został zatwierdzony
-    i brakuje tylko PDF-u albo eksportu. `polecenie` podaje wołający, bo społka potrzebuje `--termin`.
+    i brakuje tylko PDF-u albo eksportu. `polecenie` podaje wołający, bo spółka potrzebuje `--termin`.
     Ślad idzie do dziennika."""
     if polecenie is None:
         polecenie = f"faktury dokoncz-ksiegowanie --faktura {faktura_id}"

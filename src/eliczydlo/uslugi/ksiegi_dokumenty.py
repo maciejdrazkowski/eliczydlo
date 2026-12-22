@@ -526,7 +526,7 @@ def niezaksiegowane_w_ksiegach(conn: sqlite3.Connection) -> list[FakturaNiezaksi
 
 
 def _polecenie_dokonczenia(faktura_id: int) -> str:
-    """Polecenie domknięcia dla ksiąg społki. `--termin` jest wymagany przez CLI (reguła 5), więc
+    """Polecenie domknięcia dla ksiąg spółki. `--termin` jest wymagany przez CLI (reguła 5), więc
     komunikat go podaje; przy samym PDF-ie termin nie jest używany, ale polecenie musi przejść."""
     return f"faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin RRRR-MM-DD"
 

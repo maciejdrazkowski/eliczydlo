@@ -616,6 +616,14 @@ def test_wykonanie_zaliczki_drugi_raz_odmawia(conn, cfg, kontekst):
 # i `_odmowa_kpir_po_wysylce` jest pokryte przez testy usługi wyżej.
 
 
+@pytest.fixture
+def bez_terminu_dosylki(monkeypatch):
+    """Wynik wystawienia jest podstawiony, więc faktury nr 7 nie ma w bazie, a wydruk pyta bazę o termin dosyłki."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    monkeypatch.setattr(uslugi_ksef, "termin_dosylki_faktury", lambda _conn, _faktura_id: None)
+
+
 def _podmiot_jdg_cli(tmp_path: Path) -> Path:
     return inicjacja.zaloz_podmiot(
         tmp_path / "jdg",
@@ -687,7 +695,7 @@ _ZDANIE_ODMOWY = (
 )
 
 
-def test_cli_zaliczka_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
+def test_cli_zaliczka_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys, bez_terminu_dosylki):
     from eliczydlo.__main__ import main
 
     wynik = _wynik_zaliczki_po_wysylce(
@@ -709,7 +717,7 @@ def test_cli_zaliczka_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, m
     assert "zaliczka nie jest przychodem" not in wydruk
 
 
-def test_cli_zaliczka_po_awarii_zapisu_pomija_puste_pola_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
+def test_cli_zaliczka_po_awarii_zapisu_pomija_puste_pola_i_konczy_kodem_1(tmp_path, monkeypatch, capsys, bez_terminu_dosylki):
     from eliczydlo.__main__ import main
 
     zdanie = (
@@ -740,7 +748,7 @@ def test_cli_zaliczka_po_awarii_zapisu_pomija_puste_pola_i_konczy_kodem_1(tmp_pa
     assert "brak wpisu" not in wydruk
 
 
-def test_cli_zaliczka_bez_zastrzezenia_konczy_kodem_0(tmp_path, monkeypatch, capsys):
+def test_cli_zaliczka_bez_zastrzezenia_konczy_kodem_0(tmp_path, monkeypatch, capsys, bez_terminu_dosylki):
     from eliczydlo.__main__ import main
 
     wynik = _wynik_zaliczki_po_wysylce(
