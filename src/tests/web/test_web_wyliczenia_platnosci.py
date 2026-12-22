@@ -134,4 +134,24 @@ def test_okres_domyslny_to_poprzedni_miesiac_wedlug_zegara_strony(klient, csrf_s
         odp = klient.get(sciezka)
         assert odp.status_code == 200, sciezka
         # Wybór miesiąca to zakładki-odsyłacze (bez pola i przycisku „Pokaż”); zaznaczony jest wrzesień.
-        assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in odp.text, sciezka
+        assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in odp.text
+
+
+# --- C259#13 (r5): tabela źródeł pokazuje zakup towarów (kol. 12) i koszty uboczne (kol. 13), nie tylko kol. 16 ---
+
+
+def test_zrodla_wyliczen_pokazuja_zakup_towarow_i_koszty_uboczne(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Fikcyjny zakup 10 000,00 zł i koszt uboczny 250,00 zł; kol. 16 zostaje zerem.
+    baza_ksiegowa.execute(
+        "UPDATE kpir_wpis SET kol12_zakup_towarow = '10000.00', kol13_koszty_uboczne_zakupu = '250.00' WHERE miesiac = ?",
+        (OKRES,),
+    )
+    baza_ksiegowa.commit()
+
+    tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
+
+    assert "Zakup towarów" in tekst
+    assert "Koszty uboczne" in tekst
+    assert "10 000,00" in tekst
+    assert "250,00" in tekst, sciezka
