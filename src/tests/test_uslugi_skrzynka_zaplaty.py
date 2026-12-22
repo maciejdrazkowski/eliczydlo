@@ -410,8 +410,9 @@ def test_okno_z_dnia_przestepnego_obcina_do_konca_lutego(conn, cfg, tmp_path):
 def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     """Dokument dostawcy czytany bezpiecznym parserem.
     Encja zewnętrzna nie może wstrzyknąć treści do odczytanego rachunku."""
-    # Encja wskazuje na plik z cyframi rachunku: domyślny parser rozwinąłby ją
-    # do rachunku, bezpieczny zostawia węzeł pusty.
+    # Encja wskazuje na plik z cyframi rachunku. Domyślny parser lxml od 5.0 też nie czyta
+    # encji zewnętrznych, więc ten przypadek sam nie odróżnia parsera od domyślnego; pilnuje
+    # tego test encji wewnętrznej na końcu pliku.
     ext = tmp_path / "encja.txt"
     ext.write_text("61109010140000071219812874", encoding="utf-8")
     plik = tmp_path / "ZLO.xml"
@@ -445,4 +446,34 @@ def test_xml_z_encja_zewnetrzna_nie_jest_rozwijany(conn, cfg, tmp_path):
     # treści pliku. Cyfry z `&ext;` są pustym wynikiem, nie wartością.
     rachunki = uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator)
     assert rachunki == ()
+
+
+def test_xml_z_encja_wewnetrzna_nie_jest_rozwijany(conn, tmp_path):
+    """Encja wewnętrzna zadeklarowana w DOCTYPE to przypadek, w którym domyślny parser lxml
+    (`resolve_entities='internal'`) rozwija treść i zwraca rachunek. Bezpieczny parser zostawia
+    węzeł pusty, więc wynik to (). Bez tego testu usunięcie argumentów parsera przechodzi
+    poprzedni test, bo encja zewnętrzna nie jest czytana także przez domyślny parser."""
+    kontrola = tmp_path / "WPROST.xml"
+    kontrola.write_text(_SZABLON_XML.format(rachunek=RACHUNEK_NOWY), encoding="utf-8")
+    plik = tmp_path / "WEWNETRZNA.xml"
+    plik.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<!DOCTYPE Fa [<!ENTITY nr "{RACHUNEK_NOWY}">]>\n'
+        '<Fa xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">'
+        "<Platnosc><RachunekBankowy><NrRB>&nr;</NrRB></RachunekBankowy></Platnosc>"
+        "</Fa>\n",
+        encoding="utf-8",
+    )
+    identyfikator = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/WEW", nip="7250001018", rachunek=None
+    )
+
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(kontrola), identyfikator))
+    conn.commit()
+    # Kontrola dodatnia: ten sam rachunek zapisany wprost w NrRB czyta się, więc dokument jest wczytywany.
+    assert uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator) == (RACHUNEK_NOWY,)
+
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(plik), identyfikator))
+    conn.commit()
+    assert uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator) == ()
 
