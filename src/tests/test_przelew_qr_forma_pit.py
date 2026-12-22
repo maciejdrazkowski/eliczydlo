@@ -123,7 +123,6 @@ def _podmien_wynik_zaliczki(monkeypatch) -> None:
     # Atrapa wyniku: zaliczka do zapłaty bez wcześniejszych wpłat i zaległości, równa bieżącej. Test sprawdza symbol, nie kwotę.
     wynik = SimpleNamespace(
         zaliczka_biezaca=Decimal("1000.00"),
-        zaliczka_do_zaplaty=Decimal("1000.00"),
         skladka_zdrowotna=Decimal("0"),
     )
     monkeypatch.setattr(
