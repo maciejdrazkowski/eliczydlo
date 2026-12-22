@@ -100,6 +100,8 @@ class PlikDraKedu:
     skladka_wspolnika: Decimal = Decimal("0.00")
     #: Blok ZUSDRA2 (DRA cz. II) w tym pliku; `None`, gdy DRA za ten miesiąc go nie niesie.
     dra_cz2: kedu.DaneDraCz2 | None = None
+    #: Ostrzeżenie do wydruku, gdy korekty nie da się porównać z złożoną deklaracją (brak jej pliku); `None` w pozostałych przypadkach.
+    ostrzezenie: str | None = None
 
 
 def sciezka_pliku(cfg: Konfiguracja, okres: str, numer: int = 1) -> Path:
@@ -210,7 +212,8 @@ def dra_kedu(
     `sha256_pliku`) jest nietykalny. Po złożeniu zmiana danych idzie korektą
     (`korekta=True`): nowy plik ma numer o jeden wyższy niż ostatnia złożona
     deklaracja (I.p2.p1: 02, 03, …), a jego nazwa niesie ten numer. Korekta bez
-    złożonej deklaracji to odmowa; korekta bez zmiany danych też. Bez `korekta`
+    złożonej deklaracji to odmowa; korekta bez zmiany danych też. Gdy złożona deklaracja nie ma pliku na dysku (wpis bez pliku), korekta nie
+    jest porównywana z nią: plik powstaje z ostrzeżeniem w wydruku. Bez `korekta`
     przy złożonej deklaracji przechodzi tylko plik zgodny z jej skrótem. Wcześniejszy
     `….nieaktualny` nie jest nadpisywany (kolejny dostaje `.2`, `.3`, …). Strata w miesiącu poprzedzającym: w XI dochód 0,00,
     podstawa minimalna, składka minimalna (`kedu.dochod_do_bloku_xi`, FAQ
@@ -529,6 +532,7 @@ def _zbuduj_dra(
     sciezka: Path,
     numer: int,
     data_wypelnienia: date | None = None,
+    ostrzezenie: str | None = None,
 ) -> PlikDraKedu:
     """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`).
     `data_wypelnienia` to None dla dnia `dzis`; porównanie z już złożonym plikiem podaje jego datę (XIII p1)."""
@@ -645,6 +649,7 @@ def _zbuduj_dra(
         numer=numer,
         skladka_wspolnika=skladka_wspolnika,
         dra_cz2=dra_cz2,
+        ostrzezenie=ostrzezenie,
     )
 
 
@@ -667,18 +672,20 @@ def _dra_kedu_zapisz(
     # Data wypełnienia (XIII p1) jest w bajtach DRA, więc skrót zapisu z dnia dzisiejszego zawsze różni się od
     # złożonego pliku z innego dnia. Porównanie idzie z datą złożonego pliku, a nie z `dzis`.
     # Bez pliku złożonej deklaracji zwykłe generowanie bierze dzisiejszą datę wypełnienia: wynik i tak idzie do
-    # porównania z rejestrem, a jego odmowa niesie „już złożona” z podpowiedzią korekty. Korekta bez pliku nie może
-    # porównać danych z nią, więc tylko ona odmawia z powodem braku pliku.
+    # porównania z rejestrem, a jego odmowa niesie „już złożona” z podpowiedzią korekty. Korekta bez pliku nie ma
+    # czego porównać, więc idzie z ostrzeżeniem w wydruku zamiast odmowy.
     data_zlozonej = None
+    ostrzezenie: str | None = None
     if ostatnia is not None:
         data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka_pliku(cfg, okres, ostatnia))
         if data_zlozonej is None and korekta:
-            raise NieprawidloweDaneError(
-                f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (jego SHA-256 nie zgadza "
-                "się z rejestrem), więc nie da się porównać danych z nią. Plik złożony zostaje bez zmian.",
-                kod="zus.dra_zlozona_brak_pliku",
+            # Bez pliku złożonej deklaracji nie ma czego porównać ani z jaką datą liczyć. Korekta idzie z danych dzisiejszych,
+            # a wydruk mówi, że nie była porównana z tym, co poszło do ZUS.
+            ostrzezenie = (
+                f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (SHA-256 nie zgadza się z rejestrem "
+                "albo pliku brak), więc korekta nie została porównana z tą deklaracją. Porównaj ją z wydrukiem z ePlatnika przed importem."
             )
-    if korekta and ostatnia is not None:
+    if korekta and data_zlozonej is not None:
         porownanie = _zbuduj_dra(
             cfg, conn, okres, dzis, sciezka=sciezka_pliku(cfg, okres, ostatnia), numer=ostatnia, data_wypelnienia=data_zlozonej
         )
@@ -688,7 +695,8 @@ def _dra_kedu_zapisz(
                 "nie jest potrzebna. Plik złożony zostaje bez zmian.", kod="zus.dra_korekta_bez_zmian"
             )
     wynik = _zbuduj_dra(
-        cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, data_wypelnienia=None if korekta else data_zlozonej
+        cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, data_wypelnienia=None if korekta else data_zlozonej,
+        ostrzezenie=ostrzezenie,
     )
     if ostatnia is not None and not korekta and wynik.sha256 not in _skroty_zlozone(conn, okres):
         raise NieprawidloweDaneError(
@@ -729,6 +737,7 @@ def opis_wyniku(wynik: PlikDraKedu) -> str:
             + (f", zdrowotna wspólnika {wynik.skladka_wspolnika:.2f} zł" if wynik.skladka_wspolnika else ""),
             *_wiersze_rocznego(wynik.doplata_roczna, wynik.zwrot_roczny),
             *_wiersz_cz2(wynik.dra_cz2, wynik.okres, dokument="DRA", pkt=2),
+            *((wynik.ostrzezenie,) if wynik.ostrzezenie else ()),
             f"Zapisano: {wynik.sciezka}",
             f"SHA-256: {wynik.sha256}",
             ZDANIE_IMPORT_EPLATNIKA,

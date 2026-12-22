@@ -1555,6 +1555,30 @@ def test_zlozona_dra_nie_zmienia_sie_dzien_po_zlozeniu(tmp_path: Path):
     assert not wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
 
 
+def test_korekta_dra_odnotowanej_bez_pliku_idzie_z_ostrzezeniem(tmp_path: Path):
+    # DRA wysłana z ePłatnika jest odnotowana bez pliku (wpis bez SHA-256). Korekta nie ma z czym porównać danych,
+    # ale nie może być zablokowana: numer 2 (ostatnia odnotowana + 1), XIII p1 to dzień generowania, a wydruk niesie
+    # ostrzeżenie. Bez poprawki odmowa `zus.dra_zlozona_brak_pliku`, a korekty nie ma.
+    _plik_config, cfg, conn = _baza(tmp_path)
+    oznacz_podmiot(conn)
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst_testowy(),
+        kanal="zus_dra",
+        rodzaj="ZUS DRA",
+        okres="2026-09",
+        zlozono="2026-10-20 10:00",
+    )
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS, korekta=True)
+    conn.close()
+
+    assert wynik.numer == 2
+    assert wynik.sciezka == uslugi_zus.sciezka_pliku(cfg, "2026-09", 2)
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:XIII/k:p1") == DZIS.isoformat()
+    assert wynik.ostrzezenie is not None and "nie została porównana" in wynik.ostrzezenie
+    assert wynik.ostrzezenie in uslugi_zus.opis_wyniku(wynik)
+
+
 def test_kwiecien_bez_dzialalnosci_w_roku_skladkowym_bez_bloku_xii(tmp_path: Path):
     # Start 1.03.2026: rok składkowy 2025 (luty 2025 – styczeń 2026) nie ma żadnego miesiąca działalności,
     # więc nie ma czego rozliczać. DRA za kwiecień powstaje z samą składką miesięczną: podstawa minimalna
