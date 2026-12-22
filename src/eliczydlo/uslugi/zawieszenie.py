@@ -72,7 +72,7 @@ WARUNEK_ART_22 = (
     "nie łączy urlopu rodzicielskiego z pracą u tego pracodawcy. Dla każdego pracownika w okresie podaj numer "
     "umowy i rodzaj urlopu. Rodzaj „rodzicielski” to oświadczenie, że pracownik nie łączy go z pracą u tego "
     "pracodawcy; program zapisze je w dzienniku. Zasiłek 319 (urlop rodzicielski) z wymiarem pracy powyżej 0, "
-    "nachodzący na okres zawieszenia, blokuje zawieszenie."
+    "obejmujący początek zawieszenia, blokuje zawieszenie."
 )
 
 
@@ -259,31 +259,30 @@ def sprawdz(
             "wtedy zakończ umowę w kartotece placowej albo wybierz okres bez zatrudnienia."
         )
     for umowa in umowy:
-        zasilek = _zasilek_319_z_praca(conn, umowa.id, od, do)
+        zasilek = _zasilek_319_z_praca(conn, umowa.id, od)
         if zasilek is not None:
             okres_od, okres_do, wymiar = zasilek
             raise NieprawidloweDaneError(
                 f"Pracownik nr {umowa.id} {umowa.imie} {umowa.nazwisko} ma zasiłek 319 (urlop rodzicielski) "
-                f"z wymiarem pracy {wymiar} za okres od {okres_od} do {okres_do}, a ten okres nachodzi na "
-                f"zawieszenie. Pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie "
+                f"z wymiarem pracy {wymiar} za okres od {okres_od} do {okres_do}, a ten okres obejmuje początek "
+                f"zawieszenia. Pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie "
                 "daje podstawy do zawieszenia (art. 22 ust. 2 ustawy Prawo przedsiębiorców). Wybierz okres poza "
                 "tym zasiłkiem albo popraw zasiłek w kartotece (wymiar 0, gdy pracownik nie pracuje)."
             )
 
 
 def _zasilek_319_z_praca(
-    conn: sqlite3.Connection, umowa_id: int, od: date, do: date | None
+    conn: sqlite3.Connection, umowa_id: int, od: date
 ) -> tuple[str, str, str] | None:
-    """Pierwszy zasiłek 319 z wymiarem pracy powyżej 0, który nachodzi na okres od `od` do `do`
-    (`None` = bezterminowo): `(okres_od, okres_do, wymiar)`. Taki zasiłek znaczy, że pracownik łączy
-    urlop rodzicielski z pracą u tego pracodawcy, więc art. 22 ust. 2 nie pozwala zawiesić działalności."""
-    koniec = do.isoformat() if do else "9999-12-31"
+    """Zasiłek 319 z wymiarem pracy powyżej 0, który obejmuje początek zawieszenia (`od`): `(okres_od,
+    okres_do, wymiar)`. Taki zasiłek znaczy, że pracownik łączy urlop rodzicielski z pracą u tego pracodawcy,
+    więc art. 22 ust. 2 nie pozwala zawiesić działalności."""
     wiersz = conn.execute(
         "SELECT okres_od, okres_do, wymiar_pracy FROM nieobecnosc_zus_rsa "
         "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
         "AND CAST(COALESCE(wymiar_pracy, '0') AS REAL) > 0 "
         "AND okres_od <= ? AND okres_do >= ? ORDER BY okres_od LIMIT 1",
-        (umowa_id, koniec, od.isoformat()),
+        (umowa_id, od.isoformat(), od.isoformat()),
     ).fetchone()
     return None if wiersz is None else (wiersz[0], wiersz[1], wiersz[2])
 

@@ -1131,7 +1131,7 @@ def test_urlop_rodzicielski_z_zasilkiem_319_z_praca_odmawia_zawieszenia(miesiecz
         place_kartoteka, "lista_umow", lambda _conn: [_umowa_placowa("umowa_o_prace", date(2026, 1, 1), None)]
     )
     _zasilek_319_w_kartotece(conn, okres_od="2027-01-15", okres_do="2027-04-30", wymiar="0.5")
-    with pytest.raises(NieprawidloweDaneError, match="zasiłek 319.*0.5.*2027-01-15.*nachodzi") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="zasiłek 319.*0.5.*2027-01-15.*obejmuje początek") as blad:
         uslugi_zawieszenie.dodaj(
             cfg,
             conn,
