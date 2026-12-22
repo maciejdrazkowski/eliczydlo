@@ -335,8 +335,13 @@ def test_ta_sama_skladka_co_wydruk_miesieczny(conn: sqlite3.Connection):
     )
     po_miesiacu = {m.miesiac: m.skladka for m in roczne}
 
+    # Start działalności jak w `skladki_miesieczne` (miesiac_startowy-01). Bez niego program
+    # bierze początek z profilu (1.01), a kartoteka tej bazy zaczyna się w lipcu.
+    od_dzialalnosci = date(2026, 7, 1)
     for miesiac in ("2026-09", "2026-10", "2026-11"):
-        wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", miesiac)
+        wynik = deklaracja.wylicz_narastajaco(
+            conn, "2026-07", miesiac, od_dzialalnosci=od_dzialalnosci
+        )
         assert wynik.skladka_zdrowotna == po_miesiacu[miesiac], miesiac
 
 
@@ -401,7 +406,9 @@ def test_skladki_miesieczne_uzywa_stawki_skala_gdy_profil_wskazuje_skale(
     assert sierpien.forma == "skala"
     assert sierpien.stopa == Decimal("0.09")
     # Kwota faktycznie inna niż dałoby 4,9% — nie tylko inna etykieta.
-    kwota_gdyby_liniowy = deklaracja.skladka_za_miesiac(conn, "2026-08")[2]
+    kwota_gdyby_liniowy = deklaracja.skladka_za_miesiac(
+        conn, "2026-08", od_dzialalnosci=date(2026, 7, 1)
+    )[2]
     assert sierpien.skladka != kwota_gdyby_liniowy
 
 
