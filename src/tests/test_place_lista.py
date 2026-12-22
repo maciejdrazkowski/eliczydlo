@@ -336,6 +336,8 @@ def test_zatwierdzenie_odmawia_gdy_zarzad_zmieniony_na_tak_po_pozycji(tmp_path, 
         obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst=None, wynagradzany=True,
         kod_tytulu="225000", kup="podstawowe", pit2=False, ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False, zarzad_inny_platnik=True,
+        pit2_platnikow=1,
+        wniosek_31c=False,
     )
     with pytest.raises(NieprawidloweDaneError, match="4500 zł za rok podatkowy"):
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)

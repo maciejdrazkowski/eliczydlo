@@ -13,9 +13,11 @@ import sqlite3
 from datetime import date
 
 import pytest
+from PySide6.QtWidgets import QLabel
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny, _rozpoznaj_przyczyne
+from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
+from eliczydlo.gui.ekran_awaryjny import _KROKI_ODTWORZENIA, EkranAwaryjny, _rozpoznaj_przyczyne
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -46,11 +48,21 @@ def test_watek_bazy_emituje_blad_startu_dla_uszkodzonej_bazy(qtbot, tmp_path):
         watek.start()
 
     (wyjatek,) = blok.args
-    assert isinstance(wyjatek, Exception)
+    # Plik, który nie jest bazą, to gałąź `sqlite3.DatabaseError` w `_rozpoznaj_przyczyne`.
+    # Sam typ `Exception` nie pilnuje tej gałęzi: usunięcie jej nie zmieniłoby wyniku testu.
+    assert isinstance(wyjatek, sqlite3.DatabaseError)
 
     ekran = EkranAwaryjny(wyjatek, tmp_path / "gui.log")
     qtbot.addWidget(ekran)
     assert "niedostępna" in ekran.windowTitle().lower()
+    assert "uszkodzony" in _rozpoznaj_przyczyne(wyjatek)
+    # Ten sam opis ma być widoczny na ekranie, nie tylko zwracany przez funkcję.
+    opisy = [
+        etykieta.text()
+        for etykieta in ekran.findChildren(QLabel)
+        if etykieta.property("rola") == "pusty-stan-opis"
+    ]
+    assert opisy and "uszkodzony" in opisy[0]
 
     watek.wait()
 
@@ -120,6 +132,12 @@ def test_ekran_awaryjny_pokazuje_kroki_odtworzenia(qtbot, tmp_path):
         if czytaj is not None and "dane/eksport" in czytaj():
             znaleziono_kroki = True
     assert znaleziono_kroki
+
+
+def test_krok_piaty_podaje_furtke_ktora_odmowa_bazy_kaze_ustawic():
+    """`db.zapewnij_baze_nie_zniknela` odmawia nowej pustej bazy przy śladach
+    w eksporcie. Krok 5 nie może obiecywać pustej bazy bez tej zmiennej."""
+    assert ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW in _KROKI_ODTWORZENIA
 
 
 def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():

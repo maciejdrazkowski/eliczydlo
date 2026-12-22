@@ -559,19 +559,71 @@ def _kwota_przychodowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, 
     return (pozostalo * netto / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
-def _data_zaplaty(conn: sqlite3.Connection, rozrachunek_id: int) -> date | None:
-    """Dzień ostatniej zapłaty rozrachunku: data operacji dekretu zapisu, który go zdjął."""
-    wiersz = conn.execute(
+@dataclass(frozen=True)
+class _WplataZlegoDlugu:
+    """Wpłata po wpisie 90. dnia, której korekta odwrotna czeka na ujęcie."""
+
+    rozliczenie_id: int
+    data_ujecia: date  # dzień wpłaty, nie wcześniej niż 90. dzień
+    kwota_grosze: int  # przyrost korekty przypadający na tę wpłatę
+
+
+def _korekty_odwrotne_oczekujace(
+    conn: sqlite3.Connection, rozrachunek_id: int, dzien_90: date
+) -> tuple[int, list[_WplataZlegoDlugu]]:
+    """Wpłaty po wpisie 90. dnia i te z nich, których korekta odwrotna jeszcze nie jest ujęta.
+
+    Zwraca liczbę wpłat po wpisie i listę oczekujących. Korekta z wpisu (K w groszach) rozkłada się
+    na wpłaty proporcjonalnie do salda w chwili wpisu (podstawa): skumulowana wpłata `cum` daje cel
+    K × cum / podstawa z zaokrągleniem połówkowym w górę, a korekta wpłaty to przyrost celu. Przy
+    pełnej spłacie suma równa się K, także gdy pojedyncze części dają ułamki grosza. Wpłata bez
+    przyrostu nie tworzy wiersza. Wpłaty o id nie większym od granicy były przed wpisem i nie wchodzą.
+    Ujęcie pilnuje się przez `rozliczenie_id`, więc ponowne wywołanie nie dubluje korekty.
+    """
+    wpis = conn.execute(
         """
-        SELECT MAX(d.data_operacji)
-          FROM rozliczenie_rozrachunku AS rr
-          JOIN zapis AS z ON z.id = rr.zapis_id
-          JOIN dekret AS d ON d.id = z.dekret_id
-         WHERE rr.rozrachunek_id = ?
+        SELECT rp.kwota_grosze, z.podstawa_grosze, z.granica_rozliczenia_id
+          FROM zly_dlug_cit AS z
+          JOIN roznica_podatkowa AS rp ON rp.id = z.roznica_id
+         WHERE z.rozrachunek_id = ? AND z.etap = 'dzien_90'
         """,
         (rozrachunek_id,),
     ).fetchone()
-    return None if wiersz[0] is None else date.fromisoformat(str(wiersz[0])[:10])
+    if wpis is None:
+        return 0, []
+    korekta_g, podstawa_g, granica = int(wpis[0]), int(wpis[1]), int(wpis[2])
+    wplaty = conn.execute(
+        """
+        SELECT rr.id, rr.kwota_grosze, d.data_operacji,
+               EXISTS (SELECT 1 FROM zly_dlug_cit AS o WHERE o.rozliczenie_id = rr.id) AS ujeta
+          FROM rozliczenie_rozrachunku AS rr
+          JOIN zapis AS z ON z.id = rr.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE rr.rozrachunek_id = ? AND rr.id > ?
+         ORDER BY rr.id
+        """,
+        (rozrachunek_id, granica),
+    ).fetchall()
+    if podstawa_g <= 0:
+        return len(wplaty), []
+    oczekujace: list[_WplataZlegoDlugu] = []
+    cum = 0
+    poprzedni_cel = 0
+    for rozliczenie_id, kwota_wplaty_g, data_operacji, ujeta in wplaty:
+        cum = min(cum + int(kwota_wplaty_g), podstawa_g)
+        cel = (2 * korekta_g * cum + podstawa_g) // (2 * podstawa_g)
+        przyrost = cel - poprzedni_cel
+        poprzedni_cel = cel
+        if przyrost > 0 and not ujeta:
+            data_wplaty = date.fromisoformat(str(data_operacji)[:10])
+            oczekujace.append(
+                _WplataZlegoDlugu(
+                    rozliczenie_id=int(rozliczenie_id),
+                    data_ujecia=max(data_wplaty, dzien_90),
+                    kwota_grosze=przyrost,
+                )
+            )
+    return len(wplaty), oczekujace
 
 
 def kandydaci_zlych_dlugow(
@@ -580,8 +632,9 @@ def kandydaci_zlych_dlugow(
     """Rozrachunki, przy których ulga z art. 18f czeka na wpis człowieka na dzień `na_dzien`.
 
     Etap 'dzien_90': rozrachunek nadal niezapłacony, a 90. dzień od terminu już minął. Etap
-    'rozliczenie': ulga z etapu pierwszego już ujęta, a rozrachunek zapłacony w całości. Program
-    niczego nie zapisuje; wskazuje tylko to, co człowiek powinien rozstrzygnąć.
+    'rozliczenie': ulga z etapu pierwszego już ujęta, a po wpisie wpłynęła wpłata, której korekta
+    odwrotna nie jest jeszcze ujęta (częściowa też). Program niczego nie zapisuje; wskazuje tylko to,
+    co człowiek powinien rozstrzygnąć.
     """
     wynik: list[KandydatZlegoDlugu] = []
     for r in ksiegi_rozrachunki.rozrachunki(conn, na_dzien=na_dzien):
@@ -591,11 +644,12 @@ def kandydaci_zlych_dlugow(
                 continue
             etap = "dzien_90"
             gotowe = not r.rozliczony and _dzien_90(r) <= na_dzien
-        elif "rozliczenie" not in ujete:
-            etap = "rozliczenie"
-            gotowe = r.rozliczony
         else:
-            continue
+            _, oczekujace = _korekty_odwrotne_oczekujace(conn, r.id, _dzien_90(r))
+            if not oczekujace:
+                continue
+            etap = "rozliczenie"
+            gotowe = True
         if gotowe:
             wynik.append(
                 KandydatZlegoDlugu(
@@ -624,7 +678,9 @@ def ujmij_zly_dlug(
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
 
     Pierwszy wpis ujmuje zwiększenie (dłużnik, część kosztową zobowiązania) albo zmniejszenie
-    (wierzyciel, netto faktury sprzedaży) na 90. dzień od terminu, o część niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
+    (wierzyciel, netto faktury sprzedaży) na 90. dzień od terminu, o część niezapłaconą. Kolejne wywołanie
+    ujmuje korektę odwrotną za każdą wpłatę po wpisie, w okresie jej dnia (nie wcześniej niż 90. dzień),
+    proporcjonalnie do salda z chwili wpisu.
     Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
 
     Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
@@ -678,34 +734,8 @@ def ujmij_zly_dlug(
                 kwota = _kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
             else:
                 kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo, koszt_tekst)
-        elif "rozliczenie" not in ujete:
-            if not r.rozliczony:
-                raise NieprawidloweDaneError(
-                    f"Rozrachunek {r.id} jest nadal niezapłacony. Korekta odwrotna wpisuje się dopiero "
-                    "po zapłacie w całości.",
-                    kod="cit.zly_dlug_niezaplacony",
-                )
-            zaplata = _data_zaplaty(conn, rozrachunek_id)
-            if zaplata is None:  # pragma: no cover — rozliczony rozrachunek ma zapłatę
-                raise NieprawidloweDaneError(
-                    f"Nie znaleziono dnia zapłaty rozrachunku {r.id}.", kod="cit.zly_dlug_zaplata"
-                )
-            if koszt_tekst is not None:
-                raise NieprawidloweDaneError(
-                    "Etap rozliczenia kopiuje kwotę z pierwszego etapu, więc pole kosztu zostaw puste.",
-                    kod="cit.zly_dlug_koszt_nie_dotyczy",
-                )
-            etap = "rozliczenie"
-            data_ujecia = zaplata
-            wiersz = conn.execute(
-                "SELECT kwota_grosze FROM roznica_podatkowa WHERE id = ?", (ujete["dzien_90"],)
-            ).fetchone()
-            kwota = ksiegi_model.z_groszy(int(wiersz[0]))
         else:
-            raise NieprawidloweDaneError(
-                f"Ulga na złe długi rozrachunku {r.id} jest już ujęta w obu etapach.",
-                kod="cit.zly_dlug_ujeto",
-            )
+            return _ujmij_korekty_odwrotne(conn, r, koszt_tekst)
         okres = ksiegi_model.okres_dla_daty(conn, data_ujecia)
         if okres is None:
             raise NieprawidloweDaneError(
@@ -734,10 +764,88 @@ def ujmij_zly_dlug(
                 opis=opis,
                 podstawa_prawna=podstawa,
             )
+            granica = int(
+                conn.execute(
+                    "SELECT COALESCE(MAX(id), 0) FROM rozliczenie_rozrachunku WHERE rozrachunek_id = ?",
+                    (rozrachunek_id,),
+                ).fetchone()[0]
+            )
             conn.execute(
-                "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id) "
-                "VALUES (?, ?, ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''))",
-                (rozrachunek_id, etap, roznica_id, data_ujecia.isoformat()),
+                "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id, "
+                "podstawa_grosze, granica_rozliczenia_id) "
+                "VALUES (?, 'dzien_90', ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''), ?, ?)",
+                (
+                    rozrachunek_id,
+                    roznica_id,
+                    data_ujecia.isoformat(),
+                    ksiegi_model.na_grosze(r.pozostalo),
+                    granica,
+                ),
+            )
+    return roznica_id
+
+
+def _ujmij_korekty_odwrotne(
+    conn: sqlite3.Connection, r: ksiegi_rozrachunki.Rozrachunek, koszt_tekst: str | None
+) -> int:
+    """Ujmuje korekty odwrotne (etap 'rozliczenie') za wszystkie wpłaty po wpisie 90. dnia, które ich
+    jeszcze nie mają. Każda wpłata daje własny wiersz w okresie swojego dnia (nie wcześniej niż 90. dzień).
+    Odmowa przed zapisem, jeśli którakolwiek z tych wpłat wypada w okresie zamkniętym albo poza okresami.
+    Zwraca id ostatniego wiersza."""
+    if koszt_tekst is not None:
+        raise NieprawidloweDaneError(
+            "Etap rozliczenia kopiuje kwotę z pierwszego etapu, więc pole kosztu zostaw puste.",
+            kod="cit.zly_dlug_koszt_nie_dotyczy",
+        )
+    liczba_wplat, oczekujace = _korekty_odwrotne_oczekujace(conn, r.id, _dzien_90(r))
+    if not oczekujace:
+        if liczba_wplat == 0:
+            raise NieprawidloweDaneError(
+                f"Od ujęcia ulgi rozrachunku {r.id} nie wpłynęła żadna wpłata, więc nie ma korekty odwrotnej.",
+                kod="cit.zly_dlug_niezaplacony",
+            )
+        raise NieprawidloweDaneError(
+            f"Korekty odwrotne rozrachunku {r.id} są już ujęte od wszystkich wpłat po wpisie.",
+            kod="cit.zly_dlug_ujeto",
+        )
+    okresy: list[tuple[_WplataZlegoDlugu, OkresObrotowy]] = []
+    for wplata in oczekujace:
+        okres = ksiegi_model.okres_dla_daty(conn, wplata.data_ujecia)
+        if okres is None:
+            raise NieprawidloweDaneError(
+                f"Dzień {wplata.data_ujecia.isoformat()} nie należy do żadnego okresu obrotowego, "
+                "więc korekta nie ma gdzie wejść.",
+                kod="cit.zly_dlug_okres",
+            )
+        if okres.status == "zamkniety":
+            raise NieprawidloweDaneError(
+                f"Okres „{okres.nazwa}” jest zamknięty, a korekta z art. 18f wchodzi do zeznania za ten "
+                "rok. Zeznanie już złożone wymaga korekty, której program nie wystawia.",
+                kod="cit.zly_dlug_okres_zamkniety",
+            )
+        okresy.append((wplata, okres))
+    rodzaj, podstawa = _ZLE_DLUGI_KOREKTY[(r.rodzaj, "rozliczenie")]
+    roznica_id = 0
+    with transakcja(conn):
+        for wplata, okres in okresy:
+            opis = (
+                f"Ulga na złe długi (art. 18f): {r.opis or 'rozrachunek'}, "
+                f"NIP {r.kontrahent_nip}, rozrachunek {r.id}, etap rozliczenie, wpłata {wplata.rozliczenie_id}"
+            )
+            roznica_id = podatki_cit.zapisz_roznice(
+                conn,
+                okres_id=okres.id,
+                data_ujecia=wplata.data_ujecia,
+                rodzaj=rodzaj,
+                kwota=ksiegi_model.z_groszy(wplata.kwota_grosze),
+                opis=opis,
+                podstawa_prawna=podstawa,
+            )
+            conn.execute(
+                "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id, "
+                "rozliczenie_id) "
+                "VALUES (?, 'rozliczenie', ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''), ?)",
+                (r.id, roznica_id, wplata.data_ujecia.isoformat(), wplata.rozliczenie_id),
             )
     return roznica_id
 
@@ -748,6 +856,20 @@ def usun_roznice(
     """Usuwa wpis ewidencji różnic — wolno, bo to rejestr podatkowy
     pomocniczy, nie księga. Po zamknięciu okresu odmawia schemat."""
     with operacja(conn, kontekst):
+        wiersz = conn.execute(
+            "SELECT rozrachunek_id, etap FROM zly_dlug_cit WHERE roznica_id = ?", (roznica_id,)
+        ).fetchone()
+        if wiersz is not None and wiersz[1] == "dzien_90":
+            odwrocenie = conn.execute(
+                "SELECT 1 FROM zly_dlug_cit WHERE rozrachunek_id = ? AND etap = 'rozliczenie' LIMIT 1",
+                (wiersz[0],),
+            ).fetchone()
+            if odwrocenie is not None:
+                raise NieprawidloweDaneError(
+                    f"Korekta 90. dnia rozrachunku {wiersz[0]} ma ujęte odwrócenia po wpłatach. Najpierw usuń "
+                    "te odwrócenia, a potem korektę 90. dnia.",
+                    kod="cit.zly_dlug_usun_odwrocenie",
+                )
         podatki_cit.usun_roznice(conn, roznica_id)
 
 

@@ -851,6 +851,18 @@ def liczba_nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> int:
     ).fetchone()[0]
 
 
+def liczba_nieobecnosci_osoby_w_okresie(conn: sqlite3.Connection, ubezpieczony_id: int, od: date, do: date) -> int:
+    """Wpisy wynagrodzenia za czas choroby tej osoby na dowolnej umowie i liście, których okres nachodzi na [od, do]."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM nieobecnosc_listy_plac AS n "
+            "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "
+            "WHERE u.ubezpieczony_id = ? AND n.okres_od <= ? AND n.okres_do >= ?",
+            (ubezpieczony_id, do.isoformat(), od.isoformat()),
+        ).fetchone()[0]
+    )
+
+
 def usun_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> int:
     """Usuwa pozycję tylko wtedy, gdy jej lista jest robocza. Zwraca liczbę usuniętych wierszy: 0 znaczy, że
     lista jest zatwierdzona (albo pozycji nie ma). Usługa zamienia 0 na odmowę w tej samej transakcji."""
@@ -1050,9 +1062,10 @@ def aktualizuj_ekwiwalent(
 
 
 def dni_chorobowe_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> int:
-    """Dni wynagrodzenia za czas choroby, które płatnik wpisał w `rok` (art. 92 § 1 pkt 1) osobie tej umowy,
-    ze WSZYSTKICH jej umów u tego płatnika. Limit 33/14 dni jest na pracownika w roku kalendarzowym, więc nowa
-    umowa tej samej osoby nie zeruje licznika. Liczy się wpisy na wszystkich listach, także roboczych."""
+    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach w `rok` dla osoby tej umowy, ze
+    WSZYSTKICH jej umów u tego płatnika (art. 92 § 1 pkt 1 KP: limit 33/14 dni jest na pracownika w roku
+    kalendarzowym, nie na umowę). Sumuje się po ubezpieczonym, więc nowa umowa tej samej osoby nie zeruje
+    licznika. Liczy się wpisy na wszystkich listach, także roboczych."""
     w = conn.execute(
         "SELECT COALESCE(SUM(n.liczba_dni), 0) FROM nieobecnosc_listy_plac AS n "
         "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "

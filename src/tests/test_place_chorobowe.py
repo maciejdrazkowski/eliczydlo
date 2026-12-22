@@ -26,6 +26,7 @@ from eliczydlo.uslugi import place as uslugi_place
 NA_DZIEN = date(2026, 6, 1)
 from tests.conftest import czas_pracy_tak, oznacz_podmiot
 from tests.test_place_lista import _cfg, _ewidencja, _historia_12, _stopa, _umowa
+from tests.test_zus_kedu_platnika import _zasilek
 
 PESEL_PO_50 = "70031500017"  # 1970-03-15: w 2026 r. ukończył 50 lat, więc 14 dni (art. 92 § 5 KP)
 BRUTTO_PODSTAWA_6000 = "6953.30"
@@ -418,6 +419,30 @@ def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kont
     assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
 
 
+def test_ekwiwalent_bez_pozycji_umowy_odmawia_zatwierdzenia(tmp_path, conn, kontekst):
+    # Ekwiwalent wpisany dla umowy A, a na liście jest tylko pozycja umowy B: kwota nie trafi do DRA ani PIT,
+    # a osobno ekwiwalentu nie usuwa się, więc zatwierdzenie odmawia. Kwota ręcznie: 6000 × 5 / 20,92 = 1434,03 zł
+    # (ta sama wartość co w test_ekwiwalent_wchodzi_do_brutto_pozycji). Przed poprawką lista się zatwierdzała.
+    cfg = _cfg(tmp_path)
+    umowa_a = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    umowa_b = _umowa(cfg, conn, kontekst, pesel="85122000017", od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_a,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_b, brutto_tekst="6000,00",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nie ma pozycji na tej liście") as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
+    assert blad.value.kod == "place.ekwiwalent"
+    assert "1434,03" in str(blad.value)
+    assert "usuń roboczą listę" in str(blad.value)
+    assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
+
+
 def test_nowa_lista_za_ten_sam_miesiac_przyjmuje_ekwiwalent_po_odmowie(tmp_path, conn, kontekst):
     # Droga z komunikatu: stara robocza lista zostaje, a druga lista za ten sam miesiąc przyjmuje ekwiwalent i pozycję
     # tej umowy. Ekwiwalent liczy się od miesięcznej podstawy 6000,00 (5 dni): 1434,03, tak samo jak na starej liście.
@@ -532,3 +557,54 @@ def test_kwoty_bez_czesci_ulamkowej_zapisuja_sie_z_dwoma_miejscami(tmp_path, con
     assert conn.execute("SELECT podstawa_miesieczna, kwota FROM ekwiwalent_urlopu_listy").fetchone() == (
         "6000.00", "1434.03",
     )
+
+
+def test_limit_33_dni_liczy_sie_po_osobie_nie_po_umowie(tmp_path, conn, kontekst):
+    # 30 dni wpisanych na umowie, która kończy się 30 czerwca 2026. Nowa umowa tej samej osoby od 1 lipca:
+    # limit 33 dni dotyczy pracownika, więc w 2026 r. wykorzystane są 30 dni (nie 0) i zostają 3 dni.
+    cfg = _cfg(tmp_path)
+    stara_id = _umowa(cfg, conn, kontekst, od="2025-01-01", do="2026-06-30")
+    nowa_id = _umowa(cfg, conn, kontekst, od="2026-07-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=stara_id, kod_swiadczenia="331",
+        okres_od=date(2026, 1, 1), okres_do=date(2026, 1, 30), liczba_dni=30,
+        kwota=D("4800.00"), podstawa_wymiaru=D("6000.00"),
+    )
+    assert lista_plac.dni_chorobowe_w_roku(conn, nowa_id, 2026) == 30
+
+
+def test_zasilek_zus_313_nachodzi_na_chorobowe_z_listy_odmawia(tmp_path, conn, kontekst):
+    # Wynagrodzenie za czas choroby 2–4 listopada 2026 (3 dni po 160 zł przy podstawie 6000 zł = 480,00 zł) jest na liście.
+    # Zasiłek ZUS 313 za te same dni przechodził przed poprawką; teraz odmowa bez wiersza.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    lista_plac.wstaw_nieobecnosc(
+        conn, lista_plac_id=lista_id, umowa_id=umowa_id, kod_swiadczenia="331",
+        okres_od=date(2026, 11, 2), okres_do=date(2026, 11, 4), liczba_dni=3,
+        kwota=D("480.00"), podstawa_wymiaru=D("6000.00"),
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na wynagrodzenie") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, przyczyna_100="brak")
+        )
+    assert blad.value.kod == "place.okres"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 0
+
+
+def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, kontekst):
+    # Zasiłek ZUS 313 za 2–4 listopada 2026 jest zapisany; wynagrodzenie za te same dni na liście odmawia bez wiersza.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, przyczyna_100="brak")
+    )
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zasiłek ZUS") as blad:
+        _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-04")
+    assert blad.value.kod == "place.okres"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0

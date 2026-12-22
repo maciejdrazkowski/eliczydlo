@@ -111,6 +111,7 @@ def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan
         ("tabela", "173/A/NBP/2026"),
     ):
         pola[nazwa].setText(tekst)
+    ekran._wnt.stawka.setCurrentText("23")
     ekran._wnt.odliczenie.setCurrentIndex(1)  # pełne
 
     with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
@@ -142,6 +143,7 @@ def test_wnt_z_formularza_okna_pokazuje_prawo_do_odliczenia_i_zmienia_je(qtbot, 
     ):
         pola[nazwa].setText(tekst)
     # Wybór „brak prawa” (art. 88): pozycja 4 listy, bo pierwsza to „wybierz prawo”.
+    ekran._wnt.stawka.setCurrentText("23")
     ekran._wnt.odliczenie.setCurrentIndex(4)
 
     with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):

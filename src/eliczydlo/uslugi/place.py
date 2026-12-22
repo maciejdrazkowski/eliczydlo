@@ -802,8 +802,8 @@ def skoryguj_umowe_placowa(
     oswiadczenie_data_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
-    pit2_platnikow: int = 1,
-    wniosek_31c: bool = False,
+    pit2_platnikow: int,
+    wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
@@ -1112,6 +1112,25 @@ def _cyfry(nazwa: str, wartosc: str, ile: int) -> str:
     return tekst
 
 
+#: Kody oddziałów wojewódzkich NFZ wpisywane w ZUA VII p2 i ZZA VI p2 (01R–16R). Kod spoza listy to odmowa;
+#: to samo ograniczenie ma CHECK kolumny `ubezpieczony.kod_oddzialu_nfz` (migracja 0369).
+KODY_ODDZIALOW_NFZ: tuple[str, ...] = tuple(f"{numer:02d}R" for numer in range(1, 17))
+
+
+def _kod_oddzialu_nfz(wartosc: str) -> str:
+    tekst = wartosc.strip()
+    if not tekst:
+        raise NieprawidloweDaneError(
+            "Brak: Kod oddziału NFZ. Uzupełnij poleceniem `place osoba dane`.", kod="place.dane_osoby"
+        )
+    if tekst not in KODY_ODDZIALOW_NFZ:
+        raise NieprawidloweDaneError(
+            f"Kod oddziału NFZ {tekst!r} nie jest kodem oddziału: podaj jeden z 01R–16R, np. 07R dla mazowieckiego.",
+            kod="place.dane_osoby",
+        )
+    return tekst
+
+
 def _pole_adresu(etykieta: str, klucz: str, wartosc: str) -> str:
     """Jedno niepuste pole adresu: format i długość. Kod pocztowy 00-001 zapisuje się jako 00001, bo tak
     wymaga schemat (`\\d{5}`)."""
@@ -1198,7 +1217,7 @@ def zapisz_dane_zgloszenia_osoby(
         "nazwisko_rodowe": nazwisko_rodowe,
         "obywatelstwo": obywatelstwo,
         "kod_zawodu": _cyfry("Kod wykonywanego zawodu", kod_zawodu, 6),
-        "kod_oddzialu_nfz": _cyfry("Kod oddziału NFZ", kod_oddzialu_nfz, 3),
+        "kod_oddzialu_nfz": _kod_oddzialu_nfz(kod_oddzialu_nfz),
     }
     kolumny |= _adres_do_kolumn(
         "adres zameldowania", "zameldowanie",
@@ -1266,9 +1285,11 @@ def ustaw_zwolnienie_art21(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
+    skasuj: bool = False,
 ) -> None:
     """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
-    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    (art. 31a ust. 1 ustawy o PIT). Kasowanie to `rodzaj` None z `skasuj` i bez danych; bez `skasuj`
+    brak rodzaju to odmowa, a nie cichy skutek. Pkt 152: `rok_od_tekst` to
     pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
     `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
     bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
@@ -1279,8 +1300,28 @@ def ustaw_zwolnienie_art21(
     przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
     dane: tuple[str | None, date | None, int | None, int | None]
     if rodzaj is None:
+        if not skasuj:
+            raise NieprawidloweDaneError(
+                "Brak rodzaju zwolnienia. Kasowanie wymaga jawnej flagi `--skasuj`, a bez niej program nic nie kasuje.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if data_tekst or rok_od_tekst or dzieci_tekst:
+            raise NieprawidloweDaneError(
+                "Kasowanie zwolnienia nie przyjmuje daty, roku ani liczby dzieci: podaj same `--skasuj`.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if umowa.zwolnienie_art21 is None:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} nie ma zwolnienia z art. 21 ust. 1 pkt 152–154, nie ma czego kasować.",
+                kod="place.zwolnienie_kasowanie",
+            )
         dane = (None, None, None, None)
     else:
+        if skasuj:
+            raise NieprawidloweDaneError(
+                "Podano rodzaj zwolnienia i `--skasuj` naraz: albo zapisujesz zwolnienie, albo je kasujesz.",
+                kod="place.zwolnienie_kasowanie",
+            )
         if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
             raise NieprawidloweDaneError(
                 f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
@@ -1947,6 +1988,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
+    """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
+    Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma wymiaru etatu, a minimum za część miesiąca zależy od niego. "
+            "Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            kod="place.wymiar",
+        )
+    licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
+    wymiar = Decimal(licznik) / Decimal(mianownik)
+    return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2024,14 +2079,18 @@ def _licz_pozycje(
         Decimal("0"),
         minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
     )
-    if dni_przepracowane is not None and brutto < minimum:
-        raise NieprawidloweDaneError(
-            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
-            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
-            "Pozycja nie zostanie zapisana.",
-            kod="place.minimalne",
-        )
+    if dni_przepracowane is not None:
+        # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
+        # wymiaru etatu. Próg FP wyżej tego wymiaru nie zależy, więc zostaje bez mnożenia.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
+        if brutto < minimum_odmowy:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
+                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
+                "Pozycja nie zostanie zapisana.",
+                kod="place.minimalne",
+            )
 
     # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
     natura_samochodu = Decimal("0")
@@ -2117,6 +2176,14 @@ def _licz_pozycje(
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
         )
     )
+    if (ryczalt or nierezydent) and przychod_ppk:
+        # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
+        # ValueError, którego lista nie łapie.
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
     przychod_zwolnienia = przychod + przychod_ppk
     # Przychodu opodatkowanego ryczałtem 12 % i 20 % nie zwalnia się z pkt 148 ani 152–154 (art. 21 ust. 39
     # i art. 30 ust. 10 ustawy o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
@@ -3085,6 +3152,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
+            "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez tego "
@@ -3937,6 +4010,13 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
+            "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if _pozycja_umowy_na_liscie(conn, lista_id, umowa_id):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na tej liście policzoną bez tej "
@@ -4250,14 +4330,24 @@ def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     wszystkie = lista_plac.lista_list(conn)
     if lista.ppk_od_nastepnego and sum((p.ppk_pracodawcy for p in pozycje), Decimal(0)) > 0:
         okres_przychodu = lista_plac.miesiac_przychodu_ppk(lista)
+        umowy_ppk = {p.umowa_id for p in pozycje if p.ppk_pracodawcy > 0}
+        # Odmowa tylko, gdy inna lista z wypłatą w tym miesiącu ma już pozycję tej umowy policzoną bez przychodu
+        # PPK. Pusta albo robocza lista bez tej umowy nie blokuje: jej pozycje liczą się potem z przychodem.
         obce = [
-            l for l in wszystkie if l.id != lista.id and _okres_wyplaty(l.data_wyplaty) == okres_przychodu
+            l for l in wszystkie
+            if l.id != lista.id and _okres_wyplaty(l.data_wyplaty) == okres_przychodu
+            and any(p.umowa_id in umowy_ppk for p in lista_plac.pozycje_listy(conn, l.id))
         ]
         if obce:
+            inna = obce[0]
+            if inna.status == STATUS_ZATWIERDZONA:
+                koniec = "Zatwierdzonej listy program nie zmienia: wpłaty PPK tej listy trzeba przekazać w innym miesiącu."
+            else:
+                koniec = "Roboczą listę usuń (`place lista usun`), zatwierdź tę listę, a potem utwórz tamtą ponownie."
             raise NieprawidloweDaneError(
                 f"Wpłaty PPK tej listy przychodzą w {okres_przychodu} (miesiąc przekazania albo termin "
-                f"z ustawy o PPK), a lista nr {obce[0].id} z wypłatą w tym miesiącu już jest i nie ma "
-                "tego przychodu. Zatwierdź tę listę przed utworzeniem listy następnego miesiąca.",
+                f"z ustawy o PPK), a lista nr {inna.id} z wypłatą w tym miesiącu ma już pozycję tej umowy "
+                f"policzoną bez tego przychodu. {koniec}",
                 kod="place.ppk",
             )
     okres_wyplaty = _okres_wyplaty(lista.data_wyplaty)
@@ -4384,6 +4474,18 @@ def zatwierdz_liste_plac(
                 "i wpisz na niej ekwiwalent oraz pozycję tej umowy. Starą listę zostaw roboczą i nie zatwierdzaj jej. "
                 "Nieobecności ze starej listy nie przechodzą na nową, a chorobowe z niej nadal liczą się do limitu dni roku: "
                 "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
+                kod="place.ekwiwalent",
+            )
+    # Ekwiwalent wchodzi do brutto pozycji tej umowy. Bez pozycji kwota nie trafi do DRA ani PIT, a ekwiwalentu
+    # nie da się usunąć osobno: odmowa z drogą wyjścia, zamiast cichej straty.
+    umowy_z_pozycja = {p.umowa_id for p in pozycje}
+    for ekwiwalent in lista_plac.ekwiwalenty_listy(conn, lista_id):
+        if ekwiwalent.umowa_id not in umowy_z_pozycja:
+            raise NieprawidloweDaneError(
+                f"Ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} ({_kwota_tekst(ekwiwalent.kwota)} zł) "
+                "nie ma pozycji na tej liście, więc nie trafi do DRA ani PIT. Dopisz pozycję tej umowy "
+                "(z brutto 0, jeśli nie pracowała) albo usuń roboczą listę (`place lista usun`): "
+                "ekwiwalentu nie da się usunąć osobno.",
                 kod="place.ekwiwalent",
             )
     _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
@@ -4687,7 +4789,7 @@ def _pozycje_dekretu(pozycje: list[PozycjaListy]) -> list[PozycjaDekretu]:
     instytucji (pracodawcy i uczestnika). Netto już jest pomniejszone o wpłatę uczestnika, więc
     dekret się równoważy bez dodatkowego Wn. Zerowe konta pomijane (zapis na zero nie jest operacją)."""
     platnik = _suma(pozycje, lambda p: p.emerytalne_platnika + p.rentowe_platnika)
-    platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp)
+    platnik += _suma(pozycje, lambda p: p.wypadkowe_platnika + p.fp_fs + p.fgsp + p.fep)
     spoleczne = _suma(
         pozycje,
         lambda p: p.emerytalne_ubezpieczonego + p.rentowe_ubezpieczonego + p.chorobowe_ubezpieczonego,
@@ -4921,13 +5023,14 @@ def _skladki_do_kpir(
                 + pozycja.wypadkowe_platnika
                 + pozycja.fp_fs
                 + pozycja.fgsp
+                + pozycja.fep
             )
             wynik[miesiac] = wynik.get(miesiac, Decimal("0")) + kwota
     return {miesiac: kwota for miesiac, kwota in sorted(wynik.items()) if kwota}
 
 
 def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> Decimal:
-    """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS i FGŚP. Składek ubezpieczonego
+    """Składki płatnika z pozycji list: E_p, R_p, W, FP+FS, FGŚP i FEP. Składek ubezpieczonego
     i zdrowotnej tu nie ma: nie są kosztem płatnika, więc nie wchodzą do kol. 15."""
     return sum(
         (
@@ -4937,7 +5040,8 @@ def _skladki_platnika_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) ->
                 + p.rentowe_platnika
                 + p.wypadkowe_platnika
                 + p.fp_fs
-                + p.fgsp,
+                + p.fgsp
+                + p.fep,
             )
             for lista in listy
         ),
@@ -5067,6 +5171,13 @@ def _odwroc_nkup_po_wplacie(
     nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
+    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+
+
+def _zapisz_odwrocenie_nkup(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, data: date, listy: list[ListaPlac]
+) -> int | None:
+    """Odwrócenie nkup DRA `okres` w dniu `data`. `None`, gdy nkup nie ma albo już jest odwrócony."""
     nkup = conn.execute(
         "SELECT r.id, r.kwota_grosze FROM nkup_dra AS n "
         "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
@@ -5104,6 +5215,27 @@ def _odwroc_nkup_po_wplacie(
         (odwrocenie_id, nkup[0]),
     )
     return odwrocenie_id
+
+
+def _odwroc_nkup_w_dniu_domkniecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str, nalezne: Decimal
+) -> int | None:
+    """Nkup ujęty, gdy składki DRA już się domknęły po terminie: odwraca się od razu, w dniu domknięcia, w tej samej
+    transakcji co nkup (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT). Gdy składki jeszcze się nie domknęły, odwraca je
+    dopiero wpłata (`_odwroc_nkup_po_wplacie`). Wpłaty w terminie nie dają odwrócenia."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    dzien: date | None = None
+    suma = Decimal("0")
+    for kwota, data, _ in sorted(_wplaty_skladek(conn, okres), key=lambda w: w[1]):
+        suma += kwota
+        if suma >= nalezne:
+            dzien = data
+            break
+    if dzien is None or dzien <= termin:
+        return None
+    return _zapisz_odwrocenie_nkup(
+        conn, kontekst=kontekst, okres=okres, data=dzien, listy=_listy_dra(conn, okres)
+    )
 
 
 def _zapisz_wplate_skladek(
@@ -5331,7 +5463,7 @@ def _zaplac_skladki_jdg(
 
 def _sprawdz_warunki_nkup_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, dzisiaj: date
-) -> tuple[list[ListaPlac], date]:
+) -> tuple[list[ListaPlac], date, Decimal]:
     """Warunki nkup składek płatnika za DRA `okres`. JEDNO miejsce: ręczny nkup
     (`dodaj_nkup_reczny`) i automat (`ujmij_nkup_skladek_spolki`) wołają tę funkcję,
     więc warunki nie mogą rozjechać się w dwóch kopiach.
@@ -5339,8 +5471,7 @@ def _sprawdz_warunki_nkup_dra(
     Odmowy przed jakimkolwiek zapisem, bez wiersza: JDG (nkup dotyczy spółki), brak
     zatwierdzonej listy z wypłatą w `okres`, termin DRA jeszcze nie minął, składki zapłacone
     w terminie w całości, częściowa zapłata do terminu (program nie wie, która część składek
-    nie została opłacona), składki zapłacone po terminie w całości (koszt wchodzi w miesiącu
-    wpłaty), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA i termin."""
+    nie została opłacona), nkup za tę DRA już ujęty. Zwraca zatwierdzone listy DRA, termin i należne DRA."""
     if not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         raise NieprawidloweDaneError(
             "nkup składek dotyczy spółki (CIT). JDG rozlicza się w PIT, więc ten wpis nie powstaje.",
@@ -5374,12 +5505,6 @@ def _sprawdz_warunki_nkup_dra(
             "opłacona, więc nkup odmówiony. Decyzja właściciela.",
             kod="place.nkup",
         )
-    if sum((w for w, _, _ in wplaty), Decimal("0")) >= nalezne:
-        raise NieprawidloweDaneError(
-            f"Składki za {okres} zapłacone po terminie {termin:%d.%m.%Y}: koszt wchodzi w "
-            "miesiącu wpłaty, nkup nie powstaje (art. 15 ust. 4h ustawy o CIT).",
-            kod="place.nkup",
-        )
     juz = conn.execute(
         "SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)
     ).fetchone()[0]
@@ -5388,7 +5513,7 @@ def _sprawdz_warunki_nkup_dra(
             f"nkup za DRA {okres} jest już ujęty. Ponowne ujęcie to odmowa, nie duplikat.",
             kod="place.nkup",
         )
-    return listy, termin
+    return listy, termin, nalezne
 
 
 def ujmij_nkup_skladek_spolki(
@@ -5406,7 +5531,7 @@ def ujmij_nkup_skladek_spolki(
 
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
     różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
-    listy, termin = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+    listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
     kwota = _skladki_platnika_listy(conn, listy)
     miesiac = listy[0].miesiac_naleznosci
     _, ostatni = kartoteka.granice_miesiaca(miesiac)
@@ -5431,6 +5556,7 @@ def ujmij_nkup_skladek_spolki(
         conn.execute(
             "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, okres)
         )
+        _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=okres, nalezne=nalezne)
     return roznica_id
 
 
@@ -5465,7 +5591,7 @@ def dodaj_nkup_reczny(
         raise NieprawidloweDaneError(
             f"Okres DRA „{dra}” ma postać RRRR-MM, na przykład 2026-12.", kod="place.nkup"
         )
-    _sprawdz_warunki_nkup_dra(cfg, conn, okres=dra, dzisiaj=dzisiaj)
+    _, _, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=dra, dzisiaj=dzisiaj)
     okres = ksiegi_model.okres_po_id(conn, okres_obrotowy_id)
     if not okres.data_od <= data_ujecia <= okres.data_do:
         raise NieprawidloweDaneError(
@@ -5488,6 +5614,7 @@ def dodaj_nkup_reczny(
         conn.execute(
             "INSERT INTO nkup_dra (roznica_id, dra_okres) VALUES (?, ?)", (roznica_id, dra)
         )
+        _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=dra, nalezne=nalezne)
     return roznica_id
 
 
