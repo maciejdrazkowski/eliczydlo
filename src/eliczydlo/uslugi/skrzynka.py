@@ -4314,8 +4314,10 @@ def _pozycje_zw_po_utracie(
             zrodlo="VAT",
             cel_nawigacji="VAT i JPK",
             naprawa=(
-                "Wystaw faktury korygujące z VAT do wymienionych faktur (art. 106j ust. 1 "
-                "pkt 1 ustawy o VAT). Program nie koryguje faktur automatycznie."
+                "Program nie wystawi korekty z VAT: `faktury koryguj` zmienia tylko netto i zostawia tryb "
+                "zwolniony_113 oraz stawkę „zw” (korekta dziedziczy tryb z korygowanej). Korektę z VAT "
+                "(art. 106j ust. 1 pkt 1 ustawy o VAT) trzeba wystawić poza programem; program tej pozycji "
+                "sam nie zamyka."
             ),
         ),
     )
