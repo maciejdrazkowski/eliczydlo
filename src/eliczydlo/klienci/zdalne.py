@@ -374,6 +374,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
     "zamknij_wylaczenie",
+    "ustanie_wylaczenia",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
