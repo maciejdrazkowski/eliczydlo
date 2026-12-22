@@ -35,6 +35,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import import_uslug
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zlozenia
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -541,6 +542,22 @@ def test_od_2027_usluga_zwolniona_u_dostawcy_wylacza_import_koszt_zostaje(cfg, c
     assert _koszty_kpir(conn, "2027-01") == Decimal("500.00")
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_od_2027_usluga_zwolniona_ze_srodkiem_trafia_do_skrzynki(cfg, conn):
+    """Usługa finansowa za 12 000 zł (PLN), zwolniona u usługodawcy (art. 17 ust. 1k), oznaczona jako środek trwały.
+    Bez importu VAT i bez wiersza rejestru flagę trzyma faktura: wartość początkowa to netto 12 000 zł > 10 000 zł,
+    koszt w KPiR zero, a skrzynka pokazuje pozycję z wartością 12 000 zł."""
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _remanent_2027(conn)
+    wynik = _dodaj_z_datami(
+        cfg, conn, wystawienia="2027-01-04", wykonania="2027-01-04", zaplaty="2027-01-04",
+        numer="DA-FIN-2", waluta="PLN", netto="12000.00", usluga_zwolniona=True, srodek_trwaly=True,
+    )
+    assert wynik.rejestr_zakup_id is None
+    assert _koszty_kpir(conn, "2027-01") == Decimal("0")
+    (pozycja,) = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+    assert pozycja.wartosc == Decimal("12000.00")
 
 
 def test_od_2027_bez_zwolnienia_jest_import_k_29_k_30(cfg, conn):

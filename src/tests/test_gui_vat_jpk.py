@@ -840,9 +840,7 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
     tekst = wywolania[0]
     assert "ROZBIEŻNOŚĆ" in tekst
     # Linia konkretnej pozycji, a nie sama kwota: kwotę 500 niesie też nagłówek sumy KPiR.
-    assert "kpir_wpis id=" in tekst
-    assert "(Faktura testowa): 500.00 zł, faktura_sprzedazy_id=" in tekst
-    assert "BRAK w rejestrze VAT" in tekst
+    assert f"kpir_wpis faktura_sprzedazy_id={faktura} (FV/2026/1): 500.00 zł — BRAK w rejestrze VAT" in tekst
 
 
 def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):

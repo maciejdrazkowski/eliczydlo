@@ -14,6 +14,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import pit28_xml
+from eliczydlo.podatki import pit36_ulgi
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
 from eliczydlo.podatki import wplaty
@@ -84,9 +85,12 @@ def test_zeznanie_zapisuje_plik_przechodzacy_xsd_wzoru_14369(tmp_path):
     bajty = wynik.sciezka.read_bytes()
     assert WalidatorXSD(XSD_DIR / pit28_xml.PLIK_XSD).waliduj(bajty).ok
     pozycje = _pozycje(wynik.sciezka)
-    # 12 % z 10 000 zł; poz. 30 to przychód stawki, poz. 232 należny w pełnych złotych.
-    assert pozycje["P_30"] == "10000.00"
-    assert pozycje["P_232"] == str(wynik.ryczalt_nalezny)
+    # Przychód 100 000 zł; składki społeczne 12 × 1 788,29 zł = 21 459,48 zł (art. 11 ust. 1) są odliczone.
+    # Ręcznie: 100 000 − 21 459,48 = 78 540,52, podstawa w pełnych złotych 78 541, ryczałt 12 % = 9 424,92,
+    # czyli poz. 232 = 9 425 zł. Przy przychodzie 10 000 zł składki zjadają całość i test porównywałby 0 z 0.
+    assert pozycje["P_30"] == "100000.00"
+    assert wynik.ryczalt_nalezny == Decimal("9425")
+    assert Decimal(pozycje["P_232"]) == Decimal("9425")
     assert not (cfg.sciezka("eksport") / f"{ROK}-pit28.xml.tmp").exists()
 
 
@@ -114,6 +118,22 @@ def test_przychod_punktu_4_odmawia_zeznaniem_xml(tmp_path):
     finally:
         conn.close()
     assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_NAJEM
+    assert not _plik(cfg).exists()
+
+
+def test_wplata_ikze_w_roku_odmawia_zeznania_xml(tmp_path):
+    # Wpłata 2000,00 zł na IKZE: PIT-28 nie wpisuje jej do poz. 99 i nie odlicza od ryczałtu. Ryczałt 12 %
+    # zawyżyłby podatek o 2000 × 12 % = 240 zł, więc XML nie powstaje, a nie zapisuje się zawyżony plik.
+    cfg, conn = _baza(tmp_path)
+    try:
+        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        pit36_ulgi.dodaj_wplate_ikze(conn, ROK, data_wplaty="2026-03-10", kwota=Decimal("2000"))
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
+    finally:
+        conn.close()
+    assert blad.value.kod == uslugi_ryczalt.KOD_PIT28_XML_ULGI
     assert not _plik(cfg).exists()
 
 
@@ -169,13 +189,24 @@ def test_wplaty_kwartalne_ustawiaja_p_267_i_kwartaly(tmp_path):
     try:
         _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
+        # Zaliczka za I kwartał wpłacona za marzec: 1 000 zł. Ma wejść do poz. 241 co do grosza, a nie tylko być pozycją.
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 20),
+            okres="2026-03",
+            kwota=Decimal("1000"),
+        )
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()
     pozycje = _pozycje(wynik.sciezka)
     assert pozycje["P_267"] == "1"
     assert "P_239" not in pozycje
-    assert "P_241" in pozycje and "P_250" in pozycje
+    assert Decimal(pozycje["P_241"]) == Decimal("1000")
+    assert Decimal(pozycje["P_244"]) == Decimal("0")
+    assert Decimal(pozycje["P_250"]) == Decimal("0")
+    assert Decimal(pozycje["P_236"]) == Decimal("1000")
 
 
 def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
@@ -198,13 +229,19 @@ def test_odmowa_po_zapisanym_pliku_zmienia_go_na_nieaktualny(tmp_path):
 def test_tekst_zeznania_ma_pozycje_232_do_238(tmp_path):
     cfg, conn = _baza(tmp_path)
     try:
-        _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+        _dodaj(cfg, conn, kwota="100000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
         uslugi_podatki.zapisz_dane_pit36(cfg, conn, ROK, adres=_ADRES, malzonek=None)
         wynik = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=ROK, dzis=date(2027, 1, 20))
     finally:
         conn.close()
     tekst = uslugi_ryczalt.tekst_zeznania_pit28(wynik, miejsce=str(wynik.sciezka))
-    assert "poz. 232" in tekst and "poz. 237" in tekst and "poz. 238" in tekst
+    # Ryczałt 9 425 zł bez wpłat: do zapłaty to cała kwota, nadpłaty nie ma. Porównujemy całe linie, bo
+    # zamienione miejscami do_zaplaty i nadplata dają inne napisy w tych samych liniach.
+    linie = tekst.splitlines()
+    assert "Ryczałt należny (poz. 232): 9425 zł" in linie
+    assert "Zaliczki zapłacone (poz. 236): 0 zł" in linie
+    assert "Do zapłaty (poz. 237): 9425 zł" in linie
+    assert "Nadpłata (poz. 238): 0 zł" in linie
     assert str(wynik.sciezka) in tekst
 
 

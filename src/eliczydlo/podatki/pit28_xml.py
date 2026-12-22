@@ -9,6 +9,8 @@ w pełnych złotych) i rozliczenie zaliczek (poz. 236 do 250, w tym poz. 267 prz
 Odliczenia większe od przychodu obcinają się do przychodu, bo zeznanie nie przenosi nadwyżki na następny rok.
 Odliczeń z lat poprzednich (poz. 185 do 194), doliczenia (poz. 225) i odliczeń z poz. 229
 program nie wypełnia: nie ma ich w danych, a wzorzec je dopuszcza jako puste.
+Części B PIT/O (poz. 99: IKZE, internet, darowizny) moduł też nie wypełnia. Gdy są takie wpisy za rok,
+`uslugi.ryczalt` odmawia zeznania, zanim tu dojdzie.
 
 Typy pól z XSD: `TKwotaCNieujemna` to pełne złote (podstawa K, należny ryczałt, zaliczki),
 pozostałe kwoty są w groszach. Zaliczki miesięczne zaokrąglane są do pełnych złotych przed sumą.

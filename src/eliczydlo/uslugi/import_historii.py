@@ -231,7 +231,14 @@ def _przygotuj(
         else:
             stan_wiersza = STAN_NOWA
             inne = sorted({k for k, _ in znane} - {klucz})
-            uwaga = f"numer już w rejestrze dla nabywcy {', '.join(inne)}" if inne else None
+            uwagi: list[str] = [f"numer już w rejestrze dla nabywcy {', '.join(inne)}"] if inne else []
+            if faktura.liczba_terminow_platnosci > 1:
+                # Raty: FA(3) nie podaje kwoty każdej raty, więc program nie ma terminu do wpisania.
+                uwagi.append(
+                    "raty: w pliku jest więcej niż jeden termin płatności, termin nie wpisany "
+                    "(FA(3) nie podaje kwoty każdej raty); faktura wchodzi w całości bez terminu"
+                )
+            uwaga = "; ".join(uwagi) or None
             znane[pozycja] = faktura.plik_sha256
         sparsowane[nazwa] = faktura
         wiersze.append(

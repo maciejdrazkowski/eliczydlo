@@ -33,6 +33,7 @@ from eliczydlo.podatki import pcc, pit4r, urzedy
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.place import WierszPit11, WynikPit11, WynikWystawieniaPit11, ZablokowanaPit11
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -225,6 +226,42 @@ def test_adres_pit11_z_polami_opcjonalnymi_pustymi_daje_none(qtbot):
     assert dane["kod_urzedu"] == "0202"
     assert dane["wojewodztwo"] is None
     assert dane["nr_lokalu"] is None
+
+
+def test_pokaz_wystawione_wymienia_pominiete_osoby_z_powodem(qtbot, watek):
+    cfg, kolejka, _sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wystawione(
+        WynikWystawieniaPit11(
+            wyniki=(WynikPit11(ubezpieczony_id=1, sciezka=Path("PIT-11.xml"), sha256="abc"),),
+            pominiete=(
+                WierszPit11(
+                    ubezpieczony_id=3,
+                    imie="Ola",
+                    nazwisko="Próbna",
+                    pesel_zamaskowany="900******",
+                    adres_wpisany=True,
+                    kod_urzedu="1001",
+                    wydana=True,
+                ),
+            ),
+            zablokowane=(
+                ZablokowanaPit11(
+                    ubezpieczony_id=2,
+                    imie="Ewa",
+                    nazwisko="Testowa",
+                    pesel_zamaskowany="850******",
+                    powod="PIT-11 za 2026 r. dla tej osoby nie powstaje: dzieło z przeniesieniem praw autorskich",
+                ),
+            ),
+        )
+    )
+    tekst = ekran._werdykt_wyniku.text()
+    assert "Wystawiono PIT-11: 1 plik(ów)." in tekst
+    assert "PIT-11.xml, SHA-256 abc" in tekst
+    assert "Pominięto Ola Próbna (PESEL 900******): informacja już wydana." in tekst
+    assert "Nie wystawiono PIT-11 dla Ewa Testowa (PESEL 850******): PIT-11 za 2026 r. dla tej osoby" in tekst
 
 
 def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, watek, monkeypatch):
@@ -549,7 +586,7 @@ def test_dywidenda_bez_roku_obrotowego_odmawia_przed_zapisem(qtbot, watek, monke
 
     ekran._dywidenda()
 
-    assert avisy == ["Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
+    assert avisy == ["Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
     assert ekran._zajety is False
     conn = db.polacz(sciezka_bazy)
     try:

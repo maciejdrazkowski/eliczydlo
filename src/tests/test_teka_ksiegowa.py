@@ -394,8 +394,9 @@ def test_dopisek_o_pustej_sciezce_jest_tam_gdzie_sciezka_jest_pusta(
         (str(tmp_path / "nie-ma-go.xml"), id_brakujacego),
     )
     _dodaj_zakup(conn, okres="2026-12", numer="FZ/2026/12/3", sciezka_xml=tmp_path / "zakup.xml")
+    # Kolumna `sciezka_xml` jest NOT NULL; pusta ścieżka to '' (tak zapisuje zakup spoza KSeF, migracja 0050).
     conn.execute(
-        "UPDATE faktura_zakupu SET sciezka_xml = NULL WHERE numer_faktury = 'FZ/2026/12/3'"
+        "UPDATE faktura_zakupu SET sciezka_xml = '' WHERE numer_faktury = 'FZ/2026/12/3'"
     )
     conn.commit()
 

@@ -306,7 +306,9 @@ def skrzynka(request: Request) -> Response:
         # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
         zdarzenia_do_wycofania = [
             {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
-            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("strona: skrzynka, daty zdarzeń do wycofania")
+            )
         ]
     return strona_ekranu(
         request,
