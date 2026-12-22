@@ -1434,16 +1434,6 @@ def zaleglosci(
                 _naprawa_wplaty(wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, okres_doplaty),
                 brakuje=naleznosc,
             )
-            if obnizka > 0 and podatek_z_zeznania is not None:
-                dopisek_doplaty += (
-                    f" Podatek ze złożonego zeznania to {formatuj_kwote(podatek_z_zeznania)} zł, "
-                    "mniej niż suma zaliczek, więc brakuje tylko części tego podatku."
-                )
-            elif doplata > 0 and podatek_z_zeznania is None:
-                dopisek_doplaty += (
-                    " Program nie zna podatku z tego zeznania (nie ma w rejestrze pliku, który złożono). Jeśli "
-                    "dopłata pokryła cały podatek z zeznania, tej kwoty nie wpłacaj: zostały tylko odsetki."
-                )
             pozycje.append(
                 replace(
                     pozycja,
