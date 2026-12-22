@@ -1847,9 +1847,15 @@ def _sciezka_zgloszenia(cfg: Konfiguracja, *, rodzaj: str, klucz: str, data: dat
 def zgloszenie_zlozone(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rodzaj: str, klucz: str, data: date
 ) -> bool:
-    """Czy plik zgłoszenia o tym rodzaju, kluczu i dacie jest złożony: jego skrót z dysku stoi w rejestrze złożeń
-    jako nieodrzucony. Brak pliku to brak dowodu, więc zgłoszenie uchodzi za niezłożone: program zna tylko to, co
-    sam wytworzył i co człowiek odnotował."""
+    """Czy zgłoszenie o tym rodzaju i kluczu jest złożone. Są dwie drogi, obie przez rejestr złożeń: wpis z
+    identyfikatorem `klucz` (`zlozenia dodaj --kanal inny --identyfikator <klucz>`) dla zgłoszenia złożonego poza
+    programem, bez pliku, bo program nie ma wtedy czego wskazać; albo plik wytworzony przez program, którego skrót z dysku
+    stoi w rejestrze jako nieodrzucony. Brak obu to brak dowodu, więc zgłoszenie uchodzi za niezłożone."""
+    if any(
+        z.rodzaj == rodzaj and z.identyfikator == klucz and z.status != "odrzucone"
+        for z in uslugi_zlozenia.lista(conn)
+    ):
+        return True
     sciezka = _sciezka_zgloszenia(cfg, rodzaj=rodzaj, klucz=klucz, data=data)
     if not sciezka.is_file():
         return False
@@ -2262,7 +2268,7 @@ def terminy_zgloszen_zus(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[t
                 f"ZUS {rodzaj}, umowa nr {umowa.id} (od {umowa.obowiazuje_od.isoformat()}): zgłoszenie do ubezpieczeń "
                 "w 7 dni od powstania obowiązku\n"
                 f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; po złożeniu odnotuj "
-                f"plik poleceniem `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"`zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator umowa-{umowa.id} --zlozono <data>`.",
             )
         )
     return tuple(wynik)

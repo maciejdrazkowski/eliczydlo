@@ -326,3 +326,38 @@ def test_powolanie_z_wynagrodzeniem_ma_zza_zamiast_zua(tmp_path, conn, kontekst)
     )
 
     assert zalegle_umowy() == []
+
+
+def test_umowa_sprzed_startu_programu_nie_ma_zaleglosci(tmp_path, conn, kontekst):
+    """Umowa z 4.03.2019 zgłoszona w Płatniku jest sprzed `data_rozpoczecia` programu (1.01.2026): program jej nie
+    pilnuje, więc nie ma zaległości ZUA, mimo że plik nigdy nie był w rejestrze złożeń."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2019-03-04")
+
+    zalegle = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 6, 1)).pozycje
+
+    assert [p for p in zalegle if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"] == []
+
+
+def test_zgloszenie_zlozone_poza_programem_zdejmuje_zaleglosc(tmp_path, conn, kontekst):
+    """Umowa od 5.01.2026 (po starcie programu) zgłoszona w Płatniku: program nie ma pliku, więc odnotowanie idzie bez
+    pliku, z identyfikatorem `umowa-<id>`. Termin 5.01 + 7 dni = 12.01.2026 (poniedziałek). Przed wpisem zaległość jest,
+    po wpisie znika."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2026-01-05")
+    dzisiaj = date(2026, 1, 13)
+
+    def zalegle_umowy():
+        return [
+            p
+            for p in uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj).pozycje
+            if p.obowiazek == f"ZUS ZUA, umowa nr {umowa_id}"
+        ]
+
+    assert [p.termin for p in zalegle_umowy()] == [date(2026, 1, 12)]
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2026-01-12", identyfikator=f"umowa-{umowa_id}"
+    )
+
+    assert zalegle_umowy() == []

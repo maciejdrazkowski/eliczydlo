@@ -695,14 +695,17 @@ def _zalegle_dra_platnika(
 def _zalegle_zgloszenia_zus(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, *, wlasciciel: bool
 ) -> list[Zaleglosc]:
-    """ZUA z umów płacowych i ZWUA właściciela, których termin minął bez odnotowanego złożenia.
+    """ZUA albo ZZA z umów płacowych (rodzaj z zakresu umowy, `uslugi.zus.rodzaj_zgloszenia_umowy`) i ZWUA
+    właściciela, których termin minął bez odnotowanego złożenia.
 
-    Termin liczy się jak w Skrzynce: ustawowy (7 dni), przesunięty na dzień roboczy. Złożenie to plik z rejestru
-    złożeń (`uslugi.zus.zgloszenie_zlozone`). Zgłoszenie złożone poza programem zostaje na liście, dopóki nie
-    zostanie odnotowane tym plikiem, więc pozycja nie znika przez sam upływ czasu."""
+    Termin liczy się jak w Skrzynce: ustawowy (7 dni), przesunięty na dzień roboczy. Złożenie to wpis w rejestrze
+    złożeń z identyfikatorem zgłoszenia albo plik wytworzony przez program (`uslugi.zus.zgloszenie_zlozone`).
+    Umowy sprzed `cfg.data_rozpoczecia` odpadają: ich zgłoszenia były poza programem, zanim ten zaczął działać.
+    Zgłoszenie złożone poza programem zostaje na liście, dopóki nie zostanie odnotowane, więc pozycja nie znika
+    przez sam upływ czasu. Okres pozycji to `RRRR-MM` miesiąca, w którym przypada obowiązek."""
     wynik: list[Zaleglosc] = []
     for umowa in place_kartoteka.lista_umow(conn):
-        if umowa.kod_tytulu is None:
+        if umowa.kod_tytulu is None or umowa.obowiazuje_od < cfg.data_rozpoczecia:
             continue
         rodzaj = uslugi_zus.rodzaj_zgloszenia_umowy(umowa)
         ustawowy, _opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, rodzaj)
@@ -719,7 +722,7 @@ def _zalegle_zgloszenia_zus(
                 terminarz_model.Termin(data=termin, opis=rodzaj, data_ustawowa=ustawowy),
                 dzisiaj,
                 f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; złożone poza programem "
-                f"odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --zlozono <data> --plik-zlozony <ścieżka>`.",
+                f"odnotuj: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator umowa-{umowa.id} --zlozono <data>`.",
             )
         )
     koniec = cfg.data_zakonczenia
@@ -737,7 +740,7 @@ def _zalegle_zgloszenia_zus(
                     terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
                     dzisiaj,
                     "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; złożone poza "
-                    "programem odnotuj plikiem: `zlozenia dodaj --kanal inny --rodzaj ZWUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                    "programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator wlasciciel --zlozono <data>`.",
                 )
             )
     return wynik
