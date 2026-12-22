@@ -10,12 +10,14 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from eliczydlo.web.formaty import kwota_do_przelewu
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
+from tests.web.narzedzia_html import tabele
+from tests.web.pomocnicze_ekranow import TOKEN, wiersze
 from tests.web.pomocnicze_miesiaca import uruchom_cli
 
 PESEL = "90010100009"
@@ -23,7 +25,7 @@ URL = "/lista-plac"
 KARTOTEKA = "/kartoteka-placowa"
 
 
-def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
+def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01", kup="podstawowe") -> None:
     dane = {
         "csrf": csrf,
         "token_operacji": token,
@@ -34,7 +36,7 @@ def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
         "wymiar_etatu": "1/1",
         "odplatnosc": "tak",
         "kod_tytulu": "011000",
-        "kup": "podstawowe",
+        "kup": kup,
         "pit2": "tak",
         "pit2_platnikow": "1",
         "wniosek_31c": "nie",
@@ -98,6 +100,14 @@ def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek
     )
 
 
+def _wiersze_tabeli(html: str, naglowek: str) -> list[dict[str, str]]:
+    """Wiersze tabeli z kolumną `naglowek` jako słowniki: nagłówek kolumny -> tekst komórki."""
+    for tabela in tabele(html):
+        if naglowek in tabela[0]:
+            return [dict(zip(tabela[0], wiersz)) for wiersz in tabela[1:]]
+    raise AssertionError(f"Brak tabeli z kolumną {naglowek!r}")
+
+
 def _przygotuj_liste(klient, csrf, ustawienia) -> int:
     """Umowa, stopa, robocza lista z jedną pozycją 6000,00."""
     _umowa(klient, csrf)
@@ -114,11 +124,15 @@ def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_se
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert odp.status_code == 200
-    tekst = tekst_widoczny(odp.text)
-    assert "Anna Testowa" in tekst
-    assert "6000,00" in tekst
-    assert "4420,43" in tekst
-    assert "robocza" in tekst
+    assert [w["Status"] for w in _wiersze_tabeli(odp.text, "Status")] == ["robocza"]
+    pozycje = _wiersze_tabeli(odp.text, "Koszt pracodawcy")
+    assert len(pozycje) == 1
+    zaliczka, koszt = wiersze(ustawienia, "SELECT zaliczka, koszt_pracodawcy FROM pozycja_listy_plac")[0]
+    assert pozycje[0]["Osoba"] == "Anna Testowa"
+    assert pozycje[0]["Brutto"] == "6000,00"
+    assert pozycje[0]["Netto"] == "4420,43"
+    assert pozycje[0]["Zaliczka"] == kwota_do_przelewu(Decimal(zaliczka))
+    assert pozycje[0]["Koszt pracodawcy"] == kwota_do_przelewu(Decimal(koszt))
 
 
 @pokrywa_mutacje("utworz_liste_plac")
@@ -444,8 +458,8 @@ def test_pole_godzin_idzie_do_uslugi_a_formularz_nie_ma_podstawy_z_etatu(klient,
     assert wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac") == []
 
 
-def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_sesji, ustawienia):
-    """Strona wpisuje natura, samochód i udział autorski tą samą drogą co CLI: wiersz ma kwoty z usługi."""
+def test_pozycja_ze_strony_z_natura_i_samochodem(klient, konto, csrf_sesji, ustawienia):
+    """Strona wpisuje natura i samochód tą samą drogą co CLI: wiersz ma kwoty z usługi."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
@@ -466,6 +480,38 @@ def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_
     )
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_ze_strony_z_udzialem_autorskim_liczy_kup_tworcy(klient, konto, csrf_sesji, ustawienia):
+    """Umowa o pracę z KUP „tworca” i 1000,00 z praw autorskich z 6000,00 brutto. Ręcznie: składki E/R/C
+    13,71 % (9,76 + 1,5 + 2,45) od 6000 = 822,60; z części autorskiej 822,60 × 1000 / 6000 = 137,10. KUP twórcy
+    (1000 − 137,10) × 50 % = 431,45, KUP stały 250 z reszty 5000. KUP razem 681,45. Podstawa PIT
+    6000 − 822,60 − 681,45 = 4495,95 → 4496; 12 % = 539,52 → 540; pomniejszenie PIT-2 300 → zaliczka 240.
+    Zdrowotna 9 % × (6000 − 822,60) = 465,97, zaliczka z art. 83 nie zmniejsza jej (limit 465,97). Netto
+    6000 − 822,60 − 465,97 − 240 = 4471,43. Bez udziału autorskiego w pozycji KUP byłby 250, zaliczka 291
+    i netto 4420,43.
+    """
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    wiersz = wiersze(ustawienia, "SELECT kup, zaliczka, netto FROM pozycja_listy_plac")
+    assert [(Decimal(kup), Decimal(zal), Decimal(netto)) for kup, zal, netto in wiersz] == [
+        (Decimal("681.45"), Decimal("240"), Decimal("4471.43"))
+    ]
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")

@@ -6524,6 +6524,7 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
+    potwierdz_naleznosc_ppk: bool = False,
 ) -> int:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
@@ -6543,6 +6544,7 @@ def dodaj_pozycje_listy_plac(
         samochod_dni_tekst=samochod_dni_tekst,
         samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
         autorskie_tekst=autorskie_tekst,
+        potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
     )
 
 
@@ -6867,11 +6869,11 @@ def wydruk_listy_plac(
     return uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
 
 
-def lista_list_plac(
+def lista_list_plac_ze_stanem(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> list[uslugi_place.ListaPlac]:
-    """Czysty odczyt list płac dla okna i strony."""
-    return uslugi_place.lista_list_plac(conn)
+) -> list[tuple[uslugi_place.ListaPlac, str]]:
+    """Czysty odczyt list płac z tekstem stanu księgowania dla okna i strony; stan liczy usługa."""
+    return uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)
 
 
 def pozycje_listy_plac(

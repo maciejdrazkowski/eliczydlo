@@ -801,6 +801,24 @@ def test_spolka_zamkniety_okres_to_odmowa_bez_dekretu(spolka):
     ).fetchone()[0] is None
 
 
+def test_spolka_lista_bez_kwot_do_dekretu_nie_ma_czego_ksiegowac(spolka):
+    """Zatwierdzona lista spółki z samym brutto 0: wynagrodzenie, składki, zaliczka i netto wynoszą zero, więc
+    dekret nie ma zapisów. Usługa odmawia księgowania przed numerem w dzienniku, lista nie zostaje na stałe
+    „nie zaksięgowana”, a okno, strona i CLI pokazują ten sam stan."""
+    cfg, conn = spolka
+    pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
+                       kod="011000", kup="podstawowe", pit2=True)
+    _stopa(cfg, conn)
+    lista_id = _lista_zatwierdzona(cfg, conn, [(pracownik, "0")], data_wyplaty="2026-12-10")
+
+    stany = {lista.id: stan for lista, stan in uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)}
+    assert stany == {lista_id: "nie ma czego księgować"}
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego księgować"):
+        _zaksieguj(cfg, conn, lista_id)
+    assert _liczba_dekretow(conn) == 0
+    assert conn.execute("SELECT dekret_id FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] is None
+
+
 def test_jdg_lista_z_dowodem_po_zakonczeniu_dzialalnosci_to_odmowa_bez_wpisu(jdg):
     """Po dniu zakończenia działalności wpis KPiR nie powstaje (kod `kpir.po_zakonczeniu`).
     Dowód zlecenia wypada 2026-12-09, więc zakończenie 2026-11-30 go odcina; przed zapisem."""
