@@ -5132,7 +5132,7 @@ def _rozliczenie_z_napisow(
     stan_tekst = stan_cywilny.strip()
     if stan_tekst and stan_tekst not in pit36_xml.STANY_CYWILNE:
         raise NieprawidloweDaneError(
-            "Stan cywilny: malzenstwo_caly_rok albo inny.",
+            "Stan cywilny: malzenstwo_caly_rok, slub_w_trakcie_roku albo inny.",
             kod="podatki.pit36_stan_cywilny",
         )
     stan = stan_tekst or zapisany_stan

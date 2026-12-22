@@ -1416,7 +1416,11 @@ def _skladki_miesiaca_bez_limitu(
         if wspolnik_w_miesiacu is None
         else podatki_wspolnik.tytul_skladek_na_miesiac(conn, wspolnik_w_miesiacu.id, poczatek)
     )
-    if wspolnik_w_miesiacu is not None and tytul_w_miesiacu == podatki_wspolnik.TYTUL_WSPOLNIK:
+    # Po zakończeniu JDG zbieg już nie istnieje, więc tytuł nie rozstrzyga: składki liczą się jak przy tytule
+    # wspólnik, a tytuł `jdg` albo brak tytułu nie daje zera ani odmowy. Przed zakończeniem wybór rozstrzyga jak dotychczas.
+    if wspolnik_w_miesiacu is not None and (
+        po_zakonczeniu(miesiac, data_zakonczenia) or tytul_w_miesiacu == podatki_wspolnik.TYTUL_WSPOLNIK
+    ):
         return _skladki_wspolnika(conn, poczatek, wspolnik_w_miesiacu)
     if wspolnik_w_miesiacu is not None and tytul_w_miesiacu is None:
         raise PodatkiError(

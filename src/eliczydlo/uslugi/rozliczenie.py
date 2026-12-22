@@ -676,8 +676,11 @@ def _problemy_dokumenty(
                 )
             )
 
-    for faktura in ksef_widok.faktury_zakupu_roku(conn, rok):
-        if faktura.data_wystawienia[:7] != okres or not faktura.mozna_zaksiegowac:
+    # Spółka datuje zakup dniem operacji (ten sam co dekret, także wystawiony w roku następnym), więc
+    # przegląda rok następny. JDG (KPiR) zostaje przy dniu wystawienia, jak dotąd.
+    for faktura in (f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)):
+        miesiac_zakupu = faktura.data_operacji.strftime("%Y-%m") if ksiegi_handlowe else faktura.data_wystawienia[:7]
+        if miesiac_zakupu != okres or not faktura.mozna_zaksiegowac:
             continue
         problemy.append(
             Problem(
