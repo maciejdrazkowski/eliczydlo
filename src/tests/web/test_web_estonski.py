@@ -454,3 +454,25 @@ def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawien
     assert '<form method="get" action="/estonski"' in strona.text
     assert '<input type="number" id="rok-estonski" name="rok" value="2027" required>' in strona.text
     assert "Za 2027 r. nie ma wpisanej podstawy." in strona.text
+
+
+@SPOLKA
+def test_spolka_rozpoczynajaca_bez_kartoteki_wybiera_zaliczki_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Konfiguracja: rozpoczęcie 1.01.2026. Bez kartoteki CIT przed tym dniem zawiadomienie bierze zaliczki z formularza.
+    baza_ksiegowa.execute("DELETE FROM profil_cit")
+    baza_ksiegowa.commit()
+    _zapisz_warunki(klient, csrf_sesji)
+
+    odp = klient.post(
+        "/estonski/zawiadomienie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zaw", "od": "2026-01-01",
+            "data_zlozenia": "2026-01-20", "stawka": "maly", "zaliczki": "kwartalna",
+        },
+    )
+
+    assert "Zawiadomienie ZAW-RD zapisane: ryczałt od 2026-01-01." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM profil_cit WHERE czestotliwosc_zaliczek = 'kwartalna'") == 1

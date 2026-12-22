@@ -58,7 +58,6 @@ from __future__ import annotations
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from collections.abc import Iterable, Mapping
 import sqlite3
-from decimal import Decimal
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -579,22 +578,6 @@ def ustaw_metode_kasowa(
         )
 
 
-#: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT (t.j. Dz.U. 2026 poz. 1263): dostawy towarów
-#: z załącznika nr 15 wyłączają kwartalne rozliczenie, gdy w którymkolwiek miesiącu kwartału
-#: albo poprzedzających go 4 kwartałów ich wartość bez podatku przekroczyła tę kwotę.
-PROG_ZAL15_KWARTALNE = Decimal("50000")
-
-
-def kwartalne_wylaczone_dostawami_zal15(sumy_miesieczne: Mapping[str, Decimal]) -> bool:
-    """`True`, gdy dostawy z załącznika nr 15 wyłączają rozliczenie kwartalne (art. 99 ust. 3a pkt 2).
-
-    `sumy_miesieczne`: wartość bez podatku dostaw z zał. 15 według miesiąca ('RRRR-MM') dla
-    kwartału i 4 poprzedzających kwartałów. Wyłącza suma miesiąca powyżej progu, nie suma całego
-    okresu. Program nie rozpoznaje dostaw z zał. 15 sam, więc sumy podaje wołający z dokumentów;
-    bez nich wyniku nie ma i nie wolno go zakładać."""
-    return any(suma > PROG_ZAL15_KWARTALNE for suma in sumy_miesieczne.values())
-
-
 def lista(conn: sqlite3.Connection) -> tuple[ProfilPodatkowy, ...]:
     """Wszystkie profile, malejąco po dacie początku — najnowszy (zwykle
     bieżący, otwarty) pierwszy, zgodnie z kolejnością kafelków na
@@ -891,7 +874,7 @@ def _zdarzenie_vat_w_zawieszeniu(
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ?",
-        "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL AND okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
         "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
         "SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
@@ -1081,6 +1064,12 @@ def obowiazujacy_dla_okresu(
 # których żadna kartoteka VAT nie obejmuje: ta funkcja, `czynny_w_okresie`
 # (przez nią) i `uslugi.zwolnienie_vat` (gałąź bez okresu). Szczegóły w
 # docstringu `status_vat_biezacy` niżej.
+def status_vat_z_configu(cfg: Konfiguracja) -> str | None:
+    """Status z `config.toml`, gdy właściciel go podał; `None`, gdy pole jest puste (nowa firma, status
+    jeszcze do uzupełnienia). Tam, gdzie program czyta config, `None` znaczy „nie wiem”, a nie zgadnięty status."""
+    return None if cfg.status_vat_do_uzupelnienia else cfg.status_vat
+
+
 def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: date) -> str:
     """Status VAT na `na_dzien`, z pierwszeństwem profilu nad
     `config.toml` (— patrz komentarz sekcji wyżej).
@@ -1096,11 +1085,14 @@ def status_vat_biezacy(cfg: Konfiguracja, conn: sqlite3.Connection, na_dzien: da
     wcześniej.
 
     Config jest tu źródłem zapasowym: czyta go wyłącznie wtędy, gdy
-    kartoteka VAT nie obejmuje `na_dzien`. Baner ekranu VAT i JPK idzie innym
+    kartoteka VAT nie obejmuje `na_dzien`. Gdy status w configu jest do uzupełnienia, wynik to `nieustalony` (jak w `zwolnienie_vat.status_vat_na_dzien`). Baner ekranu VAT i JPK idzie innym
     torem: `polecenia.pobierz_status_vat_biezacy` -> `uslugi.zwolnienie_vat
     .status_vat_na_dzien`, który ma własny fallback do configu."""
     okres = kartoteka_vat.na_dzien(conn, na_dzien)
-    return cfg.status_vat if okres is None else okres.status_vat
+    if okres is not None:
+        return okres.status_vat
+    zapas = status_vat_z_configu(cfg)
+    return "nieustalony" if zapas is None else zapas
 
 
 def czynny_w_okresie(

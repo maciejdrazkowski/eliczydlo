@@ -184,6 +184,9 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
     komunikaty: list[tuple] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
     monkeypatch.setattr(
+        ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes
+    )
+    monkeypatch.setattr(
         ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
     try:

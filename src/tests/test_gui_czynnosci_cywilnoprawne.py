@@ -66,6 +66,16 @@ def _liczba_czynnosci(sciezka) -> int:
         conn.close()
 
 
+def _wiersze(sciezka) -> list[tuple]:
+    conn = db.polacz(sciezka)
+    try:
+        return conn.execute(
+            "SELECT rodzaj, data, wartosc_grosze, pozyczkodawca FROM czynnosc_cywilnoprawna ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+
+
 def _wpisy(sciezka) -> int:
     conn = db.polacz(sciezka)
     try:
@@ -85,7 +95,42 @@ def test_zakup_z_ekranu_zapisuje_czynnosc_i_wpis_w_dzienniku(qtbot, watek):
     ekran._zapisz()
 
     qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+    # Wiersz ma rodzaj, datę i kwotę z pól ekranu; pożyczkodawcy zakup nie ma.
+    # Ręcznie: 3500,00 zł = 350000 groszy.
+    assert _wiersze(sciezka) == [("zakup_od_osoby_prywatnej", "2027-03-10", 350000, None)]
     assert _wpisy(sciezka) == 1
+
+
+def test_pozyczka_od_wspolnika_z_ekranu_zapisuje_wiersz_z_kwota_i_pozyczkodawca(qtbot, tmp_path, pomost_zadan):
+    """Udany zapis pożyczki od wspólnika z okna: rodzaj, data, kwota i pożyczkodawca z pól ekranu.
+    Wspólnik jest tylko w spółce cywilnej, więc watek budowany jest na konfiguracji spółki.
+    Ręcznie: 20000,00 zł = 2000000 groszy."""
+    cfg = _cfg(tmp_path, "sp_cywilna")
+    sciezka = tmp_path / "test.db"
+    conn = db.polacz(sciezka)
+    db.migruj(conn)
+    conn.close()
+    watek_ = WatekBazy(cfg, sciezka)
+    pomost_zadan.sledz(watek_)
+    with qtbot.waitSignal(watek_.gotowy, timeout=5000):
+        watek_.start()
+    try:
+        ekran = EkranCzynnosciCywilnoprawne(cfg, watek_)
+        qtbot.addWidget(ekran)
+        ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("pozyczka_zaciagnieta"))
+        ekran._pozyczkodawca.setCurrentIndex(ekran._pozyczkodawca.findData(pcc.POZYCZKODAWCA_WSPOLNIK))
+        ekran._data.setDate(QDate(2027, 3, 10))
+        ekran._wartosc.setText("20000")
+
+        ekran._zapisz()
+
+        qtbot.waitUntil(lambda: _liczba_czynnosci(sciezka) == 1, timeout=5000)
+        assert _wiersze(sciezka) == [
+            ("pozyczka_zaciagnieta", "2027-03-10", 2000000, pcc.POZYCZKODAWCA_WSPOLNIK)
+        ]
+    finally:
+        watek_.zatrzymaj()
+        watek_.wait()
 
 
 def test_pozyczka_od_i_grupy_z_ekranu_to_odmowa_bez_wpisu(qtbot, watek, monkeypatch):

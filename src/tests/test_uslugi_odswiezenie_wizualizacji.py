@@ -330,7 +330,7 @@ def _podmien_generuj_pdf_spy(monkeypatch) -> list[dict]:
 
     def _spy(dane, xml_bytes, *, srodowisko, nr_ksef, sciezka_wyjsciowa, marka=None,
              offline=False, kod_ii=None):
-        wywolania.append({"nr_ksef": nr_ksef, "sciezka_wyjsciowa": sciezka_wyjsciowa})
+        wywolania.append({"nr_ksef": nr_ksef, "sciezka_wyjsciowa": sciezka_wyjsciowa, "srodowisko": srodowisko})
         return oryginal(dane, xml_bytes, srodowisko=srodowisko, nr_ksef=nr_ksef,
                         sciezka_wyjsciowa=sciezka_wyjsciowa, marka=marka,
                         offline=offline, kod_ii=kod_ii)
@@ -759,3 +759,62 @@ def test_odmowa_gdy_obraz_marki_zniknal_to_wynik_nie_wyjatek(cfg, conn, kontekst
     assert rezultat.powod_odmowy
     assert "[faktura] logo" in rezultat.powod_odmowy
     assert "BEZ ZMIAN" in rezultat.powod_odmowy
+
+
+# ---------------------------------------------------------------------------
+# Środowisko odświeżenia bierze się z zapisu faktury, nie z domyślnego configu.
+# ---------------------------------------------------------------------------
+
+
+def test_odswiezenie_offline_idzie_na_srodowisku_zapisanym_przy_wystawieniu(cfg, conn, monkeypatch, kontekst):
+    """Domyślne z configu to `test`, a faktura offline jest wystawiona na `prod`: stopka i KOD II
+    idą ze środowiskiem, na które faktura trafi przy dosyłce, a nie z domyślnego."""
+    assert cfg.ksef_srodowisko_domyslne == "test"
+    wywolania = _podmien_generuj_pdf_spy(monkeypatch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            srodowisko="prod",
+            http=klient_bl,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    assert conn.execute("SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "prod"
+
+    liczba_przed = len(wywolania)
+    odswiezenie = uslugi_faktury.odswiez_wizualizacje(cfg, conn, faktura_id)
+
+    assert odswiezenie.zapisano is True
+    assert len(wywolania) == liczba_przed + 1
+    assert wywolania[-1]["srodowisko"] == "prod"
+
+
+def test_odswiezenie_odmawia_gdy_nie_wiadomo_w_jakim_srodowisku(cfg, conn, monkeypatch, kontekst):
+    """Faktura offline bez zapisanego środowiska (wiersz sprzed migracji 0277) nie dostaje PDF-u
+    na domyślnym środowisku z configu: odmowa z powodem i bez generacji."""
+    wywolania = _podmien_generuj_pdf_spy(monkeypatch)
+    with httpx.Client(transport=httpx.MockTransport(_mock_biala_lista_handler)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient_bl,
+        )
+    faktura_id = wynik.wystawienie.faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET srodowisko_offline = NULL WHERE id = ?", (faktura_id,))
+
+    liczba_przed = len(wywolania)
+    odswiezenie = uslugi_faktury.odswiez_wizualizacje(cfg, conn, faktura_id)
+
+    assert odswiezenie.zapisano is False
+    assert "w którym środowisku" in odswiezenie.powod_odmowy
+    assert len(wywolania) == liczba_przed

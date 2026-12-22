@@ -136,10 +136,13 @@ def test_migracja_na_bazie_z_danymi_zachowuje_dane_i_zasiewa_rachunki(tmp_path):
         "INSERT INTO dokument (rodzaj, sciezka, zrodlo, numer_dokumentu) "
         "VALUES ('faktura_zakupu', 'a.xml', 'ksef', 'FZ/1')",
     ).lastrowid
+    # Korekta ma wszystkie 17 przepisywanych kolumn niepuste, żeby zgubiona kolumna była widoczna.
     korekta = przed.execute(
         "INSERT INTO dokument (rodzaj, sciezka, zrodlo, numer_dokumentu, "
-        "poprzednia_wersja_id, wersja) VALUES "
-        "('faktura_zakupu', 'b.xml', 'ksef', 'FZ/1', ?, 2)",
+        "poprzednia_wersja_id, wersja, nr_ksef, kontrahent_nip, data_dokumentu, kwota_brutto, "
+        "hash_sha256, rozmiar_bajtow, encja_typ, encja_id, dodano_ts, entity_id) VALUES "
+        "('faktura_zakupu', 'b.xml', 'ksef', 'FZ/1', ?, 2, 'KSEF-1', '5260250274', '2026-03-05', "
+        "'1234.50', 'abc123', 4096, 'faktura_zakupu', 7, '2026-03-05T10:00:00Z', 'ent-7')",
         (pierwotny,),
     ).lastrowid
     # Wpis dziennika w kształcie, jaki pisze `kpir.srodki_trwale`.
@@ -149,6 +152,14 @@ def test_migracja_na_bazie_z_danymi_zachowuje_dane_i_zasiewa_rachunki(tmp_path):
         (json.dumps({"id": srodek_id, "nazwa": "Samochód"}, ensure_ascii=False),),
     )
     przed.commit()
+    kolumny_dokumentu = (
+        "id, rodzaj, numer_dokumentu, nr_ksef, kontrahent_nip, data_dokumentu, kwota_brutto, "
+        "hash_sha256, rozmiar_bajtow, sciezka, zrodlo, wersja, poprzednia_wersja_id, encja_typ, "
+        "encja_id, dodano_ts, entity_id"
+    )
+    wiersz_przed = tuple(
+        przed.execute(f"SELECT {kolumny_dokumentu} FROM dokument WHERE id = ?", (korekta,)).fetchone()
+    )
 
     zastosowane = _dolacz_0026(tmp_path, przed)
     assert zastosowane == [BADANA]
@@ -162,10 +173,11 @@ def test_migracja_na_bazie_z_danymi_zachowuje_dane_i_zasiewa_rachunki(tmp_path):
     ).fetchone()
     assert tuple(wiersz) == (None, None, None, None)
 
-    # (b) Łańcuch wersji dokumentów przeżył przebudowę tabeli.
-    assert przed.execute(
-        "SELECT poprzednia_wersja_id FROM dokument WHERE id = ?", (korekta,)
-    ).fetchone()[0] == pierwotny
+    # (b) Wiersz ogniwa łańcucha przeżył przebudowę tabeli w całości: każda z 17 przepisywanych kolumn
+    #     ma wartość sprzed migracji, w tym `poprzednia_wersja_id` odtwarzane osobnym UPDATE.
+    assert tuple(
+        przed.execute(f"SELECT {kolumny_dokumentu} FROM dokument WHERE id = ?", (korekta,)).fetchone()
+    ) == wiersz_przed
     assert przed.execute("SELECT count(*) FROM dokument").fetchone()[0] == 2
 
     # (c) Indeksy i wyzwalacz z 0019 zostały odtworzone.

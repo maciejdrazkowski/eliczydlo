@@ -402,7 +402,10 @@ def zasilek_zus_platnika(
             )
             return {"tekst": f"Dopisano zasiłek ZUS nr {id_zasilku} za należności {miesiac_naleznosci.strip()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dra_rca_zasilek", token_operacji, wykonaj)
+        # Odmowa przed zapisem zwalnia token, więc poprawione pole wysłane tym samym tokenem się wykonuje.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dra_rca_zasilek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_wyniku(request, "Zasiłek ZUS płatnika", wynik, stan, odswiez_widok=True)
 
 
