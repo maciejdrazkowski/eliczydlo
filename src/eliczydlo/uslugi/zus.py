@@ -261,6 +261,9 @@ def dra_kedu(
                 "`zus dra-rca-kedu`; ta deklaracja za ten miesiąc nie powstanie.",
                 kod="zus.dra_kedu_osoby",
             )
+        # Te same sprawdzenia co na początku `_zbuduj_dra` (okres, reguły, płatnik) idą przed rozpoznaniem
+        # wakacji: zły okres albo brak danych płatnika odmawia tym samym wyjątkiem i komunikatem w każdym miesiącu.
+        _sprawdz_wejscie_dra(cfg, conn, okres)
         if wakacje_wlasciciela(cfg, conn, okres):
             if korekta:
                 raise NieprawidloweDaneError(
@@ -287,6 +290,7 @@ def skladki_zus_wlasciciela_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connecti
             "właściciela, więc płatności z DRA płatnika biorą ją z `dra-rca-kedu`.",
             kod="zus.dra_kedu_osoby",
         )
+    _sprawdz_wejscie_dra(cfg, conn, okres)
     if wakacje_wlasciciela(cfg, conn, okres):
         # DRA z dwoma raportami RCA idzie przez `dra_rca_kedu_platnika` (`dra_kedu`), więc kwota do zapłaty idzie z tych samych danych.
         return kwota_dra_do_zaplaty(cfg, conn, okres, dzis)
@@ -532,18 +536,12 @@ def _dra_cz2(
     )
 
 
-def _zbuduj_dra(
-    cfg: Konfiguracja,
-    conn: sqlite3.Connection,
-    okres: str,
-    dzis: date,
-    *,
-    sciezka: Path,
-    numer: int,
-    data_wypelnienia: date | None = None,
-) -> PlikDraKedu:
-    """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`).
-    `data_wypelnienia` to None dla dnia `dzis`; porównanie z już złożonym plikiem podaje jego datę (XIII p1)."""
+def _sprawdz_wejscie_dra(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
+) -> tuple[str, str, date, podatki_ubezpieczenie.Ubezpieczony, Decimal]:
+    """Sprawdzenia DRA, które idą przed trybem składek i przed rozpoznaniem wakacji: zakres okresu w działalności,
+    reguła podstawy minimalnej na miesiąc, dane podatnika i PESEL płatnika. Zwraca imię, nazwisko, datę urodzenia,
+    płatnika i podstawę minimalną. Komunikaty nie zawierają danych osobowych."""
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
     pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Reguły przed modułem stawek: brak przepisów na okres ma wyjść jako
@@ -557,6 +555,23 @@ def _zbuduj_dra(
     if not platnik.pesel:
         raise NieprawidloweDaneError("Brak PESEL płatnika w kartotece ubezpieczonych.", kod="zus.dra_kedu")
     kedu.sprawdz_pesel(platnik.pesel, data_urodzenia)
+    return imie, nazwisko, data_urodzenia, platnik, podstawa_minimalna
+
+
+def _zbuduj_dra(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    dzis: date,
+    *,
+    sciezka: Path,
+    numer: int,
+    data_wypelnienia: date | None = None,
+) -> PlikDraKedu:
+    """Deklaracja DRA o numerze `numer` z bieżących danych, bez zapisu pliku (plik zapisuje `_dra_kedu_zapisz`).
+    `data_wypelnienia` to None dla dnia `dzis`; porównanie z już złożonym plikiem podaje jego datę (XIII p1)."""
+    imie, nazwisko, data_urodzenia, platnik, podstawa_minimalna = _sprawdz_wejscie_dra(cfg, conn, okres)
+    pierwszy_dzien = date(int(okres[:4]), int(okres[5:7]), 1)
     # Tryb składek z kartoteki: jeden rozsądek dla DRA, PIT i okna — kod
     # tytułu okresu rozstrzyga, czy DRA ma same zdrowotne (zbieg z etatem
     # 05 10/05 12 z zakresem wyłącznie zdrowotnym, ulga na start 05 40),
