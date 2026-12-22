@@ -6834,6 +6834,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
     zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6860,7 +6861,17 @@ def zatwierdz_dopasowanie(
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
         zgoda_na_nadplate=zgoda_na_nadplate,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int, kontekst: Kontekst
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` z tym typem i fakturą pobierze kurs NBP. Strona tak zleca zapis workerowi
+    (rodzaj `bank_rozstrzygnij`), a okno i CLI wołają `zatwierdz_dopasowanie` wprost. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.rozstrzygniecie_wymaga_kursu_nbp(cfg, conn, pozycja_id, typ=typ, faktura_id=faktura_id)
 
 
 def _data_zlecenia(tekst: str) -> date:
@@ -6919,6 +6930,15 @@ def pobierz_zaplaty_bez_znacznika_mpp(
     return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
 
 
+def uzupelnienie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` dla tej pozycji pobierze kurs NBP. Strona zleca wtedy rodzajem
+    `bank_roznica_uzupelnij`. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.uzupelnienie_wymaga_kursu_nbp(cfg, conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6927,6 +6947,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: str | None = None,
     kwota_waluty: str | None = None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu bez wpisu: CLI `bank roznica-kursowa uzupelnij`, okno i
     strona wołają tę samą usługę `uslugi.bank.uzupelnij_roznice_kursowa`. Kurs i kwota w walucie przechodzą przez
@@ -6938,6 +6959,7 @@ def uzupelnij_roznice_kursowa(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         kontekst=kontekst,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
 
 
