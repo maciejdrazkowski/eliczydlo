@@ -12,9 +12,8 @@ Załącznik roczny: `QFileDialog` zastąpiony wgrywaniem pliku. Limit
 formularza; Caddy ma osobny `handle` z 12 MiB), rozszerzenia z
 `polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH`; bajty i nazwę oddajemy
 adapterowi `zarejestruj_zalacznik_roczny_z_bajtow`, który decyduje, gdzie
-plik ląduje i czy zawartość zgadza się z rozszerzeniem. Jak w oknie:
-dokument wchodzi do rejestru bez daty, więc na liście roku się nie
-pojawia (otwarta kwestia projektowa opisana w ekranie okna).
+plik ląduje i czy zawartość zgadza się z rozszerzeniem. Dokument dostaje
+datę roku, więc pojawia się na liście „Załączniki roczne” tego roku.
 """
 
 from __future__ import annotations
@@ -216,8 +215,8 @@ async def dodaj_zalacznik(
                 except DuplikatDokumentuError as duplikat:
                     return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
                 return {
-                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów. Na liście „Załączniki roczne” się NIE "
-                    "pojawi: został zarejestrowany bez daty dokumentu, a lista roku przypisuje dokumenty wyłącznie po niej."
+                    "tekst": f"Plik „{nazwa}” skopiowano do katalogu roku i wpisano do rejestru dokumentów z datą roku. "
+                    "Pojawi się na liście „Załączniki roczne”."
                 }
 
             wynik, stan = operacje.jednorazowo(kon.ust, "zalacznik_roczny", token_operacji, wykonaj)

@@ -26,6 +26,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
@@ -272,3 +273,39 @@ def test_podglad_zaliczki_w_zwolnieniu_odmawia_jak_zapis(cfg, conn):
             data_otrzymania="2026-09-01",
         )
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zaliczka_dla_pracodawcy_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_wystawia(tmp_path, conn):
+    """Nabywca z listy pracodawców (art. 9a ust. 3 ustawy o PIT) nie dostaje ZAL bez świadomego
+    potwierdzenia: odmowa `ryzyko_utraty_liniowego` wychodzi PRZED numerem, więc tabela jest pusta.
+    Z `potwierdzono_9a=True` zaliczka wychodzi z kwotami jak w testach wyżej (K_P = 123,00 × 23 / 123 =
+    23,00; netto 100,00; brutto 123,00) i nosi flagę potwierdzenia.
+
+    Bez poprawki adapter nie przyjmuje `potwierdzono_9a` (TypeError), więc test jest czerwony."""
+    cfg_pracodawca = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": [NIP_NABYWCY]},
+        },
+    )
+    with pytest.raises(PodatkiError) as blad:
+        _wystaw_zal(cfg_pracodawca, conn, dict(POLA))
+    assert blad.value.kod == "podatki.ryzyko_utraty_liniowego"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+    wynik = _wystaw_zal(cfg_pracodawca, conn, dict(POLA), potwierdzono_9a=True)
+    wiersz = conn.execute(
+        "SELECT seria, netto, vat, brutto, potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("ZAL", "100.00", "23.00", "123.00", 1)
