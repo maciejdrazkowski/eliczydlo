@@ -864,9 +864,10 @@ def test_wyczyszczenie_pol_malzonka_przy_zapisanym_sposobie_to_rozliczenie_indyw
     )
     assert "malzonek_nip" not in uslugi_podatki.pola_danych_pit36(cfg, conn, 2026)
     assert "Rozliczenie indywidualne." in uslugi_podatki.opis_dane_pit36(cfg, conn, 2026)
-    assert conn.execute(
+    # Połączenie współdzielone z usługami ma `sqlite3.Row`, a Row nie równa się krotce: porównujemy krotkę.
+    assert tuple(conn.execute(
         "SELECT malzonek_identyfikator, malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = 2026"
-    ).fetchone() == (None, None)
+    ).fetchone()) == (None, None)
 
 
 def test_sposob_inny_niz_zapisany_bez_malzonka_nadal_odmawia(jdg):
@@ -882,6 +883,6 @@ def test_sposob_inny_niz_zapisany_bez_malzonka_nadal_odmawia(jdg):
             cfg, conn, 2026, kontekst=kontekst, **_ADRES_PIT36, malzonek_sposob_zaliczek="miesieczne"
         )
     assert blad.value.kod == "podatki.pit36_malzonek_niepelny"
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT malzonek_identyfikator IS NOT NULL, malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = 2026"
-    ).fetchone() == (1, "kwartalne")
+    ).fetchone()) == (1, "kwartalne")
