@@ -165,6 +165,10 @@ def test_dwa_kolejne_zapisy_danych_srodka_z_nowym_tokenem_oba_zapisane(klient, c
     strona = klient.get("/vat-jpk")
     assert strona.status_code == 200
     token = re.search(r'id="tok-wynik-korekty-dane" name="token_operacji" value="([^"]+)"', strona.text)
+    # Środek do 15 000 zł zapisuje się bez rodzaju, więc przeglądarka nie może wymagać tego pola.
+    rodzaj = re.search(r'<select id="korekty-dane-nieruchomosc"[^>]*>', strona.text)
+    assert rodzaj is not None
+    assert "required" not in rodzaj.group(0)
     assert token is not None
     nowy_token = token.group(1)
     assert nowy_token != TOKEN
