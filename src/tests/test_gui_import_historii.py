@@ -29,7 +29,7 @@ from eliczydlo.gui.screens.import_historii import EkranImportHistorii
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.import_historii import zatwierdz_faktury_fa3
 from tests.conftest import kontekst_testowy, oznacz_podmiot
-from tests.test_import_historii_fa3 import _przetworzony, faktura_xml
+from tests.test_import_historii_fa3 import _przetworzony, faktura_xml, faktura_z_ratami_xml
 
 POL_PODGLAD = "import_historii_podglad"
 POL_ZATWIERDZ = "import_historii_zatwierdz"
@@ -110,6 +110,21 @@ def test_podglad_wypelnia_tabele_i_odswieza_rejestr(qtbot, watek_gotowy, pomost_
         ekran._odswiez()
 
     assert ekran._tabela_rejestr.rowCount() == 0
+
+
+def test_podglad_raty_pokazuje_uwage_w_szczegolach(qtbot, watek_gotowy, pomost_zadan):
+    """Faktura na raty jest w podglądzie nową pozycją z uwagą o ratach w kolumnie szczegółów. Partia nie jest
+    odmówiona, więc przycisk zatwierdzenia zostaje aktywny."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000, check_params_cb=lambda i, _w: i == POL_PODGLAD):
+        ekran._podglad_partii([("raty.xml", faktura_z_ratami_xml("FV/2025/9"))])
+
+    assert ekran._tabela_podglad.rowCount() == 1
+    assert ekran._tabela_podglad.item(0, 1).text() == "nowa"
+    assert "raty:" in ekran._tabela_podglad.item(0, 8).text()
+    assert ekran._przycisk_zatwierdz.isEnabled()
 
 
 def test_zatwierdzenie_z_ekranu_zostawia_wiersze_i_czysci_partie(

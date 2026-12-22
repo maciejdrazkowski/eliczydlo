@@ -184,8 +184,15 @@ def _okresy_dra_umowy(
     z jej pozycją: plik DRA za `RRRR-MM` niesie listy wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca
     poprzedniego, więc III.B p3 osoby leży w pliku miesiąca wypłaty. DRA z samą listą innej osoby się nie liczy, bo tej
     umowy nie wykazuje. Gdy żadna złożona DRA nie niesie pozycji tej umowy, wchodzą złożone DRA za miesiące umowy ze
-    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy."""
+    znakiem False: osoba może w nich mieć blok bez listy, ale jego brak niczemu nie przeczy.
+    Okres z listą tej umowy liczy także złożenie odrzucone: wtedy złożonego pliku nie ma, więc `_wymiary_osoby_w_zlozonej_dra`
+    odmawia, zamiast przepuścić korektę na pliku, którego ZUS nie przyjął."""
     okresy_dra = {
+        z.okres
+        for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
+        if z.okres and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
+    }
+    okresy_zlozone = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
         if z.okres and z.status != STAN_ODRZUCONE and _OKRES_MIESIECZNY_DRA.fullmatch(z.okres)
@@ -205,7 +212,7 @@ def _okresy_dra_umowy(
     if wynik:
         return sorted(wynik), True
     return sorted(
-        okres for okres in okresy_dra if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
+        okres for okres in okresy_zlozone if _nachodzi(*przedzial, *kartoteka.granice_miesiaca(okres))
     ), False
 
 
@@ -2976,6 +2983,7 @@ def dodaj_pozycje_listy_plac(
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
+                rodzaj_umowy=umowa.rodzaj,
                 stan_zatwierdzonych=stan,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
@@ -4505,6 +4513,60 @@ def usun_pozycje_listy_plac(
         )
 
 
+def ustaw_rodzaj_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    rodzaj: str,
+) -> None:
+    """Wpisuje rodzaj umowy pozycji, której go brakuje: pozycja sprzed migracji 0343, po której zmieniono rodzaj na
+    karcie (dziennik to pokazuje, więc migracja go nie uzupełnia). Kwot nie rusza, także na zatwierdzonej liście:
+    deklaracje czytają rodzaj z pozycji. Pozycja z rodzajem to odmowa, bo kwoty liczono na tym, który jest zapisany.
+    Zapis idzie do dziennika z dawnym i nowym stanem."""
+    if rodzaj not in kartoteka.RODZAJE_UMOWY:
+        raise NieprawidloweDaneError(
+            f"Rodzaj „{rodzaj}” nie jest znany. Dopuszczalne: " + ", ".join(kartoteka.RODZAJE_UMOWY) + ".",
+            kod="place.rodzaj",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+            "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, obecny, rodzaj_karty, status = wiersz
+        if obecny is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
+                "nie zmienia się poleceniem.",
+                kod="place.rodzaj",
+            )
+        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj) != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu rodzaju. Sprawdź ją i spróbuj ponownie.",
+                kod="place.rodzaj",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja="pozycja_listy_plac_rodzaj_umowy",
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"rodzaj_umowy": None},
+            dane_po={
+                "rodzaj_umowy": rodzaj,
+                "rodzaj_na_karcie": rodzaj_karty,
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "status_listy": status,
+            },
+        )
+
+
 def usun_liste_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5243,11 +5305,14 @@ def _umowy_bez_listy_przychodu_ppk(conn: sqlite3.Connection, okres: str) -> list
 
 
 def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[int, tuple[str, ZablokowanaPit11]]:
-    """Osoby, których PIT-11 za `rok` nie wykazałby całego przychodu: kod odmowy i wiersz z powodem.
+    """Osoby, których PIT-11 za `rok` nie wykazałby poprawnie całego przychodu: kod odmowy i wiersz z powodem.
     Blokada dotyczy tylko osoby, której przychód się nie zgadza, nie całego roku:
     - przychód PPK z przekazania w miesiącu bez pozycji tej osoby na liście z wypłatą w tym miesiącu (`place.ppk`);
-    - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`).
-    Miesiące po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
+    - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`);
+    - pozycja bez rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go
+      nie zgaduje) i dzieło z przeniesieniem praw autorskich, którego przychód idzie do wiersza 9 (art. 18 ustawy
+      o PIT), a program go nie wykazuje (`place.pit11`).
+    Miesiące PPK po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
     blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
     granica = dzis.strftime("%Y-%m")
     for miesiac in range(1, 13):
@@ -5278,6 +5343,19 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
             "zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, 12 razy za wysoko). "
             "Zatwierdzonej listy program nie przelicza.",
         )
+    bez_rodzaju: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    dziela: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok):
+        if p.rodzaj is None:
+            bez_rodzaju.setdefault(p.ubezpieczony_id, []).append(p)
+        elif p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+            dziela.setdefault(p.ubezpieczony_id, []).append(p)
+    for pozycje in bez_rodzaju.values():
+        _dodaj_blokade(
+            blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_bez_rodzaju(rok, pozycje)
+        )
+    for pozycje in dziela.values():
+        _dodaj_blokade(blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_dziela(rok, pozycje))
     return blokady
 
 
@@ -6950,7 +7028,13 @@ def zbuduj_pit4r(
                     "w kartotece; PIT-4R nie powstaje z niepełnych danych.",
                     kod="place.umowa",
                 )
-            if umowa.rodzaj == "umowa_o_prace":
+            if pozycja.rodzaj_umowy is None:
+                raise NieprawidloweDaneError(
+                    f"Pozycja nr {pozycja.id} nie ma rodzaju umowy z chwili naliczenia, a PIT-4R nie powstaje z niepełnych "
+                    "danych. Wpisz rodzaj poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`.",
+                    kod="place.rodzaj",
+                )
+            if pozycja.rodzaj_umowy == "umowa_o_prace":
                 etat[miesiac] += pozycja.zaliczka
                 osoby[miesiac].add(umowa.ubezpieczony_id)
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
@@ -7260,6 +7344,16 @@ def ustaw_adres_podatnika(
         )
 
 
+def _autorski_opodatkowany(p: place_pit11.PozycjaRoku) -> Decimal:
+    """P_34: brutto z praw autorskich, od którego płaci się podatek. Część zwolniona z art. 21 (pkt 148 i 152–154)
+    nie idzie do P_34; proporcja jak przy KUP w `place.obliczenia`. Zero, gdy limit roczny nie dał KUP: przychód bez
+    KUP z art. 22 ust. 9 pkt 3 nie jest w P_34 (opis pola w XSD PIT-11)."""
+    if p.brutto <= 0 or not p.autorskie or not p.kup_autorski:
+        return Decimal(0)
+    zwolniony = min(p.zwolniony + p.zwolniony_152_154, p.brutto)
+    return (p.autorskie * (p.brutto - zwolniony) / p.brutto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _informacja(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -7295,13 +7389,26 @@ def _informacja(
     zasilki_zwolnione_148 = Decimal(0)
     zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
+    bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
+    bez_wiersza_9: list[place_pit11.PozycjaRoku] = []
+    autorski_przychod = Decimal(0)
+    autorski_kup = Decimal(0)
     for p in pozycje:
+        if p.rodzaj is None:
+            # Pozycja sprzed migracji 0343: rodzaju z chwili naliczenia nie ma, a z karty program nie czyta.
+            bez_rodzaju.append(p)
+            continue
         zasilek_148 = p.zwolniony_zasilek_148
         zasilek_152 = p.zwolniony_zasilek_152_154
         if zasilek_148 is None or zasilek_152 is None:
             # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
             bez_podzialu.append(p)
+            continue
+        if p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+            # Dzieło z przeniesieniem praw autorskich: przychód z art. 18 ustawy o PIT idzie do wiersza 9 schematu.
+            # Program nie zna podziału zaliczki i KUP między wiersz 6 a wiersz 9, więc odmawia tej osoby, nie wpisuje do wiersza 6.
+            bez_wiersza_9.append(p)
             continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -7310,6 +7417,11 @@ def _informacja(
                 kod="place.pit11",
             )
         numer = podatki_pit11.WIERSZ_ZA_RODZAJEM[p.rodzaj]
+        # P_34 i P_35 są tylko w wierszu 1 (stosunek pracy). Zlecenie z KUP twórcy idzie do wiersza 6 bez P_34 i P_35:
+        # przychód w P_58, a KUP (także z praw autorskich) w `p.kup` (P_59). Dzieło z praw autorskich odmówiono wyżej.
+        if numer == podatki_pit11.NUMER_WIERSZA_PRACY:
+            autorski_przychod += _autorski_opodatkowany(p)
+            autorski_kup += p.kup_autorski
         s = sumy.setdefault(numer, [Decimal(0), Decimal(0), Decimal(0)])
         # Zwolnienie zasiłku macierzyńskiego (pkt 148 i 152–154) stoi w `zwolniony*` razem z wynagrodzeniem (limit roczny),
         # ale zasiłek nie wchodzi do brutto. Wiersz wynagrodzenia odejmuje więc tylko część wynagrodzeniową, a część
@@ -7340,6 +7452,17 @@ def _informacja(
                 podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
             )
             zasilek[0] += kwota
+    if bez_rodzaju:
+        wykaz_rodzaju = ", ".join(
+            f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_rodzaju
+        )
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dla tych pozycji nie zapisano rodzaju umowy "
+            "z chwili naliczenia (pozycje sprzed migracji 0343): "
+            f"{wykaz_rodzaju}. Program nie zgaduje rodzaju z bieżącej karty umowy. Wpisz rodzaj każdej z tych pozycji "
+            "poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`, a potem wystaw PIT-11 ponownie.",
+            kod="place.pit11",
+        )
     if bez_podzialu:
         wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_podzialu)
         raise NieprawidloweDaneError(
@@ -7349,6 +7472,14 @@ def _informacja(
             "a w RSA za ten miesiąc nie ma zasiłku macierzyńskiego z kwotą na tyle. Co zrobić: sprawdź zasiłki "
             "tej umowy w RSA za ten miesiąc. Zatwierdzonej listy program nie poprawia, więc jak wpisać podział, "
             "rozstrzyga właściciel.",
+            kod="place.pit11",
+        )
+    if bez_wiersza_9:
+        wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_wiersza_9)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dzieło z przeniesieniem praw autorskich idzie do "
+            f"wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9: "
+            f"{wykaz}. Program tego wiersza nie wykazuje, więc rozliczenie tej osoby trzeba przygotować ręcznie.",
             kod="place.pit11",
         )
     # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
@@ -7363,7 +7494,13 @@ def _informacja(
             )
         sumy[numer_macierzynskiego][0] -= zasilek_zwolniony
     wiersze = {
-        numer: podatki_pit11.Wiersz(przychod=s[0], kup=s[1], zaliczka=int(s[2]))
+        numer: podatki_pit11.Wiersz(
+            przychod=s[0],
+            kup=s[1],
+            zaliczka=int(s[2]),
+            przychod_autorski=autorski_przychod if numer == podatki_pit11.NUMER_WIERSZA_PRACY else Decimal(0),
+            kup_autorski=autorski_kup if numer == podatki_pit11.NUMER_WIERSZA_PRACY else Decimal(0),
+        )
         for numer, s in sumy.items()
     }
     platnik: podatki_pit11.Platnik
@@ -7429,10 +7566,11 @@ def wystaw_pit11(
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
     brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
-    Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w wyniku; po `pesel` to odmowa.
-    Przychód PPK z przekazania bez listy w swoim miesiącu i ekwiwalent sprzed poprawki bez podstawy blokują tylko
-    tę osobę (w wyniku `zablokowane` z powodem); pozostałe osoby wystawiają się normalnie. Gdy nie wystawiono żadnej
-    nowej informacji, a są zablokowane osoby, to odmowa z ich nazwiskami i powodami, nie wynik z zerem plików.
+    Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w `pominiete`; po `pesel` to odmowa.
+    Przychód PPK z przekazania bez listy w swoim miesiącu, ekwiwalent sprzed poprawki bez podstawy, pozycja bez
+    rodzaju umowy i dzieło z prawami autorskimi (art. 18 ustawy o PIT) blokują tylko tę osobę (w wyniku `zablokowane`
+    z powodem); pozostałe osoby wystawiają się normalnie. Gdy nie wystawiono żadnej nowej informacji (wszyscy
+    pominięci albo zablokowani), to odmowa z nazwiskami i powodami, nie wynik z zerem plików.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -7511,12 +7649,14 @@ def wystaw_pit11(
             )
         planowane.append((osoba_id, sciezka, xml))
 
-    if not planowane and zablokowane:
-        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z nazwiskami i powodami.
+    if not planowane:
+        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z osobami i powodami.
+        wydane_osoby = [w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids]
+        czesci = [f"{w.imie} {w.nazwisko}: informacja za {rok} r. już wydana" for w in wydane_osoby]
+        czesci += [f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane]
         raise NieprawidloweDaneError(
-            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. "
-            + " ".join(f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane),
-            kod=next(iter(blokady.values()))[0],
+            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. " + " ".join(czesci),
+            kod=next(iter(blokady.values()))[0] if zablokowane else "place.pit11",
         )
 
     katalog.mkdir(parents=True, exist_ok=True)
@@ -7696,6 +7836,20 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
     miesiąca wypłaty. Pozycja idzie ryczałtem według flagi zapisanej przy liczeniu listy, a nie według bieżącej
     kartoteki: późniejsza umowa o pracę nie przenosi wtedy pobranego podatku do PIT-4R."""
     sumy: dict[int, Decimal] = {}
+    bez_rodzaju = [
+        pozycja_id
+        for okres, pozycje in lista_plac.okresy_bez_rodzaju(conn).items()
+        if okres.startswith(f"{rok:04d}-")
+        for pozycja_id in pozycje
+    ]
+    if bez_rodzaju:
+        numery = ", ".join(str(pozycja_id) for pozycja_id in bez_rodzaju)
+        raise NieprawidloweDaneError(
+            f"Pozycje list nr {numery} z wypłatą w {rok} r. sprzed migracji 0343 nie mają zapisanego rodzaju umowy "
+            "z chwili naliczenia. Program nie zgaduje go z bieżącej karty. Wpisz rodzaj każdej takiej pozycji "
+            "poleceniem `place lista pozycja-rodzaj --id N --rodzaj R`, a ryczałt 12 % za ten rok powstanie.",
+            kod="place.pit8ar",
+        )
     for poz in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, rok):
         miesiac = poz.data_wyplaty.month
         sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
@@ -7983,7 +8137,8 @@ class WynikWystawieniaPit11:
     """Wynik „wystaw PIT-11”. `pominiete` to osoby z już wydaną informacją, które wystawienie zbiorcze (bez PESEL-u)
     pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. Po PESEL-u taka osoba to odmowa.
     `zablokowane` to osoby, dla których zbiorcze wystawienie nie wystawiło informacji z powodu blokady
-    (przychód PPK bez listy, ekwiwalent sprzed poprawki); z powodem, bez PESEL-u."""
+    (przychód PPK bez listy, ekwiwalent sprzed poprawki, pozycja bez rodzaju umowy, dzieło z prawami
+    autorskimi); z powodem, bez PESEL-u."""
 
     wyniki: tuple[WynikPit11, ...]
     pominiete: tuple[WierszPit11, ...]
@@ -7992,14 +8147,33 @@ class WynikWystawieniaPit11:
 
 @dataclass(frozen=True)
 class ZablokowanaPit11:
-    """Osoba, dla której zbiorcze wystawienie nie wystawiło PIT-11, bo jej przychód by się nie zgadza
-    (PPK z przekazania bez listy, ekwiwalent sprzed poprawki bez podstawy). `powod` mówi, co uzupełnić. Bez PESEL-u."""
+    """Osoba, dla której zbiorcze wystawienie nie wystawiło PIT-11, bo jej przychodu nie da się wykazać.
+    `powod` mówi, co uzupełnić. Bez PESEL-u."""
 
     ubezpieczony_id: int
     imie: str
     nazwisko: str
     pesel_zamaskowany: str
     powod: str
+
+
+def _powod_bez_rodzaju(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-rodzaj --id {p.pozycja_id} --rodzaj R`" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} nie mają rodzaju umowy (sprzed migracji 0343 "
+        "albo rodzaj zmieniono na karcie po naliczeniu). Program go nie zgaduje. Wpisz rodzaj: "
+        f"{polecenia}, a potem wystaw PIT-11 ponownie."
+    )
+
+
+def _powod_dziela(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: dzieło z przeniesieniem praw autorskich ({wykaz}) idzie do "
+        "wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9. "
+        "Rozliczenie tej osoby trzeba przygotować ręcznie."
+    )
 
 
 def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:

@@ -75,6 +75,9 @@ class PanelCit8(QGroupBox):
         self._rok.setValue(0)
         #: Rok, za który poszło ostatnie zlecenie odczytu: tekst odczytu podaje go wprost.
         self._rok_odczytu: int | None = None
+        #: Rok, za który poszło ostatnie zlecenie zapisu pliku: pytanie o nadpisanie i jego ponowienie dotyczą tego roku,
+        #: nie roku przestawionego w selektorze w trakcie pytania.
+        self._rok_pliku: int | None = None
 
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8")
         self._pole = QComboBox()
@@ -203,6 +206,8 @@ class PanelCit8(QGroupBox):
         self._odczyt.clear()
         self._wydruk.clear()
         self._komunikat.setToolTip("")
+        # Przycisk pobiera plik zapisany dla roku, który właśnie zniknął z ekranu; bez wyniku nie może wskazywać pliku.
+        self._otworz_plik.ustaw_plik(None)
 
     def _zapisz_odpowiedz(self) -> None:
         rok = self._rok_zeznania()
@@ -239,11 +244,12 @@ class PanelCit8(QGroupBox):
             opis=f"Odczyt odpowiedzi CIT-8 za {rok}",
         )
 
-    def _zapisz_plik(self, *_args: object, nadpisz: bool = False) -> None:
-        rok = self._rok_zeznania()
+    def _zapisz_plik(self, *_args: object, nadpisz: bool = False, rok: int | None = None) -> None:
+        rok = self._rok_zeznania() if rok is None else rok
         if rok is None:
             self._komunikat.setText("Najpierw wybierz rok zeznania.")
             return
+        self._rok_pliku = rok
         self._wyczysc_wyniki()
         self._przycisk_plik.setEnabled(False)
         self._kontekst.wyslij(
@@ -396,13 +402,14 @@ class PanelCit8(QGroupBox):
         self._przycisk_plik.setEnabled(True)
         if id_polecenia == _POL_PLIK and getattr(wyjatek, "kod", None) == _KOD_PLIK_ISTNIEJE:
             # Plik za rok już jest: zastąpienie to świadoma decyzja, nie domyślne zachowanie eksportu.
+            rok = self._rok_pliku
             if potwierdz_nieodwracalne(
                 self,
-                f"Zastąpić plik CIT-8 za {self._rok_zeznania()}?",
+                f"Zastąpić plik CIT-8 za {rok}?",
                 "Plik zeznania za ten rok już istnieje. Zastąpienie zostanie zapisane w dzienniku zdarzeń.",
                 "Program zastąpi plik nową treścią.",
             ):
-                self._zapisz_plik(nadpisz=True)
+                self._zapisz_plik(nadpisz=True, rok=rok)
             return
         self._komunikat.setText(str(wyjatek))
 
@@ -421,6 +428,7 @@ class PanelCit8(QGroupBox):
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._odczyt.clear()
         self._wydruk.clear()
+        self._otworz_plik.ustaw_plik(None)
         self._kwota_straty.clear()
         self._kwota_odliczenia.clear()
         self._przycisk_plik.setEnabled(True)

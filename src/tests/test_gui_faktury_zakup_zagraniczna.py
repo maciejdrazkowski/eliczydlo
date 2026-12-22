@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
@@ -725,3 +725,15 @@ def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(
     z_znacznikiem.accept()
     assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
     assert komunikaty == []
+
+
+def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):
+    """Opis okna mówi, że podatek liczy się stawką wybraną w formularzu (23, 8 albo 5 %), a nie zapowiada stałej
+    23 %. Stawki nie wolno podać za właściciela: import usług i dostawa towaru z art. 17 wymagają wyboru."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    opis = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel) if "Import usług" in etykieta.text())
+
+    assert "stawką wybraną niżej" in opis
+    assert "23" not in opis
