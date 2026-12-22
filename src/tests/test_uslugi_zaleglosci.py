@@ -1704,11 +1704,15 @@ def _cfg_jdg_2026(tmp_path) -> Konfiguracja:
     )
 
 
-def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty(tmp_path, conn):
+def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty(tmp_path):
     # JDG bez pracowników płaci składki społeczne za każdy miesiąc (art. 6 ust. 1 pkt 5 ustawy o SUS), także gdy
     # nie ma osób w kartotece. Za pełny miesiąc przy podstawie 5 652,00 zł to 1 788,29 zł składek społecznych
     # (SKLADKA_SPOLECZNA_MIESIECZNA w conftest.py) plus FP i FS 138,47 zł (2,45 %), razem 1 926,76 zł. Styczeń 2026
     # bez wpłaty, termin DRA 20.02.2026 (piątek). Dzisiaj 23.02.2026: pozycja 1 926,76 zł. Po wpłacie pozycji nie ma.
+    # Własna baza zamiast fixture `conn`: tamta zakłada już właściciela ze zbiegiem tytułów (tylko zdrowotna) z tym
+    # samym PESEL, a tu właściciel ma płacić pełne składki społeczne.
+    conn = db.polacz(tmp_path / "pelny_zus.db")
+    db.migruj(conn)
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(1,))
     cfg = _cfg_jdg_2026(tmp_path)
 
@@ -1731,3 +1735,4 @@ def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty
     )
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 2, 23))
     assert skladki(wynik) == []
+    conn.close()
