@@ -397,14 +397,32 @@ def test_zaslona_zakrywa_calego_rodzica_takze_po_zmianie_rozmiaru(qtbot):
     assert not zaslona.isVisibleTo(rodzic)
 
 
-def test_zaslona_zawsze_mowi_ze_dane_nie_zostaly_zmienione(qtbot):
-    """Zdanie o pieniądzach, nie o wygodzie — patrz `ZASLONA_UWAGA`."""
+def test_zaslona_nie_orzeka_o_stanie_danych(qtbot):
+    """Zasłona przy zapisie i wysyłce nie może mówić, że dane nie zostały zmienione:
+    wątek roboczy mógł już zatwierdzić zapis, a program tego nie wie (C089#1, C090#4)."""
     rodzic = QWidget()
     qtbot.addWidget(rodzic)
     zaslona = powloka.NakladkaZajetosci(rodzic)
 
-    assert "nie zostały jeszcze zmienione" in powloka.ZASLONA_UWAGA
+    assert "nie zostały" not in powloka.ZASLONA_UWAGA
+    assert powloka.ZASLONA_UWAGA == "Kontrolki są chwilowo zablokowane. Poczekaj na wynik."
     assert zaslona._uwaga.text() == powloka.ZASLONA_UWAGA
+
+
+def test_zaslona_blokuje_przycisk_pod_soba_i_zdejmuje_blokade(qtbot):
+    """Fokus zostaje na przycisku pod zasłoną, a spacja wysyłała zlecenie drugi raz.
+    Przycisk ma być wyłączony, dopóki zasłona stoi, i wrócić po jej zdjęciu (C089#2, C090#3)."""
+    rodzic = QWidget()
+    qtbot.addWidget(rodzic)
+    przycisk = QPushButton("Zapisz", rodzic)
+    zaslona = powloka.NakladkaZajetosci(rodzic)
+    assert przycisk.isEnabled()
+
+    zaslona.pokaz("Zapisywanie…")
+    assert not przycisk.isEnabled()
+
+    zaslona.ukryj()
+    assert przycisk.isEnabled()
 
 
 # --------------------------------------------------------------------
