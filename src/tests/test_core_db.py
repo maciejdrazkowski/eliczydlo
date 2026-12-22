@@ -937,3 +937,23 @@ def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(con
 
     assert conn.execute("SELECT entity_id FROM remanent_miesieczny").fetchall() == [("1122003017",)]
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0421 nie ma znacznika, a wyzwalacz działa tylko przy
+    wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
+    Ta sama trójka co w teście 0254: katalog bez 0421, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0421"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0421_remanent_miesieczny":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0421.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
