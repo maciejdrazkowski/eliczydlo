@@ -707,13 +707,12 @@ def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_s
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "2",
-            "od_miesiaca": "2026-06",
         },
     )
     assert "Zapisano status osoby" in odp.text, odp.text
-    assert wiersze(
-        ustawienia, "SELECT obowiazuje_od, prawo_emerytury_renty, stopien_niepelnosprawnosci FROM status_osoby"
-    ) == [("2026-06", "1", "2")]
+    assert wiersze(ustawienia, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony") == [
+        ("1", "2")
+    ]
     assert liczba_dziennika(ustawienia, "status_osoby_zapisany") == 1
 
 
@@ -743,11 +742,10 @@ def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, cs
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "7",
-            "od_miesiaca": "2026-06",
         },
     )
     assert "Stopień niepełnosprawności" in odp.text, odp.text
-    assert wiersze(ustawienia, "SELECT stopien_niepelnosprawnosci FROM status_osoby") == []
+    assert wiersze(ustawienia, "SELECT stopien_niepelnosprawnosci FROM ubezpieczony") == [("0",)]
 
 
 @pokrywa_mutacje("potwierdz_ciaglosc_zgloszenia_iwa")

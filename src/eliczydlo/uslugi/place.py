@@ -1150,13 +1150,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
-    od_miesiaca: str,
 ) -> None:
-    """Status osoby od miesiąca `od_miesiaca` (RRRR-MM): prawo do emerytury lub renty i stopień niepełnosprawności.
-    Te dwa pola idą do piątego i szóstego znaku kodu tytułu w dokumentach z tego miesiąca i późniejszych, a
-    dokumenty za wcześniejsze miesiące zostają bez zmian. Osoba musi już być w kartotece (ma umowę),
+    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Te dwa pola idą do
+    piątego i szóstego znaku kodu tytułu w DRA i RCA. Osoba musi już być w kartotece (ma umowę),
     a stopnia nie wolno zgadywać: bez orzeczenia wpisuje się 0."""
-    kartoteka.granice_miesiaca(od_miesiaca)
     pesel = kartoteka.sprawdz_pesel(pesel_tekst)
     znak_prawa = _PRAWO_EMERYTURY_Z_FORMULARZA.get(prawo_emerytury_renty.strip().lower())
     if znak_prawa is None:
@@ -1177,10 +1174,8 @@ def zapisz_status_osoby(
         )
     ubezpieczony_id, imie, nazwisko, _ = osoba
     with operacja(conn, kontekst), transakcja(conn):
-        przed = kartoteka.status_osoby(conn, ubezpieczony_id, od_miesiaca)
-        kartoteka.ustaw_status_osoby(
-            conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien, od=od_miesiaca
-        )
+        przed = kartoteka.status_osoby(conn, ubezpieczony_id)
+        kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien)
         dziennik.zapisz(
             conn,
             operacja="status_osoby_zapisany",
@@ -1189,7 +1184,6 @@ def zapisz_status_osoby(
             dane_przed={"prawo_emerytury_renty": przed[0], "stopien_niepelnosprawnosci": przed[1]},
             dane_po={
                 "osoba": f"{imie} {nazwisko}",
-                "obowiazuje_od": od_miesiaca,
                 "prawo_emerytury_renty": znak_prawa,
                 "stopien_niepelnosprawnosci": stopien,
             },

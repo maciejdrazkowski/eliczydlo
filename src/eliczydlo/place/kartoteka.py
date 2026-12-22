@@ -364,41 +364,31 @@ PRAWO_EMERYTURY_RENTY: tuple[str, ...] = ("0", "1", "2")
 STOPNIE_NIEPELNOSPRAWNOSCI: tuple[str, ...] = ("0", "1", "2", "3", "4")
 
 
-def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str) -> tuple[str, str]:
-    """`(prawo emerytury lub renty, stopień niepełnosprawności)` obowiązujący w `miesiac` (RRRR-MM): wpis
-    z najpóźniejszą datą obowiązywania nie późniejszą niż ten miesiąc. Bez takiego wpisu osoba nie ma
-    emerytury, renty ani niepełnosprawności, czyli `('0', '0')`."""
-    granice_miesiaca(miesiac)
-    if conn.execute("SELECT 1 FROM ubezpieczony WHERE id = ?", (ubezpieczony_id,)).fetchone() is None:
-        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+def status_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> tuple[str, str]:
+    """`(prawo emerytury lub renty, stopień niepełnosprawności)` z karty osoby."""
     wiersz = conn.execute(
-        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM status_osoby "
-        "WHERE ubezpieczony_id = ? AND obowiazuje_od <= ? ORDER BY obowiazuje_od DESC LIMIT 1",
-        (ubezpieczony_id, miesiac),
+        "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony WHERE id = ?",
+        (ubezpieczony_id,),
     ).fetchone()
-    return ("0", "0") if wiersz is None else (str(wiersz[0]), str(wiersz[1]))
+    if wiersz is None:
+        raise NieprawidloweDaneError("Nie ma takiej osoby w kartotece.", kod="place.osoba")
+    return str(wiersz[0]), str(wiersz[1])
 
 
-def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str, miesiac: str) -> str:
+def kod_tytulu_dla_osoby(conn: sqlite3.Connection, ubezpieczony_id: int, kod: str) -> str:
     """Kod tytułu z DRA, RCA, ZUA i ZWUA: pierwsze cztery znaki (podmiot) z kodu umowy, a piąty i szósty
-    to status osoby obowiązujący w `miesiac` dokumentu (prawo do emerytury lub renty, stopień niepełnosprawności).
-    Kod umowy niesie 0 0, więc bez wpisu statusu nic się nie zmienia.
+    to status z karty osoby (prawo do emerytury lub renty, stopień niepełnosprawności). Kod umowy niesie 0 0, więc bez wpisu na karcie nic się nie zmienia.
     Zakres składek z tego się nie wylicza: status tylko opisuje osobę w dokumencie."""
-    prawo, stopien = status_osoby(conn, ubezpieczony_id, miesiac)
+    prawo, stopien = status_osoby(conn, ubezpieczony_id)
     return kod[:4] + prawo + stopien
 
 
 def ustaw_status_osoby(
-    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str, od: str
+    conn: sqlite3.Connection, ubezpieczony_id: int, *, prawo: str, stopien: str
 ) -> None:
-    """Status osoby od miesiąca `od` (RRRR-MM). Wpis z tym samym miesiącem zastępuje poprzedni."""
-    granice_miesiaca(od)
     conn.execute(
-        "INSERT INTO status_osoby (ubezpieczony_id, obowiazuje_od, prawo_emerytury_renty, stopien_niepelnosprawnosci) "
-        "VALUES (?, ?, ?, ?) ON CONFLICT (ubezpieczony_id, obowiazuje_od) DO UPDATE SET "
-        "prawo_emerytury_renty = excluded.prawo_emerytury_renty, "
-        "stopien_niepelnosprawnosci = excluded.stopien_niepelnosprawnosci",
-        (ubezpieczony_id, od, prawo, stopien),
+        "UPDATE ubezpieczony SET prawo_emerytury_renty = ?, stopien_niepelnosprawnosci = ? WHERE id = ?",
+        (prawo, stopien, ubezpieczony_id),
     )
 
 
