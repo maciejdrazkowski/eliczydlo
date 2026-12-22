@@ -429,6 +429,7 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         assert "KPiR" in _etykiety(okno_jdg)
         assert "Plan kont" not in _etykiety(okno_jdg)
 
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
             okno_jdg.zadano_przelaczenie_podmiotu.emit(NIP_SPOLKA)
         okno_spolki = blok.args[0]
@@ -441,6 +442,7 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         assert okno_spolki._ekran_ksiega is None
 
         # I z powrotem — nawigacja KPiR wraca w całości.
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
             okno_spolki.zadano_przelaczenie_podmiotu.emit(NIP_JDG)
         okno_jdg2 = blok.args[0]
