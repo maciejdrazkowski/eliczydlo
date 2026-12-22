@@ -128,7 +128,7 @@ okres z `okres_wspolnika` właściciela (`podatki/wspolnik.py`, kod 05 43 00):
   7 dni od wykreślenia (art. 36 ust. 11). Okres, który trwa, odmawia: najpierw wpis wykreślenia;
 - ZZA i ZPA dla wspólnika odmawiają; wspólnik i osoba z umowy naraz odmawiają.
 
-Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD.xml`), żeby nie nadpisać ZUA właściciela z tej samej daty.
+Plik nosi klucz `wspolnik` (`ZUA-wspolnik-RRRR-MM-DD-KOD.xml`, identyfikator `wspolnik-RRRR-MM-DD-KOD`), żeby nie nadpisać ZUA właściciela z tej samej daty. KOD to sześć cyfr kodu tytułu (wspólnik: 054300).
 ZUA przy zbiegu z JDG wymaga `tytul_skladek` (ta sama reguła co DRA): `wspolnik` zgłasza emerytalne, rentowe, wypadkowe i zdrowotną (VI p2, p3, p5 i VII; bez chorobowej), `jdg` zgłasza tylko zdrowotną (VII), bo społeczne płaci JDG. Bez tytułu ZUA odmawia z `podatki.wspolnik_tytul_nieustalony`. ZWUA nie zależy od tytułu.
 
 ## Wspólnik w DRA właściciela
@@ -164,15 +164,22 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
   z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Umowa od 2.01.2027
   ma termin ustawowy 9.01.2027 (sobota), a termin efektywny 11.01.2027 (poniedziałek). Rodzaj: ZZA dla umowy z samym
   ubezpieczeniem zdrowotnym (powołanie z wynagrodzeniem, zlecenie w zbiegu z etatem), w pozostałych przypadkach ZUA.
-  Pozycja znika, gdy złożenie jest odnotowane w rejestrze złożeń: wpisem z identyfikatorem `umowa-ID`
-  (`zlozenia dodaj --kanal inny --rodzaj ZUA --identyfikator umowa-ID --zlozono <data>`) albo plikiem
-  `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` z odnotowanym skrótem. Złożenie innego pliku jej nie zdejmuje.
+  Pozycja znika, gdy złożenie jest odnotowane w rejestrze złożeń. Identyfikator to `umowa-ID-RRRR-MM-DD-KOD`: ID umowy,
+  data powstania obowiązku i sześć cyfr kodu tytułu. Dla umowy 3 od 4.01.2027 z kodem 011000 to `umowa-3-2027-01-04-011000`.
+  Złożone poza programem odnotuj samym identyfikatorem: `zlozenia dodaj --kanal inny --rodzaj ZUA --identyfikator
+  umowa-3-2027-01-04-011000 --zlozono <data>`. Plik z programu (`dane/eksport/ZUA-umowa-3-2027-01-04-011000.xml`) odnotuj
+  z tym samym identyfikatorem i `--plik-zlozony <ścieżka>`: sam identyfikator nie chroni pliku przed nadpisaniem.
+  Korekta daty umowy albo zmiana kodu tytułu (0110 na 0411) daje inny identyfikator, więc zgłoszenie trzeba złożyć od nowa;
+  złożenie innego pliku jej nie zdejmuje.
   Umowy sprzed `[dzialalnosc] data_rozpoczecia` programu nie są pilnowane. Umowy bez kodu tytułu (nieodpłatne
   powołanie, umowa o dzieło) nie mają ZUA ani ZZA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
   przez wpis do CEIDG.
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
   właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu w rejestrze
-  złożeń: plikiem `ZWUA-wlasciciel-RRRR-MM-DD.xml` albo wpisem z identyfikatorem `wlasciciel`.
+  złożeń: plikiem `ZWUA-wlasciciel-RRRR-MM-DD-KOD.xml` z identyfikatorem `wlasciciel-RRRR-MM-DD-KOD` (z `--plik-zlozony`) albo
+  samym identyfikatorem, gdy złożono poza programem. Identyfikator dotyczy jednego końca tytułu: ZWUA za okres
+  kończący się 31.12.2026 (`wlasciciel-2027-01-01-051000`) nie zdejmuje ZWUA za okres kończący się 30.09.2027
+  (`wlasciciel-2027-10-01-057000`).
 - Przycisk „Przejdź” przy obu terminach prowadzi do ekranu „Osoby i umowy” (panel „Zgłoszenia ZUS”), w oknie i na
   stronie, dla JDG i spółki. Zgłoszenie składa się z kartoteki płacowej, nie z deklaracji podatkowych.

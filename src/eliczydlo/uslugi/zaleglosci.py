@@ -710,9 +710,11 @@ def _zalegle_zgloszenia_zus(
         rodzaj = uslugi_zus.rodzaj_zgloszenia_umowy(umowa)
         ustawowy, _opis = kedu.termin_zgloszenia(umowa.obowiazuje_od, rodzaj)
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
-        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(
-            cfg, conn, rodzaj=rodzaj, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od
-        ):
+        identyfikator = uslugi_zus.identyfikator_zgloszenia(
+            conn, osoba_id=umowa.ubezpieczony_id, klucz=f"umowa-{umowa.id}", data=umowa.obowiazuje_od,
+            kod_umowy=umowa.kod_tytulu,
+        )
+        if termin >= dzisiaj or uslugi_zus.zgloszenie_zlozone(cfg, conn, rodzaj=rodzaj, identyfikator=identyfikator):
             continue
         wynik.append(
             _pozycja(
@@ -722,16 +724,18 @@ def _zalegle_zgloszenia_zus(
                 terminarz_model.Termin(data=termin, opis=rodzaj, data_ustawowa=ustawowy),
                 dzisiaj,
                 f"Zgłoś: python -m eliczydlo zus zgloszenie --rodzaj {rodzaj} --umowa {umowa.id}; złożone poza programem "
-                f"odnotuj: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator umowa-{umowa.id} --zlozono <data>`.",
+                f"odnotuj: `zlozenia dodaj --kanal inny --rodzaj {rodzaj} --identyfikator {identyfikator} --zlozono <data>`.",
             )
         )
     koniec = cfg.data_zakonczenia
     if wlasciciel and koniec is not None:
         ustawowy, opis = kedu.termin_wyrejestrowania(koniec, "ZWUA")
         termin = terminarz_model.przesun_na_dzien_roboczy(ustawowy)
-        if termin < dzisiaj and not uslugi_zus.zgloszenie_zlozone(
-            cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
-        ):
+        identyfikator_zwua = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
+        zlozone = identyfikator_zwua is not None and uslugi_zus.zgloszenie_zlozone(
+            cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator_zwua
+        )
+        if termin < dzisiaj and not zlozone:
             wynik.append(
                 _pozycja(
                     "ZUS ZWUA właściciela",
@@ -740,7 +744,13 @@ def _zalegle_zgloszenia_zus(
                     terminarz_model.Termin(data=termin, opis=opis, data_ustawowa=ustawowy),
                     dzisiaj,
                     "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; złożone poza "
-                    "programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator wlasciciel --zlozono <data>`.",
+                    + (
+                        f"programem odnotuj: `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator {identyfikator_zwua} "
+                        "--zlozono <data>`."
+                        if identyfikator_zwua is not None
+                        else "programem odnotuj po dodaniu właściciela z okresem ubezpieczenia: bez niego program nie zna "
+                        "kodu tytułu."
+                    ),
                 )
             )
     return wynik

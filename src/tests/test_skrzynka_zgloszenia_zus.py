@@ -198,7 +198,7 @@ def test_zwua_bez_daty_w_kartotece_bierze_koniec_z_configu(tmp_path, conn):
 
     assert wynik.data == date(2027, 10, 1)
     assert wynik.termin == date(2027, 10, 7)
-    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-10-01-051000.xml"
 
 
 def test_koniec_w_kartotece_rozny_od_configu_odmawia_bez_pliku(tmp_path, conn):
@@ -341,7 +341,7 @@ def test_umowa_sprzed_startu_programu_nie_ma_zaleglosci(tmp_path, conn, kontekst
 
 def test_zgloszenie_zlozone_poza_programem_zdejmuje_zaleglosc(tmp_path, conn, kontekst):
     """Umowa od 5.01.2026 (po starcie programu) zgłoszona w Płatniku: program nie ma pliku, więc odnotowanie idzie bez
-    pliku, z identyfikatorem `umowa-<id>`. Termin 5.01 + 7 dni = 12.01.2026 (poniedziałek). Przed wpisem zaległość jest,
+    pliku, z identyfikatorem `umowa-<id>-2026-01-05-011000`. Termin 5.01 + 7 dni = 12.01.2026 (poniedziałek). Przed wpisem zaległość jest,
     po wpisie znika."""
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, "2026-01-05")
@@ -357,7 +357,8 @@ def test_zgloszenie_zlozone_poza_programem_zdejmuje_zaleglosc(tmp_path, conn, ko
     assert [p.termin for p in zalegle_umowy()] == [date(2026, 1, 12)]
 
     uslugi_zlozenia.odnotuj(
-        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2026-01-12", identyfikator=f"umowa-{umowa_id}"
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZUA", zlozono="2026-01-12",
+        identyfikator=f"umowa-{umowa_id}-2026-01-05-011000"
     )
 
     assert zalegle_umowy() == []

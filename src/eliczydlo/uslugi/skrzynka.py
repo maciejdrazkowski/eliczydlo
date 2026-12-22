@@ -1796,14 +1796,15 @@ def _terminy_zakonczenia(
     """Terminy, które rodzi zakończenie działalności JDG w dniu `koniec`: (przesuwalne, nieprzesuwalne).
 
     ZWUA właściciela liczy się od ostatniego dnia tytułu do ubezpieczeń (`zus.kedu.termin_wyrejestrowania`, data
-    ustawowa; przesunięcie z dnia wolnego robi `najblizsze`) i znika,
-    gdy jego plik jest odnotowany jako złożony. Rejestr nie wiąże złożenia z osobą, więc tylko skrót pliku
-    właściciela zdejmuje ten wiersz; złożony ZWUA pracownika go nie zdejmuje. Wycena spisu z natury biegnie 14 dni
+    ustawowa; przesunięcie z dnia wolnego robi `najblizsze`) i znika, gdy złożenie tego ZWUA jest odnotowane: wpisem
+    z identyfikatorem `zus.identyfikator_zwua_wlasciciela` albo skrótem pliku z programu. ZWUA pracownika ma inny
+    identyfikator i tego wiersza nie zdejmuje. Wycena spisu z natury biegnie 14 dni
     od jego zakończenia; znika, gdy spis z tego dnia już zapisano z pozycjami i wartościami."""
     wynik: list[tuple[date, str]] = []
     przesuwalne: list[tuple[date, str]] = []
-    zwua_zlozone = uslugi_zus.zgloszenie_zlozone(
-        cfg, conn, rodzaj="ZWUA", klucz="wlasciciel", data=koniec + timedelta(days=1)
+    identyfikator = uslugi_zus.identyfikator_zwua_wlasciciela(conn, koniec=koniec)
+    zwua_zlozone = identyfikator is not None and uslugi_zus.zgloszenie_zlozone(
+        cfg, conn, rodzaj="ZWUA", identyfikator=identyfikator
     )
     if not zwua_zlozone:
         przesuwalne.append(
@@ -1811,8 +1812,14 @@ def _terminy_zakonczenia(
                 koniec,
                 "ZUS ZWUA właściciela: wyrejestrowanie z ubezpieczeń po zakończeniu działalności "
                 "(7 dni od ostatniego dnia tytułu)\n"
-                "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; po złożeniu "
-                "odnotuj plik poleceniem `zlozenia dodaj --kanal inny --rodzaj ZWUA --zlozono <data> --plik-zlozony <ścieżka>`.",
+                + (
+                    "Zgłoś: python -m eliczydlo zus wyrejestrowanie --przyczyna <kod z załącznika nr 24>; po złożeniu "
+                    "pliku z programu odnotuj `zlozenia dodaj --kanal inny --rodzaj ZWUA --identyfikator "
+                    f"{identyfikator} --zlozono <data> --plik-zlozony <ścieżka>`."
+                    if identyfikator is not None
+                    else "Zgłoś: po dodaniu właściciela z okresem ubezpieczenia w profilu ubezpieczeniowym, bo bez okresu "
+                    "program nie zna kodu tytułu ZWUA."
+                ),
             )
         )
     spis_zapisany = conn.execute(

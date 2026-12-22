@@ -435,7 +435,7 @@ def test_zgloszenie_zua_wlasciciela_z_okresu_i_termin_7_dni(podmiot_web, baza_ks
     # Okres od 14.07.2026: termin 7 dni bez przesunięcia na dzień roboczy (21.07.2026 to wtorek).
     assert "ZUA (KEDU 5.7)" in wyjscie and "kod tytułu 05 10 00" in wyjscie
     assert "termin zgłoszenia: 2026-07-21" in wyjscie
-    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14.xml"
+    plik = ustawienia.cfg.sciezka("eksport") / "ZUA-wlasciciel-2026-07-14-051000.xml"
     assert plik.is_file() and f"SHA-256: {hashlib.sha256(plik.read_bytes()).hexdigest()}" in wyjscie
     _bez_danych_osobowych(wyjscie)
 
@@ -459,7 +459,7 @@ def test_wyrejestrowanie_zwua_z_ostatniego_dnia_tytulu_i_termin(podmiot_web, baz
     # Wyrejestrowanie z 1.01.2027; ostatni dzień tytułu 31.12.2026 plus 7 dni.
     assert kod == 0, wyjscie
     assert "data: 2027-01-01" in wyjscie and "termin zgłoszenia: 2027-01-07" in wyjscie
-    assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01.xml").is_file()
+    assert (ustawienia.cfg.sciezka("eksport") / "ZWUA-wlasciciel-2027-01-01-051000.xml").is_file()
 
 
 def test_zgloszenie_platnika_zpa_odmawia_wskazaniem_nip8(podmiot_web, capsys):

@@ -95,13 +95,13 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     # Zbieg z JDG bez wybranego tytułu składek: ZUA odmawia z poleceniem i pliku nie zapisuje.
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 1
     assert "--tytul-skladek" in capsys.readouterr().out
-    assert not (repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml").exists()
+    assert not (repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01-054300.xml").exists()
 
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
     capsys.readouterr()
 
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 0
-    plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml"
+    plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01-054300.xml"
     assert plik.is_file()
     tekst = capsys.readouterr().out
     assert "kod tytułu 05 43 00" in tekst
