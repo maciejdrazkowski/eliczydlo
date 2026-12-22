@@ -72,8 +72,12 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def _ekran(qtbot, cfg, watek) -> EkranFakturyKorekty:
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP)
+def _ekran(qtbot, cfg, watek, srodowisko: str = "test") -> EkranFakturyKorekty:
+    # Środowisko tylko w sesji: wybór nie trafia do QSettings i nie przecieka do innych testów.
+    stan = StanAplikacji(
+        rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP, srodowisko_tylko_w_sesji=True
+    )
+    stan.ksef_srodowisko = srodowisko
     ekran = EkranFakturyKorekty(cfg, watek, stan)
     qtbot.addWidget(ekran)
     return ekran
@@ -120,7 +124,8 @@ def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     cfg, watek = watek_gotowy
-    ekran = _ekran(qtbot, cfg, watek)
+    # „prod” to środowisko z dialogu, inne niż domyślne z configu („test”).
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
     _wypelnij(ekran)
 
     wolania: list[dict] = []
@@ -144,6 +149,8 @@ def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
     assert wolania[0]["data_wystawienia"] == "2026-10-19"
     assert wolania[0]["kwota_zaplaty"] is None
     assert wolania[0]["termin"] is None
+    # Korekta idzie do środowiska wybranego w oknie, nie do tego z configu (nieodwracalna wysyłka).
+    assert wolania[0]["srodowisko"] == "prod"
 
 
 def test_anulowane_potwierdzenie_nie_zleca_korekty(qtbot, watek_gotowy, monkeypatch):

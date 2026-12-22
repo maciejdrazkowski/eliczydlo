@@ -244,6 +244,17 @@ def test_pulpit_jednoosobowej_dzialalnosci_liczy_wpisy_nie_dekrety(
     assert "PIT-36L" in wyjscie
 
 
+def test_pulpit_roku_innego_niz_biezacy_nie_wypisuje_zera_luk(
+    jdg: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rok 2025 przy dzisiejszej dacie 2026: luk nie liczono. Nagłówek „Miesiące bez wpisów (0)” czytałby się
+    jak „brak luk”, a to nieprawda. Terminal ma pisać ten sam napis co okno i strona (`NAPIS_LUK_NIE_LICZONYCH`)."""
+    wyjscie = _wyjscie(jdg, ["rozliczenie", "pulpit", "--rok", "2025"], capsys)
+
+    assert uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH in wyjscie
+    assert "Miesiące bez" not in wyjscie
+
+
 def _sekcja_bez_wpisow(wyjscie: str) -> str:
     """Sam blok miesięcy — od nagłówka „Miesiące bez …" do następnego
     nagłówka. Szukanie miesiąca w CAŁYM wydruku trafiałoby też w listę

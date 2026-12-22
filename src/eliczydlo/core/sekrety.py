@@ -33,7 +33,7 @@ from __future__ import annotations
 import os
 import tomllib
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
@@ -484,6 +484,23 @@ def wczytaj_certyfikat_offline_ksef(cfg: Konfiguracja, srodowisko: str) -> Certy
     if len(numer_hex) % 2:
         numer_hex = "0" + numer_hex
     return CertyfikatOffline(klucz=klucz, numer_seryjny=numer_hex)
+
+
+def wazne_do_offline_ksef(cfg: Konfiguracja, srodowisko: str) -> datetime | None:
+    """Koniec ważności certyfikatu offline (`not_valid_after`) z `ksef-offline-{srodowisko}.p12`.
+
+    Czyta tylko datę. Klucz prywatny z pliku zostaje w tej funkcji i nie wychodzi dalej. `None`, gdy
+    pliku nie ma: wtedy nie ma czego pilnować."""
+    plik = sciezka_sekretu(cfg, f"ksef-offline-{srodowisko}.p12")
+    if not plik.is_file():
+        return None
+    try:
+        _klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(plik.read_bytes(), None)
+    except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
+        raise SekretyError(f"Nie udało się odczytać {plik}: {exc}", kod="sekrety.certyfikat_offline_nieczytelny") from exc
+    if cert is None:
+        raise SekretyError(f"{plik} nie zawiera certyfikatu", kod="sekrety.certyfikat_offline_bez_pary")
+    return cert.not_valid_after_utc
 
 
 def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:
