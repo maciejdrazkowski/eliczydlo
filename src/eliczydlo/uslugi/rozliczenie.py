@@ -886,10 +886,14 @@ def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument, *, oba_w_ksiegac
             else ""
         )
         return (
-            "oba dokumenty mają wpis w księdze — jeden z nich trzeba zdjąć: najpierw storno dekretu "
+            "oba dokumenty mają wpis w księdze. Jeżeli to dwie różne faktury, nic nie trzeba stornować: oznacz parę jako różne dokumenty "
+            f"`python -m eliczydlo dokumenty nie-duplikat --dokument {pierwszy.id} --porownany-z {drugi.id}`. "
+            "Jeżeli to ta sama faktura, jeden wpis trzeba zdjąć: najpierw storno dekretu "
             "`python -m eliczydlo ksiegi dekret storno --dekret <id dekretu> --data-ksiegowania RRRR-MM-DD "
             "--opis \"...\"`"
-            f"{wycofanie}. Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
+            f"{wycofanie}. Potem oznacz parę jako duplikat, żeby blokada zeszła: "
+            f"`python -m eliczydlo dokumenty duplikat --dokument <id zdjętego> --duplikat-z <id zostawionego>` "
+            f"(id {pierwszy.id} i {drugi.id}). Id dekretu: `python -m eliczydlo ksiegi dekret lista --okres <id okresu>`. "
             "KPiR nie ma storna zakupu, więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
             "i `--uzasadnienie`"
         )

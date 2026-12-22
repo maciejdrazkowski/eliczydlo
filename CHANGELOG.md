@@ -12,6 +12,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Strona: lista encji dla nieistniejącego dokumentu daje 404 z komunikatem zamiast błędu 500. Komunikat o braku teki wskazuje przycisk „Zbuduj tekę”, tak jak jest na stronie.
+- Prognoza gotówki: faktura zakupu zapłacona dokładnie po potrąceniu korekty nie daje już pozycji (wcześniej 30 zł z terminem faktury i -30 zł za korektę). Zapłata większa od należności po korekcie daje jedną pozycję z ujemną różnicą (nadpłatą), a nie dwie kwoty.
+- Blokada duplikatu dokumentów, gdy oba wpisy są już w księdze: wskazówka podaje `dokumenty nie-duplikat` dla dwóch różnych faktur (nic nie trzeba stornować) i `dokumenty duplikat` po stornie tej samej faktury. Dotychczas po stornie i wycofaniu VAT blokada zostawała, bo para bez werdyktu nadal była na liście.
+- Import usług od usługodawcy bez numeru VAT (wpis BRAK) znowu się zapisuje. Z UE odmawiał cały zapis, a spoza UE w KPiR trafiało „USBRAK”. Kol. 5 KPiR i JPK_PKPiR to teraz sam kod kraju (np. DE, US, GR). Kraj „EL” program odrzuca, bo Grecja ma kod GR.
 - Faktura offline spółki bez numeru KSeF dostaje PDF z KOD II, tak jak w KPiR. Bez certyfikatu offline PDF nie powstaje, a przyczynę pokazuje odświeżenie PDF-u przed dosyłką. Wcześniej PDF spółki wychodził bez drugiego kodu.
 - Okno pobierania z KSeF pokazuje nieudaną naprawę wiersza (liczbę i pozycję na liście), tak jak CLI i strona. Dotychczas błąd naprawy był widoczny tylko w CLI i na stronie.
 - Odmowa zwolnienia z art. 21 ust. 1 pkt 152–154 przy powołaniu członka zarządu cytuje przepis bez dzieła, bo przepis go nie wymienia. Obliczenie zwolnienia już pomijało dzieło i powołanie, więc wynik się nie zmienia.
