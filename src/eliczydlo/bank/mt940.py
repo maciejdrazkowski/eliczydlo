@@ -219,6 +219,7 @@ class _ParserMT940:
         # się cicho do ostatniej pozycji całą pliku).
         self._start_wyciagu = 0
         self._saldo_biezace: Decimal | None = None
+        self._waluta: str | None = None
 
     def _blad(self, nr_linii: int, tresc_linii: str, kontekst: str) -> NieprawidloweDaneError:
         return NieprawidloweDaneError(
@@ -231,6 +232,7 @@ class _ParserMT940:
         self._saldo_biezace = None
         self._numer = None
         self._data_otwarcia = None
+        self._waluta = None
         self._start_wyciagu = len(self._pozycje)
 
     def _zamknij_wyciag(
@@ -266,18 +268,19 @@ class _ParserMT940:
                     data_zamkniecia=data_zamkniecia,
                     pozycje=tuple(self._pozycje[self._start_wyciagu :]),
                     zrodlo_pliku=self._zrodlo_pliku,
+                    waluta=self._waluta,
                 )
             )
         self._resetuj_wyciag()
 
     def _pole_saldo(
         self, tresc: str, nr_linii: int, tresc_linii: str, nazwa_pola: str
-    ) -> tuple[Decimal, str | None]:
+    ) -> tuple[Decimal, str | None, str]:
         m = _RE_SALDO.match(tresc.strip())
         if not m:
             raise self._blad(nr_linii, tresc_linii, f"saldo {nazwa_pola}")
         znak = 1 if m.group("znak") == "C" else -1
-        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data"))
+        return znak * _kwota(m.group("kwota")), _data_iso(m.group("data")), m.group("waluta")
 
     def _przetworz_pole(self, tag: str, tresc: str, nr_linii: int, tresc_linii: str) -> None:
         if tag == "20":
@@ -291,15 +294,22 @@ class _ParserMT940:
             self._rachunek = rachunek
             return
         if tag in ("60F", "60M"):
-            saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
+            saldo, data, waluta = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
             self._saldo_otwarcia = saldo
             self._saldo_biezace = saldo
             self._data_otwarcia = data
+            self._waluta = waluta
             return
         if tag in ("62F", "62M"):
-            saldo_zamkniecia, data_zamkniecia = self._pole_saldo(
+            saldo_zamkniecia, data_zamkniecia, waluta_zamkniecia = self._pole_saldo(
                 tresc, nr_linii, tresc_linii, ":62F:/:62M: (saldo zamknięcia)"
             )
+            if self._waluta is not None and waluta_zamkniecia != self._waluta:
+                raise NieprawidloweDaneError(
+                    f"Waluta salda zamknięcia ({waluta_zamkniecia}) w linii {nr_linii} różni się od waluty "
+                    f"salda otwarcia ({self._waluta}). Plik nie został zaimportowany.",
+                    kod="bank.mt940_saldo",
+                )
             self._zamknij_wyciag(saldo_zamkniecia, data_zamkniecia, nr_linii)
             return
         if tag == "61":

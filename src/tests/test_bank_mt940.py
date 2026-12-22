@@ -356,3 +356,24 @@ def test_nieistniejaca_data_w_polu_61_odmawia_z_numerem_linii(data_waluty, data_
         mt940.parsuj(_wyciag_z_datami(data_waluty, data_ksiegowania), "test.sta")
     assert blad.value.kod == "bank.mt940_parsing"
     assert "linii 4" in str(blad.value)
+
+
+def test_waluta_salda_zamkniecia_inna_niz_otwarcia_odmawia_z_numerem_linii():
+    tekst = (
+        ":20:STMT0003\n"
+        f":25:{_WLASNY}\n"
+        ":60F:C260901EUR10000,00\n"
+        ":61:2609020902C1230,00NTRFFV20261//12345\n"
+        ":86:Zaplata FV/2026/3\n"
+        ":62F:C260902PLN11230,00\n"
+        "-\n"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="różni się od waluty") as blad:
+        mt940.parsuj(tekst, "test.sta")
+    assert blad.value.kod == "bank.mt940_saldo"
+    assert "linii 6" in str(blad.value)
+
+
+def test_waluta_salda_trafia_do_wyciagu():
+    wyciag = mt940.parsuj_wyciagi(_wyciag(_WLASNY), "test.sta")[0]
+    assert wyciag.waluta == "PLN"
