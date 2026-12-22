@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- KSeF, dosyłka: odmowa przed pierwszą wysyłką (np. otwarta próba tej samej faktury) wraca z pierwotnym komunikatem, bez mylącego „faktury wypisane wyżej są zapisane”. Przerwana partia podaje numery KSeF faktur już przyjętych, a przy otwartej próbie każe ją najpierw rozstrzygnąć zamiast ponawiać dosyłkę. Błąd kolumny 3 mówi, że dosyłka ją nadrobi; błąd eksportu KPiR i PDF-u mówi, że odtwarza je `faktury dokoncz-ksiegowanie` bez wysyłki.
+- KPiR: storno odpisu za miesiąc po zakończeniu działalności jest możliwe (zdejmuje wpis; blokada zamkniętego miesiąca zostaje).
+- KPiR: korekta kosztu zakupu otrzymana po zakończeniu działalności księguje się w ostatnim miesiącu działalności (art. 22 ust. 7f ustawy o PIT), także gdy wystawiono ją po zakończeniu; w innym miesiącu program odmawia. Zwykły zakup po zakończeniu nadal odmawia.
+- KPiR: ręczny wpis przychodu z fakturą odrzuconą przez KSeF albo roboczą odmawia z podaniem, co zrobić; faktura offline i wysłana księguje się jak dotychczas.
+- KPiR: zmiana stawki amortyzacji na rok zapisuje się razem z wpisem w dzienniku; awaria dziennika nie zostawia samej stawki.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
 - Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
