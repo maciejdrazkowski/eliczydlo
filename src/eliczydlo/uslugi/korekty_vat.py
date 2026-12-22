@@ -2154,13 +2154,14 @@ def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
 
 # --- Źródło proporcji zakupu częściowego (art. 90 ust. 4 i 8) ---
 
-#: Źródła, które człowiek wpisuje do zakupu sprzed migracji 0407: dokładnie te, które K_45 liczy. Pozostałe (połowa
-#: VAT z pojazdu i prewspółczynnik z art. 86 ust. 2a) K_45 nie liczy, więc wpis tutaj schowałby wiersz przed korektą.
-ZRODLA_UZUPELNIANE: tuple[str, ...] = ("art90", "szacunek_ust8")
+#: Źródła, które wpisuje się do zakupu sprzed migracji 0407: wszystkie kody z migracji. Zdanie po zapisie mówi, co
+#: program z danym źródłem robi: K_45 liczy art90 i szacunek_ust8, połowa VAT z pojazdu nie wchodzi do korekty rocznej,
+#: a prewspółczynnik idzie do wyjaśnień w okresie korekty.
+ZRODLA_UZUPELNIANE: tuple[str, ...] = rv.PODSTAWY_CZESCIOWEGO
 ZDANIE_BRAKU_ZAKUPOW_BEZ_ZRODLA = "Nie ma zakupów z częściowym odliczeniem bez źródła proporcji."
 ZDANIE_WYBORU_ZRODLA = (
-    "Źródło wpisz poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup <numer> --podstawa art90` albo "
-    "`--podstawa szacunek_ust8`. Kwoty wiersza się nie zmienią."
+    "Źródło wpisz poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup <numer> --podstawa <źródło>`, gdzie "
+    "źródło to art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a. Kwoty wiersza się nie zmienią."
 )
 _PRAWO_TEKST = {"pelne": "pełne", "czesciowe": "częściowe", "brak": "brak"}
 
@@ -2181,11 +2182,11 @@ def _procent_tekst(ulamek: Decimal) -> str:
 
 
 def zakupy_bez_zrodla(conn: sqlite3.Connection) -> tuple[ZakupBezZrodla, ...]:
-    """Zakupy z częściowym odliczeniem bez źródła proporcji. Pomija pojazdy (K_45 liczy je z udziału, bez źródła)
-    i środki trwałe (poza zakresem tej drogi). Czysty odczyt."""
+    """Zakupy z częściowym odliczeniem bez źródła proporcji, także środki trwałe. Pomija pojazdy, bo ich korektę
+    liczy się z udziału, a wiersz pojazdu ma źródło od wpisu. Czysty odczyt."""
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.data_zakupu, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
-        "WHERE r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IS NULL AND r.srodek_trwaly = 0 "
+        "WHERE r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IS NULL "
         "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
         "ORDER BY r.data_zakupu, r.faktura_zakupu_id"
     ).fetchall()
@@ -2228,8 +2229,7 @@ def uzupelnij_zrodlo_proporcji(
     idzie poza programem, tak jak przy każdym wierszu w złożonym pliku."""
     if podstawa not in ZRODLA_UZUPELNIANE:
         raise NieprawidloweDaneError(
-            f"Źródła {podstawa!r} nie wpisuje się tą drogą. Dozwolone: art90 (proporcja z art. 90 ust. 4) albo "
-            "szacunek_ust8 (szacunek z art. 90 ust. 8).",
+            f"Nieznane źródło proporcji {podstawa!r}. Dozwolone: {', '.join(ZRODLA_UZUPELNIANE)}.",
             kod="korekty.zrodlo_nieobslugiwane",
         )
     with operacja(conn, kontekst), transakcja(conn):
@@ -2238,17 +2238,40 @@ def uzupelnij_zrodlo_proporcji(
 
 
 def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
+    """Zdanie o zapisanym źródle, prawdziwe dla każdego źródła: co program z tym wierszem zrobi w korekcie rocznej."""
     wiersz = conn.execute(
-        "SELECT r.podstawa_czesciowego, r.data_zakupu FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ?",
+        "SELECT r.podstawa_czesciowego, r.data_zakupu, r.srodek_trwaly FROM rejestr_vat_zakup r "
+        "WHERE r.faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
-    podstawa, data_zakupu = str(wiersz[0]), str(wiersz[1])
+    podstawa, data_zakupu, srodek = str(wiersz[0]), str(wiersz[1]), bool(wiersz[2])
     zdanie = (
         f"Źródło proporcji zakupu #{faktura_zakupu_id} ({_dowod(conn, 'zakup', faktura_zakupu_id)}): "
         f"{rv.OPISY_PODSTAW_CZESCIOWEGO[podstawa]}. Kwoty wiersza się nie zmieniły."
     )
     rok = int(data_zakupu[:4])
+    if podstawa == "pojazd_86a":
+        return zdanie + (
+            " Korekty rocznej art. 91 ust. 1 program dla tego zakupu nie liczy: połowa VAT z art. 86a nie podlega "
+            "proporcji z art. 90, więc wiersz nie wchodzi do K_45 ani do wyjaśnień."
+        )
     kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if podstawa == "prewspolczynnik_86_2a":
+        if kwartalny is None:
+            return zdanie + (
+                " Korekty z art. 90c program nie liczy. Profil nie mówi, czy JPK jest miesięczny czy kwartalny, "
+                "więc nie wiadomo, w którym okresie zakup pojawi się w wyjaśnieniach; uzupełnij profil."
+            )
+        okres_wyjasnien = f"{rok + 1:04d}-{'03' if kwartalny else '01'}"
+        return zdanie + (
+            f" Korekty z art. 90c program nie liczy: w okresie korekty rocznej {okres_wyjasnien} zakup pojawi się "
+            "w wyjaśnieniach jako pozycja do rozliczenia ręcznie, a po tym okresie nie wraca."
+        )
+    if srodek:
+        zdanie += (
+            " Dla środka trwałego korekta idzie w K_44 z danych środka (rok oddania i rodzaj); bez nich zakup "
+            "idzie do wyjaśnień."
+        )
     if kwartalny is None:
         return zdanie
     okres_korekty = f"{rok + 1:04d}-{'03' if kwartalny else '01'}"
@@ -2386,30 +2409,39 @@ def _korekty_okresu(
 
 
 def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
-    """Zakupy z częściowym odliczeniem bez źródła proporcji (wiersze sprzed migracji 0407) i z prewspółczynnikiem
-    z art. 86 ust. 2a. Nie wchodzą do K_45, bo program nie zna ich korekty: idą do wyjaśnień w miesiącu korekty
-    rocznej. Gdy profil nie mówi, który to miesiąc, nic nie pokazuje, a odmowa K_45 już to zgłasza."""
+    """Zakupy z częściowym odliczeniem bez źródła proporcji (sprzed migracji 0407) i z prewspółczynnikiem z art. 86
+    ust. 2a, także środki trwałe. Nie wchodzą do K_45 ani do K_44 z proporcji, bo program nie liczy ich korekty (art. 90c):
+    idą do wyjaśnień w pierwszym okresie roku następnego po roku zakupu. Połowa VAT z art. 86a takiego wyjaśnienia nie ma,
+    bo bez korekty to wynik prawidłowy. Bez profilu z metodą JPK odmowa, bo nie wiadomo, który to okres."""
     if okres[5:7] not in ("01", "03"):
         return
     rok = int(okres[:4]) - 1
-    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
-    if kwartalny is None or okres[5:7] != ("03" if kwartalny else "01"):
-        return
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.podstawa_czesciowego FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 AND r.prawo_do_odliczenia = 'czesciowe' "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
         "AND (r.podstawa_czesciowego IS NULL OR r.podstawa_czesciowego = 'prewspolczynnik_86_2a') "
         "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
         "ORDER BY r.faktura_zakupu_id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
+    if not wiersze:
+        return
+    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. Od tego "
+            "zależy, w którym okresie zakup z częściowym odliczeniem idzie do wyjaśnień, więc uzupełnij profil podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    if okres[5:7] != ("03" if kwartalny else "01"):
+        return
     for faktura_id, podstawa in wiersze:
         faktura_id = int(faktura_id)
         if podstawa is None:
             powod = (
-                "Brak źródła proporcji przy częściowym odliczeniu: korekta roczna art. 91 ust. 1 nie jest policzona. "
-                "Źródło to art. 90 ust. 4 albo szacunek z art. 90 ust. 8. Wpisz je poleceniem "
-                f"`korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_id} --podstawa art90` (albo `szacunek_ust8`); "
+                "Brak źródła proporcji przy częściowym odliczeniu: korekta nie jest policzona. "
+                f"Wpisz źródło poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_id} --podstawa ŹRÓDŁO`, "
+                "gdzie źródło to art90, szacunek_ust8, pojazd_86a albo prewspolczynnik_86_2a; "
                 "lista zakupów bez źródła: `korekty-vat zrodlo lista`."
             )
         else:

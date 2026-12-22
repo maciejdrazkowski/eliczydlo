@@ -18211,9 +18211,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_zrodlo_sub.add_parser("lista", help="zakupy z częściowym odliczeniem bez źródła proporcji")
     kv_zrodlo_uzupelnij = kv_zrodlo_sub.add_parser("uzupelnij", help="wpisz źródło proporcji do zakupu bez źródła")
     kv_zrodlo_uzupelnij.add_argument("--faktura-zakup", type=int, required=True)
+    from eliczydlo.rejestr_vat.model import PODSTAWY_CZESCIOWEGO
+
     kv_zrodlo_uzupelnij.add_argument(
-        "--podstawa", required=True, choices=["art90", "szacunek_ust8"],
-        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8",
+        "--podstawa", required=True, choices=PODSTAWY_CZESCIOWEGO,
+        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8; "
+        "pojazd_86a: połowa VAT z pojazdu (art. 86a); prewspolczynnik_86_2a: prewspółczynnik z art. 86 ust. 2a",
     )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 

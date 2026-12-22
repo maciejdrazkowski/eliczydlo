@@ -153,15 +153,53 @@ def test_zapisanego_zrodla_nie_zmienia_ani_inne_ani_to_samo(conn):
     assert len(_slady_uzupelnienia(conn)) == 1
 
 
-def test_podstawa_spoza_uzupelnianych_to_odmowa_bez_zapisu(conn):
+def test_podstawa_spoza_kodow_programu_to_odmowa_bez_zapisu(conn):
     faktura = _zakup_bez_zrodla(conn)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _uzupelnij(conn, faktura, "pojazd_86a")
+        _uzupelnij(conn, faktura, "inne")
 
     assert blad.value.kod == "korekty.zrodlo_nieobslugiwane"
     assert _podstawa(conn, faktura) is None
     assert _slady_uzupelnienia(conn) == []
+
+
+def test_pojazd_86a_uzupelniony_nie_daje_k45_ani_wyjasnienia(conn):
+    oznacz_profil_vat(conn)
+    # Zakup 2026: VAT 230 zł, połowa odliczenia (50 %). Połowa VAT z art. 86a nie podlega proporcji z art. 90, więc
+    # korekta roczna za 2026 jest zero i wiersz nie wraca do wyjaśnień w 01.2027.
+    faktura = _zakup_bez_zrodla(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+
+    zdanie = _uzupelnij(conn, faktura, "pojazd_86a")
+
+    assert _podstawa(conn, faktura) == "pojazd_86a"
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert zakup_styczen == ()
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-01")) == []
+    assert "nie wchodzi do K_45 ani do wyjaśnień" in zdanie
+    assert not any(f"#{faktura}" in zdanie_listy for zdanie_listy in korekty_vat.zdania_zakupow_bez_zrodla(conn))
+
+
+def test_prewspolczynnik_idzie_do_wyjasnien_tylko_w_okresie_korekty(conn):
+    oznacz_profil_vat(conn)
+    # Zakup 2026: VAT 230 zł, proporcja 50 % z prewspółczynnika art. 86 ust. 2a. Program nie liczy korekty z art. 90c,
+    # więc w 01.2027 jest pozycja do wyjaśnienia na 230 zł, a w następnych okresach już nie.
+    faktura = _zakup_bez_zrodla(conn)
+    _sprzedaz_2026_proporcja_60(conn)
+
+    zdanie = _uzupelnij(conn, faktura, "prewspolczynnik_86_2a")
+
+    assert _podstawa(conn, faktura) == "prewspolczynnik_86_2a"
+    assert "w okresie korekty rocznej 2027-01" in zdanie
+    assert "po tym okresie nie wraca" in zdanie
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {}
+    styczen = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in styczen] == [("podstawa_nieznana", faktura, Decimal("230.00"))]
+    assert "art. 86 ust. 2a" in styczen[0].powod
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2027-02")) == []
+    assert list(korekty_vat.wyjasnienia_okresu(conn, "2028-01")) == []
 
 
 def test_korekta_roczna_po_uzupelnieniu_zrodla_policzona_recznie(conn):
