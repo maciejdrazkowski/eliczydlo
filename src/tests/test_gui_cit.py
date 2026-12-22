@@ -1264,3 +1264,45 @@ def test_wydruk_zestawienia_rocznego_wola_adapter_z_okresem_z_listy(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _odpowiedz_nie_i_kurs(ekran) -> None:
+    """Stan po potwierdzeniu w jednym okresie: trzy „nie” i napis kursu z tego roku."""
+    for pole in ekran._wybory_stawki.values():
+        pole.setCurrentIndex(pole.findData(False))
+    ekran._etykieta_kurs_38ae.setText("Kurs EUR 4,2 z dnia 2027-01-04 (tabela 1/A/NBP/2027).")
+
+
+def test_zmiana_okresu_i_podmiotu_czysci_odpowiedzi_stawki_i_kurs(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan
+):
+    """Odpowiedzi o warunkach stawki 9% i napis kursu art. 38ae należą do okresu, który je potwierdził.
+    Po przełączeniu listy na 2028 trzy pytania wracają na „— wybierz —” i napis kursu znika, więc
+    „Potwierdź warunki” nie zapisze odpowiedzi roku 2027 dla roku 2028. Zmiana podmiotu czyści to samo."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        lista = ekran._lista_okresow
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_STAWKA, timeout=10000):
+            lista.setCurrentIndex(lista.findData(_id_okresu(dwa.spolka.sciezka_bazy, "2027")))
+
+        _odpowiedz_nie_i_kurs(ekran)
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_STAWKA, timeout=10000):
+            lista.setCurrentIndex(lista.findData(_id_okresu(dwa.spolka.sciezka_bazy, "2028")))
+        assert [pole.currentData() for pole in ekran._wybory_stawki.values()] == [None, None, None]
+        assert ekran._etykieta_kurs_38ae.text() == ""
+        assert not ekran._przycisk_stawka.isEnabled()
+
+        _odpowiedz_nie_i_kurs(ekran)
+        ekran._podmiot_zmieniony(dwa.spolka.entity_id)
+        assert [pole.currentData() for pole in ekran._wybory_stawki.values()] == [None, None, None]
+        assert ekran._etykieta_kurs_38ae.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

@@ -1080,7 +1080,16 @@ class EkranCit(QWidget):
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
 
+    def _wyczysc_warunki_stawki(self) -> None:
+        """Odpowiedzi o warunkach stawki 9% i napis kursu art. 38ae należą do okresu albo podmiotu, który je
+        potwierdził. Po zmianie okresu zostawałyby pod innym rokiem, a „Potwierdź warunki” zapisałby je dla niego."""
+        for pole in self._wybory_stawki.values():
+            pole.setCurrentIndex(0)
+        self._etykieta_kurs_38ae.setText("")
+        self._etykieta_stawka.setText("")
+
     def _okres_zmieniony(self, numer: int) -> None:
+        self._wyczysc_warunki_stawki()
         self._ustaw_stan_przyciskow_zaliczki()
         self._ustaw_stan_stawki()
         self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
@@ -1232,6 +1241,7 @@ class EkranCit(QWidget):
         self._stos_profil.setCurrentWidget(self._pusty_profil)
         self._tabela_historia.setRowCount(0)
         self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+        self._wyczysc_warunki_stawki()
         # Lista okresów należy do PODMIOTU: po przełączeniu wraca do „nie wybrano” przed
         # przeliczeniem przycisków korekty, bo ten czyta wybrany okres z listy.
         self._lista_okresow_roznice.blockSignals(True)
