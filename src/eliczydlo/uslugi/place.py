@@ -4716,7 +4716,8 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
             blokady,
             _umowa_pit11(conn, ekwiwalent.umowa_id),
             "place.ekwiwalent",
-            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop z listy nr {ekwiwalent.lista_plac_id} "
+            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop z listy nr {ekwiwalent.lista_plac_id}, "
+            f"umowa nr {ekwiwalent.umowa_id} "
             "zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, 12 razy za wysoko). "
             "Zatwierdzonej listy program nie przelicza.",
         )
@@ -6678,7 +6679,8 @@ def wystaw_pit11(
     brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
     Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w wyniku; po `pesel` to odmowa.
     Przychód PPK z przekazania bez listy w swoim miesiącu i ekwiwalent sprzed poprawki bez podstawy blokują tylko
-    tę osobę (w wyniku `zablokowane` z powodem); pozostałe osoby wystawiają się normalnie.
+    tę osobę (w wyniku `zablokowane` z powodem); pozostałe osoby wystawiają się normalnie. Gdy nie wystawiono żadnej
+    nowej informacji, a są zablokowane osoby, to odmowa z ich nazwiskami i powodami, nie wynik z zerem plików.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6702,13 +6704,7 @@ def wystaw_pit11(
         if p.ubezpieczony_id not in blokady:
             grupy.setdefault(p.ubezpieczony_id, []).append(p)
     zablokowane = () if pesel is not None else tuple(wiersz for _, wiersz in blokady.values())
-    if not grupy and zablokowane:
-        # Nikogo nie da się wystawić: odmowa z powodami wszystkich zablokowanych, nie ogólne "brak list".
-        raise NieprawidloweDaneError(
-            " ".join(wiersz.powod for wiersz in zablokowane),
-            kod=next(iter(blokady.values()))[0],
-        )
-    if not grupy:
+    if not grupy and not zablokowane:
         raise NieprawidloweDaneError(
             f"Za rok {rok} nie ma zatwierdzonych list płac z wypłatami. PIT-11 "
             "powstaje z zatwierdzonych list.",
@@ -6762,6 +6758,14 @@ def wystaw_pit11(
                 kod="place.pit11",
             )
         planowane.append((osoba_id, sciezka, xml))
+
+    if not planowane and zablokowane:
+        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z nazwiskami i powodami.
+        raise NieprawidloweDaneError(
+            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. "
+            + " ".join(f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane),
+            kod=next(iter(blokady.values()))[0],
+        )
 
     katalog.mkdir(parents=True, exist_ok=True)
     zapisane: list[Path] = []
@@ -7240,7 +7244,9 @@ class WierszPit11:
 @dataclass(frozen=True)
 class WynikWystawieniaPit11:
     """Wynik „wystaw PIT-11”. `pominiete` to osoby z już wydaną informacją, które wystawienie zbiorcze (bez PESEL-u)
-    pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. Po PESEL-u taka osoba to odmowa."""
+    pominęło i wymieniło w wyniku, zamiast odmawiać całej partii. Po PESEL-u taka osoba to odmowa.
+    `zablokowane` to osoby, dla których zbiorcze wystawienie nie wystawiło informacji z powodu blokady
+    (przychód PPK bez listy, ekwiwalent sprzed poprawki); z powodem, bez PESEL-u."""
 
     wyniki: tuple[WynikPit11, ...]
     pominiete: tuple[WierszPit11, ...]

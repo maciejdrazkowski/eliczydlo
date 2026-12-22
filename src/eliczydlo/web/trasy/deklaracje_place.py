@@ -517,6 +517,10 @@ def wystaw_pit11(
                     f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
                     for w in wystawienie.pominiete
                 ),
+                *(
+                    f"Nie wystawiono PIT-11 dla {z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}"
+                    for z in wystawienie.zablokowane
+                ),
                 "Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.",
             ),
         )

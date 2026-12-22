@@ -495,6 +495,10 @@ class EkranDeklaracjePlace(QWidget):
             f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
             for w in wystawienie.pominiete
         )
+        linie.extend(
+            f"Nie wystawiono PIT-11 dla {z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}"
+            for z in wystawienie.zablokowane
+        )
         linie.append("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
         self._werdykt_wyniku.setText("\n".join(linie))
 

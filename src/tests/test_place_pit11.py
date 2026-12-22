@@ -23,6 +23,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.place import zasilek_zus as place_zasilek_zus
 from eliczydlo.podatki import pit11 as podatki_pit11
@@ -1142,3 +1143,98 @@ def test_zbiorcze_wystawienie_pomija_wydana_informacje_i_wymienia_ja(tmp_path, c
             cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, pesel=PESEL_PRACOWNIK, dzis=_PO_ROKU
         )
     assert blad.value.kod == "place.pit11"
+
+
+PESEL_BLOKOWANY = "85020212343"  # 1985-02-02, poprawna suma kontrolna
+
+
+def zasiej_osobe_blokowana_ppk(cfg, conn, kontekst, *, z_pracownikiem: bool = True) -> None:
+    """Rok 2026. Jan Drugi (`PESEL_BLOKOWANY`) uczestniczy w PPK: jego wpłata z listy z wypłatą 30.11 przekazana
+    10.12 wchodzi w przychód grudnia, a na liście z wypłatą w grudniu go nie ma, więc PIT-11 za 2026 dla niego
+    się blokuje (`place.ppk`). Anna (`PESEL_PRACOWNIK`) ma zwykłą wypłatę na tej samej liście. Bez Anny lista niesie
+    tylko Jana, więc nikt nie zostaje do wystawienia."""
+    _stopa(cfg, conn, kontekst)
+    umowy = [_umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=PESEL_BLOKOWANY, ppk="uczestniczy")]
+    if z_pracownikiem:
+        umowy.insert(0, _umowa(cfg, conn, kontekst))
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-30", numer="11/2026")
+    for umowa in umowy:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista, data_tekst="2026-12-10"
+    )
+    if z_pracownikiem:
+        _adres_pracownika(cfg, conn, kontekst)
+
+
+def test_zbiorcze_wystawienie_blokuje_tylko_osobe_bez_listy_ppk(tmp_path, conn, kontekst):
+    """Przychód PPK bez listy w swoim miesiącu blokuje PIT-11 tylko tej osoby. Anna dostaje informację,
+    Jan Drugi wraca w wyniku jako zablokowany z powodem i zamaskowanym PESEL-em."""
+    cfg = _cfg(tmp_path)
+    zasiej_osobe_blokowana_ppk(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+
+    assert [w.ubezpieczony_id for w in wynik.wyniki] == [kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]]
+    assert len(list(katalog.glob("*.xml"))) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
+    assert len(wynik.zablokowane) == 1
+    zablokowana = wynik.zablokowane[0]
+    assert zablokowana.ubezpieczony_id == kartoteka.znajdz_osobe(conn, PESEL_BLOKOWANY)[0]
+    assert (zablokowana.imie, zablokowana.nazwisko) == ("Jan", "Drugi")
+    assert zablokowana.pesel_zamaskowany == "850202" + "•" * 5
+    assert "2026-12" in zablokowana.powod
+    assert "dla tej osoby nie powstaje" in zablokowana.powod
+
+
+def test_zbiorcze_wystawienie_bez_nikogo_do_wystawienia_to_odmowa_z_nazwiskiem(tmp_path, conn, kontekst):
+    """Gdy wszystkie osoby z wypłatami są zablokowane, wystawienie nie wychodzi jak sukces z zerem plików.
+    Odmowa wymienia osobę, zamaskowany PESEL i powód, a pliku nie ma."""
+    cfg = _cfg(tmp_path)
+    zasiej_osobe_blokowana_ppk(cfg, conn, kontekst, z_pracownikiem=False)
+    katalog = tmp_path / "pit11"
+
+    with pytest.raises(NieprawidloweDaneError, match="żadnej osobie") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.ppk"
+    assert "Jan Drugi (PESEL 850202" + "•" * 5 + "): " in str(blad.value)
+    assert "2026-12" in str(blad.value)
+    assert not katalog.exists()
+
+
+def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp_path, conn, kontekst):
+    """Ekwiwalent sprzed poprawki (bez miesięcznej podstawy) blokuje PIT-11 tylko osoby, której dotyczy.
+    Wiersz wstawiony przed migracją 0267 ma podstawę NULL, więc taki też wstawiamy."""
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    anna = _umowa(cfg, conn, kontekst)
+    jan = _umowa(cfg, conn, kontekst, imie="Jan", nazwisko="Drugi", pesel=PESEL_BLOKOWANY)
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-30", numer="11/2026")
+    for umowa in (anna, jan):
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="6000,00"
+        )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    place_lista.wstaw_ekwiwalent(
+        conn,
+        lista_plac_id=lista,
+        umowa_id=jan,
+        dni=5,
+        podstawa_miesieczna=Decimal("6000.00"),
+        wspolczynnik=Decimal("20.92"),
+        kwota=Decimal("1434.00"),
+    )
+    conn.execute("UPDATE ekwiwalent_urlopu_listy SET podstawa_miesieczna = NULL WHERE lista_plac_id = ?", (lista,))
+    _adres_pracownika(cfg, conn, kontekst)
+
+    wynik = uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU
+    )
+
+    assert [w.ubezpieczony_id for w in wynik.wyniki] == [kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]]
+    assert [z.nazwisko for z in wynik.zablokowane] == ["Drugi"]
+    assert f"lista nr {lista}, umowa nr {jan}" in wynik.zablokowane[0].powod

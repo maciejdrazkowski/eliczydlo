@@ -33,7 +33,7 @@ from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
 from tests.test_place_lista import PESEL_PRACOWNIK
-from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
+from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem, zasiej_osobe_blokowana_ppk
 from tests.test_place_pit4r import _pola as _pola_pit4r
 from tests.test_place_pit4r import _rok_2026
 from tests.test_pit8ar_xml import _pola as _pola_pit8ar
@@ -228,6 +228,35 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     pliki = list((cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))
     assert len(pliki) == 1
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
+
+
+def test_wystaw_pit11_w_oknie_pokazuje_zablokowana_osobe_obok_wystawionej(qtbot, watek, monkeypatch):
+    """Okno wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a pozostała osoba dostaje plik."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zasiej_osobe_blokowana_ppk(cfg, conn, kontekst_testowy())
+        conn.execute(
+            "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+
+    ekran._wystaw_pit11()
+    _czekaj(qtbot, ekran)
+
+    werdykt = ekran._werdykt_wyniku.text()
+    assert "Wystawiono PIT-11: 1 plik(ów)." in werdykt
+    assert (
+        "Nie wystawiono PIT-11 dla Jan Drugi (PESEL 850202" + "•" * 5 + "): PIT-11 za 2026 r. dla tej osoby nie powstaje"
+        in werdykt
+    )
 
 
 def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, monkeypatch):
