@@ -15,10 +15,12 @@ wchodzą do K_15-K_20 jak sprzedaż."""
 
 from __future__ import annotations
 
+import calendar
 import json
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
 
@@ -45,8 +47,8 @@ class KorektyZakupu:
     """Korekty okresu, które zmieniają P_48 i ewidencję poza rejestrem (`rejestr_vat_*`).
 
     `wykluczone`: id `faktura_zakupu_id` zakupów tego okresu, których VAT nie wchodzi
-    do P_48 ani do ewidencji. `dopisane`: id zakupów z innego okresu, których VAT
-    wchodzi do P_48 tego okresu (korekta w miesiącu zmiany). Oba wylicza
+    do P_48 ani do ewidencji. `dopisane`: id zakupów, których VAT wchodzi do P_48 tego okresu
+    jako zbiorcza korekta K_44/K_45 (art. 91 ust. 7d), a nie jako wiersz faktury. Oba wylicza
     `uslugi.zwolnienie_vat.korekty_zakupu`; moduł JPK nie zna zasad utraty zwolnienia.
 
     `sprzedaz` i `zakup`: gotowe wiersze korekt tego okresu (ulga art. 89a, korekty art. 89b
@@ -656,6 +658,41 @@ def znacznik_zakupu(*, nr_ksef: str | None, bfk: bool, dokument_zakupu: str | No
     return "BFK" if bfk else None
 
 
+def _korekty_zakupu_dopisanych(okres: str, wiersze: list[sqlite3.Row]) -> list[WierszZakupu]:
+    """Zbiorcza korekta podatku naliczonego (art. 91 ust. 7d) za zakupy dopisane do P_48 okresu `okres`.
+
+    Objaśnienie 10 do rozporządzenia z 15.10.2019 (Dz.U. 2019 poz. 1988): korekty z art. 90a-90c i 91 ujmuje się
+    zbiorczo, osobno dla środków trwałych (K_44) i dla pozostałych towarów i usług (K_45). Wiersz to dowód WEW bez
+    kontrahenta; data to ostatni dzień okresu, w którym korekta wchodzi do deklaracji. Grupa bez VAT nie daje wiersza."""
+    grupy: dict[str, list[Decimal]] = {"k_44": [], "k_45": []}
+    for w in wiersze:
+        kwoty = _kwoty_zakupu(w)
+        if w["srodek_trwaly"]:
+            grupy["k_44"].append(kwoty.get("k_41", _ZERO))
+        else:
+            grupy["k_45"].append(kwoty.get("k_43", _ZERO))
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    koniec = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]).isoformat()
+    return [
+        WierszZakupu(
+            lp=0,
+            nr_dostawcy="BRAK",
+            nazwa_dostawcy="BRAK",
+            dowod_zakupu=f"KOREKTA-ART91-7D-{okres}",
+            data_zakupu=koniec,
+            data_wplywu=None,
+            nr_ksef=None,
+            dokument_zakupu="WEW",
+            imp=False,
+            srodek_trwaly=kolumna == "k_44",
+            kwoty={kolumna: sum(kwoty, _ZERO)},
+            znacznik="DI",
+        )
+        for kolumna, kwoty in grupy.items()
+        if kwoty
+    ]
+
+
 def zbierz(
     conn: sqlite3.Connection,
     okres: str,
@@ -935,10 +972,18 @@ def zbierz(
     wiersze_zakup = conn.execute(
         "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE ((r.okres = ? AND r.prawo_do_odliczenia != 'brak') OR r.faktura_zakupu_id IN "
-        "(SELECT value FROM json_each(?))) AND r.kasowa = 0 "
+        "WHERE r.okres = ? AND r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
         "ORDER BY r.faktura_zakupu_id",
-        (okres, json.dumps(sorted(korekty.dopisane))),
+        (okres,),
+    ).fetchall()
+    # Zakup dopisany do P_48 (art. 91 ust. 7d) był wpisany w swoim okresie, więc tutaj nie jest nowym zakupem:
+    # jego VAT idzie zbiorczo jako korekta K_44/K_45 (`_korekty_zakupu_dopisanych`), a nie jako wiersz faktury.
+    wiersze_dopisane = conn.execute(
+        "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.faktura_zakupu_id IN (SELECT value FROM json_each(?)) AND r.kasowa = 0 "
+        "ORDER BY r.faktura_zakupu_id",
+        (json.dumps(sorted(korekty.dopisane)),),
     ).fetchall()
     zakup: list[WierszZakupu] = []
     # Wiersze zakupu z WNT przemieszczenia otwierają ewidencję zakupu; lp nadaje się po kolei.
@@ -955,7 +1000,7 @@ def zbierz(
             "WHERE f.prawo_do_odliczenia_importu IS NULL"
         ).fetchall()
     }
-    for w in wiersze_zakup:
+    for w in (*wiersze_zakup, *wiersze_dopisane):
         if w["faktura_zakupu_id"] in bez_prawa_importu:
             fid = w["faktura_zakupu_id"]
             raise NieprawidloweDaneError(
@@ -987,6 +1032,9 @@ def zbierz(
                 faktura_zakupu_id=w["faktura_zakupu_id"],
             )
         )
+
+    for korekta_dopisana in _korekty_zakupu_dopisanych(okres, wiersze_dopisane):
+        zakup.append(replace(korekta_dopisana, lp=len(zakup) + 1))
 
     # Zakup na metodzie kasowej (art. 86 ust. 10e ustawy o VAT) wchodzi do ewidencji częściami z zapłat
     # w tym okresie. Oznaczenie MK to dowód nabycia dla takiego zakupu (TDowoduZakupu w XSD).

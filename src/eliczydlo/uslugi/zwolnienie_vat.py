@@ -1068,7 +1068,7 @@ def korekty_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> K
     Jedno źródło dla `jpk.dane.zbierz` (P_48 i ewidencja), pozycji skrzynki i tekstu
     VAT do zapłaty. Zakup sprzed utraty wyłącza się z własnego okresu, chyba że
     właściciel go ustalił i jego okres to miesiąc utraty. Ustalony zakup z wcześniejszego
-    okresu dopisuje się do P_48 miesiąca utraty: art. 91 ust. 7d, korekta w deklaracji
+    okresu dopisuje się do P_48 miesiąca utraty zbiorczo jako K_44/K_45 (`jpk.dane`): art. 91 ust. 7d, korekta w deklaracji
     za okres, w którym wystąpiła zmiana. Ustalony zakup `brak` z miesiąca utraty też się dopisuje:
     jego VAT był w koszcie KPiR, a rejestr nie niesie dla `brak` kwot, więc P_48 i korekta biorą go z tej listy."""
     sprzedaz, zakup = uslugi_korekty_vat.wiersze_okresu(conn, okres)

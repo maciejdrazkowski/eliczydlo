@@ -295,6 +295,16 @@ def test_ustalony_zakup_z_wczesniejszego_okresu_przechodzi_do_p48_miesiaca_utrat
     assert sierpien.dopisane == frozenset({z0})
     dane_okresu = jpk_dane.zbierz(conn, OKRES, korekty=sierpien)
     assert dane_okresu.p_48_podatek_naliczony == Decimal("805")
+    # Ewidencja: VAT Z0 (115) idzie zbiorczo w K_45 jako dowód WEW (art. 91 ust. 7d, objasnienie 10 do
+    # rozporzadzenia), a K_43 zostaje na zakupach sierpnia Z2 (460) i Z3 (230), bez wiersza Z0.
+    assert dane_okresu.k_43 == Decimal("690")
+    assert dane_okresu.k_45 == Decimal("115")
+    assert dane_okresu.p_45 == Decimal("115")
+    korekty_zakupu = [w for w in dane_okresu.zakup if "k_45" in w.kwoty]
+    assert len(korekty_zakupu) == 1
+    assert korekty_zakupu[0].dokument_zakupu == "WEW"
+    assert korekty_zakupu[0].faktura_zakupu_id is None
+    assert len(dane_okresu.zakup) == 3
     assert _pozycja_vat(cfg, conn, OKRES).kwota == Decimal("10695")
 
 
