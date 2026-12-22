@@ -11302,6 +11302,9 @@ def zapisz_call_off(
     data_wysylki: str,
     data_wprowadzenia: str,
     wartosc: str,
+    adres_magazynu: str,
+    opis: str,
+    ilosc: str,
 ) -> int:
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
     i strona."""
@@ -11315,6 +11318,9 @@ def zapisz_call_off(
         data_wysylki=data_wysylki,
         data_wprowadzenia=data_wprowadzenia,
         wartosc=wartosc,
+        adres_magazynu=adres_magazynu,
+        opis=opis,
+        ilosc=ilosc,
     )
 
 

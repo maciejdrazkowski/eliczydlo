@@ -857,6 +857,9 @@ def dodaj_call_off(
     data_wysylki: str = Form(""),
     data_wprowadzenia: str = Form(""),
     wartosc: str = Form(""),
+    adres_magazynu: str = Form(""),
+    opis: str = Form(""),
+    ilosc: str = Form(""),
 ) -> Response:
     """Wysyłka do magazynu call-off z Polski (art. 13h): ta sama funkcja co `rejestr-vat call-off dodaj`."""
     with otworz(request, EKRAN) as kon:
@@ -872,6 +875,9 @@ def dodaj_call_off(
                 data_wysylki=data_wysylki.strip(),
                 data_wprowadzenia=data_wprowadzenia.strip(),
                 wartosc=wartosc,
+                adres_magazynu=adres_magazynu.strip(),
+                opis=opis.strip(),
+                ilosc=ilosc.strip(),
             )
             return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
 

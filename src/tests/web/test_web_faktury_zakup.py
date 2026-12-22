@@ -711,6 +711,9 @@ def test_call_off_zapis_przejecie_i_rozliczenie_po_terminie(
         "data_wysylki": "2027-01-10",
         "data_wprowadzenia": "2027-01-10",
         "wartosc": "15000,00",
+        "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+        "opis": "pompy hydrauliczne",
+        "ilosc": "120 sztuk",
     }
     zapis = klient.post("/faktury-zakup/call-off", data=dane)
     assert zapis.status_code == 200, zapis.text
@@ -747,6 +750,9 @@ def _zapisz_call_off_na_stronie(klient, csrf_sesji, token: str):
             "data_wysylki": "2027-01-10",
             "data_wprowadzenia": "2027-01-10",
             "wartosc": "15000,00",
+            "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+            "opis": "pompy hydrauliczne",
+            "ilosc": "120 sztuk",
         },
     )
 

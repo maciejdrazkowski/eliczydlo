@@ -533,6 +533,9 @@ def zapisz_call_off(
     data_wysylki: str,
     data_wprowadzenia: str,
     wartosc: str,
+    adres_magazynu: str,
+    opis: str,
+    ilosc: str,
 ) -> int:
     """Wysyłka do magazynu call-off z Polski (art. 13h). Zwraca id wysyłki. Odmowy: `rejestr_vat.przemieszczenie`."""
     wysylka = rv_przemieszczenia.przygotuj_call_off(
@@ -542,6 +545,9 @@ def zapisz_call_off(
         data_wysylki=_data_przemieszczenia(data_wysylki, "Data wysyłki"),
         data_wprowadzenia=_data_przemieszczenia(data_wprowadzenia, "Data wprowadzenia do magazynu"),
         wartosc=parsuj_kwote(wartosc),
+        adres_magazynu=adres_magazynu,
+        opis=opis,
+        ilosc=ilosc,
     )
     with operacja(conn, kontekst):
         with transakcja(conn):

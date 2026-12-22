@@ -492,6 +492,10 @@ class CallOff:
     data_wprowadzenia: date
     termin: date
     wartosc: Decimal
+    #: Ewidencja z art. 109 ust. 11c: adres magazynu, opis i ilość towaru. Wysyłki sprzed migracji 0368 mają NULL.
+    adres_magazynu: str | None = None
+    opis: str | None = None
+    ilosc: str | None = None
 
 
 def przygotuj_call_off(
@@ -502,6 +506,9 @@ def przygotuj_call_off(
     data_wysylki: date,
     data_wprowadzenia: date,
     wartosc: Decimal,
+    adres_magazynu: str | None = None,
+    opis: str | None = None,
+    ilosc: str | None = None,
 ) -> CallOff:
     """Wysyłka do magazynu call-off (art. 13h ust. 2). Nabywca musi być znany z nazwy i numeru
     VAT UE w momencie wysyłki, a numer własny podatnika w tym samym kraju jest potrzebny, gdy
@@ -518,6 +525,14 @@ def przygotuj_call_off(
         raise _odmowa("Data wprowadzenia do magazynu nie może być wcześniejsza niż wysyłka.")
     if wartosc <= 0:
         raise _odmowa("Wartość (cena nabycia albo koszt wytworzenia) musi być większa od zera.")
+    adres = (adres_magazynu or "").strip()
+    opis_tekst = (opis or "").strip()
+    ilosc_tekst = (ilosc or "").strip()
+    if not adres or not opis_tekst or not ilosc_tekst:
+        raise _odmowa(
+            "Wysyłka do magazynu call-off wymaga adresu magazynu, opisu i ilości towaru: ewidencja z art. 109 ust. 11c "
+            "ustawy o VAT odsyła do art. 54a ust. 1 rozporządzenia 282/2011. Podaj wszystkie trzy."
+        )
     return CallOff(
         nazwa_nabywcy=nazwa,
         nr_vat_nabywcy=nr_nabywcy,
@@ -527,6 +542,9 @@ def przygotuj_call_off(
         data_wprowadzenia=data_wprowadzenia,
         termin=termin_przejecia(data_wprowadzenia),
         wartosc=_zaokr(wartosc),
+        adres_magazynu=adres,
+        opis=opis_tekst,
+        ilosc=ilosc_tekst,
     )
 
 
@@ -535,8 +553,8 @@ def zapisz_call_off(conn: sqlite3.Connection, wysylka: CallOff) -> int:
         """
         INSERT INTO rejestr_vat_call_off (
             nazwa_nabywcy, nr_vat_nabywcy, kraj, nr_vat_wlasny, data_wysylki,
-            data_wprowadzenia, termin_przejecia, wartosc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            data_wprowadzenia, termin_przejecia, wartosc, adres_magazynu, opis, ilosc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             wysylka.nazwa_nabywcy,
@@ -547,6 +565,9 @@ def zapisz_call_off(conn: sqlite3.Connection, wysylka: CallOff) -> int:
             wysylka.data_wprowadzenia.isoformat(),
             wysylka.termin.isoformat(),
             str(wysylka.wartosc),
+            wysylka.adres_magazynu,
+            wysylka.opis,
+            wysylka.ilosc,
         ),
     )
     return wymagany_lastrowid(cur)

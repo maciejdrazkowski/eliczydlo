@@ -26,4 +26,15 @@ ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN ilosc TEXT
 
 ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN wylaczenie_id INTEGER REFERENCES rejestr_vat_przemieszczenie (id);
 
+-- Ewidencja magazynu call-off (uwaga R006#11): adres magazynu, opis i ilość towaru (art. 109 ust. 11c ustawy
+-- o VAT, art. 54a ust. 1 rozporządzenia 282/2011). Wysyłki zapisane przed migracją mają NULL: program ich nie uzupełnia.
+ALTER TABLE rejestr_vat_call_off ADD COLUMN adres_magazynu TEXT
+    CHECK (adres_magazynu IS NULL OR length(trim(adres_magazynu)) > 0);
+
+ALTER TABLE rejestr_vat_call_off ADD COLUMN opis TEXT
+    CHECK (opis IS NULL OR length(trim(opis)) > 0);
+
+ALTER TABLE rejestr_vat_call_off ADD COLUMN ilosc TEXT
+    CHECK (ilosc IS NULL OR length(trim(ilosc)) > 0);
+
 COMMIT;

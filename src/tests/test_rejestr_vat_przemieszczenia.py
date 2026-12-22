@@ -111,6 +111,9 @@ def _wysylka(cfg, conn, **kwargs):
         "data_wysylki": "2027-01-10",
         "data_wprowadzenia": "2027-01-10",
         "wartosc": "15000,00",
+        "adres_magazynu": "Lagerstrasse 1, 10115 Berlin",
+        "opis": "pompy hydrauliczne",
+        "ilosc": "120 sztuk",
     }
     return uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
 
@@ -752,7 +755,9 @@ def test_cli_call_off_dodaj_i_wdt_po_terminie(repo):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
 
     assert main(argumenty + ["rozlicz", "--id", "1", "--na-dzien", "2028-01-11"]) == 0
     conn = db.polacz(repo / "dane" / "k.db")
@@ -770,7 +775,9 @@ def test_cli_call_off_lista_pokazuje_otwarta_wysylke_i_pusta_po_rozliczeniu(repo
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     # Lista czyta wysyłki otwarte: wysyłka z 10.01.2027 ma termin 12 miesięcy (10.01.2028), WDT dnia następnego.
@@ -792,7 +799,9 @@ def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     assert main(argumenty + ["przejecie", "--id", "1", "--data", "2027-06-30"]) == 0
@@ -804,7 +813,9 @@ def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     # Złoty przypadek: wróciło 4 000 zł z 15 000 zł. Wysyłka zostaje na liście z pozostałą kwotą 11 000 zł.
@@ -1053,7 +1064,9 @@ def test_cli_call_off_anuluj_zdejmuje_wysylke_z_listy(repo, capsys):
     argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
     assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
                              "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
-                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00"]) == 0
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
     capsys.readouterr()
 
     assert main(argumenty + ["anuluj", "--id", "1", "--powod", "zły nabywca"]) == 0
@@ -1205,3 +1218,42 @@ def test_cli_wylaczenie_opis_powrot_ustanie_i_lista(repo, capsys):
     assert main(argumenty + ["wylaczenie", "ustanie", "--dowod", "WEW/2027/0001", "--data", "2027-03-10",
                              "--nr-vat-ue", "DE123456789"]) == 1
     assert "ma już powrót" in capsys.readouterr().out
+
+
+# --- Ewidencja call-off: adres magazynu, opis i ilość (uwaga R006#11) ----------------------
+
+
+def test_wysylka_call_off_bez_adresu_opisu_albo_ilosci_to_odmowa_bez_zapisu(tmp_path):
+    """Ewidencja z art. 109 ust. 11c odsyła do art. 54a ust. 1 rozporządzenia 282/2011: adres magazynu, opis
+    i ilość towaru. Brak którejkolwiek to odmowa bez wiersza i bez wartości domyślnej."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    try:
+        for brak in ("adres_magazynu", "opis", "ilosc"):
+            with pytest.raises(NieprawidloweDaneError, match="wymaga adresu magazynu, opisu i ilości towaru"):
+                _wysylka(cfg, conn, **{brak: ""})
+        assert _liczba(conn, "rejestr_vat_call_off") == 0
+    finally:
+        conn.close()
+
+
+def test_wysylka_call_off_zapisuje_adres_opis_i_ilosc(tmp_path):
+    """Wysyłka 15 000,00 zł z adresem, opisem i ilością zapisuje się w wierszu; kwota zostaje 15000.00."""
+    cfg, conn = _baza_z_profilem_vat(tmp_path, "czynny")
+    try:
+        id_wysylki = _wysylka(cfg, conn)
+        wiersz = conn.execute(
+            "SELECT adres_magazynu, opis, ilosc, wartosc FROM rejestr_vat_call_off WHERE id = ?", (id_wysylki,)
+        ).fetchone()
+        assert tuple(wiersz) == ("Lagerstrasse 1, 10115 Berlin", "pompy hydrauliczne", "120 sztuk", "15000.00")
+    finally:
+        conn.close()
+
+
+def test_cli_call_off_dodaj_bez_opisu_to_odmowa(repo, capsys):
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--ilosc", "120 sztuk"]) == 1
+    assert "wymaga adresu magazynu, opisu i ilości towaru" in capsys.readouterr().out

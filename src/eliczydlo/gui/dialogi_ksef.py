@@ -998,12 +998,21 @@ class CallOffDialog(QDialog):
         self._data_wprowadzenia.setPlaceholderText("RRRR-MM-DD: wprowadzenie do magazynu (start terminu)")
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        self._adres_magazynu = QLineEdit()
+        self._adres_magazynu.setPlaceholderText("adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("opis towaru wysyłanego do magazynu")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
         formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Adres magazynu", self._adres_magazynu)
+        formularz.addRow("Opis towaru", self._opis)
+        formularz.addRow("Ilość towaru", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -1023,6 +1032,9 @@ class CallOffDialog(QDialog):
             "data_wysylki": self._data_wysylki.text().strip(),
             "data_wprowadzenia": self._data_wprowadzenia.text().strip(),
             "wartosc": self._wartosc.text(),
+            "adres_magazynu": self._adres_magazynu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 

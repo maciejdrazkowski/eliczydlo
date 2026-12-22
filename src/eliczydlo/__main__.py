@@ -9573,6 +9573,9 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
             data_wysylki=args.data_wysylki,
             data_wprowadzenia=args.data_wprowadzenia,
             wartosc=args.wartosc,
+            adres_magazynu=args.adres_magazynu,
+            opis=args.opis,
+            ilosc=args.ilosc,
         )
         wysylka = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -20567,6 +20570,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-wprowadzenia", required=True, metavar="YYYY-MM-DD", help="dzień wprowadzenia do magazynu (start terminu)"
     )
     call_off_dodaj.add_argument("--wartosc", required=True, metavar="KWOTA", help="cena nabycia albo koszt wytworzenia")
+    call_off_dodaj.add_argument(
+        "--adres-magazynu", default="", help="adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)"
+    )
+    call_off_dodaj.add_argument("--opis", default="", help="opis towaru wysyłanego do magazynu")
+    call_off_dodaj.add_argument("--ilosc", default="", help="ilość towaru wysyłanego do magazynu")
     call_off_przejecie = call_off_sub.add_parser(
         "przejecie",
         help="nabywca przejął towar z magazynu, całość albo część (WDT z art. 13 ust. 1 wykazuje się fakturą)",
