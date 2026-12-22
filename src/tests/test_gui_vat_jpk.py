@@ -1176,7 +1176,7 @@ def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_de
         p_62_do_przeniesienia=Decimal("0"),
     )
     okno = PotwierdzenieWysylkiJPKDialog(
-        "2026-09", dane, "test", forma_prawna="jdg", z_deklaracja=z_deklaracja
+        "2026-09", dane, "test", forma_prawna="jdg", rodzaj="JPK_V7M", z_deklaracja=z_deklaracja
     )
     qtbot.addWidget(okno)
 
@@ -1184,6 +1184,36 @@ def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_de
     if z_deklaracja:
         assert "Do zapłaty (P_51): 80,00 zł" in tresc
     assert ("To jest KOREKTA" in tresc) is korekta
+
+
+@pytest.mark.parametrize("rodzaj", ["JPK_V7M", "JPK_V7K"])
+def test_potwierdzenie_nazywa_plik_z_metody_i_mowi_przyszlym_czasem(qtbot, rodzaj):
+    """Przed wysyłką na bramkę testową potwierdzenie nazywa plik metodą okresu (tytuł, zdanie i przycisk), a zdanie
+    może mieć tylko czas przyszły: wysyłka dopiero pójdzie. Atrapa `DaneOkresuJPK` jak w teście korekty; za
+    kwartał (V7K) plik za miesiąc 1 albo 2 nie niesie deklaracji, więc `z_deklaracja=False`."""
+    from types import SimpleNamespace
+
+    dane = SimpleNamespace(
+        cel_zlozenia=1,
+        p_38_podatek_nalezny=Decimal("230.00"),
+        p_48_podatek_naliczony=Decimal("150.00"),
+        p_51_do_zaplaty=Decimal("80.00"),
+        zwrot_termin=None,
+        p_54_zwrot=Decimal("0"),
+        p_62_do_przeniesienia=Decimal("0"),
+    )
+    okno = PotwierdzenieWysylkiJPKDialog(
+        "2026-09", dane, "test", forma_prawna="jdg", rodzaj=rodzaj, z_deklaracja=(rodzaj == "JPK_V7M")
+    )
+    qtbot.addWidget(okno)
+
+    assert okno.windowTitle() == f"Potwierdź wysyłkę {rodzaj} do e-bramki"
+    assert okno.przycisk_potwierdz.text() == f"Wyślij {rodzaj}"
+    teksty = " ".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+    assert f"wysyłka pójdzie na bramkę testową MF i nie będzie złożeniem deklaracji {rodzaj}." in teksty
+    assert "poszła" not in teksty
+    drugi = "JPK_V7K" if rodzaj == "JPK_V7M" else "JPK_V7M"
+    assert drugi not in teksty
 
 
 def test_kwartalna_generacja_i_wysylka_v7k_z_okna(

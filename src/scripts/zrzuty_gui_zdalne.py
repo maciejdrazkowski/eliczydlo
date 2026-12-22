@@ -361,6 +361,13 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
     # ekran VAT i JPK pokazuje rejestry (odczyt z bazy fikcyjnej firmy).
     conn = db.polacz(sciezka_bazy)
     try:
+        # Nazwa pliku idzie z metody podatnika za okres, tak jak na ekranie VAT i JPK: nie z domyślnika.
+        metoda = polecenia.stan_metody_jpk(
+            cfg_serwera,
+            conn,
+            OKRES,
+            kontekst=Kontekst.nowy(entity_id=cfg_serwera.firma_nip, source="cli", reason="zrzuty: metoda JPK"),
+        )
         dane = polecenia.pobierz_dane_okresu_jpk(
             cfg_serwera,
             conn,
@@ -369,8 +376,10 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
         )
     finally:
         conn.close()
+    if metoda != "miesieczna":
+        raise RuntimeError(f"Zrzut potwierdzenia wysyłki za {OKRES} obsługuje metodę miesięczną, profil daje {metoda!r}.")
     dialog = PotwierdzenieWysylkiJPKDialog(
-        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna
+        OKRES, dane, stan.ksef_srodowisko, parent=okno, forma_prawna=cfg_serwera.forma_prawna, rodzaj="JPK_V7M"
     )
     dialog.show()
     _mieli(30)

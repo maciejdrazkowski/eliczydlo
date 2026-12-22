@@ -675,7 +675,7 @@ def test_dialog_jpk_pokazuje_jedyny_tryb_i_zastrzezenie_formy(qtbot, forma):
         p_39_nadwyzka_z_poprzedniej=Decimal("0.00"),
     )
     dialog = PotwierdzenieWysylkiJPKDialog(
-        "2026-03", dane, "test", forma_prawna=forma
+        "2026-03", dane, "test", forma_prawna=forma, rodzaj="JPK_V7M"
     )
     qtbot.addWidget(dialog)
     obecne = [
@@ -706,12 +706,15 @@ def test_dialog_jpk_nazywa_bramke_mf_zamiast_ksef(qtbot, srodowisko):
         zakup=(),
         p_39_nadwyzka_z_poprzedniej=Decimal("0.00"),
     )
-    dialog = PotwierdzenieWysylkiJPKDialog("2026-03", dane, srodowisko, forma_prawna="jdg")
+    dialog = PotwierdzenieWysylkiJPKDialog("2026-03", dane, srodowisko, forma_prawna="jdg", rodzaj="JPK_V7M")
     qtbot.addWidget(dialog)
     teksty = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel))
     assert "KSeF" not in teksty
     if srodowisko == "test":
         assert "Środowisko TEST, bez mocy złożenia" in teksty
+        # Przed wysyłką zdanie idzie w czasie przyszłym: wysyłka dopiero pójdzie, a nie została wysłana.
+        assert "wysyłka pójdzie na bramkę testową MF i nie będzie złożeniem deklaracji JPK_V7M." in teksty
+        assert "poszła" not in teksty
         assert "NIEODWRACALNA" not in teksty
     else:
         assert "NIEODWRACALNA" in teksty

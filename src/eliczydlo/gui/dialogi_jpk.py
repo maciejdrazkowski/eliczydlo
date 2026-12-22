@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 from eliczydlo.jpk.dane import ZWROTY_NADWYZKI, DaneOkresuJPK
-from eliczydlo.uslugi.jpk import UWAGA_SRODOWISKO_TEST
 
 #: (kod, etykieta) — tryby `jpk.bramka.TrybAutoryzacji`. Na dziś jeden:
 #: dane autoryzujące osoby fizycznej.
@@ -58,6 +57,15 @@ _TRYBY_AUTORYZACJI: tuple[tuple[str, str], ...] = (
 #: Zdanie pod listą trybów, gdy podmiot NIE jest osobą fizyczną. Mówi to
 #: samo, co odmowa `sprawdz_tryb_autoryzacji`, tylko ZANIM właściciel
 #: potwierdzi wysyłkę — i mówi, czym się autoryzować zamiast tego.
+def _uwaga_bramki_testowej(rodzaj: str) -> str:
+    """Zdanie przed wysyłką na bramkę testową. Czas przyszły: wysyłka dopiero pójdzie, a napis po wysyłce
+    mówi o wyniku (`uslugi.jpk.UWAGA_SRODOWISKO_TEST`). Nazwa pliku idzie z metody okresu, nie z domyślnika."""
+    return (
+        "Środowisko TEST, bez mocy złożenia: wysyłka pójdzie na bramkę testową MF "
+        f"i nie będzie złożeniem deklaracji {rodzaj}."
+    )
+
+
 _BEZ_DANYCH_AUTORYZUJACYCH = (
     "Dane autoryzujące (NIP + dane z PIT) nie istnieją dla podmiotu innego "
     "niż osoba fizyczna — spółka PIT-u nie składa. Autoryzacja spółki to "
@@ -83,8 +91,9 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         #: Rodzaj pliku w treści potwierdzenia: JPK_V7M albo JPK_V7K
         #: (podatnik kwartalny, art. 99 ust. 2 ustawy o VAT). `DaneOkresuJPK`
         #: są w obu przypadkach tym samym typem, więc rodzaj nie wynika z
-        #: `dane` — przychodzi od wołającego, który zna metodę podatnika.
-        rodzaj: str = "JPK_V7M",
+        #: `dane` — przychodzi od wołającego, który zna metodę podatnika. BEZ wartości domyślnej: domyślnik
+        #: nazwałby plik kwartalnika jako miesięczny (ten sam powód co `forma_prawna`).
+        rodzaj: str,
         #: Czy plik NIESIE deklarację (P_38/P_48/P_51/P_62). Zawsze prawda
         #: dla V7M; dla V7K prawda tylko za miesiąc 3 kwartału — plik za
         #: miesiące 1 i 2 kwartału ma samą ewidencję (art. 99 ust. 2
@@ -125,9 +134,11 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
                 "Deklaracja kwartalna z kwotami P_38/P_48/P_51 pójdzie w pliku za "
                 "ostatni miesiąc kwartału."
             )
+        if rodzaj not in ("JPK_V7M", "JPK_V7K"):
+            raise ValueError(f"Nieznany rodzaj pliku JPK: {rodzaj!r}")
         skutki += f"\nŚrodowisko: {srodowisko.upper()}"
         if srodowisko == "test":
-            skutki += f"\n{UWAGA_SRODOWISKO_TEST}"
+            skutki += f"\n{_uwaga_bramki_testowej(rodzaj)}"
         else:
             skutki += "\nWysyłka do e-bramki JPK_VAT jest NIEODWRACALNA — idzie do urzędu."
         super().__init__(
