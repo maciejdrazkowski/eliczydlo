@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import httpx
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.jpk import bramka, szyfrowanie
+from eliczydlo.jpk import bramka, metadane, szyfrowanie
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
@@ -143,6 +144,22 @@ class AtrapaBramki:
 
     def metody_i_sciezki(self) -> list[tuple[str, str]]:
         return [(metoda, httpx.URL(url).path) for metoda, url, _, _ in self.wywolania]
+
+
+def _podsluchaj_dane_autoryzujace(monkeypatch) -> list[tuple[int, object]]:
+    """Zapisuje `(rok_skladania, dane)` z każdego wywołania bramki. AuthData jest
+    szyfrowane kluczem AES, którego test nie zna, więc sprawdzana jest ta sama
+    instancja DaneAutoryzujace, z której `init_upload_z_paczki` buduje AuthData."""
+    zebrane: list[tuple[int, object]] = []
+    oryginalna = metadane.dane_autoryzujace_z_konfiguracji
+
+    def podsluch(cfg, rok_skladania):
+        dane = oryginalna(cfg, rok_skladania)
+        zebrane.append((rok_skladania, dane))
+        return dane
+
+    monkeypatch.setattr(metadane, "dane_autoryzujace_z_konfiguracji", podsluch)
+    return zebrane
 
 
 @pytest.fixture(autouse=True)
@@ -452,9 +469,12 @@ def test_tryb_autoryzacji_domyslny_to_dane_autoryzujace(tmp_path):
     assert wynik.przetworzone is True
 
 
-def test_rok_skladania_wybiera_kwote_ze_znania_za_rok_minus_dwa(tmp_path):
-    """`rok_skladania` decyduje, z którego zeznania brana jest kwota
-    (N-2). Dla 2027 to kwota_przychodu_2025."""
+def test_rok_skladania_wybiera_kwote_ze_znania_za_rok_minus_dwa(tmp_path, monkeypatch):
+    """`rok_skladania` decyduje, z którego zeznania brana jest kwota (N-2).
+    Ręcznie: 2027 - 2 = 2025, więc Kwota w AuthData to 26000.00 (kwota_przychodu_2025).
+    Config ma też kwota_przychodu_2024 = 24500.00: gdyby bramka zignorowała rok
+    i wzięła 2026 - 2 = 2024, asercje poniżej padną."""
+    zebrane = _podsluchaj_dane_autoryzujace(monkeypatch)
     atrapa = AtrapaBramki(
         statusy=[httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_XML.decode()})]
     )
@@ -468,6 +488,9 @@ def test_rok_skladania_wybiera_kwote_ze_znania_za_rok_minus_dwa(tmp_path):
             rok_skladania=2027,
         )
 
+    assert [rok for rok, _ in zebrane] == [2027]
+    dane = zebrane[0][1]
+    assert ET.fromstring(dane.xml()).findtext(".//{*}Kwota") == "26000.00"
     assert wynik.przetworzone is True
 
 
