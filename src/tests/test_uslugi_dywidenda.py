@@ -920,7 +920,7 @@ def test_dwa_okresy_konczace_sie_w_2026_maja_osobne_limity_zaliczek(spolka):
 
 def test_bez_ksiag_suma_zaliczek_idzie_po_wpisanym_roku(spolka):
     """Bez ksiąg koniec roku to 31.12 wpisanego roku, więc suma idzie po numerze roku. Zaliczka 10 000 zł za 2026
-    przechodzi, 0,01 zł więcej za 2026 odmawia (10 000,01 zł ponad połowę 20 000 zł), a 10 000 zł za 2027 przechodzi,
+    przechodzi, 0,01 zł więcej za 2026 odmawia (razem 10 000,01 zł, a połowa podstawy 20 000 zł to 10 000 zł), a 10 000 zł za 2027 przechodzi,
     bo to inny rok. Odmowa nie dopisuje zdania o okresie, bo okresu nie ma."""
     cfg, conn = spolka
     zaliczka = dict(
@@ -945,7 +945,8 @@ def test_bez_ksiag_suma_zaliczek_idzie_po_wpisanym_roku(spolka):
 def test_zaliczka_zapisana_przed_okresem_liczy_sie_do_limitu_po_jego_zalozeniu(spolka):
     """Zaliczka 10 000 zł za 2026 z uchwałą 15.03.2027 zapisana, zanim założono okres 1.07.2026 do 30.06.2027: bez
     ksiąg liczy się po roku. Po założeniu okresu wiersz trafia w ten okres (uchwała w nim, rok 2026 zaczyna go).
-    Druga zaliczka 10 000 zł za 2027 z tą samą uchwałą to odmowa: 20 000 zł ponad połowę 20 000 zł."""
+    Druga zaliczka 10 000 zł za 2027 z tą samą uchwałą to odmowa: razem 20 000 zł, a połowa podstawy 20 000 zł to
+    10 000 zł."""
     cfg, conn = spolka
     zaliczka = dict(
         rodzaj="zaliczka", dzien_dywidendy=None, podstawa_zaliczki=Decimal("20000"), kwota=Decimal("10000"),
