@@ -39,7 +39,8 @@ from eliczydlo import __version__
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.gui.watek_zdalny import Potwierdzone, WatekZdalny
+from eliczydlo.gui.watek_bazy import _Zadanie
+from eliczydlo.gui.watek_zdalny import Potwierdzone, WatekZdalny, _Wywolanie
 from eliczydlo.klienci import polecenia, sesja, zdalne
 from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.klienci.polecenia import PodmiotRejestru
@@ -461,7 +462,9 @@ class WatekZdalnyTestowy(WatekZdalny):
             self._obserwator.close()
             self._obserwator = None
 
-    def _wykonaj_na_serwerze(self, wywolanie: Any, zadanie: Any, *, wersja_kopii: str | None) -> Any:
+    def _wykonaj_na_serwerze(
+        self, wywolanie: _Wywolanie, zadanie: _Zadanie, *, wersja_kopii: str | None, command_id: str | None
+    ) -> Any:
         """Klient HTTP, który test wstrzyknął ekranowi, jest klientem serwera
         testowego (prawdziwy serwer ma własnego); okno go nie wysyła."""
         opis = zdalne.ZAPISY.get(wywolanie.nazwa)
@@ -472,7 +475,9 @@ class WatekZdalnyTestowy(WatekZdalny):
             klient = klient if wartosc is None else wartosc
         self.lacze.klient_http = klient
         try:
-            return super()._wykonaj_na_serwerze(replace(wywolanie, kwargs=nazwane), zadanie, wersja_kopii=wersja_kopii)
+            return super()._wykonaj_na_serwerze(
+                replace(wywolanie, kwargs=nazwane), zadanie, wersja_kopii=wersja_kopii, command_id=command_id
+            )
         finally:
             self.lacze.klient_http = None
 
