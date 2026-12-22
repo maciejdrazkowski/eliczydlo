@@ -578,10 +578,9 @@ def probne_odtworzenie(
     # które (`db.zapewnij_baze_nie_wyprzedzila_programu`) już uznał za
     # jedyny wiarygodny znacznik „czym to jest policzone" — `__version__`
     # (`eliczydlo/__init__.py`) NIE nadaje się do tego porównania: to
-    # ręcznie wpisany napis, niepodbijany od commitu szkieletu 
-    # dziś wciąż "0.1.0" mimo 31 zastosowanych migracji (zmierzone `git
-    # log`, nie założone). Migracje na dysku tej instalacji, nie ta stała,
-    # są prawdą o tym, co program NAPRAWDĘ zna.
+    # ręcznie wpisany napis, podbijany przy wydaniu, a nie przy każdej
+    # migracji, więc rozjeżdża się z bazą między wydaniami. Migracje na dysku
+    # tej instalacji, nie ta stała, są prawdą o tym, co program NAPRAWDĘ zna.
     znane_tej_instalacji = {
         plik.stem for plik in core_db.dostepne_migracje(katalog_migracji_znanych)
     }
