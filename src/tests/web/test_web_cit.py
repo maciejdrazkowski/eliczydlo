@@ -517,6 +517,7 @@ def test_pobierz_xml_cit8_zly_skrot_to_400(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 0
 
 
+@SPOLKA
 @pokrywa_mutacje("zapisz_kurs_roku_art38ae_cit")
 def test_kurs_art38ae_na_stronie_zleca_zadanie_do_kolejki(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
