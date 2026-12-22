@@ -4716,8 +4716,8 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
             blokady,
             _umowa_pit11(conn, ekwiwalent.umowa_id),
             "place.ekwiwalent",
-            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop z listy nr {ekwiwalent.lista_plac_id}, "
-            f"umowa nr {ekwiwalent.umowa_id} "
+            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop (lista nr {ekwiwalent.lista_plac_id}, "
+            f"umowa nr {ekwiwalent.umowa_id}) "
             "zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, 12 razy za wysoko). "
             "Zatwierdzonej listy program nie przelicza.",
         )
