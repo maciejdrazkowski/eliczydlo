@@ -200,6 +200,36 @@ def test_rezygnacja_daje_informacje_do_28_02_2027_w_skrzynce(tmp_path, conn, kon
     assert "30.06.2026" in terminy[0][1]
 
 
+def test_zlecenie_studenta_do_26_z_uczestnictwem_odmowa(tmp_path, conn, kontekst):
+    """R125#4: student do 26 lat na zleceniu nie podlega obowiązkowo emerytalnemu ani rentowemu (art. 6 ust. 4
+    u.s.u.s.), więc nie ma składek, od których liczy się PPK (ustawa o PPK, art. 2 ust. 1 pkt 18 lit. d). Uczestnictwo
+    jest odmowa z kodem place.ppk i nic nie zapisuje się w kartotece. Data urodzenia 15.06.2005, więc wiek 20 lat
+    przy oswiadczeniu z 1.01.2026."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zapisz_umowe_placowa(
+            _cfg(tmp_path),
+            conn,
+            kontekst=kontekst,
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel="05261500209",
+            rodzaj="umowa_zlecenia",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu=None,
+            kup="procent20",
+            pit2=False,
+            ppk="uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu=None,
+            oswiadczenie="student_do_26",
+            oswiadczenie_data_tekst="2026-01-01",
+        )
+    assert blad.value.kod == "place.ppk"
+    assert kartoteka.lista_umow(conn) == []
+
+
 def test_bez_rezygnacji_brak_informacji_w_skrzynce(tmp_path, conn, kontekst):
     _zapisz(_cfg(tmp_path), conn, kontekst)
     assert skrzynka._terminy_ppk(conn) == []
