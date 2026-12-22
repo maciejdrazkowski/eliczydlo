@@ -299,6 +299,9 @@ def _widok(
                 }
         if widok["wysylka_dotyczy"]:
             widok["srodowisko"] = srodowisko_wysylki_jpk(kon.cfg)
+            # Dane autoryzujące są tylko dla osoby fizycznej (`jpk.bramka.sprawdz_tryb_autoryzacji`): dla spółki
+            # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
+            widok["osoba_fizyczna"] = kon.cfg.forma_prawna == "jdg"
         if uzgodnienie:
             raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
             widok["raport"] = raport.tekst_raportu()
