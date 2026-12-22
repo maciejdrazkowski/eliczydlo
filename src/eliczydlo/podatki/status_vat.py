@@ -151,10 +151,10 @@ def ustal_spolki(
     obowiazuje_od: date,
     status_vat: str,
     podstawa: str,
-    czestotliwosc_jpk: str | None,
-    metoda_kasowa: bool | None,
+    czestotliwosc_jpk: str | None = None,
+    metoda_kasowa: bool | None = None,
 ) -> int:
-    """Zapisuje kartotekę statusu VAT społki obowiązującą od `obowiazuje_od`
+    """Zapisuje kartotekę statusu VAT spółki obowiązującą od `obowiazuje_od`
     i zwraca jej `id`. Otwarta poprzednia zostaje DOMKNIĘTA dniem
     poprzedzającym, nie nadpisana: rok zamknięty ma zostać przy statusie,
     który wtedy obowiązywał.
@@ -215,9 +215,9 @@ def popraw_spolki(
     obowiazuje_od: date,
     status_vat: str,
     podstawa: str,
-    czestotliwosc_jpk: str | None,
-    metoda_kasowa: bool | None,
     powod: str,
+    czestotliwosc_jpk: str | None = None,
+    metoda_kasowa: bool | None = None,
     nowy_od: date | None = None,
 ) -> int:
     """Poprawia status i podstawę wpisu kartoteki spółki, którego okres zaczyna się
