@@ -45,11 +45,22 @@ CREATE TABLE IF NOT EXISTS wyciag_pozycja_przypisanie (
     pozycja_id INTEGER NOT NULL REFERENCES wyciag_pozycja (id),
     faktura_sprzedazy_id INTEGER NOT NULL REFERENCES faktura_sprzedazy (id),
     kwota_grosze INTEGER NOT NULL CHECK (kwota_grosze > 0),
+    entity_id TEXT NOT NULL DEFAULT '',
     UNIQUE (pozycja_id, faktura_sprzedazy_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_wyciag_pozycja_przypisanie_faktura
     ON wyciag_pozycja_przypisanie (faktura_sprzedazy_id);
+
+-- Znacznik podmiotu jak w migracjach 0031 i 0034: wiersz zapisany bez `entity_id` dostaje go od podmiotu.
+CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_przypisanie_entity_id
+AFTER INSERT ON wyciag_pozycja_przypisanie
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE wyciag_pozycja_przypisanie
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
 
 CREATE TRIGGER IF NOT EXISTS trg_wyciag_pozycja_przypisanie_suma
 BEFORE INSERT ON wyciag_pozycja_przypisanie
