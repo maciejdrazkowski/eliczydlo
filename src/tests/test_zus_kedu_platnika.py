@@ -54,7 +54,7 @@ from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
+from eliczydlo.podatki import rejestr_regul, skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import inicjacja
@@ -1211,12 +1211,22 @@ def test_potwierdzenie_nie_zastepuje_umowy_za_miesiac_naleznosci(tmp_path, conn,
     assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2026-12").exists()
 
 
-def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst):
+def test_jdg_z_umowa_styczen_z_lista_idzie_zwykla_droga(tmp_path, conn, kontekst, monkeypatch):
     # Płaca za grudzień (lista 12/2026) wypłacona 10.01.2027: DRA za styczeń bierze ją z listy, bez potwierdzenia.
     # Sprawdzana jest droga danych (`do_pliku=False`): plik za styczeń wymaga zamkniętego roku 2026 dla rocznej
     # składki zdrowotnej, a ten test go nie zamyka. Liczy się tylko to, że lista wchodzi, a odmowy brak listy nie ma.
     # Właściciel deklaruje 6019,80: tyle wynosi najniższa podstawa w 2027 r. (60 % z 10 033,00), a w 2026 r. wolno ją
     # zadeklarować, bo jest wyższa od 5652,00.
+    # Ustawy budżetowej na 2027 w programie nie ma, więc program nie zna FP ani FS za 2027 i słusznie odmawia.
+    # Scena podstawia stawki FP, FS i FGŚP z 2026 na 2027 (jak `rejestr_2027` w test_place_dzielo_bez_tytulu.py);
+    # sprawdza ona drogę listy, a nie kwotę FP.
+    kopie = tuple(
+        dataclasses.replace(regula, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+        for regula in rejestr_regul.REGULY
+        if regula.klucz in (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA, rejestr_regul.FGSP_STAWKA)
+        and regula.obowiazuje(date(2026, 12, 31))
+    )
+    monkeypatch.setattr(rejestr_regul, "REGULY", rejestr_regul.REGULY + kopie)
     _profil_liniowy(conn)
     cfg = _cfg(tmp_path, forma="jdg")
     _wlasciciel_jdg(conn, podstawa="6019.80")
