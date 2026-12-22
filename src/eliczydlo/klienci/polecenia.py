@@ -6497,7 +6497,7 @@ def ustaw_walute_rachunku(
     kontekst: Kontekst,
 ) -> None:
     """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
-    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znaną walutę usługa zmienia tylko przy rachunku bez pozycji i wyciągu."""
     del cfg
     uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
@@ -8145,6 +8145,18 @@ def pobierz_propozycje_bankowe(
     składkowym albo regule tytułu, sygnatura jednolita z resztą
     wątku roboczego."""
     return uslugi_bank.propozycje_wpisow(cfg, conn, okres=okres)
+
+
+def pobierz_pominiete_propozycje_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[bank_reguly.PominietaPozycja, ...]:
+    """Czysty odczyt pozycji, których propozycji nie ma przez rachunek bez złotych, z powodem
+    (`uslugi.bank.pominiete_propozycje_wpisow`)."""
+    return uslugi_bank.pominiete_propozycje_wpisow(cfg, conn, okres=okres)
 
 
 def pobierz_decyzje_propozycji_bankowe(

@@ -5,6 +5,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Bank, propozycje: pozycja, która pasowałaby do propozycji, ale jej rachunek własny nie jest w kartotece albo nie ma waluty PLN, nie znika bez słowa. Okno, strona i `bank propozycje lista` pokazują ją z powodem (np. brak rachunku w kartotece, waluta EUR).
+- Bank, rozrachunki: korekta faktury walutowej zapłaconej na rachunek w innej walucie zostaje osobną pozycją w swojej walucie, a faktura znika z listy. Wcześniej korekta znikała z listy i z prognozy gotówki.
+- Bank, rozrachunki: wpłata ponad należność po korekcie zmniejszającej pokazuje kwotę do zwrotu (np. FV 1000 zł, wpłata 900 zł, korekta -300 zł daje 200 zł do zwrotu), a nie całą korektę. Ta sama kwota idzie do prognozy gotowki.
+- Bank: walutę rachunku można zmienić (okno, strona, `bank rachunek ustaw-walute`), gdy rachunek nie ma jeszcze pozycji ani wyciągu. Z pozycjami albo wyciągiem odmowa mówi, dlaczego. Ta sama usługa obsługuje reaktywację nieaktywnego rachunku w innej walucie.
+- Bank: dwie identyczne operacje bez salda w jednym pliku nie giną przez wspólny klucz, także gdy mają tę samą referencję banku. Druga dostaje numer kolejny, a ponowny import nic nie dopisuje.
+- Bank: ponowny import wyciągu zapisanego starszym parserem nie dubluje pozycji. Rozpoznawane są wiersze z rachunkiem z ukośnikiem albo walutą, opisem z łamaniem linii `:86:` i pustym kontrahentem. Dwie identyczne operacje z jednego pliku nadal dają dwie pozycje.
 - Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
 - Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
 - Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
