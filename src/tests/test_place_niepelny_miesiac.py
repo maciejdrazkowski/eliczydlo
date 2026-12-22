@@ -22,7 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, czas_pracy_tak, oznacz_podmiot
 
 PESEL_PRACOWNIKA = "85122000017"  # 1985-12-20, mężczyzna
 
@@ -272,6 +272,35 @@ def test_polowa_etatu_minimum_za_okres_mnozy_sie_przez_wymiar(tmp_path, conn, ko
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1321,65", dni_przepracowane_tekst="15")
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
+
+
+def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path, conn, kontekst):
+    # Umowa od 15 listopada 2026: minimum za okres 4806 × 88 / 160 = 2643,30 zł. Pięć dni choroby z listy (16-20 listopada)
+    # zmniejsza je o 4806 × 5 / 30 = 801,00 zł, czyli próg to 1842,30 zł. Bez odjęcia dni choroby brutto 1850 zł
+    # byłoby odmową (1850 < 2643,30), więc test jest czerwony bez poprawki.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj="choroba",
+        okres_od_tekst="2026-11-16",
+        okres_do_tekst="2026-11-20",
+        przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst="0",
+        podstawa_przejeta_tekst="4806,00",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="proporcjonalnego 1842,30") as blad:
+        _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1842,29", dni_przepracowane_tekst="16")
+    assert blad.value.kod == "place.minimalne"
+    _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1850,00", dni_przepracowane_tekst="16")
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
 
 

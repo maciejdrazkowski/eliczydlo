@@ -13,6 +13,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
 - Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK).
+- Lista: minimalne wynagrodzenie za część miesiąca pomniejsza się o dni choroby z listy (1/30 stawki za dzień, jak przy progu FP), zanim program porówna z nim brutto pozycji.
 - Okno: kasowanie zwolnienia z art. 21 ust. 1 pkt 152–154 („brak”) nie wysyła już zapisanej daty, roku ani liczby dzieci, więc nie kończy się odmową usługi.
 - Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
 
