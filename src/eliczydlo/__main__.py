@@ -2424,10 +2424,12 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
+                numer_pojazdu=args.numer,
                 udzial_procent=args.udzial,
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
                 srodek_trwaly=args.srodek_trwaly,
+                rodzaj_wiersza=args.rodzaj,
                 konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
                 odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
@@ -2444,6 +2446,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 rok_oddania_tekst=args.rok_oddania or "",
                 miesiac_oddania_tekst=args.miesiac_oddania or "",
                 nieruchomosc_tekst=args.nieruchomosc or "",
+                podstawa_pelnego_tekst=args.podstawa_pelnego or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -17613,6 +17616,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pojazd", help="wpisz pojazd z zakupu i udział VAT do odliczenia (art. 86a)"
     )
     kv_pojazd.add_argument("--faktura-zakup", type=int, required=True)
+    kv_pojazd.add_argument(
+        "--numer", required=True, help="numer rejestracyjny albo VIN pojazdu (identyfikuje auto w terminarzu VAT-26)"
+    )
     kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
     kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
@@ -17623,6 +17629,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument(
         "--odprzedaz-najem-bez-ewidencji", action="store_true",
         help="100 %%: przeznaczony wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (art. 86a ust. 5 pkt 1)",
+    )
+    kv_pojazd.add_argument(
+        "--rodzaj", required=True, choices=["nabycie", "wydatek"],
+        help="nabycie: zakup pojazdu (zmiana wykorzystania daje korektę z art. 90b); wydatek: np. paliwo, bez tej korekty",
     )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(
@@ -17650,6 +17660,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat; "
             "tylko przy wartości powyżej 15 000 zł"
+        ),
+    )
+    kv_zmiana.add_argument(
+        "--podstawa-pelnego",
+        choices=["ewidencja", "konstrukcja", "przewoz10", "odprzedaz"],
+        default=None,
+        help=(
+            "przy --prawo pelne dla pojazdu, wymagane: ewidencja przebiegu, konstrukcja wykluczająca użytek prywatny, "
+            "przewóz co najmniej 10 osób albo odprzedaż lub najem bez ewidencji"
         ),
     )
     kv_zmiana.add_argument(

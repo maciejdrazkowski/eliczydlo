@@ -4322,10 +4322,12 @@ def wpisz_pojazd_vat(
     conn: sqlite3.Connection,
     *,
     faktura_zakupu_id: int | str,
+    numer_pojazdu: str,
     udzial_procent: int,
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
+    rodzaj_wiersza: str,
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
@@ -4335,10 +4337,12 @@ def wpisz_pojazd_vat(
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        numer_pojazdu=numer_pojazdu,
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
         przewoz_10_osob=przewoz_10_osob,
         srodek_trwaly=srodek_trwaly,
+        rodzaj_wiersza=rodzaj_wiersza,
         kontekst=kontekst,
         konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
         odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
@@ -4356,6 +4360,7 @@ def zmiana_przeznaczenia_vat(
     rok_oddania_tekst: str,
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
+    podstawa_pelnego_tekst: str = "",
     kontekst: Kontekst,
 ) -> int:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
@@ -4363,7 +4368,8 @@ def zmiana_przeznaczenia_vat(
     jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji). Miesiąc oddania (1-12)
     potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
-    napisy; każdy z nich woła tę funkcję."""
+    napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
+    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
     miesiac_oddania: int | None = None
     if miesiac_oddania_tekst.strip():
         try:
@@ -4406,6 +4412,7 @@ def zmiana_przeznaczenia_vat(
         rok_oddania=rok_oddania,
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
+        podstawa_pelnego=podstawa_pelnego_tekst.strip() or None,
         kontekst=kontekst,
     )
 

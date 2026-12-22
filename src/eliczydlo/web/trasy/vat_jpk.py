@@ -576,7 +576,9 @@ def korekty_pojazd(
     request: Request,
     token_operacji: str = Form(""),
     faktura_zakupu: str = Form(""),
+    numer_pojazdu: str = Form(""),
     udzial: str = Form(""),
+    rodzaj_wiersza: str = Form(""),
     przebieg: str = Form(""),
     przewoz: str = Form(""),
     srodek: str = Form(""),
@@ -592,10 +594,12 @@ def korekty_pojazd(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
+            numer_pojazdu=numer_pojazdu,
             udzial_procent=udzial_procent,
             ewidencja_przebiegu=bool(przebieg),
             przewoz_10_osob=bool(przewoz),
             srodek_trwaly=bool(srodek),
+            rodzaj_wiersza=rodzaj_wiersza.strip(),
             konstrukcja_wyklucza_prywatne=bool(konstrukcja),
             odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
@@ -626,6 +630,7 @@ def korekty_zmiana(
     rok_oddania: str = Form(""),
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
+    podstawa_pelnego: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -641,6 +646,7 @@ def korekty_zmiana(
             rok_oddania_tekst=rok_oddania,
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
+            podstawa_pelnego_tekst=podstawa_pelnego,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
         zdania = polecenia.zdania_harmonogramu_vat(
