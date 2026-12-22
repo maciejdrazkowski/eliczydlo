@@ -1234,17 +1234,18 @@ def test_p_34_przy_czesciowym_zwolnieniu_bierze_czesc_opodatkowana(tmp_path, con
 
 
 def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, conn, kontekst):
-    # Pierwsza lista: 300000,00 brutto z 250000,00 autorskich, bez zwolnienia (wiek 36 lat). KUP 50 % z części autorskiej
-    # to ok. 104000,00, więc limit roczny 85528,00 (art. 22 ust. 9a) przycina go do 85528,00 i wyczerpuje.
+    # Pierwsza lista: 400000,00 brutto, wszystko z praw autorskich, bez zwolnienia (wiek 36 lat). KUP 50 % z części
+    # autorskiej to (400000,00 - składki) * 0,5, czyli co najmniej 120000,00 przy składkach do 160000,00, więc limit z art. 22 ust. 9a
+    # (pierwszy próg skali, art. 27 ust. 1, 120000,00 w `rejestr_regul.PIT_SKALA_PROG`) przycina go do 120000,00 i wyczerpuje.
     # Druga lista: 8000,00 brutto z 5000,00 autorskich. Limit został 0, więc KUP tej pozycji to 0 i nie idzie do P_34.
-    # P_34 = 250000,00 (cała część opodatkowana pierwszej pozycji), P_35 = 85528,00.
+    # P_34 = 400000,00 (cała część opodatkowana pierwszej pozycji), P_35 = 120000,00.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, kup="tworca")
     pierwsza = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=pierwsza, umowa_id=umowa,
-        brutto_tekst="300000,00", autorskie_tekst="250000,00",
+        brutto_tekst="400000,00", autorskie_tekst="400000,00",
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pierwsza)
     druga = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
@@ -1257,8 +1258,8 @@ def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, 
 
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     xml = wyniki[0].sciezka.read_bytes()
-    assert _wartosc(xml, "P_34") == "250000.00"
-    assert _wartosc(xml, "P_35") == "85528.00"
+    assert _wartosc(xml, "P_34") == "400000.00"
+    assert _wartosc(xml, "P_35") == "120000.00"
 
 
 def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pit11(tmp_path, conn, kontekst):
