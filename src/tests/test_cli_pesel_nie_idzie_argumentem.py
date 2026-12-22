@@ -24,7 +24,7 @@ PESEL = "90010100009"
         ],
         ["place", "pit11-wniosek", "--rok", "2026", "--osoba", PESEL, "--data", "2027-03-03"],
         ["place", "pit11-pobierz", "--rok", "2026", "--osoba", PESEL, "--do", "PIT-11.xml"],
-        ["place", "osoba", "status", "--pesel", PESEL, "--prawo", "renta", "--stopien", "1", "--od", "2026-06"],
+        ["place", "osoba", "status", "--pesel", PESEL, "--prawo", "renta", "--stopien", "1"],
         ["place", "osoba", "dane", *argumenty_cli(), "--pesel", PESEL],
         ["place", "znacznik", "ustaw", "--pesel", PESEL, "--stopien", "lekki", "--od", "2026-01-01", "--podstawa", "x"],
         [
