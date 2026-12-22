@@ -23,7 +23,9 @@ from eliczydlo.gui import kreator_faktury as kreator_modul
 from eliczydlo.bledy import FakturaOdrzuconaError, PodatkiError
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.klienci.wykonawca_zdalny import OPERACJA_ZAKONCZENIA
 from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
+    _NABYWCA_NIP,
     _SESSREF,
     _mock_handler,
     _wypelnij_kreator,
@@ -172,19 +174,35 @@ def test_sprawdzenie_stanu_gdy_serwer_wykonal_polecenie_pokazuje_numer_i_zamyka_
     assert nr_ksef and f"Numer KSeF: {nr_ksef}" in dialog.komunikaty_testu[0]
     assert len(_zapisy_faktury(watek)) == 1, "numer z dziennika, bez ponowienia zapisu"
 
+@pytest.mark.parametrize("watek_gotowy", [[_NABYWCA_NIP]], indirect=True)
 def test_zakonczone_bez_wpisu_o_wystawieniu_mowi_ze_faktury_nie_potwierdzono(qtbot, kreator, pomost_zadan):
+    """R183#1: prawdziwa odmowa art. 9a (`sprawdz_przed_numerem` w faktury/wystaw.py, przed numerem)
+    przy zerwanym łączu. Serwer zapisuje rezerwację i zakończenie z wynikiem „blad”, bez wpisu o
+    wystawieniu, a `stan` podaje to jako „zakonczone”. Kreator nie może z tego wnioskować, że faktura
+    powstała. NIP nabywcy jest na liście `nip_pracodawcow` configu testu, więc stop 9a odmawia."""
     dialog, watek = kreator
-    _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
-    watek.lacze.stan = lambda podmiot, command_id: {"stan": "zakonczone", "wpisy": []}
+    command_id = _po_nierozstrzygnietym_wystawieniu(qtbot, dialog, watek, pomost_zadan)
+    conn = sqlite3.connect(watek.lacze.sciezka_bazy)
+    try:
+        dziennik = conn.execute(
+            "SELECT operacja, dane_po FROM dziennik_zdarzen WHERE command_id = ? ORDER BY id", (command_id,)
+        ).fetchall()
+    finally:
+        conn.close()
+    assert dziennik[-1][0] == OPERACJA_ZAKONCZENIA
+    assert json.loads(dziennik[-1][1])["wynik"] == "blad"
+    assert not {operacja for operacja, _dane in dziennik} & set(kreator_modul._OPERACJE_WYSTAWIENIA)
 
     with qtbot.waitSignal(watek.stan_polecenia, timeout=15000):
         dialog._przycisk_sprawdz_stan.click()
     qtbot.waitUntil(lambda: "NIE potwierdzono" in dialog._etykieta_siec.text(), timeout=5000)
 
     assert "ZOSTAŁA wystawiona" not in dialog._etykieta_siec.text()
+    assert "Przerwane wysyłki" in dialog._etykieta_siec.text()
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert dialog._przycisk_wystaw.isEnabled() is False
     assert dialog.komunikaty_testu == []
+    assert dialog.wystawione_testu == []
 
 def test_wpis_o_wystawieniu_bez_odczytu_numeru_zostawia_zdanie_bez_numeru(qtbot, kreator, pomost_zadan):
     dialog, watek = kreator
