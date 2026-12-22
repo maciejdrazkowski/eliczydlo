@@ -1002,6 +1002,50 @@ def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia
         "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
     ).fetchone()
     assert tuple(wiersz) == ("odrzucone", 1)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == 1
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
+def test_proba_v7m_zamykana_z_formularza_strony_zapisuje_dziennik(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Nierozstrzygnięta próba JPK_V7M zamyka się z formularza strony: poprawna fraza i numer z e-US
+    zamykają wiersz w `proba_wysylki_jpk` jako `wyslane` i dopisują jeden wpis do dziennika. Dotąd żaden
+    test strony nie zamykał otwartej próby V7M, a test V7K nie sprawdzał dziennika."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    baza_ksiegowa.execute("INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml) VALUES ('2026-09', 'v7m.xml')")
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', ?, 'dane_autoryzujace', 'ConnectError')",
+        (srodowisko_wysylki_jpk(ustawienia.cfg),),
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+    przed = liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
+    )
+
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+            "numer_referencyjny": "1234567890",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wynik, numer_referencyjny, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk"
+    ).fetchone()
+    assert tuple(wiersz) == ("wyslane", "1234567890", 1)
+    assert (
+        liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'")
+        == przed + 1
+    )
 
 
 def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
