@@ -66,9 +66,9 @@ def _zapytaj(sciezka_bazy: Path, zapytanie: str) -> list[tuple[object, ...]]:
         conn.close()
 
 
-def test_cli_otwiera_likwidacje_i_zamyka_okres_dniem_przed(spolka, capsys: pytest.CaptureFixture[str]) -> None:
-    """Otwarcie 30.09.2026: okres 2026 kończy się 29.09.2026 i jest zamknięty; wiersz likwidacji
-    niesie podstawę. Wydruk nazywa oba okresy."""
+def test_cli_otwiera_likwidacje_i_skraca_okres_dniem_przed(spolka, capsys: pytest.CaptureFixture[str]) -> None:
+    """Otwarcie 30.09.2026: okres 2026 kończy się 29.09.2026 i zostaje skrócony, ale nadal otwarty;
+    wiersz likwidacji niesie podstawę. Wydruk nazywa oba okresy i wskazuje polecenie zamknięcia."""
     kod = main([
         "--config", str(spolka.plik_config),
         "ksiegi", "likwidacja", "otworz",
@@ -78,9 +78,9 @@ def test_cli_otwiera_likwidacje_i_zamyka_okres_dniem_przed(spolka, capsys: pytes
     wydruk = capsys.readouterr().out
     assert kod == 0
     assert "Likwidacja otwarta 2026-09-30" in wydruk
-    assert "Okres „2026” zamknięty na dzień 2026-09-29" in wydruk
+    assert "Okres „2026” kończy się 2026-09-29 i jest nadal otwarty: zamknij go poleceniem `ksiegi zamknij --okres " in wydruk
     assert _zapytaj(spolka.sciezka_bazy, "SELECT data_do, status FROM okres_obrotowy WHERE nazwa = '2026'") == [
-        ("2026-09-29", "zamkniety")
+        ("2026-09-29", "otwarty")
     ]
     assert _zapytaj(spolka.sciezka_bazy, "SELECT data_otwarcia, podstawa FROM likwidacja") == [
         ("2026-09-30", "uchwała 1/2026")

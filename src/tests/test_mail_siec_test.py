@@ -13,6 +13,7 @@ przechodzić na zielono udając sprawdzanie.
 from __future__ import annotations
 
 import smtplib
+import ssl
 
 import pytest
 
@@ -38,13 +39,15 @@ def test_polaczenie_z_serwerem_poczty_z_configu() -> None:
             "test miał co sprawdzać."
         )
 
+    # Ten sam kontekst co `uslugi.mail._polacz`: test ma sprawdzać to, co wysyłka.
+    kontekst = ssl.create_default_context()
     polaczenie: smtplib.SMTP
     if ust.bezpieczenstwo == "ssl":
-        polaczenie = smtplib.SMTP_SSL(ust.host, ust.port, timeout=30)
+        polaczenie = smtplib.SMTP_SSL(ust.host, ust.port, timeout=30, context=kontekst)
     else:
         zwykle = smtplib.SMTP(ust.host, ust.port, timeout=30)
         zwykle.ehlo()
-        zwykle.starttls()
+        zwykle.starttls(context=kontekst)
         polaczenie = zwykle
     try:
         odpowiedz = polaczenie.ehlo()

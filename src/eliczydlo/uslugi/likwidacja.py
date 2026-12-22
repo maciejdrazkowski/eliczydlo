@@ -1,10 +1,12 @@
-"""Otwarcie likwidacji spółki: data i podstawa (uchwała albo wpis), zamknięcie ksiąg
-dniem przed otwarciem i pierwszy okres likwidacji (migracja 0197).
+"""Otwarcie likwidacji spółki: data i podstawa (uchwała albo wpis), skrócenie okresu obrotowego
+do dnia przed otwarciem i pierwszy okres likwidacji (migracja 0197).
 
 Księgi zamyka się na dzień przed otwarciem (UoR art. 12 ust. 2 pkt 6). Ten dzień
 kończy rok podatkowy spółki (CIT art. 8 ust. 6), więc okres obrotowy, który go
-obejmuje, zostaje skrócony do tego dnia i zamknięty. Od dnia otwarcia zaczyna
-się nowy okres likwidacji. Bilans otwarcia likwidacji nie jest nowym dekretem:
+obejmuje, zostaje skrócony do tego dnia. Otwarcie nie zamyka go samo: zamknięcie
+(przeksięgowanie wyniku na 860, pieczęć) to osobne polecenie `ksiegi zamknij`,
+z terminem 3 miesięcy od dnia otwarcia. Od dnia otwarcia zaczyna się nowy okres
+likwidacji. Bilans otwarcia likwidacji nie jest nowym dekretem:
 model okresów przenosi salda netto ruchów sprzed granicy (`ksiegi.model`).
 
 Otwarcie nie wykonuje się samo przez zegar. Wpisuje je człowiek z datą i podstawą
@@ -19,7 +21,6 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import dziennik
@@ -28,7 +29,6 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
-from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki.dywidenda import dodaj_miesiace
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
@@ -49,14 +49,16 @@ class Likwidacja:
 class WynikOtwarcia:
     likwidacja_id: int
     data_otwarcia: date
-    #: Ostatni dzień roku podatkowego przed otwarciem (dzień przed `data_otwarcia`).
-    dzien_zamkniecia: date
+    #: Ostatni dzień okresu przed otwarciem (dzień przed `data_otwarcia`). Ten okres
+    #: zostaje otwarty, chyba że był zamknięty wcześniej; zamyka go `ksiegi zamknij`.
+    ostatni_dzien_okresu_przed: date
+    okres_przed_id: int
     okres_przed_nazwa: str
+    #: `True`, gdy okres przed otwarciem był już zamknięty (otwarcie go nie rusza).
+    okres_przed_zamkniety: bool
     okres_likwidacji_nazwa: str
     #: Ostatni dzień pierwszego okresu likwidacji.
     koniec_okresu_likwidacji: date
-    #: Wynik roku przed otwarciem; `None`, gdy okres był już zamknięty wcześniej.
-    wynik_finansowy: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -139,12 +141,12 @@ def _wymagaj_brak_zapisow_po(conn: sqlite3.Connection, okres: ksiegi_model.Okres
 
 
 def _wymagaj_nie_z_przyszlosci(data: date, dzis: date) -> None:
-    """Zamknięcie ksiąg jest nieodwracalne, więc otwarcia z przyszłą datą nie wpisuje się
+    """Wpis otwarcia i skrócenia okresu nie da się cofnąć, więc otwarcia z przyszłą datą nie wpisuje się
     z wyprzedzeniem: człowiek wpisuje je w dniu uchwały albo później."""
     if data > dzis:
         raise NieprawidloweDaneError(
             f"Otwarcie likwidacji z datą {data.isoformat()} jest późniejsze niż dziś ({dzis.isoformat()}). "
-            "Zamknięcie ksiąg jest nieodwracalne, więc wpisz otwarcie w dniu uchwały albo później.",
+            "Wpis otwarcia i skrócenia okresu nie da się cofnąć, więc wpisz otwarcie w dniu uchwały albo później.",
             kod="likwidacja.data_z_przyszlosci",
         )
 
@@ -158,12 +160,12 @@ def otworz(
     podstawa: str,
     dzis: date | None = None,
 ) -> WynikOtwarcia:
-    """Wpisuje otwarcie likwidacji: skraca i zamyka okres kończący się dniem przed
-    `data_tekst`, zakłada okres likwidacji od tej daty i zapisuje podstawę.
+    """Wpisuje otwarcie likwidacji: skraca okres kończący się dniem przed `data_tekst` do tego
+    dnia i zakłada okres likwidacji od tej daty. Zapisuje też podstawę. Okresu przed otwarciem
+    nie zamyka: przeksięgowanie wyniku i pieczęć to osobne polecenie `ksiegi zamknij`.
 
     Data nie może być późniejsza niż `dzis` (bez niego dzisiejsza). Odmowy przychodzą
-    przed jakimkolwiek zapisem, bo cała operacja idzie w jednej transakcji: zamknięcie
-    okresu, który nie domyka się do zera, wycofuje się w całości."""
+    przed jakimkolwiek zapisem, a cała operacja idzie w jednej transakcji."""
     _wymagaj_spolki(cfg)
     data = _parsuj_date(data_tekst)
     _wymagaj_nie_z_przyszlosci(data, dzis if dzis is not None else date.today())
@@ -191,7 +193,6 @@ def otworz(
                 "obejmujący ten dzień (`ksiegi okres otworz`).",
                 kod="likwidacja.brak_okresu",
             )
-        wynik: Decimal | None = None
         if okres.status == "zamkniety" and okres.data_do != dzien_przed:
             raise NieprawidloweDaneError(
                 f"Okres „{okres.nazwa}” ({okres.data_od.isoformat()}–{okres.data_do.isoformat()}) "
@@ -210,8 +211,6 @@ def otworz(
                 dane_przed={"data_do": okres.data_do.isoformat()},
                 dane_po={"data_do": dzien_przed.isoformat(), "powod": "otwarcie likwidacji"},
             )
-        if okres.status == "otwarty":
-            wynik = ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id).wynik_finansowy
 
         koniec = date(data.year, 12, 31)
         nazwa_likwidacji = f"Likwidacja od {data.strftime('%d.%m.%Y')} do {koniec.strftime('%d.%m.%Y')}"
@@ -235,21 +234,24 @@ def otworz(
             dane_po={
                 "data_otwarcia": data.isoformat(),
                 "podstawa": podstawa.strip(),
-                "dzien_zamkniecia": dzien_przed.isoformat(),
+                "ostatni_dzien_okresu_przed": dzien_przed.isoformat(),
                 "okres_przed": okres.nazwa,
                 "okres_likwidacji": nazwa_likwidacji,
             },
         )
+        okres_przed_id = okres.id
         okres_przed_nazwa = okres.nazwa
+        okres_przed_zamkniety = okres.status == "zamkniety"
 
     return WynikOtwarcia(
         likwidacja_id=likwidacja_id,
         data_otwarcia=data,
-        dzien_zamkniecia=dzien_przed,
+        ostatni_dzien_okresu_przed=dzien_przed,
+        okres_przed_id=okres_przed_id,
         okres_przed_nazwa=okres_przed_nazwa,
+        okres_przed_zamkniety=okres_przed_zamkniety,
         okres_likwidacji_nazwa=nazwa_likwidacji,
         koniec_okresu_likwidacji=koniec,
-        wynik_finansowy=wynik,
     )
 
 

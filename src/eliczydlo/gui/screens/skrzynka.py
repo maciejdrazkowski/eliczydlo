@@ -1007,7 +1007,7 @@ class EkranSkrzynka(QWidget):
         return grupa
 
     def _otworz_likwidacje(self) -> None:
-        """Potwierdzenie, bo operacja zamyka okres obrotowy i nie cofa się z poziomu okna."""
+        """Potwierdzenie, bo operacja skraca okres obrotowy i nie cofa się z poziomu okna."""
         if self._zajety:
             return
         qdata = self._likwidacja_data.date()
@@ -1016,8 +1016,8 @@ class EkranSkrzynka(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             "Otwarcie likwidacji",
-            f"Księgi zostaną zamknięte na dzień {dzien_przed.isoformat()}, a od {data.isoformat()} "
-            "prowadzone będą księgi likwidacji. Kontynuować?",
+            f"Okres obrotowy zostanie skrócony do dnia {dzien_przed.isoformat()}, a od {data.isoformat()} "
+            "prowadzone będą księgi likwidacji. Zamknięcie skróconego okresu to osobna czynność. Kontynuować?",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return

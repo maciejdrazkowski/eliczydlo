@@ -16,7 +16,9 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
+import httpx
 import pytest
 
 from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
@@ -24,11 +26,13 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, potwierdz_stawke_cit_testowo
 
@@ -385,6 +389,71 @@ def test_konto_dwustronne_z_obrotem_netto_zero_nie_odmawia(spolka_2027) -> None:
 
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     assert podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=_KONIEC_2027) == Decimal("0")
+
+
+def _zapisz_kurs_roku(conn, okres_id: int) -> None:
+    """Kurs EUR NBP z ostatniego dnia roboczego roku okresu 2027 (art. 38ae ust. 4 pkt 3) z atrapy
+    tabeli. Program wymaga go, gdy przychód roku poprzedniego jest dodatni, i bez niego odmawia."""
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        tresc = (
+            '[{"table":"A","no":"250/A/NBP/2027","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":4.2000}]}]' % dzien
+        )
+        return httpx.Response(200, text=tresc)
+
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            kontekst=kontekst_testowy("kurs NBP do progu art. 38ae"),
+            okres_id=okres_id,
+            client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+        )
+
+
+@pytest.mark.parametrize("wynik_starego_okresu", ["strata", "zysk"])
+def test_zaliczka_likwidacji_nie_bierze_wyniku_okresu_otwartego_przed_otwarciem(
+    spolka_2027, wynik_starego_okresu: str
+) -> None:
+    """Otwarcie likwidacji 30.09.2027 skraca okres 2027 do 29.09.2027 i zostawia go otwartym, więc
+    jego wynik nie może wejść do zaliczki okresu likwidacji. Strata 100 000 zł (koszt 730, 10.03.2027)
+    albo zysk 100 000 zł (sprzedaż 700, 10.03.2027) zostaje w okresie 2027. Od 30.09 zysk 20 000 zł
+    (sprzedaż 5.10.2027) to cały dochód okresu likwidacji: podatek 20 000 × 9 % = 1 800 zł.
+    Narastająco od początku ksiąg dałoby dochód -80 000 zł (zaliczka 0) albo 120 000 zł (podatek 10 800 zł)."""
+    cfg, conn, okres_id = spolka_2027
+    if wynik_starego_okresu == "strata":
+        _koszt(conn, date(2027, 3, 10), Decimal("100000"))
+        wynik_oczekiwany = Decimal("-100000")
+    else:
+        _sprzedaz(conn, date(2027, 3, 10), Decimal("100000"))
+        wynik_oczekiwany = Decimal("100000")
+
+    uslugi_likwidacja.otworz(
+        cfg,
+        conn,
+        kontekst_testowy("otwarcie likwidacji"),
+        data_tekst="2027-09-30",
+        podstawa="uchwała nr 2/2027 Zgromadzenia Wspólników",
+        dzis=date(2027, 9, 30),
+    )
+    stary = ksiegi_model.okres_po_id(conn, okres_id)
+    assert stary.status == "otwarty"
+    assert stary.data_do == date(2027, 9, 29)
+    assert podatki_cit.wynik_rachunkowy(conn, okres=stary, na_dzien=stary.data_do) == wynik_oczekiwany
+
+    likwidacja_id = uslugi_likwidacja.stan(conn).okres_id
+    _sprzedaz(conn, date(2027, 10, 5), Decimal("20000"))
+    potwierdz_stawke_cit_testowo(conn, okres_id=likwidacja_id)
+    # Zysk 100 000 zł z okresu 2027 jest dodatni, więc program chce kursu progu art. 38ae z 29.09.2027.
+    # Próg 8/12 × 50 000 000 euro × 4,2 to ok. 140 mln zł, więc 100 000 zł go nie przekracza.
+    _zapisz_kurs_roku(conn, okres_id)
+
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=likwidacja_id, miesiac="2027-10")
+    assert zaliczka.dochod.dochod == Decimal("20000")
+    assert zaliczka.stawka == Decimal("0.09")
+    assert zaliczka.podatek_narastajaco == Decimal("1800")
+    assert zaliczka.zaplacono == Decimal("0")
 
 
 def test_dochod_roku_obrotowego_nie_zbiera_otwartego_roku_poprzedniego(
