@@ -661,6 +661,11 @@ def test_dane_osoby_z_okna_zapisuja_karte(qtbot, watek_z_umowa, monkeypatch):
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)
     _czekaj_na_odczyt(qtbot, ekran)
+    from PySide6.QtWidgets import QInputDialog
+
+    # `_dane_osoby` najpierw pyta o PESEL osoby. Globalna zapadka odmawia `("", False)`, więc bez tej odpowiedzi
+    # przycisk nie rusza odczytu i zapis nigdy nie przychodzi.
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: (PESEL_PRACOWNIKA, True))
     _dane_osoby_w_oknie(monkeypatch, pesel=PESEL_PRACOWNIKA, nazwisko_rodowe="Nowak", obywatelstwo="polskie")
 
     ekran._dane_osoby()

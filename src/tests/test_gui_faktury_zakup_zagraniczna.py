@@ -307,6 +307,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
         "odliczenie": "brak",
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -344,6 +345,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
         "odliczenie": "pelne",
         "rodzaj_zmiany": "poprawa_bledu",
         "vat_zaksiegowany": "178,43",
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -374,6 +376,8 @@ def test_dialog_zakupu_zagranicznego_niesie_adres_dostawcy_albo_brak(qtbot, wate
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._adres.setText("")
     assert dialog.parametry()["adres_dostawcy"] is None
     dialog._adres.setText("  Ermou 10, 10563 Athens  ")
     assert dialog.parametry()["adres_dostawcy"] == "Ermou 10, 10563 Athens"
@@ -649,6 +653,9 @@ def test_przycisk_magazynu_call_off_zapisuje_wysylke(
         self._data_wysylki.setText("2027-01-10")
         self._data_wprowadzenia.setText("2027-01-10")
         self._wartosc.setText("15000,00")
+        self._adres_magazynu.setText("Lager 4, 20-001 Lublin")
+        self._opis.setText("Części zamienne")
+        self._ilosc.setText("120 sztuk")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef_modul.CallOffDialog, "exec", _exec)

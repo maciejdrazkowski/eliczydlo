@@ -22,7 +22,7 @@ Własne pliki strony. `passkey.js` obsługuje WebAuthn (`navigator.credentials.c
   pełna nota licencyjna w nagłówku pliku. Użycie: `<svg class="ikona"><use href="/static/ikony.svg#nazwa"/></svg>`.
   Mapa ekran → ikona: `web/uklad.py`; komplet pilnuje `test_statyki.py`.
 - `ui.js` — menu wysuwane na telefonie (bez skoku adresu, Escape, fokus) i automatyczne wysłanie formularzy GET
-  z atrybutem `data-auto`, a po wysłaniu formularza z `data-nowy-token` nowy token operacji (wydruk bez odświeżania strony). Bez skryptu menu działa przez `#menu` (`:target`), rok przez linki `?rok=`.
+  z atrybutem `data-auto`, a po wysłaniu formularza z `data-nowy-token` nowy token operacji (wydruk bez odświeżania strony). Formularz wysyłki do celów z `data-nowy-token-po-konflikcie` dostaje nowy token dopiero po odpowiedzi 409 (token użyty przy innych danych). Bez skryptu menu działa przez `#menu` (`:target`), rok przez linki `?rok=`.
 
 ## (faktury, pulpit)
 

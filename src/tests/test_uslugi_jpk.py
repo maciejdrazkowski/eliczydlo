@@ -25,12 +25,15 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import oss as uslugi_oss
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -1182,6 +1185,7 @@ def test_potwierdzenie_v7k_niesie_zwrot_z_zapisanej_deklaracji(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10"),
         prawo_do_odliczenia="pelne",
     )
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst, zwrot_termin="rozliczeniowy-25")
 
     dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst)
@@ -1202,6 +1206,7 @@ def test_v7k_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 12, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-12", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7k(cfg, conn, "2026-12", kontekst=kontekst)
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-12-06", pozycje=(("23", "2000.00", "460.00"),)
@@ -1235,6 +1240,7 @@ def test_v7m_ze_zwrotem_przechodzi_kontrole_zgodnosci_i_idzie(tmp_path, conn, ko
         _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-08-10"),
         prawo_do_odliczenia="pelne",
     )
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(
         cfg, conn, "2026-08", kontekst=kontekst, zwrot_termin="rozliczeniowy-25"
     )
@@ -1667,6 +1673,7 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
         _dodaj_fakture_zakupu(conn, netto="50000.00", vat="11500.00", data="2026-10-10"),
         prawo_do_odliczenia="pelne",
     )
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst)
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -2767,3 +2774,33 @@ def test_v7k_wynik_nieznany_zostawia_probe_otwarta_z_komunikatem(tmp_path, conn,
     assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --potwierdzam-odrzucenie" in str(info.value)
     assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk_v7k").fetchone()[0] is None
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'").fetchone()[0] == 0
+
+
+def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontekst):
+    """Stary wiersz OSS sprzed migracji 0343 w otwartym okresie: K_11 = 1000,00 zł i flaga OSS 0, choć sprzedaż 10.10.2026
+    idzie w procedurze (rejestracja OSS od 1.01.2026). Okres nie jest złożony, więc `oss przelicz-wiersze` go zasili.
+    Budowa JPK za październik odmawia, zanim plik powstanie, a po przeliczeniu K_11 jest zerem (1000,00 zł nie wraca)."""
+    cfg = _cfg(tmp_path)
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst, data_rejestracji=date(2026, 1, 1))
+    faktura_id = _sprzedaz(conn, 1, data="2026-10-10", netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %")
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
+    assert blad.value.kod == "jpk.wiersze_oss_do_przeliczenia"
+    assert "FV/2026/1" in str(blad.value)
+    assert "oss przelicz-wiersze" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=kontekst)
+    assert [zmiana.numer for zmiana in przeliczone] == ["FV/2026/1"]
+    assert pominiete == ()
+    assert jpk_dane.zbierz(conn, "2026-10", cfg=cfg).k_11 == Decimal("0")
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1

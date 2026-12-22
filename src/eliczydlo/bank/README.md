@@ -152,7 +152,7 @@ Rozstrzygnięcie to co najmniej dwie różne czynności:
 
 Obie funkcje odmawiają (kod `bank.pozycja_juz_rozstrzygnieta`) na pozycji, która
 ma już FK ustawione albo już ma zapisane rozstrzygnięcie „brak
-dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Obie zapisują do
+dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Odmawia też pozycja rozdzielona na faktury (`rozdziel_wplate`, przydziały w `wyciag_pozycja_przypisanie`), również przy propozycji wpisu i ponownym rozdziale: najpierw `bank cofnij-przypisanie --pozycja N`. Obie zapisują do
 `dziennik_zdarzen` (`dopasowanie_platnosci_reczne` /
 `dopasowanie_platnosci_brak`) — to mutacja księgowa dokonana ręcznie, ma
 zostać ślad kto i kiedy.
@@ -277,10 +277,15 @@ python -m eliczydlo bank import-mt940 <plik.sta>
     Drukuje: liczbę pozycji w pliku, zaimportowanych, pominiętych duplikatów.
 
 python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
-    Lista faktur zakupu powyżej 15 000 zł bez potwierdzonego rachunku
-    w wykazie. Przy fakturze z P_18A = 1 wypisuje komunikat MPP (art. 108a
-    ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
+    Lista „Do zapłaty”: każda faktura zakupu do zapłaty z oznaczeniem progu 15 000 zł i stanem
+    sprawdzenia rachunku w wykazie, także ta poniżej progu. Przy fakturze z P_18A = 1 wypisuje
+    komunikat MPP (art. 108a ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
     1.01.2027 r. komunikat podaje numer KSeF zamiast numeru faktury.
+
+python -m eliczydlo kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST
+    Cofa zapłatę gotówką wpisu `--wpis` (`kontrahenci zaplata-bez-rachunku`) tej faktury zakupu; wpis musi być ostatni, inaczej program odmawia. Wpis znika
+    z zapłat bez rachunku, a w dzienniku zostają jego dawny stan (data, kwota) i powód. Powód jest
+    obowiązkowy: bez niego program odmawia i nic nie cofa.
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
@@ -345,7 +350,10 @@ python -m eliczydlo bank rozrachunki [--dzien YYYY-MM-DD]
     Termin płatności pochodzi z dokumentu faktury (FA(3)
     `Platnosc/TerminPlatnosci/Termin`); faktury bez terminu w
     dokumencie stoją na liście jako BEZ TERMINU, z powodem, bez
-    liczby dni po terminie (patrz `rozrachunki.py`).
+    liczby dni po terminie (patrz `rozrachunki.py`). Reszta do zapłaty liczy się w walucie faktury:
+    wpłata z rachunku w tej walucie kwotą wyciągu, wpłata z rachunku w złotych za fakturę w walucie obcej
+    kwotą w walucie faktury z wiersza `roznica_kursowa`. Gdy takiego wiersza brak, faktura zostaje z pełną należnością
+    (brutto z korektami) i uwagą (`UWAGA:`), a nie znika z listy.
 
 python -m eliczydlo bank propozycje lista
     Wypisuje aktualne propozycje wpisów dla pozycji bez faktury
@@ -383,11 +391,17 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
     samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
     zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
-    kwotą lub datą może utworzyć drugą wpłatę.
+    kwotą lub datą może utworzyć drugą wpłatę. Gdy usunięcie takiej wpłaty składek płatnika przywraca nkup za DRA po terminie, cofnięcie zwraca zdanie „Nkup nr …” i CLI je wypisuje.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
     potrzebnym do `propozycje cofnij`. Czysty odczyt, tak jak ekran Banku.
+
+python -m eliczydlo bank cofnij-przypisanie --pozycja ID
+    Cofa przypisanie pozycji wyciągu do faktury, także rozdział wpłaty: zdejmuje FK i przydziały, pozycja wraca do
+    nierozliczonych, a różnica kursowa z KPiR dostaje storno. Odmawia, gdy faktura ma inną zapłatę albo pozycja jest już
+    rozliczona w księgach (najpierw `ksiegi rozrachunki cofnij --rozliczenie N` i storno). Cofnięta para zostaje zapamiętana,
+    więc automat jej nie przypisze ponownie; ręczne zatwierdzenie tej samej pary działa dalej.
 
 python -m eliczydlo bank mpp --pozycja ID --tak|--nie
     Ustawia znacznik MPP zapłaty już dopasowanej do faktury zakupu (`uslugi.bank.ustaw_znacznik_mpp`),

@@ -1181,14 +1181,71 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         podstawa=args.podstawa_dluzszego_okresu,
         pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        podstawa_zamkniecia=args.podstawa_zamkniecia,
+        cfg=cfg,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
     if args.podstawa_dluzszego_okresu is not None:
         print(
             f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
-            "Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
+            "Pozostałych warunków z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
+    if args.podstawa_zamkniecia is not None:
+        print(f"  Podstawa zamknięcia ksiąg zapisana w dzienniku: {args.podstawa_zamkniecia}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.popraw_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres popraw {args.id}"),
+            okres_id=args.id,
+            nazwa=args.nazwa,
+            data_od=date.fromisoformat(args.od),
+            data_do=date.fromisoformat(args.do),
+            podstawa=args.podstawa_dluzszego_okresu,
+            pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=(
+                None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
+            ),
+            bez_poczatku_roku_obrotowego=args.bez_poczatku_roku_obrotowego,
+            podstawa_zamkniecia=args.podstawa_zamkniecia,
+            bez_podstawy_zamkniecia=args.bez_podstawy_zamkniecia,
+            cfg=cfg,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Okres obrotowy (id {args.id}) poprawiony: „{args.nazwa}”, {args.od} — {args.do}. "
+        "Stan przed i po jest w dzienniku zdarzeń."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_okres_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_ksiegi.usun_okres_obrotowy(
+            conn,
+            kontekst=_kontekst(cfg, f"ksiegi okres usun {args.id}"),
+            okres_id=args.id,
+        )
+    except (NieprawidloweDaneError, KsiegiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Okres obrotowy (id {args.id}) usunięty. Stan przed usunięciem jest w dzienniku zdarzeń.")
     conn.close()
     return 0
 
@@ -1258,9 +1315,10 @@ def _polecenie_ksiegi_okres_lista(args: argparse.Namespace) -> int:
     if not okresy:
         print("Nie ma ani jednego okresu obrotowego.")
     for okres in okresy:
+        zamkniecie = "" if okres.podstawa_zamkniecia is None else f"  zamknięcie: {okres.podstawa_zamkniecia}"
         print(
             f"{okres.id:>4}  {okres.nazwa:<24} "
-            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}"
+            f"{okres.data_od.isoformat()} — {okres.data_do.isoformat()}  {okres.status}{zamkniecie}"
         )
     conn.close()
     return 0
@@ -1599,6 +1657,173 @@ def _polecenie_ksiegi_rozrachunki_domknij(args: argparse.Namespace) -> int:
     for p in wynik.pominiete:
         print(f"  pozycja {p.pozycja_id} POMINIĘTA: {p.powod}")
     conn.close()
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki lista`: rozrachunki ksiąg handlowych z filtrami, pod każdym jego rozliczenia
+    (ich id podaje `cofnij`), a na końcu zapisy, którymi można zapłacić (ich id podaje `otworz` i `rozlicz`)."""
+    from eliczydlo.klienci import polecenia
+
+    na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = polecenia.rozrachunki_lista(
+            conn,
+            na_dzien=na_dzien,
+            nip=args.nip,
+            rodzaj=args.rodzaj,
+            konto_syntetyczne=args.konto,
+            tylko_otwarte=args.otwarte,
+        )
+        rozliczenia = {r.id: polecenia.rozliczenia_rozrachunku(conn, r.id) for r in wiersze}
+        zapisy = polecenia.lista_zapisow_do_rozliczenia(
+            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
+        )
+    finally:
+        conn.close()
+    if not wiersze:
+        if na_dzien or args.nip or args.rodzaj or args.konto or args.otwarte:
+            print("Brak rozrachunków spełniających filtr.")
+        else:
+            print(
+                "Brak rozrachunków. Zapis na koncie kontrahenta otwiera się: "
+                "ksiegi rozrachunki otworz --zapis N --termin RRRR-MM-DD"
+            )
+    elif na_dzien:
+        print(
+            f"Rozliczono i pozostało na dzień {na_dzien.isoformat()}; "
+            "wiersze rozliczeń obejmują także późniejsze."
+        )
+    for r in wiersze:
+        print(
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
+            f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
+        )
+        for z in rozliczenia[r.id]:
+            wyciag = "" if z.wyciag_pozycja_id is None else f", pozycja wyciągu {z.wyciag_pozycja_id}"
+            print(f"  rozliczenie {z.id}: zapis {z.zapis_id}, kwota {z.kwota} zł{wyciag}")
+    print("Zapisy do rozliczenia (wpłata, kompensata, gotówka):" if zapisy else "Brak zapisów do rozliczenia.")
+    for zapis in zapisy:
+        print(
+            f"zapis {zapis.id}: konto {zapis.konto}, {zapis.strona}, {zapis.data_operacji}, "
+            f"kwota {zapis.kwota} zł, zostało {zapis.wolne} zł, {zapis.opis}"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_rozliczenia(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki rozliczenia` — rozliczenia jednego rozrachunku; ich id podaje `cofnij`."""
+    from eliczydlo.klienci import polecenia
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = polecenia.rozliczenia_rozrachunku(conn, args.rozrachunek)
+    finally:
+        conn.close()
+    if not wiersze:
+        print(f"Rozrachunek {args.rozrachunek} nie ma rozliczeń.")
+    for w in wiersze:
+        pozycja = "brak (bez banku)" if w.wyciag_pozycja_id is None else str(w.wyciag_pozycja_id)
+        print(
+            f"  rozliczenie {w.id}: zapis {w.zapis_id}, kwota {w.kwota} zł, "
+            f"pozycja wyciągu {pozycja}"
+        )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_otworz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki otworz` — zapis staje się rozrachunkiem z terminem płatności."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozrachunek_id = polecenia.otworz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki otworz"),
+            zapis_id_tekst=str(args.zapis),
+            termin_tekst=args.termin,
+        )
+    except (BladProgramuError, ValueError) as blad:
+        # `ValueError`: termin wcześniejszy niż data operacji zapisu.
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(f"Zapis {args.zapis} jest rozrachunkiem nr {rozrachunek_id}, termin {args.termin}.")
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_rozlicz(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki rozlicz` — ręczne rozliczenie rozrachunku zapisem, bez banku."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rozliczenie_id = polecenia.rozlicz_rozrachunek(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki rozlicz"),
+            rozrachunek_id=args.rozrachunek,
+            zapis_id=args.zapis,
+            kwota=args.kwota,
+            wyciag_pozycja_id=args.pozycja,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Rozliczenie {rozliczenie_id}: rozrachunek {args.rozrachunek} "
+        f"rozliczony zapisem {args.zapis}."
+    )
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_cofnij(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki cofnij` — usuwa powiązanie rozliczenia; zapisów nie rusza."""
+    from eliczydlo.bledy import BladProgramuError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_rozliczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki cofnij"),
+            rozliczenie_id=args.rozliczenie,
+        )
+    except BladProgramuError as blad:
+        print(blad)
+        return 1
+    finally:
+        conn.close()
+    print(f"Rozliczenie {args.rozliczenie} cofnięte; zapisy bez zmian.")
+    return 0
+
+
+def _polecenie_ksiegi_rozrachunki_wiekowanie(args: argparse.Namespace) -> int:
+    """`ksiegi rozrachunki wiekowanie` — otwarte rozrachunki po przedziałach dni po terminie."""
+    from eliczydlo.klienci import polecenia
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.wiekowanie_rozrachunkow(
+            conn,
+            na_dzien=date.fromisoformat(args.na_dzien),
+            rodzaj=args.rodzaj,
+            konto_syntetyczne=args.konto,
+        )
+    finally:
+        conn.close()
+    for p in wynik.przedzialy:
+        print(f"  {p.etykieta}: {p.kwota} zł ({p.pozycji} poz.)")
+    print(f"Po terminie: {wynik.po_terminie} zł; razem: {wynik.razem} zł.")
     return 0
 
 
@@ -2762,6 +2987,8 @@ def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (KonfiguracjaError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
@@ -2799,6 +3026,8 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             powod=args.powod,
             nowy_od=nowy_od,
         )
@@ -2834,8 +3063,8 @@ def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
         conn.close()
     if not dane.wiersze:
         print("Kartoteka statusu VAT spółki jest pusta. Zapisz ją poleceniem `vat-spolki ustal`.")
-    for od, do, status in dane.wiersze:
-        print(f"{od} — {do}: {status}")
+    for od, do, status, czestotliwosc, metoda in dane.wiersze:
+        print(f"{od} — {do}: {status}, JPK {czestotliwosc}, metoda kasowa: {metoda}")
     print(dane.zrodlo)
     return 0
 
@@ -3529,7 +3758,7 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_podatki.usun_wplate(
+        zdanie = uslugi_podatki.usun_wplate(
             cfg, conn, args.id, kontekst=_kontekst(cfg, "podatki wpłata usuń")
         )
     except NieprawidloweDaneError as e:
@@ -3539,6 +3768,8 @@ def _polecenie_podatki_wplata_usun(args: argparse.Namespace) -> int:
         conn.close()
         return 1
     print(f"Usunięto wpłatę nr {args.id}.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -4905,6 +5136,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
                 vat_ue_posrednik=args.vat_ue_posrednik,
                 vat_ue_ostatni=args.vat_ue_ostatni,
                 faktura_do_paragonu=args.fp,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -5035,6 +5267,38 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     conn.close()
     # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
     return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
+
+
+def _dodaj_znaczniki_podmiotu(parser: argparse.ArgumentParser) -> None:
+    """Pytanie o znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3. Bez wartości domyślnej: brak odpowiedzi
+    to odmowa w `klienci.formularze_faktury` przed rezerwacją numeru (reguła 5 AGENTS.md)."""
+    parser.add_argument(
+        "--jst", choices=["tak", "nie"], default=None,
+        help="czy faktura dotyczy jednostki podrzędnej JST (wymagane: tak albo nie); tak wymaga --jst-nip i --jst-nazwa",
+    )
+    parser.add_argument("--jst-nip", default=None, metavar="NIP", help="NIP jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument("--jst-nazwa", default=None, metavar="NAZWA", help="nazwa jednostki podrzędnej JST (Podmiot3, rola 8)")
+    parser.add_argument(
+        "--gv", choices=["tak", "nie"], default=None,
+        help=(
+            "czy faktura dotyczy członka grupy VAT (nabywcą jest wtedy grupa VAT, a członek idzie do Podmiot3; "
+            "wymagane: tak albo nie); tak wymaga --gv-nip i --gv-nazwa"
+        ),
+    )
+    parser.add_argument("--gv-nip", default=None, metavar="NIP", help="NIP członka grupy VAT (Podmiot3, rola 10)")
+    parser.add_argument("--gv-nazwa", default=None, metavar="NAZWA", help="nazwa członka grupy VAT (Podmiot3, rola 10)")
+
+
+def _znaczniki_podmiotu(args: argparse.Namespace) -> dict[str, str | None]:
+    """Odpowiedzi z wiersza poleceń dla `PolaFaktury`, pod tymi samymi nazwami co w oknie i na stronie."""
+    return {
+        "jst": args.jst,
+        "jst_nip": args.jst_nip,
+        "jst_nazwa": args.jst_nazwa,
+        "gv": args.gv,
+        "gv_nip": args.gv_nip,
+        "gv_nazwa": args.gv_nazwa,
+    }
 
 
 def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
@@ -5196,6 +5460,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
                 usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 termin_platnosci=termin,
+                **_znaczniki_podmiotu(args),
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=lambda: cfg.data_rozpoczecia.year,
@@ -5464,8 +5729,8 @@ def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
     if wynik.dane.zwrot_termin is not None:
         print(f"  P_54 (zwrot na rachunek): {wynik.dane.p_54_zwrot}")
     print(f"  P_62 (do przeniesienia): {wynik.dane.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pozycji:
-        print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
+    for uwaga in wynik.dane.uwagi_pozycji:
+        print(f"Uwaga o pozycji: {uwaga}")
     conn.close()
     return 0
 
@@ -5792,8 +6057,8 @@ def _polecenie_jpk_v7k(args: argparse.Namespace) -> int:
         if kwoty.zwrot_termin is not None:
             print(f"  P_54 (zwrot na rachunek): {kwoty.p_54_zwrot}")
         print(f"  P_62 (do przeniesienia): {kwoty.p_62_do_przeniesienia}")
-    for odmowa in wynik.dane.odmowy_pliku:
-        print(f"OSTRZEŻENIE: pozycja nie weszła do JPK: {odmowa}")
+    for uwaga in wynik.dane.uwagi_pliku:
+        print(f"Uwaga o pozycji: {uwaga}")
     conn.close()
     return 0
 
@@ -6343,11 +6608,12 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             kwota=kwota,
         )
         koszt = (
-            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+            uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
             if args.faktura is not None
             else None
         )
-    except NieprawidloweDaneError as e:
+    except ValueError as e:
+        # `NieprawidloweDaneError` dziedziczy po `ValueError`, więc ta gałąź obejmuje też odmowy usługi.
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -6360,8 +6626,8 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
-    """`kontrahenci do-zaplaty` — faktury zakupu powyżej 15 000 zł, dla których
-    nie ma jeszcze potwierdzenia rachunku w wykazie MF.
+    """`kontrahenci do-zaplaty` — faktury zakupu do zapłaty, każda z oznaczeniem progu 15 000 zł i stanu
+    sprawdzenia rachunku w wykazie MF.
 
     Przy każdej pozycji wypisana jest GOTOWA komenda sprawdzenia. Lista,
     która mówi wyłącznie „masz problem", zostawia właściciela ze składaniem
@@ -6369,7 +6635,6 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale.
     Tytuł przelewu i komunikat MPP składa `uslugi.kontrahenci.do_zaplaty`
     (ta sama lista w oknie i na stronie)."""
-    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
@@ -6380,25 +6645,26 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         conn.close()
 
     if not pozycje:
-        print(
-            "Żadna faktura zakupu powyżej 15 000 zł nie czeka na sprawdzenie "
-            "rachunku — nie ma dziś czego sprawdzać."
-        )
+        print("Żadna faktura zakupu nie czeka na zapłatę.")
         return 0
 
-    print(f"Faktury do zapłaty wymagające sprawdzenia rachunku: {len(pozycje)}")
+    print(f"Faktury zakupu do zapłaty: {len(pozycje)}")
     for pozycja in pozycje:
         faktura = pozycja.faktura
         print()
-        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
-        waluta_kwoty = "zł" if faktura.waluta == "PLN" else faktura.waluta
-        print(f"    brutto {formatuj_kwote(faktura.brutto)} {waluta_kwoty}, wystawiona {faktura.data_wystawienia}")
-        print(
-            "    kontrahenci sprawdz-rachunek "
-            f"--nip {faktura.sprzedawca_nip} "
-            f"--faktura {faktura.faktura_zakupu_id} "
-            f"--kwota {faktura.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
-        )
+        nip_dostawcy = f"NIP {faktura.sprzedawca_nip}" if faktura.sprzedawca_nip else "bez NIP"
+        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
+        print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
+        print("    " + pozycja.oznaczenie_sprawdzenia)
+        # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
+        if faktura.sprzedawca_nip:
+            kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
+            print(
+                "    kontrahenci sprawdz-rachunek "
+                f"--nip {faktura.sprzedawca_nip} "
+                f"--faktura {faktura.faktura_zakupu_id} "
+                f"{kwota_polecenia}--rachunek NUMER_RACHUNKU_Z_FAKTURY"
+            )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
         elif pozycja.nieustalona is not None:
@@ -6466,7 +6732,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
             kwota_tekst=args.kwota,
             kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku"),
         )
-        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura)
+        koszt = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, args.faktura, rodzaj_ksiegi=cfg.rodzaj_ksiegi)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -6477,6 +6743,42 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
         f"{dzien.isoformat()} za fakturę id={args.faktura}."
     )
     print(koszt.tekst)
+    return 0
+
+
+def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST`: cofa zapłatę gotówką wpisu
+    `--wpis` tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Bez `--wpis` niczego nie cofa, tylko
+    pokazuje ostatni wpis tej faktury z jego id. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.wpis is None:
+            for pozycja in uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn):
+                if pozycja.faktura_zakupu_id == args.faktura:
+                    print(
+                        f"Ostatnia zapłata bez rachunku za fakturę {pozycja.numer_faktury}: wpis id={pozycja.wpis_id}, "
+                        f"{pozycja.data_ostatniej.isoformat()}, {formatuj_kwote(pozycja.kwota_ostatniej)} zł."
+                    )
+                    print(f"Nic nie cofnięto. Żeby ją cofnąć, podaj --wpis {pozycja.wpis_id}.")
+                    return 1
+            print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
+            return 1
+        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            wpis_id=args.wpis,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku cofnij"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
     return 0
 
 
@@ -9245,6 +9547,7 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             cfg,
             conn,
             args.rok,
+            kontekst=_kontekst(cfg, "podatki pit36-dane ustaw"),
             wojewodztwo=args.wojewodztwo or "",
             powiat=args.powiat or "",
             gmina=args.gmina or "",
@@ -10295,6 +10598,63 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_cofnij_przypisanie(args: argparse.Namespace) -> int:
+    """`bank cofnij-przypisanie --pozycja N`: cofa przypisanie do faktury razem z różnicą kursową i rozdziałem.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        pliki = uslugi_bank.cofnij_przypisanie(
+            cfg, conn, args.pozycja, kontekst=_kontekst(cfg, f"bank cofnij-przypisanie --pozycja {args.pozycja}")
+        )
+    except (BankError, KpirError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: przypisanie cofnięte, pozycja wróciła do nierozliczonych.")
+    _wypisz_eksport(pliki)
+    conn.close()
+    return 0
+
+
+def _przydzial_z_napisu(napis: str) -> tuple[int, str]:
+    """`ID:KWOTA` z `bank rozdziel --faktura`: id faktury sprzedaży i kwota z wpłaty, jako tekst."""
+    from eliczydlo.bledy import BankError
+
+    id_txt, dwukropek, kwota = napis.partition(":")
+    if not dwukropek or not id_txt.strip().isdigit():
+        raise BankError(f"Przydział {napis!r} ma postać ID:KWOTA, np. 12:1230,00.", kod="bank.rozdzial_zapis")
+    return int(id_txt), kwota
+
+
+def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
+    """`bank rozdziel --pozycja N --faktura ID:KWOTA ...`: wpłata z wyciągu na kilka faktur sprzedaży w złotych.
+    Ta sama usługa co okno i strona."""
+    from eliczydlo.bledy import BankError, NieprawidloweDaneError
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        przydzialy = [
+            (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
+        ]
+        uslugi_bank.rozdziel_wplate(
+            conn,
+            args.pozycja,
+            przydzialy=przydzialy,
+            kontekst=_kontekst(cfg, f"bank rozdziel --pozycja {args.pozycja}"),
+        )
+    except (BankError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_roznica_lista(args: argparse.Namespace) -> int:
     """Wiersze różnic z zapłat z rachunku w złotych: ta sama lista, co okno i strona."""
     from eliczydlo.uslugi import bank as uslugi_bank
@@ -10386,6 +10746,8 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     print(f"Pozycja {args.pozycja}: dopasowana ręcznie do faktury {typ} id={faktura_id}.")
     if wynik.uwagi:
         print(wynik.uwagi)
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -10654,6 +11016,32 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
             powod=args.powod,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dostawa_art17_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dostawa-art17-anuluj`: wycofanie dostawy z art. 17 po id faktury zakupu. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.wycofaj_dostawe_art17`)."""
+    from eliczydlo.bledy import KpirError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.wycofaj_dostawe_art17(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat dostawa-art17-anuluj"),
+            faktura_zakupu_id=args.id,
+            data_storna=args.data,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -11395,13 +11783,15 @@ def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     powod = f"bank propozycje cofnij --pozycja {args.pozycja}"
     try:
-        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+        zdanie = uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
     print(f"pozycja #{args.pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 
@@ -15319,7 +15709,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
-    # wystawienie); reszta treści przechodzi ze źródła. Zatwierdzenie
+    # wystawienie); treść przechodzi ze źródła, a JST i GV podaje właściciel. Zatwierdzenie
     # planu z datą inną niż dzisiejsza będzie i tak wymagać jawnego
     # --data-wystawienia przy `wystaw-z-planu`.
     try:
@@ -15340,6 +15730,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
             data_sprzedazy=data_sprzedazy,
             gtu=args.gtu or "",
             tp=args.tp,
+            **_znaczniki_podmiotu(args),
             kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
         )
         plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
@@ -15366,7 +15757,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
         f"  wysyłka po zatwierdzeniu: faktury wystaw-z-planu --plan {plan_id} "
         "[--tryb offline]"
     )
-    print("  GTU i TP podaj przy zapisie planu (--gtu, --tp) albo szablonu cyklicznego — nie przechodzą ze źródła.")
+    print("  GTU, TP, JST i GV podaj przy zapisie planu (--gtu, --tp, --jst, --gv) albo szablonu cyklicznego — nie przechodzą ze źródła.")
     return 0
 
 
@@ -15574,6 +15965,7 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
                 co_ile_miesiecy=args.co_ile_miesiecy,
                 dzien_wystawienia=args.dzien,
                 od=od,
+                **_znaczniki_podmiotu(args),
                 kontekst=_kontekst(cfg, "faktury cykliczne dodaj"),
             )
         except (FakturyError, NieprawidloweDaneError) as e:
@@ -15590,6 +15982,35 @@ def _polecenie_faktury_cykliczne_dodaj(args: argparse.Namespace) -> int:
           "przygotowuje plany w bazie, wysyłka biegnie przez "
           "`faktury wystaw-z-planu --plan <nr>`.")
     return 0
+
+
+def _polecenie_faktury_cykliczne_znaczniki(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        szablon = klienci_polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+            cfg,
+            conn,
+            args.id,
+            kontekst=_kontekst(cfg, "faktury cykliczne znaczniki"),
+            **_znaczniki_podmiotu(args),
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Szablon nr {szablon.id} ({szablon.nazwa}): JST {_odpowiedz_znacznika_tekst(szablon.jst)}, "
+        f"GV {_odpowiedz_znacznika_tekst(szablon.gv)}."
+    )
+    return 0
+
+
+def _odpowiedz_znacznika_tekst(odpowiedz: bool | None) -> str:
+    return "brak odpowiedzi" if odpowiedz is None else ("tak" if odpowiedz else "nie")
 
 
 def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
@@ -16319,6 +16740,30 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_cofnij_dywidende(args: argparse.Namespace) -> int:
+    """`place cofnij-dywidende --nr N` — cofa wpis dywidendy albo zaliczki z dziennikiem; ten sam skutek co
+    `place wyplata-usun --tabela dywidenda` oraz przyciski w oknie i na stronie. Odmowa, gdy miesiąc wypłaty jest
+    zamknięty, wypłata jest w złożonym PIT-8AR albo IFT-1R albo z tego samego podziału są późniejsze wpisy."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.cofnij_dywidende(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place cofnij-dywidende"),
+            dywidenda_id=args.nr,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto dywidendę nr {args.nr}: wpis usunięty, zapis w dzienniku.")
+    return 0
+
+
 def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
@@ -16344,6 +16789,7 @@ def _polecenie_place_wyplaty_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
+    from eliczydlo.bledy import PodatkiError
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -16355,7 +16801,7 @@ def _polecenie_place_wyplata_usun(args: argparse.Namespace) -> int:
             tabela=args.tabela,
             wpis_id=args.id,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -17046,6 +17492,27 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto pozycję nr {args.id}.")
+    return 0
+
+
+def _polecenie_place_lista_pozycja_autorskie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-autorskie"),
+            pozycja_id=args.id,
+            kwota_tekst=args.kwota,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycji nr {args.id} wpisano brutto z praw autorskich {args.kwota}.")
     return 0
 
 
@@ -18895,6 +19362,64 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    from eliczydlo.ksiegi.model import PODSTAWY_ZAMKNIECIA
+
+    opisy_podstaw_zamkniecia = "; ".join(f"{kod}: {opis}" for kod, opis in PODSTAWY_ZAMKNIECIA.items())
+    ksiegi_okres_otworz.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=(
+            "przyczyna zamknięcia ksiąg, gdy okres kończy się w połowie miesiąca (art. 12 ust. 2 pkt 2–6 UoR): "
+            f"{opisy_podstaw_zamkniecia}"
+        ),
+    )
+
+    ksiegi_okres_popraw = ksiegi_okres_sub.add_parser(
+        "popraw",
+        help="popraw nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
+    )
+    ksiegi_okres_popraw.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+    ksiegi_okres_popraw.add_argument("--nazwa", required=True, help="etykieta okresu po poprawie")
+    ksiegi_okres_popraw.add_argument("--od", required=True, metavar="YYYY-MM-DD")
+    ksiegi_okres_popraw.add_argument("--do", required=True, metavar="YYYY-MM-DD", help="ostatni dzień okresu, WŁĄCZNIE")
+    ksiegi_okres_popraw.add_argument(
+        "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
+        help="wymagane, gdy okres po poprawie ma więcej niż 12 miesięcy (jak przy `otworz`)",
+    )
+    zamkniecie_ksiag = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    zamkniecie_ksiag.add_argument(
+        "--podstawa-zamkniecia", default=None, metavar="KOD", choices=list(PODSTAWY_ZAMKNIECIA),
+        help=f"przyczyna zamknięcia ksiąg w połowie miesiąca (jak przy `otworz`): {opisy_podstaw_zamkniecia}",
+    )
+    zamkniecie_ksiag.add_argument(
+        "--bez-podstawy-zamkniecia", action="store_true",
+        help="zdejmij przyczynę zamknięcia ksiąg; okres musi wtedy kończyć się ostatniego dnia miesiąca",
+    )
+    # Bez opcji pole zostaje zapisane; opcje wzajemnie się wykluczają, żeby jedna komenda nie ustawiła i zdjęła to samo.
+    flaga_zmiany_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    flaga_zmiany_roku.add_argument(
+        "--pierwszy-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=True,
+        default=None,
+        help="ustaw flagę pierwszego okresu po zmianie roku obrotowego (wymaga --podstawa-dluzszego-okresu)",
+    )
+    flaga_zmiany_roku.add_argument(
+        "--bez-pierwszego-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=False,
+        help="zdejmij flagę pierwszego okresu po zmianie roku obrotowego",
+    )
+    poczatek_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    poczatek_roku.add_argument(
+        "--poczatek-roku-obrotowego", default=None, metavar="YYYY-MM-DD",
+        help="nowy początek przyjętego roku obrotowego, gdy nie jest 1 stycznia",
+    )
+    poczatek_roku.add_argument(
+        "--bez-poczatku-roku-obrotowego", action="store_true",
+        help="zdejmij początek roku obrotowego: wraca 1 stycznia",
+    )
+
+    ksiegi_okres_usun = ksiegi_okres_sub.add_parser(
+        "usun", help="usuń okres bez dekretów i powiązań (stan przed usunięciem idzie do dziennika)"
+    )
+    ksiegi_okres_usun.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
+
     ksiegi_okres_sub.add_parser("lista", help="pokaż okresy obrotowe")
 
     ksiegi_likwidacja_parser = ksiegi_sub.add_parser(
@@ -19109,7 +19634,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_dekret_zakup.add_argument(
         "--w-biezacym-okresie",
         action="store_true",
-        help="faktura w złotych z dniem wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
+        help="dzień wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
@@ -19194,6 +19719,91 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_rozrachunki_domknij.add_argument(
         "--do", default=None, metavar="YYYY-MM-DD", help="górna granica daty wyciągu (domyślnie bez granicy)"
+    )
+    ksiegi_rozrachunki_lista = ksiegi_rozrachunki_sub.add_parser(
+        "lista",
+        help="rozrachunki ksiąg handlowych z rozliczeniami i zapisy, którymi można je zapłacić",
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--nip", default=None, help="tylko kontrahent o tym NIP"
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--rodzaj", choices=["naleznosc", "zobowiazanie"], default=None
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--na-dzien",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="stan na dzień: liczą się tylko zapisy i rozliczenia datowane do tego dnia",
+    )
+    ksiegi_rozrachunki_lista.add_argument(
+        "--otwarte",
+        action="store_true",
+        help="tylko rozrachunki z kwotą jeszcze nierozliczoną",
+    )
+
+    ksiegi_rozrachunki_otworz = ksiegi_rozrachunki_sub.add_parser(
+        "otworz", help="nazwij zapis na koncie kontrahenta rozrachunkiem z terminem płatności"
+    )
+    ksiegi_rozrachunki_otworz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu (pokazuje `ksiegi rozrachunki lista`)"
+    )
+    ksiegi_rozrachunki_otworz.add_argument("--termin", required=True, metavar="YYYY-MM-DD")
+
+    ksiegi_rozrachunki_rozliczenia = ksiegi_rozrachunki_sub.add_parser(
+        "rozliczenia", help="rozliczenia jednego rozrachunku; ich id podaje `cofnij`"
+    )
+    ksiegi_rozrachunki_rozliczenia.add_argument(
+        "--rozrachunek", type=int, required=True, help="id rozrachunku"
+    )
+
+    ksiegi_rozrachunki_rozlicz = ksiegi_rozrachunki_sub.add_parser(
+        "rozlicz",
+        help=(
+            "zdejmij z rozrachunku kwotę zapisem, który go zapłacił "
+            "(gotówka, kompensata, zapłata poza bankiem)"
+        ),
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--rozrachunek", type=int, required=True, help="id rozrachunku do zdjęcia"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--zapis", type=int, required=True, help="id zapisu rozrachunkowego, który zapłacił"
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--kwota",
+        default=None,
+        metavar="ZŁ",
+        help="kwota do zdjęcia; bez niej tyle, ile się da (mniejsza z pozostałych)",
+    )
+    ksiegi_rozrachunki_rozlicz.add_argument(
+        "--pozycja",
+        type=int,
+        default=None,
+        help="id pozycji wyciągu, jeśli zapłata przyszła przez bank (dowód zapłaty)",
+    )
+
+    ksiegi_rozrachunki_cofnij = ksiegi_rozrachunki_sub.add_parser(
+        "cofnij", help="usuń powiązanie rozliczenia; zapisów nie rusza"
+    )
+    ksiegi_rozrachunki_cofnij.add_argument(
+        "--rozliczenie", type=int, required=True, help="id rozliczenia z `rozliczenia`"
+    )
+
+    ksiegi_rozrachunki_wiekowanie = ksiegi_rozrachunki_sub.add_parser(
+        "wiekowanie", help="otwarte rozrachunki po przedziałach dni po terminie"
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--rodzaj", choices=["naleznosc", "zobowiazanie"], required=True
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--na-dzien", required=True, metavar="YYYY-MM-DD"
+    )
+    ksiegi_rozrachunki_wiekowanie.add_argument(
+        "--konto", default=None, help="konto syntetyczne, np. 200 albo 210"
     )
 
     ksiegi_rozrachunki_zaliczka = ksiegi_rozrachunki_sub.add_parser(
@@ -19983,6 +20593,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113); program tego nie sprawdza"
         ),
     )
+    vat_spolki_ustal.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_ustal.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
+    )
 
     vat_spolki_popraw = vat_spolki_sub.add_parser(
         "popraw", help="popraw status i podstawę wpisu kartoteki od wskazanego dnia (z powodem)"
@@ -19994,6 +20612,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_spolki_popraw.add_argument(
         "--podstawa", required=True, help="skąd wiadomo, że status jest taki (VAT-R, art. 113)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_popraw.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
     )
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
@@ -21752,6 +22378,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["nip", "vat_ue", "nr_id", "brak_id"],
         help="nip: krajowy NIP; vat_ue: numer VAT UE nabywcy z UE; nr_id: identyfikator spoza UE; brak_id: krajowy nabywca bez NIP (BrakID)",
     )
+    _dodaj_znaczniki_podmiotu(wystaw_parser)
     wystaw_parser.add_argument(
         "--nabywca-rozlicza-podatek",
         default=None,
@@ -21863,6 +22490,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
     )
+    _dodaj_znaczniki_podmiotu(podobna_parser)
 
     wystaw_z_planu_parser = faktury_sub.add_parser(
         "wystaw-z-planu",
@@ -22003,6 +22631,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cykliczne_dodaj_parser.add_argument(
         "--od", required=True, metavar="YYYY-MM-DD", help="data PIERWSZEGO terminu wystawienia"
     )
+
+    _dodaj_znaczniki_podmiotu(cykliczne_dodaj_parser)
+
+    cykliczne_znaczniki_parser = cykliczne_sub.add_parser(
+        "znaczniki",
+        help=(
+            "odpowiedzi szablonu na JST i GV (Podmiot3): wymagane przy zakładaniu, a stare szablony "
+            "dostają je tym poleceniem; bez nich wystawienie z szablonu odmawia"
+        ),
+    )
+    cykliczne_znaczniki_parser.add_argument("--id", type=int, required=True, metavar="NR")
+    _dodaj_znaczniki_podmiotu(cykliczne_znaczniki_parser)
 
     cykliczne_lista_parser = cykliczne_sub.add_parser(
         "lista", help="szablony cykliczne, od najnowszych"
@@ -22167,6 +22807,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    _dodaj_znaczniki_podmiotu(zaliczka_parser)
     zaliczka_parser.add_argument(
         "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
         help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp: VAT na 131, reszta na 130)",
@@ -22186,6 +22827,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "rozliczenie", help="wystaw fakturę rozliczeniową ROZ z odliczeniem zaliczek (KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(rozliczenie_parser)
+    _dodaj_znaczniki_podmiotu(rozliczenie_parser)
     rozliczenie_parser.add_argument(
         "--zaliczka",
         action="append",
@@ -22943,7 +23585,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
     )
-
     bank_rozstrzygnij_parser.add_argument(
         "--data-zlecenia",
         type=date.fromisoformat,
@@ -22953,6 +23594,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku), na którą ocenia się "
             "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
         ),
+    )
+
+    bank_rozdziel_parser = bank_sub.add_parser(
+        "rozdziel",
+        help="rozdziel JEDNĄ wpłatę z wyciągu na kilka faktur sprzedaży w złotych (suma musi równać się wpłacie)",
+    )
+    bank_rozdziel_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id wpłaty na wyciągu"
+    )
+    bank_rozdziel_parser.add_argument(
+        "--faktura",
+        dest="faktury",
+        action="append",
+        required=True,
+        metavar="ID:KWOTA",
+        help="faktura sprzedaży i kwota z wpłaty, np. 12:1230,00; opcję podaje się kilka razy",
+    )
+
+    bank_cofnij_przypisanie_parser = bank_sub.add_parser(
+        "cofnij-przypisanie",
+        help="cofnij przypisanie pozycji do faktury (różnica kursowa stornowana w KPiR; zamknięty miesiąc to odmowa)",
+    )
+    bank_cofnij_przypisanie_parser.add_argument(
+        "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu"
     )
 
     bank_zlecenie_parser = bank_sub.add_parser(
@@ -23388,6 +24053,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--numer", required=True, metavar="WEW/RRRR/NNNN", help="numer przemieszczenia WDT, np. WEW/2027/0001"
     )
     przemieszczenie_stawka_parser.add_argument("--stawka", required=True, choices=["23", "8", "5"])
+    dostawa_art17_anuluj_parser = rejestr_vat_sub.add_parser(
+        "dostawa-art17-anuluj",
+        help="wycofanie dostawy z art. 17 (towar od podatnika spoza Polski): oba wiersze rejestru VAT i storno w KPiR",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--id", dest="id", required=True, type=int, metavar="FAKTURA_ID",
+        help="id faktury zakupu z zapisu dostawy (pokazuje okno Faktury zakupu)",
+    )
+    dostawa_art17_anuluj_parser.add_argument(
+        "--data", required=True, metavar="RRRR-MM-DD",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+    )
+    dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -23791,6 +24469,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help="dzień zapłaty gotówką, WYMAGANY: od niego zależy miesiąc wyłączenia kosztu, program nie podstawia dzisiejszej daty",
     )
+
+    cofnij_zaplate_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku-cofnij",
+        help="cofnij zapłatę gotówką wskazanego wpisu tej faktury; powód zostaje w dzienniku",
+    )
+    cofnij_zaplate_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    cofnij_zaplate_parser.add_argument(
+        "--wpis",
+        type=int,
+        metavar="ID",
+        help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury. "
+        "Bez tej opcji polecenie niczego nie cofa, tylko pokazuje ostatni wpis i jego id",
+    )
+    cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
     kurs_parser = subparsers.add_parser(
@@ -25104,6 +25796,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "w liczniku niepełnosprawnych; przy wyłączeniach od progu wymagane (0, gdy takich nie było)"
         ),
     )
+    place_cofnij_dywidende = place_sub.add_parser(
+        "cofnij-dywidende",
+        help=(
+            "cofa błędnie wpisaną dywidendę albo zaliczkę nr N (wpis i dziennik); odmowa w zamkniętym miesiącu, "
+            "po złożonym PIT-8AR albo IFT-1R i przy późniejszych wpisach z tego podziału"
+        ),
+    )
+    place_cofnij_dywidende.add_argument("--nr", required=True, type=int, metavar="N", help="numer wpisu z zapisu dywidendy")
     place_ift1r_parser = place_sub.add_parser(
         "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
     )
@@ -25513,7 +26213,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
         "pozycja-rodzaj",
-        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+        help="wpisz albo popraw rodzaj umowy pozycji bez rodzaju; rodzaju z chwili naliczenia to polecenie nie zmienia",
     )
     place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj.add_argument(
@@ -25521,6 +26221,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
         help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
+    )
+    place_lista_pozycja_autorskie = place_lista_sub.add_parser(
+        "pozycja-autorskie",
+        help="wpisz brutto z praw autorskich pozycji z KUP twórcy bez tej kwoty (sprzed migracji 0343); z KUP nie wylicza",
+    )
+    place_lista_pozycja_autorskie.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_autorskie.add_argument(
+        "--kwota",
+        required=True,
+        help="brutto z praw autorskich z dokumentów, z groszami (np. 2000,00); nie może być większe od brutto pozycji",
     )
     place_lista_usun = place_lista_sub.add_parser(
         "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
@@ -25654,7 +26364,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_wyplaty.add_argument("--rok", required=True, type=int, metavar="RRRR")
     place_wyplata_usun = place_sub.add_parser(
         "wyplata-usun",
-        help="usunięcie błędnego wpisu wypłaty wspólnikowi (nie w zamkniętym miesiącu, ze śladem w dzienniku)",
+        help=(
+            "usunięcie błędnego wpisu wypłaty wspólnikowi ze śladem w dzienniku; odmowa w zamkniętym miesiącu, "
+            "po złożonym PIT-8AR albo IFT-1R i przy późniejszych wpisach z tego podziału"
+        ),
     )
     place_wyplata_usun.add_argument("--tabela", required=True, choices=["dywidenda", "odsetki"])
     place_wyplata_usun.add_argument("--id", required=True, type=int, metavar="NR")
@@ -26429,6 +27142,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_okres_otworz(args)
             if args.ksiegi_okres_polecenie == "lista":
                 return _polecenie_ksiegi_okres_lista(args)
+            if args.ksiegi_okres_polecenie == "popraw":
+                return _polecenie_ksiegi_okres_popraw(args)
+            if args.ksiegi_okres_polecenie == "usun":
+                return _polecenie_ksiegi_okres_usun(args)
         if args.ksiegi_polecenie == "likwidacja":
             if args.ksiegi_likwidacja_polecenie == "otworz":
                 return _polecenie_ksiegi_likwidacja_otworz(args)
@@ -26463,8 +27180,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.ksiegi_polecenie == "rozrachunki":
             if args.ksiegi_rozrachunki_polecenie == "domknij":
                 return _polecenie_ksiegi_rozrachunki_domknij(args)
+            if args.ksiegi_rozrachunki_polecenie == "lista":
+                return _polecenie_ksiegi_rozrachunki_lista(args)
+            if args.ksiegi_rozrachunki_polecenie == "otworz":
+                return _polecenie_ksiegi_rozrachunki_otworz(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozlicz":
+                return _polecenie_ksiegi_rozrachunki_rozlicz(args)
+            if args.ksiegi_rozrachunki_polecenie == "cofnij":
+                return _polecenie_ksiegi_rozrachunki_cofnij(args)
             if args.ksiegi_rozrachunki_polecenie == "zaliczka-z-wyciagu":
                 return _polecenie_ksiegi_rozrachunki_zaliczka(args)
+            if args.ksiegi_rozrachunki_polecenie == "rozliczenia":
+                return _polecenie_ksiegi_rozrachunki_rozliczenia(args)
+            if args.ksiegi_rozrachunki_polecenie == "wiekowanie":
+                return _polecenie_ksiegi_rozrachunki_wiekowanie(args)
         if args.ksiegi_polecenie == "bilans-otwarcia":
             return _polecenie_ksiegi_bilans_otwarcia(args)
         if args.ksiegi_polecenie == "amortyzacja":
@@ -26488,7 +27217,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_wycena_zobowiazania(args)
             if args.ksiegi_wycena_polecenie == "cofnij":
                 return _polecenie_ksiegi_wycena_cofnij(args)
-            return _polecenie_ksiegi_wycena_lista(args)
+            if args.ksiegi_wycena_polecenie == "lista":
+                return _polecenie_ksiegi_wycena_lista(args)
         if args.ksiegi_polecenie == "zamknij":
             return _polecenie_ksiegi_zamknij(args)
         if args.ksiegi_polecenie == "wynik-rozlicz":
@@ -26829,6 +27559,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_faktury_cykliczne_stan(args, zatrzymaj=False)
         if args.cykliczne_polecenie == "uruchom":
             return _polecenie_faktury_cykliczne_uruchom(args)
+        if args.cykliczne_polecenie == "znaczniki":
+            return _polecenie_faktury_cykliczne_znaczniki(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "plan":
         if args.plan_polecenie == "lista":
@@ -26981,6 +27713,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ):
         return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
 
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku-cofnij"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args)
+
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "uzupelnij":
         return _polecenie_kurs_uzupelnij(args)
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "nbp":
@@ -27063,6 +27800,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "rozdziel":
+            return _polecenie_bank_rozdziel(args)
+        if args.bank_polecenie == "cofnij-przypisanie":
+            return _polecenie_bank_cofnij_przypisanie(args)
         if args.bank_polecenie == "zlecenie":
             return _polecenie_bank_zlecenie(args)
         if args.bank_polecenie == "mpp":
@@ -27137,6 +27878,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_przemieszczenie_stawka(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
+        if args.rejestr_vat_polecenie == "dostawa-art17-anuluj":
+            return _polecenie_rejestr_vat_dostawa_art17_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":
@@ -27395,6 +28138,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "pozycja-usun":
                 return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "pozycja-autorskie":
+                return _polecenie_place_lista_pozycja_autorskie(args)
             if args.place_lista_polecenie == "pozycja-rodzaj":
                 return _polecenie_place_lista_pozycja_rodzaj(args)
             if args.place_lista_polecenie == "usun":
@@ -27421,6 +28166,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit11_wniosek(args)
         if args.place_polecenie == "dywidenda":
             return _polecenie_place_dywidenda(args)
+        if args.place_polecenie == "cofnij-dywidende":
+            return _polecenie_place_cofnij_dywidende(args)
         if args.place_polecenie == "odsetki-wspolnika":
             return _polecenie_place_odsetki_wspolnika(args)
         if args.place_polecenie == "wyplaty-lista":

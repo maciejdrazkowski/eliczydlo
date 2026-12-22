@@ -104,6 +104,24 @@ def test_zawieszenie_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 @pokrywa_mutacje("zapisz_zawieszenie")
+def test_zawieszenie_inne_dane_tym_samym_tokenem_zapisuja_drugi_okres(klient, csrf_sesji, ustawienia: Any) -> None:
+    """Ten sam formularz z tym samym tokenem i innym okresem to nowy zapis: dwa niezachodzące okresy, dwa wiersze."""
+    token = _token_zawieszenia(klient)
+    dane = {"csrf": csrf_sesji, "token_operacji": token, "podstawa": "wpis KRS 1/2027"}
+
+    pierwszy = klient.post(
+        _AKCJA_ZAWIESZENIE, data={**dane, "od": "2027-02-01", "do": "2027-03-31"}, follow_redirects=False
+    )
+    drugi = klient.post(
+        _AKCJA_ZAWIESZENIE, data={**dane, "od": "2027-06-01", "do": "2027-07-31"}, follow_redirects=False
+    )
+
+    assert pierwszy.status_code == drugi.status_code == 303
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM okres_zawieszenia") == [(2,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("zapisz_zawieszenie")
 def test_zawieszenie_bez_tokenu_to_400_bez_wpisu(klient, csrf_sesji, ustawienia: Any) -> None:
     odp = klient.post(
         _AKCJA_ZAWIESZENIE,

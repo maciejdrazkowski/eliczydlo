@@ -36,7 +36,7 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
   rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
   (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
   w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
-  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji.
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji. Wiersz sprzed migracji 0343 (albo po zmianie dat bez przeliczenia) czeka na `oss przelicz-wiersze`: JPK za otwarty okres takiego wiersza nie buduje się, dopóki wiersz nie zostanie przeliczony, bo K_11 niósłby sprzedaż z procedury. Wiersz w złożonym JPK albo z wysyłką bez wyniku zostaje jak jest i trafia na listę korekty poza programem.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę
@@ -293,12 +293,13 @@ stawkę krajową (art. 41 ust. 7a). Stawki krajowej program nie zna, więc wpisu
 towaru (art. 42 ust. 12 pkt 1 i 2 ustawy o VAT); pozycje innych stawek w tej samej fakturze jej nie dostają.
 Jedna stawka na całą fakturę (`--stawka`) to skrót, który wpisuje tę stawkę przy każdej takiej pozycji;
 `--pozycja ID=STAWKA` podaje stawkę dla każdej pozycji osobno. Brak stawki dla którejś pozycji wywozu
-odmawia zapisu całej faktury, a dostawa nie wchodzi do JPK, dopóki nie ma stawki dla każdej pozycji.
+odmawia zapisu całej faktury. Gdy za okres dostawa wchodzi ze stawką krajową i stawki dla pozycji nie ma, plik JPK za ten okres nie powstaje (`jpk.brak_stawki_krajowej`), a komunikat podaje numer faktury i polecenie `rejestr-vat stawka-krajowa`; VAT-UE tej dostawy nie odmawia, bo nie niesie stawki krajowej.
 Bez stawki i bez `--stawka` albo `--pozycja` polecenie tylko pokazuje listę pozycji faktury (id, nazwa,
 netto, stan stawki), tę samą co okno i strona; nic nie zapisuje.
 Stara stawka faktury z kilkoma pozycjami wywozu przechodzi na każdą z nich z flagą `do_potwierdzenia`
-(migracja 0285). Taka dostawa nie wchodzi do JPK i stoi w skrzynce jako „Stawka krajowa do potwierdzenia”,
-dopóki stawki nie wpiszesz; skrót `--stawka` z tą samą stawką ją potwierdza.
+(migracja 0285). Plik JPK za okres z taką dostawą nie powstaje (`jpk.brak_stawki_krajowej`), dopóki jej nie
+potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”, a skrót `--stawka` z tą samą stawką ją potwierdza.
+VAT-UE dostaje za nią uwagę bez wzmianki o JPK, bo nie niesie stawki krajowej.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
 rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
 kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
@@ -469,9 +470,11 @@ Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art.
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
 
-Zapisanej dostawy program nie anuluje ani nie koryguje: nie ma ani usunięcia, ani faktury korygującej na minus (netto musi być dodatnie). Korektę wiersza K_31/K_32, wiersza K_42/K_43 i kosztu w KPiR wykonuje się ręcznie, a korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
+Zapisanej dostawy program nie koryguje kwotą: nie ma faktury korygującej na minus (netto musi być dodatnie). Błędną dostawę wycofuje się w całości poleceniem `rejestr-vat dostawa-art17-anuluj` (niżej) i wpisuje od nowa; korekta JPK_V7M za okres dostawy składa się w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).
 
 Dostawa z art. 17 wchodzi do limitu zwolnienia z art. 99 ust. 7a jako zdarzenie z art. 99 ust. 7b pkt 3 (`podatki.profil`).
+
+Wycofanie dostawy po zapisie: `rejestr-vat dostawa-art17-anuluj --id FAKTURA_ID --data RRRR-MM-DD --powod TEKST` (CLI, okno i strona wołają tę samą funkcję `uslugi.rejestr_vat.wycofaj_dostawe_art17`). Okno pyta tak/nie z numerem faktury i datą, strona wymaga potwierdzenia `ANULUJ DOSTAWĘ ART17 <id>` przed zapisem (zdalne okno: `zdalne.WYMAGAJA_POTWIERDZENIA`), a CLI, jak pozostałe anulowania, przyjmuje same argumenty. Brak albo zła fraza nic nie zapisuje. Oba wiersze rejestru (`rejestr_vat_dostawa_art17` i `rejestr_vat_zakup`) i faktura dostają znacznik z powodem i datą, a faktura traci klucz KSeF (zostaje ślad z jej id), więc tę samą dostawę można wpisać ponownie. Wiersze nie znikają, bo JPK może już pójść. Zamknięty miesiąc obowiązku VAT dostawy odmawia wycofania (`rejestr_vat.zamkniety_miesiac`), tak jak przy dokumencie WEW: omyłkę koryguje się w jej miesiącu. Zamknięty miesiąc storna w KPiR też odmawia (`kpir.miesiac_zamkniety`), bo program go nie otwiera. Storno kosztu idzie do KPiR w miesiącu wycofania (`kpir.model.zaksieguj_storno_zakupu`): dzieli kwotę jak korektę, czyli koszty tego miesiąca zmniejsza najwyżej do ich wysokości, a nadwyżkę daje do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Pierwotny wpis zostaje. Zapłaty z wyciągu tej dostawy są rozpinane (`_rozepnij_zaplaty`): pozycje wracają do nierozliczonych, a każda różnica kursowa stornuje się wpisem KPiR w miesiącu późniejszej z dat: wycofania albo zapłaty. Kosztowa część takiego storna dzieli pulę kosztów miesiąca razem ze storno zakupu (`kpir.model.zaksieguj_storno_roznicy_kursowej`), więc łączne zmniejszenie nie schodzi poniżej zera. Gdy ten miesiąc jest zamknięty, wycofanie odmawia całości, bez zapisu, i nie podpowiada innej daty: program nie otwiera zamkniętego miesiąca, a omyłkę koryguje się w miesiącu zakupu. Komunikat wycofania wymienia osobno pozycje wyciągu (wracają do nierozliczonych) i zapłaty gotówkowe bez rachunku (zostają przy fakturze), każdą z datą i kwotą. Dostawa przyjęta jako środek trwały nie ma storna: program odmawia i nic nie zapisuje, bo nie cofa odpisów. Wycofanej faktury nie księguje się w KPiR i nie zmienia się jej prawa do odliczenia: `uslugi.kpir.zaksieguj_zakup_i_eksportuj` odmawia przed zapisem (`kpir.faktura_wycofana`), a lista faktur do księgowania jej nie pokazuje.
 
 ## Przemieszczenie towarów i magazyn call-off (`rejestr_vat/przemieszczenia.py`)
 
@@ -479,7 +482,7 @@ Przemieszczenie własnego towaru do innego państwa UE nie ma faktury, więc jeg
 jest dokument WEW z tą samą numeracją co `rejestr_vat_wewnetrzny` (`WEW/RRRR/NNNN`).
 Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
 
-- `wdt` (art. 13 ust. 3): K_21 w okresie obowiązku (15. dzień następnego miesiąca, art. 20 ust. 1), VAT-UE grupa 1 z numerem
+- `wdt` (art. 13 ust. 3): K_21 (0 %) w okresie obowiązku (15. dzień następnego miesiąca, art. 20 ust. 1), gdy dowód wywozu przyszedł w terminie (niżej), VAT-UE grupa 1 z numerem
   VAT UE podatnika w tym państwie. Podstawa to cena nabycia albo koszt wytworzenia (art.
   29a ust. 3), VAT 0 zł.
 - `wnt` (art. 11 ust. 1): K_23 podstawa, K_24 VAT po stawce krajowej, okres jak przy WDT. Przy
@@ -491,6 +494,12 @@ Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
   idą fakturą i program ich nie przyjmuje tym dokumentem.
 
 Wyłączenie wymaga opisu towaru i jego ilości (migracja 0368, kolumny `opis` i `ilosc`); bez nich program odmawia. Dzień powrotu, którego nie znano przy wpisie, zapisuje `rejestr-vat wylaczenie powrot --dowod WEW/RRRR/NNNN --data RRRR-MM-DD` (ta sama data reguły co przy wpisie, nie w przyszłości, pkt 8 w 24 miesiące). Gdy warunki wyłączenia ustały przed powrotem (zbycie, zniszczenie, dalsza wysyłka), `rejestr-vat wylaczenie ustanie --dowod ... --data ... --nr-vat-ue ...` wpisuje WDT z kwotą wyłączenia i obowiązkiem w dniu ustania (art. 13 ust. 5 i art. 20 ust. 4 ustawy o VAT); WDT ma wiersz `wylaczenie_id` na wyłączenie, a wyłączenie z WDT nie daje się już zamknąć powrotem. Anulowanie wyłączenia z żywym WDT z ustania jest odmową, więc najpierw anuluje się WDT. `rejestr-vat wylaczenie otwarte` pokazuje wyłączenia bez powrotu i bez ustania. Ta sama lista jest w oknie (Faktury zakupu) i na stronie (`/faktury-zakup/wylaczenia-otwarte`).
+
+Dowód wywozu do WDT z przemieszczenia wpisuje się po numerze WEW: `rejestr-vat przemieszczenie-dowod --numer WEW/RRRR/NNNN --data-otrzymania RRRR-MM-DD --dokument TEKST` (art. 42 ust. 1 pkt 2 i ust. 14 ustawy o VAT). Dowód przed terminem deklaracji za miesiąc obowiązku daje K_21 w tym miesiącu. Dowód po terminie wraca korektą za miesiąc obowiązku (art. 42 ust. 12a): program ostrzega, że 0 % wykazuje się korektą deklaracji i informacji podsumowującej. Bez dowodu do terminu WDT wchodzi ze stawką krajową w okresie następnym: przy miesięcznym rozliczeniu kolejnym po następnym miesiącu, przy kwartalnym następnym kwartałem (art. 42 ust. 12 pkt 1 i 2). Program ostrzega wtedy o numerze WEW i wpisuje w komunikacie polecenie dowodu.
+
+Stawkę krajową (23, 8 albo 5 %) wpisuje człowiek: `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`, tak samo w oknie (przycisk „Stawka krajowa przemieszczenia”) i na stronie. Stawka jest potrzebna tylko w okresie, w którym dostawa wchodzi ze stawką krajową. Przed tym okresem można ją podać albo nie. Gdy jej brakuje w tym okresie, plik JPK za ten okres nie powstaje: odmowa podaje numer WEW i polecenie uzupełnienia. VAT-UE tej dostawy nie odmawia: pomija ją z ostrzeżeniem z numerem WEW, bo VAT-UE nie niesie stawki krajowej (art. 100 ust. 1 pkt 1 ustawy o VAT). Sam wpis przemieszczenia bez dowodu i bez stawki nie jest zablokowany.
+WDT z przemieszczenia bez dowodu w miesiącu obowiązku wypada z JPK i VAT-UE z uwagą, a dowód po terminie
+daje korektę z art. 42 ust. 12a z uwagą. W kwartalnym rozliczeniu dowód po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji kwartału, też wymaga korekty JPK_V7K za ten miesiąc: skrzynka ją pokazuje, dopóki po dowodzie nie złożono JPK_V7K za ten miesiąc. Żadna z tych uwag nie odmawia pliku.
 
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od

@@ -347,7 +347,7 @@ def otworz(
         if okres_likwidacji_istniejacy is None:
             nazwa_likwidacji = f"Likwidacja od {data.strftime('%d.%m.%Y')} do {koniec.strftime('%d.%m.%Y')}"
             okres_likwidacji_id = ksiegi_model.otworz_okres(
-                conn, nazwa=nazwa_likwidacji, data_od=data, data_do=koniec
+                conn, nazwa=nazwa_likwidacji, data_od=data, data_do=koniec, zamkniecie_znane=True
             )
         else:
             nazwa_likwidacji = okres_likwidacji_istniejacy.nazwa

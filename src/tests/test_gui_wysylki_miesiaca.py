@@ -41,6 +41,7 @@ from eliczydlo.gui.screens.wysylki_miesiaca import EkranWysylkiMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
@@ -800,6 +801,10 @@ def _przygotuj_kwartal_ze_zwrotem(tmp_path):
             _dodaj_fakture_zakupu(conn, netto="2500.00", vat="500.00", data="2026-12-10"),
             prawo_do_odliczenia="pelne",
         )
+        # Limit małego podatnika w 2026 liczy się potwierdzonym kursem euro (reguła 5: program nie zgaduje).
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+        )
         _zapisz_nadwyzke_otwarcia_testu(conn, OKRES_KWARTALU, Decimal("0"))
         uslugi_jpk.generuj_v7k(
             cfg, conn, OKRES_KWARTALU, kontekst=kontekst_testowy(), zwrot_termin="rozliczeniowy-25"
@@ -988,4 +993,99 @@ def test_odnotowanie_z_kompletem_zamyka_dialog(qtbot, monkeypatch):
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.dane()["kanal"] == "zus_dra"
     assert dialog.dane()["status"] == "przyjete"
+
+
+def _pokaz_okres_kwartalny(qtbot, ekran, okres: str) -> None:
+    ekran._pole_okres.setText(okres)
+    ekran._pokaz()
+    qtbot.waitUntil(
+        lambda: ekran._wysylki is not None
+        and ekran._dane_kwartalu is not None
+        and not ekran._czeka,
+        timeout=5000,
+    )
+
+
+def _przygotuj_sprzedaz_pazdziernik(conn: sqlite3.Connection) -> None:
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+        ),
+    )
+
+
+def test_v7k_za_miesiac_1_kwartalu_wysyla_bez_p39(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """SA1: plik kwartalnika za miesiąc 1 kwartału niesie samą ewidencję (art. 99 ust. 2 ustawy o VAT), więc P_39
+    mu nie potrzeba. Okno nie może go odmówić powodem z deklaracji: potwierdzenie się otwiera i mówi, że plik
+    nie zawiera deklaracji. Bez poprawki okno wołało `QMessageBox.warning` i potwierdzenia nie pokazywało."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        przygotuj=_przygotuj_sprzedaz_pazdziernik,
+        czestotliwosc_jpk="kwartalna",
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_okres_kwartalny(qtbot, ekran, f"{ROK}-10")
+        assert ekran._dane_kwartalu.z_deklaracja is False
+        assert ekran._dane_kwartalu.kwartal_dane.p_39_nadwyzka_z_poprzedniej is None
+
+        ostrzezenia: list[str] = []
+        monkeypatch.setattr(
+            QMessageBox, "warning", lambda _okno, _tytul, tekst, *a, **k: ostrzezenia.append(tekst)
+        )
+        teksty: list[str] = []
+
+        def _odrzuc(self) -> QDialog.DialogCode:
+            teksty.append(" ".join(etykieta.text() for etykieta in self.findChildren(QLabel)))
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(PotwierdzenieWysylkiJPKDialog, "exec", _odrzuc)
+        ekran._wyslij()
+        assert ostrzezenia == []
+        assert len(teksty) == 1
+        assert "NIE zawiera deklaracji kwartalnej" in teksty[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_v7k_za_miesiac_3_kwartalu_bez_p39_odmawia_powodem(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """SA1: kontrola P_39 zostaje dla pliku z deklaracją (ostatni miesiąc kwartału). Bez nadwyżki otwarcia
+    okno odmawia powodem z programu i nie otwiera potwierdzenia."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        przygotuj=_przygotuj_sprzedaz_pazdziernik,
+        czestotliwosc_jpk="kwartalna",
+    )
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_okres_kwartalny(qtbot, ekran, OKRES_KWARTALU)
+        assert ekran._dane_kwartalu.z_deklaracja is True
+        assert ekran._dane_kwartalu.kwartal_dane.p_39_nadwyzka_z_poprzedniej is None
+        powod = ekran._dane_kwartalu.kwartal_dane.p_39_powod
+        assert powod
+
+        ostrzezenia: list[str] = []
+        monkeypatch.setattr(
+            QMessageBox, "warning", lambda _okno, _tytul, tekst, *a, **k: ostrzezenia.append(tekst)
+        )
+        otwarte: list[object] = []
+        monkeypatch.setattr(
+            PotwierdzenieWysylkiJPKDialog,
+            "exec",
+            lambda self: otwarte.append(self) or QDialog.DialogCode.Rejected,
+        )
+        ekran._wyslij()
+        assert ostrzezenia == [powod]
+        assert otwarte == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 

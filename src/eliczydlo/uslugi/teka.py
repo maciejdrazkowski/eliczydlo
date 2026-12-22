@@ -33,7 +33,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
@@ -115,7 +115,7 @@ def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3
     return conn.execute(
         "SELECT DISTINCT f.id, f.numer_faktury, f.sciezka_xml FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.okres = ? ORDER BY f.id",
+        "WHERE r.okres = ? AND r.anulowany_powod IS NULL ORDER BY f.id",
         (okres,),
     ).fetchall()
 
@@ -169,11 +169,12 @@ _POLECENIA_JPK = {
 
 
 def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
-    """Polecenie dla częstotliwości z profilu obowiązującego pierwszego dnia okresu. Brak profilu
-    na ten dzień to oba polecenia: teka nie zgaduje, który JPK podatnik składa."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date.fromisoformat(f"{okres}-01"))
-    if profil is not None and profil.czestotliwosc_jpk in _POLECENIA_JPK:
-        return _POLECENIA_JPK[profil.czestotliwosc_jpk].format(okres=okres)
+    """Polecenie dla częstotliwości z kartoteki VAT obowiązującej pierwszego dnia okresu (profil JDG
+    albo kartoteka spółki). Brak kartoteki na ten dzień albo brak częstotliwości to oba polecenia:
+    teka nie zgaduje, który JPK podatnik składa."""
+    okres_vat = kartoteka_vat.na_dzien(conn, date.fromisoformat(f"{okres}-01"))
+    if okres_vat is not None and okres_vat.czestotliwosc_jpk in _POLECENIA_JPK:
+        return _POLECENIA_JPK[okres_vat.czestotliwosc_jpk].format(okres=okres)
     return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
 
 
@@ -204,7 +205,7 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
     ),
     (
         "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
+        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL",
     ),
     (
         "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",

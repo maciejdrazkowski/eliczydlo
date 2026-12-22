@@ -71,6 +71,7 @@ def _zbuduj_dane(numer: str, sprzedawca_nip: str) -> DaneFaktury:
     `KreatorFakturyDialog._wyslij.zbuduj_dane` z pól formularza — patrz
     `gui/kreator_faktury.py`."""
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date.today(),
         data_sprzedazy=date.today(),

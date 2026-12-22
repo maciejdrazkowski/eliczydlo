@@ -32,6 +32,7 @@ def _zmien_rejestr(monkeypatch, klucz: str, wartosc: Decimal | None) -> None:
 
 def _faktura(dzien: date, stawka: str, netto: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=dzien,
         data_sprzedazy=dzien,

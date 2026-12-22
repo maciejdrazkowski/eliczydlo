@@ -110,14 +110,17 @@ def test_ryczalt_pkt_4_powiazany_pokazuje_stawke_od_poczatku_obowiazywania(
     assert "stawka 15 %" not in odp.text
 
 
-def test_kontrahenci_mpp_pokazuje_prog_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
-    # Art. 108a ust. 1a ustawy o VAT: próg MPP brutto, 15 000 zł w rejestrze.
-    _podmien(monkeypatch, rejestr_regul.VAT_PROG_MPP_BRUTTO, Decimal("12000"))
+def test_kontrahenci_prog_listy_pochodzi_z_prawa_przedsiebiorcow(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Nagłówek „Do zapłaty” podaje próg z rejestru, z którego liczy się lista (art. 19 pkt 2 Prawa przedsiębiorców),
+    # a nie próg MPP z art. 108a ust. 1a ustawy o VAT, który zostaje na 15 000 zł.
+    _podmien(monkeypatch, rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, Decimal("12000"))
     zaloguj(klient, zegar)
     odp = klient.get("/kontrahenci")
     assert odp.status_code == 200
-    assert "Faktury powyżej 12 000 zł, dla których" in odp.text
-    assert "Faktury powyżej 15 000 zł" not in odp.text
+    assert "każda z oznaczeniem progu 12 000 zł" in odp.text
+    assert "oznaczeniem progu 15 000 zł" not in odp.text
 
 
 def test_czynnosci_pcc_pokazuje_termin_z_rejestru(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):

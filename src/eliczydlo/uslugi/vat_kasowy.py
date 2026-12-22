@@ -37,27 +37,13 @@ def _kwota(tekst: str) -> Decimal:
         ) from None
 
 
-def _zaplacone(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
-    """Suma zapłat brutto już wpisanych za fakturę: z wyciągu (wpływy) i ręcznych."""
-    suma = Decimal("0")
-    for (kwota,) in conn.execute(
-        "SELECT kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (faktura_id,)
-    ):
-        if Decimal(kwota) > 0:
-            suma += Decimal(kwota)
-    for (kwota,) in conn.execute(
-        "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?", (faktura_id,)
-    ):
-        suma += Decimal(kwota)
-    return suma
-
-
 def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool) -> None:
     """Zapłata ręczna o tej samej kwocie i dniu co niedopasowana pozycja wyciągu policzyłaby się dwa razy, gdy ta
     pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
     for pozycja_id, kwota_wyciagu in conn.execute(
         "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
         "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania) "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
         "AND id NOT IN (SELECT pozycja_id FROM bank_propozycja_decyzja)",
         (data_zaplaty.isoformat(),),
     ).fetchall():
@@ -114,7 +100,7 @@ def zaplac_fakture(
     with operacja(conn, kontekst), transakcja(conn):
         # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE): dwie zapłaty naraz
         # nie mogą obie przejść na stanie sprzed zapisu, bo wtedy JPK liczy nadpłatę.
-        zaplacone = _zaplacone(conn, faktura_id)
+        zaplacone = sum((kwota for _, kwota in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)), Decimal("0"))
         if zaplacone + kwota_zl > brutto:
             raise NieprawidloweDaneError(
                 f"Faktura {numer}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
@@ -152,10 +138,15 @@ def zaplac_zakup(
     if kwota_zl <= 0:
         raise NieprawidloweDaneError("Zapłata musi być dodatnia.", kod="podatki.vat_kasowy_kwota")
     wiersz = conn.execute(
-        "SELECT z.kasowa, f.brutto, f.numer_faktury FROM rejestr_vat_zakup z "
+        "SELECT z.kasowa, f.brutto, f.numer_faktury, f.anulowany_powod FROM rejestr_vat_zakup z "
         "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id WHERE z.faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
+    if wiersz is not None and wiersz[3] is not None:
+        raise NieprawidloweDaneError(
+            f"Zakup id={faktura_zakupu_id} jest wycofany ({wiersz[3]}), więc nie ma czego opłacić. Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
+        )
     if wiersz is None or wiersz[0] != 1:
         raise NieprawidloweDaneError(
             f"Zakup id={faktura_zakupu_id} nie jest na metodzie kasowej nabywcy: zapłatę wpisuje się tylko za "
@@ -164,6 +155,17 @@ def zaplac_zakup(
         )
     brutto = Decimal(wiersz[1])
     with operacja(conn, kontekst), transakcja(conn):
+        # Ta sama zapłata zapisana już gotówką liczy się w `zaplaty_zakupu` drugi raz, więc odmowa stoi przed wierszem,
+        # w tej samej transakcji co INSERT (BEGIN IMMEDIATE). Sprawdza tylko drugą tabelę; powtórka we własnej tabeli zostaje bez zmian.
+        gotowka = _gotowka_ta_sama(conn, faktura_zakupu_id, data_zaplaty, kwota_zl)
+        if gotowka is not None:
+            raise NieprawidloweDaneError(
+                f"Zapłata {kwota_zl} zł z {data_zaplaty.isoformat()} za zakup {wiersz[2]} jest już zapisana gotówką bez "
+                f"rachunku, wpis nr {gotowka}. Liczy się raz, więc nic nie zapisano. Jeśli wpis nr {gotowka} jest błędny, "
+                f"usuń go: `podatki vat-kasowy cofnij --rodzaj bez_rachunku --id {gotowka}`. Jeśli to naprawdę druga "
+                f"taka sama rata, cofnij wpis nr {gotowka} tym samym poleceniem i wpisz obie jedną kwotą łączną.",
+                kod="podatki.vat_kasowy_juz_zapisana_gotowka",
+            )
         # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE), jak przy sprzedaży.
         zaplacone = sum(
             (kwota for _, kwota in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0")
@@ -187,6 +189,19 @@ def zaplac_zakup(
             encja_id=faktura_zakupu_id,
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
+
+
+def _gotowka_ta_sama(conn: sqlite3.Connection, faktura_zakupu_id: int, data: date, kwota: Decimal) -> int | None:
+    """Id wpisu `zaplata_bez_rachunku` z tą samą fakturą, dniem i kwotą, albo `None`. Kwota jest zapisana napisem,
+    więc porównanie idzie liczbowo, a znak wchodzi do porównania: ręczny zwrot z kwotą ujemną nie jest
+    powtórką dodatniej zapłaty."""
+    for zapis_id, kwota_gotowki in conn.execute(
+        "SELECT id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ? ORDER BY id",
+        (faktura_zakupu_id, data.isoformat()),
+    ).fetchall():
+        if Decimal(str(kwota_gotowki)) == kwota:
+            return int(zapis_id)
+    return None
 
 
 def _czesci_z_tekstu(tekst: str) -> dict[int, Decimal]:

@@ -8,6 +8,7 @@ Oczekiwane wartości wpisane wprost: pozycje są napisami, więc test sprawdza i
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -261,3 +262,33 @@ def test_klient_zapis_bez_wyboru_okresu_odmawia_i_nie_pisze(spolka) -> None:
         )
     assert blad.value.kod == "sprawozdanie.brak_wyboru_okresu"
     assert conn.execute("SELECT COUNT(*) FROM sprawozdanie_zatrudnienie").fetchone()[0] == przed
+
+
+def test_awaria_zapisu_czlonkow_wycofuje_caly_podpis(spolka) -> None:
+    # Podpis i członkowie zarządu idą w jednej transakcji. Wyzwalacz odrzuca wstawienie członka,
+    # więc INSERT pada już po UPSERT podpisu i po DELETE członków. Po wycofaniu zostaje stan sprzed
+    # wywołania: podpis Testowy Prezes z 15.03.2028 i Anna Nowak, bez zmian.
+    conn, _okres_2026, okres_2027 = spolka
+    _podpis(
+        conn,
+        okres_2027,
+        czlonkowie=(uslugi_ksiegi.CzlonekZarzadu(nazwisko="Anna Nowak", oswiadczenie="oswiadczenie"),),
+    )
+    conn.execute(
+        "CREATE TRIGGER blokuj_czlonka BEFORE INSERT ON sprawozdanie_czlonek_zarzadu "
+        "BEGIN SELECT RAISE(ABORT, 'awaria zapisu'); END"
+    )
+    with pytest.raises(sqlite3.Error):
+        uslugi_ksiegi.zapisz_podpis_i_badanie(
+            conn,
+            kontekst=kontekst_testowy("podpis"),
+            okres_id=okres_2027,
+            podpisal="Nowy Prezes",
+            data_podpisu=date(2028, 4, 1),
+            czlonkowie=(uslugi_ksiegi.CzlonekZarzadu(nazwisko="Piotr Kowal", oswiadczenie="odmowa"),),
+        )
+    podpis = conn.execute(
+        "SELECT podpisal, data_podpisu FROM sprawozdanie_podpis WHERE okres_id = ?", (okres_2027,)
+    ).fetchone()
+    assert (podpis[0], podpis[1]) == ("Testowy Prezes", "2028-03-15")
+    assert _czlonkowie_w_bazie(conn, okres_2027) == [("Anna Nowak", "oswiadczenie")]

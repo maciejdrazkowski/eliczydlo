@@ -16,9 +16,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.bledy import FakturyError, KpirError, KsefError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
@@ -982,7 +984,7 @@ _ARGV_ZALICZKA = (
     "--adres-l1", "ul. Kupiecka 2",
     "--adres-l2", "00-002 Warszawa",
     "--pozycja", "Usluga:1:szt:1000.00:23",
-    "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie", "--tryb-vat", "vat",
     "--kwota-zaplaty", "1230.00",
     "--stawka", "23",
 )
@@ -1116,6 +1118,7 @@ _ARGV_ROZLICZENIE = (
     "--pozycja", "Usluga:1:szt:1000.00:23",
     "--tryb-vat", "vat",
     "--zaliczka", "ZAL/2026/1",
+    "--jst", "nie", "--gv", "nie",
 )
 
 
@@ -1330,6 +1333,8 @@ def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch,
             "waluta": "PLN",
             "nabywca_kod_kraju": "PL",
             "nabywca_rodzaj_id": "nip",
+            "jst": False,
+            "gv": False,
         },
         pozycje=[
             {
@@ -1373,6 +1378,10 @@ def test_wznow_planu_faktury_offline_mowi_o_dosylce_a_nie_o_numerze_ksef(conn, c
     def wybuch(*a, **k):
         raise OSError("symulacja: PDF nie działa")
 
+    # Bez certyfikatu KOD II PDF offline nie jest w ogóle próbowany (`pdf_bez_kodu_ii`), więc niepełny zapis
+    # nie powstaje. Certyfikat jest, a `generuj_pdf` pada: to jest niepełny zapis, który test ma wznowić.
+    certyfikat = CertyfikatOffline(klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3")
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: certyfikat)
     monkeypatch.setattr(uslugi_faktury.wizualizacja, "generuj_pdf", wybuch)
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
@@ -1410,6 +1419,8 @@ def test_wznow_planu_faktury_offline_mowi_o_dosylce_a_nie_o_numerze_ksef(conn, c
             "waluta": "PLN",
             "nabywca_kod_kraju": "PL",
             "nabywca_rodzaj_id": "nip",
+            "jst": False,
+            "gv": False,
         },
         pozycje=[
             {
@@ -1549,6 +1560,7 @@ _ARGV_WYSTAW = (
     "--adres-l2", "00-002 Warszawa",
     "--pozycja", "Usluga:1:szt:1000.00:23",
     "--tryb-vat", "vat",
+    "--jst", "nie", "--gv", "nie",
 )
 
 

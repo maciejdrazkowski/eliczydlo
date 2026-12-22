@@ -266,7 +266,7 @@ def test_zarzad_w_grudniowej_liscie_wchodzi_do_wiersza_art_41(tmp_path, conn, ko
     # formularza (P_46–P_57, „art. 41 ustawy”), więc grudzień to 570 w P_57, w sumie P_81 i w wierszu 12.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(
-        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", pit2=False,
+        cfg, conn, kontekst, pesel=PESEL_ZARZAD, rodzaj="powolanie", pit2=False, naleznosc_nieokreslona=True,
     )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(

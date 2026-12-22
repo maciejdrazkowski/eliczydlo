@@ -119,12 +119,48 @@ def test_ustal_zapisuje_wiersz_domyka_poprzednia_i_wpisuje_dziennik(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_inna_metoda_wyceny_zastepuje_polityke_tej_samej_daty(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inna metoda wyceny pod tym samym tokenem to nowy zapis, a nie powtórka.
+    # Ta sama data obowiązywania trafia w istniejący wiersz (UPDATE, nie INSERT), więc wierszy nadal są dwa.
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    _post(klient, csrf_sesji, token=TOKEN + "w")
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+    przed = liczba_dziennika(ustawienia, "zastapienie_polityki_rachunkowosci")
+
+    odp = _post(klient, csrf_sesji, token=TOKEN + "w", metoda_wyceny="Ceny nabycia, FIFO")
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano politykę rachunkowości nr" in odp.text
+    assert len(wiersze(ustawienia, POLITYKI)) == 2
+    assert wiersze(
+        ustawienia, "SELECT metoda_wyceny FROM polityka_rachunkowosci WHERE obowiazuje_od = '2027-01-01'"
+    ) == [("Ceny nabycia, FIFO",)]
+    assert liczba_dziennika(ustawienia, "zastapienie_polityki_rachunkowosci") == przed + 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_data_poza_poczatkiem_roku_to_odmowa_bez_skutku(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _zasiej_spolke(ustawienia, baza_ksiegowa)
     odp = _post(klient, csrf_sesji, token=TOKEN + "d", obowiazuje_od="2027-03-01")
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert "pierwszego dnia roku obrotowego" in odp.text
     assert len(wiersze(ustawienia, POLITYKI)) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_daty_zwalnia_token_i_poprawiona_data_zapisuje_polityke(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Data poza początkiem roku odmawia przed zapisem, więc token zostaje zwolniony. Poprawiona data pod tym samym
+    # tokenem ma zapisać nową politykę jeden raz, a nie oddać zapamiętaną odmowę.
+    _zasiej_spolke(ustawienia, baza_ksiegowa)
+    odmowa = _post(klient, csrf_sesji, token=TOKEN + "p", obowiazuje_od="2027-03-01")
+    assert "pierwszego dnia roku obrotowego" in odmowa.text
+    assert len(wiersze(ustawienia, POLITYKI)) == 1
+
+    poprawiona = _post(klient, csrf_sesji, token=TOKEN + "p")
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "komunikat-blad" not in poprawiona.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM polityka_rachunkowosci WHERE obowiazuje_od = '2027-01-01'")[0][0] == 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

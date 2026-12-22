@@ -7,6 +7,7 @@ testu podmieniony na `httpx.MockTransport`, tak jak w
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import httpx
@@ -62,6 +63,16 @@ def _zasiej_fakture_zakupu(repo: Path, brutto: str = "18450.00", numer: str = "F
     return id_faktury
 
 
+def _wpis_zaplaty(repo: Path) -> int:
+    """Id jedynego wpisu gotówki w bazie testu: to `--wpis` przy cofnięciu."""
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        [(wpis,)] = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchall()
+    finally:
+        conn.close()
+    return int(wpis)
+
+
 def _odpowiedz_mf_nie() -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -89,10 +100,148 @@ def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
 
 
 def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, capsys):
-    """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 1.03.2027: koszt
-    wyłączony w 03.2027 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
-    wyklucza koszt niezależnie od daty faktury)."""
+    """Gotówka 18 450 zł za fakturę 18 450,00 zł (VAT 0, koszt = netto = brutto) z 20.08.2026, zapisana 20.12.2026
+    (dzień nie może być z przyszłości, więc nie 2027). Koszt wyłączony w 12.2026 (art. 22p ust. 1 pkt 1 PIT):
+    18 450 × 18 450 / 18 450 = 18 450,00 zł."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku",
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "18450",
+        "--data",
+        "2026-12-20",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Zmniejsz koszty w miesiącu 12.2026 o 18450,00 zł" in wyjscie
+
+
+def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
+    """Gotówka 18 450 zł zapisana 20.12.2026 i cofnięta z powodem: wyjście 0, komunikat z kwotą i powodem."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku-cofnij",
+        "--faktura",
+        str(id_faktury),
+        "--wpis",
+        str(_wpis_zaplaty(repo)),
+        "--powod",
+        "pomylka",
+    )
+
+    assert kod == 0
+    assert "Cofnięto zapłatę bez rachunku 18450,00 zł" in capsys.readouterr().out
+
+
+def test_do_zaplaty_bez_nip_sprzedawcy_nie_podaje_polecenia_sprawdzenia(repo, capsys):
+    """Faktura bez NIP sprzedawcy (import usług) zostaje na liście, ale bez polecenia z `--nip None`."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = NULL WHERE id = ?", (id_faktury,))
+    conn.commit()
+    conn.close()
+
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty", "--data", "2026-12-20") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "FZ/1 — Dostawca sp. z o.o. (bez NIP)" in wyjscie
+    assert "NIP None" not in wyjscie
+    assert "sprawdz-rachunek" not in wyjscie
+
+
+def test_cofniecie_bez_wpisu_pokazuje_ostatni_wpis_i_niczego_nie_cofa(repo, capsys):
+    """Bez `--wpis` polecenie podaje id, datę i kwotę ostatniego wpisu faktury, a wpis zostaje w bazie."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--powod", "pomylka"
+    )
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert f"wpis id={wpis}, 2026-12-20, 18450,00 zł" in wyjscie
+    assert f"podaj --wpis {wpis}" in wyjscie
+    assert _wpis_zaplaty(repo) == wpis
+
+
+def test_cofnij_zaplate_obcym_wpisem_odmawia_i_nie_usuwa_wpisu(repo, capsys):
+    """`--wpis`, którego nie ma na liście cofnięć tej faktury, to odmowa z kodem 1 i bez zmiany w bazie."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku-cofnij",
+        "--faktura",
+        str(id_faktury),
+        "--wpis",
+        str(wpis + 1),
+        "--powod",
+        "pomylka",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    assert _wpis_zaplaty(repo) == wpis
+
+
+def test_zaplata_ponad_brutto_odmawia_i_nie_zapisuje_wiersza(repo, capsys):
+    """Faktura 18 450,00 zł: pierwsza gotówka 10 000,00 zł zapisana. Druga 10 000,00 zł dałaby 20 000,00 zł, czyli
+    ponad brutto o 1 550,00 zł. Odmowa, kod 1, i w `zaplata_bez_rachunku` zostaje tylko pierwszy wpis."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "10000", "--data", "2026-12-20"
+    ) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "10000", "--data", "2026-12-20"
+    )
+
+    assert kod == 1
+    assert "przekroczyłaby brutto 18450.00 zł" in capsys.readouterr().out
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    conn.close()
+    assert liczba == 1
+
+
+def test_zaplata_bez_rachunku_odmawia_gdy_ta_sama_zaplata_jest_juz_reczna_na_metodzie_kasowej(repo, capsys):
+    """Ręczna zapłata kasowa 20 000 zł z 1.03.2027 już stoi (wpis zapisany jako 20000.00). Gotówka 20000 tego dnia to
+    ta sama zapłata: odmowa z numerem wpisu, kodem 1 i komunikatem BŁĄD, a nie wyjątkiem. Wiersza gotówki nie ma."""
     id_faktury = _zasiej_fakture_zakupu(repo, brutto="20000.00")
+    conn = db.polacz(repo / "dane" / "k.db")
+    kursor = conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-03-01', '20000.00')",
+        (id_faktury,),
+    )
+    conn.commit()
+    id_wpisu = int(kursor.lastrowid)
+    conn.close()
 
     kod = _uruchom(
         repo,
@@ -107,8 +256,17 @@ def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, ca
     )
 
     wyjscie = capsys.readouterr().out
-    assert kod == 0
-    assert "Zmniejsz koszty w miesiącu 03.2027 o 20000,00 zł" in wyjscie
+    assert kod == 1
+    assert "BŁĄD: Zapłata" in wyjscie
+    assert "z 2027-03-01 za fakturę" in wyjscie
+    assert f"wpis nr {id_wpisu}" in wyjscie
+    assert f"podatki vat-kasowy cofnij --rodzaj zakup --id {id_wpisu}" in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_zaw_nr_z_wiersza_polecen_zapisany_i_odrzucony_przy_zlym_rachunku(repo, capsys):
@@ -195,3 +353,31 @@ def test_zaplata_bez_rachunku_bez_daty_odmawia_i_nic_nie_zapisuje(repo, capsys):
     finally:
         conn.close()
     assert liczba == 0
+
+
+def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(repo, capsys):
+    """C038#9: gotówka za fakturę w EUR nie idzie przez rachunek, więc program nie liczy od niej różnicy kursowej.
+    Komunikat po zapisie ma to powiedzieć, tak samo jak okno i strona."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (id_faktury,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku",
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "20000",
+        "--data",
+        "2027-03-01",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej" in wyjscie

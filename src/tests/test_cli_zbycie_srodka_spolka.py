@@ -86,6 +86,7 @@ def _wystaw(plik: Path, *dodatkowe: str) -> int:
         "--adres-l1", "ul. Nabywcy 2",
         "--adres-l2", "80-002 Gdańsk",
         "--pozycja", "Sprzedaż używanej maszyny:1:szt:1000.00:23",
+        "--jst", "nie", "--gv", "nie",
         "--tryb-vat", "vat",
         "--tryb", "offline",
         # Od 1.01.2027 tryb offline wymaga jawnego przypadku awaryjnego (art. 106nf, 106nh, 106ng ustawy o VAT).

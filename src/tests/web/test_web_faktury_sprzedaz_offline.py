@@ -76,6 +76,7 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -519,6 +520,22 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
         "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
         faktura_id,
     ) == [("awaria", "2026-08-25")]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Środowisko spoza test/prod to odmowa przed zapisem: poprawione środowisko tym samym tokenem zapisuje się."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    adres = f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline"
+    token = "srodowisko-zwolnienie-0001"
+
+    klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging"})
+
+    poprawna = klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod"})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [
+        ("prod",)
+    ]
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

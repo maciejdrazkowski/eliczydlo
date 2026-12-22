@@ -33,7 +33,15 @@ from typing import Any
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import STAWKI_ZAGRANICZNE, PozycjaFaktury, podsumuj_pozycje, sprawdz_tryb_stawek
+from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    STAWKI_ZAGRANICZNE,
+    PozycjaFaktury,
+    podmioty_znacznika,
+    podsumuj_pozycje,
+    sprawdz_tryb_stawek,
+)
 
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
@@ -93,6 +101,15 @@ class SzablonCykliczny:
     usluga_budowlana: bool
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
+    #: Odpowiedzi na znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3, tak jak w formularzu faktury.
+    #: `None` = brak odpowiedzi: szablon sprzed migracji 0426 albo odpowiedź do uzupełnienia; wystawienie
+    #: z takiego szablonu odmawia. NIP i nazwa są tylko przy „tak”, rola Podmiot3 wynika ze znacznika.
+    jst: bool | None
+    jst_nip: str | None
+    jst_nazwa: str | None
+    gv: bool | None
+    gv_nip: str | None
+    gv_nazwa: str | None
     co_ile_miesiecy: int
     dzien_wystawienia: int
     #: Data PIERWSZEGO terminu wystawienia.
@@ -463,6 +480,52 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
     return json.dumps(list(pozycje), ensure_ascii=False)
 
 
+def _odpowiedz_z_wiersza(wartosc: int | None) -> bool | None:
+    return None if wartosc is None else bool(wartosc)
+
+
+def _znacznik_szablonu(
+    znacznik: str, tak: bool | None, nip: str | None, nazwa: str | None, rola: int, opis: str
+) -> tuple[int, str | None, str | None]:
+    """Odpowiedź na JST albo GV szablonu do kolumn: ta sama reguła co formularz faktury (`podmioty_znacznika`).
+    Brak odpowiedzi (`None`) to odmowa, bo szablon bez niej nie ma czego wystawić bez zgadywania."""
+    try:
+        podmioty = podmioty_znacznika(tak, nip or "", nazwa or "", rola, opis)
+    except ValueError as e:
+        raise NieprawidloweDaneError(f"Znacznik {znacznik}: {e}", kod="kartoteka.zle_dane") from e
+    if not podmioty:
+        return 0, None, None
+    return 1, podmioty[0].nip, podmioty[0].nazwa
+
+
+def _znaczniki_szablonu(
+    *,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+    nabywca_nip: str,
+) -> tuple[int, str | None, str | None, int, str | None, str | None]:
+    """Oba znaczniki szablonu w kolumnach. `None` (brak odpowiedzi) odmawia: przy zakładaniu i edycji
+    szablonu odpowiedź jest wymagana, tak jak w formularzu faktury. Członek grupy VAT z NIP nabywcy też odmawia
+    (ta sama reguła co `DaneFaktury`), bo żaden plan z takiego szablonu nie dałby się wystawić."""
+    jst_kol, jst_nip_kol, jst_nazwa_kol = _znacznik_szablonu(
+        "JST", jst, jst_nip, jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST"
+    )
+    gv_kol, gv_nip_kol, gv_nazwa_kol = _znacznik_szablonu(
+        "GV", gv, gv_nip, gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT"
+    )
+    if gv_kol and gv_nip_kol == nabywca_nip:
+        raise NieprawidloweDaneError(
+            "Znacznik GV: przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: "
+            "NIP członka nie może być NIP nabywcy.",
+            kod="kartoteka.zle_dane",
+        )
+    return jst_kol, jst_nip_kol, jst_nazwa_kol, gv_kol, gv_nip_kol, gv_nazwa_kol
+
+
 def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
     return SzablonCykliczny(
         id=int(wiersz["id"]),
@@ -484,6 +547,12 @@ def _szablon_z_wiersza(wiersz: sqlite3.Row) -> SzablonCykliczny:
         usluga_budowlana=bool(wiersz["usluga_budowlana"]),
         usluga_art19a_5pkt4=bool(wiersz["usluga_art19a_5pkt4"]),
         usluga_okresowa=bool(wiersz["usluga_okresowa"]),
+        jst=_odpowiedz_z_wiersza(wiersz["jst"]),
+        jst_nip=wiersz["jst_nip"],
+        jst_nazwa=wiersz["jst_nazwa"],
+        gv=_odpowiedz_z_wiersza(wiersz["gv"]),
+        gv_nip=wiersz["gv_nip"],
+        gv_nazwa=wiersz["gv_nazwa"],
         co_ile_miesiecy=int(wiersz["co_ile_miesiecy"]),
         dzien_wystawienia=int(wiersz["dzien_wystawienia"]),
         od=date.fromisoformat(wiersz["od"]),
@@ -515,6 +584,12 @@ def dodaj_szablon(
     co_ile_miesiecy: int,
     dzien_wystawienia: int,
     od: date,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
 ) -> int:
     """Zapisuje szablon po sprawdzeniu danych. `od` jest datą PIERWSZEGO
     terminu, więc jego dzień musi być dniem wystawienia; dzień 29-31 jest
@@ -569,6 +644,10 @@ def dodaj_szablon(
             "a program nie zgaduje daty. Podaj termin płatności w dniach.",
             kod="kartoteka.zle_dane",
         )
+    znaczniki = _znaczniki_szablonu(
+        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa,
+        nabywca_nip=nip_wzor,
+    )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
     try:
         sprawdz_tryb_stawek(tryb_vat, [str(wiersz.get("stawka_vat", "")) for wiersz in pozycje])
@@ -581,9 +660,10 @@ def dodaj_szablon(
             tryb_vat, miejsce_wystawienia, sprzedawca_adres_l1, sprzedawca_adres_l2,
             termin_platnosci_dni, pozycje, gtu, tp, usluga_budowlana,
             usluga_art19a_5pkt4, usluga_okresowa,
-            co_ile_miesiecy, dzien_wystawienia, od
+            co_ile_miesiecy, dzien_wystawienia, od,
+            jst, jst_nip, jst_nazwa, gv, gv_nip, gv_nazwa
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             nazwa_wzor,
@@ -605,9 +685,41 @@ def dodaj_szablon(
             co_ile_miesiecy,
             dzien_wystawienia,
             od.isoformat(),
+            *znaczniki,
         ),
     )
     return wymagany_lastrowid(cur)
+
+
+def ustaw_znaczniki(
+    conn: sqlite3.Connection,
+    szablon_id: int,
+    *,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
+) -> None:
+    """Zapisuje odpowiedzi JST i GV szablonu (oba znaczniki naraz, jak w formularzu). Sprawdza je ta sama reguła
+    co przy zakładaniu szablonu."""
+    wiersz = conn.execute("SELECT nabywca_nip FROM szablon_cykliczny WHERE id = ?", (szablon_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma szablonu cyklicznego nr {szablon_id}.", kod="kartoteka.zle_dane")
+    znaczniki = _znaczniki_szablonu(
+        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa,
+        nabywca_nip=wiersz[0],
+    )
+    conn.execute(
+        """
+        UPDATE szablon_cykliczny
+        SET jst = ?, jst_nip = ?, jst_nazwa = ?, gv = ?, gv_nip = ?, gv_nazwa = ?,
+            zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE id = ?
+        """,
+        (*znaczniki, szablon_id),
+    )
 
 
 def szablony(
