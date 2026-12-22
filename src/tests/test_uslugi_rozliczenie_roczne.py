@@ -468,8 +468,10 @@ def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
     )
 
     assert dane.dochod == ""
-    assert dane.przychody.endswith("zł")
-    assert dane.koszty.endswith("zł")
+    # R171#4: dane testu to przychód 0 zł i jeden koszt 100 zł (netto, profil bez VAT), więc napisy liczymy z głowy.
+    # Zamiana kafli Przychody i Koszty daje inne napisy, więc asercja to wykrywa.
+    assert dane.przychody == "0,00 zł"
+    assert dane.koszty == "100,00 zł"
 
 
 def test_zalaczniki_wchodza_do_modelu_widoku_z_formatem_i_rozmiarem(tmp_path, conn):

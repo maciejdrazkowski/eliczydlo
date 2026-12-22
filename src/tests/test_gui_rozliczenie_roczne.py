@@ -722,8 +722,9 @@ def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(
     qtbot.addWidget(ekran)
 
     ekran._pole_rok.setText(str(ROK))
-    # Bez czekania na odpowiedź: stan 1 to dokładnie chwila PRZED nią.
-    ekran._ustaw_ladowanie(ROK)
+    # Bez czekania na odpowiedź: stan 1 to dokładnie chwila PRZED nią. „Pokaż” woła `_zlec_dane`, który
+    # ustawia ładowanie przed wysłaniem zlecenia; bez `qtbot.wait` odpowiedź wątku nie zdąży dojść do ekranu.
+    ekran._pokaz()
 
     assert ekran._dane is None
     assert ekran._kafel_przychody.text() == "—"
