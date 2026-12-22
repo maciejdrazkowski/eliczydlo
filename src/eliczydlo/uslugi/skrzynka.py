@@ -4025,6 +4025,27 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                 )
             )
             continue
+        if udzial.procent is None and udzial.powod_braku is not None:
+            # Zaległość za okres zostaje, a program nie orzeka o progu. Dotąd ten okres znikał z listy bez słowa.
+            # Pozycja podaje powód z silnika i drogę naprawy; kwoty nie zgaduje, więc nie pokazuje żadnej.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108c-brak:{okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"VAT za {okres}: nie da się ocenić progu 95 %",
+                    zdanie=(
+                        f"Zaległość VAT za {okres} zostaje, a o wyłączeniu z art. 56b Ordynacji podatkowej (próg 95 %, art. 108c "
+                        f"ust. 2 ustawy o VAT) program nie orzeka. Powód: {udzial.powod_braku}"
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=uslugi_rachunek_vat.naprawa_braku_udzialu(udzial),
+                )
+            )
+            continue
         if udzial.procent is None or udzial.spelniony is not False:
             continue
         pozycje.append(

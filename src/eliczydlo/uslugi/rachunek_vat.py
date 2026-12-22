@@ -406,12 +406,24 @@ def _metoda_kwartalna(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     return metoda
 
 
+#: Droga naprawy braku metody JPK. Ten sam tekst niesie odmowa zapisu obniżenia i pozycja Skrzynki dla okresu.
+NAPRAWA_BRAKU_METODY_JPK = "Uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT."
+
+
 def _powod_nieznanej_metody(okres: str) -> str:
     return (
         f"program nie zna metody JPK za {okres} (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
         "Kartoteka VAT nie obejmuje całego okresu, nie podaje częstotliwości albo zmienia ją w jego trakcie. "
-        "Uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT."
+        + NAPRAWA_BRAKU_METODY_JPK
     )
+
+
+def naprawa_braku_udzialu(udzial: UdzialMpp) -> str:
+    """Droga naprawy okresu bez orzeczenia o progu. Brak metody JPK ma drogę z odmowy zapisu; pozostałe powody
+    (nadwyżka P_39, ujemne korekty) niesie już ich treść, więc tu zostaje ogólne wskazanie."""
+    if udzial.powod_braku == _powod_nieznanej_metody(udzial.okres):
+        return NAPRAWA_BRAKU_METODY_JPK
+    return "Usuń przyczynę podaną w powodzie, a próg program policzy sam."
 
 
 def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
