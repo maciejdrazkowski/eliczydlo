@@ -118,6 +118,7 @@ from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zlozenia.model import (
@@ -638,6 +639,30 @@ def _zalegle_zaliczki_cit(
     return pozycje, nie_sprawdzono
 
 
+def _zalegle_dra_platnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, start: date, wczoraj: date, dzisiaj: date
+) -> list[Zaleglosc]:
+    """Złożenie DRA płatnika za miesiące, w których kartoteka płacowa ma kogoś do zgłoszenia.
+    Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
+    pozycje: list[Zaleglosc] = []
+    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        if not place_kartoteka.czy_platnik_skladek(conn, okres):
+            continue
+        if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
+            continue
+        pozycje.append(
+            _pozycja(
+                "ZUS DRA",
+                "złożenie",
+                okres,
+                termin,
+                dzisiaj,
+                _polecenie_zlozenia_dra(conn, okres),
+            )
+        )
+    return pozycje
+
+
 def zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
 ) -> Zaleglosci:
@@ -661,7 +686,12 @@ def zaleglosci(
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
 
-    if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+    sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
+    if sp_cywilna:
+        # Spółka cywilna: PIT i składkę zdrowotną płacą wspólnicy (art. 8 ust. 1 ustawy o PIT), więc
+        # tor JDG jej nie dotyczy. Zostaje złożenie DRA płatnika za miesiące z osobami zgłoszonymi.
+        pozycje.extend(_zalegle_dra_platnika(cfg, conn, start, wczoraj, dzisiaj))
+    elif not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
         terminy_zaliczki = {
             okres: termin
@@ -673,6 +703,9 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
+            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
+                continue
             if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
@@ -854,23 +887,7 @@ def zaleglosci(
         # składa, więc milczenie jest tu prawdą, a nie zgadywaniem. Wpłata
         # składek płatnika (IX.02) w tym samym torze: zapłata za okres
         # (`ZUS DRA` / `zapłata`) pod złożeniem, z tą samą regułą terminu.
-        for okres, termin in terminarz_model.wystapienia(
-            start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)
-        ):
-            if not place_kartoteka.czy_platnik_skladek(conn, okres):
-                continue
-            if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
-                continue
-            pozycje.append(
-                _pozycja(
-                    "ZUS DRA",
-                    "złożenie",
-                    okres,
-                    termin,
-                    dzisiaj,
-                    _polecenie_zlozenia_dra(conn, okres),
-                )
-            )
+        pozycje.extend(_zalegle_dra_platnika(cfg, conn, start, wczoraj, dzisiaj))
 
         zalegle_cit, nieustalone_cit = _zalegle_zaliczki_cit(cfg, conn, dzisiaj)
         pozycje.extend(zalegle_cit)
@@ -879,6 +896,9 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+            # Zawieszenie w całości: ani płatnik, ani właściciel nie składa DRA ani nie płaci za ten miesiąc.
+            continue
         try:
             if uslugi_zus.dra_za_okres(conn, okres):
                 nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
