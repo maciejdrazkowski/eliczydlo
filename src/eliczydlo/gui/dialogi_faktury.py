@@ -174,7 +174,7 @@ class ModalProguOssDialog(QDialog):
         uklad.addWidget(etykieta)
 
         self._checkbox = QCheckBox(
-            "Potwierdzam: wystawiam krajową sprzedaż, a późniejsze faktury wymagają korekty po przekroczeniu progu."
+            "Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty."
         )
         self._checkbox.setObjectName("modal_oss_checkbox")
         uklad.addWidget(self._checkbox)
