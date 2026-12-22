@@ -1750,6 +1750,47 @@ def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
     assert korekta.zlozony_okres is True
 
 
+def test_grupa_zakupu_bierze_vat_z_wierszy_a_brak_odpada_przed_grupowaniem(cfg_i_baza):
+    # Dokument DE-FV/2026/9: 1000 EUR x 4,30 = 4 300,00 zł (23 %, VAT 989,00 zł) i 500 EUR x 4,30 = 2 150,00 zł
+    # (5 %, VAT 107,50 zł). Pierwszy wiersz ma prawo `brak` (stan z bazy, np. po zmianie jednej stawki), więc do
+    # K_42/K_43 idzie tylko druga stawka: 2 150,00 i 107,50. Dotychczas pierwszy wiersz wyrzucał całą grupę.
+    _cfg, conn = cfg_i_baza
+    pierwsza = _wnt(conn)
+    _wnt_druga_stawka(conn)
+    conn.execute(
+        "UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = 'brak', vat_do_odliczenia_pln = NULL WHERE id = ?",
+        (pierwsza.id,),
+    )
+    conn.commit()
+    dane = jpk_dane.zbierz(conn, _OKRES)
+    assert (dane.k_42, dane.k_43) == (Decimal("2150.00"), Decimal("107.50"))
+
+
+def test_ustaw_odliczenie_obejmuje_korekty_i_pozostale_stawki_dokumentu(cfg_i_baza):
+    # Dokument: 4 300,00 zł (23 %) i 2 150,00 zł (5 %), korekta 200 EUR (-860,00 zł) w tym samym wrześniu.
+    # Zmiana na `brak` przy jednym wierszu idzie na cały dokument i na korektę, bo korekta dziedziczy prawo.
+    _cfg, conn = cfg_i_baza
+    pierwsza = _wnt(conn)
+    druga = _wnt_druga_stawka(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwsza.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+    )
+    nabycie.ustaw_odliczenie(conn, nabycie_id=pierwsza.id, prawo_do_odliczenia="brak", proporcja=None, srodek_trwaly=False)
+    wiersze = conn.execute(
+        "SELECT id, prawo_do_odliczenia, vat_do_odliczenia_pln FROM rejestr_vat_nabycie_towarow ORDER BY id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [
+        (pierwsza.id, "brak", None),
+        (druga.id, "brak", None),
+        (korekta.id, "brak", None),
+    ]
+
+
 def test_usun_nabycie_w_otwartym_okresie_zostawia_slad_w_dzienniku(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)

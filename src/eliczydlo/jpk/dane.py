@@ -1271,27 +1271,29 @@ def _zbierz(
             f"Nieznany zwrot nadwyżki {zwrot_termin!r}: dopuszczone {', '.join(ZWROTY_NADWYZKI)}."
         )
 
-    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_nabyc, wedlug_srodka_trwalego=True):
+    # Odmowy idą po wszystkich wierszach okresu, także tych z prawem `brak`: wiersz bez wyboru blokuje JPK.
+    for w in wiersze_nabyc:
         # Wiersz sprzed wyboru środka trwałego (migracja 0321): bez niego nie wiadomo, czy to K_40/K_41 czy K_42/K_43.
-        if n.srodek_trwaly is None:
+        if w.srodek_trwaly is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
-                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
+                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak --srodek-trwaly tak|nie.",
                 kod="rejestr_vat.nabycie_bez_srodka",
             )
         # Wiersz sprzed wyboru prawa do odliczenia: bez niego nie wiadomo, czy i ile VAT wchodzi do K_43.
         # Odmowa całego okresu, bo JPK bez tego wiersza byłby cichym błędem.
-        if n.prawo_do_odliczenia is None:
+        if w.prawo_do_odliczenia is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
-                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
+                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.nabycie_bez_odliczenia",
             )
-        # Bez prawa do odliczenia (art. 88) nabycie nie wchodzi do K_42/K_43 (rejestr_vat/README.md).
-        if n.vat_do_odliczenia_pln is None:
-            continue
+    # Prawo `brak` (art. 88) wiersz wyjmuje z K_40-K_43 wcale, więc odpada przed grupowaniem (rejestr_vat/README.md);
+    # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
+    wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,

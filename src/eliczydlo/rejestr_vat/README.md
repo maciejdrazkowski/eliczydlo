@@ -218,7 +218,9 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 - import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
   `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
 
-Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
+Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`). Zmiana po zapisie
+(`rejestr-vat nabycie-odliczenie`) obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty, każda z VAT-em
+liczonym z własnego podatku. Ewidencja zakupu bierze VAT ze wszystkich wierszy grupy, a wiersz z prawem `brak` wypada przed grupowaniem.
 
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy

@@ -533,52 +533,96 @@ def ustaw_odliczenie(
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
-    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
+    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43.
+
+    Decyzja obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty tych wierszy dostają to samo
+    prawo i ten sam znacznik środka trwałego, bo korekta dziedziczy prawo nabycia, a VAT każdej korekty liczy się z jej
+    własnego podatku (z minusem). Inaczej wiersz korekty zostawałby ze starym prawem."""
     with transakcja(conn):
         sprawdz_aktywne(conn, nabycie_id=nabycie_id)
-        wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, "
-            "srodek_trwaly, udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
-            (nabycie_id,),
-        ).fetchone()
-        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
+        objete = _rodzina_nabycia(conn, nabycie_id)
+        wiersze = conn.execute(
+            "SELECT id, podatek_pln, koryguje_id, srodek_trwaly, prawo_do_odliczenia, proporcja_odliczenia, "
+            "vat_do_odliczenia_pln, udzial_pojazdu FROM rejestr_vat_nabycie_towarow "
+            f"WHERE id IN ({', '.join('?' * len(objete))}) ORDER BY id",
+            objete,
+        ).fetchall()
+        wiersz = next(w for w in wiersze if w[0] == nabycie_id)
         nowa_proporcja = str(proporcja) if proporcja is not None else None
-        nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
-        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
+        nowy_udzial = None if udzial_pojazdu is None else str(udzial_pojazdu)
+        for w in wiersze:
+            vat_abs = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, abs(Decimal(w[1])))
+            znak = -1 if w[2] is not None else 1
+            nowy_vat = None if vat_abs is None else str(vat_abs * znak)
+            nowy_srodek_wiersza = (None if w[3] is None else bool(w[3])) if srodek_trwaly is None else srodek_trwaly
+            conn.execute(
+                "UPDATE rejestr_vat_nabycie_towarow "
+                "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
+                "udzial_pojazdu = ? WHERE id = ?",
+                (
+                    prawo_do_odliczenia,
+                    nowa_proporcja,
+                    nowy_vat,
+                    _bool_na_kolumne(nowy_srodek_wiersza),
+                    nowy_udzial,
+                    w[0],
+                ),
+            )
+        przed_srodek = None if wiersz[3] is None else bool(wiersz[3])
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
-        conn.execute(
-            "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
-            "udzial_pojazdu = ? WHERE id = ?",
-            (
-                prawo_do_odliczenia,
-                nowa_proporcja,
-                nowy_vat,
-                _bool_na_kolumne(nowy_srodek),
-                None if udzial_pojazdu is None else str(udzial_pojazdu),
-                nabycie_id,
-            ),
-        )
+        vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, abs(Decimal(wiersz[1])))
+        nowy_vat = str(vat_do_odliczenia * (-1 if wiersz[2] is not None else 1)) if vat_do_odliczenia is not None else None
         core_dziennik.zapisz(
             conn,
             operacja="rejestr_vat_nabycie_odliczenie",
             encja="rejestr_vat_nabycie_towarow",
             encja_id=nabycie_id,
             dane_przed={
-                "prawo_do_odliczenia": wiersz[1],
-                "proporcja_odliczenia": wiersz[2],
-                "vat_do_odliczenia_pln": wiersz[3],
+                "prawo_do_odliczenia": wiersz[4],
+                "proporcja_odliczenia": wiersz[5],
+                "vat_do_odliczenia_pln": wiersz[6],
                 "srodek_trwaly": przed_srodek,
-                "udzial_pojazdu": wiersz[5],
+                "udzial_pojazdu": wiersz[7],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
-                "udzial_pojazdu": None if udzial_pojazdu is None else str(udzial_pojazdu),
+                "udzial_pojazdu": nowy_udzial,
                 "vat_do_odliczenia_pln": nowy_vat,
+                "objete_id": list(objete),
             },
         )
+
+
+def _rodzina_nabycia(conn: sqlite3.Connection, nabycie_id: int) -> list[int]:
+    """Id nabycia, pozostałych stawek tego samego dokumentu i korekt tych wierszy, bez wycofanych. Korekta wskazuje
+    nabycie pierwotne, więc dla korekty punktem wyjścia jest jej korzeń."""
+    korzen = conn.execute(
+        "SELECT COALESCE(koryguje_id, id) FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+    ).fetchone()[0]
+    dokument = conn.execute(
+        "SELECT rodzaj, nr_kontrahenta, dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (korzen,)
+    ).fetchone()
+    pierwotne = [
+        w[0]
+        for w in conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE koryguje_id IS NULL AND wycofane_dnia IS NULL "
+            "AND rodzaj = ? AND nr_kontrahenta = ? AND dowod = ?",
+            tuple(dokument),
+        ).fetchall()
+    ]
+    if not pierwotne:
+        return [nabycie_id]
+    korekty = [
+        w[0]
+        for w in conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE wycofane_dnia IS NULL AND koryguje_id IN ("
+            f"{', '.join('?' * len(pierwotne))})",
+            pierwotne,
+        ).fetchall()
+    ]
+    return sorted({nabycie_id, *pierwotne, *korekty})
 
 
 def usun_nabycie(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
@@ -782,9 +826,10 @@ def zgrupuj_dokumenty(
         if len(grupa) == 1:
             wynik.append(pierwszy)
             continue
-        vat = None
-        if pierwszy.vat_do_odliczenia_pln is not None:
-            vat = sum((w.vat_do_odliczenia_pln or Decimal(0) for w in grupa), Decimal(0))
+        # VAT grupy to suma VAT-u wszystkich jej wierszy, nie tylko pierwszego: wiersz bez prawa (None) może
+        # otwierać grupę, a jego pozostali bracia z VAT-em nie mogą wtedy zniknąć z ewidencji.
+        vaty = [w.vat_do_odliczenia_pln for w in grupa if w.vat_do_odliczenia_pln is not None]
+        vat = sum(vaty, Decimal(0)) if vaty else None
         wynik.append(
             replace(
                 pierwszy,
