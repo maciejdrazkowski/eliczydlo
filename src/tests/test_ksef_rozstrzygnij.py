@@ -435,6 +435,50 @@ def test_swieza_proba_nie_zostaje_uznana_za_niedoszla(cfg, conn, monkeypatch):
         "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
     ).fetchone()
     assert proba["zakonczono_ts"] is None
+    # Powód musi być o karencji. Wyjątek z atrapy zapytania też dawałby „nierozstrzygniete”, więc
+    # sprawdzamy, że zapytanie przeszło i że nie wpadło w gałąź „nie odpowiedział”.
+    assert "nie minęło 30 minut" in wynik.powod
+    assert "nie odpowiedział" not in wynik.powod
+
+
+@pytest.mark.parametrize(
+    "przesuniecie, wynik_oczekiwany, fragment_powodu",
+    [
+        (timedelta(minutes=29, seconds=59), "nierozstrzygniete", "nie minęło 30 minut"),
+        (timedelta(minutes=30), "nie_doszla", "wysyłka nie doszła"),
+    ],
+)
+def test_karencja_rozstrzygania_ma_granice_30_minut(
+    cfg, conn, monkeypatch, przesuniecie, wynik_oczekiwany, fragment_powodu
+):
+    """C322#2. Karencja trwa 30 minut: 29 min 59 s to jeszcze „nie wiadomo” z powodem o karencji, 30 min to już
+    „nie doszła”. Czas idzie parametrem `teraz`, bo próba ma `rozpoczeto_ts` z zegara przy wysyłce. Zapytanie
+    o metadane idzie przed karencją, więc musi zostać wysłane (licznik) i nie może wpaść w „nie odpowiedział”."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    conn.row_factory = sqlite3.Row
+    rozpoczeto = datetime.fromisoformat(
+        conn.execute("SELECT rozpoczeto_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[
+            "rozpoczeto_ts"
+        ].replace("Z", "+00:00")
+    )
+    if rozpoczeto.tzinfo is None:
+        rozpoczeto = rozpoczeto.replace(tzinfo=timezone.utc)
+    zapytania: list[str] = []
+
+    def bez_faktur(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request.url.path)
+        return httpx.Response(200, json={"invoices": [], "hasMore": False})
+
+    with httpx.Client(transport=httpx.MockTransport(bez_faktur)) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(
+            cfg, conn, proba_id, http=klient, teraz=rozpoczeto + przesuniecie
+        )
+
+    assert len(zapytania) == 1 and zapytania[0].endswith("/invoices/query/metadata")
+    assert wynik.wynik == wynik_oczekiwany
+    assert fragment_powodu in wynik.powod
+    assert "nie odpowiedział" not in wynik.powod
+
 
 def test_cudza_faktura_o_tym_samym_numerze_nie_jest_naszym_dowodem(
     cfg, conn, monkeypatch
