@@ -621,6 +621,40 @@ def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
     assert wynik.do_zaplaty == Decimal("0")
 
 
+@pytest.mark.parametrize(
+    ("dodatek", "podstawa", "podatek"),
+    [
+        # Dochód 7400,49: podstawa 7400, podatek 7400 × 9% = 666,00.
+        ("0.49", "7400", "666"),
+        # Dochód 7400,50: podstawa 7401 (50 gr w górę), podatek 7401 × 9% = 666,09 → 666.
+        ("0.50", "7401", "666"),
+        # Dochód 7405,50: podstawa 7406, podatek 7406 × 9% = 666,54 → 667 (w górę).
+        ("5.50", "7406", "667"),
+    ],
+)
+def test_zaliczka_zaokragla_podstawe_i_podatek_z_groszami(spolka, dodatek, podstawa, podatek) -> None:
+    """Art. 63 § 1 OP: końcówki poniżej 50 gr pomija się, 50 gr i więcej podwyższa. Dochód z groszami
+    dochodzi korektą NKUP (ta sama ścieżka co w księgach), a nie ręcznym wpisem wyniku."""
+    cfg, conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta z groszami"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 5, 12),
+        rodzaj="nkup",
+        kwota=Decimal(dodatek),
+        opis="NKUP z groszami",
+        podstawa_prawna="art. 16 ust. 1 pkt 28 ustawy o CIT",
+    )
+
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
+
+    assert wynik.dochod.dochod == _DOCHOD_PODATKOWY + Decimal(dodatek)
+    assert wynik.podstawa == Decimal(podstawa)
+    assert wynik.podatek_narastajaco == Decimal(podatek)
+
+
 def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono(
     spolka, monkeypatch
 ) -> None:
