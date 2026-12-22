@@ -154,6 +154,108 @@ def test_generuj_wdt_zapisuje_wybrany_rodzaj_i_plik_z_wpisem(klient, konto, zega
     assert re.search(rb"P_DJc>2000<", xml_uek)
 
 
+def _token_odnowiony(odpowiedz) -> str:
+    """Nowy token generowania z odpowiedzi (OOB `odnow` z `uruchom`). Brak pola to brak wyniku w tej odpowiedzi."""
+    (token,) = re.findall(
+        r'id="tok-vat-ue-generuj" name="token_operacji" value="([^"]+)" hx-swap-oob="true"', odpowiedz.text
+    )
+    return token
+
+
+def test_formularz_generowania_ma_pole_tokenu_i_blokade_dwukliku(klient, konto, zegar):
+    """Pole tokenu generowania ma id, pod którym odpowiedź odnawia token po udanym zapisie, a formularz ma
+    `hx-sync="this:drop"`, więc drugie kliknięcie w trakcie pracy się nie wysyła. Odnotowanie tego nie ma."""
+    zaloguj(klient, zegar)
+    odp = klient.get("/vat-ue?okres=2026-09")
+    (generuj,) = re.findall(r'<form[^>]*action="/vat-ue/generuj"[^>]*>', odp.text)
+    (odnotuj,) = re.findall(r'<form[^>]*action="/vat-ue/odnotuj"[^>]*>', odp.text)
+    assert 'hx-sync="this:drop"' in generuj
+    assert 'id="tok-vat-ue-generuj"' in odp.text
+    assert "hx-sync" not in odnotuj
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_po_odmowie_i_dopisaniu_dowodu_tym_samym_tokenem_daje_plik(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Odmowa (WDT bez dowodu wywozu) nic nie zapisuje i zwalnia token. Po dopisaniu dowodu ten sam formularz
+    z tym samym tokenem wytwarza plik, a nie powtórkę starej odmowy."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    dane = {"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"}
+
+    odmowa = klient.post("/vat-ue/generuj", data=dane)
+    assert "bez dowodu wywozu" in odmowa.text
+    assert "hx-swap-oob" not in odmowa.text, "odmowa nie odnawia tokenu: poprawiony formularz wysyła ten sam"
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0] == 0
+
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post("/vat-ue/generuj", data=dane)
+    assert _token_odnowiony(odp) != TOKEN_GENERUJ, "udany zapis odnawia token formularza"
+    (wiersz,) = baza_ksiegowa.execute(
+        "SELECT rodzaj, sciezka_xml, sha256 FROM vat_ue_informacja WHERE okres = '2026-09'"
+    ).fetchall()
+    rodzaj, sciezka, sha = wiersz
+    assert rodzaj == "VAT-UE"
+    assert hashlib.sha256(Path(sciezka).read_bytes()).hexdigest() == sha
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_po_dopisaniu_wnt_nowym_tokenem_daje_nowa_informacje_a_dwuklik_jedna(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Po udanym generowaniu formularz ma nowy token. WNT dopisany potem zmienia stan okresu, więc korekta VAT-UEK
+    z nowym tokenem daje drugą informację. Drugie wysłanie z tym samym tokenem i danymi (dwuklik) to powtórka
+    i nie dokłada trzeciej."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+    odp_generuj = klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"},
+    )
+    token_po_sukcesie = _token_odnowiony(odp_generuj)
+    sha = baza_ksiegowa.execute("SELECT sha256 FROM vat_ue_informacja WHERE okres = '2026-09'").fetchone()[0]
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_ODNOTUJ,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+    korekta = {"csrf": csrf, "token_operacji": token_po_sukcesie, "okres": "2026-09", "rodzaj": "VAT-UEK"}
+    odp_korekta = klient.post("/vat-ue/generuj", data=korekta)
+    assert _token_odnowiony(odp_korekta) != token_po_sukcesie
+    klient.post("/vat-ue/generuj", data=korekta)  # dwuklik: ten sam token i dane, powtórka bez nowego wpisu
+    wiersze = baza_ksiegowa.execute(
+        "SELECT rodzaj FROM vat_ue_informacja WHERE okres = '2026-09' ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wiersze] == ["VAT-UE", "VAT-UEK"]
+
+
 @pokrywa_mutacje("odnotuj_zlozenie_vat_ue")
 def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path

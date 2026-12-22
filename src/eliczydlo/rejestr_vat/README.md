@@ -295,7 +295,10 @@ noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust
 `tak` (przyczyna istniała od wystawienia nabycia, pomyłka od początku) zostawia korektę w okresie nabycia,
 `nie` wymaga `--data-przyczyny` między obowiązkiem nabycia a datą noty. Brak odpowiedzi to odmowa
 (`rejestr_vat.nabycie_korekta_przyczyna`). Korekta w walucie obcej idzie po kursie i tabeli nabycia pierwotnego
-(art. 31b ust. 1), a limit liczy się w złotych: kursu korekta nie przyjmuje. Korekta do okresu z złożonym JPK
+(art. 31b ust. 1). Limit liczy się w walucie nabycia (suma korekt w walucie nie przekracza kwoty nabycia), a nota,
+która zamyka tę kwotę do zera, dostaje netto i VAT równe pozostałym złotym, więc suma korekt zgadza się co do grosza.
+Nota wcześniejsza niż wystawienie nabycia pierwotnego albo z przyszłości odmawia (`rejestr_vat.nabycie_korekta_data_noty`).
+Korekta do okresu z złożonym JPK
 wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
 wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
 (`--potwierdzam-korekte-jpk`, pole w oknie i na stronie) przepuszcza wiersz, a wynik mówi, że korektę ewidencji składa się
