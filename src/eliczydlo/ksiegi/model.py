@@ -215,15 +215,31 @@ def _dane_otwarcia_okresu(
     return dane
 
 
+def _ostatni_dzien_miesiaca(dzien: date) -> date:
+    return date(dzien.year, dzien.month, calendar.monthrange(dzien.year, dzien.month)[1])
+
+
 def _wymagaj_granice_okresu(
     nazwa: str,
     data_od: date,
     data_do: date,
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
+    zamkniecie_znane: bool,
 ) -> None:
-    """Granice, które model sprawdza przy zakładaniu i przy poprawie okresu: długość pierwszego okresu po
-    zmianie roku obrotowego oraz początek przyjętego roku obrotowego."""
+    """Granice, które model sprawdza przy zakładaniu i przy poprawie okresu: koniec na ostatni dzień miesiąca,
+    długość pierwszego okresu po zmianie roku obrotowego oraz początek przyjętego roku obrotowego.
+
+    Rok obrotowy to pełne miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR, art. 8 ust. 3 CIT). Koniec w połowie miesiąca
+    przechodzi tylko przy `zamkniecie_znane`: otwarcie likwidacji zna dzień zamknięcia ksiąg, od którego liczy się rok."""
+    if not zamkniecie_znane and data_do != _ostatni_dzien_miesiaca(data_do):
+        raise KsiegiError(
+            f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a nie ostatniego dnia miesiąca. Rok obrotowy to pełne "
+            "miesiące kalendarzowe (art. 3 ust. 1 pkt 9 UoR, art. 8 ust. 3 CIT). Najbliższy taki koniec to "
+            f"{_ostatni_dzien_miesiaca(data_do).isoformat()}. Okres kończący się w połowie miesiąca powstaje tylko "
+            "przy otwarciu likwidacji, która zamyka księgi tego dnia.",
+            kod="ksiegi.okres_koniec_nie_na_koncu_miesiaca",
+        )
     if pierwszy_po_zmianie_roku:
         najkrocej = koniec_okresu_miesiecy(data_od, 12)
         najdluzej = koniec_okresu_miesiecy(data_od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
@@ -251,6 +267,7 @@ def otworz_okres(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
+    zamkniecie_znane: bool = False,
 ) -> int:
     """Zakłada okres obrotowy jako PARĘ DAT.
 
@@ -259,13 +276,18 @@ def otworz_okres(
     rokiem następnym i taki okres ma przejść bez oporu. Nachodzenie na
     istniejący okres odrzuca wyzwalacz `trg_okres_obrotowy_nakladanie_
     insert` (migracja 0033).
+
+    `zamkniecie_znane` ustawia tylko `uslugi.likwidacja`: okres kończy się wtedy w połowie miesiąca, bo
+    dzień zamknięcia ksiąg jest znany. Bez niego koniec ma wypaść na ostatni dzień miesiąca.
     """
     if data_do < data_od:
         raise ValueError(
             f"Okres obrotowy „{nazwa}” kończy się ({data_do}) przed swoim "
             f"początkiem ({data_od})."
         )
-    _wymagaj_granice_okresu(nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego)
+    _wymagaj_granice_okresu(
+        nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego, zamkniecie_znane
+    )
     with transakcja(conn):
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         cur = conn.execute(
@@ -432,7 +454,7 @@ def popraw_okres(
         okres = okres_po_id(conn, okres_id)
         _wymagaj_okres_bez_powiazan(conn, okres, "poprawić")
         _wymagaj_granice_okresu(
-            nazwa, data_od, data_do, okres.pierwszy_po_zmianie_roku, okres.poczatek_roku_obrotowego
+            nazwa, data_od, data_do, okres.pierwszy_po_zmianie_roku, okres.poczatek_roku_obrotowego, False
         )
         if conn.execute(
             "SELECT 1 FROM okres_obrotowy WHERE nazwa = ? AND id <> ?", (nazwa, okres_id)

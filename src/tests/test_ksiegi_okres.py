@@ -189,6 +189,33 @@ def test_pierwszy_okres_dluzszy_niz_12_miesiecy_musi_konczyc_sie_z_koncem_nastep
     assert model.okresy(conn) == []
 
 
+def test_okres_konczacy_sie_w_polowie_miesiaca_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """1.01.2026–15.06.2026: 5 miesięcy i 15 dni, czyli krótszy niż 12, więc długość go nie zatrzyma. Rok obrotowy to
+    pełne miesiące, więc koniec ma wypaść na ostatni dzień miesiąca (30.06.2026): odmowa przed zapisem."""
+    oznacz_podmiot(conn)
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="do połowy czerwca",
+            data_od=date(2026, 1, 1), data_do=date(2026, 6, 15),
+        )
+    assert blad.value.kod == "ksiegi.okres_koniec_nie_na_koncu_miesiaca"
+    assert model.okresy(conn) == []
+
+
+def test_koniec_w_polowie_miesiaca_przechodzi_tylko_przy_znanym_zamknieciu(conn: sqlite3.Connection):
+    """Przykład z recenzji: 1.01.2027–15.06.2028 odmawia. Ten sam koniec przechodzi, gdy otwarcie likwidacji zna dzień
+    zamknięcia ksiąg (`zamkniecie_znane`), bo wtedy rok liczy się od tego dnia."""
+    oznacz_podmiot(conn)
+    with pytest.raises(KsiegiError) as blad:
+        model.otworz_okres(conn, nazwa="1.01.2027-15.06.2028", data_od=date(2027, 1, 1), data_do=date(2028, 6, 15))
+    assert blad.value.kod == "ksiegi.okres_koniec_nie_na_koncu_miesiaca"
+    assert model.okresy(conn) == []
+    okres_id = model.otworz_okres(
+        conn, nazwa="do likwidacji", data_od=date(2027, 1, 1), data_do=date(2028, 6, 15), zamkniecie_znane=True
+    )
+    assert model.okres_po_id(conn, okres_id).data_do == date(2028, 6, 15)
+
+
 def test_pierwszy_okres_dluzszy_niz_rok_przed_druga_polowa_roku_odmawia_bez_zapisu(conn: sqlite3.Connection):
     """1.03.2026–31.12.2027: (2027−2026)·12 + 12 − 3 + 1 = 22 miesiące, start w marcu. Rok obrotowy od 1.01, druga
     połowa od 1.07.2026, więc pierwszy okres nie może trwać dłużej niż rok. Odmowa przed zapisem, mimo podstawy."""
