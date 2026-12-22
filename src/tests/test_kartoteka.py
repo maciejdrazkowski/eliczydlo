@@ -1644,11 +1644,17 @@ def test_wznow_wyslana_bez_numeru_w_sesji_zostawia_plan_i_nie_wysyla(repo, capsy
         polaczenie.commit()
     finally:
         polaczenie.close()
-    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: None)
+    zapytano_sesje: list[object] = []
+    monkeypatch.setattr(ksef_wyslij, "nr_ksef_z_sesji", lambda *a, **k: zapytano_sesje.append(a) or None)
+    # Plan świeży (karencja) odmówiłby wcześniej, zanim dojdzie do pytania sesji; postarzamy go jak w
+    # sąsiednich testach, żeby sprawdzana gałąź `nr_ksef is None` faktycznie się wykonała.
+    _postarz_plan(repo)
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
     assert _wznow(repo) == 1
+    assert zapytano_sesje, "wznowienie nie zapytało sesji KSeF o numer"
     assert wyslano == []
+    assert "KSeF nie podał numeru" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     faktura = _zapytaj(repo, "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE numer = ?", "FV/2026/2")[0]
     assert faktura["status"] == "wyslana" and faktura["nr_ksef"] is None
