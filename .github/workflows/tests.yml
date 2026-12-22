@@ -287,7 +287,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        czesc: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        czesc: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     # Część okna to ułamek dawnego joba, ale limit 30 minut zostaje jako zapas
     # na zawieszony test; przekroczenie to sygnał, że podział trzeba przerobić.
     timeout-minutes: 30
@@ -301,7 +301,7 @@ jobs:
       # Qt bez ekranu: rysuje w pamięci, bez X i bez Wayland.
       QT_QPA_PLATFORM: offscreen
       # Liczba części okna; musi zgadzać się z listą `czesc` wyżej.
-      CZESCI: "12"
+      CZESCI: "20"
       # Wyrażenie `-m` dla testów okna. Trzy wykluczenia są jawne, bo `-m` podane
       # w linii poleceń nadpisuje `addopts` z `src/pyproject.toml`.
       MARKER_OKNO: "gui and not ksef_test and not rclone_test and not siec_test"
