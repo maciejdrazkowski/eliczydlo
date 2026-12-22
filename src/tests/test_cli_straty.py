@@ -147,3 +147,30 @@ def test_cli_z_ksiag_roku_dodatniego_dochodu_odmowa(repo, capsys):
     kod = _uruchom(repo, "straty", "z-ksiag", "--rok-powstania", "2026", "--odliczono-przed", "0")
     assert kod == 1
     assert "nie ma straty" in capsys.readouterr().out
+
+
+def _dodaj_strate(repo: Path, rok: int, kwota: str = "100000") -> None:
+    assert _uruchom(
+        repo, "straty", "dodaj", "--rok-powstania", str(rok), "--kwota", kwota, "--odliczono-przed", "0"
+    ) == 0
+
+
+def test_cli_maks_drugiej_straty_po_odliczeniu_pierwszej_w_tym_roku(repo, capsys):
+    """Straty 100 000 z 2024 i 2025, dochód 2026 = 80 000 zł. Po odliczeniu 50 000 zł z
+    straty nr 1 za 2026 druga strata obniży dochód tylko o 80 000 - 50 000 = 30 000 zł
+    (art. 9 ust. 3: obniżyć dochód roku, nie poniżej zera). Przed poprawką `maks` liczył
+    dochód bez tego odliczenia i pokazywał 50 000 zł, którego `odlicz` potem nie przyjmował."""
+    _zasiej_rok_2026_z_dochodem(repo, "80000.00")
+    _dodaj_strate(repo, 2024)
+    _dodaj_strate(repo, 2025)
+    assert _uruchom(repo, "straty", "odlicz", "--strata", "1", "--rok", "2026", "--kwota", "50000") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "straty", "maks", "--strata", "2", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "30000,00" in wyjscie
+    assert "50000" not in wyjscie
+
+    kod = _uruchom(repo, "straty", "odlicz", "--strata", "2", "--rok", "2026", "--kwota", "30000,01")
+    assert kod == 1
+    assert "przekraczają dochód roku" in capsys.readouterr().out

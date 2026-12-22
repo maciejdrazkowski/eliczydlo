@@ -67,6 +67,7 @@ __all__ = [
     "Odliczenie",
     "Strata",
     "StanStraty",
+    "dochod_po_innych_stratach",
     "dochod_zrodla_roku",
     "maks_odliczenie",
     "odliczenia_straty",
@@ -198,6 +199,22 @@ def dochod_zrodla_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     niezamknięty miesiąc to niewiedza, nie zero dochodu."""
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
     return max(kpir_zamkniecie_roku.dochod_roczny(conn, rok), _ZERO)
+
+
+def dochod_po_innych_stratach(conn: sqlite3.Connection, rok: int, strata_id: int) -> Decimal:
+    """Dochód roku ze źródła pomniejszony o odliczenia INNYCH strat za ten rok. Odliczenie
+    obniża dochód (art. 9 ust. 3), więc kolejna strata dostaje tylko resztę po wcześniejszych
+    odliczeniach, nie mniej niż zero."""
+    inne = sum(
+        (
+            Decimal(w[0])
+            for w in conn.execute(
+                "SELECT kwota FROM strata_odliczenie WHERE rok = ? AND strata_id <> ?", (rok, strata_id)
+            ).fetchall()
+        ),
+        _ZERO,
+    )
+    return max(dochod_zrodla_roku(conn, rok) - inne, _ZERO)
 
 
 def _limit_udzialu(kwota: Decimal, udzial: Decimal) -> Decimal:

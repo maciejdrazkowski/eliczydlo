@@ -293,7 +293,8 @@ def maks_dla_roku(
 ) -> Decimal:
     """Najwyższa kwota odliczenia tej straty za `rok` (okno i strona pokazują ją
     przy wyborze). Zero, gdy nic nie wolno. Dochód roku bez kompletnych ksiąg
-    to odmowa, nie zero."""
+    to odmowa, nie zero. Dochód pomniejsza się o odliczenia innych strat za ten
+    rok, tak jak przy zapisie w `odlicz`."""
     uslugi_kpir.wymagaj_kpir(cfg)
     strata = straty.wczytaj_strate(conn, strata_id)
     if strata is None:
@@ -304,7 +305,7 @@ def maks_dla_roku(
         istniejace,
         rok,
         jednorazowe=jednorazowe,
-        dochod_roku=straty.dochod_zrodla_roku(conn, rok),
+        dochod_roku=straty.dochod_po_innych_stratach(conn, rok, strata_id),
     )
 
 
