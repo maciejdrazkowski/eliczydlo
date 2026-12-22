@@ -679,7 +679,6 @@ def test_cofniecie_wyceny_bez_numeru_odmawia_bez_zapisu(klient, konto, zegar, us
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-@pokrywa_mutacje("cofnij_wycene_zobowiazania")
 def test_cofniecie_nieistniejacej_wyceny_daje_odmowe_domeny_i_zwalnia_token(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
