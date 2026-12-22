@@ -62,22 +62,6 @@
   </form>
 </section>
 
-<section aria-labelledby="naglowek-posrednik">
-  <div class="karta-naglowek"><h2 id="naglowek-posrednik">Pośrednik w trójstronnej procedurze</h2></div>
-  <p class="podtytul">Flaga dotyczy faktury WDT z numerem VAT UE nabywcy. Wpisz id faktury sprzedaży.</p>
-  <form method="post" action="/vat-ue/posrednik">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_posrednik }}">
-    <label for="faktura-vat-ue">Id faktury</label>
-    <input type="text" id="faktura-vat-ue" name="faktura_id" inputmode="numeric" required>
-    <label for="posrednik-vat-ue">Flaga</label>
-    <select id="posrednik-vat-ue" name="posrednik">
-      <option value="0">zwykła dostawa (P_Dd=1)</option>
-      <option value="1">pośrednik (P_Dd=2)</option>
-    </select>
-    <button type="submit">Zapisz flagę</button>
-  </form>
-</section>
 <section aria-labelledby="naglowek-odliczenie">
   <div class="karta-naglowek"><h2 id="naglowek-odliczenie">Prawo do odliczenia nabycia zapisanego bez niego</h2></div>
   <p class="podtytul">Nabycie zapisane po błędzie (np. z numerem VAT UE spoza 12 znaków) blokuje informację VAT-UE za swój okres. Usuń je tutaj i zapisz poprawne. Id podaje komunikat odmowy.</p>

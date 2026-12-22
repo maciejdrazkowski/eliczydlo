@@ -1019,6 +1019,11 @@ def zapisz_stawke_krajowa(
     wpisuje człowiek, bo zależy od towaru (art. 41 ust. 7a, art. 42 ust. 12 ustawy o VAT). Program jej nie
     zgaduje: brak stawki dla którejś pozycji wywozu odmawia przed zapisem czegokolwiek.
     """
+    if stawka_vat is None and stawki_pozycji is None:
+        raise NieprawidloweDaneError(
+            "Brak stawki krajowej: podaj stawkę dla całej faktury albo stawkę każdej pozycji 0 WDT albo 0 EX.",
+            kod="rejestr_vat.stawka_krajowa_wejscie",
+        )
     if stawka_vat is not None and stawki_pozycji is None:
         _sprawdz_stawke(stawka_vat)
     elif stawki_pozycji is not None and stawka_vat is None:

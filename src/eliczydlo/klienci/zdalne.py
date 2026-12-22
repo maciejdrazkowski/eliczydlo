@@ -439,7 +439,6 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
     "ustaw_metode_kasowa_profilu",
-    "ustaw_posrednika_vat_ue",
     "ustaw_rachunek_domyslny",
     "ustaw_walute_rachunku",
     "ustaw_zwiazek_zakupu",

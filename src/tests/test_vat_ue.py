@@ -399,27 +399,14 @@ def test_odnotowanie_zapisuje_zlozenie_i_odrzuca_obcy_skrot(cfg_i_baza):
         uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-11")
 
 
-def test_flaga_posrednika_tylko_na_wdt_z_numerem_vat_ue(cfg_i_baza):
-    _cfg, conn = cfg_i_baza
-    uslugowa = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("np II", "100.00"),))
-    with pytest.raises(VatUeError) as blad:
-        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=uslugowa, posrednik=True)
-    assert blad.value.kod == "vat_ue.posrednik_nie_wdt"
+def test_polecenia_vat_ue_posrednik_nie_ma_w_cli():
+    # Flaga pośrednika jest w XML (P_23), więc na wystawionej fakturze nie da się jej zmienić poleceniem. Polecenia
+    # nie ma: argparse odrzuca je kodem 2, zanim cokolwiek przeczyta z bazy.
+    from eliczydlo.__main__ import main
 
-    wdt = _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
-    uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
-    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 1
-
-
-def test_flaga_posrednika_po_zapisie_xml_to_odmowa(cfg_i_baza):
-    # P_23 jest w zapisanym XML, więc zmiana flagi rozjechałaby rejestr VAT UE z dokumentem.
-    _cfg, conn = cfg_i_baza
-    wdt = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
-    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", ("/tmp/faktura.xml", wdt))
-    with pytest.raises(VatUeError) as blad:
-        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
-    assert blad.value.kod == "vat_ue.posrednik_po_wystawieniu"
-    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 0
+    with pytest.raises(SystemExit) as blad:
+        main(["vat-ue", "posrednik", "--faktura", "1", "--stan", "tak"])
+    assert blad.value.code == 2
 
 
 # --- terminarz i skrzynka ---
