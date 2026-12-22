@@ -238,10 +238,18 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
+        self._wczesniejsza_dzialalnosc = QComboBox()
+        _wypelnij_combo(self._wczesniejsza_dzialalnosc, _TAK_NIE)
+        self._wczesniejsza_dzialalnosc.setCurrentIndex(-1)
         if zmiana:
             # Przy zmianie profilu brak wyboru zostawia obecną odpowiedź.
             self._wplaty_ryczaltu.setCurrentIndex(-1)
-            for pole in (self._wplaty_ryczaltu, self._zaliczki_sposob, self._posrednik):
+            for pole in (
+                self._wplaty_ryczaltu,
+                self._zaliczki_sposob,
+                self._posrednik,
+                self._wczesniejsza_dzialalnosc,
+            ):
                 pole.setPlaceholderText("bez zmian")
 
         # Kod wybierany z WYKAZU (lista zamiast wpisywania), początkowo bez
@@ -276,6 +284,10 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow("Sposób wpłacania zaliczek PIT:", self._zaliczki_sposob)
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
+        )
+        uklad_formularza.addRow(
+            "Wcześniejsza działalność w roku startu albo w dwóch latach przed nim, także małżonka (art. 22k ust. 11 ustawy o PIT):",
+            self._wczesniejsza_dzialalnosc,
         )
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
@@ -363,6 +375,11 @@ class _ProfilDialog(QDialog):
     def posrednik(self) -> bool | None:
         # `None` = brak odpowiedzi; limit 2 000 000 euro obowiązuje jak dotychczas.
         wybor = self._posrednik.currentData()
+        return None if wybor is None else wybor == "tak"
+
+    def wczesniejsza_dzialalnosc(self) -> bool | None:
+        # `None` = brak odpowiedzi; bez niej zaliczki kwartalne w roku startu nie przysługują (poza małym podatnikiem).
+        wybor = self._wczesniejsza_dzialalnosc.currentData()
         return None if wybor is None else wybor == "tak"
 
     def metoda_kasowa(self) -> bool | None:
@@ -1062,6 +1079,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu() or "miesieczna",
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
         )
 
     def _zawies_dzialalnosc(self) -> None:
@@ -1317,6 +1335,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            wczesniejsza_dzialalnosc=dialog.wczesniejsza_dzialalnosc(),
         )
 
     def _potwierdz_kurs(self) -> None:

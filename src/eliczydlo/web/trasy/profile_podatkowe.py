@@ -282,6 +282,7 @@ def dodaj(
     wplaty_ryczaltu: str = Form("miesieczna"),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -308,6 +309,7 @@ def dodaj(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
         return [f"Zapisano profil podatkowy nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
@@ -447,6 +449,7 @@ def zaplanuj(
     wplaty_ryczaltu: str = Form(""),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    wczesniejsza_dzialalnosc: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -473,6 +476,7 @@ def zaplanuj(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 

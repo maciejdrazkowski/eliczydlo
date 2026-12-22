@@ -56,7 +56,10 @@ def _cfg(tmp_path) -> Konfiguracja:
 
 
 def _przygotuj_rok(
-    conn: sqlite3.Connection, koszt_lutego: int | None = 2000, zaliczki_sposob: str | None = None
+    conn: sqlite3.Connection,
+    koszt_lutego: int | None = 2000,
+    zaliczki_sposob: str | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> None:
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
@@ -69,6 +72,7 @@ def _przygotuj_rok(
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
         zaliczki_sposob=zaliczki_sposob,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
@@ -144,7 +148,7 @@ def test_zaliczka_kwartalna_w_srodku_kwartalu_nie_rzuca_keyerror(tmp_path, conn)
     # Kwartalne zaliczki (art. 44 ust. 3g-3h ustawy o PIT) są płatne tylko za marzec, termin 20.04.2027.
     # Ręcznie: dochód narastająco 10 000 − 2 000 = 8 000 zł, podatek 8 000 × 19 % = 1 520 zł, bez wpłat.
     # Styczeń i luty nie mają zaliczki w terminarzu, więc ich terminu program nie czyta (wcześniej KeyError).
-    _przygotuj_rok(conn, koszt_lutego=2000, zaliczki_sposob="kwartalne")
+    _przygotuj_rok(conn, koszt_lutego=2000, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=False)
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 21))
 

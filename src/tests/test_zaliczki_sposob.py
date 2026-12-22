@@ -92,17 +92,66 @@ def test_kwartalne_odmawia_podatnikowi_ponad_limit_malego(conn):
             rok=2026,
             rok_startu=2020,
             przychod_roku_poprzedniego=Decimal("10000000"),
+            wczesniejsza_dzialalnosc=None,
         )
     assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
 
 
-def test_kwartalne_przysluguje_w_pierwszym_roku_dzialalnosci(conn):
-    # Nowy przedsiębiorca: zaliczki kwartalne bez badania limitu (art. 44 ust. 3h).
+def test_kwartalne_przysluguje_malemu_podatnikowi_ponizej_limitu(conn):
+    # Limit 2 000 000 euro x kurs 4,2500 = 8 500 000 zl. Przychod 5 000 000 zl go nie przekracza.
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2026,
+        kurs=Decimal("4.2500"),
+        tabela="193/A/NBP/2025",
+        data_publikacji=date(2025, 10, 1),
+    )
+    podatki_zaliczki.kwartalne_dopuszczone(
+        conn,
+        rok=2026,
+        rok_startu=2020,
+        przychod_roku_poprzedniego=Decimal("5000000"),
+        wczesniejsza_dzialalnosc=None,
+    )
+
+
+def test_kwartalne_w_roku_startu_bez_odpowiedzi_o_wczesniejsza_dzialalnosc_odmawia(conn):
+    # Brak odpowiedzi to nie "nie": art. 22k ust. 11 wymaga od czlowieka potwierdzenia, a program nie zgaduje.
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("0"),
+            wczesniejsza_dzialalnosc=None,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert "wczesniejsza-dzialalnosc" in str(blad.value)
+
+
+def test_kwartalne_w_roku_startu_z_wczesniejsza_dzialalnoscia_odmawia(conn):
+    # Podatnik prowadzil dzialalnosc w ciagu dwoch lat przed startem: nie jest nowym przedsiebiorca,
+    # a przychod 0 zl nie daje mu prawa do limitu malego podatnika.
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn,
+            rok=2026,
+            rok_startu=2026,
+            przychod_roku_poprzedniego=Decimal("0"),
+            wczesniejsza_dzialalnosc=True,
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
+
+
+def test_kwartalne_przysluguje_w_pierwszym_roku_dzialalnosci_bez_wczesniejszej(conn):
+    # Nowy przedsiebiorca bez wczesniejszej dzialalnosci: kwartalne bez badania limitu (art. 44 ust. 3h).
+    # Przychod 10 000 000 zl nie wplywa na wynik: dla nowego przedsiebiorcy bramka konczy sie przed limitem.
     podatki_zaliczki.kwartalne_dopuszczone(
         conn,
         rok=2026,
         rok_startu=2026,
         przychod_roku_poprzedniego=Decimal("10000000"),
+        wczesniejsza_dzialalnosc=False,
     )
 
 

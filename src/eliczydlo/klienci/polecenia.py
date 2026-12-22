@@ -3375,6 +3375,7 @@ def zapisz_profil_podatkowy(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„+ Dodaj profil" — zakłada profil OTWARTY;
     baza odmówi (`podatki.nakladanie_okresow_profilu`), gdy
@@ -3399,6 +3400,7 @@ def zapisz_profil_podatkowy(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 
@@ -3420,6 +3422,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -3444,6 +3447,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
     )
 
 

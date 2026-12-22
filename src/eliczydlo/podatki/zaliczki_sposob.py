@@ -76,19 +76,30 @@ def koniec_kwartalu(miesiac: str) -> bool:
     return int(miesiac[5:7]) % 3 == 0
 
 
+def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> bool | None:
+    """Odpowiedź z profilu obowiązującego `dzien`: `True`/`False`, a `None` to brak odpowiedzi albo brak profilu."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    return None if profil is None else profil.wczesniejsza_dzialalnosc
+
+
 def kwartalne_dopuszczone(
     conn: sqlite3.Connection,
     *,
     rok: int,
     rok_startu: int,
     przychod_roku_poprzedniego: Decimal,
+    wczesniejsza_dzialalnosc: bool | None,
 ) -> None:
     """Odmowa, gdy zaliczki kwartalne nie przysługują za rok `rok`.
 
     Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
-    przez człowieka) albo podatnikowi w pierwszym roku działalności. Status małego podatnika
+    przez człowieka) oraz nowemu przedsiębiorcy z art. 22k ust. 11 w roku rozpoczęcia. Ten nowy
+    przedsiębiorca to ktoś, kto w roku startu ani w dwóch latach przed nim nie prowadził działalności
+    (ani małżonek we wspólności majątkowej). Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
+    nie przysługuje nowemu przedsiębiorcy, więc program nie zakłada „nie”. Status małego podatnika
     ustala przychód roku poprzedniego, a brak kursu zatrzymuje liczenie zamiast zgadywać."""
-    if rok_startu == rok:
+    nowy_przedsiebiorca = rok_startu == rok and wczesniejsza_dzialalnosc is False
+    if nowy_przedsiebiorca:
         return
     if podatki_maly.czy_maly_podatnik(
         conn,
@@ -97,10 +108,27 @@ def kwartalne_dopuszczone(
         obrot_roku_poprzedniego=przychod_roku_poprzedniego,
     ):
         return
+    if rok_startu == rok and wczesniejsza_dzialalnosc is None:
+        raise PodatkiError(
+            f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi, czy "
+            "w tym roku albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej "
+            "prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
+            "Program nie zgaduje tego. Odpowiedz w profilu poleceniem "
+            "`podatki profil zapisz --wczesniejsza-dzialalnosc tak|nie`.",
+            kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
+        )
+    if rok_startu == rok:
+        przyczyna = (
+            "W roku rozpoczęcia działalności przysługują tylko małemu podatnikowi albo nowemu przedsiębiorcy, "
+            "a podatnik prowadził wcześniej działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h)."
+        )
+    else:
+        przyczyna = (
+            "Przysługują tylko małemu podatnikowi (art. 44 ust. 3g ustawy o PIT), a przychód za "
+            f"{rok - 1} przekracza limit małego podatnika."
+        )
     raise PodatkiError(
-        f"Zaliczki kwartalne za {rok} rok przysługują tylko małemu podatnikowi albo podatnikowi "
-        f"w pierwszym roku działalności (art. 44 ust. 3g i 3h ustawy o PIT). Przychód za {rok - 1} "
-        "przekracza limit małego podatnika, więc profil nie może mieć zaliczek kwartalnych. "
+        f"Zaliczki kwartalne za {rok} rok nie przysługują. {przyczyna} "
         "Ustaw zaliczki miesięczne poleceniem `podatki profil zapisz --zaliczki miesieczne`.",
         kod="podatki.zaliczki_kwartalne_niedozwolone",
     )

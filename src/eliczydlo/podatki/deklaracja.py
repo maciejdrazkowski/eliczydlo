@@ -718,6 +718,9 @@ def wylicz_narastajaco(
             rok=rok_efektywny,
             rok_startu=rok_startu,
             przychod_roku_poprzedniego=_przychod_do_progu_pit(conn, rok_limitu=rok_efektywny),
+            wczesniejsza_dzialalnosc=zaliczki_sposob.wczesniejsza_dzialalnosc_na_dzien(
+                conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od)
+            ),
         )
     roczna_uproszczona = Decimal("0")
     if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE and rok_startu is not None:

@@ -20,6 +20,7 @@
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
+  {{ wybor("wczesniejsza_dzialalnosc", "Wcześniejsza działalność w roku startu albo w dwóch latach przed nim, także małżonka we wspólności (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}

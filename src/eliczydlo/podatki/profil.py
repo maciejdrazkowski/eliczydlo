@@ -128,6 +128,11 @@ class ProfilPodatkowy:
     zaliczki_sposob: str | None = None
     #: Pośrednik z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro). `None` = brak odpowiedzi.
     posrednik_art2pkt25b: bool | None = None
+    #: Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik albo małżonek we wspólności
+    #: majątkowej prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h).
+    #: `None` = brak odpowiedzi; bez niej zaliczki kwartalne w roku rozpoczęcia nie przysługują, chyba że
+    #: podatnik jest małym podatnikiem. Program nie zakłada „nie”.
+    wczesniejsza_dzialalnosc: bool | None = None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -166,6 +171,7 @@ def _z_wiersza(r: sqlite3.Row) -> ProfilPodatkowy:
         wplaty_ryczaltu=r["wplaty_ryczaltu"],
         zaliczki_sposob=r["zaliczki_sposob"],
         posrednik_art2pkt25b=None if r["posrednik_art2pkt25b"] is None else bool(r["posrednik_art2pkt25b"]),
+        wczesniejsza_dzialalnosc=None if r["wczesniejsza_dzialalnosc"] is None else bool(r["wczesniejsza_dzialalnosc"]),
     )
 
 
@@ -249,6 +255,7 @@ def _wstaw(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None,
     posrednik_art2pkt25b: bool | None,
+    wczesniejsza_dzialalnosc: bool | None,
 ) -> int:
     """INSERT jednego profilu — bez otwierania własnej transakcji, bo
     wołający czasem musi połączyć go z
@@ -276,7 +283,7 @@ def _wstaw(
             "(obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
             "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, "
             "nip_urzedu, wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu, zaliczki_sposob, "
-            "posrednik_art2pkt25b) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "posrednik_art2pkt25b, wczesniejsza_dzialalnosc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 obowiazuje_od.isoformat(),
                 obowiazuje_do.isoformat() if obowiazuje_do else None,
@@ -292,6 +299,7 @@ def _wstaw(
                 wplaty_ryczaltu,
                 zaliczki_sposob,
                 None if posrednik_art2pkt25b is None else int(posrednik_art2pkt25b),
+                None if wczesniejsza_dzialalnosc is None else int(wczesniejsza_dzialalnosc),
             ),
         )
     except sqlite3.IntegrityError as kolizja:
@@ -318,6 +326,7 @@ def zapisz(
     wplaty_ryczaltu: str = "miesieczna",
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> int:
     """Zapisuje jeden profil podatkowy i zwraca jego `id`.
 
@@ -343,6 +352,7 @@ def zapisz(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         )
 
 
@@ -389,6 +399,7 @@ def zaplanuj_zmiane(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    wczesniejsza_dzialalnosc: bool | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -407,7 +418,7 @@ def zaplanuj_zmiane(
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
             "SELECT id, obowiazuje_od, status_vat, czestotliwosc_jpk, forma_opodatkowania, wplaty_ryczaltu, "
-            "zaliczki_sposob, posrednik_art2pkt25b FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
+            "zaliczki_sposob, posrednik_art2pkt25b, wczesniejsza_dzialalnosc FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
         ).fetchone()
         # Brak odpowiedzi to „bez zmian”: sposób wpłat obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b
         # ustawy o ryczałcie), więc zmiana urzędu w środku roku nie może go po cichu przestawić na miesięczny.
@@ -418,6 +429,10 @@ def zaplanuj_zmiane(
                 zaliczki_sposob = otwarty["zaliczki_sposob"]
             if posrednik_art2pkt25b is None and otwarty["posrednik_art2pkt25b"] is not None:
                 posrednik_art2pkt25b = bool(otwarty["posrednik_art2pkt25b"])
+            # Odpowiedź o wcześniejszą działalność dotyczy osoby, nie formy, więc brak odpowiedzi w nowym profilu
+            # zostawia tę z otwartego (jak pośrednik), zamiast po cichu wrócić do „brak odpowiedzi”.
+            if wczesniejsza_dzialalnosc is None and otwarty["wczesniejsza_dzialalnosc"] is not None:
+                wczesniejsza_dzialalnosc = bool(otwarty["wczesniejsza_dzialalnosc"])
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
@@ -455,6 +470,7 @@ def zaplanuj_zmiane(
             wplaty_ryczaltu=wplaty_ryczaltu or "miesieczna",
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            wczesniejsza_dzialalnosc=wczesniejsza_dzialalnosc,
         )
 
 

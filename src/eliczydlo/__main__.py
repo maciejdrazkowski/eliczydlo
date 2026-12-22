@@ -3760,6 +3760,7 @@ def _polecenie_podatki_profil_zapisz(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -3806,6 +3807,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            wczesniejsza_dzialalnosc=_metoda_kasowa_z_argumentu(args.wczesniejsza_dzialalnosc),
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -18457,6 +18459,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro)",
     )
+    profil_zapisz.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help="czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h); brak wyboru to brak odpowiedzi",
+    )
 
     profil_zaplanuj = profil_sub.add_parser(
         "zaplanuj-zmiane",
@@ -18507,6 +18513,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument(
         "--posrednik", default=None, choices=["tak", "nie"],
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro); brak wyboru zostawia obecną odpowiedź",
+    )
+    profil_zaplanuj.add_argument(
+        "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
+        help="czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik albo małżonek we wspólności majątkowej prowadził działalność gospodarczą (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h); brak wyboru zostawia obecną odpowiedź",
     )
 
     profil_pokaz = profil_sub.add_parser(
