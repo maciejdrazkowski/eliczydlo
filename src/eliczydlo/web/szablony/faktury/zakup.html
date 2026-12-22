@@ -289,6 +289,45 @@
   <div id="wynik-anulowanie" aria-live="polite"></div>
 </section>
 
+<section>
+  <h2>Anulowanie przemieszczenia i magazynu call-off</h2>
+  <p>Anulowany wpis zostaje z numerem i kwotami, ale nie wchodzi do JPK_V7M, VAT-UE ani do limitu zwolnienia. Cofnięcia nie ma: poprawny wpis wystaw od nowa. Wysyłkę anuluj dopiero po anulowaniu jej przejęć, powrotów i WDT.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie/anuluj" hx-post="/faktury-zakup/przemieszczenie/anuluj" hx-target="#wynik-anulowanie-wysylki">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_anulowania_przemieszczenia }}">
+    <label for="ap_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="ap_numer" name="dowod" placeholder="WEW/2027/0001" required>
+    <label for="ap_powod">Dlaczego przemieszczenie jest błędne</label>
+    <input type="text" id="ap_powod" name="powod" required>
+    <label for="ap_potwierdzenie">Potwierdzenie: wpisz ANULUJ i numer, np. ANULUJ WEW/2027/0001</label>
+    <input type="text" id="ap_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Anuluj przemieszczenie</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/anuluj" hx-post="/faktury-zakup/call-off/anuluj" hx-target="#wynik-anulowanie-wysylki">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_anulowania_call_off }}">
+    <label for="ac_id">Numer wysyłki</label>
+    <input type="text" id="ac_id" name="call_off_id" inputmode="numeric" required>
+    <label for="ac_powod">Dlaczego wysyłka jest błędna</label>
+    <input type="text" id="ac_powod" name="powod" required>
+    <label for="ac_potwierdzenie">Potwierdzenie: wpisz ANULUJ WYSYŁKA i numer, np. ANULUJ WYSYŁKA 4</label>
+    <input type="text" id="ac_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Anuluj wysyłkę call-off</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/anuluj-zdarzenie" hx-post="/faktury-zakup/call-off/anuluj-zdarzenie" hx-target="#wynik-anulowanie-wysylki">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_anulowania_zdarzenia }}">
+    <label for="az_id">Numer zdarzenia (podany przy zapisie przejęcia albo powrotu)</label>
+    <input type="text" id="az_id" name="zdarzenie_id" inputmode="numeric" required>
+    <label for="az_powod">Dlaczego zdarzenie jest błędne</label>
+    <input type="text" id="az_powod" name="powod" required>
+    <label for="az_potwierdzenie">Potwierdzenie: wpisz ANULUJ ZDARZENIE i numer, np. ANULUJ ZDARZENIE 7</label>
+    <input type="text" id="az_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Anuluj przejęcie albo powrót</button>
+  </form>
+  <div id="wynik-anulowanie-wysylki" aria-live="polite"></div>
+</section>
+
 {% if tor_kpir %}
 <section id="faktury-rr" aria-labelledby="naglowek-rr">
   <h2 id="naglowek-rr">Faktury VAT RR (rolnik ryczałtowy)</h2>
@@ -524,7 +563,10 @@
       <option value="" selected>— wybierz —</option>
       <option value="tak">Tak</option>
       <option value="nie">Nie</option>
+      <option value="czesciowe">Częściowe (proporcja)</option>
     </select>
+    <label for="p_proporcja">Proporcja art. 90 (tylko WNT z częściowym prawem, np. 0,6 albo 60%)</label>
+    <input type="text" id="p_proporcja" name="proporcja">
     <label for="p_punkt">Punkt art. 13 ust. 4 (tylko wyłączenie)</label>
     <select id="p_punkt" name="punkt">
       <option value="" selected>— wybierz —</option>
@@ -532,11 +574,42 @@
       <option value="{{ kod }}">{{ opis }}</option>
       {% endfor %}
     </select>
-    <label for="p_powrot">Data powrotu towaru (tylko wyłączenie)</label>
+    <label for="p_powrot">Data powrotu towaru (tylko wyłączenie, można wpisać później)</label>
     <input type="date" id="p_powrot" name="data_powrotu">
+    <label for="p_opis">Opis towaru (tylko wyłączenie, wymagany)</label>
+    <input type="text" id="p_opis" name="opis">
+    <label for="p_ilosc">Ilość towaru (tylko wyłączenie, wymagana, np. 2 szt.)</label>
+    <input type="text" id="p_ilosc" name="ilosc">
     <button type="submit">Zapisz przemieszczenie</button>
   </form>
   <div id="wynik-przemieszczenie" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Wyłączenie z art. 13 ust. 4: powrót i ustanie warunków</h2>
+  <p>Dzień powrotu wpisuje się później, jeśli nie był znany przy zapisie. Ustanie warunków (zbycie, zniszczenie, dalsza wysyłka) to WDT z obowiązkiem w dniu ustania (art. 13 ust. 5 i art. 20 ust. 4). Pkt 8 trwa najwyżej 24 miesiące.</p>
+  <form method="post" action="/faktury-zakup/wylaczenie/powrot" hx-post="/faktury-zakup/wylaczenie/powrot" hx-target="#wynik-wylaczenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_powrot_wylaczenia }}">
+    <label for="wp_dowod">Numer wyłączenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="wp_dowod" name="dowod" placeholder="WEW/2027/0001" required>
+    <label for="wp_data">Dzień powrotu towaru do Polski</label>
+    <input type="date" id="wp_data" name="data" required>
+    <button type="submit">Zapisz powrót towaru</button>
+  </form>
+  <form method="post" action="/faktury-zakup/wylaczenie/ustanie" hx-post="/faktury-zakup/wylaczenie/ustanie" hx-target="#wynik-wylaczenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ustanie_wylaczenia }}">
+    <label for="wu_dowod">Numer wyłączenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="wu_dowod" name="dowod" placeholder="WEW/2027/0001" required>
+    <label for="wu_data">Dzień ustania warunków (w tym dniu powstaje WDT)</label>
+    <input type="date" id="wu_data" name="data" required>
+    <label for="wu_nr_vat">Numer VAT UE podatnika w kraju wyłączenia</label>
+    <input type="text" id="wu_nr_vat" name="nr_vat_ue" required>
+    <button type="submit">Zapisz ustanie (WDT)</button>
+  </form>
+  <p><a href="/faktury-zakup/wylaczenia-otwarte" hx-get="/faktury-zakup/wylaczenia-otwarte" hx-target="#wynik-wylaczenie">Pokaż otwarte wyłączenia (bez powrotu i bez ustania)</a></p>
+  <div id="wynik-wylaczenie" aria-live="polite"></div>
 </section>
 
 <section>
@@ -557,6 +630,12 @@
     <input type="date" id="c_data_wprowadzenia" name="data_wprowadzenia" required>
     <label for="c_wartosc">Cena nabycia albo koszt wytworzenia bez VAT w zł</label>
     <input type="text" id="c_wartosc" name="wartosc" inputmode="decimal" required>
+    <label for="c_adres_magazynu">Adres magazynu (ewidencja art. 109 ust. 11c)</label>
+    <input type="text" id="c_adres_magazynu" name="adres_magazynu" required>
+    <label for="c_opis">Opis towaru</label>
+    <input type="text" id="c_opis" name="opis" required>
+    <label for="c_ilosc">Ilość towaru</label>
+    <input type="text" id="c_ilosc" name="ilosc" required>
     <button type="submit">Zapisz wysyłkę</button>
   </form>
   <div id="wynik-call-off" aria-live="polite"></div>

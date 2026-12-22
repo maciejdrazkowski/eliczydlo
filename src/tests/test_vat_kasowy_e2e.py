@@ -22,6 +22,7 @@ from lxml import etree
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
@@ -38,7 +39,7 @@ def repo(tmp_path: Path) -> Path:
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-01-01\n"
+        "[dzialalnosc]\ndata_rozpoczecia = 2027-01-01\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         '[ksef]\nsrodowisko_domyslne = "test"\n'
@@ -138,6 +139,8 @@ def test_faktura_kasowa_zaplata_i_jpk_v7k_za_ii_kwartal_2027(repo, capsys):
     try:
         # Ewidencja pliku to jego miesiąc: sprzedaż z 10.05 wchodzi do pliku maja, pierwszego miesiąca II kwartału.
         # Marzec to miesiąc wystawienia: zapłaty jeszcze nie ma, więc faktura kasowa nie wchodzi do pliku.
+        # Marzec zamyka I kwartał, a deklaracji za IV kwartał 2026 w programie nie ma: P_39 to wpis człowieka.
+        zapisz_nadwyzke_otwarcia(conn, "2027-03", Decimal("0"))
         marzec = uslugi_jpk.generuj_v7k(cfg, conn, "2027-03", kontekst=kontekst_testowy(), uzasadnienie=None)
         maj = uslugi_jpk.generuj_v7k(cfg, conn, "2027-05", kontekst=kontekst_testowy(), uzasadnienie=None)
         # Plik czerwca zamyka kwartał; reszta 8 300 zł przypada dopiero 11.09.2027, więc nie ma jej tu.
@@ -220,6 +223,8 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
             "SELECT kasowa FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)
         ).fetchone()[0] == 1
         cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+        # Deklaracji za I kwartał w programie nie ma: P_39 za czerwiec to wpis człowieka.
+        zapisz_nadwyzke_otwarcia(conn, "2027-06", Decimal("0"))
         czerwiec = uslugi_jpk.generuj_v7k(cfg, conn, "2027-06", kontekst=kontekst_testowy(), uzasadnienie=None)
     finally:
         conn.close()

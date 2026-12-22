@@ -138,7 +138,7 @@ class WystawRRDialog(QDialog):
         """Argumenty `klienci.polecenia.wystaw_fakture_rr` bez kontekstu. Daty są
         obowiązkowe: brak wyboru to brak daty, a program jej nie zgaduje."""
         return {
-            "rolnik_id": int(self._rolnik.currentData()),
+            "rolnik_id": None if self._rolnik.currentIndex() < 0 else int(self._rolnik.currentData()),
             "data_nabycia": self._data_nabycia.wartosc(),
             "data_wystawienia": self._data_wystawienia.wartosc(),
             "produkt": self._produkt.text(),

@@ -15,8 +15,8 @@ rozróżnia po `rodzaj_ksiegi`, tylko przez `ekrany.dostepny`.
   Pola, które idą do ksiąg (prawo do odliczenia, środek trwały, konto
   kosztu, termin płatności dekretu), trasa przyjmuje WYŁĄCZNIE z formularza;
   brak pola to odmowa, nigdy wartość domyślna (reguła 5). Okno w torze KPiR
-  podpowiada miesiąc, kolumnę 15 i pełne odliczenie; strona robi to samo
-  jako zaznaczone w formularzu pola, ale serwer niczego nie dopisuje.
+  podpowiada miesiąc i wartości reguły zakupu; bez reguły żadne pole kolumny,
+  odliczenia ani środka trwałego nie jest zaznaczone, a serwer niczego nie dopisuje.
 - Odmowy usług (faktura zaksięgowana, miesiąc zamknięty) wracają jako
   zdanie z adaptera, strona ich nie powtarza własną kontrolą.
 - Pobranie XML to GET z `pobieranie.odpowiedz_plikiem`; ścieżka pochodzi
@@ -33,7 +33,7 @@ from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
@@ -244,6 +244,11 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_rozlicz": operacje.nowy_token(),
             "token_call_off_powrot": operacje.nowy_token(),
             "token_call_off_ustanie": operacje.nowy_token(),
+            "token_anulowania_przemieszczenia": operacje.nowy_token(),
+            "token_anulowania_call_off": operacje.nowy_token(),
+            "token_anulowania_zdarzenia": operacje.nowy_token(),
+            "token_powrot_wylaczenia": operacje.nowy_token(),
+            "token_ustanie_wylaczenia": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -665,6 +670,155 @@ def anuluj_dokument_wewnetrzny(
     return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)
 
 
+@router.post("/faktury-zakup/przemieszczenie/anuluj")
+def anuluj_przemieszczenie(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie przemieszczenia WDT, WNT albo wyłączenia po numerze WEW: ta sama funkcja co
+    `rejestr-vat przemieszczenie-anuluj` i okno. Wymaga potwierdzenia `ANULUJ <numer>`."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_przemieszczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie przemieszczenia {numer}"),
+                dowod=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
+
+
+@router.get("/faktury-zakup/wylaczenia-otwarte")
+def lista_wylaczen_otwartych(request: Request) -> Response:
+    """Wyłączenia z art. 13 ust. 4 bez powrotu i bez ustania: ta sama funkcja co `rejestr-vat wylaczenie otwarte`
+    i okno. Tekst idzie przez `escape`, bo opis towaru wpisuje człowiek."""
+    with otworz(request, EKRAN) as kon:
+        tekst = polecenia.otwarte_wylaczenia(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: otwarte wyłączenia")
+        )
+    return Response(content=f"<pre>{escape(tekst)}</pre>", media_type="text/html")
+
+
+@router.post("/faktury-zakup/wylaczenie/powrot")
+def powrot_wylaczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    data: str = Form(""),
+) -> Response:
+    """Dzień powrotu towaru z wyłączenia z art. 13 ust. 4: ta sama funkcja co `rejestr-vat wylaczenie powrot`
+    i okno (`klienci.polecenia.zamknij_wylaczenie`)."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zamknij_wylaczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: powrót z wyłączenia {numer}"),
+                dowod=numer,
+                na_dzien=data.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_wylaczenie", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Powrót towaru z wyłączenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/wylaczenie/ustanie")
+def ustanie_wylaczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    data: str = Form(""),
+    nr_vat_ue: str = Form(""),
+) -> Response:
+    """Ustanie warunków wyłączenia z art. 13 ust. 4 (WDT z obowiązkiem w dniu ustania): ta sama funkcja co
+    `rejestr-vat wylaczenie ustanie` i okno (`klienci.polecenia.ustanie_wylaczenia`)."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.ustanie_wylaczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ustanie wyłączenia {numer}"),
+                dowod=numer,
+                na_dzien=data.strip(),
+                nr_vat_ue=nr_vat_ue.strip(),
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "ustanie_wylaczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Ustanie wyłączenia (WDT)", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/anuluj")
+def anuluj_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    call_off_id: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie wysyłki call-off bez żywych przejęć, powrotów i WDT: ta sama funkcja co
+    `rejestr-vat call-off anuluj`. Wymaga potwierdzenia `ANULUJ WYSYŁKA <numer>`."""
+    numer = _id_call_off(call_off_id)
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ WYSYŁKA {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie call-off {numer}"),
+                call_off_id=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_call_off", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie wysyłki call-off", wynik, stan)
+
+
+@router.post("/faktury-zakup/call-off/anuluj-zdarzenie")
+def anuluj_zdarzenie_call_off(
+    request: Request,
+    token_operacji: str = Form(""),
+    zdarzenie_id: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie przejęcia albo powrotu z wysyłki call-off: ta sama funkcja co
+    `rejestr-vat call-off anuluj-zdarzenie`. Wymaga potwierdzenia `ANULUJ ZDARZENIE <numer>`."""
+    numer = _id_zdarzenia_call_off(zdarzenie_id)
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ ZDARZENIE {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_zdarzenie_call_off(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie zdarzenia call-off {numer}"),
+                zdarzenie_id=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_zdarzenie_call_off", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie zdarzenia call-off", wynik, stan)
+
+
 @router.post("/faktury-zakup/przemieszczenie")
 def dodaj_przemieszczenie(
     request: Request,
@@ -676,8 +830,11 @@ def dodaj_przemieszczenie(
     nr_vat_ue: str = Form(""),
     stawka: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja: str = Form(""),
     punkt: str = Form(""),
     data_powrotu: str = Form(""),
+    opis: str = Form(""),
+    ilosc: str = Form(""),
 ) -> Response:
     """Przemieszczenie własnego towaru bez faktury (art. 11 ust. 1, art. 13 ust. 3 i 4): ta sama
     funkcja co `rejestr-vat przemieszczenie` i okno (reguła 4). Pusty wybór zostaje pusty, a usługa
@@ -696,8 +853,11 @@ def dodaj_przemieszczenie(
                 nr_vat_ue=nr_vat_ue.strip(),
                 stawka=stawka.strip(),
                 odliczenie=odliczenie.strip(),
+                proporcja=proporcja.strip(),
                 punkt=punkt.strip(),
                 data_powrotu=data_powrotu.strip(),
+                opis=opis.strip(),
+                ilosc=ilosc.strip(),
             )
             return {"wynik": wynik.opis}
 
@@ -715,6 +875,9 @@ def dodaj_call_off(
     data_wysylki: str = Form(""),
     data_wprowadzenia: str = Form(""),
     wartosc: str = Form(""),
+    adres_magazynu: str = Form(""),
+    opis: str = Form(""),
+    ilosc: str = Form(""),
 ) -> Response:
     """Wysyłka do magazynu call-off z Polski (art. 13h): ta sama funkcja co `rejestr-vat call-off dodaj`."""
     with otworz(request, EKRAN) as kon:
@@ -730,6 +893,9 @@ def dodaj_call_off(
                 data_wysylki=data_wysylki.strip(),
                 data_wprowadzenia=data_wprowadzenia.strip(),
                 wartosc=wartosc,
+                adres_magazynu=adres_magazynu.strip(),
+                opis=opis.strip(),
+                ilosc=ilosc.strip(),
             )
             return {"wynik": f"Zapisano wysyłkę call-off id={id_wysylki}."}
 
@@ -852,6 +1018,13 @@ def _id_call_off(tekst: str) -> int:
     napis = tekst.strip()
     if not napis.isdigit():
         raise HTTPException(status_code=400, detail="Podaj numer wysyłki call-off (liczbę).")
+    return int(napis)
+
+
+def _id_zdarzenia_call_off(tekst: str) -> int:
+    napis = tekst.strip()
+    if not napis.isdigit():
+        raise HTTPException(status_code=400, detail="Podaj numer zdarzenia call-off (liczbę).")
     return int(napis)
 
 
@@ -1226,7 +1399,7 @@ def rr_wystaw(
     zwiazane_z_dostawa: str = Form(""),
     dostawa_ciagla: str = Form(""),
 ) -> Response:
-    """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
+    """Wystawienie faktury VAT RR poza KSeF; koszt netto księguje się w KPiR w miesiącu wystawienia. Ta sama usługa co CLI `rr wystaw`."""
     try:
         nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
         wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")

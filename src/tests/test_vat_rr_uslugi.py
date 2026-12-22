@@ -17,6 +17,7 @@ import pytest
 from lxml import etree
 from reportlab.platypus import Paragraph, Table
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -171,6 +172,7 @@ def _zakup_wiersze(xml: bytes) -> list[dict[str, str | None]]:
 
 
 def _jpk(conn, cfg, okres: str) -> bytes:
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2027, 5, 25, 8, 0, 0)).xml_bytes
 
 

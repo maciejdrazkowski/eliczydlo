@@ -93,6 +93,18 @@ def test_brak_id_zapisuje_brakid_w_xml_i_rejestrze_bez_nip(jdg, capsys):
     assert dane.find(f"{_FS}NIP") is None
     assert dane.find(f"{_FS}BrakID").text == "1"
 
+    # R025#2: numer kontrahenta w rejestrze VAT to BRAK, a kwoty z faktury: 1000,00 netto + 230,00 VAT (23 %).
+    conn = _baza(jdg)
+    try:
+        rejestr = conn.execute(
+            "SELECT nr_kontrahenta, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = "
+            "(SELECT id FROM faktura_sprzedazy WHERE numer = ?)",
+            (numer,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in rejestr] == [("BRAK", "1000.00", "230.00")]
+
 
 def test_fp_dla_konsumenta_niesie_oznaczenie_fp_w_rejestrze(jdg, capsys):
     """Art. 109 ust. 3d ustawy o VAT: faktura do paragonu dla konsumenta też nie zwiększa sprzedaży z kasy,

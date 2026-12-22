@@ -18,6 +18,7 @@ token operacji. Przyjęcie i metadane JPK_ST: sam token.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -29,11 +30,14 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
+    OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     RODZAJE_STAWKI,
     SPOSOBY_NABYCIA,
+    opis_zapisu_zbycia,
 )
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -48,6 +52,7 @@ from eliczydlo.web.formaty import kwota
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.formularz_faktury import limity_samochodu_wybor
 from eliczydlo.web.okres import okres_z_napisu
+from eliczydlo.web.trasy.zadania import widok_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -145,11 +150,14 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_przyjecia": operacje.nowy_token(),
         "token_nie_srodek": operacje.nowy_token(),
         "token_odpisu": operacje.nowy_token(),
+        "token_storna_odpisu": operacje.nowy_token(),
         "token_samochodu": operacje.nowy_token(),
         "token_zbycia": operacje.nowy_token(),
         "token_stawki": operacje.nowy_token(),
         "token_jpk": operacje.nowy_token(),
         "token_wyposazenie": operacje.nowy_token(),
+        # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
+        "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
@@ -157,6 +165,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
         "powody_innego": [{"kod": k, "opis": o} for k, o in POWODY_INNEGO_ZBYCIA.items()],
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
+        "rodzaje_przyjecia": [("", "bez podanego rodzaju (środek trwały)"), *RODZAJE_SKLADNIKA.items()],
+        "rodzaje_wnip": [("", "nie dotyczy"), *OPISY_RODZAJOW_WNIP.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
         # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
@@ -173,10 +183,14 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
-            "odpis_miesieczny": kwota(cel.odpis_miesieczny),
+            # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
+            "odpis_miesieczny": kwota(plan[0].kwota if plan else Decimal("0")),
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
+            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4);
+            # KPiR liczy limit z kategorii, a nie z napędu.
+            "pokaz_naped_samochodu": cel.kst == "741" and prowadzi_ksiegi_handlowe(kon.cfg),
         }
         widok["plan"] = [
             {
@@ -196,8 +210,12 @@ def _strona(
     *,
     wynik: dict[str, str] | None = None,
     status: int = 200,
+    zadanie: dict[str, Any] | None = None,
 ) -> Response:
+    """`zadanie`: fragment `_zadanie.html` zleconej operacji, który odpytuje `/zadania/{token}`,
+    dopóki worker nie skończy (np. przyjęcie jednorazowe z kursem z sieci)."""
     widok = _widok(kon, wybrany, wynik=wynik)
+    widok["zadanie"] = zadanie
     widok["token_eksportu"] = operacje.nowy_token()
     return strona_ekranu(request, kon, "srodki_trwale/strona.html", widok, status=status)
 
@@ -240,6 +258,9 @@ def przyjmij(
     uzywany: str = Form(""),
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
+    potwierdzam_niemieszkalny: str = Form(""),
+    rodzaj_skladnika: str = Form(""),
+    rodzaj_wnip: str = Form(""),
 ) -> Response:
     nazwa, kst = nazwa.strip(), kst.strip()
     faktura_id = _id(faktura_zakupu)
@@ -255,6 +276,12 @@ def przyjmij(
     except NieprawidloweDaneError as blad:
         raise HTTPException(status_code=400, detail=f"Stawka amortyzacji roczna: {blad}") from blad
     rodzaj = rodzaj_stawki.strip() or None
+    rodzaj_skladnika_wybor = rodzaj_skladnika.strip() or None
+    if rodzaj_skladnika_wybor is not None and rodzaj_skladnika_wybor not in RODZAJE_SKLADNIKA:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj składnika z listy.")
+    rodzaj_wnip_wybor = rodzaj_wnip.strip() or None
+    if rodzaj_wnip_wybor is not None and rodzaj_wnip_wybor not in OPISY_RODZAJOW_WNIP:
+        raise HTTPException(status_code=400, detail="Wybierz rodzaj WNiP z listy.")
     if rodzaj is not None and rodzaj not in RODZAJE_STAWKI:
         raise HTTPException(status_code=400, detail="Wybierz rodzaj stawki z listy.")
     if rodzaj is not None and metoda == "jednorazowa":
@@ -265,9 +292,24 @@ def przyjmij(
     if metoda == "jednorazowa":
         # Limit z kursu euro z NBP (art. 22k ust. 12) idzie z sieci, a strona sieci nie ma:
         # przyjęcie zleca się workerowi (ta sama funkcja co CLI). Odmowa limitu i brak kursu
-        # wychodzą jako stan zadania, nie jako odpowiedź strony.
+        # wychodzą jako stan zadania, nie jako odpowiedź strony. Brak potwierdzenia uprawnienia
+        # odmawia strona od razu, bez zlecenia: worker by tylko zapisał błąd, którego nikt nie zobaczy.
         token = operacje.sprawdz_token(token_operacji)
         with otworz(request, EKRAN) as kon:
+            if not potwierdzam_uprawnienie_jednorazowe:
+                return _strona(
+                    request, kon, None,
+                    wynik={
+                        "rodzaj": "blad",
+                        "tytul": "Przyjęcie środka trwałego",
+                        "tekst": (
+                            "Jednorazowy odpis wymaga potwierdzenia uprawnienia (art. 22k ust. 7 ustawy o PIT): "
+                            "rozpoczęcia działalności albo statusu małego podatnika. Zaznacz to potwierdzenie."
+                        ),
+                        "powtorka": "",
+                    },
+                    status=400,
+                )
             try:
                 zadanie = kolejka.zlec(
                     kon.conn,
@@ -303,7 +345,7 @@ def przyjmij(
                 ),
                 "powtorka": "",
             }
-            return _strona(request, kon, None, wynik=opis, status=202)
+            return _strona(request, kon, None, wynik=opis, status=202, zadanie=widok_zadania(zadanie))
 
     with otworz(request, EKRAN) as kon:
 
@@ -323,6 +365,9 @@ def przyjmij(
                 kategoria_samochodu=kategoria_samochodu or None,
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
+                potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
+                rodzaj_skladnika=rodzaj_skladnika_wybor,
+                rodzaj_wnip=rodzaj_wnip_wybor,
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 
@@ -419,6 +464,36 @@ def zaksieguj_odpis(
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
 
+@router.post("/srodki-trwale/odpis-storno")
+def stornuj_odpis(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    miesiac: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    okres = okres_z_napisu(miesiac)
+    sprawdz_potwierdzenie(potwierdzenie, f"STORNO {okres}")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.stornuj_odpis(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                okres,
+                kontekst=kon.kontekst(f"strona: storno odpisu środka {srodek} za {okres}"),
+            )
+            return {"tekst": f"Stornowano odpis za {okres}: wpis KPiR id={wynik.kpir_wpis_id}, odpis zszedł z planu."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis_storno", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Storno odpisu {okres}")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
 @router.post("/srodki-trwale/stawka-roku")
 def zmien_stawke_roku(
     request: Request,
@@ -498,7 +573,7 @@ def zbadz_skladnik(
                 powod_innego=powod_innego or None,
             )
             return {
-                "tekst": f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
+                "tekst": f"{opis_zapisu_zbycia(wynik.zbycie)} "
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
@@ -516,6 +591,7 @@ def uzupelnij_dane_jpk_st(
     sposob: str = Form(""),
     data_nabycia: str = Form(""),
     dokument_przyjecia: str = Form(""),
+    wydatki_nabycia: str = Form(""),
 ) -> Response:
     srodek = _id(id)
     if srodek is None:
@@ -528,7 +604,8 @@ def uzupelnij_dane_jpk_st(
         raise HTTPException(status_code=400, detail="Wybierz sposób nabycia z listy.")
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None
-    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None:
+    wydatki = _kwota(wydatki_nabycia, "Wydatki na nabycie") if wydatki_nabycia.strip() else None
+    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None:
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
 
@@ -543,6 +620,7 @@ def uzupelnij_dane_jpk_st(
                 data_nabycia=data,
                 sposob_nabycia=sposob_nabycia,
                 dokument_przyjecia=dokument,
+                wydatki_nabycia=wydatki,
             )
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
 
@@ -578,15 +656,10 @@ def dodaj_wyposazenie(
                 cena_nabycia=cena.strip() or None,
                 uwagi=uwagi.strip() or None,
             )
-            return {"wynik": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
+            return {"tekst": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "wyposazenie_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-        opis = {
-            "rodzaj": "ok" if "wynik" in wynik else "blad",
-            "tytul": "Wyposażenie",
-            "tekst": str(wynik.get("wynik", wynik.get("blad", ""))),
-            "powtorka": "",
-        }
-        return _strona(request, kon, None, wynik=opis, status=200 if "wynik" in wynik else 400)
+        opis, _ = widok_wyniku(wynik, stan_operacji, "Wyposażenie")
+        return _strona(request, kon, None, wynik=opis, status=200 if "tekst" in wynik else 400)

@@ -90,7 +90,11 @@ OSWIADCZENIA: tuple[Oswiadczenie, ...] = (
         "Spółka zatrudnia na umowę o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty przez 300 dni "
         "roku podatkowego (albo 82 % dni roku niekalendarzowego), albo ponosi miesięcznie wydatki na "
         "wynagrodzenia z umów z co najmniej 3 osobami w kwocie co najmniej trzykrotności przeciętnego "
-        "wynagrodzenia w sektorze przedsiębiorstw.",
+        "wynagrodzenia w sektorze przedsiębiorstw. Mały podatnik w pierwszym roku ryczałtu spełnia ten warunek, "
+        "gdy zatrudnia na umowę o pracę co najmniej 1 osobę w pełnym etacie albo gdy ponosi miesięcznie wydatki "
+        "na wynagrodzenia z umów innych niż o pracę co najmniej 1 osoby w kwocie co najmniej przeciętnego "
+        "wynagrodzenia w sektorze przedsiębiorstw i jest płatnikiem podatku albo składek. Podatnik rozpoczynający "
+        "działalność nie odpowiada na ten warunek w roku rozpoczęcia i dwóch kolejnych latach.",
         "art. 28j ust. 1 pkt 3 lit. a i b (w brzmieniu DU/2026/1585); ust. 2 pkt 2 i ust. 3 dla rozpoczynającego "
         "i małego podatnika",
     ),
@@ -124,6 +128,9 @@ OSWIADCZENIA: tuple[Oswiadczenie, ...] = (
     ),
 )
 KODY_OSWIADCZEN: tuple[str, ...] = tuple(o.kod for o in OSWIADCZENIA)
+#: Warunki, których nie dotyczy podatnik rozpoczynający w roku rozpoczęcia i dwóch kolejnych (art. 28j ust. 2 pkt 2).
+#: Dla nich program nie wymaga odpowiedzi i nie blokuje zawiadomienia, bo „nie” nie przekreśla wejścia.
+KODY_NIEDOTYCZACE_ROZPOCZYNAJACEGO: tuple[str, ...] = ("zatrudnienie_lub_wydatki",)
 
 
 def oswiadczenie(kod: str) -> Oswiadczenie:
@@ -136,9 +143,16 @@ def oswiadczenie(kod: str) -> Oswiadczenie:
     )
 
 
-def niespelnione(odpowiedzi: Mapping[str, bool]) -> tuple[Oswiadczenie, ...]:
-    """Warunki, na które człowiek odpowiedział „nie” albo których nie wypełnił."""
-    return tuple(o for o in OSWIADCZENIA if odpowiedzi.get(o.kod) is not True)
+def oswiadczenia_dla_statusu(status: str) -> tuple[Oswiadczenie, ...]:
+    """Warunki, na które za ten status trzeba odpowiedzieć. Rozpoczynający pomija warunek zatrudnienia."""
+    if status == "rozpoczynajacy":
+        return tuple(o for o in OSWIADCZENIA if o.kod not in KODY_NIEDOTYCZACE_ROZPOCZYNAJACEGO)
+    return OSWIADCZENIA
+
+
+def niespelnione(odpowiedzi: Mapping[str, bool], status: str) -> tuple[Oswiadczenie, ...]:
+    """Warunki wymagane za ten status, na które człowiek odpowiedział „nie” albo których nie wypełnił."""
+    return tuple(o for o in oswiadczenia_dla_statusu(status) if odpowiedzi.get(o.kod) is not True)
 
 
 def stawka_klucz(status: str) -> str:
