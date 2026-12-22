@@ -451,6 +451,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
