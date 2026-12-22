@@ -51,6 +51,10 @@ referencja_banku_znorm)`.
 Wiersz zapisany przed tą normalizacją ma hash z numerem w postaci z pliku. Ponowny import tego pliku rozpoznaje
 go po treści (`model._istnieje_pod_starym_kluczem`) i nie dopisuje pozycji; hashów w bazie się nie przelicza.
 
+To samo dotyczy wyciągu (`bank_wyciag`, `model._id_wyciagu_pod_starym_kluczem`): wiersz ze starym rachunkiem wraca
+zamiast drugiego wiersza, gdy po normalizacji `:25:` (`rachunki.rachunek_z_pola_25`) mają ten sam numer, salda i datę
+zamknięcia. Wyciąg z innym saldem zamknięcia to osobna wersja i dostaje własny wiersz.
+
 Numer referencyjny banku **nie wystarcza sam** jako klucz — bywa
 unikalny wyłącznie w obrębie jednego wyciągu (niektóre banki zerują
 liczniki referencji co miesiąc). Zamiast tego klucz opiera się na
