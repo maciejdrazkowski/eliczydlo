@@ -1129,11 +1129,14 @@ def _podstawa_chorobowa(
     if not place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
         return pozycja.podstawa_spoeczna
     pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
-    if suma_dobrowolnych > place_obliczenia.limit_chorobowej_250(pierwszy):
+    # Limit z miesiąca wypłaty, tak jak przy zapisie (`_limit_chorobowej` w uslugi/place.py), a stawka z miesiąca
+    # należności, tak jak składka. Suma `suma_dobrowolnych` też idzie po wypłacie: patrz `_zbierz_osoby`.
+    limit = place_obliczenia.limit_chorobowej_250(lista.data_wyplaty.replace(day=1))
+    if suma_dobrowolnych > limit:
         if suma_dobrowolnych != pozycja.podstawa_spoeczna:
             return None
         return place_obliczenia.podstawa_chorobowa_po_limicie(
-            pozycja.podstawa_spoeczna, pozycja.chorobowe_ubezpieczonego, pierwszy
+            pozycja.podstawa_spoeczna, pozycja.chorobowe_ubezpieczonego, limit, pierwszy
         )
     return pozycja.podstawa_spoeczna
 

@@ -681,7 +681,7 @@ def test_dobrowolne_chorobowe_limit_250_procent_idzie_na_osobe_i_miesiac(tmp_pat
     assert skladki == [Decimal("490.00"), Decimal("86.98")]
 
 
-def _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst) -> int:
+def _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od: str = "2026-01-01") -> int:
     _stopa_od_2025(cfg, conn, kontekst)
     return _osoba(
         cfg,
@@ -693,7 +693,7 @@ def _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst) -> int:
         kup="procent20",
         dobrowolne_chorobowe=True,
         naleznosc_umowy_tekst="30000,00",
-        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_od_tekst=obowiazuje_od,
     )
 
 
@@ -781,6 +781,47 @@ def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, 
         _rca_osoby(conn)
 
     assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
+
+
+@pytest.mark.parametrize("kolejnosc", [("2025-12", "2026-01"), ("2026-01", "2025-12")])
+def test_limit_chorobowej_z_miesiaca_wyplaty_niezalezny_od_kolejnosci_list(tmp_path, conn, kontekst, kolejnosc):
+    """Zlecenie z dobrowolnym chorobowym, dwie listy wypłacone 10.01.2026, po 12 000 zł: za grudzień 2025 i za styczeń 2026.
+    Limit bierze się z miesiąca wypłaty, czyli ze stycznia 2026: 250 % prognozy 9 420 zł = 23 550,00 zł. Pierwsza
+    pozycja w kolejności mieści się w limicie w całości: 12 000 × 2,45 % = 294,00 zł. Druga dostaje resztę
+    23 550 − 12 000 = 11 550 zł, a 11 550 × 2,45 % = 282,975, czyli 282,98 zł. RCA: podstawa 12 000 + 11 550 = 23 550,00 zł,
+    składki 294,00 + 282,98 = 576,98 zł, bez względu na to, która lista jest pierwsza. Przed poprawką limit listy za
+    grudzień był z roku 2025 (prognoza 8 673 zł, limit 21 682,50 zł), więc przy kolejności styczeń, grudzień wychodziło
+    294,00 + 237,22 = 531,22 zł."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od="2025-01-01")
+    for miesiac in kolejnosc:
+        _lista_z_pozycjami(
+            cfg, conn, kontekst, miesiac=miesiac, wyplata="2026-01-10", numer=f"{miesiac}-A",
+            pozycje=[(umowa_id, "12000")],
+        )
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+
+
+def test_rca_limit_starej_pozycji_z_miesiaca_wyplaty(tmp_path, conn, kontekst):
+    """Pozycja sprzed migracji 0476 (NULL) za grudzień 2025, wypłacona 10.01.2026, 30 000 zł. Składkę zapisano od limitu
+    z miesiąca wypłaty: 23 550,00 × 2,45 % = 576,975, czyli 576,98 zł. RCA bierze limit z tego samego miesiąca, więc
+    podstawa to 23 550,00 zł i składka się zgadza. Limit z grudnia 2025 (21 682,50 zł) dałby 21 682,50 × 2,45 % = 531,22 zł,
+    to nie zgadza się z zapisaną składką i RCA by odmówił."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst, obowiazuje_od="2025-01-01")
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2025-12", wyplata="2026-01-10", numer="12/2025-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
     assert "lista nr 8/2026-A" in str(blad.value)
     assert "lista nr 8/2026-B" in str(blad.value)
 

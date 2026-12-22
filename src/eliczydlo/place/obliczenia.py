@@ -54,10 +54,11 @@ def limit_chorobowej_250(pierwszy: date) -> Decimal:
     return (prognoza * Decimal("2.5")).quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
-def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, pierwszy: date) -> Decimal | None:
-    """Podstawa jedynej pozycji osoby w miesiącu, której składkę zapisano bez podstawy: niższa z podstawy i limitu
-    250 %. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
-    przycieta = min(podstawa, limit_chorobowej_250(pierwszy))
+def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, limit: Decimal, pierwszy: date) -> Decimal | None:
+    """Podstawa jedynej pozycji osoby w miesiącu, której składkę zapisano bez podstawy: niższa z podstawy i `limit`
+    (250 % prognozy z miesiąca wypłaty, tak jak przy zapisie). Stawka idzie z miesiąca należności (`pierwszy`), tak jak
+    składka. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
+    przycieta = min(podstawa, limit)
     stawka = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_CHOROBOWA, pierwszy)
     return przycieta if _grosz(przycieta * stawka) == skladka else None
 

@@ -2474,15 +2474,17 @@ def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy: date, *, podstawa_przed: Decimal) -> Decimal | None:
+def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy_wyplaty: date, *, podstawa_przed: Decimal) -> Decimal | None:
     """Art. 20 ust. 3 u.s.u.s.: podstawa chorobowego dobrowolnie ubezpieczonego najwyżej 250 % prognozowanego
     przeciętnego wynagrodzenia w miesiącu, na osobę (nie na pozycję). Dlatego od limitu odejmuje się podstawę
     dobrowolnego chorobowego z innych pozycji tej osoby w tym miesiącu wypłaty: zatwierdzonych i z tej listy
-    (`podstawa_przed`). Program ma dobrowolne chorobowe tylko przy zleceniu (kartoteka nie daje obowiązkowego
-    chorobowego ze zlecenia), więc zlecenie z chorobowym w zakresie to dobrowolne ubezpieczenie."""
+    (`podstawa_przed`). Limit też bierze się z miesiąca wypłaty, a nie należności: ta sama suma idzie po wypłacie,
+    a odczyt w RCA (`uslugi/zus.py`) liczy ten sam limit, więc zapis i odczyt się zgadzają. Program ma dobrowolne
+    chorobowe tylko przy zleceniu (kartoteka nie daje obowiązkowego chorobowego ze zlecenia), więc zlecenie z chorobowym
+    w zakresie to dobrowolne ubezpieczenie."""
     if not obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
         return None
-    return max(Decimal("0"), obliczenia.limit_chorobowej_250(pierwszy) - podstawa_przed)
+    return max(Decimal("0"), obliczenia.limit_chorobowej_250(pierwszy_wyplaty) - podstawa_przed)
 
 
 def _licz_pozycje(
@@ -2825,7 +2827,7 @@ def _licz_pozycje(
             bez_zaliczki=bez_zaliczki,
             limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
             limit_chorobowej=_limit_chorobowej(
-                umowa, pierwszy, podstawa_przed=suma_miesiaca.podstawa_chorobowa_dobrowolna
+                umowa, data_wyplaty.replace(day=1), podstawa_przed=suma_miesiaca.podstawa_chorobowa_dobrowolna
             ),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=prog_fp,
