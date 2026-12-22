@@ -1200,7 +1200,7 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
 def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_pobrania(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
-    """Laptop z planem od lipca 2026, remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
+    """Laptop przyjęty 20.07.2026 (pierwsza rata planu za sierpień), remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
     zaksięgować, więc plik powstaje bez niego. Strona nie oddaje go pobraniem, tylko pokazuje ostrzeżenie z
     miesiącem i ścieżkę zapisu. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
     strona oddawała ten plik jako załącznik, a ostrzeżenie z wyniku nie trafiało na ekran."""
