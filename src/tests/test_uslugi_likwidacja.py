@@ -433,6 +433,31 @@ def test_zapis_po_dniu_przed_otwarciem_przechodzi_do_okresu_likwidacji(spolka):
         conn.execute("UPDATE dekret SET okres_id = ? WHERE numer = 1", (uslugi_likwidacja.stan(conn).okres_id,))
 
 
+def test_przeniesienie_przenosi_roznice_podatkowe_od_dnia_otwarcia(spolka):
+    """Różnica z 10.09.2027 (przed otwarciem 30.09.2027) zostaje w okresie 2027. Różnica z 5.10.2027 (po otwarciu)
+    przechodzi do okresu likwidacji. Kwoty bez zmian: 100,00 zł = 10000 gr, 250,00 zł = 25000 gr (dane fikcyjne)."""
+    cfg, conn = spolka
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    with operacja(conn, _kontekst()):
+        for dzien, kwota, opis in (("2027-09-10", 10000, "przed otwarciem"), ("2027-10-05", 25000, "po otwarciu")):
+            conn.execute(
+                "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
+                "VALUES (?, ?, 'przychod_niepodatkowy', ?, ?, 'test przeniesienia różnic')",
+                (okres_2027, dzien, kwota, opis),
+            )
+
+    _otworz(cfg, conn)
+
+    okres_likwidacji = uslugi_likwidacja.stan(conn).okres_id
+    roznice = conn.execute(
+        "SELECT data_ujecia, okres_id, kwota_grosze FROM roznica_podatkowa ORDER BY data_ujecia"
+    ).fetchall()
+    assert [tuple(r) for r in roznice] == [
+        ("2027-09-10", okres_2027, 10000),
+        ("2027-10-05", okres_likwidacji, 25000),
+    ]
+
+
 def test_dzien_bez_okresu_odmawia(spolka):
     """Dzień przed 1.06.2028 (31.05.2028) nie leży w żadnym okresie: program nie zakłada okresu."""
     cfg, conn = spolka
