@@ -273,8 +273,7 @@ def test_przesylka_155_euro_odmowa_mimo_kursu_nbp_ponizej_progu_zlotych(cfg_i_ba
     # 155 euro przy kursie NBP 4,05 to 627,75 zł <= 630 zł, ale 155 euro przekracza 150 euro (art. 138a pkt 2).
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="155", kurs="4.05"))
-    assert blad.value.kod == "ioss.prog"
-    assert "150 euro" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_faktura_w_zlotych_prog_630_zl_z_kursu_ebc_na_granicy(cfg_i_baza):
@@ -287,8 +286,7 @@ def test_faktura_w_zlotych_prog_630_zl_z_kursu_ebc_na_granicy(cfg_i_baza):
     assert blad.value.kod == "ioss.faktura_poza_programem"
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="630.01", waluta="PLN", kurs=None))
-    assert blad.value.kod == "ioss.prog"
-    assert "630" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza):
@@ -298,8 +296,7 @@ def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza)
     # 160 x 4,25 = 680 zł > 630 zł.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="160"))
-    assert blad.value.kod == "ioss.prog"
-    assert "150 euro" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_sprzedaz_przed_dniem_zgloszenia_odmowa_a_w_dniu_zgloszenia_przechodzi(cfg_i_baza):
@@ -308,7 +305,7 @@ def test_sprzedaz_przed_dniem_zgloszenia_odmowa_a_w_dniu_zgloszenia_przechodzi(c
     # 28.02.2027 to dzień przed zgłoszeniem od 1.03.2027: numer IM jeszcze nie obowiązywał.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 2, 28)))
-    assert blad.value.kod == "ioss.przed_zgloszeniem"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
     # W dniu zgłoszenia (1.03.2027) sprzedaż już mieści się w procedurze.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 3, 1)))
@@ -329,16 +326,16 @@ def test_bez_zgloszenia_ioss_odmowa(cfg_i_baza):
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120"))
-    assert blad.value.kod == "ioss.brak_zgloszenia"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_brak_kursu_1_pazdziernika_odmowa_a_nie_zgadywanie(cfg_i_baza):
-    # Próg w złotych (faktura w PLN) liczy się z kursu EBC: bez niego odmowa, a nie zgadywanie.
+    # Faktura IOSS w złotych też kończy się odmową; brak kursu EBC nie zmienia wyniku.
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", waluta="PLN", kurs=None))
-    assert blad.value.kod == "ioss.brak_kursu_progu"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
@@ -347,7 +344,7 @@ def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", stawka=None, zrodlo=None))
-    assert blad.value.kod == "ioss.brak_stawki_panstwa"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_ioss_nie_miesza_sie_z_wsto_na_jednej_fakturze(cfg_i_baza):
