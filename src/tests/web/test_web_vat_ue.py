@@ -7,13 +7,21 @@ odpowiedzi. Plik XML nie jest wysyłany nigdzie: test nie dotyka sieci.
 from __future__ import annotations
 
 import hashlib
+import re
+from datetime import date
+from pathlib import Path
 
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
 TOKEN = "token-vat-ue-0123456789abcdef"
+# Każde POST-owane polecenie ma własny token, żeby powtórka tokenu nie wyglądała na ponowienie.
+TOKEN_GENERUJ = "token-vat-ue-generuj-0123456789"
+TOKEN_ODNOTUJ = "token-vat-ue-odnotuj-0123456789"
+TOKEN_KOREKTA = "token-vat-ue-korekta-0123456789"
 
 
 def _wdt(conn, nr: int, *, data: str = "2026-09-15") -> int:
@@ -78,6 +86,70 @@ def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, us
     assert "informacja VAT-UE nie powstaje" in odp.text
     liczba = baza_ksiegowa.execute("SELECT COUNT(*) FROM vat_ue_informacja").fetchone()[0]
     assert liczba == 0, "odmowa nie może zostawić wiersza informacji"
+
+
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_wdt_zapisuje_wybrany_rodzaj_i_plik_z_wpisem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Udana generacja: wiersz informacji niesie okres, rodzaj z formularza, skrót pliku i plik na dysku z tym
+    rodzajem w KodFormularza. Trasa przekazuje rodzaj z formularza; stała "VAT-UE" zamiast pola zapisałaby zwykłą
+    informację zamiast korekty, a żaden test strony tego dotąd nie wykrywał. Kwoty: DE WDT 1000,00 zł (VAT-UE), potem drugie 1000,00 zł: BYŁO 1000, JEST 2000."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+
+    klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"},
+    )
+    (wiersz,) = baza_ksiegowa.execute(
+        "SELECT rodzaj, sha256, sciezka_xml FROM vat_ue_informacja WHERE okres = '2026-09'"
+    ).fetchall()
+    rodzaj, sha, sciezka = wiersz
+    assert rodzaj == "VAT-UE"
+    plik = Path(sciezka).read_bytes()
+    assert hashlib.sha256(plik).hexdigest() == sha
+    assert re.search(rb"KodFormularza[^>]*>VAT-UE<", plik)
+
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_ODNOTUJ,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+    drugi_id = _wdt(baza_ksiegowa, 2)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=drugi_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_KOREKTA, "okres": "2026-09", "rodzaj": "VAT-UEK"},
+    )
+    wiersze = baza_ksiegowa.execute(
+        "SELECT rodzaj, sciezka_xml FROM vat_ue_informacja WHERE okres = '2026-09' ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wiersze] == ["VAT-UE", "VAT-UEK"]
+    xml_uek = Path(wiersze[1][1]).read_bytes()
+    assert re.search(rb"KodFormularza[^>]*>VAT-UEK<", xml_uek)
+    assert re.search(rb"P_DBc>1000<", xml_uek)
+    assert re.search(rb"P_DJc>2000<", xml_uek)
 
 
 @pokrywa_mutacje("odnotuj_zlozenie_vat_ue")

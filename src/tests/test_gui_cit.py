@@ -1151,6 +1151,50 @@ def test_przycisk_zle_dlugi_wola_usluge_z_potwierdzeniem(
         watek.wait()
 
 
+def test_ujecie_ulgi_odswieza_roznice_gdy_okres_wybrany(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """N5: po ujęciu korekty z art. 18f przy wybranym okresie ewidencja różnic czyta się od nowa, więc korekta jest
+    na niej widoczna, a ponowne kliknięcie nie wpisze jej drugi raz. Bez poprawki ekran odświeżał tylko karty ulg,
+    a ewidencja pokazywała stan sprzed ujęcia."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        _wybierz_okres_roznice(qtbot, pomost_zadan, ekran)
+        odswiezenia: list[str] = []
+        monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
+        monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
+
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+
+        assert odswiezenia == ["roznice"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ujecie_ulgi_bez_okresu_odswieza_tylko_karty_ulg(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch):
+    """N5: bez wybranego okresu nie ma ewidencji do odczytu, więc po ujęciu odświeżają się tylko karty z art. 18f."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        assert ekran._okres_roznice_id is None
+        odswiezenia: list[str] = []
+        monkeypatch.setattr(ekran, "odswiez_roznice", lambda: odswiezenia.append("roznice"))
+        monkeypatch.setattr(ekran, "odswiez_zle_dlugi", lambda: odswiezenia.append("zle_dlugi"))
+
+        ekran._wynik_gotowy(cit_modul._POL_ZLE_DLUGI, 58)
+
+        assert odswiezenia == ["zle_dlugi"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_zle_dlugi_wraca_do_okna_bez_wiersza(
     qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
 ):

@@ -16,6 +16,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.rejestr_vat import model as rv
@@ -937,7 +938,9 @@ def _zakup_90_proc_i_sprzedaz_roku_50_proc(conn):
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
     )
-    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"), podstawa_czesciowego="art90"
+    )
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10")
     rv.zasilanie_sprzedaz(conn, faktura_op)
     faktura_zw = _dodaj_fakture_sprzedazy(
@@ -1760,6 +1763,55 @@ def test_zakup_z_kilkoma_ratami_nie_liczy_k46_od_pierwszej_raty(conn, tmp_path):
     ]
 
 
+def test_zakup_z_ratami_zaplacony_w_calosci_nie_jest_pozycja_do_wyjasnienia(conn, tmp_path):
+    # Ta sama faktura 1230 zł z ratami 10.01 i 10.05.2027, zapłacona w całości wyciągiem 10.03.2027. Nie ma czego
+    # rozliczać po 90 dniach, więc pozycja 'wiele_terminow' nie wchodzi do wyjaśnień w 04.2027.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci>"
+        "<TerminPlatnosci><Termin>2027-05-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+    _wyplata_zakupu(conn, faktura, "2027-03-10", "-1230.00")
+
+    assert [w for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04") if w.rodzaj == "wiele_terminow"] == []
+
+
+def test_kor_zerujaca_brutto_z_innym_vat_to_pozycja_a_nie_odmowa(conn, monkeypatch, tmp_path):
+    # Zakup 1230 zł brutto (VAT 230). Korekta na minus zeruje brutto (netto -1070, VAT -160, brutto -1230), ale VAT po niej
+    # to 70 zł. Odmowa blokowałaby cały JPK: program zgłasza różnicę jako pozycję do wyjaśnienia w 04.2027, bez K_46.
+    oznacz_profil_vat(conn)
+    _zakup_z_xml(conn, tmp_path, "")
+    _kor_zakupu_z_xml(
+        conn, tmp_path, data="2027-02-10", korygowana_ksef=_NR_KSEF_PIERWOTNEJ, netto="-1070.00", vat="-160.00"
+    )
+    _termin_zakupu_stub(monkeypatch)
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
+        ("korekta_na_minus", Decimal("70.00"))
+    ]
+
+
+def test_zakup_starszy_niz_dwa_lata_z_zaplata_w_okresie_daje_k47(conn, monkeypatch):
+    # Faktura zakupu 1000 + 230 z 10.01.2024, termin 10.02.2024 (stub), zapłata wyciągiem 10.03.2026. Art. 89b ust. 4
+    # pozwala zwiększyć podatek naliczony w okresie zapłaty bez limitu od daty faktury: K_47 = 230 zł w 03.2026.
+    # Kandydaci z ostatnich dwóch lat od wystawienia takiej zapłaty nie widzieli.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2024-01-10", przyjecie_ksef="2024-01-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2024, 2, 10))
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
+    _wyplata_zakupu(conn, faktura, "2026-03-10", "-1230.00")
+
+    _, zakup = korekty_vat.wiersze_okresu(conn, "2026-03")
+
+    assert [w.kwoty for w in zakup] == [{"k_47": Decimal("230.00")}]
+
+
 def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
     # Zakup na metodzie kasowej (kasowa = 1) odlicza VAT dopiero przy zapłacie. Nieopłacony nie
     # jest VAT do odliczenia, więc korekta art. 89b go nie dotyczy.
@@ -1780,11 +1832,11 @@ def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
 _NR_KSEF_PIERWOTNEJ = "9999999999-20260905-ABCDEF123456-A1"
 
 
-def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef, druga_ksef=None):
-    # Faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem KSeF
-    # faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
+def _kor_zakupu_z_xml(conn, tmp_path, *, data, korygowana_ksef, druga_ksef=None, netto="-100.00", vat="-23.00"):
+    # Domyślnie faktura korygująca na minus: netto -100, VAT -23, brutto -123. XML FA(3) z RodzajFaktury KOR i numerem
+    # KSeF faktury pierwotnej w DaneFaKorygowanej: po tym numerze program łączy korektę z fakturą zakupu.
     faktura = _dodaj_fakture_zakupu(
-        conn, nr_ksef="KOR-89B-1", netto="-100.00", vat="-23.00", data=data, przyjecie_ksef=data
+        conn, nr_ksef="KOR-89B-1", netto=netto, vat=vat, data=data, przyjecie_ksef=data
     )
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
     korygowane = "".join(
@@ -2085,6 +2137,153 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
 
 
+def test_pojazd_do_15000_zmiana_w_5_miesiacu_liczy_okres_12_miesiecy(conn):
+    # Netto 10 000 zł, VAT 2 300 zł, wartość początkowa 11 150 zł (z VAT nieodliczonym 1 150 zł): pojazd do 15 000 zł
+    # (art. 90b ust. 6). Zakup 4.01.2026, odliczone 50 %, zmiana na pełne 15.06.2026, czyli po 5 miesiącach. Zostaje
+    # 12 - 5 = 7 miesięcy okresu korekty: K_44 = 2 300 x 0,5 x 7/12 = 670,83 zł. Liczenie z 60 miesięcy dałoby 1 054,17 zł.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-01-04", przyjecie_ksef="2026-01-04")
+    _wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("670.83")}
+
+
+def test_pojazd_100_proc_przy_spadku_proporcji_wchodzi_do_korekty_rocznej(conn):
+    # Rok 2025: 80 000 zł z prawem i 20 000 zł zwolnione, proporcja 80 % na 2026. Zakup 10.03.2026, pojazd 100 % z
+    # ewidencją odlicza 230 zł x 0,8 = 184 zł. Rok 2026: 60 000 zł z prawem i 40 000 zł zwolnione, proporcja 60 %.
+    # Odliczenie spada z 184 zł do 138 zł, więc K_45 za 2026 to -46 zł. Pojazd był wyjąty z korekty rocznej.
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2025/1", (("23", "80000.00", "18400.00"),), "2025-06-10"),
+        ("FV/2025/2", (("zw", "20000.00", "0.00"),), "2025-07-10"),
+        ("FV/2026/1", (("23", "60000.00", "13800.00"),), "2026-06-10"),
+        ("FV/2026/2", (("zw", "40000.00", "0.00"),), "2026-07-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-46.00")}
+
+
+def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(conn):
+    # Pojazd 100 % z ewidencją kupiony w 2026 (rok 2025 bez zwolnień, proporcja 100 %), zmiana na 50 % w czerwcu.
+    # Wiersz zakupu niesie odliczenie z chwili wpisu, więc korekta roczna za 2026 liczona z niego byłaby zła: odmowa.
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2025/1", (("23", "100000.00", "23000.00"),), "2025-06-10"),
+        ("FV/2026/1", (("23", "100000.00", "23000.00"),), "2026-06-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.korekty_roczne_zakupu(conn, 2026)
+
+    assert blad.value.kod == "korekty.pojazd_zmiana_w_korekcie_rocznej"
+
+
+def test_zakup_czesciowy_bez_zrodla_proporcji_idzie_do_wyjasnien_a_nie_do_k45(conn):
+    # Zakup 2026 z proporcją 90 % bez źródła (wiersz sprzed migracji 0407). Rok 2026: 50 % proporcji, odliczone 207 zł,
+    # korekta art. 91 ust. 1 według proporcji roku 115 zł, czyli -92 zł. Program nie zna źródła, więc kwoty nie liczy:
+    # K_45 nie ma, a zakup jest pozycją do wyjaśnienia w 01.2027 z VAT 230 zł.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(
+        conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"), podstawa_czesciowego="art90"
+    )
+    # Wiersz sprzed migracji 0407 nie niesie źródła: zdejmujemy je tak, jak zostawiła go migracja.
+    conn.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "50.00", "0.00"),), data="2026-07-10")
+    )
+
+    _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert zakup_styczen == ()
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-01")] == [
+        ("podstawa_nieznana", Decimal("230.00"))
+    ]
+
+
+def test_szacunek_proporcji_ust8_odlicza_pojazd_gdy_obrotu_roku_brak(conn):
+    # 2025: 15 000 zł z prawem i 5 000 zł zwolnione, obrót 20 000 zł poniżej 30 000 zł: proporcja art. 90 dla 2026 jest
+    # szacunkowa (ust. 8). Podatnik podaje 80 %, pojazd 100 % z ewidencją odlicza 230 zł x 0,8 = 184 zł, a źródło to szacunek.
+    oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "15000.00", "3450.00"),), data="2025-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2025/2", pozycje=(("zw", "5000.00", "0.00"),), data="2025-07-10")
+    )
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+        proporcja_szacunkowa=Decimal("0.8"),
+    )
+
+    prawo, proporcja, k_43, podstawa = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43, podstawa_czesciowego FROM rejestr_vat_zakup "
+        "WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.8")
+    assert Decimal(k_43) == Decimal("184.00")
+    assert podstawa == "szacunek_ust8"
+
+
+def test_szacunek_zbedny_gdy_proporcja_z_obrotu_roku_jest_znana(conn):
+    # 2025: 25 000 zł z prawem i 10 000 zł zwolnione, obrót 35 000 zł od 30 000 zł: proporcja z art. 90 istnieje,
+    # więc szacunek z ust. 8 nie może jej zastąpić. Odmowa, bez wpisu.
+    oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "25000.00", "5750.00"),), data="2025-06-10"))
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer="FV/2025/2", pozycje=(("zw", "10000.00", "0.00"),), data="2025-07-10")
+    )
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+            ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+            proporcja_szacunkowa=Decimal("0.8"),
+        )
+
+    assert blad.value.kod == "korekty.szacunek_zbedny"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_zaplata_dopisana_po_uldze_z_data_przed_ulga_zmniejsza_ulge(conn, monkeypatch):
+    # Faktura 1230 zł brutto (1000 + VAT 230). Ulga 10.05.2026 bez zapłat, potem wyciąg z zapłatą 615 zł z 08.04.2026,
+    # czyli sprzed ulgi. Nieuregulowana część to 615 zł, więc ulga idzie od połowy: netto 500 zł, VAT 115 zł (nie 1000 i 230).
+    zaplaty = []
+    monkeypatch.setattr(podatki_vat_kasowy, "zaplaty_sprzedazy", lambda _conn, _id: zaplaty)
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    zaplaty.append((date(2026, 4, 8), Decimal("615.00")))
+
+    sprzedaz, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    kwoty = {k: v for w in sprzedaz for k, v in w.kwoty.items()}
+    assert kwoty == {"k_19": Decimal("-500.00"), "k_20": Decimal("-115.00")}
+    assert [(w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2026-05") if w.rodzaj == "zaplata_po_uldze"] == [
+        ("zaplata_po_uldze", Decimal("615.00"))
+    ]
+
+
 def _sprzedaz_2026_proporcja_60(conn):
     # Rok 2026: 60 000 zł netto z prawem (K_19, VAT 13 800 zł) i 40 000 zł zwolnione (K_10): proporcja roku 60 %.
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "60000.00", "13800.00"),), data="2026-06-10")
@@ -2115,14 +2314,39 @@ def test_pojazd_100_proc_odlicza_proporcje_roku_art90(conn):
     assert Decimal(k_43) == Decimal("138.00")
 
 
-def test_pojazd_bez_obrotu_roku_poprzedniego_to_odmowa_bez_proporcji(conn):
-    # Obrót 2026 nie istnieje: proporcja art. 90 dla 2027 jest szacunkowa (ust. 8), a program jej nie zgaduje.
+def test_pojazd_bez_sprzedazy_zwolnionej_w_roku_poprzednim_odlicza_sam_udzial(conn):
+    # Rok 2026 bez sprzedaży zwolnionej (K_10): działalność w pełni opodatkowana, art. 90 się nie stosuje. Pojazd 50 %
+    # odlicza 50 % VAT: 230 zł x 0,5 = 115 zł. Odmowa z powodu braku obrotu była błędem.
     oznacz_profil_vat(conn)
+    rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    prawo, proporcja, k_43 = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.5")
+    assert Decimal(k_43) == Decimal("115.00")
+
+
+def test_pojazd_w_dzialalnosci_mieszanej_bez_obrotu_roku_poprzedniego_to_odmowa(conn):
+    # Rok 2026: 20 000 zł opodatkowane i 5 000 zł zwolnione, obrót 25 000 zł poniżej 30 000 zł. Proporcja jest
+    # szacunkowa (ust. 8), a program jej nie zgaduje: pojazd 100 % nie zostaje wpisany.
+    oznacz_profil_vat(conn)
+    opodatkowana = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "20000.00", "4600.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, opodatkowana)
+    zwolniona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "5000.00", "0.00"),), data="2026-07-10")
+    rv.zasilanie_sprzedaz(conn, zwolniona)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wejscie_pojazdu(
-            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
-            ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+            ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         )
 
     assert blad.value.kod == "korekty.proporcja_brak"
@@ -2183,18 +2407,33 @@ def test_pojazd_juz_w_rejestrze_to_odmowa_bez_wiersza(conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_zmiana_z_braku_na_pol_na_pol_to_odmowa(conn):
-    # Pojazd 100 % z ewidencją, w lutym zmiana na brak odliczenia, w marcu próba 50 %. Z braku odliczenia nie ma
-    # korekty z art. 90b ust. 1 pkt 1 (ta dotyczy odliczenia pełnego), więc odmowa bez zapisu.
+def test_zmiana_pojazdu_na_brak_to_odmowa_bez_zapisu(conn):
+    # Zmiana na brak odliczenia nie ma toru w programie: art. 90b ust. 1 dotyczy zmiany między pełnym a 50 %,
+    # a brak idzie art. 91 ust. 7a, którego program dla pojazdu nie liczy. Pojazd 100 % z ewidencją, zmiana na brak
+    # w lutym: odmowa bez zapisu, zamiast kwoty z 60 miesięcy.
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
-    _zmien(conn, faktura, data_zmiany=date(2027, 2, 1), prawo="brak")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 2, 1), prawo="brak")
+
+    assert blad.value.kod == "korekty.pojazd_na_brak"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_pojazd_z_proporcja_zero_nie_zmienia_sie_na_pol_na_pol(conn):
+    # Rok 2026 tylko ze sprzedazą zwolnioną (40 000 zł): proporcja art. 90 wynosi 0, więc pojazd 100 % wchodzi
+    # z prawem 'brak' (odliczenie 0 zł). Zmiana na 50 % liczyłaby K_44 z proporcji 0, czyli odmowa bez zapisu.
+    zwolnione = _dodaj_fakture_sprzedazy(conn, numer="ZW/2026", pozycje=(("zw", "40000.00", "0.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, zwolnione)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zmien(conn, faktura, data_zmiany=date(2027, 3, 1), prawo="czesciowe", proporcja=Decimal("0.5"))
 
-    assert blad.value.kod == "korekty.pojazd_z_braku"
-    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+    assert blad.value.kod == "korekty.pojazd_proporcja_zmiana"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
 
 
 def test_zmiana_pojazdu_z_przewozem_10_osob_na_pol_na_pol_to_odmowa(conn):
@@ -2355,6 +2594,24 @@ def test_ulga_na_fakturze_bez_podatku_naleznego_to_odmowa(conn, monkeypatch):
 
     assert blad.value.kod == "korekty.brak_podatku_naleznego"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_korekta_faktury_po_uldze_to_pozycja_do_wyjasnienia(conn, monkeypatch):
+    # Faktura 1 000 + 230 zł, ulga w 05.2026 (minus 230 zł VAT). Potem faktura korygująca taką fakturę (FK), ktora
+    # zmniejsza podatek należny drugi raz. Program nie zmienia JPK, ale zgłasza to jako pozycję do wyjaśnienia w 2026-05.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+    kor = _dodaj_fakture_sprzedazy(conn, numer="FK/1", pozycje=(("23", "1000.00", "230.00"),), data="2026-05-20")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?", (faktura, kor)
+    )
+    conn.commit()
+
+    wyjasnienia = [w for w in korekty_vat.wyjasnienia_okresu(conn, "2026-05") if w.rodzaj == "korekta_po_uldze"]
+
+    assert [(w.faktura_id, w.kwota) for w in wyjasnienia] == [(faktura, Decimal("230.00"))]
 
 
 def test_jpk_v7k_wczesniejsza_wysylka_skraca_termin_vat26(conn):

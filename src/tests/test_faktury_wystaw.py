@@ -932,3 +932,43 @@ def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_cl
         )
     assert blad.value.kod == "faktury.zastepcza_innej_serii"
     assert "faktury koryguj" in str(blad.value)
+
+
+def test_spolka_z_wpisem_pracodawcy_wystawia_bez_potwierdzenia_9a(conn, cfg):
+    """Spółka z o.o. nie ma pracodawcy w rozumieniu art. 9a ust. 3 PIT (dotyczy podatnika PIT, a spółka płaci CIT).
+    Wpis NIP-u nabywcy w `[podatki] nip_pracodawcow` nie wymusza potwierdzenia i nie blokuje wystawienia.
+    Ten sam wpis u JDG dalej zatrzymuje wystawienie przed rezerwacją numeru."""
+    wpis = {"nip_pracodawcow": ["1111111111"]}
+    spolka = Konfiguracja(
+        katalog_glowny=cfg.katalog_glowny,
+        dane_surowe={
+            **cfg.dane_surowe,
+            "firma": {**cfg.dane_surowe["firma"], "forma_prawna": "sp_zoo"},
+            "podatki": wpis,
+        },
+    )
+    assert spolka.nip_pracodawcow == []
+    wynik = wystaw.wystaw(
+        spolka,
+        conn,
+        zbuduj_dane=_zbuduj_dane,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="online",
+        srodowisko="test",
+        http=httpx.Client(transport=httpx.MockTransport(_mock_handler)),
+    )
+    assert wynik.numer == "FV/2026/1"
+
+    jdg = Konfiguracja(katalog_glowny=cfg.katalog_glowny, dane_surowe={**cfg.dane_surowe, "podatki": wpis})
+    assert jdg.nip_pracodawcow == ["1111111111"]
+    with pytest.raises(stop_9a.PodatkiError):
+        wystaw.wystaw(
+            jdg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            srodowisko="test",
+        )

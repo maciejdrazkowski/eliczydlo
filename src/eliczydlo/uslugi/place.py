@@ -578,6 +578,34 @@ def _sprawdz_dzielo_u_pracodawcy(
         )
 
 
+def _naleznosc_z_wejscia(rodzaj: str, tekst: str | None, nieokreslona: bool) -> tuple[Decimal | None, bool]:
+    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju innego niż
+    zlecenie i dzieło każda odpowiedź to odmowa, bo ryczałt 12 % dotyczy tylko tych dwóch rodzajów. Brak odpowiedzi
+    przy zapisie nie jest odmową: odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
+    podana = tekst is not None and tekst.strip() != ""
+    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+        if podana or nieokreslona:
+            raise NieprawidloweDaneError(
+                "Należność z umowy dotyczy wyłącznie umowy zlecenia i umowy o dzieło.",
+                kod="place.naleznosc",
+            )
+        return None, False
+    if podana and nieokreslona:
+        raise NieprawidloweDaneError(
+            "Podaj albo kwotę należności z umowy, albo odpowiedź, że nie jest określona. Oba naraz się wykluczają.",
+            kod="place.naleznosc",
+        )
+    if tekst is None or not tekst.strip():
+        return None, nieokreslona
+    kwota = parsuj_kwote(tekst)
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Należność z umowy musi być dodatnią kwotą w złotych i groszach, podano {tekst}.",
+            kod="place.naleznosc",
+        )
+    return kwota, False
+
+
 def _slownik_umowy(
     *,
     ubezpieczony_id: int,
@@ -598,6 +626,8 @@ def _slownik_umowy(
     zakres: tuple[str, ...],
     pit2_platnikow: int,
     wniosek_31c: bool,
+    naleznosc_umowy: Decimal | None,
+    naleznosc_nieokreslona: bool,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia. Zakres to zbiór: baza zwraca go posortowany,
     a program w kolejności `kartoteka.SKLADKI`, więc porównanie przed i po musi iść po posortowanej postaci."""
@@ -620,13 +650,18 @@ def _slownik_umowy(
         "zakres": sorted(zakres),
         "pit2_platnikow": pit2_platnikow,
         "wniosek_31c": wniosek_31c,
+        "naleznosc_umowy": None if naleznosc_umowy is None else str(naleznosc_umowy),
+        "naleznosc_nieokreslona": naleznosc_nieokreslona,
     }
 
 
-#: Pola, których zmiana nie rusza złożonej DRA: daty obowiązywania (osobna zmiana okresu) oraz uczestnictwo
-#: w PPK. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob. zus/kedu_platnika.py),
-#: a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie przelicza.
-_POLA_POZA_DRA: frozenset[str] = frozenset({"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja"})
+#: Pola, których zmiana nie rusza złożonej DRA: daty obowiązywania (osobna zmiana okresu), uczestnictwo w PPK
+#: oraz należność z umowy. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob.
+#: zus/kedu_platnika.py), a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie
+#: przelicza. Kwota należności i odpowiedź „nieokreślona” nie wchodzą do DRA ani do tytułu ubezpieczenia.
+_POLA_POZA_DRA: frozenset[str] = frozenset(
+    {"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja", "naleznosc_umowy", "naleznosc_nieokreslona"}
+)
 
 
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
@@ -766,6 +801,8 @@ def zapisz_umowe_placowa(
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -792,6 +829,7 @@ def zapisz_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
         _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
@@ -834,6 +872,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -861,6 +901,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             ),
         )
         return id_nowy
@@ -889,6 +931,8 @@ def skoryguj_umowe_placowa(
     wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -914,6 +958,13 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
+    if brak_kwoty and not naleznosc_nieokreslona and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo"):
+        # Brak wartości w korekcie, także pusty tekst, zostawia zapisaną należność. Wyczyścić ją można
+        # odpowiedzią „nieokreślona”; zmiana rodzaju na inny niż zlecenie albo dzieło kasuje ją bez pytania.
+        naleznosc_umowy_tekst = None if stara.naleznosc_umowy is None else str(stara.naleznosc_umowy)
+        naleznosc_nieokreslona = stara.naleznosc_nieokreslona
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
@@ -936,6 +987,8 @@ def skoryguj_umowe_placowa(
         zakres=stara.zakres,
         pit2_platnikow=stara.pit2_platnikow,
         wniosek_31c=stara.wniosek_31c,
+        naleznosc_umowy=stara.naleznosc_umowy,
+        naleznosc_nieokreslona=stara.naleznosc_nieokreslona,
     )
     dane_po = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
@@ -956,6 +1009,8 @@ def skoryguj_umowe_placowa(
         zakres=pola.zakres,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        naleznosc_umowy=naleznosc,
+        naleznosc_nieokreslona=nieokreslona,
     )
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
@@ -998,6 +1053,8 @@ def skoryguj_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -2357,8 +2414,7 @@ def _licz_pozycje(
     nierezydent = _ryczalt_nierezydenta(conn, umowa)
     ryczalt = not nierezydent and kartoteka.pozycja_idzie_ryczaltem(
         conn,
-        ubezpieczony_id=umowa.ubezpieczony_id,
-        rodzaj=umowa.rodzaj,
+        umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
         przychod=przychod,
     )
@@ -4890,6 +4946,37 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             )
 
 
+def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Zapis ryczałtu 12 % na pozycji powstał przy dodaniu z kwotą z umowy. Gdy umowa potem zmieniła kwotę albo
+    rodzaj, zapis i bieżący predykat mogą się rozjechać: wtedy odmowa, bo pozycja przeniosłaby się między PIT-8AR
+    a PIT-4. Pozycja bez kwoty w umowie (sprzed 0333, bez odpowiedzi „nieokreślona”) nie ma czego porównać:
+    decyduje zapis, a odmowa z dodawania nie dotyczy starych wierszy."""
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        if pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA:
+            oczekiwany: bool | None = False
+        else:
+            oczekiwany = kartoteka.ryczalt_wedlug_umowy(
+                conn,
+                umowa_id=umowa.id,
+                miesiac_naleznosci=lista.miesiac_naleznosci,
+                przychod=pozycja.brutto,
+            )
+        if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
+            continue
+        zapisane = "ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "skalą"
+        teraz = "skalą" if pozycja.ryczalt_zlecenia else "ryczałtem 12 %"
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zapisane, że idzie {zapisane}, a umowa daje "
+            f"teraz: {teraz}. Usuń pozycję (`place lista pozycja-usun`) i dodaj ją ponownie.",
+            kod="place.ryczalt",
+        )
+
+
 def _sprawdz_przychod_ppk_przed_zatwierdzeniem(
     conn: sqlite3.Connection, lista: ListaPlac, pozycje: list[PozycjaListy]
 ) -> None:
@@ -5151,6 +5238,7 @@ def zatwierdz_liste_plac(
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(conn, lista, pozycje)
 
     # Miesiąc DRA i PIT to miesiąc wypłaty (przychód powstaje w dniu wypłaty; przychód PPK z przekazań idzie do listy miesiąca przekazania);
     # złożona DRA za ten miesiąc jest rozliczona i pozycje nie mogą jej zmienić.

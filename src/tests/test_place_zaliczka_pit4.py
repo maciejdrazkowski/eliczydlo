@@ -139,7 +139,7 @@ def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
     return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
 
 
-def _umowy(cfg, conn, kontekst) -> dict[str, int]:
+def _umowy(cfg, conn, kontekst, *, naleznosc_zlecenia: str | None = None) -> dict[str, int]:
     """Stopa wypadkowa i trzy umowy: pracownik z PIT-2, zlecenie bez PIT-2, zarząd bez PIT-2."""
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,
@@ -183,6 +183,7 @@ def _umowy(cfg, conn, kontekst) -> dict[str, int]:
         zarzad_inny_platnik=None,
         pit2=False,
         **wspolne,
+        naleznosc_umowy_tekst=naleznosc_zlecenia,
     )
     zarzad = uslugi_place.zapisz_umowe_placowa(
         cfg,
@@ -245,7 +246,7 @@ def test_zaliczki_z_listy_grudniowej_daja_1117_i_termin_20_stycznia(spolka):
     # 20.01.2027 (środa, bez przesunięcia).
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
 
     assert place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("1117")}
@@ -280,7 +281,7 @@ def test_lista_robocza_nie_daje_terminu_ani_kwoty(spolka):
     # Art. 42 ust. 1 mówi o pobranych zaliczkach; zanim lista jest zatwierdzona, nic nie pobrano.
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(
         cfg,
         conn,
@@ -308,7 +309,7 @@ def test_brak_wplaty_po_terminie_daje_zaleglosc_czesciowa_wplata_ja_zmniejsza(sp
     # 21.01.2027 bez wpłaty: zaległość 1117. Wpłata 1000 zostawia 117; pełna 1117 zamyka.
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
 
     assert _zaleglosc_pit4(cfg, conn, date(2027, 1, 20)) == []
@@ -346,7 +347,7 @@ def test_qr_zaliczek_pit4_niesie_1117_na_mikrorachunek_z_symbolem_pit4r(spolka):
     # symbol „PIT-4R” z wykazu MF i okres 26M12 (przelew za grudzień 2026).
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
 
     wynik = uslugi_przelew_qr.generuj(
@@ -366,7 +367,7 @@ def test_qr_zaliczek_pit4_niesie_1117_na_mikrorachunek_z_symbolem_pit4r(spolka):
 def test_qr_zaliczek_pit4_odmowa_bez_zatwierdzonej_listy_za_miesiac(spolka):
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
     with pytest.raises(PodatkiError, match="zaliczka_pit4") as blad:
         uslugi_przelew_qr.generuj(
@@ -383,7 +384,7 @@ def test_qr_zaliczek_pit4_odmowa_bez_zatwierdzonej_listy_za_miesiac(spolka):
 def test_qr_zaliczek_pit4_odmowa_gdy_wyrownane(spolka):
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
     podatki_wplaty.zapisz(
         conn,
@@ -428,7 +429,7 @@ def _pozycja_platnika(wynik, rodzaj: str):
 
 def _lista_grudniowa(cfg, conn):
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="3000,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_GRUDZIEN)
 
 
@@ -519,7 +520,7 @@ _RYCZALT_OBOWIAZEK = "PIT-8AR (zlecenia 12 %)"
 
 def _lista_ryczaltu(cfg, conn) -> None:
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="200,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_RYCZALT_ZLECENIA)
 
 
@@ -535,7 +536,7 @@ def _pit8ar_terminy(cfg, conn, dzisiaj: date):
 PESEL_ZLECENIUSZ_DRUGI = "86060600002"  # 1986-06-06, suma kontrolna zgodna
 
 
-def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
+def _zleceniobiorca_drugi(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None = None) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -553,6 +554,7 @@ def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
         wynagradzany=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
     )
 
 
@@ -563,8 +565,8 @@ def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
 def test_pit8ar_to_suma_podatku_pobranego_na_listach_nie_12_procent_od_sumy(spolka, brutto, pobrano):
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
-    umowy["zlecenie_drugi"] = _zleceniobiorca_drugi(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia=brutto)
+    umowy["zlecenie_drugi"] = _zleceniobiorca_drugi(cfg, conn, kontekst, naleznosc_umowy_tekst=brutto)
     _lista(
         cfg,
         conn,
@@ -639,7 +641,7 @@ def test_zaleglosc_pit8ar_po_terminie_i_wplata_ja_zmniejsza(spolka):
 def _lista_z_pracownikiem_i_ryczaltem(cfg, conn) -> None:
     # PIT-4 pracownika 6000 zł to 291 zł; zlecenie 200 zł to ryczałt 24 zł, który nie wchodzi do PIT-4.
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, naleznosc_zlecenia="200,00")
     _lista(
         cfg,
         conn,

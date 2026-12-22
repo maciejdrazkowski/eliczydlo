@@ -319,6 +319,38 @@ def test_zestawienie_bez_wpisu_p39_za_luty_daje_nieznany_wiersz_vat(tmp_path, co
     assert vat.nalezne.napis() == "—"
 
 
+def test_zestawienie_obnizenie_nieaktualne_daje_nieznany_wiersz_vat_a_reszta_zostaje(tmp_path, conn, monkeypatch):
+    """Obniżenie art. 108d liczone z innego P_51 odmawia (`jpk.obnizenie_nieaktualne`). Przy marcu P_51 to 230 zł
+    (jak w teście wpłat), więc wpis z Z = 100 zł jest nieaktualny. Odmowa idzie do wiersza VAT jako „nieznana” z powodem,
+    a PIT zostaje policzony: zestawienie nie pada w całości."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 15),
+        okres="2026-03",
+        kwota=Decimal("190.00"),
+    )
+
+    def obnizenie_nieaktualne(*_a, **_k):
+        raise NieprawidloweDaneError(
+            "Obniżenie za 2026-03 liczy się z Z = 100 zł, a P_51 wynosi 230 zł.",
+            kod="jpk.obnizenie_nieaktualne",
+        )
+
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", obnizenie_nieaktualne)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat, pit, _zdrowotna, _cit = dane.wiersze
+    assert vat.nalezne.status == "nieznana"
+    assert "Z = 100 zł" in vat.nalezne.powod
+    assert vat.roznica is None
+    assert pit.roznica_tekst == "wyrównane"
+
+
 def test_zestawienie_miesiace_przyszle_nie_sa_wliczane(tmp_path, conn):
     """Na 2026-03-25 należne liczone są do marca, choć rejestr VAT ma
     kwoty tylko w marcu; uwaga mówi do kiedy liczono."""

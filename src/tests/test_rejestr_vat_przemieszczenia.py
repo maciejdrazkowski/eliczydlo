@@ -406,7 +406,7 @@ def test_wnt_z_grecji_niesie_prefiks_el_w_obu_ewidencjach(cfg_i_baza):
         nr_vat_ue="EL123456789",
         wartosc="10000,00",
         stawka="23",
-        odliczenie="pelne",
+        odliczenie="tak",
     )
     jpk = dane.zbierz(conn, "2027-05")
     assert [w.kod_kraju_tin for w in jpk.sprzedaz] == ["EL"]
@@ -1056,7 +1056,7 @@ def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
         conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka: zła kwota"
     )
 
-    assert numer == "WEW/2027/0001"
+    assert numer == "Anulowano przemieszczenie WEW/2027/0001."
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
     assert conn.execute(
         "SELECT dowod_sprzedazy, anulowany_powod FROM rejestr_vat_przemieszczenie"

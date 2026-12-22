@@ -727,7 +727,8 @@ def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:
 def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str) -> str:
     """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze `WEW/RRRR/NNNN`. Wysyłka call-off, z której
     powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc JPK jest już złożony, komunikat mówi o korekcie.
-    Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca numer anulowanego dokumentu."""
+    Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca zdanie o anulowaniu z numerem
+    `WEW/RRRR/NNNN` (CLI, okno i strona pokazują je wprost)."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             numer = rv_przemieszczenia.anuluj_przemieszczenie(conn, dowod=dowod, powod=powod)

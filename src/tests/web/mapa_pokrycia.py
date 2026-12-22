@@ -138,6 +138,7 @@ MAPA: dict[str, Wpis] = {
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
     "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
+    "podziel_korekte_zakupu_kasowo": Wpis("faktury_zakup", "2"),
     # Cofnięcie błędnej zapłaty kasowej (sprzedaż i zakup): lista na ekranie sprzedaży w oknie i na stronie, CLI `cofnij`.
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
@@ -285,6 +286,7 @@ MAPA: dict[str, Wpis] = {
     "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
+    "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
     "generuj_jpk_kr_pd": Wpis("jpk_kr_pd", "4"),
@@ -331,9 +333,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_zawieszenie": Wpis("profile_podatkowe", "5"),
     "usun_zawieszenie": Wpis("profile_podatkowe", "5"),
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
-    "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
-    "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
+    "zapisz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "zakoncz_postepowanie_podatkowe": Wpis("postepowania_podatkowe", "5"),
+    "zapisz_doreczenie_postepowania": Wpis("postepowania_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
     "odwolaj_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),

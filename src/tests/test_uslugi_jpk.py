@@ -583,9 +583,11 @@ def test_awaria_http_zostawia_probe_otwarta_ze_szczegolami_bledu(tmp_path, conn,
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_zerwane_polaczenie)) as client:
-        with pytest.raises(httpx.ConnectTimeout):
+        with pytest.raises(VatJpkError) as blad:
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
 
+    assert blad.value.kod == uslugi_jpk.KOD_WYNIK_NIEZNANY
+    assert isinstance(blad.value.__cause__, httpx.ConnectTimeout)
     proby = _proby(conn)
     assert len(proby) == 1
     assert proby[0]["zakonczono_ts"] is None
@@ -1719,7 +1721,7 @@ def test_zamkniecie_przyjetej_proby_zapisuje_wysylke_i_blokuje_ponowna_wysylke(t
     xml_pierwotny = sciezka.read_bytes()
     skrot = hashlib.sha256(xml_pierwotny).hexdigest()
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_zerwane_polaczenie)) as client:
-        with pytest.raises(httpx.ConnectTimeout):
+        with pytest.raises(VatJpkError, match="ConnectTimeout"):
             uslugi_jpk.wyslij_v7m_i_zapisz(
                 cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
             )
@@ -2043,7 +2045,7 @@ def _wyslij_przerwana(rodzaj: str, cfg, conn, kontekst, monkeypatch) -> None:
     _bez_czekania_na_bramke(monkeypatch)
     okres = _DROGI_DOPYTANIA[rodzaj][0]
     with httpx.Client(transport=httpx.MockTransport(_magazyn_bez_wyniku)) as client:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(VatJpkError, match="TimeoutError"):
             if rodzaj == "v7m":
                 uslugi_jpk.wyslij_v7m_i_zapisz(
                     cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
@@ -2416,7 +2418,7 @@ def test_po_zamknieciu_probe_z_numerem_generator_daje_korekte_i_wysylka_ja_przep
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with httpx.Client(transport=httpx.MockTransport(_magazyn_bez_wyniku)) as client:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(VatJpkError, match="TimeoutError"):
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
     uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-PROD-1", kontekst=kontekst)
 
@@ -2705,3 +2707,32 @@ def test_dopytanie_bierze_upo_i_p51_z_pliku_wyslanego_nie_z_biezacej_deklaracji(
         str(wynik.sciezka_upo),
         "1200.00",
     )
+
+
+@pytest.mark.parametrize(
+    "blad",
+    [httpx.ReadTimeout("brak odpowiedzi bramki"), TimeoutError("bramka nie zwróciła statusu")],
+)
+def test_v7k_wynik_nieznany_zostawia_probe_otwarta_z_komunikatem(tmp_path, conn, kontekst, monkeypatch, blad):
+    """C157#7: zerwane połączenie albo brak statusu po wysyłce nie wychodzi jako ślad stosu. Wynik jest
+    nieznany, więc próba zostaje otwarta (bez wiersza 'odrzucone') i błąd dostaje kod `jpk.wynik_nieznany`
+    z instrukcją: sprawdzić w urzędzie i nie wysyłać ponownie. Kwota nie dotyczy."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    uslugi_jpk.generuj_v7k(cfg, conn, "2026-10", kontekst=kontekst)
+
+    def _atrapa_bramki(*args, **kwargs):
+        raise blad
+
+    monkeypatch.setattr(jpk_bramka, "wyslij", _atrapa_bramki)
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.wyslij_v7k_i_zapisz(cfg, conn, "2026-10", srodowisko="test", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.wynik_nieznany"
+    assert info.value.__cause__ is blad
+    assert "NIE wysyłaj" in str(info.value)
+    #: Komenda z komunikatu musi przejść przez CLI: `--okres` i `--srodowisko` są wymagane przez parser.
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --przyjeta NUMER" in str(info.value)
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --potwierdzam-odrzucenie" in str(info.value)
+    assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk_v7k").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'").fetchone()[0] == 0

@@ -290,6 +290,30 @@ def test_nieudana_operacja_zamyka_sie_udanym_biegiem_tej_samej_operacji_na_tym_s
     assert otwarte == {"faktura_zaksiegowanie.nieudana", "kpir.zaksieguj.nieudana"}
 
 
+def test_porazka_ksiegowania_faktury_zamyka_sie_dokonczeniem_na_tym_samym_id(conn: sqlite3.Connection):
+    """Porażki księgowania i dekretacji faktury zapisują encja_id. Udane dokończenie zapisuje się pod swoją nazwą,
+    więc zamyka porażkę tej samej faktury. Trzecia porażka dekretacji (faktura 10) nie ma sukcesu i zostaje."""
+    wpisy = [
+        ("faktura_zaksiegowanie.nieudana", 5),
+        ("faktura_korygujaca_zaksiegowanie.nieudana", 7),
+        ("faktura_dekretacja.nieudana", 9),
+        ("faktura_dekretacja.nieudana", 10),
+        ("faktura_dokonczenie_ksiegowania", 5),
+        ("faktura_korygujaca_zaksiegowana", 7),
+        ("faktura_dokonczenie_dekretacji", 9),
+    ]
+    for operacja, encja_id in wpisy:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (ts, operacja, encja, encja_id) "
+            "VALUES ('2026-08-27T09:00:00.000Z', ?, 'faktura_sprzedazy', ?)",
+            (operacja, encja_id),
+        )
+    conn.commit()
+
+    otwarte = [(w["operacja"], w["encja_id"]) for w in diagnostyka.nieudane_operacje(conn)]
+    assert otwarte == [("faktura_dekretacja.nieudana", 10)]
+
+
 def test_wersje_regul_zamknietych_rozroznia_null(conn: sqlite3.Connection):
     conn.execute(
         "INSERT INTO zamkniecie_miesiaca (okres, wersja_regul) VALUES "

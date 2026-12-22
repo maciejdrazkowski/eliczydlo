@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.bank import dopasowanie as bank_dopasowanie
 from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -243,6 +244,99 @@ def test_zaplata_bez_rachunku_odrzuca_zero_ujemne_ulamek_grosza_i_smieci(conn, k
         )
     wiersze = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
     assert wiersze == 0
+
+
+def test_sprawdzenie_rachunku_odmawia_nip_innego_niz_sprzedawca_faktury(conn, tmp_path):
+    """C158#2: potwierdzony rachunek dowolnego NIP nie zdejmuje z listy faktury innego dostawcy. Przed poprawką
+    `kontrahenci sprawdz-rachunek --nip 2222222222 --faktura <id>` kończyło się zgodą (kod 0), a faktura
+    20 000,00 zł od dostawcy 1111111111 znikała z listy. Teraz odmowa przed zapytaniem do wykazu: zero wpisów
+    weryfikacji i faktura dalej na liście (20 000,00 zł > 15 000 zł). Kwota zgodna z progiem, nie wyliczana."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2027-02-20", "FZ/9")
+    cfg = Konfiguracja(katalog_glowny=tmp_path, dane_surowe={})
+
+    with pytest.raises(NieprawidloweDaneError, match="nie jest sprzedawcą"):
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg,
+            conn,
+            "2222222222",
+            _RACHUNEK_WYKAZ,
+            na_dzien=date(2027, 2, 21),
+            faktura_zakupu_id=faktura_id,
+            kontekst=kontekst_testowy("kontrahenci sprawdź rachunek", nip=NIP_TESTOWY),
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM weryfikacja_rachunku").fetchone()[0] == 0
+    lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
+    assert [f.faktura_zakupu_id for f in lista] == [faktura_id]
+
+
+def test_zaplata_bez_rachunku_odmawia_nadplaty(conn):
+    """C158#5: gotówka wpisana drugi raz nie przekracza brutto. Faktura 2 000,00 zł brutto, 1 500,00 zł już
+    zapisane. Dokładne domknięcie 500,00 zł (suma 2 000,00 zł) przechodzi, a 600,00 zł (suma 2 100,00 zł)
+    jest odmową bez nowego wiersza. Przed poprawką drugi wpis powstawał i metoda kasowa rzucała
+    `vat_kasowy_zakup_nadplata` bez drogi wyjścia."""
+    faktura_id = _zasiej_fakture(conn, "2000.00", "2027-02-20", "FZ/8")
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="1500,00", kontekst=kontekst
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty"):
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="600,00", kontekst=kontekst
+        )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="500,00", kontekst=kontekst
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 2
+
+
+def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(conn):
+    """Faktura 5 000 EUR, kurs VAT 4,30 (dzień wystawienia, bez wykonania i zapłaty), brutto w złotych 21 500 zł.
+    Gotówka 21 750 zł (kurs dnia zapłaty 4,35) przechodzi, bo faktura jeszcze nie jest pokryta. Po niej 100 zł to
+    odmowa: faktura jest już opłacona. Przed poprawką 21 750 zł było odmową od limitu po kursie VAT."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        (faktura_id,),
+    )
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21750,00", kontekst=kontekst
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty") as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="100,00", kontekst=kontekst
+        )
+    assert blad.value.kod == "zaplata.nadplata"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def test_ta_sama_gotowka_za_fakture_w_walucie_drugi_raz_odmawia(conn):
+    """Faktura 5 000 EUR, brutto po kursie VAT 4,30 to 21 500 zł. Gotówka 21 000 zł (kurs dnia zapłaty 4,20) nie pokrywa
+    jeszcze tej kwoty, więc powtórzony wpis przechodził i podwajał wyłączenie kosztu do 42 000 zł."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        (faktura_id,),
+    )
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21000,00", kontekst=kontekst
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21000,00", kontekst=kontekst
+        )
+
+    assert blad.value.kod == "zaplata.juz_zapisana"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
 def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):

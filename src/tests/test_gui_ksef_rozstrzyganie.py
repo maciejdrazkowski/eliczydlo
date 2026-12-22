@@ -932,6 +932,26 @@ def test_zapisz_recznie_swiezy_formularz_nie_ma_domyslnego_wyboru(qtbot, monkeyp
     assert dialog.result() != QDialog.DialogCode.Accepted
 
 
+def test_zapisz_recznie_nie_wysyla_numeru_ksef_przy_nie_doszla(qtbot, monkeypatch):
+    """Numer KSeF wpisany przy „Faktura DOSZŁA” zostaje w polu, gdy użytkownik przełączy na „Faktury NIE
+    MA”. Pole jest wtedy wyłączone, a usługa odmawia takiej sprzeczności. Okno nie wysyła więc numeru
+    przy „nie doszła”: `nr_ksef()` daje `None`, a zatwierdzenie przechodzi bez ostrzeżenia."""
+    okna = _przechwyc_okna(monkeypatch)
+    dialog = ZapiszStanRecznieDialog("FV/2026/1")
+    qtbot.addWidget(dialog)
+    dialog._radio_doszla.setChecked(True)
+    dialog._pole_nr_ksef.setText("1111111111-20260701-0A1B2C-3D4E5F-02")
+    dialog._radio_nie_doszla.setChecked(True)
+    dialog._pole_uzasadnienie.setText("Sprawdziłem w aplikacji KSeF — faktury tam nie ma.")
+
+    dialog._sprobuj_zatwierdzic()
+
+    assert okna == []
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.doszla() is False
+    assert dialog.nr_ksef() is None
+
+
 def test_zapisz_recznie_anulowany_formularz_nie_zamyka_proby(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):

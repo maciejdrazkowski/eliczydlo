@@ -34,6 +34,47 @@ def _zakup_srodka(baza, netto: str, vat: str, data: str, prawo: str = "brak") ->
     return faktura
 
 
+def _zakup_bez_zrodla(baza, data: str) -> int:
+    # Zakup częściowy sprzed migracji 0407: źródło puste, zapis bez źródła odmawia, więc pusty wiersz robi UPDATE.
+    faktura = _dodaj_fakture_zakupu(baza, netto="1000.00", vat="230.00", data=data, przyjecie_ksef=data)
+    rv.zasilanie_zakup(
+        baza, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
+    baza.execute("UPDATE rejestr_vat_zakup SET podstawa_czesciowego = NULL WHERE faktura_zakupu_id = ?", (faktura,))
+    baza.commit()
+    return faktura
+
+
+def test_lista_zrodla_na_stronie_pokazuje_zakup_bez_zrodla(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_bez_zrodla(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.get("/vat-jpk/korekty/zrodlo")
+
+    assert odp.status_code == 200
+    assert f"#{faktura}" in odp.text
+
+
+@pokrywa_mutacje("uzupelnij_zrodlo_proporcji_vat")
+def test_zrodlo_z_formularza_wpisuje_zrodlo_zakupu_bez_zrodla(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_bez_zrodla(baza_ksiegowa, "2027-01-04")
+
+    odp = klient.post(
+        "/vat-jpk/korekty/zrodlo",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "podstawa": "art90",
+        },
+    )
+
+    assert odp.status_code == 200
+    zrodla = baza_ksiegowa.execute(
+        "SELECT podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchall()
+    assert [tuple(z) for z in zrodla] == [("art90",)]
+
+
 @pokrywa_mutacje("wpisz_pojazd_vat")
 def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_ksiegowa):
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)

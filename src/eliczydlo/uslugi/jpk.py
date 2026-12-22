@@ -683,6 +683,23 @@ _TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jp
 _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k", "JPK_V7K")
 
 
+#: Wysyłka, której wynik jest nieznany (zerwane połączenie albo bramka nie zwróciła statusu na czas).
+KOD_WYNIK_NIEZNANY = "jpk.wynik_nieznany"
+
+
+def _komunikat_wynik_nieznany(okres: str, srodowisko: str, blad: Exception) -> str:
+    """Treść dla człowieka po wysyłce bez rozstrzygnięcia: deklaracja mogła dojść do urzędu, więc
+    wysyłki nie wolno powtórzyć. Próba zostaje otwarta i kolejna wysyłka za ten okres jest zablokowana."""
+    return (
+        f"Wynik wysyłki JPK za {okres} jest nieznany ({type(blad).__name__}: {blad}). "
+        "Deklaracja mogła dojść do urzędu. NIE wysyłaj jej ponownie. Gdy próba ma numer referencyjny, dopytaj "
+        f"bramkę: `jpk dopytaj-status --okres {okres} --srodowisko {srodowisko}`. W przeciwnym razie sprawdź "
+        "w e-Urzędzie, czy jest złożona za ten okres. Gdy jest, domknij próbę przez "
+        f"`jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --przyjeta NUMER`; gdy nie ma, "
+        f"przez `jpk zamknij-probe --okres {okres} --srodowisko {srodowisko} --potwierdzam-odrzucenie`."
+    )
+
+
 def _zapisz_numer_proby(
     conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
 ) -> None:
@@ -991,6 +1008,8 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7M,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, srodowisko, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         status, sciezka_upo = _zapisz_wynik_wysylki(
@@ -1163,6 +1182,8 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 tabele=_TABELE_V7K,
             )
+            if isinstance(blad_wysylki, (httpx.HTTPError, TimeoutError)):
+                raise VatJpkError(_komunikat_wynik_nieznany(okres, srodowisko, blad_wysylki), kod=KOD_WYNIK_NIEZNANY) from blad_wysylki
             raise
 
         status, sciezka_upo = _zapisz_wynik_wysylki(
