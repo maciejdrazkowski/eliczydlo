@@ -1221,6 +1221,20 @@ def test_ue_usluga_bez_numeru_vat_wpisana_jako_brak_idzie_do_k_27_k_28(cfg, conn
     ).fetchall()] == [("BRAK", "DE")]
 
 
+def test_dwoch_uslugodawcow_bez_numeru_z_ta_sama_faktura_nie_koliduje(cfg, conn):
+    # Wpis BRAK nie rozróżnia dostawców, więc technicznym numerem KSeF są kraj i nazwa po normalizacji. Dwie różne
+    # firmy z fakturą 1/2026 idą do rejestru, a ta sama firma z tą samą fakturą (inna pisownia nazwy) to duplikat.
+    # Dane fikcyjne: netto 10 000,00 zł, VAT 2 300,00 zł na każdy import.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="Kleinunternehmer Alfa")
+    _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="Kleinunternehmer Beta")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 2
+
+    with pytest.raises(NieprawidloweDaneError, match="jest już w programie"):
+        _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="KLEINUNTERNEHMER alfa.")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 2
+
+
 def test_ue_usluga_bez_numeru_bez_wpisu_brak_to_odmowa_z_podpowiedzia(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     with pytest.raises(NieprawidloweDaneError, match="wpisz BRAK"):
