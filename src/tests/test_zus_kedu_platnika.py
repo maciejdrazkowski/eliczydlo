@@ -34,6 +34,7 @@ import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, skladki_spoleczne, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -2351,3 +2353,77 @@ def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontek
         )
     assert blad.value.kod == "place.okres_zasilkowy"
     assert _liczba_zasilkow(conn) == 8
+
+
+def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path, conn, kontekst):
+    # Płace za listopad wypłacone 10.12.2026 (Anna, 6000 zł, umowa do 30.11) i zlecenie za grudzień wypłacone
+    # 29.12.2026 (Jan, 3000 zł, umowa od 1.12): jedna DRA za grudzień. Każda umowa ma pozycję na swojej liście.
+    # Ręcznie, stawki z E2a (stopa 1,67 %): Anna IV.37 = 585,60 + 585,60 + 90,00 + 390,00 + 147,00 + 100,20 = 1898,40,
+    # zdrowotna (6000 − 822,60) × 9 % = 465,97; zlecenie IV.37 = 292,80 + 292,80 + 45,00 + 195,00 + 50,10 = 875,70,
+    # zdrowotna (3000 − 292,80 − 45,00) × 9 % = 239,60. Razem IV.37 = 2774,10, VI.07 = 705,57.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    anna = _umowa(cfg, conn, kontekst, obowiazuje_do_tekst="2026-11-30")
+    zlecenie = _umowa(
+        cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-12-01",
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "6000.00")])
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-12", data_wyplaty_tekst="2026-12-29", numer_tekst="12/2026",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie, brutto_tekst="3000.00",
+        godziny_tekst=_godziny_zlecenia(conn, zlecenie, "3000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+
+    assert wynik.skladki_spoleczne == Decimal("2774.10")
+    assert wynik.zdrowotna == Decimal("705.57")
+
+
+def test_stopa_wypadkowa_dra_idzie_z_miesiaca_wyplaty(tmp_path, conn, kontekst, monkeypatch):
+    # Płace za marzec 2026 wypłacone 10.04.2026 niosą składki DRA za kwiecień, więc stopa to stopa kwietnia.
+    # Płatnik ma 10 ubezpieczonych (stopa z kartoteki): do 31.03 1,20 %, od 1.04 2,00 %. Anna 6000 zł:
+    # W = 6000 × 2,00 % = 120,00 (przed poprawką 6000 × 1,20 % = 72,00). Ręcznie IV.37 = 585,60 + 585,60 +
+    # 90,00 + 390,00 + 147,00 + 120,00 = 1918,20 (przed poprawką 1870,20).
+    monkeypatch.setattr(place_kartoteka, "liczba_ubezpieczonych_do_stopy", lambda *a, **k: Fraction(10))
+    cfg = _cfg(tmp_path)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-01-01", obowiazuje_do_tekst="2026-03-31",
+        stopa_tekst="1,20", podstawa="art. 28 ust. 2 ustawy wypadkowej",
+    )
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg, conn, kontekst=kontekst, obowiazuje_od_tekst="2026-04-01", obowiazuje_do_tekst=None,
+        stopa_tekst="2,00", podstawa="art. 28 ust. 2 ustawy wypadkowej",
+    )
+    anna = _umowa(cfg, conn, kontekst)
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-03", [(anna, "6000.00")])
+
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-04", dzis=DZIS)
+
+    assert wynik.skladki_spoleczne == Decimal("1918.20")
+
+
+def test_dra_platnika_po_zlozeniu_nastepnego_dnia_odtwarza_zlozony_plik(tmp_path, conn, kontekst):
+    # DRA 12/2026 złożona 15.01.2027 z datą wypełnienia z pierwszego wygenerowania (10.12.2026). Dzień później
+    # ponowne wygenerowanie tych samych danych ma dać te same bajty, a nie odmowę „innego pliku”.
+    cfg = _cfg(tmp_path)
+    _trzy_osoby_zatwierdzone(cfg, conn, kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    polecenia.odnotuj_zlozenie_dra_rca_kedu(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        zlozono="2027-01-15",
+        identyfikator=None,
+        oczekiwany_sha256=wynik.sha256,
+    )
+
+    ponowny = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 16))
+
+    assert ponowny.sha256 == wynik.sha256
+    assert ponowny.sciezka.read_bytes() == wynik.xml

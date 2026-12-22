@@ -668,3 +668,13 @@ def test_opis_zakupu_z_jednym_wolnym_znakiem_skraca_do_wielokropka():
     opis = kpir_model._opis_zakupu(prefiks, "Dostawca", ogon)
     assert opis == prefiks + "\u2026" + ogon
     assert len(opis) == kpir_model.MAKS_OPIS_KPIR
+
+
+def test_naprawa_srodka_podaje_stawke_jako_ulamek_ktory_program_przyjmuje(conn, cfg):
+    # Program odrzuca stawkę spoza (0, 1]: `20%` nie jest liczbą, a `20` wypada poza przedział.
+    # Podpowiedź musi podawać ułamek, a nie procent.
+    f = _faktura(conn, nr="SK13", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    (pozycja,) = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    assert "--stawka <ułamek, np. 0.20>" in pozycja.naprawa
+    assert "20%" not in pozycja.naprawa

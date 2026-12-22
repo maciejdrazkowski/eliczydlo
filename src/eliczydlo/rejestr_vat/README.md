@@ -179,9 +179,9 @@ wołający:
 Dzień wpływu zakupu z KSeF to dzień przydzielenia numeru KSeF (`data_nadania_numeru`, art.
 106na ust. 3 ustawy o VAT), a nie moment przyjęcia do systemu. Okres odliczenia to późniejszy
 z miesiąca wpływu i miesiąca wykonania (`data_wykonania`: P_6, a przy OkresFa koniec P_6_Do;
-bez obu wykonanie w dniu wystawienia). Wykonanie więcej niż trzy okresy po wpływie daje odmowę
-`rejestr_vat.okres_po_trzech_okresach` (art. 86 ust. 11). Zakup spoza KSeF zostaje przy dniu
-przyjęcia.
+bez obu wykonanie w dniu wystawienia). Wykonanie kilka okresów po wpływie nie odmawia wpisu: prawo
+powstaje w okresie wykonania (art. 86 ust. 10), a art. 86 ust. 11 dotyczy tylko odliczenia
+spóźnionego. Zakup spoza KSeF zostaje przy dniu przyjęcia.
 
 ## WNT, import towarów (art. 33a) i dowody wywozu
 
@@ -353,8 +353,9 @@ jako SprzedazWiersz z `TypDokumentu` RO, `BFK` i `NrKontrahenta` BRAK.
 
 Faktura do paragonu (`faktury wystaw --fp`, pole „faktura do paragonu” w kreatorze)
 dostaje w rejestrze `TypDokumentu` FP. Sprzedaż jest już w raporcie kasy, więc wiersz
-FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Bez NIP nabywcy FP
-jest odmową (art. 106b ust. 5 ustawy o VAT).
+FP zostaje w ewidencji, ale nie wchodzi do sum K_xx ani P_38. Konsument bez NIP
+(`brak_id`) dostaje FP; nabywca zagraniczny (`vat_ue`, `nr_id`) to odmowa (art. 106b ust. 5 ustawy o VAT
+dotyczy faktury na rzecz podatnika).
 
 Próg zwolnienia z obowiązku kas (`KASY_LIMIT_SPRZEDAZY_KONSUMENTOM`, 20 000 zł,
 DU/2024/1902 § 3 ust. 1 pkt 1, zwolnienie nie dłużej niż do 31.12.2027) to ostrzeżenie
