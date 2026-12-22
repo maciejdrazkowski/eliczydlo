@@ -9,6 +9,16 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Ponowienie wysyłki szkicu po próbie bez wyniku przechodzi przez te same kontrole księgowe co wystawienie (zamknięty miesiąc KPiR, remanent, koniec działalności, okres ksiąg i JPK, dekret spółki, zaliczki ROZ) przed wysyłką i logowaniem. Odmowa nic nie wysyła.
+- Plan cykliczny, którego szkic ma próbę wysyłki, nie wraca do `czeka` przy wznowieniu: plan zostaje powiązany z fakturą i domyka się po ponowieniu. Zatwierdzenie planu odmawia, gdy jego faktura jest już w obiegu albo ma próbę, i wskazuje ten szkic. Faktura odrzucona przez KSeF nie blokuje planu.
+- Korekta FK w spółce nie ma przycisku ponowienia (okno, strona, CLI): dekretacja jej nie księguje, a wysyłka zostawiłaby korektę w KSeF bez storna. Wskazuje `faktury koryguj`.
+- Ponowienie korekty z datą wystawienia innego dnia niż dziś odmawia przed wysyłką, tak jak wystawienie korekty.
+- Wznowienie szkicu po próbie odczytuje czas wytworzenia z `Naglowek`, więc wznowienie tą samą treścią przechodzi zamiast odmawiać z powodu braku skrótu.
+- Wznowienie szkicu po próbie odmawia przed numerem, gdy nowe wystawienie ma inną korygowaną fakturę, typ korekty, zastępowaną fakturę albo zaliczki niż szkic.
+- Za wysłaną treść bierze się zapis zbudowania sprzed ostatniej próby, a nie najnowszy, także z nieudanego wznowienia.
+- `faktury ponow-wysylke` pokazuje numer, środowisko próby i datę wystawienia i dla środowiska `prod` wymaga `--potwierdzam-srodowisko`. Pokazuje też ostrzeżenia o pliku UPO i sekretach.
+- Szkic po próbie bez wyniku, którego nie da się ponowić, zamyka się jako odrzucona poleceniem `faktury zamknij-szkic` po ponownym zapytaniu KSeF, z powodem i potwierdzeniem. Bez pewnej odpowiedzi KSeF nic się nie zamyka.
+- Podpowiedzi po odmowie i po odrzuceniu numeru podają polecenie zastępcze właściwe dla serii (korekta i rozliczenie nie wystawiają się zwykłym `--zastepuje`).
 - Poprawka danych środka przy złożonym JPK: kontrola sprawdza pełny okres RRRR-MM, więc poprawka przechodzi, gdy złożony JPK jest za wcześniejszy okres, a odmawia dla okresu korekty z komunikatem, który go podaje (wcześniej odmawiała zawsze).
 - Zakup z połową VAT z pojazdu i udziałem 50 % zapisanym przy wierszu liczy się w korekcie rocznej K_45 i nie idzie już do wyjaśnień jako pojazd bez wiersza.
 - Pojazd z wpisem i prawem `brak` (proporcja 0 %) dostaje korektę z proporcji na plus w K_44 (art. 91 ust. 1), a jego zbycie idzie do wyjaśnień.
