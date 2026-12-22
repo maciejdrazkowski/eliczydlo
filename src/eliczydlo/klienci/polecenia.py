@@ -1339,6 +1339,7 @@ def koryguj_fakture(
     srodowisko: str | None = None,
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: date | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 9 z dziewięciu od zasady „zero decyzji" tego pliku (lista w nagłówku modułu).
 
@@ -1362,6 +1363,7 @@ def koryguj_fakture(
             srodowisko=srodowisko,
             http=http,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+            data_przyczyny=data_przyczyny,
             dzisiaj=date.today(),
         )
     return uslugi_faktury.koryguj_i_zaksieguj(
@@ -1378,6 +1380,7 @@ def koryguj_fakture(
         srodowisko=srodowisko,
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=data_przyczyny,
         dzisiaj=date.today(),
     )
 
@@ -1397,6 +1400,7 @@ def koryguj_fakture_z_formularza(
     termin: str | None = None,
     http: httpx.Client | None = None,
     przyczyna_od_wystawienia: bool | None = None,
+    data_przyczyny: str | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Korekta z NAPISÓW (okno zdalne, strona i kolejka `faktura_korekta`): napisy zamienia na
     typy PRZED rezerwacją numeru, a potem woła `koryguj_fakture` — ta sama droga co CLI.
@@ -1407,6 +1411,12 @@ def koryguj_fakture_z_formularza(
         data = date.fromisoformat(data_wystawienia.strip())
     except ValueError as blad:
         raise BladFormularzaFakturyError("data_wystawienia", "data ma postać RRRR-MM-DD.") from blad
+    przyczyna_data: date | None = None
+    if data_przyczyny and data_przyczyny.strip():
+        try:
+            przyczyna_data = date.fromisoformat(data_przyczyny.strip())
+        except ValueError as blad:
+            raise BladFormularzaFakturyError("data_przyczyny", "data ma postać RRRR-MM-DD.") from blad
     return koryguj_fakture(
         cfg,
         conn,
@@ -1421,6 +1431,7 @@ def koryguj_fakture_z_formularza(
         srodowisko=srodowisko,
         http=http,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
+        data_przyczyny=przyczyna_data,
     )
 
 
