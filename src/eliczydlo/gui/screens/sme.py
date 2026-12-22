@@ -41,6 +41,9 @@ _SME_KURS = "sme_kurs"
 _SME_KURS_WALUTY = "sme_kurs_waluty"
 _SME_INFORMACJA = "sme_informacja"
 _SME_ZLOZENIE = "sme_zlozenie"
+_SME_UPRZEDNIE = "sme_uprzednie"
+_SME_DEZAKTYWACJA = "sme_dezaktywacja"
+_SME_KURS_POPRAW = "sme_kurs_popraw"
 
 #: Pola dialogu: (klucz parametru adaptera, etykieta do komunikatu „Uzupełnij”, podpowiedź).
 _POLA_ZWOLNIENIA = (
@@ -61,6 +64,19 @@ _POLA_KURSU_WALUTY = (
 )
 _POLA_ZLOZENIA = (
     ("data_tekst", "dzień złożenia", "RRRR-MM-DD, po końcu kwartału, np. 2027-02-01"),
+)
+_POLA_UPRZEDNIE = (
+    ("data_tekst", "dzień uprzedniego powiadomienia", "RRRR-MM-DD, przed nadaniem numeru EX"),
+)
+_POLA_DEZAKTYWACJI = (
+    ("dzien_tekst", "dzień postanowienia", "RRRR-MM-DD, pierwszy dzień bez zwolnienia"),
+    ("podstawa", "podstawa z postanowienia", "np. art. 113b ust. 12 pkt 1"),
+)
+_POLA_KURSU_POPRAW = (
+    ("dzien_kursu_tekst", "dzień kursu", "RRRR-MM-DD, pierwszy dzień roku albo najbliższy"),
+    ("kurs_tekst", "kurs EUR/PLN", "np. 4,2500"),
+    ("zrodlo", "źródło kursu", "np. kurs EBC EUR/PLN z 4.01.2027"),
+    ("powod", "powód korekty", "np. literówka w kursie"),
 )
 _KWARTALY = ((1, "I kwartał"), (2, "II kwartał"), (3, "III kwartał"), (4, "IV kwartał"))
 
@@ -117,6 +133,10 @@ class EkranSme(QWidget):
         self._etykieta_profil.setWordWrap(True)
         self._przycisk_zwolnienie = QPushButton("Wpisz numer EX…")
         self._przycisk_zwolnienie.clicked.connect(self._wpisz_zwolnienie)
+        self._przycisk_uprzednie = QPushButton("Data uprzedniego powiadomienia…")
+        self._przycisk_uprzednie.clicked.connect(self._wpisz_uprzednie)
+        self._przycisk_dezaktywacja = QPushButton("Dezaktywuj numer EX…")
+        self._przycisk_dezaktywacja.clicked.connect(self._dezaktywuj)
 
         self._etykieta_kurs = QLabel("")
         self._etykieta_kurs.setWordWrap(True)
@@ -124,6 +144,8 @@ class EkranSme(QWidget):
         self._przycisk_kurs.clicked.connect(self._wpisz_kurs)
         self._przycisk_kurs_waluty = QPushButton("Wpisz kurs EBC waluty…")
         self._przycisk_kurs_waluty.clicked.connect(self._wpisz_kurs_waluty)
+        self._przycisk_kurs_popraw = QPushButton("Popraw kurs euro EBC…")
+        self._przycisk_kurs_popraw.clicked.connect(self._popraw_kurs)
 
         self._etykieta_obrot = QLabel("")
         self._etykieta_obrot.setWordWrap(True)
@@ -151,11 +173,14 @@ class EkranSme(QWidget):
         karta_profil = Karta("Numer EX i państwa")
         karta_profil.dodaj(self._etykieta_profil)
         karta_profil.dodaj(self._przycisk_zwolnienie)
+        karta_profil.dodaj(self._przycisk_uprzednie)
+        karta_profil.dodaj(self._przycisk_dezaktywacja)
 
         karta_kurs = Karta("Kurs euro EBC roku")
         karta_kurs.dodaj(self._etykieta_kurs)
         karta_kurs.dodaj(self._przycisk_kurs)
         karta_kurs.dodaj(self._przycisk_kurs_waluty)
+        karta_kurs.dodaj(self._przycisk_kurs_popraw)
 
         karta_obrot = Karta("Obrót UE wobec limitu")
         karta_obrot.dodaj(self._etykieta_obrot)
@@ -184,7 +209,17 @@ class EkranSme(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_SME_STAN, _SME_ZWOLNIENIE, _SME_KURS, _SME_KURS_WALUTY, _SME_INFORMACJA, _SME_ZLOZENIE):
+        for id_polecenia in (
+            _SME_STAN,
+            _SME_ZWOLNIENIE,
+            _SME_UPRZEDNIE,
+            _SME_DEZAKTYWACJA,
+            _SME_KURS,
+            _SME_KURS_POPRAW,
+            _SME_KURS_WALUTY,
+            _SME_INFORMACJA,
+            _SME_ZLOZENIE,
+        ):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Po podłączeniu sygnałów i routera, jak w `ksiegi_polityka`: szybka odpowiedź
@@ -216,8 +251,26 @@ class EkranSme(QWidget):
         elif id_polecenia == _SME_ZWOLNIENIE:
             QMessageBox.information(self, "Numer EX zapisany", "Zapisano numer EX i państwa SME.")
             self.odswiez()
+        elif id_polecenia == _SME_UPRZEDNIE:
+            QMessageBox.information(self, "Data zapisana", "Zapisano datę uprzedniego powiadomienia.")
+            self.odswiez()
+        elif id_polecenia == _SME_DEZAKTYWACJA:
+            QMessageBox.information(self, "Numer EX dezaktywowany", "Zapisano dezaktywację numeru EX.")
+            self.odswiez()
         elif id_polecenia == _SME_KURS:
             QMessageBox.information(self, "Kurs zapisany", f"Zapisano kurs euro EBC na rok {self._rok.value()}.")
+            self.odswiez()
+        elif id_polecenia == _SME_KURS_POPRAW:
+            nieaktualne = tuple(wynik) if isinstance(wynik, (tuple, list)) else ()
+            if nieaktualne:
+                QMessageBox.warning(
+                    self,
+                    "Kurs poprawiony, sprawdź faktury",
+                    "Obrót roku liczy się już nowym kursem. Te sprzedaże w złotych mogły dostać numer ze zwolnieniem "
+                    "przy starym kursie, sprawdź je:\n" + "\n".join(nieaktualne),
+                )
+            else:
+                QMessageBox.information(self, "Kurs poprawiony", "Zapisano korektę kursu euro EBC.")
             self.odswiez()
         elif id_polecenia == _SME_KURS_WALUTY:
             QMessageBox.information(self, "Kurs zapisany", "Zapisano kurs EBC waluty na ten rok.")
@@ -243,10 +296,16 @@ class EkranSme(QWidget):
         if zwolnienie is None:
             self._etykieta_profil.setText("Brak numeru EX: zwolnienie SME nie jest wpisane.")
         else:
+            uprzednie = (
+                "brak daty, wpisz ją przyciskiem poniżej (art. 113b ust. 16)"
+                if zwolnienie.uprzednie_powiadomienie is None
+                else zwolnienie.uprzednie_powiadomienie.isoformat()
+            )
             linie = [
                 f"Numer EX: {zwolnienie.numer_ex}",
                 f"Państwa: {', '.join(zwolnienie.panstwa)}",
                 f"Obowiązuje od: {zwolnienie.od.isoformat()}",
+                f"Uprzednie powiadomienie: {uprzednie}",
             ]
             # Państwo po rezygnacji nie jest na liście czynnych, więc jego ostatni dzień idzie osobną linią.
             linie.extend(
@@ -289,7 +348,48 @@ class EkranSme(QWidget):
             _SME_ZWOLNIENIE,
             polecenia.zapisz_zwolnienie_sme,
             opis=f"Zapis numeru EX {wartosci['numer_ex']}.",
+            uprzednie_tekst="",
             **wartosci,
+        )
+
+    def _wpisz_uprzednie(self) -> None:
+        dialog = _FormularzDialog("Data uprzedniego powiadomienia", _POLA_UPRZEDNIE, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_UPRZEDNIE,
+            polecenia.ustaw_uprzednie_powiadomienie_sme,
+            opis="Zapis daty uprzedniego powiadomienia SME.",
+            **dialog.wartosci(),
+        )
+
+    def _dezaktywuj(self) -> None:
+        dialog = _FormularzDialog("Dezaktywacja numeru EX", _POLA_DEZAKTYWACJI, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_DEZAKTYWACJA,
+            polecenia.dezaktywuj_numer_ex_sme,
+            opis="Zapis dezaktywacji numeru EX SME.",
+            **dialog.wartosci(),
+        )
+
+    def _popraw_kurs(self) -> None:
+        dialog = _FormularzDialog(f"Korekta kursu euro EBC na rok {self._rok.value()}", _POLA_KURSU_POPRAW, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _SME_KURS_POPRAW,
+            polecenia.popraw_kurs_euro_sme,
+            opis=f"Korekta kursu euro EBC na rok {self._rok.value()}.",
+            rok=self._rok.value(),
+            **dialog.wartosci(),
         )
 
     def _wpisz_kurs(self) -> None:
@@ -377,7 +477,10 @@ class EkranSme(QWidget):
     def _ustaw_zajety(self, zajety: bool) -> None:
         for przycisk in (
             self._przycisk_zwolnienie,
+            self._przycisk_uprzednie,
+            self._przycisk_dezaktywacja,
             self._przycisk_kurs,
+            self._przycisk_kurs_popraw,
             self._przycisk_kurs_waluty,
             self._przycisk_informacja,
             self._przycisk_zlozenie,

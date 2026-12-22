@@ -28,6 +28,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
@@ -553,7 +554,7 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Sukces odsyła HX-Refresh, więc formularz dostaje nowy token; bez tego kolejne wysłanie z innymi danymi
+    """Sukces odsyła HX-Refresh, a formularz zostaje przy tym samym tokenie; kolejne wysłanie z innymi danymi
     dostaje zapisany wynik pierwszego i nic nie zapisuje."""
     _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
@@ -660,56 +661,78 @@ def test_wydruk_zestawienia_rocznego_zapisuje_plik_i_oddaje_go_do_pobrania(
     assert odp.content == plik.read_bytes()
 
 
-_NOWY_TOKEN_STAWKI = re.compile(r'id="token-stawka" name="token_operacji" value="([^"]+)"')
-_NOWY_TOKEN_KURSU = re.compile(r'id="token-kurs-38ae" name="token_operacji" value="([^"]+)"')
+_ODNOWIONY_TOKEN_STAWKI = re.compile(r'id="tok-stawka" name="token_operacji" value="([^"]+)"')
+_ODNOWIONY_TOKEN_KURSU = re.compile(r'id="tok-kurs-progu" name="token_operacji" value="([^"]+)"')
 
 
 @SPOLKA
-def test_stawka_po_zleceniu_daje_nowy_token_i_poprawione_wysylanie_przechodzi(
+def test_stawka_w_toku_nie_odnawia_tokenu_a_drugi_klik_to_to_samo_zadanie(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Po przyjęciu zlecenia strona dostaje nowy token w tej samej odpowiedzi (OOB). Bez tego poprawione
-    wysyłanie z tym samym tokenem kończy się konfliktem, bo token jest już związany z pierwszymi danymi."""
+    """Zadanie w toku: odpowiedź nie niesie nowego tokenu, więc drugi klik z tym samym tokenem i danymi trafia
+    w to samo zadanie kolejki (`UNIQUE(token_operacji)`), a nie zleca drugie. Po `zakonczone` stan zadania odnawia
+    token pod id `tok-stawka`, które jest na stronie."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
-    pierwsze = klient.post(
-        "/cit/stawka/potwierdz",
-        data={
-            "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id),
-            "wylaczenie_1a": "nie", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
-        },
-    )
-    assert pierwsze.status_code == 200
-    nowy = _NOWY_TOKEN_STAWKI.search(pierwsze.text)
+    dane = {
+        "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id),
+        "wylaczenie_1a": "nie", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
+    }
+    pierwsze = klient.post("/cit/stawka/potwierdz", data=dane)
+    drugie = klient.post("/cit/stawka/potwierdz", data=dane)
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert _ODNOWIONY_TOKEN_STAWKI.search(pierwsze.text) is None
+    assert _ODNOWIONY_TOKEN_STAWKI.search(drugie.text) is None
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'cit_stawka_potwierdz'") == 1
+    assert 'id="tok-stawka"' in klient.get(f"/cit?okres_id={okres_id}").text
+
+    (token_zadania,) = baza_ksiegowa.execute(
+        "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'cit_stawka_potwierdz'"
+    ).fetchone()
+    zadanie = kolejka.pobierz_nastepne(baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    kolejka.zakoncz(baza_ksiegowa, zadanie.id, wynik={"tekst": "warunki zapisane"}, kontekst=_kontekst(ustawienia))
+    nowy = _ODNOWIONY_TOKEN_STAWKI.search(klient.get(f"/zadania/{token_zadania}?odnow=tok-stawka").text)
     assert nowy is not None and nowy.group(1) != TOKEN
-    drugie = klient.post(
-        "/cit/stawka/potwierdz",
-        data={
-            "csrf": csrf_sesji, "token_operacji": nowy.group(1), "okres_id": str(okres_id),
-            "wylaczenie_1a": "tak", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
-        },
-    )
-    assert drugie.status_code == 200
+
+    trzecie = klient.post("/cit/stawka/potwierdz", data={**dane, "token_operacji": nowy.group(1), "wylaczenie_1a": "tak"})
+    assert trzecie.status_code == 200
     zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
     assert [json.loads(p)["ust_1a"] for (p,) in zadania] == [False, True]
 
 
 @SPOLKA
-def test_kurs_38ae_po_zleceniu_daje_nowy_token_i_drugi_okres_przechodzi(
+def test_kurs_38ae_w_toku_nie_odnawia_tokenu_a_drugi_klik_to_to_samo_zadanie(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Zlecenie kursu z tym samym tokenem i innym okresem to konflikt. Po pierwszym zleceniu formularz
-    dostaje nowy token, więc drugi okres idzie do kolejki."""
+    """Zadanie w toku: drugi klik z tym samym tokenem i okresem trafia w to samo zadanie kolejki. Po `zakonczone`
+    stan zadania odnawia token pod id `tok-kurs-progu`. Nowy token z innym okresem zleca drugie zadanie."""
     okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
         data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
     )
-    pierwsze = klient.post("/cit/art38ae/kurs", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2026)})
-    assert pierwsze.status_code == 200
-    nowy = _NOWY_TOKEN_KURSU.search(pierwsze.text)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2026)}
+    pierwsze = klient.post("/cit/art38ae/kurs", data=dane)
+    drugie = klient.post("/cit/art38ae/kurs", data=dane)
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert _ODNOWIONY_TOKEN_KURSU.search(pierwsze.text) is None
+    assert _ODNOWIONY_TOKEN_KURSU.search(drugie.text) is None
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'cit_kurs_art38ae'") == 1
+    assert 'id="tok-kurs-progu"' in klient.get(f"/cit?okres_id={okres_2026}").text
+
+    (token_zadania,) = baza_ksiegowa.execute(
+        "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'cit_kurs_art38ae'"
+    ).fetchone()
+    zadanie = kolejka.pobierz_nastepne(baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    kolejka.zakoncz(baza_ksiegowa, zadanie.id, wynik={"tekst": "kurs zapisany"}, kontekst=_kontekst(ustawienia))
+    nowy = _ODNOWIONY_TOKEN_KURSU.search(klient.get(f"/zadania/{token_zadania}?odnow=tok-kurs-progu").text)
     assert nowy is not None and nowy.group(1) != TOKEN
-    drugie = klient.post("/cit/art38ae/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "okres_id": str(okres_2027)})
-    assert drugie.status_code == 200
+
+    trzecie = klient.post(
+        "/cit/art38ae/kurs", data={**dane, "token_operacji": nowy.group(1), "okres_id": str(okres_2027)}
+    )
+    assert trzecie.status_code == 200
     zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
     assert [json.loads(p)["okres_id"] for (p,) in zadania] == [okres_2026, okres_2027]
 

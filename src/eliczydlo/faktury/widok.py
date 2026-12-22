@@ -70,6 +70,8 @@ class WierszFaktury:
     #: Faktura w walucie bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Okno i strona pokazują
     #: uzupełnienie tylko wtedy; ta sama reguła co usługa `uslugi.kursy.uzupelnij_kurs_sprzedazy`.
     potrzebuje_kursu: bool = False
+    #: Środowisko KSeF zapisane przy fakturze offline (`srodowisko_offline`, migracja 0277). None, gdy go nie ma.
+    srodowisko_offline: str | None = None
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -101,6 +103,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
                 and w["usluga_okresowa"]
                 and w["status"] in ("wyslana", "przyjeta", "offline")
             ),
+            srodowisko_offline=w["srodowisko_offline"],
         )
         for w in wiersze
     )

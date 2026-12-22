@@ -11,7 +11,10 @@ czerwony `test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje`.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
+
+import pytest
 
 from eliczydlo.core import db
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -393,3 +396,54 @@ def test_zestawienie_ioss_na_stronie_pokazuje_wpisy_miesiaca(klient, konto, zega
     assert odp.status_code == 200
     assert "Zestawienie miesi\u0119czne IOSS za 03.2027, kwoty netto w walucie wpisu." in odp.text
     assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in odp.text
+
+
+@pytest.mark.parametrize(
+    ("adres", "dane", "zapytanie", "oczekiwane"),
+    [
+        (
+            "/oss/ioss-zestawienie-dodaj",
+            {"rok": "2027", "kraj": "DE", "stawka": "19", "netto": "120,00", "waluta": "EUR", "kurs": ""},
+            "SELECT COUNT(*) FROM ioss_zestawienie",
+            1,
+        ),
+        (
+            "/oss/ioss-brak-sprzedazy",
+            {"rok": "2027", "potwierdzono": "2027-04-20"},
+            "SELECT COUNT(*) FROM ioss_brak_sprzedazy",
+            0,
+        ),
+        (
+            "/oss/ioss-brak-sprzedazy-cofnij",
+            {"rok": "2027"},
+            "SELECT COUNT(*) FROM ioss_brak_sprzedazy",
+            0,
+        ),
+        (
+            "/oss/ioss-zloz",
+            {"rok": "2027", "zlozono": "2027-04-20", "identyfikator": ""},
+            "SELECT COUNT(*) FROM zlozenie WHERE rodzaj = 'VIOSS-DO'",
+            0,
+        ),
+    ],
+)
+def test_zapis_ioss_bez_miesiaca_odmawia_i_nic_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, adres, dane, zapytanie, oczekiwane
+):
+    # Zegar strony po końcu kwietnia 2027: data nie jest powodem odmowy, odmawia brak miesiąca.
+    # Wpis zestawienia z fixture (marzec) zostaje jedynym: bez wymagania miesiąca trasa wpisałaby styczeń.
+    zegar.teraz = datetime(2027, 4, 20, 10, 0, tzinfo=UTC)
+    csrf = zaloguj(klient, zegar)
+    _zgloszenie_ioss_w_bazie(baza_ksiegowa)
+    _wpis_zestawienia_w_bazie(baza_ksiegowa)
+    odp = klient.post(adres, data={"csrf": csrf, "token_operacji": TOKEN, **dane})
+    assert "Wybierz miesiąc (1-12)." in odp.text
+    assert baza_ksiegowa.execute(zapytanie).fetchone()[0] == oczekiwane
+
+
+def test_formularze_zapisu_ioss_zaczynaja_sie_od_pustego_wyboru_miesiaca(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+    odp = klient.get("/oss")
+    assert odp.status_code == 200
+    for pole in ("ioss-zest-miesiac", "ioss-brak-miesiac", "ioss-brak-cofnij-miesiac", "ioss-zloz-miesiac"):
+        assert re.search(rf'<select id="{pole}" name="miesiac" required>\s*<option value="">', odp.text), pole

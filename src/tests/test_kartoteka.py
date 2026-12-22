@@ -26,10 +26,13 @@ from pathlib import Path
 
 import pytest
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
@@ -1509,6 +1512,14 @@ def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     monkeypatch.undo()
     _postarz_plan(repo)
+    # PDF offline bez numeru KSeF wymaga certyfikatu KOD II (`pdf_bez_kodu_ii`). Scena go wczytuje przed
+    # wznowieniem, więc domknięcie kończy się PDF-em, a nie odmową. Przed wystawieniem certyfikatu nie było.
+    monkeypatch.setattr(
+        uslugi_faktury, "wczytaj_certyfikat_offline_ksef",
+        lambda _cfg, _srodowisko: CertyfikatOffline(
+            klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3"
+        ),
+    )
 
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
@@ -1745,8 +1756,9 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     _mock_metadanych(monkeypatch, [])
     polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
-        # Próba zamknięta (nie otwarta): wznowienie nie rozstrzyga, tylko czyta numer z sesji.
-        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
+        # Próba zamknięta jako `wyslana` (tak zostawia wysyłkę faktura w stanie `wyslana`): wznowienie nie rozstrzyga,
+        # tylko czyta numer z sesji, a środowisko PDF-u bierze z tej próby.
+        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'wyslana'")
         polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
