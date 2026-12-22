@@ -802,34 +802,41 @@ def _czynnosci_wlasciciela(
     return tuple(czynnosci)
 
 
-#: Zdanie o granicy programu — jedno na formę prawną.
+#: Zdanie o granicy programu — jedno na formę prawną, nie na rodzaj księgi:
+#: spółka cywilna prowadzi KPiR, ale KPiR spółki, a nie osoby fizycznej.
 #:
-#: Granica biegnie przy DOKUMENTACH składanych na
-#: zewnątrz: program przygotowuje dane, ale nie produkuje ani deklaracji
-#: CIT-8, ani e-Sprawozdania, ani JPK_KR.
+#: Granica biegnie przy dokumentach, które program zapisuje do złożenia w urzędzie:
+#: CIT-8, e-Sprawozdanie w XML i JPK_KR_PD są plikami do wysłania przez
+#: właściciela. Program ich nie wysyła. Opis ma nazywać polecenia, które te pliki robią.
 _GRANICE: dict[str, str] = {
-    "kpir": (
+    "jdg": (
         "GRANICA: program prowadzi KPiR osoby fizycznej — to jest księga "
         "tego podmiotu i jest kompletna. Pełne księgi rachunkowe program "
         "też umie, ale zakłada się je jako ODDZIELNY podmiot "
         "(`podmiot zaloz --forma sp_zoo`), nie przełącznikiem tutaj."
     ),
-    "ksiegi_handlowe": (
+    "sp_cywilna": (
+        "GRANICA: program prowadzi KPiR spółki cywilnej, nie KPiR osoby "
+        "fizycznej. Dochód spółki rozliczają wspólnicy według udziałów w "
+        "swoich zeznaniach; ten plik nie zawiera ich danych osobowych."
+    ),
+    "sp_zoo": (
         "GRANICA: ten podmiot prowadzi pełne księgi rachunkowe. Program ma "
         "plan kont, dziennik i zapis dwustronny z kontrolą Wn = Ma, "
         "dekretację faktur, rozrachunki, amortyzację bilansową, zamknięcie "
-        "okresu, bilans i rachunek zysków i strat oraz ewidencję różnic do "
-        "CIT-8. NIE MA jeszcze: samej deklaracji CIT-8, sprawozdania w "
-        "formacie e-Sprawozdania Finansowego ani JPK_KR — program "
-        "przygotowuje DANE, a te trzy dokumenty składa się poza nim. Nie "
-        "prowadzi też odliczenia straty podatkowej z lat ubiegłych."
+        "okresu, bilans i rachunek zysków i strat, ewidencję różnic do CIT-8 "
+        "oraz odliczenie straty z lat ubiegłych (`cit cit8`). Program zapisuje "
+        "też pliki do złożenia w urzędzie: zeznanie CIT-8 (`cit cit8 eksport "
+        "--rok R`, XML z walidacją XSD), e-Sprawozdanie roku w XML (`ksiegi "
+        "sprawozdanie xml --rok R`) i plik JPK_KR_PD (`jpk kr-pd generuj`). "
+        "Program ich nie wysyła; złożenie w urzędzie robi właściciel."
     ),
 }
 
 
 def _zdanie_o_granicy(cfg: Konfiguracja) -> str:
     """Co program o tym podmiocie UMIE, a czego jeszcze nie."""
-    return _GRANICE[cfg.rodzaj_ksiegi]
+    return _GRANICE[cfg.forma_prawna]
 
 
 def zaloz_podmiot(

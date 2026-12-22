@@ -984,12 +984,12 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     przestało być prawdziwe. Miało zostać PRZEPISANE, nie skasowane po
     cichu — a nowa wersja ma nazwać granicę, która naprawdę istnieje.
 
-    PRZEPISANY DRUGI RAZ. Poprzednia wersja tego testu wymagała
-    słów „dekretacji", „bilansu" i „CIT-8" jako rzeczy, których program
-    NIE MA — a wszystkie trzy powstały. Test kodujący
-    nieaktualny brak jest gorszy niż brak testu: zieleni się i pilnuje,
-    żeby zdanie kłamało dalej. Dzisiejsza granica biegnie przy
-    DOKUMENTACH składanych na zewnątrz, więc tego pilnuje ta wersja."""
+    Trzecia wersja tego testu. Dwie poprzednie wymagały braków, które
+    już nie istnieją: dekretacji, bilansu i CIT-8 jako rzeczy, których program
+    nie ma. Test kodujący nieaktualny brak jest gorszy niż brak testu, bo
+    zieleni się i pilnuje, żeby zdanie kłamało dalej. Granica nazywa to, co
+    program umie (w tym odliczenie straty w CIT-8), i to, co zapisuje do złożenia
+    w urzędzie bez wysyłania. Dla spółki cywilnej to KPiR spółki, nie osoby."""
     spolka = _zaloz(
         tmp_path,
         rejestr,
@@ -1006,17 +1006,22 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
         "to zdanie przestało być prawdziwe po — model ksiąg istnieje"
     )
     assert "Wn = Ma" in granica_spolki[0]
-    for co_juz_jest in ("dekretację faktur", "rachunek zysków i strat", "CIT-8"):
-        assert co_juz_jest in granica_spolki[0], (
+    for co_umie in (
+        "dekretację faktur",
+        "rachunek zysków i strat",
+        "CIT-8",
+        "odliczenie straty z lat ubiegłych",
+    ):
+        assert co_umie in granica_spolki[0], (
             "granica ma nazywać także to, co program UMIE — inaczej "
             "właściciel nie wie, czego szukać"
         )
-    for czego_jeszcze_nie_ma in ("deklaracji CIT-8", "e-Sprawozdania", "JPK_KR"):
-        assert czego_jeszcze_nie_ma in granica_spolki[0]
-    assert "straty podatkowej z lat ubiegłych" in granica_spolki[0], (
-        "odliczenia straty program nie prowadzi i ma to powiedzieć wprost, "
-        "bo milczenie o nim czyta się jak „liczy”"
-    )
+    for polecenie in ("cit cit8 eksport", "ksiegi sprawozdanie xml", "jpk kr-pd generuj"):
+        assert polecenie in granica_spolki[0], (
+            "pliki, które program zapisuje do złożenia, nazywamy poleceniem"
+        )
+    assert "NIE MA" not in granica_spolki[0]
+    assert "nie prowadzi" not in granica_spolki[0]
 
     jdg = _zaloz(
         tmp_path,
@@ -1029,6 +1034,21 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     granica_jdg = [c for c in jdg.czynnosci_wlasciciela if c.startswith("GRANICA:")]
     assert len(granica_jdg) == 1
     assert granica_jdg[0] != granica_spolki[0]
+
+    cywilna = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "cywilna",
+        nazwa="Spółka Cywilna Alfa",
+        forma_prawna="sp_cywilna",
+    )
+    granica_cywilnej = [c for c in cywilna.czynnosci_wlasciciela if c.startswith("GRANICA:")]
+    assert len(granica_cywilnej) == 1
+    assert "program prowadzi KPiR spółki cywilnej" in granica_cywilnej[0]
+    assert "program prowadzi KPiR osoby fizycznej" not in granica_cywilnej[0], (
+        "społka cywilna nie prowadzi KPiR osoby fizycznej; zdanie dla JDG jest tu kłamstwem"
+    )
+    assert granica_cywilnej[0] != granica_jdg[0]
 
 
 def test_jpk_v7m_dla_spolki_odmawia_zdaniem_a_nie_sladem_stosu(
