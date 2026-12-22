@@ -27,10 +27,12 @@ from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZA
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import XSD_DIR, kontekst_testowy
-from tests.test_zus_kedu import DZIS, _baza, _pole, _sciezka
+from tests.dane_zgloszenia import DANE_OSOBY
+from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _baza, _pole, _sciezka
 
 
 def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
@@ -161,6 +163,51 @@ def test_wspolnik_bez_odpowiedzi_o_chorobowa_odmawia_a_zgloszona_liczy_2_45(tmp_
     conn.close()
     assert (tak.podstawa, tak.chorobowe) == (Decimal("5652.00"), Decimal("138.47"))
     assert nie.chorobowe == Decimal("0.00")
+
+
+def test_zmiana_chorobowej_w_okresie_zua_i_dra_czytaja_ta_sama_odpowiedz(tmp_path, przecietne_2026):
+    """Okres wspólnika od 1.09.2026 z odpowiedzią „tak”, od 1.11 zmiana na „nie” (bez potwierdzenia, bo żaden
+    miesiąc nie jest rozliczony). ZUA z 1.09 niesie wniosek o chorobowe (VIII p5, p6 = 1.09), bo odpowiedź obowiązująca
+    od 1.09 to „tak”. Składka DRA za wrzesień i październik zawiera chorobową 2,45 % z 5652,00 = 138,47 zł, za
+    listopad 0,00 zł. Ta sama funkcja `chorobowa_w_miesiacu` daje wniosek i składkę, więc rozjazdu nie ma."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek="wspolnik"
+    )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=True)
+    conn.commit()
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst_testowy("zgloszenie"), pesel_tekst=PESEL_TESTOWY, **DANE_OSOBY
+    )
+
+    uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        od_miesiaca_tekst="2026-11-01",
+        dzisiaj=date(2026, 10, 20),
+    )
+    assert podatki_wspolnik.zmiany_chorobowej(conn, podatki_wspolnik.okres_do_zgloszenia(conn).id) == (
+        (date(2026, 11, 1), False),
+    )
+
+    chorobowa_wrzesien = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09").chorobowe
+    chorobowa_pazdziernik = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10").chorobowe
+    chorobowa_listopad = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11").chorobowe
+    assert (chorobowa_wrzesien, chorobowa_pazdziernik, chorobowa_listopad) == (
+        Decimal("138.47"), Decimal("138.47"), Decimal("0.00"),
+    )
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    conn.close()
+
+    _sprawdz_xsd(wynik)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces={"k": PRZESTRZEN_NAZW}) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces={"k": PRZESTRZEN_NAZW}) == "2026-09-01"
+    assert wynik.termin == date(2026, 9, 8)
+    assert wynik.po_terminie is False
 
 
 def _zmiana_chorobowej_z_oplata_grudnia(conn):

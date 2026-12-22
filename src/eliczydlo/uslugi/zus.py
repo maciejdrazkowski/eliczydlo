@@ -1805,7 +1805,8 @@ def _osoba_po_id(conn: sqlite3.Connection, ubezpieczony_id: int) -> podatki_ubez
     raise NieprawidloweDaneError("Brak osoby o tym numerze w kartotece ubezpieczonych.", kod="zus.zgloszenie_dane")
 
 
-#: Składki wspólnika w programie (`_skladki_wspolnika`): bez chorobowej, bo wspólnik jej nie zgłasza.
+#: Składki obowiązkowe wspólnika w programie (`_skladki_wspolnika`). Chorobowa jest dobrowolna i idzie do zakresu
+#: tylko wtedy, gdy odpowiedź w okresie jest „tak” (`chorobowa_w_miesiacu`), więc nie wchodzi do tej stałej.
 ZAKRES_WSPOLNIKA = ("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
 
 
@@ -2229,16 +2230,20 @@ def zgloszenie_wspolnika(
                 "zdrowotnego: to ZZA, nie ZUA.",
                 kod="zus.zgloszenie_dane",
             )
-        # Wniosek o dobrowolne chorobowe bierze odpowiedź z okresu, tę samą co składka DRA (`_skladki_wspolnika`).
+        # Wniosek o dobrowolne chorobowe zaczyna się od `obowiazuje_od` (`zgloszenie_do_ubezpieczen` daje tam
+        # `dobrowolne_chorobowe_od`), więc bierze odpowiedź obowiązującą w tym dniu. Ta sama funkcja liczy
+        # chorobową w DRA za ten miesiąc (`_skladki_wspolnika`), więc wniosek i składka nie mogą się rozjechać.
+        # Zmiana odpowiedzi później w okresie nie zmienia wniosku, bo zapisuje się od dnia zmiany.
         # Brak odpowiedzi to odmowa, bo program nie zgaduje, czy wspólnik zgłosił chorobową.
-        if okres.chorobowa is None:
+        chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, okres.obowiazuje_od)
+        if chorobowa is None:
             raise NieprawidloweDaneError(
                 f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
                 "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
                 "`podatki wspolnik-okres --chorobowa tak|nie`.",
                 kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
             )
-        zakres = (*ZAKRES_WSPOLNIKA, "chorobowe") if okres.chorobowa else ZAKRES_WSPOLNIKA
+        zakres = (*ZAKRES_WSPOLNIKA, "chorobowe") if chorobowa else ZAKRES_WSPOLNIKA
         return zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
