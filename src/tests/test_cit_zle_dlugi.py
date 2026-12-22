@@ -1163,6 +1163,72 @@ def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
     assert _roznice(conn) == przed
 
 
+def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
+    """Ulga wpisana w 2027. Częściowa wpłata 615,00 zł 10.10.2027 (rok 2027 jeszcze otwarty), potem 2027 zamknięty,
+    otwarty 2028, a druga wpłata 615,00 zł 10.02.2028. Zeznanie za 2027 złożone 15.01.2028, przed drugą wpłatą.
+    Ręcznie: 1000,00 zł × 615,00 / 1230,00 = 500,00 zł na każdą wpłatę, czyli 50 000 gr. Korekta pierwszej wpłaty
+    wypada w zamkniętym 2027, więc zostaje na liście do korekty zeznania (poza programem). Druga wchodzi w 2028
+    w dniu wpłaty. Przed poprawką odmowa obejmowała obie, a druga nie była ujęta.
+    Drugie wywołanie nie ma już czego ująć: odmowa nazywa zamknięty okres 2027."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 10, 10), hash_pozycji="hash-18f-czesc-2027",
+        faktura_zakupu_id=faktura_id,
+    )
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("przygotowanie 2028"), nazwa="2028",
+        data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2028, 2, 10), hash_pozycji="hash-18f-czesc-2028",
+        faktura_zakupu_id=faktura_id,
+    )
+
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga po drugiej wpłacie"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=date(2028, 2, 10),
+        na_dzien=date(2028, 2, 10),
+        potwierdzam_warunki=True,
+        zlozenie_zeznania=date(2028, 1, 15),
+    )
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 50000),
+    ]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga po drugiej wpłacie, ponownie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=date(2028, 2, 10),
+            na_dzien=date(2028, 2, 10),
+            potwierdzam_warunki=True,
+            zlozenie_zeznania=date(2028, 1, 15),
+        )
+    assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
+    assert "„2027”" in str(blad.value)
+    assert len(_roznice(conn)) == 2
+
+
 def test_kwartalne_zaliczki_odwracaja_zmniejszenie_do_konca_kwartalu(spolka) -> None:
     """Spółka na zaliczkach kwartalnych (art. 25 ust. 1b i 1c). Termin zobowiązania 30.04.2027, więc 90. dzień
     to 29.07.2027: maj 31 dni, czerwiec 30, lipiec 29, razem 90. Lipiec to III kwartał, a zaliczka za ten kwartał

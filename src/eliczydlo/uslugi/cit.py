@@ -898,7 +898,9 @@ def _ujmij_korekty_odwrotne(
 ) -> int:
     """Ujmuje korekty odwrotne (etap 'rozliczenie') za wszystkie wpłaty po wpisie 90. dnia, które ich
     jeszcze nie mają. Każda wpłata daje własny wiersz w okresie swojego dnia (nie wcześniej niż 90. dzień).
-    Odmowa przed zapisem, jeśli którakolwiek z tych wpłat wypada w okresie zamkniętym albo poza okresami.
+    Wpłaty, których korekta wypada w okresie zamkniętym, są pomijane: zostają na liście kandydatów, a ich
+    korekta wchodzi do korekty zeznania za ten rok (poza programem). Odmowa przed zapisem, gdy wszystkie
+    oczekujące wpłaty wypadają w zamkniętych okresach albo któraś poza okresami obrotowymi.
     Zwraca id ostatniego wiersza."""
     if koszt_tekst is not None:
         raise NieprawidloweDaneError(
@@ -917,6 +919,7 @@ def _ujmij_korekty_odwrotne(
             kod="cit.zly_dlug_ujeto",
         )
     okresy: list[tuple[_WplataZlegoDlugu, date, OkresObrotowy]] = []
+    zamkniete: list[str] = []
     for wplata in oczekujace:
         data = _data_odwrocenia(cfg, conn, wplata, _dzien_90(r), zlozenie_zeznania)
         okres = ksiegi_model.okres_dla_daty(conn, data)
@@ -927,12 +930,18 @@ def _ujmij_korekty_odwrotne(
                 kod="cit.zly_dlug_okres",
             )
         if okres.status == "zamkniety":
-            raise NieprawidloweDaneError(
-                f"Okres „{okres.nazwa}” jest zamknięty, a korekta z art. 18f wchodzi do zeznania za ten "
-                "rok. Zeznanie już złożone wymaga korekty, której program nie wystawia.",
-                kod="cit.zly_dlug_okres_zamkniety",
-            )
+            # Wpłata z zamkniętego roku nie blokuje nowszych: te idą normalnie, a ta zostaje do korekty zeznania.
+            if okres.nazwa not in zamkniete:
+                zamkniete.append(okres.nazwa)
+            continue
         okresy.append((wplata, data, okres))
+    if not okresy:
+        raise NieprawidloweDaneError(
+            "Korekty wszystkich wpłat po wpisie wypadają w zamkniętych okresach: "
+            + ", ".join(f"„{nazwa}”" for nazwa in zamkniete)
+            + ". Zeznania za te lata wymagają korekty, której program nie wystawia.",
+            kod="cit.zly_dlug_okres_zamkniety",
+        )
     rodzaj, podstawa = _ZLE_DLUGI_KOREKTY[(r.rodzaj, "rozliczenie")]
     roznica_id = 0
     with transakcja(conn):
