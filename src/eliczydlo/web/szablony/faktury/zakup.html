@@ -27,7 +27,7 @@
     <input type="text" id="z_kraj" name="kraj_dostawcy" required>
     <label for="z_nr_vat">Numer VAT usługodawcy</label>
     <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
-    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza). Przy dostawie towaru art. 17 zostaw puste: adres wpisz niżej, po zapisie faktury.</label>
+    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; przy imporcie usług bez niego JPK odmówi wiersza, przy art. 17 idzie do faktury)</label>
     <input type="text" id="z_adres" name="adres_dostawcy" placeholder="ulica, kod i miejscowość">
     <label for="z_wystawienia">Data wystawienia</label>
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
@@ -64,7 +64,7 @@
     <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label><input type="checkbox" name="zaplata_calosc" value="tak"> Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą</label>
-    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
+    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a albo przepisy z art. 82 ust. 3; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
       <option value="" selected>— wybierz —</option>
       <option value="tak">Tak</option>
@@ -114,7 +114,7 @@
     <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import)</label>
     <select id="oi-rodzaj" name="rodzaj">
       <option value="">nie dotyczy (ten sam miesiąc)</option>
-      <option value="poprawa-bledu">poprawa błędu (rejestr i KPiR w miesiącu importu)</option>
+      <option value="poprawa-bledu">poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)</option>
       <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
     </select>
     <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
