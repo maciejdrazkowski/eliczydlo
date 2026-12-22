@@ -2468,12 +2468,9 @@ def dodaj_pozycje_listy_plac(
         if ppk_przychod > 0 and lista_plac.pozycja_z_przychodem_ppk_w_innej_liscie(
             conn, umowa_id, okres_wyplaty, lista_id=lista_id
         ):
-            raise NieprawidloweDaneError(
-                f"Umowa nr {umowa_id} ma już w innej liście z wypłatą w {okres_wyplaty} przychód z wpłat "
-                "PPK. Przychód z jednej wpłaty wchodzi do jednej listy, więc tej umowy nie dopisuje się "
-                "drugi raz.",
-                kod="place.ppk",
-            )
+            # Przychód z tej wpłaty już stoi w innej liście z wypłatą w tym miesiącu. Przychód z jednej
+            # wpłaty wchodzi do jednej listy, więc ta pozycja liczy się z przychodem PPK równym 0.
+            ppk_przychod = Decimal(0)
     ma_przychod_ppk = ppk_przychod is not None and ppk_przychod > 0
     # Zasiłek płatnika albo przychód PPK bez wynagrodzenia w miesiącu to pozycja z brutto 0.
     brutto = (
