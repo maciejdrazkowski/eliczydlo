@@ -420,6 +420,54 @@ def test_korekta_umowy_zmienia_wiersz_i_zostawia_dziennik(klient, konto, csrf_se
     assert PESEL not in odp.text
 
 
+@pytest.mark.parametrize(
+    "pole, komunikat",
+    [("pit2_platnikow", "liczba płatników PIT-2"), ("wniosek_31c", "wniosek o niepobieranie zaliczek")],
+)
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_z_pustym_wyborem_platnikow_albo_wniosku_to_odmowa(
+    klient, konto, csrf_sesji, ustawienia, pole, komunikat
+):
+    """Umowa zlecenia z PIT-2 u dwóch płatników (1/24) i bez wniosku z art. 31c. Pusty wybór „— wybierz —”
+    w korekcie cicho zamieniał się w jednego płatnika (1/12, zaniżona zaliczka) albo w „nie”. Teraz odmowa
+    z nazwą pola i wiersz zostaje bez zmian."""
+    _umowa(klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="", pit2_platnikow="2")
+    umowa_id = _id_umowy(ustawienia)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + f"skoryguj-pusty-{pole}",
+        "umowa_id": str(umowa_id),
+        "rodzaj": "umowa_zlecenia",
+        "odplatnosc": "tak",
+        "kod_tytulu": "041100",
+        "kup": "procent20",
+        "pit2": "tak",
+        "pit2_platnikow": "2",
+        "wniosek_31c": "nie",
+        "ppk": "nie_uczestniczy",
+        "obowiazuje_od": "2026-01-01",
+        "obowiazuje_do": "",
+        pole: "",
+    }
+
+    odp = klient.post(f"{URL}/skoryguj", data=dane)
+
+    assert f"Wybierz: {komunikat}" in odp.text, odp.text
+    assert "Skorygowano umowę" not in odp.text
+    assert wiersze(ustawienia, "SELECT pit2_platnikow, wniosek_31c FROM umowa_placowa") == [(2, 0)]
+    assert liczba_dziennika(ustawienia, "umowa_placowa_skorygowana") == 0
+
+
+@pytest.mark.parametrize("pole", ["pit2_platnikow", "wniosek_31c"])
+@pokrywa_mutacje("dodaj_umowe")
+def test_dodanie_z_pustym_wyborem_platnikow_albo_wniosku_to_odmowa(klient, konto, csrf_sesji, ustawienia, pole):
+    """Dodanie umowy z pustym „— wybierz —” przy PIT-2 albo art. 31c nie zapisuje wiersza z domyślną wartością."""
+    odp = _umowa(klient, csrf_sesji, **{pole: ""})
+    assert "Wybierz:" in odp.text, odp.text
+    assert "Zapisano umowę" not in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM umowa_placowa") == [(0,)]
+
+
 @pokrywa_mutacje("zakoncz_stope_wypadkowa")
 def test_zakonczenie_stopy_ustawia_date_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     klient.post(
@@ -933,6 +981,19 @@ def test_podstawa_z_etatu_ze_strony_zapisuje_okno_i_dziennik(klient, konto, csrf
     assert len(tabele_podstaw) == 1, "tabela „Podstawa z etatu” z nagłówkiem nie istnieje"
     wiersze_tabeli = tabele_podstaw[0][1:]
     assert len(wiersze_tabeli) == 1 and wiersze_tabeli[0][1:] == ["2027-01", "nadal", formatuj_kwote(Decimal("4950.00"))]
+
+
+@pokrywa_mutacje("zapisz_podstawe_etatu")
+def test_podstawa_z_etatu_komunikat_podaje_zapisany_koniec_okna(klient, konto, csrf_sesji, ustawienia):
+    """Okno od 2027-01 do 2027-03 zapisuje się z tym końcem, a komunikat go podaje. Wcześniej komunikat mówił
+    tylko o początku, więc nie było widać, czy okno trwa. Bez poprawki asercja o „do 2027-03” jest czerwona."""
+    _umowa(klient, csrf_sesji)
+    odp = _podstawa(
+        klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "pe-koniec",
+        miesiac_od="2027-01", miesiac_do="2027-03", bez_konca="",
+    )
+    assert "Zapisano podstawę z etatu od 2027-01 do 2027-03" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-03",)]
 
 
 @pokrywa_mutacje("zapisz_podstawe_etatu")
