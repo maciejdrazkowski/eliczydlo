@@ -1213,13 +1213,18 @@ def _wszystkie_na_zasilku(conn: sqlite3.Connection, miesiac: str) -> bool:
 
 
 def _osoby_do_rca(
-    conn: sqlite3.Connection, miesiac: str, zatwierdzone: list[place_lista.ListaPlac]
+    conn: sqlite3.Connection, miesiace: tuple[str, ...], zatwierdzone: list[place_lista.ListaPlac]
 ) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
     """Jedna reguła, kto wchodzi do RCA, dla płatnika z listą i bez listy: tylko osoba z pozycją
     na zatwierdzonej liście. Umowa za `miesiac`, której każdy dzień pokrywa zasiłek ZUS, nie ma
     pozycji, więc nie wchodzi do RCA: jej okres niesie RSA. Luka w zasiłku odmawia wcześniej,
     w `_sprawdz_umowy_bez_pozycji`. Bez listy zbiór jest pusty, a sumy zerowe."""
-    _sprawdz_umowy_bez_pozycji(conn, miesiac, zatwierdzone)
+    # Każdy miesiąc należności sprawdza swoje umowy na swoich listach: umowa z dwóch miesięcy
+    # musi mieć pozycję za każdy z nich, a lista za inny miesiąc nie zamyka cudzej umowy.
+    for miesiac in miesiace:
+        _sprawdz_umowy_bez_pozycji(
+            conn, miesiac, [lista for lista in zatwierdzone if lista.miesiac_naleznosci == miesiac]
+        )
     return _zbierz_osoby(conn, zatwierdzone)
 
 
@@ -1268,11 +1273,13 @@ def _nieobecnosci_rsa(
     return tuple(sorted(wynik, key=lambda n: (n.nazwisko, n.imie, n.pesel, n.okres_od)))
 
 
-def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
-    """Zasiłki wypłacane przez ZUS za miesiąc należności `miesiac` (bez listy płac). Kod tytułu z umowy, ta
+def _nieobecnosci_zus_rsa(
+    conn: sqlite3.Connection, miesiace: tuple[str, ...]
+) -> tuple[kedu_platnika.NieobecnoscRsa, ...]:
+    """Zasiłki wypłacane przez ZUS za miesiące należności `miesiace` (bez listy płac). Kod tytułu z umowy, ta
     sama osoba co w RCA. Brak dni i kwoty: III.B p5 i p6 są opcjonalne (XSD)."""
     wynik: list[kedu_platnika.NieobecnoscRsa] = []
-    for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac):
+    for zasilek in (z for m in miesiace for z in place_zasilek_zus.dla_miesiaca(conn, m)):
         umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
         if umowa is None or umowa.kod_tytulu is None:
             raise NieprawidloweDaneError(
@@ -1301,10 +1308,10 @@ def _dane_platnika(
     """Dane DRA z zatwierdzonych list o wypłacie w `okres`. Odmowa, gdy: lista za
     ten miesiąc jest robocza (jej pozycje wypadłyby z sum), nie ma zatwierdzonej
     listy, a osoba z umową za miesiąc należności nie jest cały czas na zasiłku (JDG bez takiej umowy
-    składa DRA z samym blokiem właściciela), listy mają różne miesiące należności (jedna DRA niesie jedną stopę
-    wypadkową), a stopy nie ma na koniec miesiąca należności. Program nie zgaduje
-    stopy. Dla JDG w sumach jest też właściciel (`_platnik_jdg`); płatnikiem spółki
-    jest nazwa skrócona z configu."""
+    składa DRA z samym blokiem właściciela), albo stopy nie ma na koniec miesiąca wypłaty. Stopa idzie
+    z miesiąca wypłaty (okresu DRA). Listy z różnych miesięcy należności wchodzą do jednej DRA, a każdy
+    miesiąc sprawdza swoje umowy. Program nie zgaduje stopy. Dla JDG w sumach jest też właściciel
+    (`_platnik_jdg`); płatnikiem spółki jest nazwa skrócona z configu."""
     listy = [
         lista
         for lista in place_lista.lista_list(conn)
@@ -1320,15 +1327,7 @@ def _dane_platnika(
         lista for lista in listy if lista.status == place_lista.STATUS_ZATWIERDZONA
     ]
     if zatwierdzone:
-        miesiace = {lista.miesiac_naleznosci for lista in zatwierdzone}
-        if len(miesiace) > 1:
-            raise NieprawidloweDaneError(
-                f"Listy z wypłatą w {okres} mają różne miesiące należności "
-                f"({', '.join(sorted(miesiace))}): jedna DRA niesie jedną stopę "
-                "wypadkową, a program nie dzieli deklaracji.",
-                kod="zus.dra_rca_miesiace",
-            )
-        (miesiac,) = miesiace
+        miesiace = tuple(sorted({lista.miesiac_naleznosci for lista in zatwierdzone}))
     else:
         # Bez listy DRA powstaje tylko wtedy, gdy każda osoba z umową za miesiąc należności
         # jest na zasiłku ZUS przez cały swój czas: wynagrodzenia nie ma, więc listy nie ma.
@@ -1343,14 +1342,16 @@ def _dane_platnika(
                 "zgłoszonymi nie ma czego zgłosić.",
                 kod="zus.dra_rca_brak_listy",
             )
-    pierwszy, _ = place_kartoteka.granice_miesiaca(miesiac)
+        miesiace = (miesiac,)
+    # Stopa wypadkowa idzie z miesiąca wypłaty, czyli z okresu DRA, tak jak stopa właściciela JDG w
+    # `tryb_skladek_w_miesiacu`: składki DRA są za miesiąc wypłaty, a jedna DRA ma jedną stopę.
     stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
-        conn, pierwszy, dolicz_wlasciciela=cfg.forma_prawna == "jdg"
+        conn, date(int(okres[:4]), int(okres[5:7]), 1), dolicz_wlasciciela=cfg.forma_prawna == "jdg"
     ) * 100
-    zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiac, zatwierdzone)
+    zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiace, zatwierdzone)
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
-    if zatwierdzone and not zbiory and not _umowy_z_obowiazkiem(conn, miesiac):
+    if zatwierdzone and not zbiory and not any(_umowy_z_obowiazkiem(conn, m) for m in miesiace):
         # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
         # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu. Bez zatwierdzonej listy
         # pusty zbiór to JDG bez wypłat; jego blok dokłada `_platnik_jdg` niżej.
@@ -1398,7 +1399,7 @@ def _dane_platnika(
     )
     # Zasiłki wypłacone przez płatnika za ten sam miesiąc należności, które DRA rozlicza (V.01),
     # i wynagrodzenie płatnika od nich (V.02). Zasiłek bez kwoty płaci ZUS, więc nie wchodzi tu.
-    zasilki = place_zasilek_zus.dla_miesiaca(conn, miesiac)
+    zasilki = tuple(z for m in miesiace for z in place_zasilek_zus.dla_miesiaca(conn, m))
     # V.01: świadczenia z ubezpieczenia chorobowego (311, 312, 313, 319, 327): art. 2 ustawy zasiłkowej.
     zasilki_z_ubezpieczenia_chorobowego = sum(
         (
@@ -1445,7 +1446,7 @@ def _dane_platnika(
         termin_przesylania=termin_przesylania(cfg),
         fep=fep_suma,
         liczba_pracownikow_fep=fep_liczba,
-        nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiac),
+        nieobecnosci=_nieobecnosci_rsa(conn, zatwierdzone) + _nieobecnosci_zus_rsa(conn, miesiace),
         zasilki_z_ubezpieczenia_chorobowego=zasilki_z_ubezpieczenia_chorobowego,
         zasilki_wypadkowe=zasilki_wypadkowe,
         wynagrodzenie_od_zasilkow=place_zasilki.wynagrodzenie_platnika_od_zasilkow(
