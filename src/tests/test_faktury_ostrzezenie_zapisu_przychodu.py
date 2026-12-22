@@ -14,7 +14,11 @@ from eliczydlo.web import podsumowania_zadan
 
 
 def _dane(data: str):
-    return SimpleNamespace(data_sprzedazy=date.fromisoformat(data), data_wystawienia=date.fromisoformat(data))
+    return SimpleNamespace(
+        data_sprzedazy=date.fromisoformat(data),
+        data_wystawienia=date.fromisoformat(data),
+        usluga_okresowa=False,
+    )
 
 
 def _ustaw_dzien(monkeypatch, dzien: str) -> None:
@@ -139,3 +143,22 @@ def test_web_dosylka_spolki_bez_dekretu_mowi_co_dokonczyc():
         "Faktura FV/2026/7: status przyjeta, numer KSeF: KSEF-7.",
         podsumowania_zadan._DOKONCZ_KSIEGOWANIE,
     ]
+
+
+def test_web_dosylka_nazywa_eksport_i_pdf_osobno_bez_obietnicy_ponowienia():
+    """E088. Eksport KPiR po zapisanej kolumnie 3 i odmowa PDF-u to inne stany. Dosyłka nie ponowi ani jednego z nich,
+    więc strona nie może obiecywać ponowienia dosyłki, a PDF ma być nazwany jako PDF."""
+    wynik = [
+        {
+            "dosylka": {"faktura_id": 5, "numer": "FV/2026/5", "status": "przyjeta", "nr_ksef": "KSEF-5"},
+            "brak_wpisu_kpir": False,
+            "brak_dekretu": False,
+            "blad_domkniecia": None,
+            "blad_eksportu": "kolumna 3 KPiR zapisana, eksport KPiR NIE wykonany.",
+            "wizualizacja": {"zapisano": False, "powod_odmowy": "Faktura FV/2026/5 JEST w KSeF, ale PDF nie powstal"},
+        },
+    ]
+    linie = podsumowania_zadan.podsumuj("ksef_dosylka", {"wynik": wynik})
+    assert any("NIE DOMKNIĘTO eksportu KPiR faktury FV/2026/5" in linia for linia in linie)
+    assert not any("Ponowi się przy następnym biegu" in linia for linia in linie)
+    assert any("PDF faktury FV/2026/5 NIE ZOSTAŁ ODŚWIEŻONY" in linia for linia in linie)

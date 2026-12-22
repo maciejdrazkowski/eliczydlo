@@ -20,7 +20,7 @@ _KOLUMNY = (
     "pobiera_wynagrodzenie, rodzaj_opieki, wariant_wniosku, dziecko_do_2_lat, wniosek_30a_data, data_porodu, "
     "pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego, przyczyna_100, dni_czesci_drugiego_rodzica, "
     "wymiar_pracy, nie_wykorzystano_urlopu_rodzicielskiego, wyrownanie_do_100, wyrownanie_macierzynskiego, "
-    "podstawa_wymiaru"
+    "podstawa_wymiaru, wyrownanie_miesiac_naleznosci"
 )
 
 
@@ -65,6 +65,8 @@ class ZasilekZus:
     wyrownanie_macierzynskiego: Decimal | None
     #: Podstawa wymiaru przyjęta przy powstaniu niezdolności (art. 36 ust. 1, art. 43); None, gdy ZUS wypłaca zasiłek.
     podstawa_wymiaru: Decimal | None
+    #: Miesiąc listy, na którą wchodzi wyrównanie tego zasiłku (art. 31 ust. 4); None, gdy wyrównania nie ma.
+    wyrownanie_miesiac_naleznosci: str | None
 
 
 def _z_wiersza(w: tuple) -> ZasilekZus:
@@ -92,6 +94,7 @@ def _z_wiersza(w: tuple) -> ZasilekZus:
         wyrownanie_do_100=None if w[20] is None else bool(w[20]),
         wyrownanie_macierzynskiego=None if w[21] is None else Decimal(w[21]),
         podstawa_wymiaru=None if w[22] is None else Decimal(w[22]),
+        wyrownanie_miesiac_naleznosci=w[23],
     )
 
 
@@ -174,6 +177,144 @@ def dla_umowy_w_miesiacu(
         (umowa_id, miesiac_naleznosci),
     ).fetchall()
     return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def wyrownanie_do_wyplaty_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac_naleznosci: str) -> Decimal:
+    """Suma wyrównań do 100 % (art. 31 ust. 4) tej umowy, które idą na listę za `miesiac_naleznosci`. Wyrównanie
+    zapisane na wierszu z pierwszego roku życia dziecka wchodzi na listę miesiąca wniosku, jak zasiłek płatnika."""
+    wiersze = conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? "
+        "AND wyrownanie_macierzynskiego IS NOT NULL",
+        (umowa_id, miesiac_naleznosci),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
+@dataclass(frozen=True)
+class WniosekWyrownania:
+    """Wniosek o jednorazowe wyrównanie do 100 % (art. 31 ust. 4) jednej umowy za jeden poród."""
+
+    id: int
+    umowa_id: int
+    data_porodu: date
+    #: Miesiąc listy, na którą wchodzi wyrównanie.
+    miesiac_naleznosci: str
+    #: Wpis 311, z którym wniosek zapisano; None, gdy złożono go bez nowego zasiłku w miesiącu.
+    zasilek_id: int | None
+
+
+_KOLUMNY_WNIOSKU = "id, umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id"
+
+
+def _z_wniosku(w: tuple) -> WniosekWyrownania:
+    return WniosekWyrownania(
+        id=w[0],
+        umowa_id=w[1],
+        data_porodu=date.fromisoformat(w[2]),
+        miesiac_naleznosci=w[3],
+        zasilek_id=w[4],
+    )
+
+
+def wnioski_umowy(conn: sqlite3.Connection, umowa_id: int) -> tuple[WniosekWyrownania, ...]:
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE umowa_placowa_id = ? ORDER BY id",
+        (umowa_id,),
+    ).fetchall()
+    return tuple(_z_wniosku(w) for w in wiersze)
+
+
+def wniosek_dla_porodu(
+    conn: sqlite3.Connection, umowa_id: int, data_porodu: date
+) -> WniosekWyrownania | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego "
+        "WHERE umowa_placowa_id = ? AND data_porodu = ?",
+        (umowa_id, data_porodu.isoformat()),
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wstaw_wniosek(
+    conn: sqlite3.Connection,
+    *,
+    umowa_id: int,
+    data_porodu: date,
+    miesiac_naleznosci: str,
+    zasilek_id: int | None,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO wniosek_wyrownania_macierzynskiego "
+        "(umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id) VALUES (?, ?, ?, ?)",
+        (umowa_id, data_porodu.isoformat(), miesiac_naleznosci, zasilek_id),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def wniosek_z_wpisu(conn: sqlite3.Connection, zasilek_id: int) -> WniosekWyrownania | None:
+    """Wniosek o wyrównanie zapisany z tym wpisem 311, albo None."""
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE zasilek_id = ?",
+        (zasilek_id,),
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wyczysc_wyrownanie(
+    conn: sqlite3.Connection, *, umowa_id: int, miesiac_naleznosci: str, data_porodu: date
+) -> None:
+    """Zdejmuje wyrównanie z zasiłków 311 pierwszego roku, które wniosek za `data_porodu` wpisał na listę
+    `miesiac_naleznosci`. Wołający ma transakcję i sprawdził, że na liście nie ma pozycji tej umowy."""
+    conn.execute(
+        "UPDATE nieobecnosc_zus_rsa SET wyrownanie_macierzynskiego = NULL, wyrownanie_miesiac_naleznosci = NULL "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? AND kod_swiadczenia = '311' "
+        "AND data_porodu = ?",
+        (umowa_id, miesiac_naleznosci, data_porodu.isoformat()),
+    )
+
+
+def odczytaj_wniosek(conn: sqlite3.Connection, wniosek_id: int) -> WniosekWyrownania | None:
+    w = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego WHERE id = ?", (wniosek_id,)
+    ).fetchone()
+    return None if w is None else _z_wniosku(w)
+
+
+def wnioski_bez_wpisu_miesiaca(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[WniosekWyrownania, ...]:
+    """Wnioski za `miesiac_naleznosci` złożone bez wpisu 311: te nie mają wiersza w ZUSRSA, więc widok miesiąca
+    pokazuje je osobno."""
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_WNIOSKU} FROM wniosek_wyrownania_macierzynskiego "
+        "WHERE miesiac_naleznosci = ? AND zasilek_id IS NULL ORDER BY id",
+        (miesiac_naleznosci,),
+    ).fetchall()
+    return tuple(_z_wniosku(w) for w in wiersze)
+
+
+def kwota_wniosku(conn: sqlite3.Connection, wniosek: WniosekWyrownania) -> Decimal:
+    """Suma wyrównań, które wniosek wpisał na zasiłki 311 pierwszego roku (kwota idąca na jego listę)."""
+    wiersze = conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND wyrownanie_miesiac_naleznosci = ? AND kod_swiadczenia = '311' "
+        "AND data_porodu = ? AND wyrownanie_macierzynskiego IS NOT NULL",
+        (wniosek.umowa_id, wniosek.miesiac_naleznosci, wniosek.data_porodu.isoformat()),
+    ).fetchall()
+    return sum((Decimal(w[0]) for w in wiersze), Decimal(0))
+
+
+def usun_wniosek(conn: sqlite3.Connection, wniosek_id: int) -> None:
+    conn.execute("DELETE FROM wniosek_wyrownania_macierzynskiego WHERE id = ?", (wniosek_id,))
+
+
+def wyrownania_w_miesiacu(conn: sqlite3.Connection, miesiac_naleznosci: str) -> tuple[tuple[int, Decimal], ...]:
+    """Wyrównania do 100 % (art. 31 ust. 4), które idą na listę za `miesiac_naleznosci`, jako (umowa, kwota)."""
+    wiersze = conn.execute(
+        "SELECT umowa_placowa_id, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa "
+        "WHERE wyrownanie_miesiac_naleznosci = ? AND wyrownanie_macierzynskiego IS NOT NULL ORDER BY id",
+        (miesiac_naleznosci,),
+    ).fetchall()
+    return tuple((int(w[0]), Decimal(w[1])) for w in wiersze)
 
 
 def dla_osoby_w_roku(conn: sqlite3.Connection, ubezpieczony_id: int, rok: int) -> tuple[ZasilekZus, ...]:

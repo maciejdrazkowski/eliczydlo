@@ -13,18 +13,21 @@ Po cofnięciu zielono."""
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import backup as core_backup
 from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi.backup import katalog_zrzutow_probnych
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from eliczydlo.worker import petla
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 URL = "/centrum/backup"
 KOLEJKA = "SELECT token_operacji, rodzaj, parametry, stan FROM kolejka_zadan ORDER BY id"
@@ -32,17 +35,26 @@ KOLEJKA = "SELECT token_operacji, rodzaj, parametry, stan FROM kolejka_zadan ORD
 #: Świeża inicjacja podmiotu zakłada jeden cel `chmura` nieaktywny, z
 #: `szyfrowanie_wymagane = true`; testy wysyłki plików włączają go w configu.
 LINIA_CELU_NIEAKTYWNEGO = "aktywny = false  # DO UZUPEŁNIENIA: włączyć po skonfigurowaniu remote'u crypt"
+PUSTY_REMOTE_CRYPT = 'rclone_remote_crypt = ""'
+PUSTA_SCIEZKA_CELU = 'sciezka = ""'
 
 
 @pytest.fixture
 def ustawienia(request, podmiot_web: Path, zegar) -> UstawieniaWeb:
     """Config podmiotu wg `request.param` (pośrednio, `indirect`): `bez_celu` (domyślnie,
-    cel nieaktywny), `cel_z_szyfrowaniem` (cel aktywny, szyfrowany) albo `cel_bez_szyfrowania`."""
+    cel nieaktywny), `cel_z_szyfrowaniem` (cel aktywny, szyfrowany), `cel_bez_szyfrowania` albo `cel_z_remote_crypt`
+    (cel aktywny, remote crypt ustawiony)."""
     tryb = getattr(request, "param", "bez_celu")
     if tryb != "bez_celu":
         tekst = podmiot_web.read_text(encoding="utf-8")
         assert tekst.count(LINIA_CELU_NIEAKTYWNEGO) == 1, "zmieniła się linia celu w szablonie inicjacji"
         tekst = tekst.replace(LINIA_CELU_NIEAKTYWNEGO, "aktywny = true")
+        if tryb == "cel_z_remote_crypt":
+            # Remote crypt ustawiony i cel na nim: odmowa z configu nie pada, więc zwykłe
+            # sprawdzenie gotowości doszłoby do rclone. Wymaga pustych pól z szablonu inicjacji.
+            assert tekst.count(PUSTY_REMOTE_CRYPT) == 1 and tekst.count(PUSTA_SCIEZKA_CELU) == 1
+            tekst = tekst.replace(PUSTY_REMOTE_CRYPT, 'rclone_remote_crypt = "gdrive-crypt"')
+            tekst = tekst.replace(PUSTA_SCIEZKA_CELU, 'sciezka = "gdrive-crypt:eliczydlo"')
         if tryb == "cel_bez_szyfrowania":
             tekst = tekst.replace("szyfrowanie_wymagane = true", "szyfrowanie_wymagane = false")
         podmiot_web.write_text(tekst, encoding="utf-8")
@@ -65,6 +77,19 @@ def _atrapa_adaptera_plikow(monkeypatch) -> list[object]:
         return ("gdrive:eliczydlo/biezace",)
 
     monkeypatch.setattr(polecenia, "wyslij_pliki_do_celow", atrapa)
+    return wolania
+
+
+def _atrapa_rclone(monkeypatch) -> list[list[str]]:
+    """Podstawia `core.backup._rclone_uruchom`: każde wywołanie rclone zostaje zapisane
+    i przerywa test. Zwraca listę wywołań."""
+    wolania: list[list[str]] = []
+
+    def atrapa(cfg, argumenty):
+        wolania.append(list(argumenty))
+        raise AssertionError(f"strona uruchomiła rclone: {argumenty}")
+
+    monkeypatch.setattr(core_backup, "_rclone_uruchom", atrapa)
     return wolania
 
 
@@ -130,7 +155,15 @@ def test_odtworzenie_wymaga_frazy_i_zostawia_slad_w_dzienniku(klient, konto, csr
     assert not probne.exists()
     odp = _post(klient, csrf_sesji, "odtworzenie", token=TOKEN + "2", potwierdzenie="SPRAWDZ ODTWORZENIE")
     assert "Próbne odtworzenie UDANE" in odp.text, odp.text
-    assert probne.is_dir() and any(probne.iterdir())
+    assert "HX-Refresh" not in odp.headers
+    # Strona nie podaje katalogu: kopia z danymi firmy została usunięta po sprawdzeniu, zrzut zrodlowy został.
+    assert "usunięta po sprawdzeniu" in odp.text
+    assert not any(probne.rglob("eliczydlo-odtworzona.db"))
+    # Katalog sprawdzenia został pusty: kopia z danymi firmy poszła, a katalog nadrzędny zostaje.
+    assert probne.is_dir() and not any(probne.iterdir())
+    # Zrzut źródłowy (próbny, w `dane/backup/probne/`) przetrwał sprawdzenie; usługa kasuje tylko kopię z danymi firmy.
+    zrodlo = katalog_zrzutow_probnych(ustawienia.cfg)
+    assert zrodlo.is_dir() and any(p.is_file() for p in zrodlo.iterdir())
     assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_testuj_odtworzenie'")[0][0] >= 1
     assert "nigdy" not in tekst_widoczny(klient.get(URL).text).split("Ostatnie udane próbne odtworzenie")[1][:12]
 
@@ -236,8 +269,88 @@ def test_wysylka_plikow_bez_potwierdzenia_nie_woła_adaptera(
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
 
 
-def test_strona_nie_zna_stanu_szyfrowania_wiec_nie_pokazuje_gotowosci(ustawienia, baza_ksiegowa):
+# Nazwa kopii, SHA-256, wynik PRAGMA i komunikat odtworzenia są tylko w odpowiedzi. Bez przeładowania
+# widok ich nie gubi, a formularz dostaje nowy token przez `odnow_token`.
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
+@pokrywa_mutacje("zrob_kopie_zapasowa")
+def test_kopia_bez_przeladowania_pokazuje_nazwe_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _kopia(klient, csrf_sesji)
+
+    (nazwa,) = _nazwy_zrzutow(ustawienia)
+    assert "HX-Refresh" not in odp.headers
+    assert nazwa in odp.text
+    assert odnowiony_token(odp.text, "tok-wynik-kopii") != TOKEN
+
+
+@pokrywa_mutacje("sprawdz_integralnosc_bazy")
+def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "integralnosc")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert odnowiony_token(odp.text, "tok-wynik-integralnosci") != TOKEN
+
+
+@pokrywa_mutacje("testuj_odtworzenie_kopii")
+def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "odtworzenie", potwierdzenie="tak")
+
+    assert "komunikat-blad" in odp.text and "SPRAWDZ ODTWORZENIE" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert odnowiony_token(odp.text, "tok-wynik-odtworzenia") != TOKEN
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_remote_crypt"], indirect=True)
+def test_strona_nie_zna_stanu_szyfrowania_wiec_nie_pokazuje_gotowosci(ustawienia, baza_ksiegowa, monkeypatch):
+    wolania = _atrapa_rclone(monkeypatch)
     stan = polecenia.pobierz_stan_kopii_lokalny(
         ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
     )
     assert stan.powod_blokady_wysylki == ""
+    assert wolania == []
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_remote_crypt"], indirect=True)
+def test_strona_z_aktywnym_celem_nie_uruchamia_rclone(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    """Strona nie uruchamia programów z configu także wtedy, gdy cel jest aktywny i remote
+    crypt jest ustawiony: zwykłe sprawdzenie gotowości doszłoby do `rclone listremotes`
+    w procesie strony. Strona podaje `sprawdz_crypt=lambda _cfg: ""` (klienci/polecenia.py).
+
+    MUTACJA: usunięcie tej lambdy z `pobierz_stan_kopii_lokalny` — atrapa zapisze wywołanie
+    `listremotes` i test czerwienieje."""
+    wolania = _atrapa_rclone(monkeypatch)
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert wolania == []
+    assert "WYSLIJ PLIKI" in tekst_widoczny(strona.text)
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
+@pokrywa_mutacje("zrob_kopie_zapasowa")
+def test_kopia_nazywa_zrzuty_skasowane_przez_retencje(klient, konto, csrf_sesji, ustawienia):
+    """Retencja kasuje stare zrzuty w tym samym kliknięciu, które robi kopię. Odpowiedź
+    ma podać ich NAZWY (jedyna informacja, że właściciel stracił pliki), a pliki mają
+    zniknąć. Dziesięć świeżych dni zostaje: mieści się w oknie retencji i w minimum dni.
+
+    MUTACJA: usunięcie gałęzi `if usuniete` w `web/trasy/centrum_backup.py::utworz_kopie`
+    (odpowiedź z samym „Retencja nie usunęła”) — ten test czerwienieje."""
+    katalog = ustawienia.cfg.katalog_glowny / "dane" / "backup"
+    katalog.mkdir(parents=True, exist_ok=True)
+    dzis = datetime.now(timezone.utc).date()
+    swieze = [f"eliczydlo-{dzis - timedelta(days=dni):%Y%m%d}T120000Z.db" for dni in range(1, 11)]
+    stare = ["eliczydlo-20000101T000000Z.db", "eliczydlo-20000102T000000Z.db"]
+    for nazwa in swieze + stare:
+        (katalog / nazwa).write_bytes(b"zrzut testowy")
+
+    odp = _kopia(klient, csrf_sesji)
+
+    assert "Retencja usunęła stare kopie" in odp.text
+    for nazwa in stare:
+        assert nazwa in odp.text
+        assert not (katalog / nazwa).exists()
+    for nazwa in swieze:
+        assert (katalog / nazwa).exists()
+    assert len(_nazwy_zrzutow(ustawienia)) == len(swieze) + 1

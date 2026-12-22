@@ -102,6 +102,41 @@ def test_spis_bez_wpisu_to_odmowa_bez_remanentu(repo, capsys):
     assert "przeksztalcenie zapisz" in capsys.readouterr().out
 
 
+def _data_wpisu(repo: Path) -> str:
+    conn = db.polacz(repo / "dane" / "k.db")
+    wynik = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie").fetchone()[0]
+    conn.close()
+    return wynik
+
+
+def test_korekta_wymaga_frazy_i_poprawia_date(repo, capsys):
+    assert _uruchom(repo, "przeksztalcenie", "zapisz", "--data", "2027-07-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "przeksztalcenie", "korekta", "--data", "2027-06-15") == 1
+    assert "wymaga potwierdzenia" in capsys.readouterr().out
+    assert _data_wpisu(repo) == "2027-07-01"
+
+    fraza = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
+    assert _uruchom(repo, "przeksztalcenie", "korekta", "--data", "2027-06-15", "--potwierdz", fraza) == 0
+    wyjscie = capsys.readouterr().out
+    assert "poprawiony z 2027-07-01 na 2027-06-15" in wyjscie
+    assert "Ostatni dzień KPiR JDG: 2027-06-14" in wyjscie
+    assert _data_wpisu(repo) == "2027-06-15"
+
+
+def test_drugi_spis_tego_samego_roku_to_odmowa_z_komunikatem_a_nie_sladem_stosu(repo, capsys):
+    """C159#4: drugi `przeksztalcenie spis` za ten rok to `ValueError` z `kpir.zamkniecie_roku`. Ma wyjść kodem 1 z
+    komunikatem `BŁĄD`, a nie wyjątkiem; pierwszy spis zostaje w bazie bez zmian."""
+    _zasiej_remanent_poczatkowy(repo)
+    assert _uruchom(repo, "przeksztalcenie", "zapisz", "--data", "2027-07-01") == 0
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 1
+    assert "BŁĄD: Remanent końcowy dla roku 2027 już istnieje." in capsys.readouterr().out
+
+
 def _zasiej_srodki_trwale(repo: Path) -> None:
     _zasiej_remanent_poczatkowy(repo)
     conn = db.polacz(repo / "dane" / "k.db")

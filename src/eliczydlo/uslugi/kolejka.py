@@ -63,6 +63,7 @@ RODZAJE: frozenset[str] = frozenset(
         "ksef_rozstrzygnij_probe",
         "jpk_wyslij_v7m",
         "jpk_wyslij_v7k",
+        "jpk_dopytaj_status",
         "kontrahent_sprawdz",
         "kontrahent_gus_sprawdz",
         "kontrahent_vies_sprawdz",
@@ -165,6 +166,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota_zaplaty": "str?",
         "stawka": "str?",
         "data_otrzymania": "str?",
+        "forma_zaplaty": "str?",
         "zaliczki": "str?",
         "termin": "str?",
         "gtu": "str?",
@@ -193,6 +195,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "referencja": "str?",
     },
     "jpk_wyslij_v7k": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    "jpk_dopytaj_status": {"okres": "str", "srodowisko": "str"},
     "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
     "kontrahent_gus_sprawdz": {"nip": "str", "srodowisko": "str?"},
     "kontrahent_vies_sprawdz": {"kod_vat": "str"},
@@ -220,7 +223,11 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "data",
         "odliczenie": "str",
         "proporcja": "str?",
+        "podstawa_czesciowego": "str?",
         "srodek_trwaly": "bool",
+        # Zaliczki idą do dekretu tak jak w oknie; bez nich zlecenie z kolejki pominęłoby ich rozliczenie.
+        "konto_zaliczek": "str?",
+        "zaliczki": "lista_int?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
@@ -235,6 +242,12 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kategoria_samochodu": "str?",
         "uzywany": "bool?",
         "uprawnienie_jednorazowe": "bool?",
+        # Pola z formularza przyjęcia i okna, które adapter przyjmuje obok odpisu. Bez nich zadanie gubi je po cichu,
+        # więc WNiP z odpisem jednorazowym zapisałby się jako zwykły składnik.
+        "rodzaj_stawki": "str?",
+        "potwierdzam_niemieszkalny": "bool?",
+        "rodzaj_skladnika": "str?",
+        "rodzaj_wnip": "str?",
     },
     "cit_stawka_potwierdz": {
         "okres_id": "int",

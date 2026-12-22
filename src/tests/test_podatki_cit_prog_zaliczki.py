@@ -52,7 +52,17 @@ def test_bez_progu_zaliczka_liczy_sie_jak_dotad() -> None:
     assert _zaliczka(podatek="900", zaplacono="0", prog=None).do_zaplaty == Decimal("900")
 
 
-def test_okno_progu_zaczyna_sie_od_daty_stanu_prawnego() -> None:
-    assert cit._prog_nie_wplacania(date(2026, 3, 17)) is None
-    assert cit._prog_nie_wplacania(date(2026, 3, 18)) == Decimal("1000")
+def test_okno_progu_zaczyna_sie_od_wejscia_w_zycie_ustawy_z_2017() -> None:
+    # Art. 25 ust. 18 wszedł w życie 1.01.2018 (ustawa z 27.10.2017, Dz.U. 2017 poz. 2175).
+    assert cit._prog_nie_wplacania(date(2017, 12, 31)) is None
+    assert cit._prog_nie_wplacania(date(2018, 1, 1)) == Decimal("1000")
+    assert cit._prog_nie_wplacania(date(2026, 3, 17)) == Decimal("1000")
     assert cit._prog_nie_wplacania(date(2026, 12, 31)) == Decimal("1000")
+
+
+def test_zaliczka_styczniowa_2026_800_zl_nie_idzie_do_wplaty() -> None:
+    # Zaliczka za styczeń 2026 r., podatek narastająco 800 zł, nic nie wpłacono: 800 ≤ 1000 zł, więc 0 zł do wpłaty.
+    # Przed poprawką prog dla 20.01.2026 był None i wpłata wynosiła 800 zł.
+    assert _zaliczka(
+        podatek="800", zaplacono="0", prog=cit._prog_nie_wplacania(date(2026, 1, 20))
+    ).do_zaplaty == Decimal("0")

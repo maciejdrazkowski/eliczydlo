@@ -21,7 +21,7 @@ from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import danina_solidarnosciowa, pit36_roczny, pit37
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
 
 #: Data „dzisiaj” dla zapisu informacji PIT-11 (programu nie wolno czytać zegara
 #: w testach). Musi być późniejsza niż każdy rok, za który wpisujemy PIT-11.
@@ -854,3 +854,37 @@ def test_wydruk_2026_nie_pokazuje_straty_bo_nie_pomniejsza_daniny():
     wydruk = danina_solidarnosciowa.formatuj_wydruk(_danina_do_wydruku(2026, "0", "5000"))
 
     assert "| Strata z lat" not in wydruk
+
+
+@pytest.fixture
+def conn_pelny_zus(tmp_path):
+    """Pełny ZUS właściciela 05 10 00 (emerytalne, rentowe, chorobowe, wypadkowe, podstawa 5 652,00 zł)
+    bez zbiegu tytułów, więc bez PIT-11. Fixture `conn` zakłada zbieg, dlatego osobna baza."""
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    zasiej_zus_wlasciciela(polaczenie, rok=2026)
+    yield polaczenie
+    polaczenie.close()
+
+
+def test_pelny_zus_z_wplatami_odlicza_skladki_przed_podstawa(conn_pelny_zus: sqlite3.Connection):
+    """Działalność 1 300 000 zł, pełny ZUS wpłacony za 12 miesięcy (C071#3).
+    Ręcznie, z podstawy 5 652,00 zł za miesiąc:
+    emerytalne 19,52 % = 1 103,27; rentowe 8 % = 452,16; chorobowe 2,45 % = 138,47;
+    wypadkowe 1,67 % = 94,39; razem za miesiąc 1 788,29 zł.
+    Odliczenie roku: 12 × 1 788,29 = 21 459,48 zł (wpłata każdego miesiąca w pełnej należnej).
+    Podstawa skali: 1 300 000 − 21 459,48 = 1 278 540,52, zaokrąglone do 1 278 541 zł.
+    Danina: (1 278 541 − 1 000 000) × 4 % = 11 141,64, zaokrąglone do 11 142 zł.
+    Składek nie wolno przyjąć jako zera ani odliczyć drugi raz od dochodu daniny."""
+    rok = 2026
+    _rok_dzialalnosci(conn_pelny_zus, rok, przychod="1300000.00")
+
+    dane = danina_solidarnosciowa.wylicz(conn_pelny_zus, rok)
+    wydruk = danina_solidarnosciowa.formatuj_wydruk(dane)
+
+    assert dane.forma == "skala"
+    assert dane.skladki_spoleczne_odliczone == Decimal("21459.48")
+    assert dane.podstawa_dzialalnosci == Decimal("1278541")
+    assert dane.danina_nalezna == Decimal("11142")
+    assert "| Składki społeczne z działalności odliczone w roku (art. 26 ust. 1 pkt 2 lit. a, zapłacone) | 21459.48 zł |" in wydruk
+    assert "przyjmuje je jako zero" not in wydruk

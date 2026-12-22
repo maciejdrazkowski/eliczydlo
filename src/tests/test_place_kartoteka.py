@@ -653,6 +653,28 @@ def _data_iso(rok: int, miesiac: int, dzien: int) -> str:
     return f"{rok:04d}-{miesiac:02d}-{dzien:02d}"
 
 
+def test_wlasciciel_bez_wypadkowego_nie_dolicza_sie_do_liczby_do_stopy(tmp_path, conn, kontekst):
+    # Jedna osoba na umowie o pracę z wypadkowym przez cały 2025 r. Właściciel JDG ma okres 2025 tylko ze składką
+    # zdrowotną i emerytalną bez wypadkowej, więc nie jest ubezpieczonym wypadkowo. Średnia: 12 osób w 12 miesiącach = 1.
+    # Stałe +1 za właściciela dawało 2.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _umowa(cfg, conn, kontekst, od="2025-01-01", do="2025-12-31")
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_C, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana="5652.00",
+        zakres_skladek=("chorobowe", "emerytalne", "rentowe", "zdrowotne"),
+    )
+    assert kartoteka.liczba_ubezpieczonych_do_stopy(conn, date(2027, 1, 15), dolicz_wlasciciela=True) == 1
+
+
 def _zlozenie_dra(conn, okres: str) -> None:
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "

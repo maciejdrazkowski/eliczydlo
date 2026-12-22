@@ -65,6 +65,7 @@ def _zbuduj_baze(
     status_vat: str = "czynny",
     czestotliwosc: str = "miesieczna",
     obowiazuje_od: date = date(2025, 1, 1),
+    wplaty_ryczaltu: str = "miesieczna",
 ):
     """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
     płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
@@ -82,6 +83,7 @@ def _zbuduj_baze(
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
     return cfg, conn
 
@@ -159,7 +161,8 @@ def _skoryguj(
     data_wpisu=date(2026, 3, 5),
     dzisiaj=DZISIAJ,
 ):
-    return uslugi_ryczalt.skoryguj_przychod(
+    # Te testy korygują wpis bez podziału punktu 4, więc korekta to dokładnie jeden wiersz.
+    (wiersz,) = uslugi_ryczalt.skoryguj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=id_wpisu,
@@ -169,6 +172,7 @@ def _skoryguj(
         data_wpisu=data_wpisu,
         dzisiaj=dzisiaj,
     )
+    return wiersz
 
 
 def _cel_w_pliku(sciezka) -> str:
@@ -1000,6 +1004,33 @@ def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
         conn.close()
 
 
+def test_formy_roku_liczy_miesiace_od_startu_dzialalnosci_a_nie_z_kpir(tmp_path):
+    # Liniowy do 30.06.2026, ryczałt od 1.07.2026, działalność od 14.07.2026. Rok 2026 nie ma wpisów KPiR (ewidencja
+    # ryczałtu go nie prowadzi), więc liczą się miesiące od startu: sam ryczałt. Start od 1.01.2026 dorzuca liniowy
+    # z pierwszego półrocza. Forma roku nie jest odmową, mimo braku KPiR.
+    from eliczydlo.podatki import pit36_roczny
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia) == {"ryczalt"}
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=date(2026, 1, 1)) == {
+            "liniowy",
+            "ryczalt",
+        }
+    finally:
+        conn.close()
+
+
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
     # Grudzień 2025 był na liniowym, więc 600 zł zapłacone 20.01.2026 nie wchodzi do ryczałtu 2026.
     # Z = 4 400 zł, połowa 2 200 zł. Składki społeczne 12 × 1 788,29 zł za 2026 r. (wszystkie miesiące na ryczałcie):
@@ -1027,30 +1058,62 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
 
 
 def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
-    # Przychód 10 000 zł z pkt 2b (12 %) i zero składki zdrowotnej: zaliczka 10 000 × 12 % = 1 200 zł
-    # (art. 21 ust. 1 ustawy o zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako
-    # `zaliczka_ryczaltu` (PPE), a nie PIT-36L. Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Przychód 10 000 zł z pkt 2b (12 %): zaliczka 10 000 × 12 % = 1 200 zł (art. 21 ust. 1 ustawy o
+    # zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako `zaliczka_ryczaltu` (PPE), a nie PIT-36L.
+    # Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Miesiąc to sierpień: fikstura zaczyna działalność 14.07.2026, a krok 6 miesiąca sprzed startu zostaje
+    # „Oczekuje” (`stan_miesiaca`, `poza_zakresem`). Składka zdrowotna za sierpień: 9 228,64 zł × 60 % = 5 537,18 zł,
+    # × 9 % = 498,35 zł (przychód narastająco 10 000 zł poniżej progu 60 000 zł, art. 81 ust. 2e-2f).
+    # Składki społeczne właściciela za sierpień, poza DRA: 1 788,29 zł (IV.37) + FP 2,45 % z 5 652 zł = 138,47 zł,
+    # razem 1 926,76 zł. Bez kartoteki ZUS właściciela ta pozycja nie ma kwoty, więc krok zostaje „Oczekuje”.
     from eliczydlo.uslugi import rozliczenie
 
     cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
     assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
 
     def krok_6() -> str:
-        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
         return next(k.status for k in stan.kroki if k.numer == 6)
 
-    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    _zdrowotna(conn, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota="498.35")
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 9, 25), okres="2026-08", kwota=Decimal("50")
     )
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota=Decimal("1200")
     )
     assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 9, 20),
+        okres="2026-08",
+        kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1926.76"),
+    )
+    assert krok_6() == "Zakończone"
+
+
+def test_zarejestrowano_liczy_wplate_zaliczki_ryczaltu(baza):
+    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 1 200 zł (art. 21 ust. 1).
+    # Wpłata 1 200 zł jako zaliczka ryczałtu (PPE) ma być w „Zarejestrowano” i w zapłaconym pozycji.
+    # Dawniej suma czytała wpłaty PIT-36L, więc zostawało 0,00 zł.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
@@ -1058,7 +1121,109 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
         okres="2026-03",
         kwota=Decimal("1200"),
     )
-    assert krok_6() == "Zakończone"
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 21))
+    pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert pozycja.zaplacono == Decimal("1200")
+    assert platnosci.zarejestrowano == Decimal("1200")
+
+
+def test_krok_6_kwartalnika_pokazuje_kwote_kwartalu_tylko_w_miesiacu_3(tmp_path):
+    # Ryczałt z wpłatami kwartalnymi (art. 21 ust. 1a), 2026 r. (działalność z 2026 r., więc bez kursu NBP).
+    # Pkt 1 = 17 %, po 1 000 zł przychodu w każdym miesiącu I kwartału: 3 × 170,00 zł = 510,00 zł.
+    # Miesiące 1 i 2 nie mają zobowiązania, zdanie informacyjne to mówi. W marcu: kwota kwartału, termin
+    # 20.04.2026 i tytuł PPE 26K01. Wpłata 200 zł zostawia 310 zł, a kod QR niesie ten tytuł kwartalny.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        styczen = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
+        assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU for p in styczen.pozycje)
+        assert any("miesięcu 3" in zdanie for zdanie in styczen.informacje)
+
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.termin == "2026-04-20"
+        assert pozycja.tytul_przelewu.startswith("PPE 26K01")
+
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 4, 15),
+            okres="2026-03",
+            kwota=Decimal("200"),
+        )
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("310")
+        assert "PPE 26K01" in kod.lancuch
+    finally:
+        conn.close()
+
+
+def test_krok_6_kwartalnika_wplata_na_styczen_liczy_sie_w_marcu(tmp_path):
+    # Ryczałt kwartalny, 2026 r. (działalność z 2026 r., bez kursu NBP). Pkt 1 = 17 %, po 1 000 zł w każdym miesiącu
+    # I kwartału: 3 × 170,00 zł = 510,00 zł. Wpłata 300 zł zapisana na styczeń (jeden wpis na dowolny miesiąc kwartału).
+    # W marcu pozycja ma zapłacone 300 zł, a kod QR niesie resztkę 510 - 300 = 210 zł.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = _zbuduj_baze(tmp_path, wplaty_ryczaltu="kwartalna")
+    try:
+        for m in (1, 2, 3):
+            _dodaj(conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            data_wplaty=date(2026, 2, 15),
+            okres="2026-01",
+            kwota=Decimal("300"),
+        )
+        marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+        pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+        assert pozycja.kwota == Decimal("510")
+        assert pozycja.zaplacono == Decimal("300")
+        kod = uslugi_przelew_qr.generuj(
+            cfg,
+            conn,
+            "2026-03",
+            wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            kontekst=kontekst_testowy("kod QR ryczaltu kwartalnego, wplata na styczen"),
+            dzisiaj=date(2026, 4, 10),
+        )
+        assert kod.kwota == Decimal("210")
+    finally:
+        conn.close()
+
+
+def test_kod_qr_zaliczki_ryczaltu_miesiecznej_niesie_symbol_ppe_i_kwote_kroku_6(baza):
+    # Ta sama baza co krok 6: 10 000 zł z pkt 2b (12 %) w sierpniu 2026 r. daje zaliczkę 1 200 zł. Symbol
+    # zaliczki ryczałtu w mikrorachunku to PPE (wykaz MF), więc tytuł kodu to „PPE 26M08 / NIP nip”, a kwota ta
+    # sama co w kroku 6, bo kod bierze kwotę z tej samej pozycji.
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    cfg, conn = baza
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    kod = uslugi_przelew_qr.generuj(
+        cfg,
+        conn,
+        "2026-08",
+        wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        kontekst=kontekst_testowy("kod QR ryczaltu miesiecznego"),
+        dzisiaj=date(2026, 9, 10),
+    )
+    assert kod.kwota == Decimal("1200")
+    assert kod.tytul == f"PPE 26M08 / NIP {cfg.firma_nip}"
 
 
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
@@ -1077,7 +1242,10 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     assert "'ryczalt'" in pit.instrukcja_rachunku
     assert "'ryczalt'" in skladka.instrukcja_rachunku
     assert vat.kwota_dec == Decimal("230.00")
-    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
+    # Suma bez PIT i składki nie jest pełna: program nazywa brakujące kwoty zamiast pokazać sam VAT.
+    assert dane.do_zaplaty_razem_dec is None
+    assert "suma niepełna" in dane.do_zaplaty_razem
+    assert "PIT, składka zdrowotna" in dane.do_zaplaty_razem
 
 
 def _zaplacona_skladka_lipca(conn) -> None:
@@ -1227,6 +1395,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         punkt="4",
         stawka_procent="8.5",
         korygowany_id=None,
+        zdjeto_z_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
         dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),

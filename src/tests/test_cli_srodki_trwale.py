@@ -549,3 +549,55 @@ def test_drogi_samochod_bez_kategorii_nie_wchodzi_do_ewidencji(repo, capsys):
     )
     assert kod == 1
     assert "Podaj kategorię samochodu" in capsys.readouterr().out
+
+
+def test_pomoc_calego_programu_sie_buduje():
+    # Pomoc argparse jest formatowana operatorem `%`, a parser buduje się w całości przy każdym wywołaniu.
+    # Pojedynczy `%` w jakimkolwiek tekście pomocy zrywa budowę, więc każde polecenie kończy się wyjątkiem,
+    # a nie tylko to, którego pomoc jest zepsuta. Test pada przed poprawką i przechodzi po niej.
+    with pytest.raises(SystemExit) as koniec:
+        main(["--help"])
+    assert koniec.value.code == 0
+
+
+def test_pomoc_potwierdzenia_placowki_podaje_procent_wykazu(repo, capsys):
+    # Przed poprawką `%` w „2,5 %)” był niepoprawnym znakiem formatu i przy budowie parsera
+    # wyjątek. Po poprawce tekst pokazuje procent, a stawka 0.025 jest podana jako liczba w poleceniu.
+    with pytest.raises(SystemExit) as koniec:
+        _uruchom(repo, "kpir", "srodek-trwaly", "przyjmij", "--help")
+    assert koniec.value.code == 0
+    tekst = " ".join(capsys.readouterr().out.split())
+    assert "Wykaz 2,5 %): potwierdzam" in tekst
+    assert "0.025 podanej wprost" in tekst
+    assert "--potwierdzam-placowke" in tekst
+
+
+def test_wiersz_110_bez_potwierdzenia_odmawia_odpisu_a_uzupelnij_go_zdejmuje(repo, capsys):
+    # Wiersz sprzed migracji 0351: przyjęty pod 491, potem symbol zmieniony na 110 w bazie. Bez potwierdzenia
+    # odpis nie wchodzi do KPiR, a komunikat podaje polecenie, które potwierdzenie składa.
+    _remanent(repo)
+    assert _uruchom(
+        repo, "kpir", "srodek-trwaly", "przyjmij",
+        "--nazwa", "Placówka", "--kst", "491", "--data", "2026-07-15", "--wartosc", "500000", "--stawka", "0.025",
+    ) == 0
+    capsys.readouterr()
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = 1")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08") == 1
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie and "--potwierdzam-placowke" in wyjscie
+
+    assert _uruchom(
+        repo, "srodki-trwale", "uzupelnij", "--id", "1", "--rok-eksportu", "2026", "--potwierdzam-placowke",
+    ) == 0
+    capsys.readouterr()
+
+    # Ręcznie: 500 000 zł × 2,5 % = 12 500,00 zł rocznie, 1 041,67 zł miesięcznie.
+    assert _uruchom(repo, "kpir", "srodek-trwaly", "odpis", "--id", "1", "--miesiac", "2026-08") == 0
+    kpir = _wiersze_csv(repo / "dane/eksport/kpir-2026.csv")
+    assert [w for w in kpir if w["Pozostałe wydatki"] == "1041.67"]

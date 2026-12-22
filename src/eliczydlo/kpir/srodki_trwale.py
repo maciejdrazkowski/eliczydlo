@@ -116,6 +116,44 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+def _placowka_opiekunczo_wychowawcza(kst: str) -> bool:
+    """KST 110 z Wykazu (2,5 %): budynki placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki
+    medycznej. Jedyny symbol 11x, który jest amortyzowany."""
+    return kst_slownik.symbol_wykazu(kst).startswith("110")
+
+
+def _wymaga_potwierdzenia_placowki(kst: str, rodzaj_skladnika: str | None) -> bool:
+    """KST 110 (nie WNiP) nie dostaje odpisu bez potwierdzenia placówki: sam symbol nie rozstrzyga, czy budynek
+    jest placówką. Ta jedna reguła stoi przy przyjęciu, uzupełnieniu i odpisie, żeby nie rozjechały się trzy miejsca."""
+    return rodzaj_skladnika != "wnip" and _placowka_opiekunczo_wychowawcza(kst)
+
+
+def _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id: int, kst: str) -> str:
+    return (
+        f"KŚT {kst} dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+        "medycznej (Wykaz, 2,5 %). Odpisu nie liczy się, dopóki nie potwierdzisz, że składnik należy do takiej "
+        f"placówki. Potwierdź poleceniem `srodki-trwale uzupelnij --id {srodek_trwaly_id} --rok-eksportu RRRR "
+        "--potwierdzam-placowke`, w oknie „Uzupełnij kartotekę” albo na stronie środków trwałych, a potem "
+        "zaksieguj odpis."
+    )
+
+
+def kst_nieamortyzowany(kst: str) -> bool:
+    """Budynki i lokale mieszkalne (KST 11x poza 110, 122) nie podlegają amortyzacji (art. 22c pkt 2
+    ustawy o PIT). Program nie przyjmuje ich do ewidencji i nie liczy dla nich odpisu, nawet
+    przy jawnie podanej stawce. KST 110 jest amortyzowany (Wykaz, 2,5 %), tylko przy potwierdzeniu placówki."""
+    symbol = kst_slownik.symbol_wykazu(kst)
+    return symbol.startswith(("11", "122")) and not _placowka_opiekunczo_wychowawcza(kst)
+
+
+def _komunikat_nieamortyzowany(kst: str) -> str:
+    return (
+        f"KŚT {kst} to budynek albo lokal mieszkalny. Taki składnik nie podlega amortyzacji "
+        "(art. 22c pkt 2 ustawy o podatku dochodowym), więc nie przyjmuje się go do ewidencji "
+        "i nie liczy się dla niego odpisu. Koszt ujmij zgodnie z przepisami, a nie jako odpis."
+    )
+
+
 #: Rodzaje stawki podanej wprost przy przyjęciu (migracja 0318): `obnizona` to stawka niższa
 #: od Wykazu (art. 22i ust. 5), `indywidualna` to stawka art. 22j. Bez podania stawka jest
 #: z Wykazu albo, dla składnika sprzed migracji, oceniana po wartości.
@@ -192,17 +230,37 @@ def _sprawdz_stawke_wykazu(
 
 
 def _sprawdz_potwierdzenie_niemieszkalny(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool) -> None:
-    """Grupa 1 KŚT to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne,
-    a symbol KŚT tego nie mówi (Wykaz zna budynki i lokale niemieszkalne, pozycje 10 i 121). Program
-    nie zgaduje, więc bez potwierdzenia odmawia."""
-    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1":
+    """Grupa 1 KST to budynki i lokale. Art. 22c pkt 2 wyłącza z amortyzacji budynki i lokale mieszkalne.
+    Symbole 11x i 122 mówią, że są mieszkalne, więc odmawia ich wcześniej `kst_nieamortyzowany`. Tutaj
+    trafiają pozostałe symbole grupy 1 (np. 10, 121), a symbol nie rozstrzyga o mieszkalności tego konkretnego
+    budynku, więc program nie zgaduje i bez potwierdzenia odmawia. KST 110 ma własne potwierdzenie."""
+    if rodzaj_skladnika == "wnip" or potwierdzam or _grupa(kst) != "1" or _placowka_opiekunczo_wychowawcza(kst):
         return
     raise KpirError(
         "Budynki i lokale amortyzuje się tylko wtedy, gdy nie są mieszkalne (art. 22c pkt 2 ustawy o PIT). "
-        "Symbol KŚT tego nie mówi: potwierdź, że składnik nie jest budynkiem ani lokalem mieszkalnym "
-        "(--potwierdzam-niemieszkalny).",
+        f"Symbol KST {kst!r} nie rozstrzyga, czy ten składnik jest mieszkalny: potwierdź, że nie jest budynkiem "
+        "ani lokalem mieszkalnym (--potwierdzam-niemieszkalny).",
         kod="kpir.budynek_bez_potwierdzenia",
     )
+
+
+def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potwierdzam: bool, stawka: Decimal) -> None:
+    """KST 110 (Wykaz, 2,5 %): budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki
+    medycznej, z załącznika nr 1. Symbol tego nie mówi, więc program wymaga potwierdzenia i stawki 2,5 % podanej wprost."""
+    if not _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika):
+        return
+    if stawka != Decimal("0.025"):
+        raise KpirError(
+            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
+            kod="kpir.placowka_stawka",
+        )
+    if not potwierdzam:
+        raise KpirError(
+            "KST 110 dotyczy budynków placówek opiekuńczo-wychowawczych i domów opieki społecznej bez opieki "
+            "medycznej z załącznika nr 1 do ustawy o PIT. Symbol tego nie mówi: potwierdź, że składnik jest "
+            "budynkiem takiej placówki (--potwierdzam-placowke).",
+            kod="kpir.placowka_bez_potwierdzenia",
+        )
 
 
 def przyjmij_srodek_trwaly(
@@ -226,11 +284,15 @@ def przyjmij_srodek_trwaly(
     rodzaj_stawki: str | None = None,
     kurs_euro: Decimal | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> int:
     """Przyjmuje środek trwały albo WNiP do ewidencji.
 
-    `potwierdzam_niemieszkalny`: składnik z grupy 1 KŚT (budynki i lokale) przyjmuje się tylko,
+    `potwierdzam_niemieszkalny`: składnik z grupy 1 KST (budynki i lokale) przyjmuje się tylko,
     gdy podatnik potwierdzi, że nie jest to budynek ani lokal mieszkalny (art. 22c pkt 2).
+
+    `potwierdzam_placowke`: KST 110 (placówka opiekuńczo-wychowawcza) przyjmuje się ze stawką 2,5 % podaną
+    wprost, gdy podatnik potwierdzi, że budynek należy do placówki z załącznika nr 1.
 
     `kurs_euro`: średni kurs euro z art. 22k ust. 12 (dzień roboczy października roku
     poprzedzającego przyjęcie). Wymagany przy metodzie jednorazowej, bo od niego zależy
@@ -256,6 +318,8 @@ def przyjmij_srodek_trwaly(
     ale nigdy kosztem zmyślenia daty w deklaracji."""
     if wartosc_poczatkowa <= 0:
         raise ValueError("Wartość początkowa musi być dodatnia.")
+    if kst_nieamortyzowany(kst):
+        raise KpirError(_komunikat_nieamortyzowany(kst), kod="kpir.kst_nieamortyzowany")
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
     if metoda not in METODY_AMORTYZACJI:
         raise ValueError(
@@ -332,6 +396,7 @@ def przyjmij_srodek_trwaly(
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
     _sprawdz_stawke_wykazu(kst, data_przyjecia, stawka_amortyzacji_roczna, stawka, metoda, uzywany, rodzaj_skladnika)
     _sprawdz_potwierdzenie_niemieszkalny(kst, rodzaj_skladnika, potwierdzam_niemieszkalny)
+    _sprawdz_potwierdzenie_placowki(kst, rodzaj_skladnika, potwierdzam_placowke, stawka)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
@@ -360,8 +425,8 @@ def przyjmij_srodek_trwaly(
                 nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna,
                 rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia,
                 faktura_zakupu_id, metoda_amortyzacji, kategoria_samochodu, uzywany, rodzaj_wnip,
-                rodzaj_stawki
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                rodzaj_stawki, potwierdzenie_placowki
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nazwa,
@@ -379,6 +444,7 @@ def przyjmij_srodek_trwaly(
                 int(uzywany),
                 rodzaj_wnip,
                 rodzaj_stawki,
+                1 if potwierdzam_placowke and _wymaga_potwierdzenia_placowki(kst, rodzaj_skladnika) else None,
             ),
         )
         srodek_id = db.wymagany_lastrowid(cur)
@@ -678,6 +744,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> None:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez
     `JPK_ST(1)` (środki przyjęte przed migracją 0022 mają je puste, bo ewidencja ich
@@ -689,6 +756,10 @@ def uzupelnij_dane_jpk_st(
     stoją już zaksięgowane odpisy, a ich cicha zmiana rozjechałaby
     księgę z ewidencją. Wydatki na nabycie nie są wartścią początkową: `0`
     znaczy „nic nie wydano” (darowizna), a brak wpisu wykaz odmawia.
+
+    `potwierdzam_placowke` zapisuje potwierdzenie placówki dla KST 110 (migracja 0351). Bez niego
+    odpis tego składnika jest odmową. Dla innego symbolu i dla WNiP program odmawia, bo potwierdzenie
+    nie ma tam znaczenia, a zapisany znacznik zmyliłby odczyt.
 
     Każda zmiana idzie do dziennika ze stanem PRZED i PO: uzupełnienie
     danych deklaracji po fakcie musi zostawiać ślad, kto i kiedy je
@@ -705,7 +776,7 @@ def uzupelnij_dane_jpk_st(
     if wydatki_nabycia is not None and wydatki_nabycia < 0:
         raise ValueError("Wydatki na nabycie nie mogą być ujemne.")
 
-    zmiany: dict[str, str | None] = {}
+    zmiany: dict[str, str | int | None] = {}
     if rodzaj_skladnika is not None:
         zmiany["rodzaj_skladnika"] = rodzaj_skladnika
     if data_nabycia is not None:
@@ -716,18 +787,30 @@ def uzupelnij_dane_jpk_st(
         zmiany["dokument_przyjecia"] = dokument_przyjecia
     if wydatki_nabycia is not None:
         zmiany["wydatki_nabycia"] = str(wydatki_nabycia)
+    if potwierdzam_placowke:
+        zmiany["potwierdzenie_placowki"] = 1
     if not zmiany:
         raise ValueError("Nie podano żadnej danej do uzupełnienia.")
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         przed = conn.execute(
-            "SELECT rodzaj_skladnika, data_nabycia, sposob_nabycia, dokument_przyjecia, wydatki_nabycia "
+            "SELECT kst, stawka_amortyzacji_roczna, rodzaj_skladnika, data_nabycia, sposob_nabycia, "
+            "dokument_przyjecia, wydatki_nabycia, potwierdzenie_placowki "
             "FROM srodek_trwaly WHERE id = ?",
             (srodek_trwaly_id,),
         ).fetchone()
         if przed is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if potwierdzam_placowke:
+            if not _wymaga_potwierdzenia_placowki(przed["kst"], przed["rodzaj_skladnika"]):
+                raise KpirError(
+                    f"Potwierdzenie placówki dotyczy wyłącznie KŚT 110 (nie WNiP), a środek ma KŚT {przed['kst']!r}.",
+                    kod="kpir.placowka_nie_110",
+                )
+            _sprawdz_potwierdzenie_placowki(
+                przed["kst"], przed["rodzaj_skladnika"], True, Decimal(przed["stawka_amortyzacji_roczna"])
+            )
         if rodzaj_skladnika is not None and przed["rodzaj_skladnika"] not in (None, rodzaj_skladnika):
             # Od rodzaju zależy okres i zasady odpisów, a odpisy mogły już wejść do księgi.
             raise KpirError(
@@ -777,6 +860,13 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
         ).fetchone()
         if srodek is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if kst_nieamortyzowany(srodek["kst"]):
+            raise KpirError(_komunikat_nieamortyzowany(srodek["kst"]), kod="kpir.kst_nieamortyzowany")
+        if _wymaga_potwierdzenia_placowki(srodek["kst"], srodek["rodzaj_skladnika"]) and srodek["potwierdzenie_placowki"] is None:
+            raise KpirError(
+                _komunikat_brak_potwierdzenia_placowki(srodek_trwaly_id, srodek["kst"]),
+                kod="kpir.placowka_bez_potwierdzenia",
+            )
 
         pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
         if podatki_profil.odpis_zawieszony(conn, pierwszy_dzien):
@@ -1637,6 +1727,16 @@ def _miesiace_planu(
         if miesiac_str in zaksiegowane_zbior or not podatki_profil.odpis_zawieszony(conn, date(r, m, 1)):
             yield miesiac_str
         r, m = _nastepny_miesiac(r, m)
+
+
+def da_sie_zaksiegowac_odpis(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy odpis za `miesiac` ('YYYY-MM') da się jeszcze zaksięgować: rok ma remanent początkowy (jest prowadzony
+    w KPiR) i miesiąc jest otwarty. To te same warunki, na których `odpis` odmawia (`wymagaj_remanent`,
+    `wymagaj_miesiac_otwarty`). Rata, dla której warunek nie zachodzi, nie wróci do księgi. Koniec KPiR
+    (zakończenie, przekształcenie) tej funkcji nie zna: bierze go wołający przez `podatki.cit.koniec_kpir`."""
+    return kpir_model.czy_remanent_istnieje(conn, int(miesiac[:4]), "poczatkowy") and not kpir_model.czy_miesiac_zamkniety(
+        conn, miesiac
+    )
 
 
 def plan_odpisow(conn: sqlite3.Connection, srodek_trwaly_id: int) -> tuple[PozycjaPlanuOdpisow, ...]:

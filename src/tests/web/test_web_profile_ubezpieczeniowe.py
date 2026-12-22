@@ -418,7 +418,7 @@ def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji,
     okres_id = _id_okresu(ustawienia)
     dane = {"csrf": csrf_sesji, "okres_id": str(okres_id), "obowiazuje_do": "2026-06-30"}
     odp = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z"})
-    assert "Zamknięto okres ubezpieczenia" in odp.text, odp.text
+    assert "Ustawiono koniec okresu ubezpieczenia" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT obowiazuje_do FROM okres_ubezpieczenia") == [("2026-06-30",)]
     assert liczba_dziennika(ustawienia, "okres_ubezpieczenia_zamkniety") == 1
     drugi = klient.post(f"{URL}/okres-zamknij", data={**dane, "token_operacji": TOKEN + "z2"})
@@ -485,7 +485,7 @@ def test_popraw_podstawe_okresu_zapisuje_kwote_i_odmawia_dla_mzp(klient, konto, 
         f"{URL}/okres-zamknij",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "x", "okres_id": str(okres_id), "obowiazuje_do": "2026-12-31"},
     )
-    assert "Zamknięto okres ubezpieczenia" in zamkniecie.text, zamkniecie.text
+    assert "Ustawiono koniec okresu ubezpieczenia" in zamkniecie.text, zamkniecie.text
     _okres(klient, csrf_sesji, _id_osoby(ustawienia), token=TOKEN + "o2", kod_tytulu="05 90 00", obowiazuje_od="2027-01-01", bez_konca="1", obowiazuje_do="")
     okres_mzp = wiersze(ustawienia, "SELECT id FROM okres_ubezpieczenia WHERE kod_tytulu = '059000'")
     assert okres_mzp, "okres Małego ZUS Plus nie zapisany"

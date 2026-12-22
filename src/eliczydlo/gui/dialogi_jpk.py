@@ -95,6 +95,10 @@ class PotwierdzenieWysylkiJPKDialog(OknoPotwierdzenia):
         z_deklaracja: bool = True,
     ) -> None:
         skutki = f"Okres: {okres}\n"
+        if dane.cel_zlozenia == 2:
+            # CelZlozenia 2 to korekta pliku złożonego wcześniej za ten okres: urząd zastępuje nim tamten
+            # plik, więc to ma być widoczne przed kliknięciem, a nie dopiero w UPO.
+            skutki += "To jest KOREKTA (CelZlozenia 2): plik zastąpi wcześniej złożony za ten okres.\n"
         if z_deklaracja:
             skutki += (
                 f"Podatek należny (P_38): {formatuj_kwote(dane.p_38_podatek_nalezny)} zł\n"

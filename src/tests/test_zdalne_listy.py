@@ -36,7 +36,8 @@ from eliczydlo.klienci.zdalne import (
     ZASTEPOWANE_ZDALNIE,
     rodzaj_wywolania,
 )
-from tests.klasyfikator_mutujacych import POLECENIA, funkcje_mutujace_adaptera
+from tests import klasyfikator_mutujacych
+from tests.klasyfikator_mutujacych import POLECENIA, _otwiera_do_zapisu, funkcje_mutujace_adaptera
 from tests.test_architektura import PACKAGE_ROOT, _parsuj
 
 MODULY_POLECEN = {"eliczydlo.gui.polecenia", "eliczydlo.klienci.polecenia"}
@@ -52,6 +53,8 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
+        # Ustanie wyłączenia zapisuje WDT w JPK_V7M i VAT-UE, więc jest w ZAPISY i w WYMAGAJA_POTWIERDZENIA.
+        "ustanie_wylaczenia",
         "ustaw_dane_samochodu",
         "dodaj_rachunek",
         "dodaj_strate",
@@ -158,6 +161,7 @@ ZAPISY_OKNA = frozenset(
         "usun_nieobecnosc_listy_plac",
         "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
+        "uzupelnij_dowod_dekretu",
     }
 )
 
@@ -333,10 +337,19 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 108
+    assert len(ZAPISY_OKNA) == 111
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+
+
+def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
+    # Serwer przyjmuje zapis tylko z listy `ZAPISY`, a z potwierdzeniem tylko z `WYMAGAJA_POTWIERDZENIA`.
+    # Brak którejkolwiek oznaczałby odmowę serwera albo zapis bez zgody, więc sprawdzamy obie.
+    assert "ustanie_wylaczenia" in ZAPISY
+    assert "ustanie_wylaczenia" in zdalne.WYMAGAJA_POTWIERDZENIA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_SERWERA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
 
 
 def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
@@ -458,6 +471,7 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
         ("pobierz_dane_pulpitu", "odczyt_lokalny"),
         ("wydruk_kontrolny_dra_kedu", "odczyt_lokalny"),
         ("pobierz_stan_kopii", "odczyt_serwera"),
+        ("dane_zgloszenia_osoby_stan", "odczyt_lokalny"),
         ("pobierz_dane_firmy", "odczyt_serwera"),
         ("zamknij_rok", "zapis"),
         ("wystaw_fakture_z_formularza", "zapis"),
@@ -515,3 +529,69 @@ def test_skrzynka_bez_sieci_ma_wariant_z_kopii():
     assert "pobierz_skrzynke_pracy_z_kopii" not in ODCZYTY_SERWERA
     assert rodzaj_wywolania("pobierz_skrzynke_pracy_z_kopii") == "odczyt_lokalny"
     assert rodzaj_wywolania("pobierz_skrzynke_pracy") == "odczyt_serwera"
+
+
+# --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------
+
+
+@pytest.mark.parametrize("tryb", ["x", "xb"])
+def test_klasyfikator_widzi_zapis_w_trybie_wylacznego_tworzenia(tryb):
+    """`open("xb")` tworzy plik i nigdy go nie nadpisuje, ale to nadal zapis (`polecenia.py`, `_zapisz_kopie_wyciagu`)."""
+    funkcja = ast.parse(f'def zapisz(p, t):\n    with p.open("{tryb}") as plik:\n        plik.write(t)\n').body[0]
+    assert _otwiera_do_zapisu(funkcja)
+
+
+def test_adapter_mutuje_przez_prywatny_pomocnik_piszacy_plik(tmp_path, monkeypatch):
+    """Adapter sam nie pisze, tylko woła prywatny pomocnik `_zapisz`, który otwiera plik do zapisu.
+    Klasyfikator liczy taki adapter jako mutujący; odczyt bez zapisu w pomocniku zostaje poza zbiorem."""
+    polecenia = tmp_path / "polecenia.py"
+    polecenia.write_text(
+        "def _zapisz(sciezka, tresc):\n"
+        "    with sciezka.open('wb') as plik:\n"
+        "        plik.write(tresc)\n"
+        "\n\n"
+        "def zapisz_wyciag(sciezka, tresc):\n"
+        "    _zapisz(sciezka, tresc)\n"
+        "\n\n"
+        "def czytaj_wyciag(sciezka):\n"
+        "    return sciezka.read_bytes()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(klasyfikator_mutujacych, "POLECENIA", polecenia)
+
+    wynik = funkcje_mutujace_adaptera()
+
+    assert "zapisz_wyciag" in wynik
+    assert "czytaj_wyciag" not in wynik
+
+
+# --- klasyfikator: węzeł osiągalny płyciej po wcześniejszym sprawdzeniu głębiej ------------------
+
+
+def _klasyfikuj_syntetyczny(monkeypatch, zrodlo: str) -> bool:
+    drzewo = ast.parse(zrodlo)
+    funkcje = {n.name: n for n in drzewo.body if isinstance(n, ast.FunctionDef)}
+    monkeypatch.setattr(klasyfikator_mutujacych, "_parsuj", lambda sciezka: drzewo)
+    monkeypatch.setattr(klasyfikator_mutujacych, "_funkcje_modulu", lambda modul: funkcje)
+    return klasyfikator_mutujacych._mutuje("eliczydlo.syntetyczny", "s", {("eliczydlo.syntetyczny", "zapisz")})
+
+
+def test_klasyfikator_przeglada_wezel_ponownie_gdy_osiagalny_plyciej(monkeypatch):
+    # s woła a (głębokość 1), a woła h na głębokości 2, gdzie nie schodzi do zapisz. Potem s woła h
+    # bezpośrednio (głębokość 1) i ma zejść do zapisz (głębokość 2). Ręcznie: s -> h -> zapisz to dwa
+    # kroki, więc s mutuje. Bez poprawki h jest zapamiętany z głębokości 2 i zwraca False.
+    zrodlo = (
+        "def s():\n    a()\n    h()\n"
+        "def a():\n    h()\n"
+        "def h():\n    zapisz()\n"
+        "def zapisz():\n    pass\n"
+    )
+    assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo) is True
+    # Kontrola: s -> a -> h -> zapisz ma trzy kroki, czyli poza limitem głębokości, więc nadal False.
+    zrodlo_poza_limitem = (
+        "def s():\n    a()\n"
+        "def a():\n    h()\n"
+        "def h():\n    zapisz()\n"
+        "def zapisz():\n    pass\n"
+    )
+    assert _klasyfikuj_syntetyczny(monkeypatch, zrodlo_poza_limitem) is False

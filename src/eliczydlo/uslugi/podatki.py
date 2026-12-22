@@ -39,7 +39,10 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
-from eliczydlo.uslugi.okres_dzialalnosci import sprawdz_okres_w_zakresie_dzialalnosci
+from eliczydlo.uslugi.okres_dzialalnosci import (
+    sprawdz_okres_nie_po_zakonczeniu,
+    sprawdz_okres_w_zakresie_dzialalnosci,
+)
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
@@ -79,13 +82,13 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -280,6 +283,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac_docelowy)
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
@@ -345,8 +349,12 @@ def tytul_zaliczki_pit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, 
     funkcji QR i krok 6 mogłyby złożyć tytuł różnie."""
     symbol = symbol_zaliczki_pit(cfg, conn, okres)
     rok, miesiac = int(okres[:4]), int(okres[5:7])
+    # Sposób zaliczek rozstrzyga ten sam dzień co forma (`dzien_profilu_w_okresie`), więc miesiąc startu
+    # w połowie miesiąca bierze profil z dnia startu, jak `zaliczka_platna_za_okres` i krok 6.
     kwartalna = (
-        podatki_zaliczki_sposob.sposob_na_dzien(conn, date(rok, miesiac, 1))
+        podatki_zaliczki_sposob.sposob_na_dzien(
+            conn, podatki_profil.dzien_profilu_w_okresie(okres, cfg.data_rozpoczecia)
+        )
         == podatki_zaliczki_sposob.SPOSOB_KWARTALNE
     )
     return podatki_mikrorachunek.tytul_zaliczki(
@@ -394,6 +402,23 @@ class DaneEwidencjiWplat:
     okresy: tuple[tuple[int, str], ...] = ()
 
 
+def _placi_cit(conn: sqlite3.Connection, cfg: Konfiguracja) -> bool:
+    """Czy podmiot płaci CIT, czyli prowadzi księgi handlowe. Ten sam napis, co rozgałęzienie w `uslugi.cit`."""
+    return cfg.rodzaj_ksiegi == uslugi_cit.RODZAJ_KSIEGI_CIT
+
+
+def _ryczalt_ma_wpisy(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy `rok` ma przychód w ewidencji ryczałtu. Rok na ryczałcie nie prowadzi KPiR, więc jego przychody
+    są tylko tutaj i rok bez KPiR nie jest pusty, dopóki ta ewidencja ma wpis."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM ryczalt_przychod WHERE korygowany_id IS NULL AND data_uzyskania BETWEEN ? AND ? LIMIT 1",
+            (date(rok, 1, 1).isoformat(), date(rok, 12, 31).isoformat()),
+        ).fetchone()
+        is not None
+    )
+
+
 def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy w `rok` obowiązywał profil z formą ryczałtu (choćby część roku)."""
     poczatek, koniec = date(rok, 1, 1), date(rok, 12, 31)
@@ -405,10 +430,12 @@ def _ryczalt_w_roku(conn: sqlite3.Connection, rok: int) -> bool:
     )
 
 
-def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy `okres` (RRRR-MM) ma profil ryczałtu na swój pierwszy dzień. Ten sam predykat, którym
+def _miesiac_na_ryczalcie(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> bool:
+    """Czy `okres` (RRRR-MM) ma profil ryczałtu w dniu, którym rozstrzyga się forma miesiąca
+    (`dzien_profilu_w_okresie`: pierwszy dzień, a w miesiącu startu dzień startu). Ten sam predykat, którym
     PIT-28 odmawia zaliczki PIT za miesiąc na ryczałcie (`ryczalt._zaliczki_pit_na_ryczalcie`)."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date(int(okres[:4]), int(okres[5:7]), 1))
+    dzien = podatki_profil.dzien_profilu_w_okresie(okres, od_dzialalnosci)
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
     return profil is not None and profil.forma_opodatkowania == "ryczalt"
 
 
@@ -465,7 +492,10 @@ def dane_ewidencji_wplat(
                 rodzaj_nazwa=w.rodzaj_nazwa,
                 uwagi=w.uwagi or "",
                 kwota_dec=w.kwota,
-                przeklasyfikowalna=w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT and _miesiac_na_ryczalcie(conn, w.okres),
+                przeklasyfikowalna=(
+                    w.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT
+                    and _miesiac_na_ryczalcie(conn, w.okres, cfg.data_rozpoczecia)
+                ),
                 okres_obrotowy=okres_opis,
                 wymaga_okresu=wymaga,
             )
@@ -479,10 +509,13 @@ def dane_ewidencji_wplat(
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
         # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
         # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
+        # Zaliczka CIT jest w formularzu tylko dla podmiotu, który ją płaci (księgi handlowe, `uslugi.cit`).
+        # Pole „Okres obrotowy (zaliczka CIT)” ma wtedy rodzaj, do którego się odnosi, a JDG go nie widzi.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (
                 *rodzaje_do_podsumowania,
+                *((wplaty.RODZAJ_ZALICZKA_CIT,) if rodzaj is None and _placi_cit(conn, cfg) else ()),
                 *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
             )
@@ -863,7 +896,8 @@ def _zeznanie_obejmujace_wplate(
     Każdy rodzaj liczy się do innego zeznania, zgodnie z sumami w `podatki/wplaty.py`.
     Składka zdrowotna odlicza się kasowo w roku daty wpłaty, w PIT-36L i w PIT-28 (zeznanie
     skalowe jej nie odlicza). Zaliczka PIT liczy się per okres w roku okresu i wchodzi do
-    PIT-36L, PIT-36 albo PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
+    PIT-36L, PIT-36 albo PIT-28. Zaliczka ryczałtu (poz. 236 PIT-28) liczy się per okres w roku okresu
+    i wchodzi tylko do PIT-28. Zaliczka CIT liczy się per okres w roku początku okresu
     obrotowego i wchodzi do CIT-8. VAT i DRA nie wchodzą do żadnego zeznania rocznego.
     `okres` musi być już sprawdzony przez `wplaty.sprawdz_okres`. Zaliczka CIT z podanym
     `okres_obrotowy_id` idzie do roku tego okresu (miesiąc graniczny), a bez niego do roku okresu,
@@ -883,6 +917,9 @@ def _zeznanie_obejmujace_wplate(
             (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
             (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
         )
+    elif rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU:
+        rok = int(okres[:4])
+        kandydaci = ((zlozenia_model.WARUNEK_PIT28, "PIT-28"),)
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
         # Zaliczka za miesiąc graniczny idzie do roku okresu, który właściciel wskazał; bez
         # wskazania pierwszy dzień miesiąca, jak dla każdego miesiąca w jednym okresie.
@@ -1118,7 +1155,7 @@ def przeklasyfikuj_zaliczke_na_ryczalt(
                 f"Wpłata {id_wplaty} ma rodzaj „{wplata.rodzaj}”. Zmienić można tylko zaliczkę PIT na zaliczkę ryczałtu.",
                 kod="podatki.przeklasyfikowanie_rodzaju",
             )
-        if not _miesiac_na_ryczalcie(conn, wplata.okres):
+        if not _miesiac_na_ryczalcie(conn, wplata.okres, cfg.data_rozpoczecia):
             raise NieprawidloweDaneError(
                 f"Wpłata {id_wplaty} jest za {wplata.okres}, a ten miesiąc nie jest na ryczałcie, więc nie jest "
                 "zaliczką ryczałtu.",
@@ -1274,6 +1311,7 @@ def dane_skladki_zdrowotnej(
     liczby dla podatnika na skali."""
     uslugi_kpir.wymagaj_kpir(cfg)
     sprawdz_okres_w_zakresie_dzialalnosci(cfg, miesiac)
+    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac)
     dzisiaj = dzisiaj or date.today()
     rok = int(miesiac[:4])
     pierwszy_dzien = date(rok, int(miesiac[5:7]), 1)
@@ -1288,20 +1326,24 @@ def dane_skladki_zdrowotnej(
     # PRZED kartą `wyliczenie` niżej: karta czyta stopę miesiąca
     # `miesiac` z tej samej tabeli, zamiast odczytywać ją osobno.
     rok_skladkowy = skladka_roczna.rok_skladkowy_dla(miesiac)
-    miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     wszystkie_miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzisiaj,
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
-    # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
-    # >= miesiac_startowy`, a `miesiac` z konstrukcji należy do
-    # `rok_skladkowy_dla(miesiac)` — więc wpis dla `miesiac` ZAWSZE tu
-    # jest; `KeyError` tutaj oznaczałby błąd w tym założeniu, nie w danych
-    # właściciela, więc nie łapiemy go w nic czytelniejszego.
+    if miesiac not in miesiace_wg_nazwy:
+        # Styczeń na ryczałcie wypada z sum roku składkowego (`skladki_miesieczne`), więc tej tabeli nie ma.
+        raise PodatkiError(
+            f"Składki za {miesiac} program nie liczy w tym widoku: miesiąc jest na ryczałcie i nie wchodzi do "
+            "sumy roku składkowego. Jego składkę liczy rozliczenie ryczałtu.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
+        )
+    # Odmowy wyżej gwarantują start (`cfg.data_rozpoczecia`) <= miesiac <= koniec (miesiąc
+    # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
+    # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.
     miesiac_biezacy = miesiace_wg_nazwy[miesiac]
     stopa = rejestr_regul.obowiazujaca(miesiac_biezacy.stopa_klucz, pierwszy_dzien)
     minimum = rejestr_regul.obowiazujaca(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, pierwszy_dzien)
@@ -1474,7 +1516,7 @@ def zapisz_wydruk_skladki(
     miesiace = skladka_roczna.skladki_miesieczne(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzis,
         data_zakonczenia=cfg.data_zakonczenia,
     )
@@ -1516,7 +1558,9 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return pit36_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -1550,7 +1594,9 @@ def pobierz_dane_danina_solidarnosciowa(
     (`DaninaSolidarnosciowa.czy_nalezna is False`), patrz docstring tamtej
     funkcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return danina_solidarnosciowa.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    return danina_solidarnosciowa.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
 
 
 def zapisz_wydruk_danina_solidarnosciowa(
@@ -1926,30 +1972,35 @@ def dane_platnosci(
                 "miesiącu 3 kwartału."
             )
         else:
-            kwota_vat = jpk_dane.nalezny_vat_po_obnizeniu(
-                conn,
-                okres,
-                jpk_dane.zbierz_kwartal(
-                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-                ).kwartal_dane.p_51_do_zaplaty,
+            # Brak P_39 deklaracji kwartalnej to kwota nieznana z powodem w tym wierszu (nie zero).
+            kwota_vat, powod_vat = jpk_dane.odczyt_lub_powod(
+                lambda: jpk_dane.nalezny_vat_po_obnizeniu(
+                    conn,
+                    okres,
+                    jpk_dane.zbierz_kwartal(
+                        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                    ).kwartal_dane.p_51_do_zaplaty,
+                )
             )
             symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
-            instrukcja_vat = (
+            instrukcja_vat = powod_vat or (
                 "Jedyna wpłata VAT za kwartał — kwota z pola P_51 deklaracji kwartalnej "
                 "JPK_V7K za ostatni miesiąc kwartału, termin do 25. dnia miesiąca "
                 "następującego po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 "
                 f"poz. 1263). Mikrorachunek: {_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)}"
             )
     else:
-        kwota_vat = jpk_dane.nalezny_vat_po_obnizeniu(
-            conn,
-            okres,
-            jpk_dane.zbierz(
-                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty,
+        kwota_vat, powod_vat = jpk_dane.odczyt_lub_powod(
+            lambda: jpk_dane.nalezny_vat_po_obnizeniu(
+                conn,
+                okres,
+                jpk_dane.zbierz(
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                ).p_51_do_zaplaty,
+            )
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
-        instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
+        instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_us
@@ -2021,13 +2072,19 @@ def dane_platnosci(
         # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
         zobowiazania = tuple(z for z in zobowiazania if z.rodzaj == "vat")
 
+    # Suma wlicza tylko zobowiązania tej formy: spółka cywilna płaci sam VAT (PIT i składka są
+    # wspólników). Kwota nieznana nie jest zerem, więc gdy którejś brakuje, obie sumy są „—”
+    # z nazwą brakującej kwoty, a nie cichą sumą reszty.
+    naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
+    if not sp_cywilna:
+        naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+        naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
+    naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
+    nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
+
     do_zaplaty_razem = Decimal("0")
     po_terminie_razem = Decimal("0")
-    for kwota, wplacono, termin in (
-        (kwota_pit, wplacono_pit, termin_us),
-        (kwota_skladka, wplacono_skladka, termin_us),
-        (kwota_vat, wplacono_vat, termin_vat),
-    ):
+    for _nazwa, kwota, wplacono, termin in naleznosci:
         if kwota is None or kwota <= 0:
             continue
         do_zaplaty = max(kwota - wplacono, Decimal("0"))
@@ -2035,14 +2092,28 @@ def dane_platnosci(
         if do_zaplaty > 0 and termin < dzisiaj:
             po_terminie_razem += do_zaplaty
 
+    napis_razem: str
+    napis_po_terminie: str
+    dec_razem: Decimal | None
+    dec_po_terminie: Decimal | None
+    if nieznane:
+        powod = "nieznana kwota" if len(nieznane) == 1 else "nieznane kwoty"
+        napis_razem = napis_po_terminie = f"— (suma niepełna, {powod}: {', '.join(nieznane)})"
+        dec_razem = dec_po_terminie = None
+    else:
+        napis_razem = f"{formatuj_kwote(do_zaplaty_razem)} zł"
+        napis_po_terminie = f"{formatuj_kwote(po_terminie_razem)} zł"
+        dec_razem = do_zaplaty_razem
+        dec_po_terminie = po_terminie_razem
+
     return DanePlatnosci(
         okres=okres,
-        do_zaplaty_razem=f"{formatuj_kwote(do_zaplaty_razem)} zł",
-        po_terminie_razem=f"{formatuj_kwote(po_terminie_razem)} zł",
+        do_zaplaty_razem=napis_razem,
+        po_terminie_razem=napis_po_terminie,
         liczba_uzgodnionych_w_banku=_uzgodnione_w_banku(conn, okres),
         zobowiazania=zobowiazania,
-        do_zaplaty_razem_dec=do_zaplaty_razem,
-        po_terminie_razem_dec=po_terminie_razem,
+        do_zaplaty_razem_dec=dec_razem,
+        po_terminie_razem_dec=dec_po_terminie,
         informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
 
@@ -2139,6 +2210,8 @@ class ProfilPodatkowy:
     metoda_kasowa: bool | None
     zaliczki_sposob: str | None
     posrednik_art2pkt25b: bool | None
+    #: Odpowiedź o wyłączenia z art. 113 ust. 13 z profilu: `()` to zapisane „brak”, `None` to brak odpowiedzi.
+    wylaczenia_art113: tuple[str, ...] | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -2179,6 +2252,7 @@ def dane_profili_podatkowych(
             metoda_kasowa=p.metoda_kasowa,
             zaliczki_sposob=p.zaliczki_sposob,
             posrednik_art2pkt25b=p.posrednik_art2pkt25b,
+            wylaczenia_art113=p.wylaczenia_art113,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
         )
@@ -2225,7 +2299,7 @@ class WynikZapisuProfilu:
 
 
 def _ostrzezenia_urzedu_profilu(
-    kod_urzedu_skarbowego: str, nazwa_urzedu: str, na_dzien: date
+    cfg: Konfiguracja, kod_urzedu_skarbowego: str, nazwa_urzedu: str
 ) -> tuple[str, ...]:
     """: profil pozwala wpisać nazwę/adres urzędu wolnym tekstem
      — i to ZOSTAJE źródłem NADRZĘDNYM, bo
@@ -2248,8 +2322,11 @@ def _ostrzezenia_urzedu_profilu(
     jest realną niezgodnością) -> brak ostrzeżenia; kod SPOZA wykazu
     (`WynikUrzedu.znaleziono=False`) -> brak ostrzeżenia, bo nie ma z
     czym porównać — to jest „nie było czego sprawdzić", nie „sprawdzone
-    i zgodne", i tych dwóch stanów nie wolno pomylić."""
-    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, na_dzien)
+    i zgodne", i tych dwóch stanów nie wolno pomylić.
+
+    Wpis szuka się w wykazie z konfiguracji, bez filtra po dacie profilu: data pobrania pliku z kodami
+    nie jest początkiem istnienia urzędu, więc profil od 1.01.2026 też dostaje ostrzeżenie."""
+    wynik = podatki_urzedy.znajdz(kod_urzedu_skarbowego, wykaz=podatki_urzedy.wykaz_dla(cfg))
     if not wynik.znaleziono or wynik.nazwa is None:
         return ()
     if wynik.nazwa.strip().casefold() == nazwa_urzedu.strip().casefold():
@@ -2273,21 +2350,6 @@ def wylaczenia_art113_z_tekstu(tekst: str | None) -> tuple[str, ...] | None:
     if tekst.strip() == "brak":
         return ()
     return tuple(k.strip() for k in tekst.split(",") if k.strip())
-
-
-def _wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
-    """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
-
-    Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez
-    odpowiedzi zapisuje się bez zmian. Odmowa podaje, jak odpowiedzieć, a wiersze zapisane przed tą
-    zmianą zostają bez odpowiedzi i działają dalej."""
-    if status_vat == "zwolniony" and wylaczenia_art113 is None:
-        raise NieprawidloweDaneError(
-            "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
-            "ustawy o VAT. Wpisz „brak”, gdy wyłączeń nie ma, albo rodzaje działalności po przecinku: "
-            + ", ".join(WYLACZENIA_ART113_UST13) + ".",
-            kod="podatki.profil.brak_odpowiedzi_art113",
-        )
 
 
 def zapisz_profil_podatkowy(
@@ -2318,7 +2380,7 @@ def zapisz_profil_podatkowy(
     nazwy urzędu z wykazem `podatki.urzedy`, gdy kod w wykazie jest,
     patrz `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
+    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -2353,8 +2415,100 @@ def zapisz_profil_podatkowy(
                 "czestotliwosc_jpk": czestotliwosc_jpk,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+
+
+def _ostrzezenie_dra_po_zmianie_formy(miesiace: tuple[str, ...]) -> str:
+    """Forma opodatkowania wchodzi do DRA (składka zdrowotna). Złożona DRA za te miesiące nie zna nowej formy,
+    a program nie składa korekty sam, więc mówi, za które miesiące ją złożyć."""
+    return (
+        "Zmieniono formę opodatkowania, a forma wchodzi do DRA (składka zdrowotna). "
+        f"DRA za miesiące {', '.join(miesiace)} jest już złożona i nowej formy w niej nie ma: "
+        "złóż korektę DRA za te miesiące. Program nie składa korekty sam."
+    )
+
+
+def _ostrzezenie_zaliczki_uproszczone(sprzeczne: tuple[podatki_profil.ProfilPodatkowy, ...]) -> str:
+    """Korekta zapisała sposób zaliczek, który nie zgadza się z innymi profilami tego roku. Uproszczona forma
+    obowiązuje przez cały rok, więc program nie zmienia tych profili sam, a do ich poprawienia odmawia zaliczek
+    i PIT-36L za ten rok."""
+    return (
+        "Zapisany sposób zaliczek nie zgadza się z innymi profilami tego roku, a uproszczona forma obowiązuje "
+        "przez cały rok podatkowy (art. 44 ust. 6c pkt 2 ustawy o PIT): "
+        + "; ".join(podatki_profil.opis_profilu(p) for p in sprzeczne)
+        + ". Do czasu poprawienia tych profili program odmówi zaliczek i PIT-36L za ten rok. "
+        "Program nie zmienia ich sam."
+    )
+
+
+def popraw_profil(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
+    metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+) -> WynikZapisuProfilu:
+    """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
+    Nie zakłada nowego okresu i nie zmienia wcześniejszych, zamkniętych miesięcy: to zadanie
+    `zaplanuj_zmiane_profilu`. Odmowa, gdy za okres profilu jest już złożony plik (szczegóły w
+    `podatki.profil.popraw`). Dziennik zapisuje stan przed i po."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed, po = podatki_profil.popraw(
+            conn,
+            profil_id=profil_id,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+            wyczysc_nip=wyczysc_nip,
+            wylaczenia_art113=wylaczenia_art113,
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_poprawiony",
+            encja="profil_podatkowy",
+            encja_id=profil_id,
+            dane_przed=podatki_profil.pola_do_dziennika(przed),
+            dane_po=podatki_profil.pola_do_dziennika(po),
+        )
+        dra = (
+            podatki_profil.dra_do_korekty(conn, po)
+            if przed.forma_opodatkowania != po.forma_opodatkowania
+            else ()
+        )
+        sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    if dra:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
+    if sprzeczne:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
+    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
 
 
 def ustaw_metode_kasowa(
@@ -2408,7 +2562,7 @@ def zaplanuj_zmiane_profilu(
     `zapisz_profil_podatkowy`, patrz jej docstring i
     `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
+    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -2443,7 +2597,7 @@ def zaplanuj_zmiane_profilu(
                 "czestotliwosc_jpk": czestotliwosc_jpk,
             },
         )
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
@@ -2779,9 +2933,23 @@ def ustaw_chorobowa_wspolnika(
     *,
     kontekst: Kontekst,
     chorobowa_tekst: str,
-) -> int:
-    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
-    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    od_miesiaca_tekst: str | None = None,
+    potwierdzam_korekte_dra: bool = False,
+    potwierdzam_date_z_wniosku: bool = False,
+    dzisiaj: date | None = None,
+) -> str:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową (`tak` albo `nie`)
+    w najnowszym okresie wspólnika.
+
+    Pierwsza odpowiedź obowiązuje od początku okresu i nie podaje się dla niej dnia. Zmiana odpowiedzi, która
+    już działa, obowiązuje od pierwszego dnia miesiąca z wniosku złożonego w ZUS (`od_miesiaca_tekst`, RRRR-MM-DD),
+    zgodnie z art. 14 ust. 1 u.s.u.s. Dzień z wniosku może być przed dzisiejszą datą, ale wtedy wymaga
+    `potwierdzam_date_z_wniosku`, bo program nie zna dnia złożenia w ZUS, tylko dzień wpisu. Zmiana w środku
+    miesiąca jest odmową: program nie liczy chorobowej za część miesiąca. Miesiące przed dniem zmiany zachowują
+    składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od tego dnia (wpłacona
+    składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty DRA, więc zwraca
+    miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie nic jeszcze nie
+    zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -2791,16 +2959,128 @@ def ustaw_chorobowa_wspolnika(
             kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
         )
     chorobowa = odpowiedz == "tak"
+    dzis = dzisiaj or date.today()
+    od: date | None = None
+    if od_miesiaca_tekst is not None and od_miesiaca_tekst.strip():
+        od = _parsuj_date_pola(od_miesiaca_tekst, blad=NieprawidloweDaneError, nazwa_pola="zmiana obowiązuje od")
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+        okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+        if okres.chorobowa is None:
+            if od is not None:
+                raise NieprawidloweDaneError(
+                    "Pierwsza odpowiedź o chorobową obowiązuje od początku okresu wspólnika, więc nie podaje się "
+                    "dla niej dnia. Dzień podaje się przy zmianie odpowiedzi, która już działa.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+                )
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": None},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od początku okresu."
+
+        zmiany = podatki_wspolnik.zmiany_chorobowej(conn, okres.id)
+        if od is None:
+            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+            )
+            if zmiany or rozliczone_okresu:
+                raise NieprawidloweDaneError(
+                    "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia z wniosku złożonego w ZUS: "
+                    "podaj pierwszy dzień miesiąca (RRRR-MM-DD), od którego obowiązuje.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+                )
+            przed = okres.chorobowa
+            if przed == chorobowa:
+                return f"Odpowiedź o chorobową bez zmian w okresie wspólnika nr {okres.id}."
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": przed},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
+
+        if od.day != 1:
+            # Art. 18 ust. 9 u.s.u.s. zmniejsza najniższą podstawę za część miesiąca, ale tylko przy objęciu
+            # albo ustaniu ubezpieczeń emerytalnego i rentowych. Składki chorobowej za część miesiąca program
+            # nie liczy, więc zmiany w środku miesiąca nie przyjmuje.
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} wypada w środku miesiąca. Składka chorobowa "
+                "wspólnika liczy się za pełny miesiąc, a program nie ma reguły na część miesiąca: art. 18 ust. 9 "
+                "u.s.u.s. dotyczy najniższej podstawy emerytalnej i rentowej, nie chorobowej. Podaj pierwszy dzień "
+                "miesiąca, od którego zgłoszenie działa; składkę za ten miesiąc rozlicz poza programem.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od <= okres.obowiazuje_od.replace(day=1):
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową nie może obowiązywać od pierwszego miesiąca okresu wspólnika "
+                f"({okres.obowiazuje_od.strftime('%Y-%m')}); tę odpowiedź ustawia się od początku okresu.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if okres.obowiazuje_do is not None and od > okres.obowiazuje_do:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową wypada po końcu okresu wspólnika ({okres.obowiazuje_do.isoformat()}).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od < dzis and not potwierdzam_date_z_wniosku:
+            # Art. 14 ust. 1 u.s.u.s.: objęcie chorobowym działa od dnia wskazanego w zgłoszeniu, nie wcześniej
+            # niż od dnia jego złożenia w ZUS. Program tego dnia nie zna, więc data przeszła idzie tylko z potwierdzeniem,
+            # że to dzień z wniosku, a nie dzień wpisu do programu.
+            raise NieprawidloweDaneError(
+                f"Dzień {od.isoformat()} jest przed dzisiejszą datą {dzis.isoformat()}. Data przeszła jest dozwolona "
+                "tylko wtedy, gdy to dzień wskazany w zgłoszeniu złożonym w ZUS (art. 14 ust. 1 u.s.u.s.), a nie dzień "
+                "wpisu do programu.\n"
+                "CO ZROBIĆ: potwierdź, że to dzień z wniosku (`--potwierdzam-date-z-wniosku` w CLI; pole potwierdzenia "
+                "w oknie i na stronie).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA,
+            )
+
+        po_zmianach = tuple(sorted({**dict(zmiany), od: chorobowa}.items()))
+        rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(conn, od=od, do=okres.obowiazuje_do)
+        do_korekty = tuple(
+            miesiac
+            for miesiac in rozliczone
+            if podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+            != podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, po_zmianach, _pierwszy_dzien_miesiaca(miesiac))
+        )
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
+                f"{', '.join(do_korekty)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
+                "więc bez potwierdzenia nic się nie zmienia.\n"
+                "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+                "potwierdzenia w oknie i na stronie).",
+                kod="podatki.korekta_dra_bez_potwierdzenia",
+            )
+        przed_od = podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, od)
+        podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres.id, od=od, chorobowa=chorobowa)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_chorobowa",
             encja="okres_wspolnika",
-            encja_id=id_okresu,
-            dane_po={"chorobowa": chorobowa},
+            encja_id=okres.id,
+            dane_przed={"chorobowa": przed_od, "od": od.isoformat()},
+            dane_po={
+                "chorobowa": chorobowa,
+                "od": od.isoformat(),
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-        return id_okresu
+    tekst = f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od {od.isoformat()}."
+    return _komunikat_korekty(tekst, do_korekty)
+
+
+def _pierwszy_dzien_miesiaca(miesiac: str) -> date:
+    """Pierwszy dzień miesiąca `RRRR-MM` (napis z rozliczeń)."""
+    return date.fromisoformat(f"{miesiac}-01")
 
 
 def zamknij_okres_wspolnika(
@@ -2888,6 +3168,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
             byly_pracodawca=byly_pracodawca,
+            data_rozpoczecia=cfg.data_rozpoczecia,
         )
         dziennik.zapisz(
             conn,
@@ -2986,8 +3267,8 @@ def zamknij_okres_ubezpieczenia(
 ) -> str:
     """`Zamknij okres` (CLI `podatki okres-zamknij`, okno, strona): ustanie obowiązku od dnia po
     ostatnim dniu okresu, np. przed zawieszeniem albo po wykreśleniu z KRS. Okres, który trwa,
-    dostaje datę końca; następny okres pilnuje baza. Dziennik ma stan przed i po oraz miesiące do korekty DRA.
-    Zwraca komunikat dla użytkownika."""
+    dostaje datę końca, a okres z już ustawioną datą dostaje ją poprawioną; następny okres pilnuje baza.
+    Dziennik ma stan przed i po oraz miesiące do korekty DRA. Zwraca komunikat dla użytkownika."""
     uslugi_kpir.wymagaj_kpir(cfg)
     obowiazuje_do = _parsuj_date_pola(
         obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Obowiązuje do"
@@ -3007,7 +3288,7 @@ def zamknij_okres_ubezpieczenia(
             operacja="okres_ubezpieczenia_zamkniety",
             encja="okres_ubezpieczenia",
             encja_id=okres_id,
-            dane_przed={"obowiazuje_do": None},
+            dane_przed={"obowiazuje_do": przed.obowiazuje_do.isoformat() if przed.obowiazuje_do else None},
             dane_po={
                 "obowiazuje_od": przed.obowiazuje_od.isoformat(),
                 "obowiazuje_do": po.obowiazuje_do.isoformat() if po.obowiazuje_do else None,
@@ -3015,7 +3296,7 @@ def zamknij_okres_ubezpieczenia(
             },
         )
     return _komunikat_korekty(
-        f"Zamknięto okres ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.isoformat()}.", do_korekty
+        f"Ustawiono koniec okresu ubezpieczenia nr {okres_id} na dzień {obowiazuje_do.isoformat()}.", do_korekty
     )
 
 
@@ -3360,19 +3641,18 @@ def rozliczenie_roczne_skladki(
     tak samo jak `zrodla_reguly` i `pobierz_dane_pit36_roczny` wyżej —
     nie przyjmuje `Kontekst`.
 
-    Jedyne, co ta funkcja DODAJE, to `miesiac_startowy` z
-    `cfg.data_rozpoczecia` — dokładnie tym samym sposobem, którym liczą
-    go `dane_zaliczki`, `dane_skladki_zdrowotnej` i
-    `zapisz_wydruk_skladki` w tym pliku (`strftime("%Y-%m")`), więc
-    zaliczka, podgląd miesięczny i rozliczenie roczne startują z tego
-    samego miesiąca. Drugi sposób liczenia miesiąca startowego byłby
-    dokładnie tą klasą rozjazdu, przed którą broni docstring modułu
-    („jedna ścieżka liczenia dla obu powłok”).
+    Jedyne, co ta funkcja DODAJE, to `data_rozpoczecia` z
+    `cfg.data_rozpoczecia` — ten sam dzień, którym liczą start
+    `dane_zaliczki`, `dane_skladki_zdrowotnej` i
+    `zapisz_wydruk_skladki` w tym pliku, więc zaliczka, podgląd miesięczny
+    i rozliczenie roczne startują z tego samego dnia. Drugi sposób liczenia
+    startu byłby dokładnie tą klasą rozjazdu, przed którą broni docstring
+    modułu („jedna ścieżka liczenia dla obu powłok”).
 
     Dlaczego pośrednik, skoro `gui.polecenia.pobierz_dane_pit36l_roczny`
     woła swoją funkcję domenową wprost: `pit36l_roczny.wylicz` bierze
     `(conn, rok)` i nic więcej, a
-    `skladka_roczna.wylicz` wymaga `miesiac_startowy` i `dzis`, których
+    `skladka_roczna.wylicz` wymaga `data_rozpoczecia` i `dzis`, których
     adapter GUI nie ma skąd wziąć bez sięgnięcia do `cfg`. Bez tego
     pośrednika reguła „miesiąc startowy = `cfg.data_rozpoczecia`”
     wylądowałaby w `gui/**`, gdzie reguł być nie wolno.
@@ -3385,11 +3665,10 @@ def rozliczenie_roczne_skladki(
     powód, więc wołający ma co pokazać człowiekowi; zamiana ich tutaj na
     wspólny typ zabrałaby tę informację i niczego nie dała."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    miesiac_startowy = _data_rozpoczecia_dzialalnosci(cfg).strftime("%Y-%m")
     return skladka_roczna.wylicz(
         conn,
         rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
+        data_rozpoczecia=_data_rozpoczecia_dzialalnosci(cfg),
         dzis=dzis,
         wlicz_zbycie_majatku=wlicz_zbycie_majatku,
         data_zakonczenia=cfg.data_zakonczenia,
@@ -3609,6 +3888,7 @@ def _pozycja_pit36l(
     *,
     stawki_dostepne: bool,
     od_dzialalnosci: date,
+    data_zakonczenia: date | None = None,
 ) -> PozycjaListyKontrolnej:
     """`podatki.pit36_roczny.wylicz` albo `podatki.pit36l_roczny.wylicz`, wybrane po formie roku — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
@@ -3618,7 +3898,7 @@ def _pozycja_pit36l(
     fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
     jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
     try:
-        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
@@ -3642,11 +3922,15 @@ def _pozycja_pit36l(
         )
     try:
         if skala:
-            pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
         elif ryczalt:
-            uslugi_ryczalt.pit28_roczny(conn, rok=rok)
+            uslugi_ryczalt.pit28_roczny(conn, rok=rok, data_zakonczenia=data_zakonczenia)
         else:
-            pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+            pit36l_roczny.wylicz(
+                conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia
+            )
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=nazwa,
@@ -4024,7 +4308,7 @@ def dane_rozliczenia_rocznego(
         # podstawienie różnicy bez korekty mówiłoby „tyle wynosi”.
         dochod = ""
 
-    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace
+    pusty = not kpir_stan.stan_ksiegi(conn, rok).miesiace and not _ryczalt_ma_wpisy(conn, rok)
     if pusty:
         powod_pusty = (
             f"Za rok {rok} nie ma jeszcze żadnych wpisów w księdze — "
@@ -4042,7 +4326,13 @@ def dane_rozliczenia_rocznego(
     else:
         stawki_dostepne = stawki.czy_dostepne(rok)
         pozycje = (
-            _pozycja_pit36l(conn, rok, stawki_dostepne=stawki_dostepne, od_dzialalnosci=cfg.data_rozpoczecia),
+            _pozycja_pit36l(
+                conn,
+                rok,
+                stawki_dostepne=stawki_dostepne,
+                od_dzialalnosci=cfg.data_rozpoczecia,
+                data_zakonczenia=cfg.data_zakonczenia,
+            ),
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
@@ -4227,7 +4517,9 @@ def _zeznanie_pit36l_xml_zapisz(
         data_wytworzenia=dzis,
     )
 
-    dane = pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    dane = pit36l_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     if pit36l_xml.zbycie_skladnika_w_roku(conn, rok):
         raise PodatkiError(
             f"W {rok} r. zaksięgowano zbycie składnika majątku. PIT/B wymaga wtedy "
@@ -4258,7 +4550,9 @@ def _zeznanie_pit36l_xml_zapisz(
         uzasadnienie=uzasadnienie,
         na_dzien=dzis,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     pozycje = pit36l_xml.pozycje(
         dane,
         zaliczki,
@@ -4454,7 +4748,9 @@ def _zeznanie_pit36_xml_zapisz(
         adres=dane_zeznania.adres,
         kod_urzedu=kod_urzedu,
     )
-    zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
+    zaliczki = pit36l_xml.zaliczki_miesieczne(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    )
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
         conn,
@@ -4463,6 +4759,7 @@ def _zeznanie_pit36_xml_zapisz(
         malzonek=dane_zeznania.malzonek,
         ulgi=ulgi,
         od_dzialalnosci=cfg.data_rozpoczecia,
+        data_zakonczenia=cfg.data_zakonczenia,
         stan_cywilny=dane_zeznania.stan_cywilny,
         malzonek_osobno=dane_zeznania.malzonek_osobno,
     )

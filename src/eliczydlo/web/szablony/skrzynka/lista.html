@@ -91,6 +91,13 @@
   {% if przeksztalcenie.data %}
   <p>Wpis do KRS: {{ przeksztalcenie.data }}. Z tej daty wynika:</p>
   <ul>{% for zdanie in przeksztalcenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
+  <form method="post" action="/skrzynka/przeksztalcenie/korekta" class="przeksztalcenie-korekta">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_korekty }}">
+    <label>Poprawna data wpisu do KRS (błędny wpis zostaje w dzienniku) <input type="date" name="data" required></label>
+    <label>Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_korekty }}</code> <input type="text" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="przycisk" type="submit">Popraw datę wpisu</button>
+  </form>
   {% else %}
   <p>Brak wpisu przekształcenia w bazie. Zapis daty wpisuje ją do dziennika zdarzeń; od tej daty księgi prowadzi spółka.</p>
   <form method="post" action="/skrzynka/przeksztalcenie/data" class="formularz-zdarzenia">
@@ -273,8 +280,8 @@
     <label>Okres rozliczeniowy VAT <input type="text" name="okres_vat" placeholder="RRRR-MM" required></label>
     <label>Zobowiązanie z deklaracji przed obniżeniem, w zł <input type="text" name="zobowiazanie" required></label>
     <label>Data zapłaty z rachunku VAT <input type="date" name="data_zaplaty" required></label>
-    <label>Stopa referencyjna NBP, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
-    <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą" required></label>
+    <label>Stopa referencyjna NBP obowiązująca na dwa dni robocze przed dniem zapłaty, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
+    <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą obowiązywania stopy" required></label>
     <label><input type="checkbox" name="w_calosci_z_rachunku_vat" value="tak" required> Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)</label>
     <button class="przycisk" type="submit">Zapisz zapłatę z rachunku VAT</button>
   </form>

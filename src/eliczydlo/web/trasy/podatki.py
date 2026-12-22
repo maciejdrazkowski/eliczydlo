@@ -117,7 +117,7 @@ def _widok_zaliczki(dane: Any) -> dict[str, Any]:
             ("Zaliczka narastająco", kwota(w.zaliczka_narastajaco)),
             ("Zaliczka należna za poprzednie miesiące", kwota(w.zaliczki_nalezne_wczesniej)),
         ],
-        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_do_zaplaty)} {WALUTA}",
+        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_biezaca)} {WALUTA}",
         "skladki_spoleczne": dane.skladki_spoleczne_wyjasnienie,
         "zastrzezenie_skladka": dane.zastrzezenie_skladka_zdrowotna,
         "zastrzezenie_zaliczki": dane.zastrzezenie_zaliczki,
@@ -1142,19 +1142,25 @@ def ustaw_tytul_skladek_wspolnika_strona(
 def ustaw_chorobowa_wspolnika_strona(
     request: Request,
     chorobowa: str = Form(""),
+    od_miesiaca: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+    potwierdzam_date_z_wniosku: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.ustaw_chorobowa_wspolnika(
+            komunikat = polecenia.ustaw_chorobowa_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: dobrowolna chorobowa wspólnika"),
                 chorobowa_tekst=chorobowa.strip(),
+                od_miesiaca_tekst=od_miesiaca.strip() or None,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+                potwierdzam_date_z_wniosku=potwierdzam_date_z_wniosku,
             )
-            return {"tekst": f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {id_okresu}."}
+            return {"tekst": komunikat}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
@@ -1176,15 +1182,17 @@ def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Respo
     return odpowiedz_wyniku(request, "Składka zdrowotna wspólnika", {"tekst": tekst}, "wykonano")
 
 
-def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie]) -> Response:
-    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta)."""
+def _odpowiedz_zlecenia(request: Request, zlec: Callable[[], kolejka.Zadanie], *, odnow_token: str) -> Response:
+    """Fragment stanu zadania albo odmowa kolejki (409 konflikt tokenu, 400 reszta). `odnow_token` (id pola
+    `token_operacji` formularza) dostaje nowy token, gdy zadanie się zakończy: kolejne zlecenie z tym formularzem
+    jest wtedy nowym zadaniem, a nie powtórką poprzedniego z innymi danymi (409)."""
     try:
         zadanie = zlec()
     except KolejkaError as blad:
         if blad.kod == "kolejka.konflikt_tokenu":
             return fragment_zadania(request, None, blad=str(blad), status=409)
         return fragment_zadania(request, None, blad=str(blad), status=400)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token=odnow_token)
 
 
 @router.post("/podatki/edeklaracje/wyslij")
@@ -1240,6 +1248,7 @@ def wyslij_edeklaracje(
                 parametry,
                 kontekst=kon.kontekst(f"strona: wysyłka zeznania {zeznanie.nazwa} do bramki testowej"),
             ),
+            odnow_token="tok-wysylka",
         )
 
 
@@ -1274,6 +1283,9 @@ def status_edeklaracji(
                 {"ref_id": numer, "sciezka_xml": str(zeznanie.sciezka), "okres": str(rok_zeznania)},
                 kontekst=kon.kontekst(f"strona: status zeznania {zeznanie.nazwa} w bramce testowej"),
             ),
+            # Kolejka oddaje to samo zadanie dla tego samego tokenu i numeru: po zakończonym sprawdzeniu token
+            # formularza zmienia się, więc kolejne sprawdzenie tego numeru zleca nowe zadanie.
+            odnow_token="tok-edeklaracje-status",
         )
 
 
@@ -1305,7 +1317,7 @@ async def wgraj_zeznanie(
                 return {"tekst": f"Plik „{nazwa}” zapisany w katalogu deklaracji {rok_i}. Odśwież stronę, aby wybrać go z listy."}
 
             wynik, stan = operacje.jednorazowo(kon.ust, "edeklaracje_plik", token_operacji, wykonaj)
-            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan)
+            return odpowiedz_wyniku(request, "Plik zeznania", wynik, stan, odnow_token="tok-wgranie")
 
     return await run_in_threadpool(zapisz)
 

@@ -166,6 +166,7 @@ aktywny = true  # wysyłka zablokowana, dopóki rclone_remote_crypt nie istnieje
 # Lista NIP-ów obecnego i byłych (z tego samego roku) pracodawców podatnika: core.stop_9a wymaga jej
 # sprawdzenia i wymuszonego potwierdzenia przy księgowaniu faktury sprzedaży na taki NIP.
 nip_pracodawcow = []
+# Lista dotyczy podatnika PIT. Spółka z o.o. (`forma_prawna = "sp_zoo"`) jej nie czyta: płaci CIT, więc nie ma pracodawcy w tym sensie.
 # Pusta lista to brak danych, nie deklaracja. Gdy podatnik nigdy nie miał pracodawcy, ustaw true
 # (nie wpisuj zmyślonego NIP-u): bez tej deklaracji okno wstrzymuje wysyłkę JPK, bo program nie wie, czy pracodawców nie było.
 brak_pracodawcow = false

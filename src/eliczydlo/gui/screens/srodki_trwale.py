@@ -132,9 +132,9 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     4: 90,   # Metoda
     5: 75,   # Stawka roczna
     6: 105,  # Odpis miesięczny
-    7: 115,  # Dotychczasowe odpisy
-    8: 115,  # Wartość netto
-    9: 115,  # Zbycie
+    7: 105,  # Dotychczasowe odpisy
+    8: 105,  # Wartość netto
+    9: 105,  # Zbycie
 }
 
 
@@ -150,7 +150,7 @@ class EkranSrodkiTrwale(QWidget):
         #: sprawdzana `przyjmij` — inaczej wynik zlecony dla podmiotu A
         #: wpadałby na ekran opisany podmiotem B.
         self._kontekst = PowlokaEkranu(
-            self, watek, cfg.firma_nip, self._podmiot_zmieniony
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self.odswiez
         )
         #: Składnik, którego dotyczy zbycie w toku: lista wpisów faktur przychodzi
         #: z wątku osobno, a dialog potrzebuje tego samego wiersza co na starcie.
@@ -595,6 +595,7 @@ class EkranSrodkiTrwale(QWidget):
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
             potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
+            potwierdzam_placowke=dialog.potwierdzam_placowke(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -791,7 +792,8 @@ class EkranSrodkiTrwale(QWidget):
             QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
             return
 
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None:
+        placowka = dialog.potwierdzam_placowke()
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None and not placowka:
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -809,5 +811,6 @@ class EkranSrodkiTrwale(QWidget):
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
             wydatki_nabycia=wydatki,
+            potwierdzam_placowke=placowka,
             opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

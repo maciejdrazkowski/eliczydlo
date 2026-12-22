@@ -76,13 +76,15 @@ _POL_ZAKSIEGUJ = "ksiegi_dziennik_zaksieguj"
 _POL_STORNO = "ksiegi_dziennik_storno"
 _POL_BILANS = "ksiegi_dziennik_bilans"
 _POL_STAWKA = "ksiegi_dziennik_stawka"
-_ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA)
+_POL_DOWOD = "ksiegi_dziennik_dowod"
+_ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA, _POL_DOWOD)
 
 _KOMUNIKATY_DZIENNIKA: dict[str, str] = {
     _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
     _POL_STORNO: "Storno zapisane jako osobny dekret; kwoty dekretu zostały zdjęte z kont.",
     _POL_BILANS: "Bilans otwarcia zaksięgowany.",
     _POL_STAWKA: "Stawka amortyzacji bilansowej zapisana.",
+    _POL_DOWOD: "Dowód dekretu uzupełniony. Wpis zostaje w dzienniku zdarzeń, a kwoty i konta bez zmian.",
 }
 
 #: Pola nagłówka dekretu. Żadne nie ma wartości domyślnej; dowód jest opcjonalny, bo pusty
@@ -112,6 +114,17 @@ _POLA_BILANS = (Pole("opis_bilansu", "Opis bilansu", "pusty: „Bilans otwarcia�
 _POLA_STAWKA = (
     Pole("srodek_trwaly_id_tekst", "ID składnika", "numer z ewidencji środków trwałych"),
     Pole("stawka_tekst", "Stawka roczna", "ułamek: 0,20 znaczy 20 % rocznie"),
+)
+#: Uzupełnienie dowodu dekretu zatwierdzonego. Wszystkie trzy pola są wymagane: brak typu albo numeru to odmowa.
+_POLA_DOWOD = (
+    Pole("numer_dowodu", "Numer dowodu", "np. FV/77"),
+    Pole("data_dowodu_tekst", "Data dowodu", "RRRR-MM-DD"),
+    Pole(
+        "typ_dowodu",
+        "Typ dowodu",
+        "wybierz",
+        wybory=tuple((typ, typ) for typ in polecenia.TYPY_DOWODU_DEKRETU),
+    ),
 )
 
 _NAGLOWKI = (
@@ -237,6 +250,8 @@ class EkranDziennik(QWidget):
         self._przycisk_bilans.clicked.connect(self.bilans)
         self._przycisk_stawka = QPushButton("Stawka amortyzacji…")
         self._przycisk_stawka.clicked.connect(self.stawka)
+        self._przycisk_dowod = QPushButton("Uzupełnij dowód…")
+        self._przycisk_dowod.clicked.connect(self.uzupelnij_dowod)
 
         naglowek_karty = QHBoxLayout()
         tytul_karty = QLabel("Dziennik")
@@ -246,6 +261,7 @@ class EkranDziennik(QWidget):
         for przycisk in (
             self._przycisk_zaksieguj,
             self._przycisk_storno,
+            self._przycisk_dowod,
             self._przycisk_bilans,
             self._przycisk_stawka,
         ):
@@ -428,6 +444,7 @@ class EkranDziennik(QWidget):
         self._przycisk_zaksieguj.setEnabled(aktywne and okres)
         self._przycisk_bilans.setEnabled(aktywne and okres)
         self._przycisk_storno.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
+        self._przycisk_dowod.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
         self._przycisk_stawka.setEnabled(aktywne)
 
     def _zaznaczony_dekret(self) -> WierszDziennika | None:
@@ -469,6 +486,23 @@ class EkranDziennik(QWidget):
             _POL_STORNO,
             potwierdzone_w_dialogu(self._watek, polecenia.stornuj_dekret),
             f"Storno dekretu nr {dekret.numer}.",
+            dekret_id_tekst=str(dekret.id),
+            **dialog.wartosci(),
+        )
+
+    def uzupelnij_dowod(self) -> None:
+        """Uzupełnia puste pola dowodu zaznaczonego dekretu. Zapis idzie tą samą drogą co CLI `ksiegi dekret uzupelnij-dowod`."""
+        dekret = self._zaznaczony_dekret()
+        if dekret is None:
+            return
+        dialog = FormularzZapisu(f"Uzupełnij dowód dekretu nr {dekret.numer}", _POLA_DOWOD, parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        # Uzupełnienie jest na `zdalne.WYMAGAJA_POTWIERDZENIA`: zaakceptowany formularz to potwierdzenie.
+        self._wyslij_akcje(
+            _POL_DOWOD,
+            potwierdzone_w_dialogu(self._watek, polecenia.uzupelnij_dowod_dekretu),
+            f"Uzupełnienie dowodu dekretu nr {dekret.numer}.",
             dekret_id_tekst=str(dekret.id),
             **dialog.wartosci(),
         )

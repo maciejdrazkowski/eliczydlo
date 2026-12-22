@@ -85,10 +85,12 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
+        "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
         "pobierz_plik_configu_podmiotu",
         "lista_umow_placowych",
+        "dane_zgloszenia_osoby_stan",
         "lista_umow",
         "lista_pozycji_kartoteki",
         "lista_szablonow_cyklicznych",
@@ -102,10 +104,11 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "stan_podatkow_lokalnych",
         "stan_czynnosci_cywilnoprawnych",
         "nieobecnosci_miesiaca_dra",
-        "lista_list_plac",
+        "lista_list_plac_ze_stanem",
         "lista_pit11",
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
+        "wpisy_wspolnikow",
         "zestawienie_ift1r",
         "lista_rezydencji_odbiorcow",
         "lista_podstaw_etatu",
@@ -122,6 +125,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_rolnikow_rr",
         "zdania_harmonogramu_vat",
         "zdania_proporcji_vat",
+        "zdania_zakupow_bez_zrodla_vat",
         "pobierz_informacje_vat_ue",
         "wydruk_kontrolny_vat_ue",
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
@@ -196,6 +200,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_liczniki_bialej_listy",
         "pobierz_miesiace_roku",
         "pobierz_nierozliczone_pozycje_wyciagu",
+        "pobierz_zaplaty_bez_daty_zlecenia",
         "pobierz_nierozstrzygniete_duplikaty_okresu",
         "pobierz_obroty_i_salda",
         "pobierz_okresy_obrotowe",
@@ -267,6 +272,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "tekst_niezgodnosci_ciaglosci",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
+        "wiersze_roznic_do_poprawy",
         "przypadki_podwyzszenia_stawki",
     }
 )
@@ -312,6 +318,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaksieguj_dekret",
     "zaksieguj_wykonanie_zaliczki",
     "stornuj_dekret",
+    "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
@@ -324,6 +331,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
     "dodaj_wspolnika_spolki",
+    "popraw_kwote_roznicy",
     "popraw_wspolnika_spolki",
     "zakoncz_wspolnika_spolki",
     "usun_wspolnika_spolki",
@@ -333,17 +341,21 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_podstawe_estonski",
     "zapisz_dywidende",
     "zapisz_odsetki_wspolnika",
+    "usun_wpis_wspolnika",
     "zapisz_pozyczke_wspolnika",
     "zapisz_rezydencje_odbiorcy",
     "zapisz_oswiadczenia_estonski",
     "zapisz_status_roku_estonski",
     "zapisz_przeksztalcenia",
+    "korekta_przeksztalcenia",
     "zapisz_spis_przeksztalcenia",
     "zaplac_podstawe_estonski",
     "cofnij_wplate_estonski",
     "zloz_zawiadomienie_estonski",
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
+    "zloz_wniosek_wyrownania_macierzynskiego",
+    "usun_wniosek_wyrownania",
     "dodaj_przychod_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",
@@ -379,6 +391,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
     "zamknij_wylaczenie",
+    "ustanie_wylaczenia",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
@@ -461,9 +474,11 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
+    "popraw_profil_podatkowy",
     "ustaw_metode_kasowa_profilu",
     "ustaw_rachunek_domyslny",
     "ustaw_walute_rachunku",
+    "ustaw_date_zlecenia",
     "ustaw_zwiazek_zakupu",
     "usun_informacje_pit11",
     "usun_regule_bankowa",
@@ -565,6 +580,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_kartoteke_vat_spolki",
     "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
+    "uzupelnij_zrodlo_proporcji_vat",
     "zmiana_przeznaczenia_vat",
     "zastosuj_ulge_zle_dlugi_vat",
     "ustal_osobe_odpowiedzialna",
@@ -574,10 +590,13 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_okres",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
+    "zapisz_remanent_miesieczny",
+    "wycofaj_remanent_miesieczny",
     "zapisz_decyzje_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",
+    "wycofaj_czynnosc_cywilnoprawna",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
@@ -615,6 +634,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_stawke_krajowa_ue",
     "ustaw_odliczenie_nabycia_ue",
     "usun_nabycie_ue",
+    "wycofaj_nabycie_ue",
+    "wycofaj_dowod_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
     "zapisz_wydruk_danina_solidarnosciowa",
     "zapisz_wydruk_pit36",
@@ -622,6 +643,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_zestawienie_obrotow_csv",
     "zapisz_ksiege_glowna_csv",
     "zamknij_probe_jpk",
+    "dopytaj_status_jpk",
     "ustaw_nadwyzke_otwarcia_jpk",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
@@ -677,6 +699,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7k": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Dopytanie o status przerwanej wysyłki: odpytuje bramkę, więc klienta HTTP dokłada wykonawca.
+    "dopytaj_status_jpk": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
@@ -729,6 +753,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaloz_podmiot": OpisZapisu(pliki=(ArgumentPlikowy("katalog", LOKALNY_TYLKO),)),
     # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
     "zaplac_zakup_kasowo": OpisZapisu(),
+    # Podział zbiorczej korekty zakupu między faktury pierwotne: same parametry, bez plików; zastępuje poprzedni podział.
+    "podziel_korekte_zakupu_kasowo": OpisZapisu(),
     # Cofnięcie błędnej zapłaty kasowej (sprzedaż albo zakup): same parametry, bez plików; potwierdza się przed zapisem.
     "cofnij_zaplate_kasowa": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
@@ -796,10 +822,20 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
+        "wycofaj_czynnosc_cywilnoprawna",
+        # Wycofanie remanentu miesięcznego usuwa stan z łańcucha różnic roku, więc potwierdza się je przed zapisem.
+        "wycofaj_remanent_miesieczny",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Uzupełnienie dowodu zatwierdzonego zapisu zmienia to, co JPK_KR_PD i księgi wykazują za rok, a ślad
+        # zostaje w dzienniku bez możliwości cofnięcia, więc potwierdza się je przed zapisem.
+        "uzupelnij_dowod_dekretu",
+        # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
+        # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
+        "korekta_przeksztalcenia",
     }
 )
 

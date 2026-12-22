@@ -88,9 +88,9 @@ def _rok_gotowy_do_zamkniecia(conn: sqlite3.Connection) -> None:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES ('FZ-ROK-1', 'F/1', '1112223344', 'Dostawca', '1122003017',
-                  ?, ?, ?, ?, 100.0, 23.0, 123.0, 'PLN', 'x.xml')
+                  ?, ?, ?, ?, 100.0, 23.0, 123.0, 'PLN', 'x.xml', 'ok')
         """,
         (f"{ROK}-01-15",) * 4,
     )
