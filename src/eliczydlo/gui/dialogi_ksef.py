@@ -1325,7 +1325,8 @@ class ZakupZagranicznyDialog(QDialog):
         uklad.addWidget(
             QLabel(
                 "Import usług: koszt w KPIR w złotych po kursie NBP, a w rejestrze\n"
-                f"VAT i JPK_V7M podatek należny i naliczony ({rejestr_regul.procent_tekst(rejestr_regul.VAT_STAWKA_PODSTAWOWA, date.today())}%) po obu stronach.\n"
+                "VAT i JPK_V7M podatek należny i naliczony po obu stronach, stawką wybraną niżej\n"
+                "(import usług albo dostawa towaru z art. 17).\n"
                 "Dzień obowiązku to wcześniejsza z dat wykonania i zapłaty: kurs VAT z dnia przed nim,\n"
                 "kurs kosztu PIT z dnia przed wystawieniem."
             )
