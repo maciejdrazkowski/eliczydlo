@@ -342,22 +342,55 @@ def test_wiersz_sprzed_zakazu_zostaje_do_odczytu_i_daje_pozycje_skrzynki(spolka_
     assert [p for p in po_obowiazywaniu if p.identyfikator.startswith(PREFIKS_POZYCJI_POLITYKI)] == []
 
 
-def test_schemat_nie_ma_wartosci_domyslnych(spolka) -> None:
-    """SEDNO mierzone na schemacie. Wiersz bez wskazania, co z
-    odroczonym podatkiem, nie ma jak powstać — także ręcznym SQL-em.
+#: Pięć kolumn NOT NULL bez wartości domyślnej (migracja 0036): każda musi być podana wprost.
+_KOLUMNY_BEZ_DOMYSLNEJ = (
+    "odroczony_podatek",
+    "amortyzacja_bilansowa",
+    "prog_istotnosci_rmk",
+    "leasing",
+    "rachunek_przeplywow",
+)
 
-    Gdyby kolumna miała `DEFAULT`, ten `INSERT` przeszedłby i zapisał
-    jednostce rezygnację z informacji, której nikt nie podjął."""
-    conn = spolka
+_WARTOSCI_POLITYKI = {
+    "obowiazuje_od": "2027-01-01",
+    "uchwala_data": "2026-12-15",
+    "uchwala_oznaczenie": "Uchwała 1",
+    "zalacznik_sprawozdania": "5",
+    "wariant_rzis": "porownawczy",
+    "odroczony_podatek": "pominiety",
+    "amortyzacja_bilansowa": "wlasna",
+    "prog_istotnosci_rmk": "500.00",
+    "leasing": "podatkowy",
+    "rachunek_przeplywow": "pominiety",
+}
+
+
+def _wstaw_polityke(conn, kolumny: list[str]) -> None:
+    sql = (
+        f"INSERT INTO polityka_rachunkowosci ({', '.join(kolumny)}) "
+        f"VALUES ({', '.join('?' for _ in kolumny)})"
+    )
+    conn.execute(sql, [_WARTOSCI_POLITYKI[k] for k in kolumny])
+
+
+def test_pelny_wiersz_polityki_wchodzi(spolka) -> None:
+    """Kontrola dla testów poniżej: pełny wiersz z tymi wartościami przechodzi,
+    więc odmowa w każdym z nich wynika z jednej brakującej kolumny."""
+    _wstaw_polityke(spolka, list(_WARTOSCI_POLITYKI))
+    assert spolka.execute("SELECT COUNT(*) FROM polityka_rachunkowosci").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("pominieta", _KOLUMNY_BEZ_DOMYSLNEJ)
+def test_schemat_nie_ma_wartosci_domyslnych(spolka, pominieta: str) -> None:
+    """SEDNO mierzone na schemacie, kolumna po kolumnie. Wiersz z pełnymi danymi, w którym
+    brakuje dokładnie jednej z pięciu kolumn NOT NULL, nie wchodzi do tabeli, także ręcznym SQL-em.
+
+    Gdyby ta kolumna miała `DEFAULT`, ten `INSERT` przeszedłby i zapisał jednostce rezygnację
+    z informacji, której nikt nie podjął."""
+    kolumny = [k for k in _WARTOSCI_POLITYKI if k != pominieta]
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            """
-            INSERT INTO polityka_rachunkowosci (
-                obowiazuje_od, uchwala_data, uchwala_oznaczenie,
-                zalacznik_sprawozdania, wariant_rzis
-            ) VALUES ('2027-01-01', '2026-12-15', 'Uchwała', '5', 'porownawczy')
-            """
-        )
+        _wstaw_polityke(spolka, kolumny)
+    assert spolka.execute("SELECT COUNT(*) FROM polityka_rachunkowosci").fetchone()[0] == 0
 
 
 def test_dwie_polityki_otwarte_odbijaja_sie_o_schemat(spolka) -> None:
