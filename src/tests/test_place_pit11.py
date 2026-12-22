@@ -1670,6 +1670,27 @@ def test_pozycja_sprzed_0343_bez_brutta_blokuje_pit11_tej_osoby_z_numerem_pozycj
     assert f"`place lista pozycja-autorskie --id {pozycja} --kwota K`" in blokada.powod
 
 
+def test_zlecenie_sprzed_0343_bez_brutta_nie_blokuje_pit11(tmp_path, conn, kontekst):
+    # Zlecenie 8000,00 z KUP twórcy sprzed 0343 (brutto z praw autorskich zerowane). Kwota z praw autorskich idzie tylko do
+    # wiersza 1, więc zlecenie nie wymaga jej do PIT-11: wiersz 6 nie ma P_34 ani P_35, a przychód 8000,00 idzie do P_58.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista)
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    assert not wynik.zablokowane
+    assert len(wynik.wyniki) == 1
+    xml = wynik.wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_58") == "8000.00"
+    assert _wartosc(xml, "P_34") is None
+    assert _wartosc(xml, "P_35") is None
+
+
 def test_wpisane_brutto_z_praw_autorskich_daje_p34_rowny_kwocie(tmp_path, conn, kontekst):
     # Po wpisaniu 2000,00 z dokumentów P_34 to 2000.00 (bez zwolnień pozycji brutto z praw idzie w całości).
     # P_35 to KUP 50 % zapisany przy naliczeniu, więc nie wylicza się od nowa: wiersz ma tę samą kwotę co w bazie.
