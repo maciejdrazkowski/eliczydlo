@@ -122,9 +122,12 @@ a `srodek_trwaly.stawka_amortyzacji_roczna` trzyma UŁAMEK (`0.20` = 20%).
 Wpisanie ułamka wprost deklaruje stawkę 0,20% i przechodzi walidację XSD
 bez błędu — osobny test tego pilnuje.
 
-Pola opcjonalne, których program świadomie nie wypełnia: `G_11`, `G_13`,
-`G_16`, `G_17` (aktualizacje wyceny i korekty stawki — program nie zna
-aktualizacji wyceny ani korekt stawki).
+`G_10` to stawka BAZOWA środka. `G_11` (stawka roku zmiany, art. 22i ust. 9 PIT)
+jest w pliku tylko za rok, w którym stawkę zmieniono.
+
+Pola opcjonalne, których program świadomie nie wypełnia: `G_13`, `G_16`,
+`G_17` (aktualizacje wartości początkowej i odpisów — program nie zna
+aktualizacji wyceny).
 
 Sekwencja `G_18`–`G_20` (wykreślenie z ewidencji: data zbycia, przyczyna,
 numer dokumentu) JEST wypełniana od migracji 0024 — nieaktualne od tego

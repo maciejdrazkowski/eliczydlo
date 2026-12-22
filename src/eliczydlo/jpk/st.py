@@ -86,10 +86,12 @@ trójka jest w XML-u NIEOBECNA (opcjonalna sekwencja), nie pusta.
 
 ## Czego ten generator NIE robi
 
-* **Nie wypełnia G_11, G_13, G_16, G_17** (stawka po korekcie,
-  zaktualizowana wartość początkowa, zaktualizowane odpisy, zmiana
-  wartości początkowej). Wszystkie opcjonalne; program nie zna
-  aktualizacji wyceny ani korekt stawki.
+* **Nie wypełnia G_13, G_16, G_17** (zaktualizowana wartość początkowa,
+  zaktualizowane odpisy, zmiana wartości początkowej). Wszystkie
+  opcjonalne; program nie zna aktualizacji wyceny.
+* **G_10 to stawka bazowa środka, G_11 to stawka roku zmiany** (art. 22i
+  ust. 9 PIT). G_11 jest w pliku tylko za rok, w którym stawka została
+  zmieniona; poza tym rokiem pola nie ma.
 * **G_22 (reklasyfikacja) zawsze `2` — NIE.** To jest wartość domyślna
   schemy i jedyna, którą program potrafi uzasadnić: reklasyfikacji
   środka trwałego nie prowadzi.
@@ -171,6 +173,9 @@ class WierszST:
     kst: str | None
     metoda_amortyzacji: str
     stawka_amortyzacji_roczna: Decimal
+    # G_11 — stawka roku zmiany (art. 22i ust. 9). `None` = rok bez zmiany,
+    # pola G_11 nie ma w XML-u.
+    stawka_po_korekcie: Decimal | None
     wartosc_poczatkowa: Decimal
     odpisy_za_rok: Decimal
     odpisy_narastajaco: Decimal
@@ -314,6 +319,7 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
             _ZERO,
         )
 
+        stawki_lat = amortyzacja_stawki.stawki_roczne(conn, int(s["id"]))
         wiersze.append(
             WierszST(
                 lp=lp,
@@ -326,10 +332,9 @@ def zbierz(conn: sqlite3.Connection, rok: int) -> DaneRokuST:
                 nazwa=s["nazwa"],
                 kst=s["kst"],
                 metoda_amortyzacji=_metoda(s),
-                # G_10 pokazuje stawkę ROKU: po zmianie na rok (art. 22i ust. 9 PIT) to nie stawka bazowa.
-                stawka_amortyzacji_roczna=amortyzacja_stawki.stawki_roczne(conn, int(s["id"])).get(
-                    rok, _dec(s["stawka_amortyzacji_roczna"])
-                ),
+                # G_10 to stawka BAZOWA środka; stawka roku zmiany idzie do G_11.
+                stawka_amortyzacji_roczna=_dec(s["stawka_amortyzacji_roczna"]),
+                stawka_po_korekcie=stawki_lat.get(rok),
                 wartosc_poczatkowa=_dec(s["wartosc_poczatkowa"]),
                 odpisy_za_rok=za_rok,
                 odpisy_narastajaco=narastajaco,
@@ -419,6 +424,8 @@ def _wiersz(parent: etree._Element, w: WierszST) -> None:
         _el(el, "G_8", w.kst)
     _el(el, "G_9", w.metoda_amortyzacji)
     _el(el, "G_10", _procent(w.stawka_amortyzacji_roczna))
+    if w.stawka_po_korekcie is not None:
+        _el(el, "G_11", _procent(w.stawka_po_korekcie))
     _el(el, "G_12", str(w.wartosc_poczatkowa))
     _el(el, "G_14", str(w.odpisy_za_rok))
     _el(el, "G_15", str(w.odpisy_narastajaco))

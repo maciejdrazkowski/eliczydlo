@@ -546,8 +546,9 @@ def test_niekompletne_zbycie_po_koncu_roku_nie_blokuje_pliku_tego_roku(conn, cfg
 
 
 def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
-    """Zmiana stawki na 2027 (art. 22i ust. 9 PIT) zmienia G_10 tylko w pliku tego roku;
-    plik za 2026 dalej pokazuje stawkę bazową."""
+    """Zmiana stawki na 2027 (art. 22i ust. 9 PIT): G_10 zostaje stawką BAZOWĄ
+    środka (30,00 przy stawce 0,30), a stawka roku zmiany (0,20 -> 20,00) idzie
+    do G_11 tylko w pliku za 2027. Plik za 2026 nie ma G_11 wcale."""
     srodek_id = _przyjmij_laptop(conn)
     amortyzacja_stawki.zapisz_zmiane(
         conn, srodek_trwaly_id=srodek_id, rok=2027, stawka=Decimal("0.20"), podstawa=None
@@ -555,8 +556,10 @@ def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
 
     za_2027 = etree.fromstring(st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK).xml_bytes)
     za_2026 = etree.fromstring(st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK).xml_bytes)
-    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "20.00"
+    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
+    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_11") == "20.00"
     assert _tekst(za_2026, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
+    assert za_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_11", namespaces=_NS) is None
 
 
 def test_niezbyty_skladnik_nie_ma_G18_G19_G20_ani_pustych_elementow(conn):
