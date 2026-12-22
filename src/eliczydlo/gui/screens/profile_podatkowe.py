@@ -335,6 +335,9 @@ class _ProfilDialog(QDialog):
         # pustego napisu w bazie w sposób mniej czytelny niż komunikat
         # tutaj.
         brakujace = []
+        # Data początku profilu nie ma wartości domyślnej, więc bez niej nie ma czego zapisać ani zaplanować.
+        if self._korekta is None and not self._obowiazuje_od.text().strip():
+            brakujace.append("obowiązuje od")
         if self._forma.currentData() is None:
             brakujace.append("forma opodatkowania")
         if self._status_vat.currentData() is None:
