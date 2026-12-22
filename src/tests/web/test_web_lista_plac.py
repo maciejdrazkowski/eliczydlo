@@ -649,15 +649,16 @@ def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_s
     assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
 
 
-def test_udana_pozycja_przeladowuje_widok_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh): formularz dostaje nowy token,
-    a kolejne wysłanie z innymi danymi jest nowym zapisem, nie powtórką pierwszego."""
+def test_udana_pozycja_zostaje_na_ekranie_z_odsylaczem(klient, konto, csrf_sesji, ustawienia):
+    """Potwierdzenie z numerem listy i kwotami nie przeładowuje widoku: przeładowanie zgubiłoby wynik, więc zostaje
+    na ekranie z odsyłaczem „Odśwież widok” do tej samej listy."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
     odp = _pozycja(klient, csrf_sesji, TOKEN + "h", lista_id, _id_umowy(ustawienia))
     assert "Dodano pozycję" in odp.text, odp.text
-    assert odp.headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="{URL}?lista={lista_id}"' in odp.text
 
 
 def test_pozycja_na_starszej_liscie_odsyla_do_niej_a_nie_do_najnowszej(klient, konto, csrf_sesji, ustawienia):
