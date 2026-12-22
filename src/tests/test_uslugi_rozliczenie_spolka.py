@@ -44,7 +44,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.ksiegi import osoba
-from eliczydlo.bledy import KonfiguracjaError
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.__main__ import main
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -1151,6 +1151,72 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
 
     assert zobowiazanie.kwota == Decimal("8000")
     assert zobowiazanie.status == "czesciowo"
+
+
+def test_zaliczka_cit_kod_qr_niesie_reszte_po_wplatach(spolka, monkeypatch) -> None:
+    """Krok 6 i kod QR zaliczki CIT za kwiecień, przez `platnosci_miesiaca`: podatek narastająco 10 000,00 zł,
+    bez wpłat za wcześniejsze miesiące (należność 10 000,00 zł). Wpłata częściowa 6 000,00 zł zostawia
+    4 000,00 zł, więc kod QR ma 4 000,00 zł, a nie należność. Po wpłacie reszty kod QR nie powstaje.
+
+    Dane ręczne: podatek narastająco 10 000,00 zł, zaplacono (wszystkie wpłaty do kwietnia) 6 000,00 zł,
+    potem 10 000,00 zł. Zaliczka dochodu jest zastąpiona tą daną, bo test bada krok 6, nie wyliczenie CIT.
+
+    MUTACJA-DOWOD: powrót do `reszta_po_wplatach=True` w `_zobowiazanie_cit` daje w kodzie QR 10 000,00 zł
+    i test jest czerwony."""
+    from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
+
+    monkeypatch.setattr(
+        uslugi_rozliczenie,
+        "_zaliczka_cit_lub_powod",
+        lambda *_args: (_zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="6000"), ""),
+    )
+    wplaty.zapisz(
+        spolka.conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        okres="2026-04",
+        kwota=Decimal("6000"),
+        data_wplaty=date(2026, 5, 10),
+    )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, "2026-04", dzisiaj=date(2026, 5, 11)
+    )
+    cit = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT)
+    assert cit.kwota == Decimal("10000")
+    assert cit.pozostalo == Decimal("4000")
+    assert cit.status == "czesciowo"
+
+    kod = uslugi_przelew_qr.generuj(
+        spolka.cfg,
+        spolka.conn,
+        "2026-04",
+        wplaty.RODZAJ_ZALICZKA_CIT,
+        kontekst=kontekst_testowy("kod QR zaliczki CIT"),
+        dzisiaj=date(2026, 5, 11),
+    )
+    assert kod.kwota == Decimal("4000.00")
+
+    wplaty.zapisz(
+        spolka.conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        okres="2026-04",
+        kwota=Decimal("4000"),
+        data_wplaty=date(2026, 5, 12),
+    )
+    monkeypatch.setattr(
+        uslugi_rozliczenie,
+        "_zaliczka_cit_lub_powod",
+        lambda *_args: (_zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="10000"), ""),
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_przelew_qr.generuj(
+            spolka.cfg,
+            spolka.conn,
+            "2026-04",
+            wplaty.RODZAJ_ZALICZKA_CIT,
+            kontekst=kontekst_testowy("kod QR zaliczki CIT"),
+            dzisiaj=date(2026, 5, 13),
+        )
+    assert blad.value.kod == "przelew_qr.nic_do_zaplaty"
 
 
 def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit) -> None:

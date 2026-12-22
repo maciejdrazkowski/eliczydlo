@@ -2762,18 +2762,12 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
-    #: `True`, gdy `kwota` jest już resztą po wpłatach (zaliczka CIT). Wtedy `zaplacono` nie wchodzi
-    #: drugi raz do `pozostalo`.
-    reszta_po_wplatach: bool = False
-
     @property
     def pozostalo(self) -> Decimal | None:
         """Reszta do zapłaty po wpłatach: to, co kolumna „Kwota do zapłaty” i kod QR mają przelać.
         `None`, gdy kwoty nie znamy. Ten sam wynik dla okna, strony i kodu QR, bo liczy go tu."""
         if self.kwota is None:
             return None
-        if self.reszta_po_wplatach:
-            return self.kwota
         if self.zaplacono is None:
             return None
         return max(self.kwota - self.zaplacono, Decimal("0"))
@@ -3009,7 +3003,6 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
-        reszta_po_wplatach=True,
     )
 
 
@@ -3919,16 +3912,41 @@ def _zaliczka_ryczaltu_kroku6(
     termin: str,
     odbiorca: str,
     rachunek: str,
-) -> ZobowiazanieDoZaplaty:
-    """Zaliczka ryczałtu za miesiąc na ryczałcie (art. 21 ust. 1, symbol PPE) w kroku 6.
+) -> ZobowiazanieDoZaplaty | None:
+    """Zaliczka ryczałtu za `okres` w kroku 6 (art. 21 ust. 1, symbol PPE).
 
-    Kwotę liczy ta sama usługa co `ryczalt zaliczka`. Odmowa (np. profil z wpłatami kwartalnymi)
-    idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
-    nazwa = "Zaliczka ryczałtu (PIT-28)"
+    Przy wpłatach miesięcznych to zaliczka miesiąca. Przy wpłatach kwartalnych (art. 21 ust. 1a) zobowiązanie
+    ma tylko miesiąc 3 kwartału i niesie kwotę, termin i tytuł całego kwartału. Miesiące 1 i 2 nie mają
+    pozycji (`None`), bo wtedy nic nie jest należne. Kwotę liczy ta sama usługa co `ryczalt zaliczka` i
+    `ryczalt zaliczka-kwartalna`. Odmowa idzie do pozycji z powodem, a nie zastępuje kwoty zerem."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
     zaplacono = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU, rok=rok
     ).get(okres, Decimal("0"))
+    if uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        if miesiac % 3 != 0:
+            return None
+        nazwa = "Zaliczka ryczałtu za kwartał (PIT-28)"
+        try:
+            kwartalna = uslugi_ryczalt.zaliczka_kwartalna(
+                cfg, conn, rok=rok, kwartal=miesiac // 3, kurs_euro=None
+            )
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_RYCZALTU, nazwa, str(blad), zaplacono)
+        return ZobowiazanieDoZaplaty(
+            rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+            nazwa=nazwa,
+            kwota_tekst=f"{formatuj_kwote(kwartalna.zaliczka)} zł",
+            termin=kwartalna.termin.isoformat(),
+            odbiorca=odbiorca,
+            rachunek=rachunek,
+            tytul_przelewu=kwartalna.tytul_przelewu,
+            zaplacono_tekst=f"{formatuj_kwote(zaplacono)} zł",
+            status=_status_zobowiazania(kwartalna.zaliczka, zaplacono),
+            kwota=kwartalna.zaliczka,
+            zaplacono=zaplacono,
+        )
+    nazwa = "Zaliczka ryczałtu (PIT-28)"
     try:
         zaliczka = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres)
     except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
@@ -3983,6 +4001,18 @@ def _skladka_zdrowotna_jdg(
     return skladka_pit, ""
 
 
+def _informacja_ryczaltu_kwartalnej(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    """Zdanie informacyjne dla ryczałtu płaconego kwartalnie w miesiącu 1 i 2 kwartału: tego miesiąca nie ma
+    zobowiązania, a kwotę, termin i tytuł kwartału pokazuje pozycja miesiąca 3 (art. 21 ust. 1a)."""
+    miesiac = int(okres[5:7])
+    if miesiac % 3 == 0 or not _forma_ryczalt_okresu(cfg, conn, okres):
+        return ()
+    if not uslugi_ryczalt.wplaty_kwartalne(conn, miesiac=okres):
+        return ()
+    koniec = (miesiac - 1) // 3 * 3 + 3
+    return (f"Zaliczkę ryczałtu wpłaca się za kwartał: kwotę, termin i tytuł pokazuje pozycja miesiąca {koniec}.",)
+
+
 def _platnosci_miesiaca_jdg(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4029,10 +4059,14 @@ def _platnosci_miesiaca_jdg(
     termin_pit_zus = _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat()
     termin_vat = _termin_kolejnego_miesiaca(rok, miesiac, 25).isoformat()
 
-    wplacono_pit = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(
-        okres, Decimal("0")
-    )
-    if _forma_ryczalt_okresu(cfg, conn, okres):
+    ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
+    # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
+    # zaliczka nie trafia do „Zarejestrowano”.
+    wplacono_pit = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU if ryczalt else wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
+    ).get(okres, Decimal("0"))
+    pit: ZobowiazanieDoZaplaty | None
+    if ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
@@ -4120,8 +4154,11 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
+    # Sumy czytają kwotę PIT-u z jego pozycji (PIT-36L albo zaliczka ryczałtu), a nie z wyniku PIT-36L,
+    # którego ryczałt nie ma.
+    pit_kwota: Decimal | None = pit.kwota if pit is not None else Decimal("0")
     if (
-        wynik is None
+        pit_kwota is None
         or skladka_kwota is None
         or kwota_vat is None
         or kwota_zus is None
@@ -4130,9 +4167,9 @@ def _platnosci_miesiaca_jdg(
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_do_zaplaty + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
+        razem = pit_kwota + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
-            max(wynik.zaliczka_do_zaplaty - wplacono_pit, Decimal("0"))
+            max(pit_kwota - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
@@ -4153,7 +4190,7 @@ def _platnosci_miesiaca_jdg(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
-        informacje=_informacja_vat(conn, cfg, okres),
+        informacje=_informacja_vat(conn, cfg, okres) + _informacja_ryczaltu_kwartalnej(cfg, conn, okres),
     )
 
 

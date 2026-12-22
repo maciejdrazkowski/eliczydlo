@@ -615,28 +615,6 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
         conn.close()
 
 
-def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
-    """Zaliczka CIT niesie w `kwota` już resztę (`do_zaplaty`): podatek narastająco 1000,00 zł, wpłacono
-    200,00 zł, zostaje 800,00 zł. Dawne `kwota - zaplacono` dawało 600,00 zł."""
-    from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
-
-    pozycja = ZobowiazanieDoZaplaty(
-        rodzaj="zaliczka_cit",
-        nazwa="Zaliczka CIT",
-        kwota_tekst="800,00 zł",
-        termin="2026-09-20",
-        odbiorca="",
-        rachunek="",
-        tytul_przelewu="",
-        zaplacono_tekst="200,00 zł",
-        status="czesciowo",
-        kwota=Decimal("800.00"),
-        zaplacono=Decimal("200.00"),
-        reszta_po_wplatach=True,
-    )
-    assert pozycja.pozostalo == Decimal("800.00")
-
-
 def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 
