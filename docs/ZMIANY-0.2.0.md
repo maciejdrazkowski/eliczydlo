@@ -660,7 +660,7 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 
 - Sprawdzenie nowej wersji to jedno zapytanie do GitHuba, tylko na polecenie. Przy starcie program sprawdza wersję wyłącznie wtedy, gdy to włączysz w configu.
 - Przed aktualizacją kopię bazy robisz poleceniem `aktualizacja kopia --wersja vX.Y.Z` albo przyciskiem w oknie. Dziennik zapisuje, do której wersji się przenosisz. Z wersji 0.1.0 zrób kopię najpierw w starym programie poleceniem `eliczydlo backup zrzut`: `aktualizacja kopia` jest dopiero od 0.2.0.
-- Wniosek o certyfikat KSeF program składa przez API KSeF, z okna, ze strony albo z wiersza poleceń.
+- Wniosek o certyfikat KSeF program składa przez API KSeF, z okna, ze strony albo z wiersza poleceń, tylko na środowisku test i demo. Wniosku na produkcji program nie składa.
 
 ### Dodano
 - Import wyciągu MT940 w oknie Bank (przycisk „Importuj wyciąg MT940…”): ta sama usługa co `bank import-mt940` i strona. Rachunek jest w nagłówku pliku, więc okno o niego nie pyta. Okno zdalne wysyła plik bajtami, a serwer zapisuje oryginał w `20_BIEZACE/bank/wyciagi/`, tak jak przy stronie. Tak samo przy imporcie CSV.
