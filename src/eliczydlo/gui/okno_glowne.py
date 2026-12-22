@@ -1610,6 +1610,19 @@ class OknoGlowne(QMainWindow):
         if self.kontekst_powloki.przelacz_podmiot(entity_id):
             self.zadano_przelaczenie_podmiotu.emit(entity_id)
 
+    def przywroc_podmiot(self, entity_id: str) -> None:
+        """Cofa nagłówek i kontekst powłoki do firmy, którą okno otworzyło.
+
+        Wołane przez `gui.przelaczanie.PrzelacznikPodmiotu`, gdy przełączenie
+        zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
+        (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
+        firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+
+        Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
+        inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
+        self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
+        self.kontekst_powloki.przelacz_podmiot(entity_id)
+
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Wywoływane PO podbiciu rewizji przez `KontekstPowloki`, więc w
         chwili wejścia tutaj wszystkie zlecenia w locie są już nieaktualne
