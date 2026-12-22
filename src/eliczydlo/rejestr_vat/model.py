@@ -706,7 +706,7 @@ def _odmow_przy_sprzecznym_wierszu(
         f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}. "
         "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
         "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
-        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
+        "migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij --faktura-zakup NR --podstawa ŹRÓDŁO`. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
         "zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty "
         "przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
