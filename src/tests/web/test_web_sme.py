@@ -265,6 +265,23 @@ def test_rezygnacja_z_jednego_panstwa_zapisuje_koniec_i_dziennik(klient, konto, 
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_rezygnacja") == przed + 1
 
 
+def test_rezygnacja_pokazuje_ostatni_dzien_zwolnienia_w_komunikacie_i_profilu(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Zgłoszone 15.02.2026 w DE: skuteczne od 1.04.2026, więc DE działa do 31.03.2026 włącznie (ta sama reguła co
+    `skutecznosc_rezygnacji`). Komunikat i profil podają ten dzień jak CLI; CZ zostaje bez końca."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    odp = _post(klient, csrf_sesji, f"{ADRES}/rezygnacja", TOKEN + "r", panstwa="DE", zlozono="2026-02-15")
+    assert odp.status_code == 200
+    assert "Państwo DE: zwolnienie do 31.03.2026 włącznie." in odp.text
+
+    profil = klient.get(ADRES)
+
+    assert profil.status_code == 200
+    assert "DE: zwolnienie do 31.03.2026 włącznie" in profil.text
+    assert "CZ: zwolnienie bez końca" in profil.text
+
+
 @pokrywa_mutacje("popraw_kurs_waluty_sme")
 def test_korekta_kursu_waluty_zmienia_wiersz_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Błąd wpisu: 112,3450 zamiast 11,3450 SEK. Korekta na 11,2345 zapisuje powod i stary oraz nowy kurs w dzienniku.
