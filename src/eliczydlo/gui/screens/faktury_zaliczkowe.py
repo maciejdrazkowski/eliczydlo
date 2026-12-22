@@ -75,7 +75,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._data_sprzedazy = QLineEdit()
-        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia; ZAL: data otrzymania)")
+        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (ZAL: puste albo data otrzymania; ROZ: puste = data wystawienia)")
         self._pozycja_nazwa = QLineEdit()
         self._pozycja_ilosc = QLineEdit(_ILOSC_Z_GORY)
         self._pozycja_jm = QLineEdit(_JM_Z_GORY)
