@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KsiegiError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
@@ -166,6 +166,7 @@ def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Pat
         kontekst=kontekst_testowy("okno"),
         podpisal="Testowy Prezes",
         dzien="2027-03-15",
+        okres_id=okres_2027,
         zarzad="wieloosobowy",
         czlonkowie_tekst="Anna Nowak: oswiadczenie\n\nPiotr Kowal: odmowa\n",
     )
@@ -178,7 +179,7 @@ def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Pat
 
 
 def test_klient_odrzuca_nieznany_rodzaj_zarzadu(spolka) -> None:
-    conn, _okres_2026, _okres_2027 = spolka
+    conn, _okres_2026, okres_2027 = spolka
     with pytest.raises(NieprawidloweDaneError) as blad:
         polecenia.zapisz_podpis(
             None,
@@ -186,13 +187,14 @@ def test_klient_odrzuca_nieznany_rodzaj_zarzadu(spolka) -> None:
             kontekst=kontekst_testowy("okno"),
             podpisal="Testowy Prezes",
             dzien="2027-03-15",
+            okres_id=okres_2027,
             zarzad="trzyosobowy",
         )
     assert blad.value.kod == "ksiegi.zarzad_nieznany"
 
 
 def test_klient_zatrudnienie_z_przecinkiem_i_zla_liczba(spolka) -> None:
-    # Okno i strona zapisują do ostatniego okresu obrotowego, jak `pobierz_sprawozdanie`.
+    # Okno i strona przekazują okres wybrany na liście; zapis idzie do niego, a nie do innego.
     conn, _okres_2026, okres_2027 = spolka
     polecenia.zapisz_zatrudnienie(
         None,
@@ -201,6 +203,7 @@ def test_klient_zatrudnienie_z_przecinkiem_i_zla_liczba(spolka) -> None:
         etaty="12,5",
         oswiadczyl="Testowy Kierownik",
         dzien="2027-01-20",
+        okres_id=okres_2027,
     )
     wiersz = conn.execute(
         "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?", (okres_2027,)
@@ -214,5 +217,24 @@ def test_klient_zatrudnienie_z_przecinkiem_i_zla_liczba(spolka) -> None:
             etaty="dwanaście",
             oswiadczyl="Testowy Kierownik",
             dzien="2027-01-20",
+            okres_id=okres_2027,
         )
     assert blad.value.kod == "ksiegi.zle_liczba"
+
+
+def test_klient_zapis_bez_wyboru_okresu_odmawia_i_nie_pisze(spolka) -> None:
+    # Bez wskazanego okresu program nie wybiera ostatniego (tu 2027) i odmawia. Wiersz nie powstaje.
+    conn, _okres_2026, _okres_2027 = spolka
+    przed = conn.execute("SELECT COUNT(*) FROM sprawozdanie_zatrudnienie").fetchone()[0]
+    with pytest.raises(KsiegiError) as blad:
+        polecenia.zapisz_zatrudnienie(
+            None,
+            conn,
+            kontekst=kontekst_testowy("okno"),
+            etaty="12,5",
+            oswiadczyl="Testowy Kierownik",
+            dzien="2027-01-20",
+            okres_id=None,
+        )
+    assert blad.value.kod == "sprawozdanie.brak_wyboru_okresu"
+    assert conn.execute("SELECT COUNT(*) FROM sprawozdanie_zatrudnienie").fetchone()[0] == przed

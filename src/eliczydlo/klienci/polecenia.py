@@ -8980,7 +8980,7 @@ def pobierz_sprawozdanie(
 
 
 def eksportuj_sprawozdanie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None
 ) -> Path:
     """Ten sam wydruk, co CLI `ksiegi sprawozdanie --wydruk`
     (`uslugi.ksiegi.eksportuj_sprawozdanie`, `20_BIEZACE/{rok}/
@@ -8996,12 +8996,7 @@ def eksportuj_sprawozdanie(
     koperta była podwójna. Wpis `sprawozdanie_eksport` i tak nosi
     `command_id`/`source` z koperty okna — stempluje go usługa tą samą
     `Kontekst`, którą tu przekazujemy dalej."""
-    okres = _okres_wybrany(conn, okres_id)
-    if okres is None:
-        raise RuntimeError(
-            "Nie ma żadnego okresu obrotowego, więc nie ma czego "
-            "eksportować — okres zakłada polecenie `ksiegi okres otworz`."
-        )
+    okres = _okres_jawny(conn, okres_id)
     sprawozdanie = uslugi_ksiegi.sprawozdanie(cfg, conn, okres_id=okres.id)
     return uslugi_ksiegi.eksportuj_sprawozdanie(
         cfg, conn, sprawozdanie, kontekst=kontekst
@@ -9140,7 +9135,15 @@ def pobierz_progi(
     )
 
 
-def _okres_do_zapisu(conn: sqlite3.Connection, okres_id: int | None) -> OkresObrotowy:
+def _okres_jawny(conn: sqlite3.Connection, okres_id: int | None) -> OkresObrotowy:
+    """Zapisy i wydruki sprawozdania idą tylko do okresu, który wskazał właściciel. Bez wyboru odmowa:
+    obok otwartego okresu roku bieżącego może być już otwarty okres następnego roku i zapis trafiłby
+    w jego sprawozdanie."""
+    if okres_id is None:
+        raise KsiegiError(
+            "Wybierz okres obrotowy, którego ma dotyczyć zapis. Program nie wybiera go za ciebie.",
+            kod="sprawozdanie.brak_wyboru_okresu",
+        )
     okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise KsiegiError(
@@ -9159,10 +9162,10 @@ def zapisz_zatrudnienie(
     etaty: str,
     oswiadczyl: str,
     dzien: str,
-    okres_id: int | None = None,
+    okres_id: int | None,
 ) -> None:
     """Oświadczenie kierownika o średnim zatrudnieniu, gdy kartoteka płac nie ma umów o pracę."""
-    okres = _okres_do_zapisu(conn, okres_id)
+    okres = _okres_jawny(conn, okres_id)
     uslugi_ksiegi.zapisz_zatrudnienie(
         conn,
         kontekst=kontekst,
@@ -9209,7 +9212,7 @@ def zapisz_podpis(
     badanie_umowa_dzien: str = "",
     zarzad: str = "",
     czlonkowie_tekst: str = "",
-    okres_id: int | None = None,
+    okres_id: int | None,
 ) -> None:
     """Podpis, data sprawozdania z działalności, umowa o badanie i zarząd.
 
@@ -9220,7 +9223,7 @@ def zapisz_podpis(
             f"Nieznany rodzaj zarządu {zarzad!r}.\nCO ZROBIĆ: wybierz jeden z: {', '.join(ZARZADY_PODPISU[1:])}.",
             kod="ksiegi.zarzad_nieznany",
         )
-    okres = _okres_do_zapisu(conn, okres_id)
+    okres = _okres_jawny(conn, okres_id)
     uslugi_ksiegi.zapisz_podpis_i_badanie(
         conn,
         kontekst=kontekst,
@@ -11769,14 +11772,9 @@ def zapisz_teksty_sprawozdania(
     zagrozenie: str,
     zagrozenie_opis: str,
     informacja_dodatkowa: str,
-    okres_id: int | None = None,
+    okres_id: int | None,
 ) -> None:
-    okres = _okres_wybrany(conn, okres_id)
-    if okres is None:
-        raise RuntimeError(
-            "Nie ma żadnego okresu obrotowego, więc nie ma roku, do którego wpisać teksty. "
-            "Okres zakłada polecenie `ksiegi okres otworz`."
-        )
+    okres = _okres_jawny(conn, okres_id)
     uslugi_ksiegi.zapisz_teksty_sprawozdania(
         conn,
         kontekst=kontekst,
@@ -11798,16 +11796,11 @@ class WynikXmlSprawozdania:
 
 
 def eksportuj_sprawozdanie_xml(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None, kurs_eur: str = ""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None, kurs_eur: str = ""
 ) -> WynikXmlSprawozdania:
     """Ten sam zapis, co CLI `ksiegi sprawozdanie xml --rok`, dla roku wybranego okresu.
     Kurs wpisany w polu okna albo strony to tekst, parsuje go usługa."""
-    okres = _okres_wybrany(conn, okres_id)
-    if okres is None:
-        raise RuntimeError(
-            "Nie ma żadnego okresu obrotowego, więc nie ma czego eksportować — okres zakłada "
-            "polecenie `ksiegi okres otworz`."
-        )
+    okres = _okres_jawny(conn, okres_id)
     kurs = None if not kurs_eur.strip() else liczba_dziesietna(kurs_eur, "kurs EUR")
     wynik = uslugi_ksiegi.sprawozdanie_xml(
         cfg, conn, rok=okres.data_do.year, kurs_eur=kurs, kontekst=kontekst
