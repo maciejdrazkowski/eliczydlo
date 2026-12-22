@@ -82,6 +82,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_SPRAWOZDANIE = "ksiegi_sprawozdanie"
@@ -240,11 +241,11 @@ class EkranSprawozdanie(QWidget):
         self._etykieta_pozycje.setProperty("rola", "podpis")
         self._etykieta_pozycje.setWordWrap(True)
 
-        naglowek_karty = QHBoxLayout()
+        # Pasek przycisków zawija się do następnej linii: cztery przyciski z długimi napisami nie mieszczą się w 928 px.
+        naglowek_karty = RzadZawijany()
         tytul_karty = QLabel("Sprawozdanie finansowe")
         tytul_karty.setProperty("rola", "naglowek-karty")
         naglowek_karty.addWidget(tytul_karty)
-        naglowek_karty.addStretch(1)
         naglowek_karty.addWidget(self._przycisk_dokumentacja)
         naglowek_karty.addWidget(self._przycisk_eksport)
         naglowek_karty.addWidget(self._przycisk_xml)
@@ -260,7 +261,8 @@ class EkranSprawozdanie(QWidget):
         karta_glowna.dodaj(self._etykieta_stan)
         karta_glowna.dodaj(self._etykieta_werdykt)
 
-        uklad = QVBoxLayout(self)
+        # Ekran jest wyższy niż okno (karta progów i karta sprawozdania z tabelami), więc przewija się w pionie.
+        uklad = uklad_przewijany(self)
         uklad.setContentsMargins(
             styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
         )

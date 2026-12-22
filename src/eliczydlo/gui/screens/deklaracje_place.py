@@ -25,11 +25,11 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -49,6 +49,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WpisWspolnika, WynikDywidendy, WynikOdsetek
@@ -97,7 +98,7 @@ _KOLUMNY_PIT8AR = ("Wiersz", "Miesiąc", "Kwota (zł)")
 _UWAGA_ROK = "Podaj rok podatkowy, np. 2026. Program nie wybiera roku za ciebie."
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: QLayout) -> QWidget:
     """Owija poziomy pasek przycisków w `QWidget`, żeby dało się go dodać do `Karta`."""
     pojemnik = QWidget()
     pojemnik.setLayout(uklad)
@@ -194,6 +195,7 @@ class EkranDeklaracjePlace(QWidget):
         self._tabela_pit11 = QTableWidget(0, len(_KOLUMNY_PIT11))
         self._tabela_pit11.setHorizontalHeaderLabels(_KOLUMNY_PIT11)
         zastosuj_wyglad_tabeli(self._tabela_pit11)
+        self._tabela_pit11.setMinimumHeight(200)
         # Zaznaczony wiersz to osoba, dla której przycisk zapisze PIT-11, więc zaznaczenie jest pojedyncze i całe.
         self._tabela_pit11.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_pit11.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -255,6 +257,7 @@ class EkranDeklaracjePlace(QWidget):
         self._tabela_pit8ar = QTableWidget(0, 3)
         self._tabela_pit8ar.setHorizontalHeaderLabels(_KOLUMNY_PIT8AR)
         zastosuj_wyglad_tabeli(self._tabela_pit8ar)
+        self._tabela_pit8ar.setMinimumHeight(200)
         self._tabela_pit8ar.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         # Pliki, które zapis serwera wygenerował: w trybie zdalnym przycisk je pobiera, lokalnie panel się nie pokazuje.
         self._panel_pit4r = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PIT-4R")
@@ -266,21 +269,19 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit4r.addWidget(self._przycisk_odnotuj)
         pasek_pit4r.addStretch()
 
-        pasek_pit8ar = QHBoxLayout()
+        pasek_pit8ar = RzadZawijany()
         pasek_pit8ar.addWidget(self._przycisk_wpisz_pit8ar)
         pasek_pit8ar.addWidget(self._przycisk_usun_pit8ar)
         pasek_pit8ar.addWidget(self._przycisk_zapisz_pit8ar)
         pasek_pit8ar.addWidget(QLabel("Wpłacono w terminie (MM:tak,MM:nie):"))
         pasek_pit8ar.addWidget(self._terminowosc_pit8ar)
-        pasek_pit8ar.addStretch()
 
-        pasek_pit11 = QHBoxLayout()
+        pasek_pit11 = RzadZawijany()
         pasek_pit11.addWidget(self._przycisk_adres)
         pasek_pit11.addWidget(self._przycisk_wystaw)
         pasek_pit11.addWidget(self._przycisk_korekta_pit11)
         pasek_pit11.addWidget(self._przycisk_wniosek)
         pasek_pit11.addWidget(self._przycisk_plik_pit11)
-        pasek_pit11.addStretch()
 
         pasek_roku = QHBoxLayout()
         pasek_roku.addWidget(self._pole_rok)
@@ -321,7 +322,7 @@ class EkranDeklaracjePlace(QWidget):
         karta_pit11.dodaj(_owin(pasek_pit11))
         karta_pit11.dodaj(self._panel_pit11)
 
-        pasek_wspolnika = QHBoxLayout()
+        pasek_wspolnika = RzadZawijany()
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
         pasek_wspolnika.addWidget(self._przycisk_cofnij_dywidende)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
@@ -330,7 +331,6 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_usun_pozyczke)
         pasek_wspolnika.addWidget(self._przycisk_wyplaty)
         pasek_wspolnika.addWidget(self._przycisk_usun_wyplate)
-        pasek_wspolnika.addStretch()
 
         # Rezydencja i IFT dotyczą też JDG: zleceniobiorca bez wspólników idzie tą samą usługą co wspólnik spółki.
         pasek_rezydencji = QHBoxLayout()
@@ -346,8 +346,8 @@ class EkranDeklaracjePlace(QWidget):
         self._karta_wspolnika.dodaj(_owin(pasek_wspolnika))
         self._karta_wspolnika.setVisible(prowadzi_ksiegi_handlowe(cfg))
 
-        tresc = QWidget()
-        uklad_tresci = QVBoxLayout(tresc)
+        # Ekran bywa wyższy niż okno, więc treść przewija się w pionie.
+        uklad_tresci = uklad_przewijany(self)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
         uklad_tresci.addWidget(karta_roku)
@@ -357,16 +357,6 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addWidget(karta_pit11)
         uklad_tresci.addWidget(self._karta_rezydencji)
         uklad_tresci.addWidget(self._karta_wspolnika)
-
-        # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
-        przewijanie = QScrollArea()
-        przewijanie.setWidget(tresc)
-        przewijanie.setWidgetResizable(True)
-        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        uklad = QVBoxLayout(self)
-        uklad.setContentsMargins(0, 0, 0, 0)
-        uklad.addWidget(przewijanie)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow

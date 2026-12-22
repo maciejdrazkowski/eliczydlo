@@ -12,7 +12,6 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_OKRES = "wspolnik_zapisz_okres"
@@ -116,11 +116,11 @@ class PanelWspolnika(QGroupBox):
         self._pole_chorobowa_od = QLineEdit()
         self._pole_chorobowa_od.setObjectName("wspolnik_chorobowa_od")
         self._pole_chorobowa_od.setPlaceholderText("dzień z wniosku do ZUS (RRRR-MM-DD, 1. dzień miesiąca)")
-        self._potwierdzenie_daty = QCheckBox(
+        self._potwierdzenie_daty = PoleWyboruZawijane(
             "Potwierdzam, że to dzień z wniosku złożonego w ZUS (także przed dzisiejszą datą)"
         )
         self._potwierdzenie_daty.setObjectName("wspolnik_chorobowa_potwierdzenie_daty")
-        self._potwierdzenie_chorobowej = QCheckBox(
+        self._potwierdzenie_chorobowej = PoleWyboruZawijane(
             "Potwierdzam korektę DRA za rozliczone miesiące, które zmiana przelicza"
         )
         self._potwierdzenie_chorobowej.setObjectName("wspolnik_chorobowa_potwierdzenie")
@@ -154,7 +154,8 @@ class PanelWspolnika(QGroupBox):
         uklad_tytulu.addWidget(self._przycisk_tytulu)
         uklad_tytulu.addStretch()
 
-        uklad_chorobowej = QHBoxLayout()
+        # Rząd zawija się na wąskim oknie, a dwa długie pola wyboru zawijają swój napis zamiast żądać jednej linii.
+        uklad_chorobowej = RzadZawijany()
         uklad_chorobowej.addWidget(QLabel("Dobrowolna chorobowa (art. 11 ust. 2):"))
         uklad_chorobowej.addWidget(self._wybor_chorobowej)
         uklad_chorobowej.addWidget(QLabel("zmiana od:"))

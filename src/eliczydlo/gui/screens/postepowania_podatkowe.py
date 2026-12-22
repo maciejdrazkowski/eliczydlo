@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -32,6 +31,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu, zastosuj_wyglad_tabeli
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 
@@ -46,13 +46,6 @@ _RODZAJE_POSTEPOWAN = (
     ("postepowanie_119g", "Postępowanie z art. 119g (unikanie opodatkowania)"),
 )
 _KOLUMNY_POSTEPOWAN = ("Nr", "Rodzaj", "Podatek", "Organ", "Okresy", "Wszczęcie", "Zakończenie", "Decyzja")
-
-
-def _owin(uklad: QHBoxLayout) -> QWidget:
-    """Owija poziomy pasek kontrolek w `QWidget`, żeby dało się go dodać do `Karta.dodaj`."""
-    pojemnik = QWidget()
-    pojemnik.setLayout(uklad)
-    return pojemnik
 
 
 class _PostepowanieDialog(QDialog):
@@ -136,16 +129,17 @@ class EkranPostepowanPodatkowych(QWidget):
         self._przycisk_anuluj_zakonczenie = QPushButton("Anuluj zakończenie…")
         self._przycisk_anuluj_zakonczenie.setEnabled(False)
         self._przycisk_anuluj_zakonczenie.clicked.connect(self._anuluj_zakonczenie)
-        pasek = QHBoxLayout()
+        pojemnik_paska = QWidget()
+        # Cztery przyciski razem są szersze niż 928 px, więc rząd zawija się zamiast rozpychać okno.
+        pasek = RzadZawijany(pojemnik_paska)
         pasek.addWidget(self._przycisk_postepowanie)
         pasek.addWidget(self._przycisk_zakoncz_postepowanie)
         pasek.addWidget(self._przycisk_doreczenie_postepowania)
         pasek.addWidget(self._przycisk_anuluj_zakonczenie)
-        pasek.addStretch()
         karta = Karta("Kontrole i postępowania podatkowe")
         karta.dodaj(self._tabela_postepowan)
         karta.dodaj(self._postepowania_puste)
-        karta.dodaj(_owin(pasek))
+        karta.dodaj(pojemnik_paska)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)

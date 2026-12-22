@@ -14,10 +14,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import Karta, NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, napis_zawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 _POL_STAN = "oss_stan"
@@ -46,7 +47,7 @@ _POL_IOSS_BRAK_SPRZEDAZY = "ioss_brak_sprzedazy"
 _POL_IOSS_BRAK_COFNIECIE = "ioss_brak_sprzedazy_cofnij"
 
 
-def _kontener(uklad: QHBoxLayout) -> QWidget:
+def _kontener(uklad: QLayout) -> QWidget:
     """Pasek poziomy jako widget, bo karta przyjmuje widgety, nie układy."""
     kontener = QWidget()
     kontener.setLayout(uklad)
@@ -114,7 +115,7 @@ class EkranOss(QWidget):
         pasek_stan.addWidget(self._przycisk_stan)
         pasek_stan.addStretch()
         self._karta_stan = Karta("Próg 10 000 euro i rejestracja")
-        self._karta_stan.dodaj(QLabel(
+        self._karta_stan.dodaj(napis_zawijany(
             "Próg liczy się osobno za rok bieżący i poprzedni (art. 22a ust. 1 pkt 3 ustawy o VAT). "
             "Po przekroczeniu albo po zgłoszeniu sprzedaż WSTO/TBE idzie w kraju konsumenta."
         ))
@@ -122,7 +123,7 @@ class EkranOss(QWidget):
 
         self._dzien_rejestracji = QLineEdit()
         self._dzien_rejestracji.setPlaceholderText("RRRR-MM-DD")
-        self._potwierdz_zamkniete_rejestracja = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
+        self._potwierdz_zamkniete_rejestracja = PoleWyboruZawijane("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
         self._przycisk_rejestracja = QPushButton("Zarejestruj w OSS")
         self._przycisk_rejestracja.clicked.connect(self.zarejestruj)
         pasek_rejestracja = QHBoxLayout()
@@ -132,7 +133,7 @@ class EkranOss(QWidget):
         pasek_rejestracja.addWidget(self._przycisk_rejestracja)
         pasek_rejestracja.addStretch()
         self._karta_rejestracja = Karta("Zgłoszenie do procedury")
-        self._karta_rejestracja.dodaj(QLabel(
+        self._karta_rejestracja.dodaj(napis_zawijany(
             "Jedna otwarta rejestracja na podmiot; po zakończeniu identyfikacji można zarejestrować kolejny okres. "
             "Program niczego nie wysyła: zgłoszenie składa się w e-Urzędzie Skarbowym."
         ))
@@ -144,19 +145,19 @@ class EkranOss(QWidget):
         self._korekta_zakonczenia.setPlaceholderText("RRRR-MM-DD, puste bez zmiany")
         self._przycisk_korekta = QPushButton("Popraw w OSS")
         self._przycisk_korekta.clicked.connect(self.popraw_rejestracje)
-        pasek_korekta = QHBoxLayout()
+        pasek_korekta = RzadZawijany()
         pasek_korekta.addWidget(QLabel("Rejestracja od"))
         pasek_korekta.addWidget(self._korekta_rejestracji)
         pasek_korekta.addWidget(QLabel("Zakończenie"))
         self._korekta_usun_zakonczenie = QCheckBox("Usuń zakończenie")
         pasek_korekta.addWidget(self._korekta_zakonczenia)
         pasek_korekta.addWidget(self._korekta_usun_zakonczenie)
-        self._korekta_potwierdz_zamkniete = QCheckBox("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
+        self._korekta_potwierdz_zamkniete = PoleWyboruZawijane("Zapisz też, gdy dotyczy zamkniętego okresu (wiersze bez zmian)")
         pasek_korekta.addWidget(self._korekta_potwierdz_zamkniete)
         pasek_korekta.addWidget(self._przycisk_korekta)
         pasek_korekta.addStretch()
         self._karta_korekta = Karta("Korekta rejestracji")
-        self._karta_korekta.dodaj(QLabel(
+        self._karta_korekta.dodaj(napis_zawijany(
             "Poprawka daty rejestracji i daty zakończenia identyfikacji (pierwszy dzień bez rejestracji). "
             "Zmiana idzie do dziennika zdarzeń i przelicza wiersze rejestru VAT."
         ))
@@ -199,7 +200,7 @@ class EkranOss(QWidget):
         pasek_deklaracja.addWidget(self._przycisk_deklaracja)
         pasek_deklaracja.addStretch()
         self._karta_deklaracja = Karta("Deklaracja VIU-DO za kwartał")
-        self._karta_deklaracja.dodaj(QLabel(
+        self._karta_deklaracja.dodaj(napis_zawijany(
             "Kwoty w euro do przepisania do e-formularza VIU-DO. Program niczego nie wysyła."
         ))
         self._karta_deklaracja.dodaj(_kontener(pasek_deklaracja))
@@ -284,7 +285,7 @@ class EkranOss(QWidget):
         pasek_ioss_zlozenie.addWidget(self._przycisk_ioss_zlozenie)
 
         self._karta_ioss = Karta("Procedura importu IOSS (art. 138a-138h)")
-        self._karta_ioss.dodaj(QLabel(
+        self._karta_ioss.dodaj(napis_zawijany(
             "Przesyłki do 150 euro, sprzedaż konsumentom z UE. Zgłoszenie z numerem IM. Próg 150 euro w złotych "
             "program liczy z kursu EBC z pierwszego dnia roboczego października roku poprzedniego i pokazuje w stanie IOSS. "
             "Wartości przesyłki z progiem nie porównuje: sprawdź ją przed wpisem. Faktur IOSS program nie wystawia: sprzedaż wpisuje się "
@@ -309,7 +310,7 @@ class EkranOss(QWidget):
         self._kurs_ioss.setPlaceholderText("tylko PLN: zł za euro, np. 4,25")
         self._przycisk_ioss_dodaj = QPushButton("Dodaj wpis")
         self._przycisk_ioss_dodaj.clicked.connect(self.dodaj_ioss_zestawienie)
-        pasek_ioss_wpis = QHBoxLayout()
+        pasek_ioss_wpis = RzadZawijany()
         kontrolka: QWidget
         for etykieta, kontrolka in (
             ("Państwo", self._kraj_ioss),
@@ -352,7 +353,7 @@ class EkranOss(QWidget):
         pasek_ioss_brak.addWidget(self._przycisk_ioss_brak_cofnij)
         pasek_ioss_brak.addStretch()
 
-        self._karta_ioss.dodaj(QLabel(
+        self._karta_ioss.dodaj(napis_zawijany(
             "Zestawienie miesięczne: wpis to państwo, stawka tego państwa i netto w walucie. Sprzedaż do "
             "konsumenta w Polsce wpisujesz z krajem PL, a nie fakturą krajową 23 %. Wpisuj tylko przesyłki do 150 euro każda, bez wyrobów akcyzowych; "
             "program nie sprawdza progu z sumy. Kurs złotego "
@@ -370,7 +371,7 @@ class EkranOss(QWidget):
         self._karta_wynik = Karta("Wynik")
         self._karta_wynik.dodaj(self._wynik, 1)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addWidget(self._karta_stan)
         uklad.addWidget(self._karta_rejestracja)

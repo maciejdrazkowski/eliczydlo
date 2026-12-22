@@ -12,7 +12,6 @@ from datetime import date
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -26,6 +25,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import NakladkaZajetosci, naglowek_ekranu
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.uslugi import podatki_lokalne as uslugi_podatki_lokalne
 
 _POL_STAN = "podatki_lokalne.stan"
@@ -68,7 +68,8 @@ class EkranPodatkiLokalne(QWidget):
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
 
-        pasek = QHBoxLayout()
+        # Sześć elementów w jednej linii przekracza szerokość okna, więc rząd zawija się.
+        pasek = RzadZawijany()
         pasek.addWidget(QLabel("Rok:"))
         pasek.addWidget(self._rok)
         pasek.addWidget(self._podatek)

@@ -18,7 +18,6 @@ from datetime import date
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -27,11 +26,11 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -49,6 +48,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import (
@@ -110,7 +110,7 @@ _RODZAJE = {
 }
 
 
-def _owin(uklad: QHBoxLayout) -> QWidget:
+def _owin(uklad: QLayout) -> QWidget:
     """Owija poziomy pasek przycisków w `QWidget`, żeby dało się go dodać do `Karta`."""
     pojemnik = QWidget()
     pojemnik.setLayout(uklad)
@@ -229,7 +229,7 @@ class _DodajPozycjeDialog(QDialog):
         self._samochod_odplatnosc.setPlaceholderText("odpłatność pracownika za prywatny użytek, np. 150,00")
         self._autorskie = QLineEdit()
         self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
-        self._potwierdz_naleznosc = QCheckBox(
+        self._potwierdz_naleznosc = PoleWyboruZawijane(
             "Płatnik wpłaca zaliczkę z własnych środków (PPK po ustaniu umowy: należność od uczestnika)"
         )
 
@@ -546,6 +546,7 @@ class EkranListaPlac(QWidget):
         self._tabela_list = QTableWidget(0, len(_KOLUMNY_LIST))
         self._tabela_list.setHorizontalHeaderLabels(_KOLUMNY_LIST)
         zastosuj_wyglad_tabeli(self._tabela_list)
+        self._tabela_list.setMinimumHeight(200)
         self._tabela_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_list.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Stretch
@@ -555,6 +556,7 @@ class EkranListaPlac(QWidget):
         self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
         self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
         zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        self._tabela_pozycji.setMinimumHeight(200)
         # Jedna pozycja naraz: usunięcie bierze zaznaczony wiersz, a nie bieżący, który przy Ctrl+klik bywa inny.
         self._tabela_pozycji.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_pozycji.selectionModel().selectionChanged.connect(self._odswiez_przyciski)
@@ -599,15 +601,14 @@ class EkranListaPlac(QWidget):
         self._przycisk_podstawa_chorobowa = QPushButton("Podstawa chorobowa pozycji…")
         self._przycisk_podstawa_chorobowa.clicked.connect(self._podstawa_chorobowa)
 
-        pasek_list = QHBoxLayout()
+        pasek_list = RzadZawijany()
         pasek_list.addWidget(self._przycisk_nowa)
         pasek_list.addWidget(self._przycisk_zatwierdz)
         pasek_list.addWidget(self._przycisk_przekazanie_ppk)
         pasek_list.addWidget(self._przycisk_zaksieguj)
         pasek_list.addWidget(self._przycisk_usun_liste)
-        pasek_list.addStretch()
 
-        pasek_pozycji = QHBoxLayout()
+        pasek_pozycji = RzadZawijany()
         pasek_pozycji.addWidget(self._przycisk_pozycja)
         pasek_pozycji.addWidget(self._przycisk_ewidencja)
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
@@ -616,7 +617,6 @@ class EkranListaPlac(QWidget):
         pasek_pozycji.addWidget(self._przycisk_podstawa_chorobowa)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
-        pasek_pozycji.addStretch()
 
         kafelki = QHBoxLayout()
         kafelki.setSpacing(styl.ODSTEP_M)
@@ -636,24 +636,14 @@ class EkranListaPlac(QWidget):
         karta_wydruku = Karta("Wydruk listy")
         karta_wydruku.dodaj(self._wydruk)
 
-        tresc = QWidget()
-        uklad_tresci = QVBoxLayout(tresc)
+        # Ekran bywa wyższy niż okno, więc treść przewija się w pionie.
+        uklad_tresci = uklad_przewijany(self)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
         uklad_tresci.addWidget(self._naglowek)
         uklad_tresci.addLayout(kafelki)
         uklad_tresci.addWidget(karta_list)
         uklad_tresci.addWidget(karta_pozycji)
         uklad_tresci.addWidget(karta_wydruku)
-
-        # Obszar przewijania: karty z tabelami razem mogą przerosnąć 1180 × 820.
-        przewijanie = QScrollArea()
-        przewijanie.setWidget(tresc)
-        przewijanie.setWidgetResizable(True)
-        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        uklad = QVBoxLayout(self)
-        uklad.setContentsMargins(0, 0, 0, 0)
-        uklad.addWidget(przewijanie)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
