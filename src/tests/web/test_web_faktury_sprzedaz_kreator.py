@@ -166,6 +166,23 @@ def test_wznowienie_wstawia_date_wystawienia_ze_szkicu_a_nie_dzis(
     assert f'name="data_wystawienia" value="{szkic.data_wystawienia}"' in html
 
 
+@DWA_TORY
+def test_wznowiony_szkic_offline_otwiera_kreator_z_trybem_offline24(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Szkic przerwanej faktury offline24 wraca w kreatorze z zaznaczonym trybem offline. Zaznaczone „online” przy
+    wznowieniu oznaczałoby, że „Dalej” i potwierdzenie wysyłają fakturę do KSeF zamiast trybem offline, a tego nie da
+    się cofnąć. Bez poprawki wznowienie zawsze zaznaczało „online”."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET tryb_wystawienia = 'offline' WHERE status = 'robocza'")
+    baza_ksiegowa.commit()
+
+    html = klient.get("/faktury-sprzedaz/nowa?rok=2026").text
+
+    assert re.search(r'name="tryb" value="offline" checked', html)
+    assert not re.search(r'name="tryb" value="online" checked', html)
+
+
 # --- podsumowanie -------------------------------------------------------
 
 

@@ -62,6 +62,7 @@
       <input type="text" id="potwierdzenie-odpisu" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <button type="submit" class="nieodwracalny">Zaksięguj odpis</button>
     </form>
+    {% if pokaz_storno %}
     <form method="post" action="/srodki-trwale/odpis-storno" class="nieodwracalne">
       <h3>Storno odpisu KPiR</h3>
       <p>Ujemny wpis w kolumnie 15 za wskazany miesiąc równoważy wpis odpisu, a odpis znika z planu. Potrzebne np. wtedy, gdy odpis wprowadzono za przyszły miesiąc.</p>
@@ -74,6 +75,7 @@
       <input type="text" id="potwierdzenie-storna" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <button type="submit" class="nieodwracalny">Stornuj odpis</button>
     </form>
+    {% endif %}
   </section>
 </div>
 

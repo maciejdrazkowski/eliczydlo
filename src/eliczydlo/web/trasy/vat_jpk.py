@@ -820,6 +820,8 @@ def korekty_zmiana(
             zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
+    # Wynik niesie harmonogram z kwotami, więc przeładowanie strony by go zgubiło: zostaje odsyłacz. Skrót danych
+    # odróżnia kolejną zmianę z tego formularza od powtórki, a odmowa przed zapisem zwalnia token.
     return uruchom(
         request,
         EKRAN,
@@ -828,8 +830,8 @@ def korekty_zmiana(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -965,6 +967,8 @@ def popraw_kartoteke_spolki(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

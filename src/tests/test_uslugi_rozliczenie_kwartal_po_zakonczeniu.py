@@ -231,7 +231,7 @@ def test_odmowa_ewidencji_vat_nie_chowa_pozycji_pit_w_wyliczeniach_i_platnosciac
     assert platnosci.pozostalo is None
 
 
-def _przygotuj_ryczalt(conn: sqlite3.Connection) -> None:
+def _przygotuj_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
     oznacz_podmiot(conn)
     podatki_profil.zapisz(
         conn,
@@ -248,6 +248,7 @@ def _przygotuj_ryczalt(conn: sqlite3.Connection) -> None:
     )
     for miesiac in (1, 2):
         uslugi_ryczalt.dodaj_przychod(
+            cfg,
             conn,
             kontekst=kontekst_testowy(),
             data_uzyskania=date(2026, miesiac, 10),
@@ -261,8 +262,8 @@ def _przygotuj_ryczalt(conn: sqlite3.Connection) -> None:
 
 
 def test_platnosci_ryczalt_marzec_po_koncu_ma_kwote_kwartalna_i_termin_20_04(tmp_path, conn):
-    _przygotuj_ryczalt(conn)
     cfg = _cfg(tmp_path, od=date(2026, 1, 1), koniec=date(2026, 2, 15))
+    _przygotuj_ryczalt(cfg, conn)
 
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
 

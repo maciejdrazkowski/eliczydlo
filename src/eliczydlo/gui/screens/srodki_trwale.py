@@ -205,6 +205,9 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_zaksieguj.setEnabled(False)
         self._przycisk_storno = QPushButton("Storno odpisu…")
         self._przycisk_storno.setEnabled(False)
+        # Storno odpisu to tor KPiR. Spółka na księgach handlowych storno dekretu robi na ekranie Dziennika,
+        # a usługa tu zawsze odmawia, więc przycisk jej nie pokazujemy.
+        self._przycisk_storno.setVisible(not prowadzi_ksiegi_handlowe(self._cfg))
         self._przycisk_stawka = QPushButton("Stawka na rok…")
         self._przycisk_stawka.setEnabled(False)
         self._przycisk_zbadz = QPushButton("Zbądź składnik…")

@@ -96,16 +96,16 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.zamkniecie_okresu", "okres_obrotowy_miesiaca"): (
         "odczyt okresu obrotowego, z którego adapter liczy zaliczkę CIT; tylko odczyt"
     ),
-    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
-        "lista wpłat zaliczki CIT do wskazania okresu na stronie; tylko odczyt. "
-        "CLI wskazuje okres po numerze wpłaty tą samą usługą `ustal_okres_wplaty_cit`."
-    ),
     ("eliczydlo.uslugi.ksiegi", "miesiace_okresu"): (
         "liczba miesięcy okresu w potwierdzeniu okna; rachunek na dwóch datach, bez bazy"
     ),
     ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
+        "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
     ),
     ("eliczydlo.uslugi.place", "dane_zgloszenia_osoby_stan"): (
         "odczyt zapisanych danych osoby do zgłoszenia jako tekstów formularza (SELECT); okno i strona wczytują je "

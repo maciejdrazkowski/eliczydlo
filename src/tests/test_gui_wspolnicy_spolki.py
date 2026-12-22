@@ -329,3 +329,126 @@ def test_poprawka_w_oknie_pokazuje_dane_wybranego_wspolnika_i_nie_zgaduje_formy(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_odmowa_cofniecia_zaliczek_odblokowuje_ekran(qtbot, podmioty, pomost_zadan, monkeypatch):
+    """Odmowa cofnięcia (miesiąc bez zaliczek) wraca do ekranu: zasłona znika, przyciski są znów aktywne.
+    Bez trasy błędu dla polecenia cofnięcia odmowa szła do okna głównego, a zasłona zostawała na ekranie."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    bledy: list[str] = []
+    monkeypatch.setattr(wspolnicy_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._miesiac.setText("2027-01")
+        ekran._przycisk_cofnij.click()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+        assert "Za 2027-01 nie ma zapisanych zaliczek wspólników." in bledy[0]
+        assert ekran._zaslona.isHidden()
+        assert ekran._przycisk_cofnij.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _dwaj_wspolnicy(cywilna, cfg):
+    conn = db.polacz(cywilna.sciezka_bazy)
+    try:
+        a = uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test ekranu"),
+            nazwa="Wspólnik A",
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2027, 1, 1),
+        )
+        b = uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test ekranu"),
+            nazwa="Wspólnik B",
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="liniowy",
+            obowiazuje_od=date(2027, 1, 1),
+        )
+    finally:
+        conn.close()
+    return a, b
+
+
+def test_odswiezenie_listy_zostawia_wybranego_wspolnika(qtbot, podmioty, pomost_zadan):
+    """Odświeżenie listy zostawia wybranego wspólnika i jego wpisane kwoty. Bez tego składki wpisane dla B
+    po odświeżeniu lądowały na A, który był pierwszy na liście."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    _a, b = _dwaj_wspolnicy(cywilna, cfg)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._wybor.count() == 2, timeout=5000)
+        ekran._wybor.setCurrentIndex(ekran._wybor.findData(b.id))
+        ekran._skladki_spoleczne.setText("1234,56")
+        ekran._do.setText("2027-06-30")
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=5000)
+        assert ekran._wybor.currentData() == b.id
+        assert ekran._skladki_spoleczne.text() == "1234,56"
+        assert ekran._do.text() == "2027-06-30"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zniknieciu_wybranego_wspolnika_czysci_skladki_i_do(qtbot, podmioty, pomost_zadan):
+    """Gdy wybrany wspólnik zniknie z listy, wybór przechodzi na pierwszego, a kwoty składek i data „Do”
+    nie zostają: nie mogą pójść na innego wspólnika."""
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    a, b = _dwaj_wspolnicy(cywilna, cfg)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._wybor.count() == 2, timeout=5000)
+        ekran._wybor.setCurrentIndex(ekran._wybor.findData(b.id))
+        ekran._skladki_spoleczne.setText("1234,56")
+        ekran._skladki_zdrowotna.setText("500,00")
+        ekran._do.setText("2027-06-30")
+
+        conn = db.polacz(cywilna.sciezka_bazy)
+        try:
+            uslugi_spolka.usun_wspolnika(
+                cfg, conn, kontekst=kontekst_testowy("test ekranu"), wspolnik_id=b.id
+            )
+        finally:
+            conn.close()
+
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=5000)
+        assert ekran._wybor.count() == 1
+        assert ekran._wybor.currentData() == a.id
+        assert ekran._skladki_spoleczne.text() == ""
+        assert ekran._skladki_zdrowotna.text() == ""
+        assert ekran._do.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
