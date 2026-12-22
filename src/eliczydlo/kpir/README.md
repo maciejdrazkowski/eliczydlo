@@ -296,7 +296,7 @@ z tych stawek (wąskiej albo ogólnej), a inna to odmowa. Symbol z jedną stawk�
 
 Metody: `liniowa` (art. 22i), `degresywna` (art. 22k ust. 1: w każdym roku stawka razy 2,0 od wartości
 pozostałej; od roku, w którym to wychodzi mniej niż liniowo od wartości początkowej, odpisy są
-liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
+liniowe; zaksięgowany odpis, który różni się od planu, nie przelicza reszty planu; współczynnik 2,0 jest od 1.01.2026, więc przyjęcie, którego pierwszy odpis wypada w wcześniejszym roku, odmawia: kod `kpir.degresywna_brak_wspolczynnika`), `jednorazowa` (art. 22k ust. 7): suma wartości początkowych
 środków z odpisem jednorazowym w roku przyjęcia nie przekracza 50 000 euro przeliczonych kursem NBP
 z art. 22k ust. 12 (średni kurs z pierwszego dnia roboczego października roku poprzedniego, zaokrąglony
 do 1000 zł). Kurs program pobiera przy przyjęciu; bez kursu odmowa (`kpir.limit_euro_brak_kursu`),

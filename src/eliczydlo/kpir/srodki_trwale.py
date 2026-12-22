@@ -14,7 +14,7 @@ from datetime import date
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import KpirError
+from eliczydlo.bledy import KpirError, PodatkiError
 
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.transakcja import transakcja
@@ -222,6 +222,8 @@ def przyjmij_srodek_trwaly(
             kod="kpir.metoda_niedozwolona",
         )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
+    if metoda == "degresywna":
+        _sprawdz_wspolczynnik_degresywny(data_przyjecia)
     if metoda == "jednorazowa":
         _sprawdz_limit_jednorazowy(conn, data_przyjecia.year, wartosc_poczatkowa, kurs_euro)
     # Okres z art. 22m dotyczy każdej WNiP, także używanej, więc WNiP idzie tą drogą zamiast
@@ -455,6 +457,23 @@ def koszt_leasingu_samochodu(
         _GROSZ, rounding=ROUND_HALF_UP
     )
     return kwota - poza_kosztem
+
+
+def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
+    """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2026) musi istnieć dla roku
+    pierwszego odpisu. Bez niego plan rzuca `podatki.brak_reguly`, a składnik już zapisany psuje
+    listę wszystkich środków, więc odmowa idzie przed INSERT-em. Program nie zgaduje współczynnika."""
+    rok = int(miesiac_pierwszego_odpisu(data_przyjecia)[:4])
+    klucz = rejestr_regul.AMORT_DEGRESYWNA_WSPOLCZYNNIK
+    try:
+        rejestr_regul.wartosc(klucz, date(rok, 1, 1))
+    except PodatkiError as blad:
+        raise KpirError(
+            f"Odpis degresywny za {rok} rok wymaga współczynnika z art. 22k ust. 1 ustawy o PIT, "
+            f"a program zna go od {rejestr_regul.poczatek(klucz).isoformat()}, więc za ten rok nie zgaduje go. "
+            "Wybierz metodę liniową albo podaj datę przyjęcia od tego roku.",
+            kod="kpir.degresywna_brak_wspolczynnika",
+        ) from blad
 
 
 def _sprawdz_limit_jednorazowy(

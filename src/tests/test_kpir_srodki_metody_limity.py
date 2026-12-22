@@ -513,6 +513,41 @@ def test_degresywna_nie_dla_grupy_1(conn: sqlite3.Connection):
     assert blad.value.kod == "kpir.metoda_niedozwolona"
 
 
+def test_degresywna_przed_2026_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    # Współczynnik 2,0 jest w rejestrze od 1.01.2026, a pierwszy odpis od lipca 2025 nie ma czym się
+    # policzyć. Odmowa idzie przed INSERT-em, bo zapisany wiersz psuł listę wszystkich środków.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            "Maszyna",
+            "491",
+            date(2025, 6, 10),
+            Decimal("100000"),
+            Decimal("0.14"),
+            metoda="degresywna",
+        )
+    assert blad.value.kod == "kpir.degresywna_brak_wspolczynnika"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_degresywna_przyjecie_w_grudniu_2025_liczy_sie_od_roku_2026(conn: sqlite3.Connection):
+    # Granica to rok pierwszego odpisu, nie rok przyjęcia: przyjęcie 15.12.2025 daje pierwszy odpis
+    # za styczeń 2026. Ręcznie: 100 000 zł × 14 % × 2,0 = 28 000 zł w 2026 roku.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Maszyna",
+        "491",
+        date(2025, 12, 15),
+        Decimal("100000"),
+        Decimal("0.14"),
+        metoda="degresywna",
+    )
+    plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    rok_2026 = [p for p in plan if p.miesiac.startswith("2026-")]
+    assert len(rok_2026) == 12
+    assert sum((p.kwota for p in rok_2026), Decimal("0")) == Decimal("28000.00")
+
+
 # --- metoda jednorazowa (art. 22k ust. 7 i 12): limit 50 000 euro w złotych po kursie NBP ---
 
 # 50 000 euro × 4,3770 = 218 850 zł, zaokrąglone do 1000 zł: 219 000 zł (art. 22k ust. 12).
