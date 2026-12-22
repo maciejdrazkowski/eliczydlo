@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Korekty VAT: pojazd do 15 000 zł koryguje się w 12 miesiącach, zmiana pojazdu na brak odliczenia jest odmawiana zamiast liczenia kwoty, pojazd bez sprzedaży zwolnionej nie wymaga proporcji art. 90, pojazd wchodzi do korekty rocznej art. 91 ust. 1, a korekta nabywcy (art. 89b) obejmuje starsze faktury zapłacone w okresie.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
