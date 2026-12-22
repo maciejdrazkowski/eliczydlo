@@ -68,6 +68,7 @@ _POL_DYWIDENDA = "deklaracje_place_dywidenda"
 _POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_WPISY = "deklaracje_place_wyplaty_wspolnikow"
+_ZYSK_SPOZA_RYCZALTU = "(zysk sprzed ryczałtu, bez pomniejszenia)"
 _POL_USUN_WYPLATE = "deklaracje_place_usun_wyplate"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
@@ -749,33 +750,24 @@ class EkranDeklaracjePlace(QWidget):
         if not stan.pola_podzialu:
             self._zapisz_dywidende(podzial_id=None, udzial=None)
             return
-        podzial_id: int | None = None
-        if stan.podzialy:
-            opisy = ["(bez wyboru)"] + [
-                f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
-                for p in stan.podzialy
-            ]
-            wybor, ok = QInputDialog.getItem(
-                self, "Dywidenda", "Podział zysku z ryczałtu (wypłata z tego podziału):", opisy, 0, False
-            )
-            if not ok:
-                return
-            indeks = opisy.index(wybor)
-            if indeks > 0:
-                podzial_id = stan.podzialy[indeks - 1].id
-        if podzial_id is None:
-            # Bez podziału program nie zgaduje, skąd jest zysk: pyta wprost, czy wypłata idzie z zysku sprzed ryczałtu.
-            odpowiedz = QMessageBox.question(
-                self,
-                "Dywidenda",
-                "Wypłata bez podziału zysku z ryczałtu. Czy idzie z zysku sprzed ryczałtu (spoza ryczałtu)?\n"
-                "Tak: bez pomniejszenia z art. 30a ust. 19 PIT. Nie: spółka na ryczałcie albo z podziałami z ryczałtu "
-                "musi wskazać podział, inaczej program odmówi.",
-            )
-            self._zapisz_dywidende(
-                podzial_id=None, udzial=None, zysk_spoza_ryczaltu=odpowiedz == QMessageBox.StandardButton.Yes
-            )
+        # Lista: bez wyboru, potem podziały z ryczałtu, na końcu zysk sprzed ryczałtu. Program nie zgaduje źródła zysku.
+        opisy = ["(bez wyboru)"] + [
+            f"nr {p.id}, uchwała {p.data.isoformat()}, zysk {formatuj_kwote(kwota_groszy(p.kwota_grosze))} zł"
+            for p in stan.podzialy
+        ] + [_ZYSK_SPOZA_RYCZALTU]
+        wybor, ok = QInputDialog.getItem(
+            self, "Dywidenda", "Podział zysku z ryczałtu albo zysk spoza ryczałtu:", opisy, 0, False
+        )
+        if not ok:
             return
+        if wybor == _ZYSK_SPOZA_RYCZALTU:
+            self._zapisz_dywidende(podzial_id=None, udzial=None, zysk_spoza_ryczaltu=True)
+            return
+        indeks = opisy.index(wybor)
+        if indeks == 0:
+            self._zapisz_dywidende(podzial_id=None, udzial=None)
+            return
+        podzial_id = stan.podzialy[indeks - 1].id
         udzial_tekst, ok = QInputDialog.getText(
             self, "Dywidenda", "Udział wspólnika w zysku z podziału (%, np. 100; pusty = brak):"
         )
