@@ -763,6 +763,13 @@ def _czynnosci_wlasciciela(
         f"podmiotu niosą segment {cfg.firma_nip} w nazwie i w ścieżce "
         "zdalnej, więc jeden cel obsłuży kilka firm bez mieszania."
     )
+    if cfg.forma_prawna == "sp_cywilna":
+        czynnosci.append(
+            f'Wpisz wspólników i ich udziały: eliczydlo --config "{plik}" '
+            "spolka wspolnik dodaj --nazwa <nazwa> --udzial L/M --forma liniowy albo skala "
+            "--od-dnia RRRR-MM-DD (pierwszy dzień udziału). PIT płaci każdy wspólnik od swojego udziału, "
+            "więc zaliczki liczy `spolka zaliczki policz` dopiero z listą wspólników."
+        )
     if cfg.rodzaj_ksiegi == "kpir":
         czynnosci.append(
             "Wprowadź spis z natury na dzień otwarcia (remanent początkowy, "

@@ -63,7 +63,12 @@ def test_wystaw_przekazuje_wybrany_tryb_do_adaptera(
 
     monkeypatch.setattr(polecenia, "wystaw_fakture", atrapa)
 
-    with pomost_zadan.czekaj_na(qtbot, kreator_modul._POL_WYSTAW, timeout=15000):
+    # Atrapa rzuca FakturyError, więc polecenie kończy się sygnałem `blad` (nie `wynik_gotowy`).
+    with qtbot.waitSignal(
+        pomost_zadan.blad,
+        timeout=15000,
+        check_params_cb=lambda id_p, _w: id_p == kreator_modul._POL_WYSTAW,
+    ):
         dialog._przycisk_wystaw.click()
 
     if watek.tryb_zdalny:

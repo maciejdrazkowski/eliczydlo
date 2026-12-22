@@ -4,13 +4,17 @@ dialog GUI `gui.dialogi_ksef.PotwierdzenieZmianySrodowiskaDialog`,
 reguła 4: „okno nie liczy niczego samo, każdy przycisk woła tę samą
 funkcję co polecenie CLI").
 
-Brama obowiązuje CZTERY polecenia, nie dwa:
-Wcześniej brama wisiała tylko na `ksef pull` i `ksef dosylka`, a dokument
-i docstringi twierdziły, że luka CLI jest zamknięta.
+Brama obowiązuje JEDENAŚCIE poleceń i każde z nich sięga jawnym `--srodowisko`
+do KSeF albo do e-bramki JPK:
 
-- `ksef pull` i `ksef dosylka` — ruch do KSeF w obie strony,
-- `faktury wystaw` i `jpk wyslij` — JEDYNE dwa polecenia, które wysyłają
-  dokument do urzędu.
+- `ksef pull`, `ksef dosylka`, `ksef identyfikator-zbiorczy`, `ksef certyfikat-wniosek`
+  — ruch do KSeF,
+- `faktury wystaw`, `faktury zaliczka`, `faktury rozliczenie`, `faktury koryguj`,
+  `faktury wystaw-z-planu` — wysyłka faktury do KSeF,
+- `jpk wyslij` i `jpk wyslij-v7k` — wysyłka do e-bramki JPK.
+
+Test `test_kazde_polecenie_z_brama_odmawia_przed_usluga` odmawia każdemu z nich bez
+potwierdzenia, zanim wywoła usługę.
 
 Mierzy WYŁĄCZNIE bramę (`__main__._wymus_potwierdzenie_srodowiska`):
 `uslugi_ksef.pull_i_zapisz`/`dosylka_i_eksportuj`, `uslugi_faktury
@@ -43,6 +47,8 @@ from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.jpk.bramka import WynikWysylkiJPK
+from eliczydlo.klienci import polecenia as klienci_polecenia
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef.pull import WynikPull
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import jpk as uslugi_jpk
@@ -212,11 +218,19 @@ def test_dosylka_srodowisko_prod_bez_flagi_odmawia(repo, capsys, monkeypatch):
     assert _wiersz_dziennika(repo) is None
 
 def test_dosylka_srodowisko_prod_z_flaga_potwierdza_i_zapisuje_slad(repo, capsys, monkeypatch):
-    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [])
+    srodowiska: list[str] = []
+
+    def _atrapa(*args, **kwargs):
+        srodowiska.append(kwargs["srodowisko"])
+        return []
+
+    monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", _atrapa)
 
     kod = _uruchom(repo, "ksef", "dosylka", "--srodowisko", "prod", "--potwierdzam-srodowisko")
 
     assert kod == 0
+    # Środowisko z flagi musi dojść do usługi, a nie tylko zostać w śladzie.
+    assert srodowiska == ["prod"]
     wiersz = _wiersz_dziennika(repo)
     assert wiersz is not None
     dane_przed, dane_po = wiersz
@@ -547,6 +561,190 @@ def test_jpk_v7k_odwrotna_konfiguracja_bez_flag_idzie_na_jpk_a_nie_ksef(tmp_path
     assert wywolania == ["prod"]
     wydruk = capsys.readouterr().out
     assert "ODMOWA" not in wydruk
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+# --- wysyłka JPK_V7M (`jpk wyslij`): środowisko z [jpk], ślad jednorazowy pod operacją JPK ---
+
+
+def test_jpk_wyslij_z_flaga_zapisuje_slad_jpk_test_na_prod(repo, capsys, monkeypatch):
+    """[jpk]=test (repo), jawny `--srodowisko prod` z potwierdzeniem: udana wysyłka V7M
+    zostawia ślad `jpk_srodowisko_jednorazowe` z parą test -> prod, a nie ślad KSeF."""
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_jpk_udana)
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij",
+        "--okres",
+        "2026-11",
+        "--srodowisko",
+        "prod",
+        "--potwierdzam-srodowisko",
+    )
+
+    assert kod == 0
+    przed, po = _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe")
+    assert json.loads(przed) == {"srodowisko": "test"}
+    assert json.loads(po) == {"srodowisko": "prod"}
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def test_jpk_wyslij_wysylka_poszla_a_zapis_upo_nie_slad_zostaje(repo, capsys, monkeypatch):
+    """Wpis i wysyłka są w bazie, a zapis pliku UPO padł (`PlikWynikuError`): deklaracja
+    jest już w urzędzie na `prod`, więc ślad jednorazowego środowiska zostaje, a polecenie kończy się kodem 1."""
+    from eliczydlo.core.plik_wyniku import PlikWynikuError
+
+    def _atrapa(cfg, conn, okres, **kwargs):
+        raise PlikWynikuError(wpis_id=1, sciezka=Path("upo.xml"), przyczyna="test")
+
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa)
+
+    kod = _uruchom(
+        repo,
+        "jpk",
+        "wyslij",
+        "--okres",
+        "2026-11",
+        "--srodowisko",
+        "prod",
+        "--potwierdzam-srodowisko",
+    )
+
+    assert kod == 1
+    assert "BŁĄD" in capsys.readouterr().out
+    przed, po = _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe")
+    assert json.loads(przed) == {"srodowisko": "test"}
+    assert json.loads(po) == {"srodowisko": "prod"}
+
+
+def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_prod(tmp_path, capsys, monkeypatch):
+    """[ksef]=prod, [jpk]=test, bez `--srodowisko`: V7M idzie na bramkę z [jpk] (test),
+    z uwagą o teście, bez bramy i bez śladu. Regresja `cfg.jpk_srodowisko_domyslne` ->
+    `cfg.ksef_srodowisko_domyslne` musi tu wywrócić test."""
+    repo = _repo(tmp_path, srodowisko_domyslne="prod", jpk_srodowisko_domyslne="test")
+    wywolania: list[str] = []
+    # `_atrapa_v7k` zwraca ten sam kształt wyniku co V7M i zapisuje środowisko z wywołania.
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11")
+
+    assert kod == 0
+    assert wywolania == ["test"]
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE" not in wydruk
+    assert uslugi_jpk.UWAGA_SRODOWISKO_TEST in wydruk
+    assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
+    assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
+
+
+def _zatrzymaj_usluge(nazwa: str):
+    def _atrapa(*args, **kwargs):
+        raise AssertionError(
+            f"{nazwa} nie powinien być wołany — brama miała zatrzymać polecenie wcześniej"
+        )
+
+    return _atrapa
+
+
+_ARGV_ZALICZKA = (
+    "--rok", "2026",
+    "--miejsce", "Gdańsk",
+    "--sprzedawca-adres-l1", "ul. Testowa 1",
+    "--sprzedawca-adres-l2", "80-000 Gdańsk",
+    "--nip", "1234563218",
+    "--nazwa", "Nabywca",
+    "--adres-l1", "ul. Nabywcy 2",
+    "--adres-l2", "80-001 Gdańsk",
+    "--pozycja", _POZYCJA,
+    "--tryb-vat", "vat",
+)
+
+_PRZYPADKI_BRAMY = [
+    pytest.param(("ksef", "pull", "--srodowisko", "prod"), (uslugi_ksef, "pull_i_zapisz"), id="ksef-pull"),
+    pytest.param(
+        ("ksef", "dosylka", "--srodowisko", "prod"), (uslugi_ksef, "dosylka_i_eksportuj"), id="ksef-dosylka"
+    ),
+    pytest.param(
+        ("ksef", "identyfikator-zbiorczy", "--faktura", "1", "--faktura", "2", "--srodowisko", "prod"),
+        (uslugi_ksef, "generuj_identyfikator_zbiorczy"),
+        id="ksef-identyfikator-zbiorczy",
+    ),
+    pytest.param(
+        ("ksef", "certyfikat-wniosek", "--typ", "authentication", "--nazwa", "licencja-test-1",
+         "--srodowisko", "demo"),
+        (ksef_certyfikaty, "zloz_i_zapisz"),
+        id="ksef-certyfikat-wniosek",
+    ),
+    pytest.param(
+        _argv_wystaw("--srodowisko", "prod"), (uslugi_faktury, "wystaw_i_zaksieguj"), id="faktury-wystaw"
+    ),
+    pytest.param(
+        ("faktury", "zaliczka", *_ARGV_ZALICZKA, "--kwota-zaplaty", "1230.00", "--stawka", "23",
+         "--data-otrzymania", "2026-08-01", "--srodowisko", "prod"),
+        (klienci_polecenia, "wystaw_zaliczke_lub_rozliczenie"),
+        id="faktury-zaliczka",
+    ),
+    pytest.param(
+        ("faktury", "rozliczenie", *_ARGV_ZALICZKA, "--zaliczka", "ZAL/2026/1", "--srodowisko", "prod"),
+        (klienci_polecenia, "wystaw_zaliczke_lub_rozliczenie"),
+        id="faktury-rozliczenie",
+    ),
+    pytest.param(
+        ("faktury", "koryguj", "--faktura", "FV/2026/2", "--pozycja", "1:900.00", "--przyczyna", "Test",
+         "--typ-korekty", "1", "--srodowisko", "prod"),
+        (uslugi_faktury, "koryguj_i_zaksieguj"),
+        id="faktury-koryguj",
+    ),
+    pytest.param(
+        ("faktury", "wystaw-z-planu", "--plan", "1", "--srodowisko", "prod"),
+        (klienci_polecenia, "wystaw_fakture_z_planu"),
+        id="faktury-wystaw-z-planu",
+    ),
+    pytest.param(
+        ("jpk", "wyslij", "--okres", "2026-11", "--srodowisko", "prod"),
+        (uslugi_jpk, "wyslij_v7m_i_zapisz"),
+        id="jpk-wyslij",
+    ),
+    pytest.param(
+        ("jpk", "wyslij-v7k", "--okres", "2026-09", "--srodowisko", "prod"),
+        (uslugi_jpk, "wyslij_v7k_i_zapisz"),
+        id="jpk-wyslij-v7k",
+    ),
+]
+
+@pytest.mark.parametrize(("argv", "usluga"), _PRZYPADKI_BRAMY)
+def test_kazde_polecenie_z_brama_odmawia_przed_usluga(repo, capsys, monkeypatch, argv, usluga):
+    """Jedenaście poleceń z bramą: `--srodowisko prod` przy domyślnym `test` bez
+    `--potwierdzam-srodowisko` kończy się kodem 1 z odmową, nie woła usługi
+    i nie zostawia śladu. Polecenie bez bramy nie przejdzie tego testu."""
+    modul, nazwa = usluga
+    monkeypatch.setattr(modul, nazwa, _zatrzymaj_usluge(nazwa))
+
+    kod = _uruchom(repo, *argv)
+
+    assert kod == 1
+    wydruk = capsys.readouterr().out
+    assert "ODMOWA" in wydruk
+    assert "--potwierdzam-srodowisko" in wydruk
+    assert _wiersz_dziennika(repo) is None
+
+
+def test_jpk_wyslij_bez_flagi_idzie_na_jpk_gdy_ksef_test(tmp_path, capsys, monkeypatch):
+    """[ksef]=test, [jpk]=prod, bez `--srodowisko`: V7M idzie na bramkę z [jpk] (prod),
+    bez ostrzeżenia i bez śladu."""
+    repo = _repo(tmp_path, srodowisko_domyslne="test", jpk_srodowisko_domyslne="prod")
+    wywolania: list[str] = []
+    monkeypatch.setattr(uslugi_jpk, "wyslij_v7m_i_zapisz", _atrapa_v7k(wywolania))
+
+    kod = _uruchom(repo, "jpk", "wyslij", "--okres", "2026-11")
+
+    assert kod == 0
+    assert wywolania == ["prod"]
+    wydruk = capsys.readouterr().out
+    assert "OSTRZEŻENIE" not in wydruk
     assert uslugi_jpk.UWAGA_SRODOWISKO_TEST not in wydruk
     assert _wiersz_operacji(repo, "jpk_srodowisko_jednorazowe") is None
     assert _wiersz_operacji(repo, "ksef_srodowisko_jednorazowe") is None
