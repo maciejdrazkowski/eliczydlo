@@ -644,6 +644,8 @@ def test_zatwierdz_dopasowanie_z_adaptera_mutuje_do_bazy(tmp_path, conn, konteks
     `test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu`
     niżej."""
     cfg = _cfg(tmp_path)
+    # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+    _rachunek_wlasny(conn, "PL0", "PLN")
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -674,6 +676,8 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     mutację), żeby `tresc_przed` odzwierciedlała stan „jeszcze
     niedopasowane", nie plik przypadkiem sprzed innego zapisu."""
     cfg = _cfg(tmp_path)
+    # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+    _rachunek_wlasny(conn, "PL0", "PLN")
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),)
     )
@@ -977,14 +981,15 @@ def test_rozstrzygniecie_do_faktury_sprzedazy_z_ekranu_mutuje_i_odswieza(
     klik „Rozstrzygnij…" po wybraniu „sprzedaż" w oknie -> ekran
     woła `polecenia.zatwierdz_dopasowanie` przez wątek roboczy -> pozycja
     znika z OBU tabel bez powtórnego „Dopasuj automatycznie”."""
-    cfg, watek, sciezka_bazy = _uruchom_watek(
-        qtbot,
-        pomost_zadan,
-        tmp_path,
-        lambda conn: _dodaj_pozycje(
+
+    def przygotuj(conn):
+        # Usługa bierze walutę wyciągu z rachunku w kartotece i bez niej odmawia przypisania.
+        _rachunek_wlasny(conn, "PL0", "PLN")
+        _dodaj_pozycje(
             conn, data_waluty=f"{OKRES}-10", kwota=Decimal("500.00"), opis="przelew bez tytułu"
-        ),
-    )
+        )
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj)
     try:
         conn_setup = db.polacz(sciezka_bazy)
         faktura_id = _dodaj_fakture_sprzedazy(
