@@ -359,13 +359,18 @@ def _wymagaj_przed_okresami_zamknietymi_i_bo(
         )
 
 
-def _dane_okresu(nazwa: str, data_od: date, data_do: date) -> dict[str, object]:
-    """Stan okresu w dzienniku poprawy lub usunięcia: przed i po zmianie."""
+def _dane_okresu(
+    nazwa: str, data_od: date, data_do: date, pierwszy_po_zmianie_roku: bool, poczatek_roku_obrotowego: date | None
+) -> dict[str, object]:
+    """Stan okresu w dzienniku poprawy lub usunięcia: przed i po zmianie. Pola roku obrotowego są w nim zawsze,
+    bo poprawa może je zmienić, a sam dziennik ma pokazać, co było przed i co po."""
     return {
         "nazwa": nazwa,
         "data_od": data_od.isoformat(),
         "data_do": data_do.isoformat(),
         "dni": (data_do - data_od).days + 1,
+        "pierwszy_po_zmianie_roku": pierwszy_po_zmianie_roku,
+        "poczatek_roku_obrotowego": None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
     }
 
 
@@ -431,6 +436,35 @@ def _okres_po(conn: sqlite3.Connection, okres_id: int, dzien: date) -> OkresObro
     return None if wiersz is None else _z_wiersza(wiersz)
 
 
+def _wymagaj_przylegania_okresu(
+    conn: sqlite3.Connection, okres_id: int, nazwa: str, okres: OkresObrotowy, data_od: date, data_do: date
+) -> None:
+    """Zmieniona granica przylega do najbliższego okresu przed albo po, jeśli taki istnieje.
+
+    Granica, która zostaje, nie jest sprawdzana: istniejąca wcześniej dziura nie blokuje poprawy samej nazwy,
+    podstawy ani zmiany drugiego końca, bo tej poprawy nie powiększa."""
+    if data_od != okres.data_od:
+        przed = _okres_przed(conn, okres_id, data_od)
+        if przed is not None and przed.data_do != data_od - timedelta(days=1):
+            raise KsiegiError(
+                f"Nowy początek {data_od.isoformat()} nie przylega do okresu „{przed.nazwa}” "
+                f"({przed.data_od.isoformat()}–{przed.data_do.isoformat()}). Dni "
+                f"{(przed.data_do + timedelta(days=1)).isoformat()}–{(data_od - timedelta(days=1)).isoformat()} "
+                f"zostałyby bez okresu. Początek ma być {(przed.data_do + timedelta(days=1)).isoformat()}.",
+                kod="ksiegi.okres_dziura",
+            )
+    if data_do != okres.data_do:
+        po = _okres_po(conn, okres_id, data_do)
+        if po is not None and po.data_od != data_do + timedelta(days=1):
+            raise KsiegiError(
+                f"Nowy koniec {data_do.isoformat()} nie przylega do okresu „{po.nazwa}” "
+                f"({po.data_od.isoformat()}–{po.data_do.isoformat()}). Dni "
+                f"{(data_do + timedelta(days=1)).isoformat()}–{(po.data_od - timedelta(days=1)).isoformat()} "
+                f"zostałyby bez okresu. Koniec ma być {(po.data_od - timedelta(days=1)).isoformat()}.",
+                kod="ksiegi.okres_dziura",
+            )
+
+
 def popraw_okres(
     conn: sqlite3.Connection,
     okres_id: int,
@@ -439,12 +473,18 @@ def popraw_okres(
     data_od: date,
     data_do: date,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool,
+    poczatek_roku_obrotowego: date | None,
 ) -> None:
     """Poprawia nazwę i daty okresu bez dekretów i powiązań. Dziennik dostaje stan przed i po.
 
-    Odmawia (przed zapisem), gdy okres jest zamknięty albo ma powiązane wiersze, gdy nowe daty nachodzą na inny
-    okres, gdy zmiana zostawiłaby dziurę między okresami, albo gdy długość i początek roku przechodzą tę samą
-    walidację co przy zakładaniu."""
+    `pierwszy_po_zmianie_roku` i `poczatek_roku_obrotowego` to wartości po poprawie (uslugi wybiera
+    zapisane, gdy nie podano innych). Odmawia (przed zapisem), gdy okres jest zamknięty albo ma powiązane wiersze,
+    gdy nowe daty nachodzą na inny okres, gdy któraś z nowych granic nie przylega do sąsiada, albo gdy długość
+    i początek roku przechodzą tę samą walidację co przy zakładaniu.
+
+    Koniec w połowie miesiąca przechodzi tylko wtedy, gdy zostaje taki jak był, bo taki koniec może pochodzić
+    jedynie z zamknięcia przez likwidację (`zamkniecie_znane`)."""
     if data_do < data_od:
         raise KsiegiError(
             f"Okres „{nazwa}” kończy się ({data_do}) przed swoim początkiem ({data_od}).",
@@ -454,7 +494,12 @@ def popraw_okres(
         okres = okres_po_id(conn, okres_id)
         _wymagaj_okres_bez_powiazan(conn, okres, "poprawić")
         _wymagaj_granice_okresu(
-            nazwa, data_od, data_do, okres.pierwszy_po_zmianie_roku, okres.poczatek_roku_obrotowego, False
+            nazwa,
+            data_od,
+            data_do,
+            pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego,
+            zamkniecie_znane=data_do == okres.data_do,
         )
         if conn.execute(
             "SELECT 1 FROM okres_obrotowy WHERE nazwa = ? AND id <> ?", (nazwa, okres_id)
@@ -470,30 +515,21 @@ def popraw_okres(
                 "Dwa okresy obowiązujące tego samego dnia znaczą dwa różne bilanse. Zmień daty tak, żeby nie nachodziły.",
                 kod="ksiegi.okres_nachodzi",
             )
-        # Skrócenie od początku zostawia dni bez okresu, jeśli wcześniej jakiś okres kończy się przed nim.
-        if data_od > okres.data_od:
-            przed = _okres_przed(conn, okres_id, okres.data_od)
-            if przed is not None:
-                raise KsiegiError(
-                    f"Nowy początek {data_od.isoformat()} zostawiłby dni {okres.data_od.isoformat()}–"
-                    f"{(data_od - timedelta(days=1)).isoformat()} bez okresu między „{przed.nazwa}” a „{nazwa}”.",
-                    kod="ksiegi.okres_dziura",
-                )
-        # Skrócenie od końca zostawia dni bez okresu, jeśli później jakiś okres się zaczyna.
-        if data_do < okres.data_do:
-            po = _okres_po(conn, okres_id, okres.data_do)
-            if po is not None:
-                raise KsiegiError(
-                    f"Nowy koniec {data_do.isoformat()} zostawiłby dni {(data_do + timedelta(days=1)).isoformat()}–"
-                    f"{okres.data_do.isoformat()} bez okresu między „{nazwa}” a „{po.nazwa}”.",
-                    kod="ksiegi.okres_dziura",
-                )
+        _wymagaj_przylegania_okresu(conn, okres_id, nazwa, okres, data_od, data_do)
         _wymagaj_przed_okresami_zamknietymi_i_bo(conn, nazwa=nazwa, data_od=data_od)
         conn.execute(
-            "UPDATE okres_obrotowy SET nazwa = ?, data_od = ?, data_do = ? WHERE id = ?",
-            (nazwa, data_od.isoformat(), data_do.isoformat(), okres_id),
+            "UPDATE okres_obrotowy SET nazwa = ?, data_od = ?, data_do = ?, pierwszy_po_zmianie_roku = ?, "
+            "poczatek_roku_obrotowego = ? WHERE id = ?",
+            (
+                nazwa,
+                data_od.isoformat(),
+                data_do.isoformat(),
+                1 if pierwszy_po_zmianie_roku else 0,
+                None if poczatek_roku_obrotowego is None else poczatek_roku_obrotowego.isoformat(),
+                okres_id,
+            ),
         )
-        dane_po = _dane_okresu(nazwa, data_od, data_do)
+        dane_po = _dane_okresu(nazwa, data_od, data_do, pierwszy_po_zmianie_roku, poczatek_roku_obrotowego)
         if podstawa is not None:
             dane_po["podstawa_dluzszego_okresu"] = podstawa
         core_dziennik.zapisz(
@@ -501,7 +537,13 @@ def popraw_okres(
             operacja="poprawa_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_przed=_dane_okresu(okres.nazwa, okres.data_od, okres.data_do),
+            dane_przed=_dane_okresu(
+                okres.nazwa,
+                okres.data_od,
+                okres.data_do,
+                okres.pierwszy_po_zmianie_roku,
+                okres.poczatek_roku_obrotowego,
+            ),
             dane_po=dane_po,
         )
 
@@ -527,7 +569,13 @@ def usun_okres(conn: sqlite3.Connection, okres_id: int) -> None:
             operacja="usuniecie_okresu_obrotowego",
             encja="okres_obrotowy",
             encja_id=okres_id,
-            dane_przed=_dane_okresu(okres.nazwa, okres.data_od, okres.data_do),
+            dane_przed=_dane_okresu(
+                okres.nazwa,
+                okres.data_od,
+                okres.data_do,
+                okres.pierwszy_po_zmianie_roku,
+                okres.poczatek_roku_obrotowego,
+            ),
         )
         conn.execute("DELETE FROM okres_obrotowy WHERE id = ?", (okres_id,))
 

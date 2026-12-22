@@ -10349,6 +10349,12 @@ class WierszOkresuObrotowego:
 
     okres_id: int
     etykieta: str
+    #: Dane okresu do wypełnienia poprawy w oknie (wybór okresu kopiuje je do pól); etykietę ekran składa z gotowej.
+    nazwa: str
+    data_od: date
+    data_do: date
+    pierwszy_po_zmianie_roku: bool
+    poczatek_roku_obrotowego: date | None
 
 
 def pobierz_okresy_obrotowe(
@@ -10368,6 +10374,11 @@ def pobierz_okresy_obrotowe(
                 f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()}, "
                 f"{o.status})"
             ),
+            nazwa=o.nazwa,
+            data_od=o.data_od,
+            data_do=o.data_do,
+            pierwszy_po_zmianie_roku=o.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=o.poczatek_roku_obrotowego,
         )
         for o in sorted(uslugi_ksiegi.okresy(conn), key=lambda o: (o.data_od, o.id), reverse=True)
     )
@@ -10405,6 +10416,7 @@ def otworz_okres_obrotowy(
         podstawa=podstawa,
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        cfg=cfg,
     )
 
 
@@ -10418,9 +10430,13 @@ def popraw_okres_obrotowy(
     *,
     kontekst: Kontekst,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool | None = None,
+    poczatek_roku_obrotowego: date | None = None,
+    bez_poczatku_roku_obrotowego: bool = False,
 ) -> None:
     """„Popraw okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres popraw`,
-    `uslugi.ksiegi.popraw_okres_obrotowy`. Dotyczy tylko okresu bez dekretów i powiązań."""
+    `uslugi.ksiegi.popraw_okres_obrotowy`. Dotyczy tylko okresu bez dekretów i powiązań. Pola roku obrotowego
+    bez wyboru zostają zapisane (szczegóły w `uslugi.ksiegi.popraw_okres_obrotowy`)."""
     uslugi_ksiegi.popraw_okres_obrotowy(
         conn,
         kontekst=kontekst,
@@ -10429,6 +10445,10 @@ def popraw_okres_obrotowy(
         data_od=data_od,
         data_do=data_do,
         podstawa=podstawa,
+        pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+        poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego,
+        cfg=cfg,
     )
 
 

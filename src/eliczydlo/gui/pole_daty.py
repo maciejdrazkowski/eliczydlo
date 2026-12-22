@@ -55,6 +55,10 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
     def wybrano(self) -> bool:
         return self.date() != _PUSTA
 
+    def wyczysc(self) -> None:
+        """Wraca do stanu bez wyboru („— wybierz datę —"), np. gdy okno wypełnia pole danymi okresu bez tej daty."""
+        self.setDate(_PUSTA)
+
     # Puste pole nie ma kroku. Z „— wybierz datę —” krok dawał 02.01.1900,
     # a ta data od razu wyglądała jak wybór właściciela, którego nie było.
     # Trzy wejścia, bo strzałki, klawisze i kółko idą różnymi drogami Qt.

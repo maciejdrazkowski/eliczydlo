@@ -1116,6 +1116,7 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         poczatek_roku_obrotowego=(
             None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
         ),
+        cfg=cfg,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
@@ -1141,6 +1142,12 @@ def _polecenie_ksiegi_okres_popraw(args: argparse.Namespace) -> int:
             data_od=date.fromisoformat(args.od),
             data_do=date.fromisoformat(args.do),
             podstawa=args.podstawa_dluzszego_okresu,
+            pierwszy_po_zmianie_roku=args.pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=(
+                None if args.poczatek_roku_obrotowego is None else date.fromisoformat(args.poczatek_roku_obrotowego)
+            ),
+            bez_poczatku_roku_obrotowego=args.bez_poczatku_roku_obrotowego,
+            cfg=cfg,
         )
     except (NieprawidloweDaneError, KsiegiError) as e:
         print(f"BŁĄD: {e}")
@@ -17219,7 +17226,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     ksiegi_okres_popraw = ksiegi_okres_sub.add_parser(
         "popraw",
-        help="popraw nazwę i daty okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
+        help="popraw nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań (stan przed i po idzie do dziennika)",
     )
     ksiegi_okres_popraw.add_argument("id", type=int, help="numer okresu z `ksiegi okres lista`")
     ksiegi_okres_popraw.add_argument("--nazwa", required=True, help="etykieta okresu po poprawie")
@@ -17228,6 +17235,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_okres_popraw.add_argument(
         "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
         help="wymagane, gdy okres po poprawie ma więcej niż 12 miesięcy (jak przy `otworz`)",
+    )
+    # Bez opcji pole zostaje zapisane; opcje wzajemnie się wykluczają, żeby jedna komenda nie ustawiła i zdjęła to samo.
+    flaga_zmiany_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    flaga_zmiany_roku.add_argument(
+        "--pierwszy-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=True,
+        default=None,
+        help="ustaw flagę pierwszego okresu po zmianie roku obrotowego (wymaga --podstawa-dluzszego-okresu)",
+    )
+    flaga_zmiany_roku.add_argument(
+        "--bez-pierwszego-po-zmianie-roku", dest="pierwszy_po_zmianie_roku", action="store_const", const=False,
+        help="zdejmij flagę pierwszego okresu po zmianie roku obrotowego",
+    )
+    poczatek_roku = ksiegi_okres_popraw.add_mutually_exclusive_group()
+    poczatek_roku.add_argument(
+        "--poczatek-roku-obrotowego", default=None, metavar="YYYY-MM-DD",
+        help="nowy początek przyjętego roku obrotowego, gdy nie jest 1 stycznia",
+    )
+    poczatek_roku.add_argument(
+        "--bez-poczatku-roku-obrotowego", action="store_true",
+        help="zdejmij początek roku obrotowego: wraca 1 stycznia",
     )
 
     ksiegi_okres_usun = ksiegi_okres_sub.add_parser(

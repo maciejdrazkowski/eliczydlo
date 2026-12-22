@@ -356,6 +356,9 @@ def popraw_okres(
     od: str = Form(""),
     do: str = Form(""),
     podstawa: str = Form(""),
+    pierwszy_po_zmianie_roku: str = Form(""),
+    poczatek_roku_obrotowego: str = Form(""),
+    bez_poczatku_roku_obrotowego: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -367,6 +370,15 @@ def popraw_okres(
             raise HTTPException(status_code=400, detail="Nazwa okresu jest wymagana.")
         data_od = _data(od, "Początek okresu")
         data_do = _data(do, "Koniec okresu")
+        if pierwszy_po_zmianie_roku not in ("", "0", "1"):
+            raise HTTPException(status_code=400, detail="Pole pierwszego okresu po zmianie roku: bez zmiany, tak albo nie.")
+        # Pusty wybór to „bez zmiany”: zapisana wartość zostaje (reguła z usługi).
+        flaga = None if pierwszy_po_zmianie_roku == "" else pierwszy_po_zmianie_roku == "1"
+        poczatek_roku = (
+            _data(poczatek_roku_obrotowego, "Nowy początek przyjętego roku obrotowego")
+            if poczatek_roku_obrotowego.strip()
+            else None
+        )
 
         def wykonaj() -> dict[str, Any]:
             polecenia.popraw_okres_obrotowy(
@@ -378,6 +390,9 @@ def popraw_okres(
                 data_do,
                 kontekst=kon.kontekst(f"strona: poprawa okresu {id_okresu}"),
                 podstawa=podstawa.strip() or None,
+                pierwszy_po_zmianie_roku=flaga,
+                poczatek_roku_obrotowego=poczatek_roku,
+                bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego == "1",
             )
             return {"tekst": f"Okres {id_okresu} poprawiony: „{nazwa_okresu}”, od {data_od.isoformat()} do {data_do.isoformat()}."}
 

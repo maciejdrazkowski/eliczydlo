@@ -249,3 +249,59 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
         watek.zatrzymaj()
         watek.wait()
     assert len(zapadka_okien_bledu) == 0
+
+
+def _zasiej_okres_z_flaga(conn) -> None:
+    """Okres 1.01.2027–30.06.2028 po zmianie roku obrotowego (18 miesięcy), do poprawy w oknie."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(reason="zasiew okresu z flagą", nip=NIP_TESTOWY_SPOLKA),
+        nazwa=str(ROK + 1),
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 2, 6, 30),
+        podstawa="zmiana roku obrotowego (test)",
+        pierwszy_po_zmianie_roku=True,
+    )
+
+
+def test_okno_wypelnia_pola_okresem_i_zdejmuje_bledna_flage(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_flaga
+    )
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        okres_id = _wybierz_okres(ekran, str(ROK + 1))
+        # Wybór okresu wypełnia pola poprawy jego danymi: flaga i koniec 30.06 są na ekranie.
+        assert ekran._pole_pierwszy_po_zmianie.isChecked()
+        assert ekran._pole_do.wartosc() == date(ROK + 2, 6, 30)
+        assert ekran._pole_poczatek_roku.wartosc() is None
+
+        ekran._pole_do.setDate(QDate(ROK + 1, 12, 31))
+        ekran._pole_pierwszy_po_zmianie.setChecked(False)
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_POPRAW_OKRES, timeout=5000):
+            ekran._przycisk_popraw_okres.click()
+        qtbot.waitUntil(lambda: any("poprawiony" in str(a[2]) for a in komunikaty), timeout=5000)
+        assert _z_dysku(
+            sciezka_bazy,
+            lambda c: tuple(
+                c.execute("SELECT pierwszy_po_zmianie_roku, data_do FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()
+            ),
+        ) == (0, f"{ROK + 1}-12-31")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0

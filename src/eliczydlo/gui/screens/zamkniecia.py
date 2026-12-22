@@ -1279,6 +1279,9 @@ class EkranZamkniecia(QWidget):
 
         self._combo_okres = QComboBox()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._combo_okres.currentIndexChanged.connect(self._wypelnij_z_okresu)
+        # Dane wybranego okresu do wypełnienia poprawy; klucz to identyfikator okresu z listy.
+        self._wiersze_okresow: dict[int, WierszOkresuObrotowego] = {}
         self._przycisk_zamknij_okres = QPushButton("Zamknij okres…")
         self._przycisk_zamknij_okres.clicked.connect(self._zamknij_okres)
         pasek_zamkniecia = QHBoxLayout()
@@ -1318,7 +1321,10 @@ class EkranZamkniecia(QWidget):
         self._przycisk_usun_okres.clicked.connect(self._usun_okres)
         pasek_poprawy = QHBoxLayout()
         pasek_poprawy.addWidget(
-            QLabel("Poprawa dotyczy okresu wybranego na liście; nazwa i daty idą z pól Otwórz okres.")
+            QLabel(
+                "Wybór okresu na liście wypełnia pola Otwórz okres jego danymi; poprawa zapisuje to, co w polach. "
+                "Pusty początek roku obrotowego to 1 stycznia."
+            )
         )
         pasek_poprawy.addStretch()
         pasek_poprawy.addWidget(self._przycisk_popraw_okres)
@@ -1356,9 +1362,27 @@ class EkranZamkniecia(QWidget):
         self._combo_okres.blockSignals(True)
         self._combo_okres.clear()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._wiersze_okresow = {okres.okres_id: okres for okres in okresy}
         for okres in okresy:
             self._combo_okres.addItem(okres.etykieta, okres.okres_id)
         self._combo_okres.blockSignals(False)
+
+    def _wypelnij_z_okresu(self, _indeks: int) -> None:
+        """Wybór okresu z listy kopiuje jego nazwę, daty i pola roku obrotowego do pól poprawy. Bez wyboru
+        („— wybierz okres —”) pola zostają, jak były."""
+        identyfikator = self._combo_okres.currentData()
+        okres = self._wiersze_okresow.get(identyfikator) if isinstance(identyfikator, int) else None
+        if okres is None:
+            return
+        self._pole_nazwa_okresu.setText(okres.nazwa)
+        self._pole_od.setDate(QDate(okres.data_od.year, okres.data_od.month, okres.data_od.day))
+        self._pole_do.setDate(QDate(okres.data_do.year, okres.data_do.month, okres.data_do.day))
+        self._pole_pierwszy_po_zmianie.setChecked(okres.pierwszy_po_zmianie_roku)
+        if okres.poczatek_roku_obrotowego is None:
+            self._pole_poczatek_roku.wyczysc()
+        else:
+            poczatek = okres.poczatek_roku_obrotowego
+            self._pole_poczatek_roku.setDate(QDate(poczatek.year, poczatek.month, poczatek.day))
 
     def _pokaz_otwarcie_okresu(self, okres_id: int) -> None:
         QMessageBox.information(
@@ -1433,6 +1457,8 @@ class EkranZamkniecia(QWidget):
                 self, "Popraw okres", "Wybierz okres z listy, a w polach Otwórz okres podaj jego nazwę i obie daty."
             )
             return
+        # Pola wypełnione z okresu są pełnym wyborem: zdjęta flaga albo wyczyszczony początek idą jako zmiana.
+        poczatek = self._pole_poczatek_roku.wartosc()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1443,6 +1469,9 @@ class EkranZamkniecia(QWidget):
             data_od,
             data_do,
             podstawa=self._pole_podstawa_okresu.text().strip() or None,
+            pierwszy_po_zmianie_roku=self._pole_pierwszy_po_zmianie.isChecked(),
+            poczatek_roku_obrotowego=poczatek,
+            bez_poczatku_roku_obrotowego=poczatek is None,
             opis=f"Poprawa okresu {okres_id}.",
         )
 

@@ -262,6 +262,41 @@ def test_poprawa_okresu_bez_powiazan_zmienia_wiersz_i_zostawia_slad_w_dzienniku(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawa_strony_zdejmuje_bledna_flage_razem_z_koncem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Okres 1.01.2027–30.06.2028 z flagą po zmianie roku (18 miesięcy) wraca do 31.12.2027 bez flagi."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 2, 6, 30),
+        kontekst=kontekst, podstawa="zmiana roku obrotowego (test)", pierwszy_po_zmianie_roku=True,
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01",
+            "do": f"{ROK + 1}-12-31",
+            "pierwszy_po_zmianie_roku": "0",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ? AND pierwszy_po_zmianie_roku = 0",
+        okres_id,
+        f"{ROK + 1}-12-31",
+    ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 @pokrywa_mutacje("usun_okres_obrotowy")
 def test_usuniecie_okresu_bez_powiazan_wymaga_potwierdzenia_i_zapisuje_dziennik(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna

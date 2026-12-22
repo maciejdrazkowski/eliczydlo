@@ -194,6 +194,7 @@ def otworz_okres_obrotowy(
     podstawa: str | None = None,
     pierwszy_po_zmianie_roku: bool = False,
     poczatek_roku_obrotowego: date | None = None,
+    cfg: Konfiguracja | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
 
@@ -205,7 +206,10 @@ def otworz_okres_obrotowy(
     12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”). Bez zmiany roku
     obrotowego wolno go tylko jako pierwszy okres spółki, który zaczyna się w drugiej połowie roku obrotowego i
     kończy się dokładnie z końcem roku następnego (art. 3 ust. 1 pkt 9 UoR). Pozostałych warunków tego przepisu
-    program nie sprawdza, więc podstawa idzie do dziennika zdarzeń jako deklaracja człowieka."""
+    program nie sprawdza, więc podstawa idzie do dziennika zdarzeń jako deklaracja człowieka.
+
+    `cfg` daje datę powstania spółki (`zdarzenia_podmiotu.poczatek_spolki`). Bez `cfg` reguła pierwszego okresu
+    nie zna tej daty i sprawdza jak dotychczas; adaptery, CLI i strona zawsze podają `cfg`."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
     _wymagaj_dlugosc_okresu(
         conn,
@@ -216,6 +220,7 @@ def otworz_okres_obrotowy(
         okres_id=None,
         pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
         poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+        poczatek_spolki=_poczatek_spolki_dla_okresu(cfg, conn),
     )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
@@ -229,6 +234,16 @@ def otworz_okres_obrotowy(
         )
 
 
+def _poczatek_spolki_dla_okresu(cfg: Konfiguracja | None, conn: sqlite3.Connection) -> date | None:
+    """Data powstania spółki do reguły pierwszego okresu; `None` bez `cfg` albo bez śladu w KRS i configu."""
+    if cfg is None:
+        return None
+    # Import w ciele funkcji, jak w `_wymagaj_roku_poprzedniego`: `zdarzenia_podmiotu` ciągnie łańcuch usług księgowych.
+    from eliczydlo.uslugi import zdarzenia_podmiotu
+
+    return zdarzenia_podmiotu.poczatek_spolki(cfg, conn)
+
+
 def _wymagaj_dlugosc_okresu(
     conn: sqlite3.Connection,
     *,
@@ -239,6 +254,7 @@ def _wymagaj_dlugosc_okresu(
     okres_id: int | None,
     pierwszy_po_zmianie_roku: bool,
     poczatek_roku_obrotowego: date | None,
+    poczatek_spolki: date | None,
 ) -> None:
     """Odmowa przed zapisem, ta sama przy zakładaniu i przy poprawie: okres ponad `_NAJDLUZEJ_OKRES_MIESIECY`
     miesięcy, okres ponad 12 miesięcy bez podstawy i okres ponad 12 miesięcy bez zmiany roku obrotowego, który
@@ -267,6 +283,7 @@ def _wymagaj_dlugosc_okresu(
             data_do=data_do,
             okres_id=okres_id,
             poczatek_roku_obrotowego=poczatek_roku_obrotowego,
+            poczatek_spolki=poczatek_spolki,
         )
 
 
@@ -278,6 +295,7 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
     data_do: date,
     okres_id: int | None,
     poczatek_roku_obrotowego: date | None,
+    poczatek_spolki: date | None,
 ) -> None:
     """Okres ponad 12 miesięcy bez zmiany roku obrotowego wolno tylko jako PIERWSZY okres spółki, który zaczyna się
     w drugiej połowie przyjętego roku obrotowego i kończy się dokładnie z końcem roku następnego: taki pierwszy rok
@@ -285,6 +303,15 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
     rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
     druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
     najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
+    if poczatek_spolki is not None and poczatek_spolki < druga_polowa:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) trwa ponad 12 miesięcy bez zmiany roku "
+            f"obrotowego, a spółka powstała {poczatek_spolki.isoformat()}, czyli przed drugą połową roku "
+            f"obrotowego ({druga_polowa.isoformat()}). Art. 3 ust. 1 pkt 9 UoR łączy z następnym rokiem tylko pierwszy "
+            "okres spółki, która powstała w tej drugiej połowie. Okres ma najwyżej 12 miesięcy, chyba że to zmiana roku "
+            "obrotowego: wtedy zaznacz „pierwszy po zmianie roku”.",
+            kod="ksiegi.okres_dlugi_spolka_wczesniej",
+        )
     wczesniejsze = [o for o in ksiegi_model.okresy(conn) if o.id != okres_id and o.data_od < data_od]
     if not wczesniejsze and druga_polowa <= data_od and data_do == najpozniej:
         return
@@ -316,13 +343,32 @@ def popraw_okres_obrotowy(
     data_od: date,
     data_do: date,
     podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool | None = None,
+    poczatek_roku_obrotowego: date | None = None,
+    bez_poczatku_roku_obrotowego: bool = False,
+    cfg: Konfiguracja | None = None,
 ) -> None:
     """Poprawia nazwę i daty okresu bez dekretów i powiązań (zamknięty albo z wierszami odmawia).
 
-    Walidacja długości jak przy zakładaniu; reszta (nakładanie, dziura, zamknięcie, powiązania) w modelu.
+    Pola roku obrotowego bez wyboru zostają zapisane: `pierwszy_po_zmianie_roku=None` nie rusza flagi,
+    `poczatek_roku_obrotowego=None` z `bez_poczatku_roku_obrotowego=False` nie rusza początku, a
+    `bez_poczatku_roku_obrotowego=True` wraca do 1 stycznia. Walidacja długości jak przy zakładaniu (z tą samą regułą
+    początku spółki, `cfg`); reszta (nakładanie, dziura, zamknięcie, powiązania) w modelu.
     Podstawa dłuższego okresu idzie do dziennika poprawy jako deklaracja człowieka."""
     podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    if poczatek_roku_obrotowego is not None and bez_poczatku_roku_obrotowego:
+        raise NieprawidloweDaneError(
+            "Podaj albo nowy początek roku obrotowego, albo jego wyczyszczenie, nie oba naraz.",
+            kod="ksiegi.okres_poczatek_sprzeczny",
+        )
     okres = ksiegi_model.okres_po_id(conn, okres_id)
+    flaga = okres.pierwszy_po_zmianie_roku if pierwszy_po_zmianie_roku is None else pierwszy_po_zmianie_roku
+    if bez_poczatku_roku_obrotowego:
+        poczatek = None
+    elif poczatek_roku_obrotowego is not None:
+        poczatek = poczatek_roku_obrotowego
+    else:
+        poczatek = okres.poczatek_roku_obrotowego
     _wymagaj_dlugosc_okresu(
         conn,
         nazwa=nazwa,
@@ -330,8 +376,9 @@ def popraw_okres_obrotowy(
         data_do=data_do,
         podstawa_tekst=podstawa_tekst or None,
         okres_id=okres_id,
-        pierwszy_po_zmianie_roku=okres.pierwszy_po_zmianie_roku,
-        poczatek_roku_obrotowego=okres.poczatek_roku_obrotowego,
+        pierwszy_po_zmianie_roku=flaga,
+        poczatek_roku_obrotowego=poczatek,
+        poczatek_spolki=_poczatek_spolki_dla_okresu(cfg, conn),
     )
     with operacja(conn, kontekst):
         ksiegi_model.popraw_okres(
@@ -341,6 +388,8 @@ def popraw_okres_obrotowy(
             data_od=data_od,
             data_do=data_do,
             podstawa=podstawa_tekst or None,
+            pierwszy_po_zmianie_roku=flaga,
+            poczatek_roku_obrotowego=poczatek,
         )
 
 

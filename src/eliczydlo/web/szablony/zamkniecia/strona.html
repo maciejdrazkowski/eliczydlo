@@ -52,7 +52,7 @@
 
   <form method="post" action="/zamkniecia/okres-popraw" class="formularz">
     <h3>Popraw okres obrotowy</h3>
-    <p>Zmienia nazwę i daty okresu bez dekretów i powiązań. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
+    <p>Zmienia nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań; pole ustawione na „bez zmiany” zostaje, jak było. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_popraw_okres }}">
     <label for="okres-poprawa">Okres do poprawy</label>
@@ -68,6 +68,15 @@
     <input type="date" id="okres-poprawa-do" name="do" required>
     <label for="okres-poprawa-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
     <input type="text" id="okres-poprawa-podstawa" name="podstawa" maxlength="200" autocomplete="off">
+    <label for="okres-poprawa-flaga">Pierwszy okres po zmianie roku obrotowego</label>
+    <select id="okres-poprawa-flaga" name="pierwszy_po_zmianie_roku">
+      <option value="">bez zmiany</option>
+      <option value="1">tak</option>
+      <option value="0">nie</option>
+    </select>
+    <label for="okres-poprawa-poczatek">Nowy początek przyjętego roku obrotowego (puste: bez zmiany)</label>
+    <input type="date" id="okres-poprawa-poczatek" name="poczatek_roku_obrotowego">
+    <label><input type="checkbox" name="bez_poczatku_roku_obrotowego" value="1"> Zdejmij początek roku obrotowego (wraca 1 stycznia)</label>
     <button type="submit">Popraw okres</button>
   </form>
 

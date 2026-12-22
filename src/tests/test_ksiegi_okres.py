@@ -299,7 +299,10 @@ def test_popraw_i_usun_odmawiaja_okresu_z_dekretami(conn: sqlite3.Connection):
         ],
     )
     with pytest.raises(KsiegiError) as poprawa:
-        model.popraw_okres(conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30))
+        model.popraw_okres(
+            conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
+            pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+        )
     assert poprawa.value.kod == "ksiegi.okres_ma_powiazania"
     assert "dekret (1)" in str(poprawa.value)
     with pytest.raises(KsiegiError) as usuniecie:
@@ -313,7 +316,10 @@ def test_popraw_odmawia_zmiany_zostawiajacej_dziure_przy_sasiedzie(conn: sqlite3
     model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
     okres_2027 = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     with pytest.raises(KsiegiError) as blad:
-        model.popraw_okres(conn, okres_2027, nazwa="2027", data_od=date(2027, 1, 5), data_do=date(2027, 12, 31))
+        model.popraw_okres(
+            conn, okres_2027, nazwa="2027", data_od=date(2027, 1, 5), data_do=date(2027, 12, 31),
+            pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+        )
     assert blad.value.kod == "ksiegi.okres_dziura"
     assert model.okres_po_id(conn, okres_2027).data_od == date(2027, 1, 1)
 
@@ -323,7 +329,10 @@ def test_popraw_odmawia_nachodzenia_na_sasiedni_okres(conn: sqlite3.Connection):
     model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     okres_2026 = model.okres_dla_daty(conn, date(2026, 6, 1)).id
     with pytest.raises(KsiegiError) as blad:
-        model.popraw_okres(conn, okres_2026, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2027, 6, 30))
+        model.popraw_okres(
+            conn, okres_2026, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2027, 6, 30),
+            pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+        )
     assert blad.value.kod == "ksiegi.okres_nachodzi"
 
 
@@ -332,7 +341,10 @@ def test_zamkniety_okres_nie_do_poprawy_ani_usuniecia(conn: sqlite3.Connection):
     okres_id = model.okres_dla_daty(conn, date(2027, 3, 1)).id
     conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety'")
     with pytest.raises(KsiegiError) as poprawa:
-        model.popraw_okres(conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30))
+        model.popraw_okres(
+            conn, okres_id, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 6, 30),
+            pierwszy_po_zmianie_roku=False, poczatek_roku_obrotowego=None,
+        )
     assert poprawa.value.kod == "ksiegi.okres_zamkniety_nie_do_zmiany"
     with pytest.raises(KsiegiError) as usuniecie:
         model.usun_okres(conn, okres_id)
