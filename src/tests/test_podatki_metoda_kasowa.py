@@ -428,3 +428,22 @@ def test_co_uzupelnic_spolki_wskazuje_popraw_i_ustal_a_jdg_zostaje_przy_profilu(
         "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "
         "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
     )
+
+
+def test_spolka_czynna_od_15_dnia_miesiaca_przechodzi_kontrole_metody_kasowej(conn):
+    """Kartoteka: zwolniony do 14.06.2026, od 15.06.2026 czynny, kwartalna, metoda kasowa tak. Pierwszy dzień czerwca
+    (1.06) trafia w wiersz zwolniony z pustą częstotliwością, który nie rozstrzyga metody. Kontrola idzie od
+    pierwszego dnia CZYNNEGO (15.06), więc JPK_V7K za czerwiec przechodzi bez odmowy (`dni` okresu: 1.06 i 30.06)."""
+    podatki_status_vat.ustal_spolki(
+        conn, obowiazuje_od=date(2026, 1, 1), status_vat="zwolniony", podstawa="zwolnienie z art. 113"
+    )
+    podatki_status_vat.ustal_spolki(
+        conn,
+        obowiazuje_od=date(2026, 6, 15),
+        status_vat="czynny",
+        podstawa="VAT-R",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=True,
+    )
+
+    uslugi_jpk._wymagaj_metody_kasowej_jpk(conn, KONFIG, "2026-06", "V7K")
