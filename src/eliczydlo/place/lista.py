@@ -92,11 +92,11 @@ PODSTAWA_RYCZALT_NIEREZYDENTA = "ryczalt_20"
 #: art. 13 pkt 2 i 6-9, w tym członków zarządu z pkt 7). Jeden zbiór dla listy, zapisu podstawy, zatwierdzenia,
 #: deklaracji i zestawienia IFT.
 RODZAJE_RYCZALTU_NIEREZYDENTA: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
-#: Warunek SQL na `pozycja_listy_plac p`: zaliczka rezydenta, czyli etat i zlecenie albo dzieło (także ryczałtowe).
+#: Warunek SQL na `pozycja_listy_plac p`: zaliczka rezydenta, czyli etat i zlecenie, dzieło albo powołanie (także ryczałtowe).
 SQL_ZALICZKA_REZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_REZYDENT}'"
 #: Zaliczka ze skali, idzie do PIT-4R i PIT-11: rezydent bez ryczałtu 12 % na pozycji.
 SQL_ZALICZKA_SKALI = f"{SQL_ZALICZKA_REZYDENTA} AND p.ryczalt_zlecenia = 0"
-#: Ryczałt 12 % zlecenia i dzieła, idzie do PIT-8AR (wiersz 6). Flaga zapisana przy liczeniu pozycji.
+#: Ryczałt 12 % zlecenia, dzieła i powołania, idzie do PIT-8AR (wiersz 6). Flaga zapisana przy liczeniu pozycji.
 SQL_RYCZALT_ZLECENIA = f"{SQL_ZALICZKA_REZYDENTA} AND p.ryczalt_zlecenia = 1"
 #: Warunek SQL na `pozycja_listy_plac p`: ryczałt nierezydenta, idzie do IFT i do wiersza 1 PIT-8AR.
 SQL_RYCZALT_NIEREZYDENTA = f"p.podstawa_zaliczki = '{PODSTAWA_RYCZALT_NIEREZYDENTA}'"
@@ -180,7 +180,7 @@ class PozycjaListy:
     #: Punkt zwolnienia 152–154 zapisany przy liczeniu (`powrot_152`, `rodzina_153`, `emeryt_154`); None, gdy pozycja
     #: nie ma zwolnienia z tych punktów. PIT-11 czyta go stąd, nie z bieżącej karty zwolnienia (migracja 0302).
     rodzaj_152_154: str | None = None
-    #: Zlecenie albo dzieło liczone ryczałtem 12 % (art. 30 ust. 1 pkt 5a), zapisane przy liczeniu pozycji (migracja 0404).
+    #: Zlecenie, dzieło albo powołanie liczone ryczałtem 12 % (art. 30 ust. 1 pkt 5a), zapisane przy liczeniu pozycji (migracja 0404).
     ryczalt_zlecenia: bool = False
     #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
     #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.

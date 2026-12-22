@@ -86,7 +86,7 @@ def _pozycje(conn: sqlite3.Connection, rok: int, warunek: str) -> list[PozycjaWy
 
 
 def pozycje_ryczaltu_zlecen_roku(conn: sqlite3.Connection, rok: int) -> list[PozycjaWyplaty]:
-    """Pozycje ZATWIERDZONYCH list z wypłatą w `rok`, których zlecenie albo dzieło idzie ryczałtem 12 % (wiersz 6).
+    """Pozycje ZATWIERDZONYCH list z wypłatą w `rok`, których zlecenie, dzieło albo powołanie idzie ryczałtem 12 % (wiersz 6).
     Przychód powstaje w dniu wypłaty, więc wybór roku idzie po dacie wypłaty, a nie po miesiącu należności."""
     return _pozycje(conn, rok, SQL_RYCZALT_ZLECENIA)
 
