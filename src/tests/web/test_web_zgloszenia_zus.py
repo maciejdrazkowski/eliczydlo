@@ -109,6 +109,8 @@ def test_zua_pracownika_z_umowy_zapisuje_plik_i_wpis_w_obu_formach(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     _umowa(klient, csrf_sesji)
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
     umowa = _id_umowy(ustawienia)
 
     odp = _post(klient, csrf_sesji, URL_ZGLOSZENIA, rodzaj="ZUA", osoba=str(umowa))

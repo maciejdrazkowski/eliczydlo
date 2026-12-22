@@ -241,7 +241,6 @@ def test_formularz_korekty_umowy_pokazuje_obecne_wartosci_i_korekta_ich_nie_kasu
     assert ("chorobowe",) in wiersze(ustawienia, "SELECT skladka FROM zakres_skladek_umowy")
 
 
-@pokrywa_mutacje("skoryguj_umowe_placowa")
 @pytest.mark.parametrize(
     "rodzaj, kod, kup_zapisany, wybieralne",
     [
