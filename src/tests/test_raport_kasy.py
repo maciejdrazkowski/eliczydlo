@@ -29,6 +29,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane, v7m
 from eliczydlo.rejestr_vat import raport_kasy
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 _OKRES = "2026-12"
@@ -199,6 +200,19 @@ def test_wynik_raportu_podaje_netto_i_komende_kpir_zeby_przychod_nie_zostal_bez_
         'kpir zaksieguj przychod --rok 2026 --miesiac 2026-12 --data 2026-12-10 --opis "Raport kasy RO/2026/0001" '
         "--kwota 1000.00 --dowod RO/2026/0001"
     ) in wynik.opis
+
+
+def test_skrzynka_pokazuje_brak_zwolnienia_gdy_sprzedaz_konsumentow_przekroczyla_prog(conn):
+    # 25 000,00 zł brutto w 2026 r. przy progu 20 000 zł (ręcznie: 25 000 > 20 000): od 1.01.2027 zwolnienia nie ma.
+    _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
+    pozycje = skrzynka._pozycje_kasy_limitu(conn, 2026)
+    assert [p.identyfikator for p in pozycje] == ["kasy-limit:2027"]
+
+
+def test_skrzynka_bez_pozycji_gdy_sprzedaz_miesci_sie_w_progu(conn):
+    # 19 999,99 zł brutto w 2026 r. to poniżej progu 20 000 zł: zwolnienie na 2027 r. zostaje.
+    _zapisz(conn, data_raportu="2026-06-30", brutto="19999,99", stawka="8")
+    assert skrzynka._pozycje_kasy_limitu(conn, 2026) == ()
 
 
 @pytest.fixture
