@@ -6570,11 +6570,13 @@ def wystaw_pit11(
     pesel: str | None = None,
     korekta: bool = False,
     dzis: date | None = None,
-) -> list[WynikPit11]:
+) -> WynikWystawieniaPit11:
     """PIT-11 za `rok`: jeden plik na osobę z zatwierdzonymi wypłatami w roku
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
     brak adresu, urzędu, już wydana informacja, istniejący plik albo wzór
     niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
+    Osoba z pozycją bez rodzaju umowy albo z dziełem z prawami autorskimi (art. 18 ustawy o PIT) nie wychodzi
+    w zbiorczym wystawieniu: jest w `zablokowane` z powodem, a reszta wystawia się normalnie. Po PESEL-u to odmowa.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6583,16 +6585,21 @@ def wystaw_pit11(
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
+    blokady = _blokady_pit11(conn, rok)
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+        if osoba[0] in blokady:
+            raise NieprawidloweDaneError(blokady[osoba[0]].powod, kod="place.pit11")
         pozycje = [p for p in pozycje if p.ubezpieczony_id == osoba[0]]
+    zablokowane = () if pesel is not None else tuple(blokady.values())
     grupy: dict[int, list[place_pit11.PozycjaRoku]] = {}
     for p in pozycje:
-        grupy.setdefault(p.ubezpieczony_id, []).append(p)
-    if not grupy:
+        if p.ubezpieczony_id not in blokady:
+            grupy.setdefault(p.ubezpieczony_id, []).append(p)
+    if not grupy and not zablokowane:
         raise NieprawidloweDaneError(
             f"Za rok {rok} nie ma zatwierdzonych list płac z wypłatami. PIT-11 "
             "powstaje z zatwierdzonych list.",
@@ -6643,6 +6650,14 @@ def wystaw_pit11(
             )
         planowane.append((osoba_id, sciezka, xml))
 
+    if not planowane and zablokowane:
+        # Bez nowej informacji wynik z zerem plików wygląda na sukces: odmowa z nazwiskami i powodami.
+        raise NieprawidloweDaneError(
+            f"Nie wystawiono PIT-11 za {rok} r. żadnej osobie. "
+            + " ".join(f"{z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}" for z in zablokowane),
+            kod="place.pit11",
+        )
+
     katalog.mkdir(parents=True, exist_ok=True)
     zapisane: list[Path] = []
     wyniki: list[WynikPit11] = []
@@ -6676,7 +6691,7 @@ def wystaw_pit11(
             with contextlib.suppress(OSError):
                 sciezka.unlink(missing_ok=True)
         raise
-    return wyniki
+    return WynikWystawieniaPit11(wyniki=tuple(wyniki), zablokowane=zablokowane)
 
 
 def zapisz_wniosek_pit11(
@@ -7121,6 +7136,78 @@ class WierszPit11:
     adres_wpisany: bool
     kod_urzedu: str | None
     wydana: bool
+
+
+@dataclass(frozen=True)
+class WynikWystawieniaPit11:
+    """Wynik „wystaw PIT-11”. `zablokowane` to osoby, którym zbiorcze wystawienie nie wystawiło informacji, bo ich
+    pozycje nie dają się wykazać (pozycja bez rodzaju umowy, dzieło z prawami autorskimi); z powodem, bez PESEL-u."""
+
+    wyniki: tuple[WynikPit11, ...]
+    zablokowane: tuple[ZablokowanaPit11, ...]
+
+
+@dataclass(frozen=True)
+class ZablokowanaPit11:
+    """Osoba, której PIT-11 za rok nie powstaje w zbiorczym wystawieniu. `powod` mówi, co uzupełnić. Bez PESEL-u."""
+
+    ubezpieczony_id: int
+    imie: str
+    nazwisko: str
+    pesel_zamaskowany: str
+    powod: str
+
+
+def _blokady_pit11(conn: sqlite3.Connection, rok: int) -> dict[int, ZablokowanaPit11]:
+    """Osoby z zatwierdzonymi wypłatami w `rok`, których PIT-11 się nie wystawia, z powodem. Dwa powody: pozycja bez
+    rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go nie zgaduje) i dzieło
+    z przeniesieniem praw autorskich, którego przychód idzie do wiersza 9 (art. 18 ustawy o PIT). Program tego wiersza
+    nie wykazuje i nie dzieli zaliczki ani KUP między wiersze, więc takiej osoby nie wpisuje do wiersza 6."""
+    bez_rodzaju: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    dziela: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok):
+        if p.rodzaj is None:
+            bez_rodzaju.setdefault(p.ubezpieczony_id, []).append(p)
+        elif p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+            dziela.setdefault(p.ubezpieczony_id, []).append(p)
+    blokady: dict[int, ZablokowanaPit11] = {}
+    for osoba_id in sorted(set(bez_rodzaju) | set(dziela)):
+        dane = place_pit11.dane_osoby(conn, osoba_id)
+        if dane is None:
+            raise NieprawidloweDaneError("Nie ma osoby w kartotece.", kod="place.osoba")
+        imie, nazwisko, pesel = dane
+        powody: list[str] = []
+        if osoba_id in bez_rodzaju:
+            powody.append(_powod_bez_rodzaju(rok, bez_rodzaju[osoba_id]))
+        if osoba_id in dziela:
+            powody.append(_powod_dziela(rok, dziela[osoba_id]))
+        blokady[osoba_id] = ZablokowanaPit11(
+            ubezpieczony_id=osoba_id,
+            imie=imie,
+            nazwisko=nazwisko,
+            pesel_zamaskowany=podatki_ubezpieczenie.maskuj_pesel(pesel),
+            powod=" ".join(powody),
+        )
+    return blokady
+
+
+def _powod_bez_rodzaju(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-rodzaj --id {p.pozycja_id} --rodzaj R`" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} nie mają rodzaju umowy (sprzed migracji 0343 "
+        "albo rodzaj zmieniono na karcie po naliczeniu). Program go nie zgaduje. Wpisz rodzaj: "
+        f"{polecenia}, a potem wystaw PIT-11 ponownie."
+    )
+
+
+def _powod_dziela(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: dzieło z przeniesieniem praw autorskich ({wykaz}) idzie do "
+        "wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9. "
+        "Ten wiersz rozliczenie tej osoby trzeba przygotować ręcznie."
+    )
 
 
 def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:

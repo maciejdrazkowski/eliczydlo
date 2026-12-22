@@ -371,7 +371,7 @@ def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn,
         ulica="Testowa",
         nr_domu="1",
     )
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     # Wpłata PPK 90 zł z listy za listopad (wypłata 10.12.2026) przychodzi w miesiącu przekazania, czyli w
     # 2027 (termin z ustawy o PPK), więc nie ma jej w PIT-11 za 2026. Podstawa 6000 − 822,60 − 250 = 4927,40 → 4927,
@@ -430,7 +430,7 @@ def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, konte
         ulica="Testowa",
         nr_domu="1",
     )
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "7090.00"
     assert _wartosc(xml, "P_30") == "500.00"
@@ -497,7 +497,7 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
         ulica="Testowa",
         nr_domu="1",
     )
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     # Wpłata PPK 1350 zł z tej listy przychodzi w 2027 (miesiąc przekazania), więc P_29 to tylko
     # przychód opodatkowany 90000 − 85528 = 4472 zł; zaliczka 12 % × (4472 − 250 − składki) → 433 zł.
@@ -624,7 +624,7 @@ def _adres_pracownika(cfg, conn, kontekst, pesel: str = PESEL_PRACOWNIK) -> None
 
 def _xml_pracownika(tmp_path, conn, kontekst, cfg) -> bytes:
     _adres_pracownika(cfg, conn, kontekst)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     return wyniki[0].sciezka.read_bytes()
 
@@ -697,7 +697,7 @@ def test_zasilek_311_mlodej_bez_wynagrodzenia_zwolniony_idzie_do_p_113_nie_do_wi
     cfg = _cfg(tmp_path)
     _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_109") == "3000.00"
@@ -1121,7 +1121,7 @@ def test_pracownik_z_kup_tworcy_wykazuje_p_34_i_p_35_z_listy(tmp_path, conn, kon
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "8000.00"
     assert _wartosc(xml, "P_30") == "1112.90"
@@ -1144,7 +1144,7 @@ def test_zlecenie_z_kup_tworcy_wystawia_pit11_bez_p_34(tmp_path, conn, kontekst)
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_58") == "8000.00"
     assert _wartosc(xml, "P_59") is not None
@@ -1175,7 +1175,7 @@ def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_pa
     cfg = _cfg(tmp_path)
     _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, brutto="60000,00", kwota="4000")
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     assert len(wyniki) == 1
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_109") == "64000.00"
@@ -1201,7 +1201,7 @@ def test_p_34_przy_calkowitym_zwolnieniu_art21_nie_wystepuje(tmp_path, conn, kon
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") in (None, "0.00")
     assert _wartosc(xml, "P_34") is None
@@ -1228,7 +1228,7 @@ def test_p_34_przy_czesciowym_zwolnieniu_bierze_czesc_opodatkowana(tmp_path, con
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
     _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_34") == "1545.00"
 
@@ -1256,7 +1256,7 @@ def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
     _adres_pracownika(cfg, conn, kontekst)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_34") == "400000.00"
     assert _wartosc(xml, "P_35") == "120000.00"
@@ -1282,7 +1282,7 @@ def test_zmiana_karty_po_zatwierdzeniu_nie_przenosi_pozycji_do_innego_wiersza_pi
     )
     _adres_pracownika(cfg, conn, kontekst)
 
-    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU).wyniki
     xml = wyniki[0].sciezka.read_bytes()
     assert _wartosc(xml, "P_29") == "8000.00"
     assert _wartosc(xml, "P_58") is None
@@ -1308,3 +1308,112 @@ def test_dzielo_z_prawami_autorskimi_odmawia_pit11_tej_osoby_z_wzorem_wiersza_9(
     assert blad.value.kod == "place.pit11"
     assert "wiersza 9" in str(blad.value)
     assert not (tmp_path / "pit11").exists() or not any((tmp_path / "pit11").iterdir())
+
+
+# --- osoba pomijana w zbiorczym wystawieniu, z powodem (uwaga 17, pozycja bez rodzaju w partii) ---
+
+
+def _dzielo_z_prawami_autorskimi_i_pracownik(cfg, conn, kontekst) -> tuple[int, int]:
+    """Jedna zatwierdzona lista za 2026-11: pracownik 6000,00 i dzieło 8000,00 z 2000,00 z praw autorskich.
+    Zwraca (umowa pracownika, umowa dzieła)."""
+    _stopa(cfg, conn, kontekst)
+    pracownik = _umowa(cfg, conn, kontekst)
+    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=pracownik, brutto_tekst="6000,00"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=dzielo,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+    return pracownik, dzielo
+
+
+def test_dzielo_z_prawami_autorskimi_pomija_tylko_te_osobe_i_mowi_dlaczego(tmp_path, conn, kontekst):
+    # Pracownik 6000,00 wystawia się normalnie (P_29 = 6000,00, bez wiersza 6). Dzieło pomija się w całości, bo jego
+    # przychód z praw autorskich nie ma wiersza w programie. Wynik wymienia tę osobę i powód; partia nie odmawia.
+    cfg = _cfg(tmp_path)
+    _pracownik, dzielo = _dzielo_z_prawami_autorskimi_i_pracownik(cfg, conn, kontekst)
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    assert len(wynik.wyniki) == 1
+    xml = wynik.wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "6000.00"
+    assert _wartosc(xml, "P_58") is None
+    assert len(list((tmp_path / "pit11").iterdir())) == 1
+    dzielo_osoba = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (dzielo,)).fetchone()[0]
+    (pominieta,) = wynik.zablokowane
+    assert pominieta.ubezpieczony_id == dzielo_osoba
+    assert pominieta.pesel_zamaskowany != PESEL_ZLECENIUSZ
+    assert "dzieło z przeniesieniem praw autorskich" in pominieta.powod
+    assert "wiersza 9" in pominieta.powod
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
+
+
+def test_gdy_wszystkie_osoby_pominiete_wynik_to_odmowa_z_nazwiskiem_i_powodem(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=dzielo,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+    katalog = tmp_path / "pit11"
+
+    with pytest.raises(NieprawidloweDaneError, match="Nie wystawiono PIT-11 za 2026 r. żadnej osobie") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert "wiersza 9" in str(blad.value)
+    assert not katalog.exists()
+    assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 0
+
+
+def test_po_pesel_dzielo_z_prawami_autorskimi_odmawia_z_powodem(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _dzielo_z_prawami_autorskimi_i_pracownik(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="wiersza 9") as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", pesel=PESEL_ZLECENIUSZ, dzis=_PO_ROKU
+        )
+    assert blad.value.kod == "place.pit11"
+
+
+def test_pozycja_bez_rodzaju_w_partii_pomija_tylko_te_osobe_z_poleceniem(tmp_path, conn, kontekst):
+    # Zlecenie 8000,00 (KUP twórcy, 2000,00 z praw autorskich) traci rodzaj pozycji jak sprzed migracji 0343. Pracownik
+    # wystawia się normalnie. Zlecenie jest pomijane, a powód wskazuje polecenie `place lista pozycja-rodzaj`.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _pracownik = _umowa(cfg, conn, kontekst)
+    zlecenie = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=_pracownik, brutto_tekst="6000,00"
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=zlecenie,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+    pozycja = conn.execute(
+        "SELECT id FROM pozycja_listy_plac WHERE umowa_placowa_id = ?", (zlecenie,)
+    ).fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    assert len(wynik.wyniki) == 1
+    assert _wartosc(wynik.wyniki[0].sciezka.read_bytes(), "P_29") == "6000.00"
+    (pominiety,) = wynik.zablokowane
+    assert f"place lista pozycja-rodzaj --id {pozycja} --rodzaj R" in pominiety.powod
+    assert pominiety.pesel_zamaskowany != PESEL_ZLECENIUSZ

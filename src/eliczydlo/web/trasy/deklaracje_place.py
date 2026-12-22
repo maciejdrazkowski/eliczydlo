@@ -501,7 +501,7 @@ def wystaw_pit11(
 
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_i = _rok(rok)
-        wyniki = polecenia.wystaw_pit11(
+        wynik = polecenia.wystaw_pit11(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: PIT-11 za {rok_i}"),
@@ -511,8 +511,12 @@ def wystaw_pit11(
         )
         return Wynik(
             linie=(
-                f"Wystawiono {'korektę PIT-11' if korekta else 'PIT-11'} za {rok_i} r.: {len(wyniki)} plik(ów).",
-                *(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki),
+                f"Wystawiono {'korektę PIT-11' if korekta else 'PIT-11'} za {rok_i} r.: {len(wynik.wyniki)} plik(ów).",
+                *(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wynik.wyniki),
+                *(
+                    f"Nie wystawiono PIT-11 dla {z.imie} {z.nazwisko} (PESEL {z.pesel_zamaskowany}): {z.powod}"
+                    for z in wynik.zablokowane
+                ),
                 "Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.",
             ),
         )

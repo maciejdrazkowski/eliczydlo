@@ -258,6 +258,22 @@ def test_wniosek_pit11_zla_data_to_komunikat_bez_wiersza(klient, konto, csrf_ses
 
 
 @pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_rodzaju_pozycji_odmawia_z_poleceniem(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Jedyna osoba ma pozycję bez rodzaju umowy, więc nie zostaje nikt do wystawienia: odmowa z poleceniem, bez pliku.
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert "place lista pozycja-rodzaj --id" in odp.text
+    assert not list(ustawienia.cfg.sciezka("biezace").rglob("*.xml"))
+
+
+@pokrywa_mutacje("wystaw_pit11")
 def test_wystawienie_pit11_zapisuje_plik_i_wpis_rejestru(
     klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
 ):
