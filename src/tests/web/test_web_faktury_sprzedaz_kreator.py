@@ -497,7 +497,7 @@ def test_odmowa_limitu_vat_zadanie_konczy_sie_bledem_z_powodem_na_stronie(
         ustawienia.cfg,
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
-        wlasciciel_nazwa="Firma Testowa",
+        waluta="PLN", wlasciciel_nazwa="Firma Testowa",
         iban=_IBAN_WLASNY,
         domyslny=True,
     )

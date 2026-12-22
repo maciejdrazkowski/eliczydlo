@@ -259,7 +259,7 @@ def dodaj_rachunek(
     iban: str,
     wlasciciel_nip: str | None = None,
     nazwa_banku: str | None = None,
-    waluta: str = "PLN",
+    waluta: str,
     zrodlo: str = "recznie",
     domyslny: bool = False,
 ) -> int:
