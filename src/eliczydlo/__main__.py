@@ -9053,6 +9053,16 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
         for p in pominiete:
             _wypisz_problem(p)
 
+    # Pozostałe problemy nieblokujące: kwarantanna XSD, pozycje wyciągu bez faktury, rozrachunki. Okno i strona
+    # pokazują je w tabelach kroków, więc konsola ma je wypisać, a nie gubić (ktoś zamknąłby miesiąc bez kosztu).
+    inne_nieblokujace = [
+        p for p in stan.problemy if not p.blokuje_zamkniecie and not p.blokuje_wysylke and p.kod != "zakup_pominiety"
+    ]
+    if inne_nieblokujace:
+        print(f"Nieblokujące, do wiadomości ({len(inne_nieblokujace)})")
+        for p in inne_nieblokujace:
+            _wypisz_problem(p)
+
     # Siedem kroków, nie tylko dwie listy blokad. Do wydruk
     # pokazywał wyłącznie problemy — czyli to, co NIE działa — a pasek
     # kroków, który rysuje okno, nie miał odpowiednika w terminalu. To był
