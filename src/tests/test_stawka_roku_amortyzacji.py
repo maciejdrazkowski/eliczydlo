@@ -394,3 +394,78 @@ def test_walidator_przypadek_nie_pasuje_do_grupy_budynkow():
             wiersz_roku=False,
         )
     assert blad.value.kod == "podatki.zmiana_stawki_grupa_poza_przypadkiem"
+
+
+# --- stawka obniżona przy przyjęciu (art. 22i ust. 5 i 9) ---
+#
+# 491 (komputer, Wykaz 30 %, grupa 4) nie jest wierszem węższym, więc punktem zmiany jest
+# stawka z Wykazu. Składnik 100 000 zł przyjęty z 20 % (obniżenie z Wykazu) rodzajem `obnizona`.
+
+
+def _obnizony(conn: sqlite3.Connection, rodzaj: str | None = "obnizona") -> int:
+    return kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Komputer",
+        "491",
+        date(2026, 1, 15),
+        Decimal("100000"),
+        Decimal("0.20"),
+        rodzaj_stawki=rodzaj,
+    )
+
+
+def test_obnizona_stawka_wraca_do_wykazu_na_2027(conn, cfg_jdg):
+    # Wykaz 30 % × 100 000 zł = 30 000,00 zł za 2027: powrót do stawki z Wykazu, bez przypadku.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("30000.00")
+
+
+def test_obnizona_stawka_cofnieta_do_obnizonej_usuwa_wpis_na_rok(conn, cfg_jdg):
+    # Literówka 2 % na 2027, potem powrót do obniżonych 20 % składnika: wpis znika, rata 100 000 × 20 % / 12.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+    assert _plan_roku(conn, srodek_id, 2027)[0][1] == Decimal("1666.67")
+
+
+def test_obnizona_stawka_podwyzszana_do_granicy_od_wykazu(conn, cfg_jdg):
+    # Granica liczy się od Wykazu, nie od obniżonych 20 %: 30 % × 1,4 = 42 %, czyli 42 000,00 zł.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.42", podstawa="intensywne")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("42000.00")
+
+
+def test_obnizona_stawka_powyzej_granicy_od_wykazu_jest_odmowa(conn, cfg_jdg):
+    srodek_id = _obnizony(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.45", podstawa="intensywne")
+    assert blad.value.kod == "podatki.zmiana_stawki_poza_granicami"
+
+
+def test_stawka_indywidualna_nie_podlega_zmianie_na_rok(conn, cfg_jdg):
+    srodek_id = _obnizony(conn, rodzaj="indywidualna")
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
+
+
+def test_przyjecie_obnizonej_stawki_nie_moze_byc_rowna_wykazowi(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), Decimal("0.30"),
+            rodzaj_stawki="obnizona",
+        )
+    assert blad.value.kod == "kpir.stawka_nie_obnizona"
+
+
+def test_rodzaj_stawki_bez_podanej_stawki_jest_odmowa(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), rodzaj_stawki="obnizona"
+        )
+    assert blad.value.kod == "kpir.rodzaj_stawki_bez_stawki"

@@ -308,9 +308,12 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_w_potwierdzeniu(
     ):
         ekran._przycisk_zapisz_wplate.click()
 
-    assert pokazane == [
-        ("Zapisano wpłatę", f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {cfg.firma_nip}.")
-    ]
+    assert len(pokazane) == 1
+    tytul, tresc = pokazane[0]
+    assert tytul == "Zapisano wpłatę"
+    # Potwierdzenie mówi, w którym roku wpis jest w ewidencji (data wpłaty 2027-04-20, a okno pokazuje 2026).
+    assert "Wpis z datą 2027-04-20 jest w ewidencji za rok 2027." in tresc
+    assert tresc.endswith(f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {cfg.firma_nip}.")
 
 
 def test_zapis_wplaty_uniewaznia_pokazane_kwoty_zamiast_zostawiac_nieaktualne(

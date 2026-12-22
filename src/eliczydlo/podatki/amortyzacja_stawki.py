@@ -240,20 +240,36 @@ def sprawdz_zmiane(
     stawka_skladnika: Decimal,
     grupa_kst: str,
     wiersz_roku: bool,
+    rodzaj_stawki: str | None = None,
 ) -> None:
     """Odmawia zmiany, która nie mieści się w art. 22i ust. 2–5 i ust. 9.
 
-    `wiersz_roku`: na ten rok stawka jest już zapisana. Wtedy stawka z Wykazu to powrót do
-    stawki bazowej (usunięcie wiersza, `usun_zmiane`), a nie zmiana bez sensu.
+    `wiersz_roku`: na ten rok stawka jest już zapisana. Wtedy stawka składnika (z Wykazu, a przy
+    rodzaju `obnizona` obniżona) to powrót do stawki bazowej (usunięcie wiersza, `usun_zmiane`),
+    a nie zmiana bez sensu.
 
     `stawka_wykazu` to punkt odniesienia podwyższenia i obniżenia: stawka z Wykazu dla KST
     na 1 stycznia roku, a dla wiersza węższego niż rodzaj stawka składnika, jeśli jest jedną ze
     stawek Wykazu dla tego symbolu (`kst_slownik.stawka_do_zmiany_na_rok`). `stawka_skladnika` to stawka zapisana przy
     składniku: musi być równa stawce z Wykazu, bo inaczej składnik nie ma stawki,
     którą ustawa pozwala zmieniać (stawka indywidualna, art. 22j, albo WNiP, art. 22m).
-    Rok sprawdza `sprawdz_rok`.
+    Rok sprawdza `sprawdz_rok`. `rodzaj_stawki` (migracja 0318): przy `obnizona` stawka składnika jest
+    niższa od Wykazu i przepuszczana, a granice podwyższenia liczą się od stawki z Wykazu.
+    Przy `indywidualna` zmiana odmawia; przy `None` składnik musi mieć stawkę z Wykazu.
     """
-    if stawka_skladnika != stawka_wykazu:
+    if rodzaj_stawki == "indywidualna":
+        raise PodatkiError(
+            "Stawka indywidualna (art. 22j) nie jest objęta zmianą na rok (art. 22i ust. 9).",
+            kod="podatki.zmiana_stawki_nie_z_wykazu",
+        )
+    if rodzaj_stawki == "obnizona":
+        if not stawka_skladnika < stawka_wykazu:
+            raise PodatkiError(
+                f"Stawka składnika ({stawka_skladnika}) nie jest niższa od stawki z Wykazu "
+                f"({stawka_wykazu}), więc nie jest obniżona według art. 22i ust. 5.",
+                kod="podatki.zmiana_stawki_nie_z_wykazu",
+            )
+    elif stawka_skladnika != stawka_wykazu:
         raise PodatkiError(
             f"Stawka składnika ({stawka_skladnika}) nie jest stawką z Wykazu dla KŚT "
             f"({stawka_wykazu}), więc składnik nie ma stawki, którą art. 22i ust. 2–5 "
@@ -267,20 +283,22 @@ def sprawdz_zmiane(
             "0.20 znaczy 20 % rocznie.",
             kod="podatki.zmiana_stawki_poza_granicami",
         )
-    if stawka == stawka_wykazu:
+    if stawka == stawka_skladnika:
+        bazowa = "z Wykazu" if stawka == stawka_wykazu else "składnika"
         if not wiersz_roku:
             raise PodatkiError(
-                f"Stawka {stawka} jest już stawką z Wykazu, więc nie ma czego zmieniać.",
+                f"Stawka {stawka} jest już stawką {bazowa}, więc nie ma czego zmieniać.",
                 kod="podatki.zmiana_stawki_bez_zmiany",
             )
         if podstawa is not None:
             raise PodatkiError(
-                "Powrót do stawki z Wykazu nie podaje przypadku podwyższenia: wpis na ten rok "
+                f"Powrót do stawki {bazowa} nie podaje przypadku podwyższenia: wpis na ten rok "
                 "zostaje usunięty, a nie zmieniony.",
                 kod="podatki.zmiana_stawki_podstawa_przy_wykazie",
             )
         return
-    if stawka < stawka_wykazu:
+    # Powrót do stawki z Wykazu albo niżej nie jest podwyższeniem: nie wymaga przypadku z ust. 2.
+    if stawka <= stawka_wykazu:
         if podstawa is not None:
             raise PodatkiError(
                 "Przy obniżeniu stawki nie podaje się przypadku podwyższenia: obniżenie "
@@ -314,7 +332,7 @@ def sprawdz_zmiane(
 
 
 def usun_zmiane(conn: sqlite3.Connection, *, srodek_trwaly_id: int, rok: int) -> None:
-    """Usuwa stawkę zapisaną na rok: składnik wraca za ten rok do stawki z Wykazu (stawki bazowej).
+    """Usuwa stawkę zapisaną na rok: składnik wraca za ten rok do swojej stawki bazowej.
     Wpis w dzienniku ze stanem przed. Wołający prowadzi transakcję i sprawdza reguły."""
     przed = conn.execute(
         "SELECT stawka, podstawa FROM srodek_stawka_roku WHERE srodek_trwaly_id = ? AND rok = ?",

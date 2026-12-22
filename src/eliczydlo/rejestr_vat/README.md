@@ -360,6 +360,12 @@ przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabyw
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
 
+Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
+Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
+a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
+
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
 
 Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności w Polsce, gdy nabywca jest czynnym podatnikiem VAT, rozlicza nabywca. Faktura jest zakupem spoza KSeF z flagą `art17_dostawa` (migracja 0248), a wiersze powstają po obu stronach ewidencji:
