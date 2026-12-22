@@ -10,6 +10,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Blokada duplikatu dokumentów, gdy oba wpisy są już w księdze: wskazówka podaje `dokumenty nie-duplikat` dla dwóch różnych faktur (nic nie trzeba stornoć) i `dokumenty duplikat` po stornie tej samej faktury. Dotychczas po stornie i wycofaniu VAT blokada zostawała, bo para bez werdyktu nadal była na liście.
 - Import usług od usługodawcy bez numeru VAT (wpis BRAK) znowu się zapisuje. Z UE odmawiał cały zapis, a spoza UE w KPiR trafiało „USBRAK”. Kol. 5 KPiR i JPK_PKPiR to teraz sam kod kraju (np. DE, US, GR). Kraj „EL” program odrzuca, bo Grecja ma kod GR.
 - Zamknięcie roku: dzień zakończenia działalności (z configu albo wpisu przekształcenia) jest jedną granicą dla ekranu i usługi. Rok zamyka się dopiero po tym dniu, a przekształcenie bez `data_zakonczenia` w configu nie blokuje już zamknięcia po jego dniu.
 - Potwierdzenie przesunięcia progu OSS: tekst jest neutralny („Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.”), a odmowa OSS w CLI wypisuje komunikat zamiast śladu stosu. Okno wystawienia z planu i okno faktury zaliczkowej i rozliczeniowej po odmowie progu pokazują to samo potwierdzenie i po zgodzie wystawiają fakturę bez ponownego wpisywania danych.
