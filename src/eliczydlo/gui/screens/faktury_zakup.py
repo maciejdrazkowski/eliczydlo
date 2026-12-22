@@ -1906,12 +1906,19 @@ class EkranFakturyZakupu(QWidget):
 
     def _wycofaj_dostawe_art17(self) -> None:
         """Wycofanie dostawy z art. 17 zaznaczonej faktury zakupu: ta sama funkcja co `rejestr-vat
-        dostawa-art17-anuluj` i strona. Storno kosztu w KPiR wchodzi w miesiąc podanej daty."""
+        dostawa-art17-anuluj` i strona. Storno kosztu w KPiR wchodzi w miesiąc podanej daty, a zapłaty z wyciągu
+        się rozpinają (ich różnice kursowe stornują się w późniejszym z miesięcy: wycofania albo zapłaty)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None:
             return
         tytul = "Wycofanie dostawy z art. 17"
-        tekst_daty, ok = QInputDialog.getText(self, tytul, "Data wycofania (RRRR-MM-DD):")
+        tekst_daty, ok = QInputDialog.getText(
+            self,
+            tytul,
+            "Data wycofania (RRRR-MM-DD). Storno kosztu wchodzi w ten miesiąc: koszty do ich wysokości, nadwyżka do "
+            "przychodu (kol. 10). Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu "
+            "późniejszej z dat: wycofania albo zapłaty:",
+        )
         if not ok or not tekst_daty.strip():
             return
         powod, ok = QInputDialog.getText(self, tytul, "Powód wycofania (trafi do rejestru VAT i dziennika):")
