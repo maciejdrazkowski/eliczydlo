@@ -1149,7 +1149,13 @@ def generuj_st(
     CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
     wygenerowany z terminala nie zostawiłby żadnego wpisu w dzienniku."""
     with operacja(conn, kontekst):
-        wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        wynik = jpk_st.generuj(
+            conn,
+            cfg,
+            rok,
+            data_wytworzenia=data_wytworzenia,
+            nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
+        )
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",
