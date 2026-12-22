@@ -96,6 +96,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "pokazuje z niego P_54 tak jak plik. Zwrot zapisuje `jpk v7k` przy generowaniu, a wysyłka czyta ten "
         "sam zapis w `wyslij_v7k_i_zapisz`"
     ),
+    ("eliczydlo.uslugi.jpk", "otwarte_proby_wysylki"): (
+        "odczyt nierozstrzygniętych prób wysyłki za okres (SELECT); okno czyta go przy pokazaniu okresu i po "
+        "błędzie wysyłki, żeby nie zgadywać z typu wyjątku. CLI `jpk wyslij` odmawia tej samej próby "
+        "(`jpk.nierozstrzygnieta_wysylka`) i podaje jej id"
+    ),
     ("eliczydlo.uslugi.kpir", "wymagaj_ksiege_podatkowej"): (
         "brama tylko do odczytu: `pobierz_wiersze_ksiegi` odmawia spółce, zamiast dać pustą listę, "
         "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
