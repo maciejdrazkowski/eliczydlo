@@ -1052,7 +1052,7 @@ class EkranSkrzynka(QWidget):
             self,
             "Zapis zdarzenia podmiotu",
             f"Zapisać zdarzenie „{self._zdarzenie_rodzaj.currentText()}” z datą {data.isoformat()}? "
-            "Z tego okna nie da się go cofnąć.",
+            "Datę da się potem wycofać: „Pokaż zapisane daty”, a następnie „Wycofaj wybraną datę”.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1074,7 +1074,8 @@ class EkranSkrzynka(QWidget):
 
     def _pokaz_zapisane_zdarzenia(self) -> None:
         """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
-        self._ustaw_zajety(True)
+        # Zdanie nad tabelą opisuje skrzynkę, a nie ten odczyt, więc zostaje jak było.
+        self._ustaw_zajety(True, zdanie_ladowania=False)
         self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
 
     def _pokaz_liste_zdarzen(self, wynik: object) -> None:
@@ -1288,12 +1289,25 @@ class EkranSkrzynka(QWidget):
         self._potwierdzono()
         self._likwidacja_podstawa.clear()
         self._likwidacja_koniec_roku.clear()
+        # Te same dwie informacje co CLI `ksiegi likwidacja otworz`: czy okres przed otwarciem czeka na
+        # zamknięcie oraz ile dekretów przeszło do okresu likwidacji.
+        if wynik.okres_przed_zamkniety:
+            stan_przed = "Był już zamknięty."
+        else:
+            stan_przed = "Jest nadal otwarty: zamknij go przyciskiem „Zamknij okres…”."
+        zdanie_dekrety = (
+            f" Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: {wynik.przeniesione_dekrety}."
+            if wynik.przeniesione_dekrety
+            else ""
+        )
         QMessageBox.information(
             self,
             "Otwarcie likwidacji",
             f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
             f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
-            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}.",
+            f"{stan_przed} "
+            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
+            f"{zdanie_dekrety}",
         )
 
     def _ogloszenie_zapisane(self, wynik: uslugi_likwidacja.WynikOgloszenia) -> None:
@@ -1414,7 +1428,7 @@ class EkranSkrzynka(QWidget):
         pozycja = self._zaznaczona
         return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
 
-    def _ustaw_zajety(self, zajety: bool) -> None:
+    def _ustaw_zajety(self, zajety: bool, *, zdanie_ladowania: bool = True) -> None:
         self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
@@ -1427,7 +1441,8 @@ class EkranSkrzynka(QWidget):
         self._przycisk_usun_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         self._przycisk_wznow_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         if zajety:
-            self._zdanie_stanu.setText(_TEKST_LADOWANIA)
+            if zdanie_ladowania:
+                self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._zaslona.ukryj()

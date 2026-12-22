@@ -9,6 +9,16 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Remanenty: lista remanentów miesięcznych jest czyszczona przy ponownym wczytaniu roku i po błędzie odczytu. Wcześniej pokazywała pozycje poprzedniego roku, a przycisk wycofania mógł je wskazywać.
+- Profil ubezpieczeniowy: „Popraw podstawę okresu” otwiera się z obecną podstawą okresu. Pusta podstawa przy zadeklarowanej nie kasuje deklaracji po samym OK: trzeba zaznaczyć „Usuń zadeklarowaną podstawę”.
+- Profil podatkowy: po zapisaniu i po cofnięciu zerowej sprzedaży VAT okno mówi, za który rok, tak jak CLI.
+- Bank: dialog „Dodaj rachunek” wymaga waluty w postaci trzech wielkich liter (np. PLN). Pusta albo zapisana małymi literami waluta zatrzymuje dialog z komunikatem, zamiast zamykać go i odrzucać zapis.
+- Profil podatkowy: nowy profil i zaplanowana zmiana bez daty „Obowiązuje od” nie zamykają już dialogu. Dialog wskazuje brakującą datę i zostaje otwarty z wpisanymi polami.
+- Profil ubezpieczeniowy: przycisk „Usuń ulgę…” jest aktywny tylko przy zaznaczonej uldze. Wcześniej zapalał się przy samym okresie i po kliknięciu nic nie robił.
+- Profil ubezpieczeniowy: rok w „Podstawa Małego ZUS Plus na rok” musi mieć cztery cyfry. Zapis z dopiskiem (np. „2027 r.”) nie blokuje już ekranu, dialog pokazuje ostrzeżenie i zostaje otwarty z wpisanymi danymi.
+- Skrzynka: komunikat po otwarciu likwidacji mówi, czy okres przed otwarciem jest nadal otwarty (wtedy wskazuje przycisk „Zamknij okres…”), i podaje liczbę dekretów przeniesionych do okresu likwidacji, tak jak CLI.
+- Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
+- Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
 - Zakup zagraniczny: opis okna nie zapowiada już stawki 23 %. Podatek należny i naliczony liczy się stawką wybraną w formularzu (23, 8 albo 5 %), także przy dostawie towaru z art. 17.
 - Dokończenie księgowania faktury KSeF bez oznaczeń GTU: sam przecinek w polu kodów to odmowa, a nie odpowiedź „bez GTU”. Okno zostaje otwarte, dopóki nie wpisano kodu albo nie zaznaczono „Faktura bez GTU”.
 - Plany faktur: po odrzuceniu planu okno pisze, który plan odrzucono, zamiast surowego zapisu obiektu.
