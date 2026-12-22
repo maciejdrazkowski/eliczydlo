@@ -37,6 +37,9 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+
+from eliczydlo.core.kwoty import parsuj_kwote
 
 #: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF.
 #: Kanały, którymi dokument trafia do urzędu poza torami JPK i KSeF, plus
@@ -212,6 +215,19 @@ def _sprawdz_zlozono(zlozono: str) -> None:
         raise odmowa from blad
 
 
+def _kwota_zapisu(kwota: str | None) -> str | None:
+    """Kwota złożenia zapisana w groszach jak `800.00`. `parsuj_kwote` czyta „800,00” i „1 234,56”; zapis z przecinkiem
+    trafiał dotąd do bazy tekstem, którego czytnik nadpłat nie rozumiał. Ułamek poniżej grosza to odmowa, nie zaokrąglenie."""
+    if kwota is None or not kwota.strip():
+        return None
+    wartosc = parsuj_kwote(kwota)
+    if wartosc != wartosc.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Kwota złożenia „{kwota}” ma więcej niż dwa miejsca po przecinku.", kod="zlozenia.zle_dane"
+        )
+    return f"{wartosc:.2f}"
+
+
 def zapisz(
     conn: sqlite3.Connection,
     *,
@@ -236,6 +252,7 @@ def zapisz(
     _sprawdz_okres_roczny(rodzaj, okres)
     _sprawdz_okres_ift(rodzaj, okres)
     _sprawdz_okres_dra(kanal, rodzaj, okres)
+    kwota = _kwota_zapisu(kwota)
     _sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
         raise NieprawidloweDaneError(

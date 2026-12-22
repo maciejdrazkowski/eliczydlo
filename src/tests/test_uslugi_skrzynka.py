@@ -1181,16 +1181,16 @@ def test_rata_decyzji_w_skrzynce_z_kwota_terminem_i_zniknieciem_po_zaplacie(
 def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """Za 2026-12 wpłacono 2000,00 zł VAT, deklaracja po korekcie (złożonej 10.02.2027, po terminie
-    25.01.2027) wynosi 800,00 zł: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się w 2 miesiące
-    od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy 3 miesięcy od
-    deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam wynik co w
-    test_decyzje_organu.py."""
-    for dzien in ("2027-01-25", "2027-02-10"):
+    """Za 2026-12 wpłacono 2000,00 zł VAT, korekta (złożona 10.02.2027, po terminie 25.01.2027) ma
+    P_51 = 800,00 zł odnotowane przy złożeniu: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się
+    w 2 miesiące od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy
+    3 miesięcy od deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam
+    wynik co w test_decyzje_organu.py."""
+    for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
         conn.execute(
-            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie')",
-            (dzien,),
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie', ?)",
+            (dzien, kwota),
         )
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "

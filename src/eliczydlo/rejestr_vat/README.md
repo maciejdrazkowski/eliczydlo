@@ -248,7 +248,9 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 - import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
   `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
 
-Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
+Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`). Zmiana po zapisie
+(`rejestr-vat nabycie-odliczenie`) obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty, każda z VAT-em
+liczonym z własnego podatku. Ewidencja zakupu bierze VAT ze wszystkich wierszy grupy, a wiersz z prawem `brak` wypada przed grupowaniem.
 
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
@@ -303,8 +305,41 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
-0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
+Kilka stawek w jednym dokumencie (np. 23 % i 5 % na fakturze z UE): osobny wiersz na stawkę, bo klucz
+unikalny to rodzaj, kontrahent, dowód i stawka wśród wierszy niewycofanych (migracja 0476). Druga stawka musi mieć te same daty,
+walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokument`). JPK łączy wiersze
+jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
+Zmiana prawa do odliczenia obejmuje cały dokument, a znacznik środka trwałego tylko wskazany wiersz z jego korektami.
+Stawki będące środkiem trwałym i pozostałe mają w ewidencji zakupu osobne wiersze (K_40/K_41 i K_42/K_43).
+
+Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K
+--przyczyna-od-wystawienia tak|nie [--data-przyczyny RRRR-MM-DD]`, to samo w oknie i na stronie): wiersz z kwotami
+ujemnymi tej samej stawki, kontrahenta, prawa do odliczenia i znacznika środka trwałego co nabycie pierwotne, z numerem
+noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust. 1a ustawy o VAT), a nie data noty:
+`tak` (przyczyna istniała od wystawienia nabycia, pomyłka od początku) zostawia korektę w okresie nabycia,
+`nie` wymaga `--data-przyczyny` między obowiązkiem nabycia a datą noty. Brak odpowiedzi to odmowa
+(`rejestr_vat.nabycie_korekta_przyczyna`). Korekta w walucie obcej idzie po kursie i tabeli nabycia pierwotnego
+(art. 31b ust. 1). Limit liczy się w walucie nabycia (suma korekt w walucie nie przekracza kwoty nabycia), a nota,
+która zamyka tę kwotę do zera, dostaje netto i VAT równe pozostałym złotym, więc suma korekt zgadza się co do grosza.
+Nota wcześniejsza niż wystawienie nabycia pierwotnego albo z przyszłości odmawia (`rejestr_vat.nabycie_korekta_data_noty`).
+W VAT-UE korekta należy do okresu nabycia pierwotnego, więc po złożeniu informacji zmienia ją VAT-UEK.
+Korekta do okresu z złożonym JPK
+wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
+wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
+(`--potwierdzam-korekte-jpk`, pole w oknie i na stronie) przepuszcza wiersz, a wynik mówi, że korektę ewidencji składa się
+poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Błędne nabycie z takiego okresu wycofuje się bez potwierdzenia
+(`rejestr-vat nabycie-wycofaj`), a poprawne wpisuje się potem z potwierdzeniem.
+Usunięcie nabycia zapisanego po błędzie (`rejestr-vat nabycie-usun --id N`) działa tylko wtedy, gdy za okres
+nie złożono JPK ani (przy WNT) informacji VAT-UE i nie ma wysyłki bez wyniku (`rejestr_vat.nabycie_po_zlozeniu`).
+Wpisu wycofanego ani nabycia z korektami (także wycofanymi, bo wskazują jego `id`) usunąć się nie da. Pełny
+wiersz idzie do dziennika (`rejestr_vat_nabycie_usuniete`). Po złożeniu okresu, przy korektach i dla dowodu
+wywozu służy wycofanie (niżej). Nabycie z aktywnymi korektami wycofuje się dopiero po wycofaniu korekt
+(`rejestr_vat.nabycie_korekty`), a nabycia wycofanego nie da się skorygować.
+
+Data otrzymania dowodu nie może być z przyszłości (`rejestr_vat.dowod_przyszla_data`) ani wcześniejsza niż
+dostawa z faktury (`rejestr_vat.dowod_data`). Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
+0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Przy każdym wpisie stawki program pyta o cenę pozycji (`netto` albo `brutto`, migracja 0341): brutto
+wyciąga podstawę z kwoty z podatkiem (1230 zł brutto, 23 %: podstawa 1000 zł, VAT 230 zł). Dostawa WDT albo
 eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
 25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT i eksport wykazują się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał. Bez takiego dowodu dostawa
@@ -325,9 +360,30 @@ potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”, a skr�
 VAT-UE dostaje za nią uwagę bez wzmianki o JPK, bo nie niesie stawki krajowej.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
 rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
-kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
-liczy się raz na stawkę, do K_15-K_20. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
+kwota dzieli się proporcją wag grup (stawka, cena brutto), reszta groszowa idzie do ostatniej grupy, a VAT
+liczy się raz na stawkę, do K_15-K_20. Wagi to netto pozycji korzenia, a dla korekty różnice jej par przed i po,
+każda z pozycji korzenia po stawce towaru. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
 K_19 = 600,00, K_20 = 138,00.
+
+Łańcuch dostawy (korzeń i korekty typu 1 albo 2, także korekty korekt) to jedna dostawa WDT albo eksportu:
+
+- każda faktura łańcucha z K_21 albo K_22 (korzeń i każda korekta) daje osobny wiersz ewidencji z własnym numerem
+  i datą; korekta nie nadpisuje wiersza korzenia;
+- okres i termin dowodu wywozu biorą się z korzenia (typ 1 wraca do okresu korzenia, także gdy korekta jest
+  w późniejszym miesiącu);
+- dowód jest jeden na łańcuch: najwcześniejsza data aktywnego dowodu danego rodzaju w całym łańcuchu. Brak
+  dowodu na korzeniu i na korekcie oznacza brak dowodu dla wszystkich ogniw;
+- stawka krajowa jest cechą towaru: wpisuje się ją na fakturze pierwotnej (`rejestr-vat stawka-krajowa --faktura
+  KORZEN`). Wpis na korekcie odmawia. Stawkę krajową bierze się z pozycji korzenia: korekta z nową wartością pozycji
+  dostaje stawkę tej pozycji, a jej pary przed i po muszą się dopasować do pozycji korzenia po treści (nazwa,
+  ilość, jednostka, cena, netto, stawka). Brak dopasowania to odmowa z numerem korekty, bez zgadywania;
+- korekta typu 2 zmienia podstawę w miesiącu swojego wystawienia M i ma stawkę dostawy. Gdy korzeń wychodzi z 0 %
+  (także po dowodzie otrzymanym po terminie, art. 42 ust. 12a), korekta też ma 0 %, w późniejszym z okresów M i okresu
+  wykazania korzenia. Bez 0 % idzie ze stawką krajową w późniejszym z okresów M i okresu, w którym korzeń wykazuje się bez
+  dowodu (art. 29a ust. 17 i art. 42 ust. 12 ustawy o VAT);
+- korekta, która jedną stawkę krajową podnosi, a drugą obniża, dzieli się według różnic pozycji po kursie faktury, także
+  gdy suma zmian wynosi 0. Z kilku jednakowych pozycji faktury bierze się dowolną, jeśli mają tę samą stawkę krajową.
+  Ta reguła to wykładnia do potwierdzenia przez księgowego.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 
@@ -345,21 +401,22 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
 
 Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UE za ten miesiąc, a jeśli była już złożona, korekta VAT-UEK. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
-generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT w okresie, w którym
-wykazano ją ze stawką 0 %.
+generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT z łańcucha w okresie transakcji
+pierwotnej: korekta zostaje w okresie korzenia, a bez dowodu na łańcuch wypada z informacji i trafia do wykluczeń
+z numerem faktury.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
-`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
+`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt`, `rejestr-vat stawka-krajowa`, `rejestr-vat nabycie-korekta`,
+`rejestr-vat nabycie-usun`, `rejestr-vat nabycie-wycofaj` i `rejestr-vat dowod-wycofaj` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 
 Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
 `rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
 Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
-Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru ani do listy brakujących dowodów; ten sam numer
-dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356). Działa także po
-złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła. Data otrzymania
-dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem i usuwa wiersz bez
-śladu w dzienniku.
+Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru, korekt ani do listy brakujących dowodów; ten sam numer
+dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356, ze stawką od 0476).
+Działa także po złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła.
+`nabycie-usun` zostaje dla pomyłki przed złożeniem; pełny wiersz zapisuje w dzienniku.
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).

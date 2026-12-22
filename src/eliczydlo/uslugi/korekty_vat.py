@@ -1059,11 +1059,16 @@ def _odmow_poprawki_srodka_nabycia(conn: sqlite3.Connection, roki: Sequence[int]
 
 
 def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
-    """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa."""
+    """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa.
+    Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT id, okres, dowod, netto_pln, podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, "
-        "udzial_pojazdu, wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
+        "SELECT n.id, n.okres, n.dowod, printf('%.2f', SUM(CAST(k.netto_pln AS REAL))) AS netto_pln, "
+        "printf('%.2f', SUM(CAST(k.podatek_pln AS REAL))) AS podatek_pln, n.prawo_do_odliczenia, n.proporcja_odliczenia, "
+        "n.srodek_trwaly, n.udzial_pojazdu, n.wycofane_dnia, n.koryguje_id "
+        "FROM rejestr_vat_nabycie_towarow n JOIN rejestr_vat_nabycie_towarow k "
+        "ON k.id = n.id OR (k.koryguje_id = n.id AND k.wycofane_dnia IS NULL) WHERE n.id = ? GROUP BY n.id",
         (nabycie_id,),
     ).fetchone()
     if wiersz is None:
@@ -1073,6 +1078,12 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
     if wiersz["wycofane_dnia"] is not None:
         raise NieprawidloweDaneError(
             f"Nabycie #{nabycie_id} jest wycofane, więc nie ma dla niego danych środka.", kod="korekty.nabycie_wycofane"
+        )
+    if wiersz["koryguje_id"] is not None:
+        raise NieprawidloweDaneError(
+            f"Nabycie #{nabycie_id} jest korektą. Dane środka wpisuje się przy nabyciu pierwotnym "
+            f"#{wiersz['koryguje_id']}, a korekta zmienia jego kwoty.",
+            kod="korekty.nabycie_korekta",
         )
     if not wiersz["srodek_trwaly"]:
         raise NieprawidloweDaneError(
@@ -3645,7 +3656,7 @@ def _nabycia_srodkow(conn: sqlite3.Connection) -> list[int]:
     return [
         int(r[0])
         for r in conn.execute(
-            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE srodek_trwaly = 1 "
+            "SELECT id FROM rejestr_vat_nabycie_towarow WHERE srodek_trwaly = 1 AND koryguje_id IS NULL "
             "AND prawo_do_odliczenia = 'czesciowe' AND wycofane_dnia IS NULL ORDER BY id"
         ).fetchall()
     ]
@@ -3970,7 +3981,7 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
     nabycia = conn.execute(
         "SELECT n.id, n.podatek_pln FROM rejestr_vat_nabycie_towarow n "
         "WHERE n.okres >= ? AND n.okres <= ? AND n.srodek_trwaly = 1 AND n.prawo_do_odliczenia = 'czesciowe' "
-        "AND n.wycofane_dnia IS NULL AND n.udzial_pojazdu = 'nieznany' ORDER BY n.id",
+        "AND n.wycofane_dnia IS NULL AND n.koryguje_id IS NULL AND n.udzial_pojazdu = 'nieznany' ORDER BY n.id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     if not nabycia:
