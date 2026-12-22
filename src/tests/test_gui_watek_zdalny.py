@@ -20,7 +20,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Slot
 
-from eliczydlo.bledy import OknoError, WynikNierozstrzygniety
+from eliczydlo.bledy import KpirError, OknoError, WynikNierozstrzygniety
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -385,10 +385,12 @@ def test_zerwanie_po_wyslaniu_zapisu_to_wynik_nierozstrzygniety_bez_zmiany_typu(
 
 def test_wyjatek_adaptera_wraca_do_ekranu_z_tym_samym_typem(stanowisko: Stanowisko):
     watek = stanowisko.uruchom()
-    rodzaj, blad = stanowisko.zlec(watek, polecenia.zamknij_miesiac, "nie-okres", reason_nie_istnieje=1)
-    # niepoprawne argumenty: odmowa domenowa albo TypeError, w każdym razie wyjątek, nie wynik
+    # Zapis z potwierdzeniem dochodzi do łącza, a adapter odrzuca okres „zly” wyjątkiem KpirError.
+    rodzaj, blad = stanowisko.zlec(watek, potwierdzone(polecenia.zamknij_miesiac), "zly")
     assert rodzaj == "blad"
-    assert isinstance(blad, Exception)
+    assert type(blad) is KpirError
+    assert [w[1] for w in stanowisko.lacze.wywolania] == ["zamknij_miesiac"]
+    assert stanowisko.lacze.wywolania[0][4] is True
 
 
 def test_zapis_dla_innego_podmiotu_niz_watek_jest_odmowiony_przed_laczem(stanowisko: Stanowisko):
@@ -455,9 +457,20 @@ def test_start_bez_sieci_z_zapisana_kopia_otwiera_okno_tylko_do_odczytu(stanowis
     # odczyt lokalny działa, zapis jest odmówiony w oknie, bez próby połączenia
     rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
     assert rodzaj == "wynik"
+    wejscia: list[str] = []
+    wykonaj = stanowisko.lacze.wykonaj
+
+    def _policz_wejscia(*a: Any, **k: Any) -> Any:
+        # każde wejście do łącza, także nieudane: odmowa z samego okna nie może dojść do łącza
+        wejscia.append(a[1])
+        return wykonaj(*a, **k)
+
+    stanowisko.lacze.wykonaj = _policz_wejscia  # type: ignore[method-assign]
     rodzaj, blad = stanowisko.zlec(watek, polecenia.sprawdz_integralnosc_bazy)
     assert rodzaj == "blad" and isinstance(blad, OknoError)
-    assert stanowisko.lacze.wywolania == []
+    # kod odmowy okna, nie ogólny błąd łącza (ten rzucany przed `wywolania.append`)
+    assert blad.kod == "okno.tylko_do_odczytu"
+    assert wejscia == [] and stanowisko.lacze.wywolania == []
 
 
 def test_start_bez_sieci_i_bez_kopii_daje_blad_startu_z_przyczyna(stanowisko: Stanowisko):
