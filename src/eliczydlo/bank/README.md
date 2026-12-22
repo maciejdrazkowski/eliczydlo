@@ -386,9 +386,11 @@ python -m eliczydlo bank roznica-kursowa popraw --wiersz ID --kwota-waluty KWOTA
     przekroczyć tego, co zostało z faktury. Poprawka przelicza różnicę, storno starego wpisu KPiR i nowy wpis
     w jednej transakcji, potem przepisuje `kpir-RRRR.csv` roku płatności; zerowa różnica zostawia samo storno.
     Zamknięty miesiąc odmawia bez zmiany. Gdy kwota, część NBP i wartość płatności zostają takie same,
-    nic nie zapisuje i mówi, że zmiany nie ma.
+    nic nie zapisuje i mówi, że zmiany nie ma. Gdy zapłata była za środek przed przyjęciem, a różnica po poprawce
+    nie jest zerowa, wynik niesie ostrzeżenie z nową kwotą do doliczenia do ceny nabycia. Nowy wpis KPiR przechodzi
+    przez bramkę końca działalności, tak jak zapis różnicy.
 
-python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie] [--data-zlecenia RRRR-MM-DD] [--zgoda-na-nadplate]
+python -m eliczydlo bank rozstrzygnij --pozycja ID (--faktura-sprzedaz ID | --faktura-zakup ID | --brak-dopasowania) [--kurs KURS] [--kwota-waluty KWOTA] [--mpp tak|nie] [--data-zlecenia RRRR-MM-DD] [--zgoda-na-nadplate] [--potwierdz-srodek]
     Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     opcje wzajemnie wykluczające się. `--faktura-sprzedaz`/`--faktura-zakup`
     łączy pozycję z konkretną fakturą (`uslugi.bank.zatwierdz_dopasowanie`,
@@ -495,8 +497,11 @@ python -m eliczydlo bank mpp --pozycja ID --tak|--nie [--faktura-zakup ID]
 python -m eliczydlo bank roznica-kursowa pary
     Pary z automatu w walucie obcej bez wiersza różnicy kursowej (czysty odczyt).
 
-python -m eliczydlo bank roznica-kursowa uzupelnij --pozycja ID [--kurs KURS] [--kwota-waluty KWOTA]
+python -m eliczydlo bank roznica-kursowa uzupelnij --pozycja ID [--kurs KURS] [--kwota-waluty KWOTA] [--potwierdz-srodek]
     Księguje różnicę kursową dla pary z automatu tą samą funkcją co `bank rozstrzygnij`. Odmawia, gdy wiersz różnicy już istnieje.
+    `--potwierdz-srodek` to zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica koryguje
+    cenę nabycia, wiersz powstaje bez wpisu KPiR, a program wypisuje kwotę do doliczenia (`OSTRZEŻENIE:`). Bez tej
+    zgody zapłata za taki środek, z niezerową różnicą, odmawia z podaniem flagi.
 
 python -m eliczydlo bank regula lista|dodaj|usun
     Reguły tytułów (`bank_regula`): fragment tytułu -> rodzaj propozycji.

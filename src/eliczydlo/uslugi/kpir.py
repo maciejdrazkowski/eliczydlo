@@ -483,6 +483,16 @@ def oznacz_zakup_jako_reprezentacje(
             "jaki był przy księgowaniu, a program nie ma przeksięgowania.",
             kod="kpir.faktura_zakupu_juz_zaksiegowana",
         )
+    # Zapłata z różnicą kursową ma już część netto liczoną według tego, czy koszt wchodzi do KPiR. Zmiana
+    # oznaczenia po takiej zapłacie rozjechałaby tę część z kosztem w KPiR, więc odmowa idzie przed zapisem.
+    if conn.execute(
+        "SELECT 1 FROM roznica_kursowa WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_zakupu_id,)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu {wiersz[1]} ma zapłaty z różnicą kursową (art. 24c). Oznaczenia reprezentacji "
+            "nie zmienia się przy takich zapłatach. Najpierw cofnij przypisanie zapłat (`bank cofnij-przypisanie`).",
+            kod="kpir.reprezentacja_z_roznica_kursowa",
+        )
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
