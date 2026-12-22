@@ -5,7 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
-- Likwidacja kończy okres z końcem przyjętego roku obrotowego (CIT art. 8 ust. 6), a nie dniem przed otwarciem plus dwanaście miesięcy. Gdy zapisy nie pokazują początku roku, `ksiegi likwidacja otworz --koniec-roku RRRR-MM-DD` podaje ten koniec, a program nie zgaduje go.
+- Likwidacja kończy okres z końcem przyjętego roku obrotowego (CIT art. 8 ust. 6), a nie dniem przed otwarciem plus dwanaście miesięcy. Okres sięgający poza dzień przed otwarciem kończy się swoim zapisanym końcem. Gdy zapisy nie pokazują początku roku, a okres kończy się dniem przed otwarciem, koniec podaje właściciel w polu „Koniec przyjętego roku obrotowego” w oknie, na stronie i w Skrzynce (w wierszu poleceń `--koniec-roku RRRR-MM-DD`); program nie zgaduje go.
 - Numer w dzienniku liczy się od 1 w każdym okresie, także po podziale przez likwidację (UoR art. 14 ust. 2). Ta sama liczba jest w dzienniku, eksporcie ksiąg, księdze głównej i w JPK_KR_PD (D_1). Zapisany numer dekretu się nie zmienia; dziennik idzie w kolejności daty zaksięgowania.
 - Okno i strona po uzupełnieniu kursu pokazują, skąd kurs PIT pochodzi (zapisany wcześniej, z NBP, wpisany ręcznie) i kurs VAT z tabelą, tak jak wiersz poleceń.
 - Kurs VAT zakupu w walucie spoza tabeli A można wpisać ręcznie z numerem tabeli: `kurs uzupelnij --kurs-vat K --tabela-vat T`, w oknie i na stronie, obok ręcznego kursu PIT.
