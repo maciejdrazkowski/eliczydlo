@@ -846,6 +846,74 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     assert zapisany[0] == "rozliczeniowy-25"
 
 
+def test_v7m_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Zwykla ścieżka JPK_V7M (czynny miesięczny): pole `zwrot_termin` na stronie idzie przez trasy
+    `generuj-v7m` do generatora, więc zwrot wybrany na stronie zostaje w zapisanej deklaracji (`jpk_v7m_deklaracja`)
+    i półka P_54 jest wypełniona. Sprzedaż 1000,00 zł netto + 230,00 zł VAT, zakup 2000,00 zł netto + 460,00 zł VAT
+    z pełnym odliczeniem: P_48 = 460, P_38 = 230, nadwyżka P_53 = 230,00 zł. Zwrot na rachunek idzie cały w P_54
+    (230,00 zł), P_62 = 0. Bez przekazania `zwrot_termin` w trasie zapisana deklaracja ma NULL i P_54 = 0 (R208#4)."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    zakup = _dodaj_fakture_zakupu(baza_ksiegowa, netto="2000.00", vat="460.00", data="2026-09-12")
+    rejestr_vat.zasilanie_zakup(baza_ksiegowa, zakup, prawo_do_odliczenia="pelne")
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/vat-jpk/generuj-v7m",
+        data=_dane(csrf, okres=OKRES, zwrot_termin="rozliczeniowy-25"),
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    zwrot_termin, p_54, p_62 = baza_ksiegowa.execute(
+        "SELECT zwrot_termin, p_54_zwrot, p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
+        (OKRES,),
+    ).fetchone()
+    assert zwrot_termin == "rozliczeniowy-25"
+    assert Decimal(p_54) == Decimal("230.00")
+    assert Decimal(p_62) == Decimal("0")
+
+
+def _wartosc_sumy(html_strony: str, etykieta: str) -> str:
+    """Kwota kafelka sum przy jego etykiecie, bez spacji (także U+202F w tysiącach)."""
+    dopasowanie = re.search(
+        rf'{re.escape(etykieta)}</div>\s*<div class="wartosc">([^<]*)</div>', html_strony
+    )
+    assert dopasowanie is not None, etykieta
+    return re.sub(r"\s", "", dopasowanie.group(1))
+
+
+def test_rejestry_i_sumy_maja_reczne_kwoty_przy_etykietach(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Ewidencja za wrzesień 2026, kwoty policzone ręcznie: sprzedaż 1000,00 zł netto + 230,00 zł VAT (K_19, K_20),
+    zakup 500,00 zł netto + 115,00 zł VAT z pełnym odliczeniem (K_42, K_43). Wtedy P_37 = 1000,00, P_38 = 230,00,
+    P_48 = 115,00, P_51 = 230,00 - 115,00 = 115,00 zł. Strona ma pokazać każdą sumę przy jej etykiecie i wiersze obu
+    rejestrów z tymi kwotami. Test zamieniałby np. P_38 z P_48 albo gubił kwoty wierszy bez zmiany tych asercji (R208#5)."""
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    zakup = _dodaj_fakture_zakupu(baza_ksiegowa, netto="500.00", vat="115.00", data="2026-09-12")
+    rejestr_vat.zasilanie_zakup(baza_ksiegowa, zakup, prawo_do_odliczenia="pelne")
+    zaloguj(klient, zegar)
+
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert odp.status_code == 200
+    html_strony = odp.text
+    assert _wartosc_sumy(html_strony, "P_37 (podstawa)") == "1000,00zł"
+    assert _wartosc_sumy(html_strony, "P_38 (należny)") == "230,00zł"
+    assert _wartosc_sumy(html_strony, "P_48 (naliczony)") == "115,00zł"
+    assert _wartosc_sumy(html_strony, "P_51 (do zapłaty)") == "115,00zł"
+    bez_spacji = re.sub(r"\s", "", html_strony)
+    assert "FV/2026/1" in html_strony and "Odbiorca Testowy" in html_strony
+    assert "K_19=1000,00zł" in bez_spacji and "K_20=230,00zł" in bez_spacji
+    assert "Dostawca Sp. z o.o." in html_strony
+    assert "K_42=500,00zł" in bez_spacji and "K_43=115,00zł" in bez_spacji
+
+
 @pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
