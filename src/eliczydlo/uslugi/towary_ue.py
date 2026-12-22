@@ -20,7 +20,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
-from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
@@ -237,7 +236,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
             )
         # Ta sama reguła co przy poprawie wiersza po stornie i wycofaniu sprzedaży: JPK_V7M i JPK_V7K
         # (kwartalny niesie wiersz w pliku za ostatni miesiąc kwartału), a także wysyłka bez wyniku.
-        if rv_model.okres_zamkniety_jpk(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres):
+        if rv_model.jpk_blokuje_wiersz(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK obejmujący {okres} jest już złożony albo wysłany bez wyniku, więc nabycia {nabycie_id} nie da się "
                 f"usunąć. Wycofaj je z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie "
@@ -250,7 +249,7 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
 
 def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy za `okres` złożono VAT-UE albo JPK: V7M za ten miesiąc albo V7K z tym miesiącem pliku."""
-    return uslugi_vat_ue.zlozona(conn, okres) or uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, okres)
+    return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_zlozony_za_okres(conn, okres)
 
 
 def wycofaj_nabycie(
@@ -344,10 +343,11 @@ def zapisz_korekte(
     przyczyna_od_wystawienia: str | None,
     data_przyczyny: str | None,
     potwierdzono_korekte_jpk: bool = False,
+    dzisiaj: date | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Korekta nabycia z UE (zmniejszenie podstawy). Okres korekty wyznacza dzień przyczyny: `tak` (przyczyna od
     wystawienia nabycia) zostawia ją w okresie nabycia, `nie` wymaga `data_przyczyny`. Kurs i tabelę bierze z nabycia
-    pierwotnego, więc korekta ich nie przyjmuje. Ta sama funkcja dla CLI, okna i strony."""
+    pierwotnego, więc korekta ich nie przyjmuje. Ta sama funkcja dla CLI, okna i strony. `dzisiaj` to zegar testu."""
     with operacja(conn, kontekst):
         return rv_nabycie.zapisz_korekte(
             conn,
@@ -358,6 +358,7 @@ def zapisz_korekte(
             przyczyna_od_wystawienia=_przyczyna_od_wystawienia(przyczyna_od_wystawienia),
             data_przyczyny=_opcjonalna_data("Data przyczyny", data_przyczyny),
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            dzisiaj=dzisiaj,
         )
 
 

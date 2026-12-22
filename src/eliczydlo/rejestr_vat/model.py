@@ -26,6 +26,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import metoda_kasowa_dotyczy, nabywca_sprawdzany_w_wykazie, przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.podatki.momenty import (
@@ -416,6 +417,29 @@ def okres_zamkniety_jpk(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy JPK za `okres` (albo za późniejszy, który go niesie) jest już złożony albo wysłany bez znanego
     wyniku. Taki okres nie przyjmie zmiany wiersza, bo urząd ma albo może mieć ten plik."""
     return jpk_zlozony_od(conn, okres) or wysylka_w_drodze_od(conn, okres)
+
+
+def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy urząd przyjął JPK obejmujący `miesiac`. Plik JPK_V7M obejmuje tylko swój miesiąc. Plik JPK_V7K
+    wysłany przez program niesie ewidencję tylko swojego miesiąca, a plik za ostatni miesiąc kwartału niesie też
+    deklarację kwartalną, więc obejmuje cały kwartał. Wpis ręczny (kanał inny) nie mówi, za który miesiąc jest,
+    więc obejmuje cały kwartał."""
+    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
+    wiersz = conn.execute(
+        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
+        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
+        "OR (kanal = 'jpk_v7k' AND okres IN (:miesiac, :ostatni)) "
+        "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",
+        {"miesiac": miesiac, "ostatni": ostatni, "pierwszy": pierwszy},
+    ).fetchone()
+    return wiersz is not None
+
+
+def jpk_blokuje_wiersz(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy JPK za `okres` blokuje wiersz nabycia: wpis do rejestru i jego usunięcie zmieniłyby plik, który urząd ma
+    albo może mieć. Jedna reguła dla zapisu (`rejestr_vat.nabycie`) i usunięcia (`uslugi.towary_ue`): złożony plik
+    (`okres_zamkniety_jpk`) albo złożony plik odnotowany ręcznie, także kwartalny (`jpk_zlozony_za_okres`)."""
+    return okres_zamkniety_jpk(conn, okres) or jpk_zlozony_za_okres(conn, okres)
 
 
 def okres_wiersza_zamkniety_jpk(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str | None:

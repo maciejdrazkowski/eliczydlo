@@ -279,22 +279,16 @@ def _zapisz(
     srodek_trwaly: bool | None,
     udzial_pojazdu: Decimal | str | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    zamyka_korekte: tuple[Decimal, Decimal] | None = None,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
     kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne.
 
     Okres ze złożonym JPK (albo wysyłką bez wyniku) nie przyjmie nowego wiersza, bo urząd ma już plik bez niego.
-    Wpis przechodzi dopiero po jawnym potwierdzeniu korekty ewidencji; wtedy wynik niesie `zlozony_okres`."""
-    zamkniety = rv.okres_zamkniety_jpk(conn, okres_miesieczny(data_obowiazku))
-    if zamkniety and not potwierdzono_korekte_jpk:
-        okres = okres_miesieczny(data_obowiazku)
-        raise NieprawidloweDaneError(
-            f"Za okres {okres} złożono JPK (albo wysłano go bez wyniku), a nowy wiersz nabycia nie wejdzie do złożonego "
-            "pliku. Nic nie zapisano. CO ZROBIĆ: potwierdź korektę ewidencji (`--potwierdzam-korekte-jpk` w wierszu "
-            "poleceń, pole w oknie i na stronie) albo, jeśli nabycie jest błędne, wycofaj wpis i wpisz poprawnie. "
-            "Korektę JPK za ten okres składa się poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).",
-            kod="rejestr_vat.nabycie_okres_zlozony",
-        )
+    Bramka (`rv.jpk_blokuje_wiersz`) sprawdza się w tej samej transakcji co zapis. Wpis przechodzi dopiero po jawnym
+    potwierdzeniu korekty ewidencji; wtedy wynik niesie `zlozony_okres`.
+
+    `zamyka_korekte` to netto i VAT (złote) nocie, która zamyka kwotę w walucie do zera: wtedy nie liczą się z kwoty."""
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę kontrahenta.", kod="rejestr_vat.nabycie_dane")
@@ -304,6 +298,8 @@ def _zapisz(
     stawka = _stawka(stawka_vat)
     netto_abs = _netto_pln(kwota, waluta, kurs, tabela_nbp)
     podatek_abs = _zaokr(netto_abs * stawka / _STO)
+    if zamyka_korekte is not None:
+        netto_abs, podatek_abs = zamyka_korekte
     vat_abs = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, podatek_abs)
     znak = -1 if koryguje_id is not None else 1
     netto = netto_abs * znak
@@ -328,6 +324,15 @@ def _zapisz(
         )
 
     with transakcja(conn):
+        zamkniety = rv.jpk_blokuje_wiersz(conn, okres)
+        if zamkniety and not potwierdzono_korekte_jpk:
+            raise NieprawidloweDaneError(
+                f"Za okres {okres} złożono JPK (albo wysłano go bez wyniku), a nowy wiersz nabycia nie wejdzie do złożonego "
+                "pliku. Nic nie zapisano. CO ZROBIĆ: potwierdź korektę ewidencji (`--potwierdzam-korekte-jpk` w wierszu "
+                "poleceń, pole w oknie i na stronie) albo, jeśli nabycie jest błędne, wycofaj wpis i wpisz poprawnie. "
+                "Korektę JPK za ten okres składa się poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT).",
+                kod="rejestr_vat.nabycie_okres_zlozony",
+            )
         try:
             cur = conn.execute(
                 """
@@ -371,6 +376,14 @@ def _zapisz(
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "vat_do_odliczenia_pln": str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                 "srodek_trwaly": srodek_trwaly,
+                "okres": okres,
+                "data_obowiazku": data_obowiazku.isoformat(),
+                "koryguje_id": koryguje_id,
+                "waluta": kod_waluty,
+                "kwota_waluty": str(kwota * znak),
+                "kurs": str(kurs) if kurs is not None else None,
+                # Potwierdzenie liczy się tylko przy zamkniętym okresie: bez niego wpis w ogóle by nie przeszedł.
+                "potwierdzono_korekte_jpk": zamkniety and potwierdzono_korekte_jpk,
             },
         )
     return WynikNabycia(
@@ -640,9 +653,9 @@ def opis_nabycia_do_potwierdzenia(conn: sqlite3.Connection, *, nabycie_id: int) 
 
 def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:
     """Numer faktury, nabywca, rodzaj i netto aktywnego dowodu wywozu, o które okno pyta przed wycofaniem.
-    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury. Tylko odczyt."""
+    Netto to suma pozycji `0 WDT` albo `0 EX` tej faktury, w walucie faktury (bez przeliczenia). Tylko odczyt."""
     wiersz = conn.execute(
-        "SELECT f.numer, f.nabywca_nazwa, d.rodzaj FROM faktura_sprzedazy f "
+        "SELECT f.numer, f.nabywca_nazwa, d.rodzaj, f.waluta FROM faktura_sprzedazy f "
         "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = f.id AND d.wycofane_dnia IS NULL "
         "WHERE f.id = ?",
         (faktura_sprzedazy_id,),
@@ -652,7 +665,7 @@ def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_
             f"Faktura id={faktura_sprzedazy_id} nie ma aktywnego dowodu wywozu do wycofania.",
             kod="rejestr_vat.dowod_brak",
         )
-    numer, nabywca, rodzaj = wiersz
+    numer, nabywca, rodzaj, waluta = wiersz
     netto = sum(
         (Decimal(r[0]) for r in conn.execute(
             "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = ?",
@@ -660,7 +673,7 @@ def opis_dowodu_do_potwierdzenia(conn: sqlite3.Connection, *, faktura_sprzedazy_
         ).fetchall()),
         Decimal("0"),
     )
-    return f"dowód {rodzaj} faktury {numer}, nabywca {nabywca}, netto {_zaokr(netto)}"
+    return f"dowód {rodzaj} faktury {numer}, nabywca {nabywca}, netto {_zaokr(netto)} {waluta}"
 
 
 def usun_nabycie(conn: sqlite3.Connection, *, nabycie_id: int) -> str:
@@ -1013,6 +1026,7 @@ def zapisz_korekte(
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    dzisiaj: date | None = None,
 ) -> WynikNabycia:
     """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
     stawki, kontrahenta i prawa do odliczenia co nabycie pierwotne. Kwota to wielkość zmniejszenia w walucie
@@ -1020,7 +1034,8 @@ def zapisz_korekte(
 
     Okres korekty to okres powstania przyczyny (`_data_obowiazku_korekty`), nie data noty. Korekta w walucie obcej
     idzie po kursie i tabeli z nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT): zmiana kursu nie zmienia
-    podstawy. Limit liczy się w złotych, po tym samym kursie, co zapisane netto nabycia."""
+    podstawy. Limit liczy się w walucie nabycia; nota zamykająca kwotę do zera dostaje resztę złotych (netto i VAT).
+    Nota nie może być wcześniejsza niż nabycie pierwotne ani z przyszłości; `dzisiaj` jak w `zapisz_dowod`."""
     dowod_n = (dowod or "").strip()
     if not dowod_n:
         raise NieprawidloweDaneError("Podaj numer dokumentu korekty (noty).", kod="rejestr_vat.nabycie_dane")
@@ -1035,6 +1050,20 @@ def zapisz_korekte(
                 f"Nabycie id={nabycie_id} jest korektą. Korektę wpisuje się do nabycia pierwotnego.",
                 kod="rejestr_vat.nabycie_korekta",
             )
+        dzis = dzisiaj if dzisiaj is not None else date.today()
+        data_pierwotnego = date.fromisoformat(pierwotne["data_wystawienia"])
+        if data_wystawienia < data_pierwotnego:
+            raise NieprawidloweDaneError(
+                f"Nota z {data_wystawienia:%d.%m.%Y} jest wcześniejsza niż nabycie {nabycie_id} "
+                f"(wystawione {data_pierwotnego:%d.%m.%Y}): korekta nie może poprzedzać dokumentu, którego dotyczy.",
+                kod="rejestr_vat.nabycie_korekta_data_noty",
+            )
+        if data_wystawienia > dzis:
+            raise NieprawidloweDaneError(
+                f"Nota z {data_wystawienia:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
+                "Datę noty trzeba poprawić.",
+                kod="rejestr_vat.nabycie_korekta_data_noty",
+            )
         data_obowiazku_korekty = _data_obowiazku_korekty(
             date.fromisoformat(pierwotne["data_obowiazku"]),
             data_wystawienia,
@@ -1047,20 +1076,32 @@ def zapisz_korekte(
                 "wpisu aktywnego.",
                 kod="rejestr_vat.wycofane_juz",
             )
-        netto_korekt = sum(
-            (Decimal(w[0]) for w in conn.execute(
-                "SELECT netto_pln FROM rejestr_vat_nabycie_towarow WHERE koryguje_id = ? AND wycofane_dnia IS NULL",
-                (nabycie_id,),
-            ).fetchall()),
-            Decimal(0),
-        )
-        netto_pierwotnego = Decimal(pierwotne["netto_pln"])
-        kurs_pierwotny = None if pierwotne["kurs"] is None else Decimal(pierwotne["kurs"])
-        netto_nowej = _netto_pln(kwota, pierwotne["waluta"], kurs_pierwotny, pierwotne["tabela_nbp"])
-        if netto_nowej > netto_pierwotnego + netto_korekt:
+        # Limit liczy się w walucie nabycia, bo nota zmniejsza kwotę dokumentu, a złote każdej noty zaokrąglają się osobno.
+        # Nota zamykająca kwotę do zera bierze resztę złotych (netto i VAT), więc suma zgadza się co do grosza.
+        korekty = conn.execute(
+            "SELECT netto_pln, podatek_pln, kwota_waluty FROM rejestr_vat_nabycie_towarow "
+            "WHERE koryguje_id = ? AND wycofane_dnia IS NULL",
+            (nabycie_id,),
+        ).fetchall()
+        waluta = pierwotne["waluta"]
+        zostalo_waluta = Decimal(pierwotne["kwota_waluty"]) + sum((Decimal(w[2]) for w in korekty), Decimal(0))
+        zostalo_netto = Decimal(pierwotne["netto_pln"]) + sum((Decimal(w[0]) for w in korekty), Decimal(0))
+        zostalo_podatek = Decimal(pierwotne["podatek_pln"]) + sum((Decimal(w[1]) for w in korekty), Decimal(0))
+        if kwota > zostalo_waluta:
             raise NieprawidloweDaneError(
-                f"Korekta przekracza podstawę nabycia {nabycie_id}: zostało "
-                f"{netto_pierwotnego + netto_korekt} zł. Wpisz kwotę do tej wysokości.",
+                f"Korekta przekracza kwotę nabycia {nabycie_id}: zostało {_zaokr(zostalo_waluta)} {waluta}. "
+                "Wpisz kwotę do tej wysokości.",
+                kod="rejestr_vat.nabycie_korekta_kwota",
+            )
+        kurs_pierwotny = None if pierwotne["kurs"] is None else Decimal(pierwotne["kurs"])
+        netto_nowej = _netto_pln(kwota, waluta, kurs_pierwotny, pierwotne["tabela_nbp"])
+        zamyka_korekte: tuple[Decimal, Decimal] | None = None
+        if kwota == zostalo_waluta:
+            zamyka_korekte = (zostalo_netto, zostalo_podatek)
+        elif netto_nowej > zostalo_netto:
+            raise NieprawidloweDaneError(
+                f"Korekta {kwota} {waluta} po kursie to {netto_nowej} zł, a z podstawy zostało {zostalo_netto} zł. "
+                f"Wpisz całe pozostałe {_zaokr(zostalo_waluta)} {waluta}, które zamyka nabycie.",
                 kod="rejestr_vat.nabycie_korekta_kwota",
             )
         return _zapisz(
@@ -1087,6 +1128,7 @@ def zapisz_korekte(
             srodek_trwaly=None if pierwotne["srodek_trwaly"] is None else bool(pierwotne["srodek_trwaly"]),
             udzial_pojazdu=pierwotne["udzial_pojazdu"],
             potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+            zamyka_korekte=zamyka_korekte,
         )
 
 

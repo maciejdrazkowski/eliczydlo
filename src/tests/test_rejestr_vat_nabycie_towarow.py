@@ -60,8 +60,9 @@ def _wnt(
     nr_vat: str = "DE123456789",
     kwota: str = "1000",
     potwierdzono_korekte_jpk: bool = False,
+    kurs: Decimal = Decimal("4.30"),
 ):
-    """WNT 1000 EUR z 10.09.2026, kurs 4,30 (fikstura NBP, bez sieci)."""
+    """WNT z 10.09.2026, domyślnie 1000 EUR po kursie 4,30 (fikstura NBP, bez sieci)."""
     return nabycie.zapisz_wnt(
         conn,
         dowod=dowod,
@@ -74,7 +75,7 @@ def _wnt(
         kwota=Decimal(kwota),
         stawka_vat="23",
         prawo_do_odliczenia="pelne",
-        kurs=Decimal("4.30"),
+        kurs=kurs,
         tabela_nbp="173/A/NBP/2026",
         srodek_trwaly=False,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
@@ -1795,9 +1796,9 @@ def test_korekta_w_walucie_idzie_po_kursie_pierwotnym_bez_podawania_kursu(cfg_i_
     assert tuple(kurs_i_tabela) == ("4.30", "173/A/NBP/2026")
 
 
-def test_limit_korekt_w_walucie_liczy_sie_w_zlotych_po_kursie_pierwotnym(cfg_i_baza):
-    # Nabycie 1000 EUR x 4,30 = 4 300,00 zł. Korekty 600 EUR (2 580,00 zł) i 400 EUR (1 720,00 zł) razem wyczerpują
-    # podstawę co do grosza. Kolejny 1 EUR (4,30 zł) przekracza ją, więc odmowa.
+def test_limit_korekt_liczy_sie_w_walucie_nabycia(cfg_i_baza):
+    # Nabycie 1000 EUR x 4,30 = 4 300,00 zł. Korekta 600 EUR idzie po kursie (2 580,00 zł). Nota 400 EUR zamyka kwotę
+    # w walucie, więc dostaje resztę złotych: 4 300,00 - 2 580,00 = 1 720,00 zł. Kolejny 1 EUR odmawia: w walucie zostało 0 EUR.
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)
     nabycie.zapisz_korekte(
@@ -1813,6 +1814,117 @@ def test_limit_korekt_w_walucie_liczy_sie_w_zlotych_po_kursie_pierwotnym(cfg_i_b
             conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/10", data_wystawienia=date(2026, 9, 22), kwota=Decimal("1"), przyczyna_od_wystawienia=True
         )
     assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
+    assert "0.00 EUR" in str(blad.value)
+
+
+def test_nota_zamykajaca_kwote_w_walucie_zeruje_netto_i_vat(cfg_i_baza):
+    # Nabycie 100 EUR x 4,1235 = 412,35 zł, VAT 23 % = 94,84 zł (412,35 x 23 % = 94,8405).
+    # Nota 50 EUR: 50 x 4,1235 = 206,175 zł, zaokrąglone w górę do 206,18 zł; VAT 206,18 x 23 % = 47,42 zł (47,4214).
+    # Druga nota 50 EUR zamyka kwotę w walucie: netto 412,35 - 206,18 = 206,17 zł, VAT 94,84 - 47,42 = 47,42 zł.
+    # Suma netto i VAT wraca do zera. Trzecia nota 1 EUR odmawia: w walucie zostało 0,00 EUR.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn, kwota="100", kurs=Decimal("4.1235"))
+    assert pierwotne.netto_pln == Decimal("412.35")
+    assert pierwotne.podatek_pln == Decimal("94.84")
+    pierwsza = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("50"),
+        przyczyna_od_wystawienia=True,
+    )
+    druga = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/2",
+        data_wystawienia=date(2026, 9, 21),
+        kwota=Decimal("50"),
+        przyczyna_od_wystawienia=True,
+    )
+    assert (pierwsza.netto_pln, pierwsza.podatek_pln) == (Decimal("-206.18"), Decimal("-47.42"))
+    assert (druga.netto_pln, druga.podatek_pln) == (Decimal("-206.17"), Decimal("-47.42"))
+    wiersze = nabycie.wiersze_okresu(conn, _OKRES)
+    assert sum((w.netto_pln for w in wiersze), Decimal(0)) == Decimal("0.00")
+    assert sum((w.podatek_pln for w in wiersze), Decimal(0)) == Decimal("0.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=pierwotne.id,
+            dowod="DE-KOR/2026/3",
+            data_wystawienia=date(2026, 9, 22),
+            kwota=Decimal("1"),
+            przyczyna_od_wystawienia=True,
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
+    assert "0.00 EUR" in str(blad.value)
+
+
+def test_korekta_w_zlozonym_okresie_zapisuje_w_dzienniku_okres_walute_i_potwierdzenie(cfg_i_baza):
+    # Nota 200 EUR z 5.10.2026 z przyczyną od wystawienia (okres 09/2026, złożony JPK): wpis dziennika niesie
+    # okres, datę obowiązku, id nabycia pierwotnego, walutę, kwotę w walucie, kurs i potwierdzenie korekty.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    _zloz_jpk_v7m(conn, _OKRES)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/5",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+        potwierdzono_korekte_jpk=True,
+    )
+    assert korekta.zlozony_okres is True
+    przed, po = _dziennik_nabycia(conn, "rejestr_vat_nabycie_zapisane")[-1]
+    assert przed is None
+    assert po == {
+        "rodzaj": "WNT",
+        "dowod": "DE-KOR/2026/5",
+        "netto_pln": "-860.00",
+        "podatek_pln": "-197.80",
+        "stawka_vat": "23",
+        "prawo_do_odliczenia": "pelne",
+        "vat_do_odliczenia_pln": "-197.80",
+        "srodek_trwaly": False,
+        "okres": "2026-09",
+        "data_obowiazku": "2026-09-10",
+        "koryguje_id": pierwotne.id,
+        "waluta": "EUR",
+        "kwota_waluty": "-200",
+        "kurs": "4.30",
+        "potwierdzono_korekte_jpk": True,
+    }
+
+
+def test_nota_wczesniejsza_niz_nabycie_i_z_przyszlosci_odmawia_przed_zapisem(cfg_i_baza):
+    # Nabycie z 10.09.2026. Nota 09.09.2026 jest przed nim. Nota 05.10.2026 jest z przyszłości, gdy dziś jest 04.10.2026.
+    # Nota z dzisiejszej daty przechodzi; `dzisiaj` liczy się tak jak w `zapisz_dowod`.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    for data_noty, dzis in ((date(2026, 9, 9), None), (date(2026, 10, 5), date(2026, 10, 4))):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            nabycie.zapisz_korekte(
+                conn,
+                nabycie_id=pierwotne.id,
+                dowod="DE-KOR/2026/6",
+                data_wystawienia=data_noty,
+                kwota=Decimal("200"),
+                przyczyna_od_wystawienia=True,
+                dzisiaj=dzis,
+            )
+        assert blad.value.kod == "rejestr_vat.nabycie_korekta_data_noty"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow WHERE koryguje_id IS NOT NULL").fetchone()[0] == 0
+    dzisiejsza = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/6",
+        data_wystawienia=date(2026, 10, 4),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+        dzisiaj=date(2026, 10, 4),
+    )
+    assert dzisiejsza.netto_pln == Decimal("-860.00")
 
 
 def test_korekta_nabycia_daje_pozycje_vat_ue_po_korekcie(cfg_i_baza):
@@ -1868,6 +1980,24 @@ def test_nowe_nabycie_w_zlozonym_okresie_odmawia_bez_potwierdzenia(cfg_i_baza):
     assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
     assert "--potwierdzam-korekte-jpk" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_nowe_nabycie_w_okresie_z_recznym_v7k_za_kwartal_odmawia_bez_potwierdzenia(cfg_i_baza):
+    # Ręcznie odnotowany JPK_V7K za lipiec obejmuje cały kwartał (lipiec-wrzesień), więc wpis z 10.09 wymaga potwierdzenia
+    # tak samo jak usunięcie nabycia z tego okresu (ta sama bramka `rv.jpk_blokuje_wiersz`).
+    _cfg, conn = cfg_i_baza
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7K', '2026-07', '2026-10-25', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn)
+    assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
+    assert "--potwierdzam-korekte-jpk" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+    wynik = _wnt(conn, potwierdzono_korekte_jpk=True)
+    assert wynik.zlozony_okres is True
 
 
 def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_baza):
@@ -2351,6 +2481,18 @@ def test_wycofany_dowod_wraca_do_brakow_a_nowy_dowod_zamyka_brak(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_towary_ue.wycofaj_dowod(conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=999, uzasadnienie="x")
     assert blad.value.kod == "rejestr_vat.dowod_brak"
+
+
+def test_opis_dowodu_do_wycofania_podaje_walute_faktury(cfg_i_baza):
+    # WDT 1000 w walucie faktury EUR: opis przed wycofaniem pokazuje netto z walutą, a nie samą liczbę.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = ?", (faktura,))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
+    )
+    opis = nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura)
+    assert opis.endswith("netto 1000.00 EUR")
 
 
 def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
