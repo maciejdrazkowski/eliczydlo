@@ -1969,6 +1969,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
+def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
+    """Minimum za okres razy wymiar etatu umowy o pracę (art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu).
+    Brak wymiaru to odmowa z prośbą o uzupełnienie: program nie zakłada pełnego etatu."""
+    if umowa.wymiar_etatu is None:
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa.id} nie ma wymiaru etatu, a minimum za część miesiąca zależy od niego. "
+            "Uzupełnij wymiar (np. 1/1 albo 1/2) w kartotece.",
+            kod="place.wymiar",
+        )
+    licznik, _, mianownik = umowa.wymiar_etatu.partition("/")
+    wymiar = Decimal(licznik) / Decimal(mianownik)
+    return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2046,14 +2060,18 @@ def _licz_pozycje(
         Decimal("0"),
         minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
     )
-    if dni_przepracowane is not None and brutto < minimum:
-        raise NieprawidloweDaneError(
-            f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
-            f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum)} zł "
-            "(minimalne wynagrodzenie za pracę, proporcjonalnie do przepracowanego czasu). "
-            "Pozycja nie zostanie zapisana.",
-            kod="place.minimalne",
-        )
+    if dni_przepracowane is not None:
+        # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
+        # wymiaru etatu. Próg FP wyżej tego wymiaru nie zależy, więc zostaje bez mnożenia.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
+        if brutto < minimum_odmowy:
+            raise NieprawidloweDaneError(
+                f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
+                f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
+                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
+                "Pozycja nie zostanie zapisana.",
+                kod="place.minimalne",
+            )
 
     # Samochód służbowy do celów prywatnych (art. 12 ust. 2a) to natura pracownika.
     natura_samochodu = Decimal("0")
@@ -3107,6 +3125,12 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
+            "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na liście za {miesiac_naleznosci}, policzoną bez tego "
@@ -3959,6 +3983,13 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
+            "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
     if _pozycja_umowy_na_liscie(conn, lista_id, umowa_id):
         raise NieprawidloweDaneError(
             f"Umowa nr {umowa_id} ma już pozycję na tej liście policzoną bez tej "
