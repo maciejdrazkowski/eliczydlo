@@ -77,8 +77,15 @@
     {{ komunikat("uwaga", pods.powod_odmowy) }}
     {% if pods.furtka %}
     <form method="post" action="/zamkniecie/zamknij-mimo-ostrzezen" class="nieodwracalne">
+      {% if ksiegi_handlowe %}
       <h3>Domknij miesiąc {{ okres }} mimo ostrzeżeń</h3>
+      {% else %}
+      <h3>Zamknij miesiąc {{ okres }} mimo ostrzeżeń</h3>
+      {% endif %}
       <p>Program tylko PODEJRZEWA, nie WIE, i nie ma gdzie zapisać „obejrzałem, w porządku”. Domknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu poszło.</p>
+      {% if not ksiegi_handlowe %}
+      <p>Zamknięcie miesiąca {{ okres }} jest NIEODWRACALNE. Pieczętuje treść księgi tego miesiąca i blokuje dalszą edycję jego wpisów. Cofnięcie zamknięcia nie jest przewidziane — poprawka po zamknięciu wymaga storna, nie edycji wpisu.</p>
+      {% endif %}
       <ul>{% for opis in pods.problemy_obchodzalne %}<li>{{ opis }}</li>{% endfor %}</ul>
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_mimo }}">
@@ -87,7 +94,11 @@
       <textarea id="uzasadnienie-mimo" name="uzasadnienie" rows="3" required></textarea>
       <label for="potwierdzenie-mimo">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
       <input type="text" id="potwierdzenie-mimo" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      {% if ksiegi_handlowe %}
       <button type="submit" class="nieodwracalny">Domknij mimo ostrzeżeń</button>
+      {% else %}
+      <button type="submit" class="nieodwracalny">Zamknij mimo ostrzeżeń</button>
+      {% endif %}
     </form>
     {% endif %}
   {% else %}

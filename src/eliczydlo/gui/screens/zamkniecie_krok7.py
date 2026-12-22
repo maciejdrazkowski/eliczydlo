@@ -542,6 +542,12 @@ class EkranZamkniecieKrok7(QWidget):
             if podsumowanie.okres_obrotowy_id is None
             else "Domknij miesiąc"
         )
+        # Furtka nazywa się jak zwykłe zamknięcie tego toru: w KPiR to pieczéć, więc „Zamknij”.
+        self._przycisk_mimo_ostrzezen.setText(
+            "Zamknij mimo ostrzeżeń…"
+            if podsumowanie.okres_obrotowy_id is None
+            else "Domknij mimo ostrzeżeń…"
+        )
 
         # Lista kontrolna (siedem wierszy, te same co pasek chevronów).
         self._tabela_listy.setRowCount(len(podsumowanie.lista_kontrolna))
@@ -737,6 +743,11 @@ class EkranZamkniecieKrok7(QWidget):
         dialog = ZamknijMimoOstrzezenDialog(podsumowanie.okres, podsumowanie.problemy_obchodzalne, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        if podsumowanie.okres_obrotowy_id is None:
+            # Miesiąc w KPiR zamyka się nieodwracalnie, więc furtka pokazuje to samo ostrzeżenie co zwykłe zamknięcie.
+            potwierdzenie = _PotwierdzZamkniecieKroku7Dialog(podsumowanie.okres, self)
+            if potwierdzenie.exec() != QDialog.DialogCode.Accepted:
+                return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
