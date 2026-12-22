@@ -29,6 +29,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajKorygowanej,
     TypKorekty,
+    dodaj_roznice_sum,
     podsumuj_rozliczenie,
 )
 
@@ -489,6 +490,7 @@ def stan_po_korekcie(
             data_wystawienia=korekta.data_wystawienia,
             zaliczka=korekta.zaliczka,
             korekta=None,
+            sumy_zapisane=None,
         )
     if len(korekta.pozycje) != 2 * len(lp_zmienione):
         raise ValueError("stan_po_korekcie: liczba wierszy korekty nie zgadza się z lp")
@@ -498,10 +500,17 @@ def stan_po_korekcie(
         if not przed.stan_przed or po.stan_przed:
             raise ValueError("stan_po_korekcie: kolejność wierszy korekty nie jest para przed/po")
         pozycje[lp - 1] = po
-    return replace(
+    stan = replace(
         korygowana,
         numer=korekta.numer,
         data_wystawienia=korekta.data_wystawienia,
         pozycje=tuple(pozycje),
         korekta=None,
+        # Sumy sprzed korekty nie idą dalej: stan po korekcie liczy dekret z pozycji, a nie z kwot faktury przed korektą.
+        sumy_zapisane=None,
     )
+    if korygowana.sumy_zapisane is None:
+        return stan
+    # Sumy zapisane w XML (`regula_sum = 1`) to kwoty, które poszły do KSeF. Stan po korekcie to one plus różnica
+    # korekty: przeliczenie bieżącą regułą dałoby inne kwoty (ROZ proporcją brutto zamówienia, OSS bez podatku państwa).
+    return replace(stan, sumy_zapisane=dodaj_roznice_sum(korygowana.sumy_zapisane, korekta.sumy))

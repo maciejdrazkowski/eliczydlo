@@ -266,6 +266,24 @@ class Sumy:
     vat_panstwa: Decimal = Decimal("0.00")
 
 
+def dodaj_roznice_sum(przed: Sumy, roznica: Sumy) -> Sumy:
+    """Sumy faktury po korekcie, gdy sumy sprzed korekty są zapisane w XML (`regula_sum = 1`): kwoty sprzed plus
+    różnica korekty per stawka. P_18A bierze się z korekty, bo liczy się od należności po korekcie."""
+    per_stawka = dict(przed.per_stawka)
+    for stawka, (netto, vat, brutto) in roznica.per_stawka.items():
+        netto_przed, vat_przed, brutto_przed = per_stawka.get(stawka, (Decimal("0.00"),) * 3)
+        per_stawka[stawka] = (netto_przed + netto, vat_przed + vat, brutto_przed + brutto)
+    return Sumy(
+        per_stawka=per_stawka,
+        netto=przed.netto + roznica.netto,
+        vat=przed.vat + roznica.vat,
+        brutto=przed.brutto + roznica.brutto,
+        mpp_obowiazkowy=roznica.mpp_obowiazkowy,
+        mpp_obowiazkowy_opis=roznica.mpp_obowiazkowy_opis,
+        vat_panstwa=przed.vat_panstwa + roznica.vat_panstwa,
+    )
+
+
 @dataclass(frozen=True)
 class PodgladZaliczki:
     """Kwoty ZAL albo ROZ z usługi, które okno pokazuje przed wysyłką do KSeF. Sumy liczy

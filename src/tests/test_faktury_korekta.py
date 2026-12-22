@@ -33,7 +33,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import buduj_fa3
 
-from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, Podmiot, PodmiotTrzeci, PozycjaFaktury, Sumy
 from eliczydlo.jpk import v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -548,6 +548,27 @@ def test_korekta_fv_pozycji_spoza_zalacznika_na_fakturze_mpp_p18a_1():
     assert korekta.korekta.zalacznik_15_zamowienia is True
     assert korekta.czy_mpp_obowiazkowy is True
     assert b"<P_18A>1</P_18A>" in buduj_fa3(korekta)
+
+
+def test_stan_po_korekcie_bierze_sumy_sprzed_plus_roznica_gdy_zapisane():
+    # Ręcznie: faktura z sumami zapisanymi w XML (`regula_sum = 1`): 1000,00 zł netto, 23 % (VAT 230,00 zł, brutto 1230,00 zł).
+    # Korekta obniża pozycję do 900,00 zł netto: różnica −100,00 zł netto, −23,00 zł VAT, −123,00 zł brutto.
+    # Stan po korekcie to 900,00 / 207,00 / 1107,00 zł. Dekret bierze kwoty stąd, więc suma sprzed korekty byłaby błędem.
+    sprzed = Sumy(
+        per_stawka={"23": (Decimal("1000.00"), Decimal("230.00"), Decimal("1230.00"))},
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+        mpp_obowiazkowy=False,
+        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+    )
+    korygowana = replace(
+        _fv("FV/2027/7", nabywca=_POWIAZANY, netto="1000.00", dzien=date(2027, 3, 10), termin=date(2027, 3, 23)),
+        sumy_zapisane=sprzed,
+    )
+    korekta = _przygotuj_korekte_fv(korygowana, {1: Decimal("900.00")}, "FK/2027/7")
+    stan = faktury_korekta.stan_po_korekcie(korygowana, korekta, (1,))
+    assert (stan.netto, stan.vat, stan.brutto) == (Decimal("900.00"), Decimal("207.00"), Decimal("1107.00"))
 
 
 def test_odtworzenie_korekty_p18a_z_naleznosci_i_flagi_faktury_korygowanej():

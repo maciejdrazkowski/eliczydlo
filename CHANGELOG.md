@@ -10,6 +10,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Dekret faktury po korekcie bierze kwoty po korekcie. Faktura z sumami zapisanymi w XML (wystawiona przed migracją 0433) dostaje w stanie po korekcie sumy sprzed korekty plus różnicę korekty, a nie sumy sprzed korekty. Wcześniej dekret korekty ROZ można był zaksięgować na stare kwoty.
 - Zwykła korekta faktury (KOR) liczy próg MPP (P_18A) od należności całej faktury po korekcie, a nie od zmienionych pozycji. Korekta jednej pozycji z załącznika nr 15 zostawia P_18A = 1, dopóki cała faktura przekracza 15 000 zł brutto, a korekta pozycji spoza załącznika na fakturze z MPP też daje 1.
 - Zamknięcie roku: dzień zakończenia działalności (z configu albo wpisu przekształcenia) jest jedną granicą dla ekranu i usługi. Rok zamyka się dopiero po tym dniu, a przekształcenie bez `data_zakonczenia` w configu nie blokuje już zamknięcia po jego dniu.
 - Potwierdzenie przesunięcia progu OSS: tekst jest neutralny („Potwierdzam wystawienie; wcześniej wystawione faktury o późniejszej dacie wymagają korekty.”), a odmowa OSS w CLI wypisuje komunikat zamiast śladu stosu. Okno wystawienia z planu i okno faktury zaliczkowej i rozliczeniowej po odmowie progu pokazują to samo potwierdzenie i po zgodzie wystawiają fakturę bez ponownego wpisywania danych.
