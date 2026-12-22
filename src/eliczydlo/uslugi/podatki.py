@@ -1930,7 +1930,7 @@ def dane_platnosci(
                 conn,
                 okres,
                 jpk_dane.zbierz_kwartal(
-                    conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
                 ).kwartal_dane.p_51_do_zaplaty,
             )
             symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
@@ -1945,7 +1945,7 @@ def dane_platnosci(
             conn,
             okres,
             jpk_dane.zbierz(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
             ).p_51_do_zaplaty,
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
