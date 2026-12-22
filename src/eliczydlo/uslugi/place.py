@@ -7283,17 +7283,18 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
     wyjątek z rejestru, nie zero.
 
     Osoby ze znacznikiem FEP (prace w szczególnych warunkach) mają odpis 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS),
-    a program nie rozdziela etatów na zwykłe i FEP, więc przy takim znaczniku w roku odmawia kwoty."""
-    if kartoteka.fep_w_roku(conn, rok):
+    a program nie rozdziela etatów na zwykłe i FEP, więc przy takim znaczniku w roku, w którym odpis powstaje, odmawia kwoty."""
+    styczen = date(rok, 1, 1)
+    etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
+    obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
+    dobrowolny = kartoteka.zfss_dobrowolny(conn)
+    # Bez obowiązku i bez wyboru funduszu odpisu nie ma (art. 3 ust. 1 ustawy o ZFŚS), więc FEP nie jest tu powodem odmowy.
+    if (obowiazkowy or dobrowolny) and kartoteka.fep_w_roku(conn, rok):
         raise NieprawidloweDaneError(
             f"Za {rok} są pracownicy ze znacznikiem FEP. Dla nich odpis to 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS), "
             "a program nie rozdziela etatów na zwykłe i FEP, więc nie liczy odpisu. Wyliczenie trzeba zrobić z tym rozdziałem.",
             kod="place.zfss_fep",
         )
-    styczen = date(rok, 1, 1)
-    etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
-    obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)
-    dobrowolny = kartoteka.zfss_dobrowolny(conn)
     if styczen > dzisiaj:
         odpis = place_zfss.bez_odpisu(
             rok,

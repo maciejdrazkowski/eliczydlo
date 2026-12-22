@@ -35,7 +35,9 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _pracownik(cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "2026-01-01") -> int:
+def _pracownik(
+    cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "2026-01-01", do: str | None = None
+) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -46,7 +48,7 @@ def _pracownik(cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "
             "pesel": _pesel_nr(nr),
             "rodzaj": "umowa_o_prace",
             "obowiazuje_od_tekst": od,
-            "obowiazuje_do_tekst": None,
+            "obowiazuje_do_tekst": do,
             "wynagradzany": True,
             "kod_tytulu": "011000",
             "kup": "podstawowe",
@@ -802,6 +804,55 @@ def test_zfss_przy_znaczniku_fep_odmawia_kwoty(tmp_path, conn, kontekst):
         "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
         "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
     )
+    with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
+        uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.zfss_fep"
+
+
+def test_zfss_byly_pracownik_z_fep_bez_konca_nie_blokuje_odpisu(tmp_path, conn, kontekst):
+    """50 etatów w 2026 r. i były pracownik (nr 51) z umową tylko do 30.06.2025 oraz znacznikiem FEP od 2020 r. bez końca.
+    Znacznik przecina rok, ale umowy o pracę w 2026 r. ta osoba nie ma, więc do FEP się nie liczy. Odpis: 7848,60 x 37,5 % x 50 = 147161,25 zł."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    _pracownik(cfg, conn, kontekst, 51, od="2024-01-01", do="2025-06-30")
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MAX(id) FROM ubezpieczony), '2020-01-01', 'orzeczenie testowe')"
+    )
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+
+    assert wynik.etaty_na_1_stycznia == Decimal("50")
+    assert wynik.odpis.kwota == Decimal("147161.25")
+
+
+def test_zfss_firma_bez_funduszu_z_fep_dostaje_brak_odpisu(tmp_path, conn, kontekst):
+    """10 etatów, bez obowiązku ZFŚS i bez wyboru Funduszu na wniosek. Pracownik nr 1 ma znacznik FEP od 1.01.2026
+    i jest zatrudniony w 2026 r., ale odpisu nie ma z innego powodu: program pisze „brak odpisu”, a nie odmawia z powodu FEP."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 10)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+
+    assert wynik.odpis.kwota == Decimal("0.00")
+    assert "art. 3 ust. 1" in wynik.odpis.powod_braku
+
+
+def test_zfss_fundusz_na_wniosek_z_obecnym_fep_dalej_odmawia(tmp_path, conn, kontekst):
+    """30 etatów w 2026 r., pracodawca wybrał fundusz na wniosek, a pracownik nr 1 ma znacznik FEP od 1.01.2026.
+    Odpis powstaje, więc odmowa z powodu FEP zostaje."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 30)
+    uslugi_place.ustaw_zfss_dobrowolny(cfg, conn, kontekst=kontekst, wlaczony=True)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+
     with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
         uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
     assert blad.value.kod == "place.zfss_fep"

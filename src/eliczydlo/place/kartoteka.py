@@ -1134,13 +1134,22 @@ def niepelnosprawni_ze_stopniem_w_okresie(conn: sqlite3.Connection, pierwszy: da
 
 
 def fep_w_roku(conn: sqlite3.Connection, rok: int) -> int:
-    """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`."""
-    return int(
-        conn.execute(
-            "SELECT COUNT(*) FROM ubezpieczony_fep WHERE od_dnia <= ? AND (do_dnia IS NULL OR do_dnia >= ?)",
-            (f"{rok}-12-31", f"{rok}-01-01"),
-        ).fetchone()[0]
-    )
+    """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`, i ma umowę o pracę
+    nakładającą się na tę część wspólną roku i okresu FEP. Były pracownik ze znacznikiem bez końca nie wchodzi do liczby:
+    jego odpis na ZFŚS nie zależy od FEP (art. 5 ust. 3 ustawy o ZFŚS)."""
+    pierwszy_roku = date(rok, 1, 1)
+    ostatni_roku = date(rok, 12, 31)
+    wiersze = conn.execute(
+        "SELECT ubezpieczony_id, od_dnia, do_dnia FROM ubezpieczony_fep WHERE od_dnia <= ? AND (do_dnia IS NULL OR do_dnia >= ?)",
+        (ostatni_roku.isoformat(), pierwszy_roku.isoformat()),
+    ).fetchall()
+    liczba = 0
+    for ubezpieczony_id, od_dnia, do_dnia in wiersze:
+        pierwszy = max(pierwszy_roku, date.fromisoformat(od_dnia))
+        ostatni = ostatni_roku if do_dnia is None else min(ostatni_roku, date.fromisoformat(do_dnia))
+        if any(u.ubezpieczony_id == ubezpieczony_id for u in umowy_o_prace_w_okresie(conn, pierwszy, ostatni)):
+            liczba += 1
+    return liczba
 
 
 def ustaw_zfss_dobrowolny(conn: sqlite3.Connection, wlaczony: bool) -> None:
