@@ -589,35 +589,40 @@ def _komunikat_kasowy(*, dzien: date, data_zaplaty: date | None, pola_naleznego:
         co = "Rozlicz ten zakup poza programem, w rozliczeniu za kwartał zapłaty."
     # Informacja VAT-UE bierze WNT z tego samego rejestru, więc odmowa zabiera nabycie także z niej.
     vat_ue = (
-        f"Tego WNT nie będzie też w informacji VAT-UE z programu: wykaż je w VAT-UE za {dzien.strftime('%Y-%m')}, bo ten "
-        "obowiązek nie zależy od zapłaty (art. 100 ust. 1 pkt 2 ustawy o VAT). "
+        f" Wykaż je też w informacji VAT-UE za {dzien.strftime('%Y-%m')}, bo z programu tam nie trafi, a ten obowiązek nie "
+        "zależy od zapłaty (art. 100 ust. 1 pkt 2 ustawy o VAT)."
         if pola_naleznego == POLA_WNT
         else ""
     )
     kpir = (
         ""
         if pola_naleznego in (POLA_WNT, POLA_IMPORTU_TOWAROW)
-        else "Koszt tego zakupu też nie wszedł do KPiR, więc ujmij go w księdze poza programem. "
+        else " Ujmij też poza programem koszt w KPiR, a środek trwały przez ewidencję i odpisy, nie jako koszt."
     )
     return (
         f"Nie wpisuję tego zakupu z prawem do odliczenia VAT: podatnik jest na metodzie kasowej, a dzień obowiązku "
         f"to {dzien.isoformat()}. Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej "
-        f"w rozliczeniu za okres zapłaty, a program odlicza w okresie dnia obowiązku. {powod} "
-        f"Przez to program nie wpisuje do rejestru VAT ani do JPK także VAT należnego z tego dokumentu ({pola_naleznego}), "
-        f"bo należny i naliczony idą razem. VAT należny trzeba wykazać na czas w rozliczeniu za okres obowiązku "
-        f"{dzien.strftime('%Y-%m')}, niezależnie od zapłaty, poza programem. {vat_ue}{kpir}{co} Nic nie zapisano."
+        f"w rozliczeniu za okres zapłaty, a program odlicza w okresie dnia obowiązku. {powod} {co} "
+        f"Zakupu, którego nie wpiszesz, program nie ujmie wcale, także VAT należnego ({pola_naleznego}). Wtedy VAT należny "
+        f"trzeba wykazać na czas poza programem, w rozliczeniu za okres obowiązku {dzien.strftime('%Y-%m')}, niezależnie "
+        f"od zapłaty.{vat_ue}{kpir} Nic nie zapisano."
     )
 
 
-def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: str) -> str:
+#: Zakup zapisany z prawem `brak` ma cały VAT w koszcie, więc samo odliczenie poza programem liczyłoby go dwa razy.
+_VAT_W_KOSZCIE = " Jeśli VAT z tego zakupu jest w koszcie w KPiR, po odliczeniu poza programem zdejmij go z kosztu."
+
+
+def _komunikat_zmiany_prawa(dzien: date, data_zaplaty: date | None, opcja_daty: str, pola_naleznego: str) -> str:
     """Zakup jest już zapisany, więc jego VAT należny jest w rejestrze: odmowa nie każe wykazywać go drugi raz."""
     brak_daty = "" if data_zaplaty is not None else f" {opcja_daty}"
+    koszt = "" if pola_naleznego in (POLA_WNT, POLA_IMPORTU_TOWAROW) else _VAT_W_KOSZCIE
     return (
         f"Nie zmieniam prawa do odliczenia: podatnik jest na metodzie kasowej, a dzień obowiązku to {dzien.isoformat()}. "
         "Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia powstaje najwcześniej w rozliczeniu za okres zapłaty, "
         f"a program odlicza w okresie dnia obowiązku i nie ma zapłaty z tego kwartału albo wcześniejszej.{brak_daty} "
         "Dotychczasowy wpis zostaje bez zmian, także VAT należny. Odliczenie rozlicz poza programem, w rozliczeniu za "
-        "kwartał zapłaty. Nic nie zapisano."
+        f"kwartał zapłaty.{koszt} Nic nie zapisano."
     )
 
 
@@ -627,9 +632,9 @@ def _komunikat_bez_wiersza(dzien: date, opcja_daty: str) -> str:
     return (
         f"Nie zapisuję prawa do odliczenia: podatnik jest na metodzie kasowej, dzień obowiązku to {dzien.isoformat()}, a "
         "zapłaty w tym kwartale albo wcześniej program nie zna. Według art. 86 ust. 10e ustawy o VAT prawo do odliczenia "
-        f"powstaje najwcześniej w rozliczeniu za okres zapłaty. {opcja_daty} Tego zakupu nie ma w rejestrze VAT, więc JPK "
-        f"za {okres} z programu nie powstanie. Należny wykaż na czas w rozliczeniu za {okres}, niezależnie od zapłaty, "
-        "a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem. Nic nie zapisano."
+        f"powstaje najwcześniej w rozliczeniu za okres zapłaty. {opcja_daty} Tego zakupu nie ma w rejestrze VAT, więc bez "
+        f"zapisanego prawa JPK za {okres} z programu nie powstanie. Należny wykaż na czas w rozliczeniu za {okres}, "
+        f"niezależnie od zapłaty, a odliczenie w rozliczeniu za kwartał zapłaty; oba poza programem.{_VAT_W_KOSZCIE} Nic nie zapisano."
     )
 
 
@@ -664,7 +669,7 @@ def sprawdz_kasowy_zakup(
         if zmiana_prawa and not w_rejestrze:
             raise VatJpkError(_komunikat_bez_wiersza(dzien_obowiazku, opcja_daty), kod=KOD_KASOWY)
         raise VatJpkError(
-            _komunikat_zmiany_prawa(dzien_obowiazku, data_zaplaty, opcja_daty)
+            _komunikat_zmiany_prawa(dzien_obowiazku, data_zaplaty, opcja_daty, pola_naleznego)
             if zmiana_prawa
             else _komunikat_kasowy(
                 dzien=dzien_obowiazku,

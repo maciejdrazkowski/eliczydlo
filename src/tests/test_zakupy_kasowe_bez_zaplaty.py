@@ -291,7 +291,7 @@ def test_wnt_przy_metodzie_kasowej_z_prawem_odmawia_bez_zapisu(cfg, conn):
 
     assert blad.value.kod == _KOD
     assert "K_23/K_24" in str(blad.value)
-    assert "VAT-UE" in str(blad.value)
+    assert "w informacji VAT-UE za 2027-02" in str(blad.value)
     assert "KPiR" not in str(blad.value)
     assert "--data-zaplaty" in str(blad.value)
     assert "Nic nie zapisano." in str(blad.value)

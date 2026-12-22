@@ -482,8 +482,8 @@ def ostrzezenie_kasowe_bez_zaplaty(conn: sqlite3.Connection, okres: str) -> str:
         )
     if nabycie_bez_daty:
         czesci.append(
-            "Datę nabycia dopiszesz poleceniem rejestr-vat nabycie-odliczenie z tym samym prawem i --data-zaplaty "
-            "RRRR-MM-DD albo w oknie i na stronie."
+            "Datę nabycia dopiszesz poleceniem rejestr-vat nabycie-odliczenie z tym samym prawem, tym samym "
+            "--srodek-trwaly i --data-zaplaty RRRR-MM-DD albo w oknie i na stronie."
         )
     if pozniejsze:
         czesci.append(f"Zapłacone w późniejszym kwartale: {'; '.join(pozniejsze.values())}.")

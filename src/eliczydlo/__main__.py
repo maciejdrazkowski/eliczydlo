@@ -19715,7 +19715,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default="",
         metavar="YYYY-MM-DD",
         help=(
-            "data zapłaty; wcześniejsza z nią i datą wykonania to dzień obowiązku VAT. Przy dostawie towaru "
+            "data zapłaty całości (przy metodzie kasowej zapłatę w częściach rozlicz poza programem); "
+            "wcześniejsza z nią i datą wykonania to dzień obowiązku VAT. Przy dostawie towaru "
             "(--towar-art17) i przy imporcie usług pustej daty nie wolno pominąć po cichu: gdy faktura jest niezapłacona, podaj --niezaplacona"
         ),
     )

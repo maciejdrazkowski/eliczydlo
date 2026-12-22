@@ -1468,6 +1468,7 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
                 kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,), uwagi_pozycji=()),
             ),
             ostrzezenie_po_deklaracji="",
+            ostrzezenie_kasowe="",
         )
 
     monkeypatch.setattr(polecenia_klienta, "generuj_jpk_v7k", generuj)
@@ -1772,6 +1773,7 @@ def test_ostrzezenie_po_deklaracji_pokazuje_strone_ze_sciezka_zamiast_pobrania(
             ),
             ostrzezenie=uwaga,
             ostrzezenie_po_deklaracji=uwaga,
+            ostrzezenie_kasowe="",
         ),
     )
     podatki_profil.zapisz(
