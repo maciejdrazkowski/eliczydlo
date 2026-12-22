@@ -680,5 +680,5 @@ def wznow_zawieszenie(
         tytul="Wznowienie działalności",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=EKRAN.sciezka, odmowa_zwalnia_token=True,
     )

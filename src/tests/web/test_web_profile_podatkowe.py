@@ -762,6 +762,24 @@ def test_strona_profili_wznawia_zawieszenie_dniem_przed_wznowieniem(klient, csrf
     assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
 
 
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_odmowa_wznowienia_zwalnia_token_do_poprawionej_daty(klient, csrf_sesji, ustawienia):
+    """Wznowienie 10.02.2027 skróciłoby zawieszenie od 1.02.2027 do 9 dni (minimum 30), więc jest odmową bez zmiany.
+    Poprawiona data z tym samym tokenem zapisuje koniec, a nie oddaje starej odmowy."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    dane = {"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "zawieszenie_id": str(numer)}
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-02-10"})
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-06-30")]
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-04-01"})
+    assert "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
 @pokrywa_mutacje("zapisz_profil_podatkowy")
 def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf_sesji, ustawienia):
     """Zwolniony bez odpowiedzi o art. 113 ust. 13 jest odmową bez zapisu, więc token wraca do użycia:
