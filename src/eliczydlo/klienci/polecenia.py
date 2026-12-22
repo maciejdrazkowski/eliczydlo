@@ -9863,15 +9863,15 @@ def policz_zaliczke_cit(
     domyślnej: program nie zgaduje, za który miesiąc liczyć zobowiązanie
     idące do urzędu (reguła 5 AGENTS.md).
 
-    Okres obrotowy jest ROZWIĄZYWANY Z MIESIĄCA (`ksiegi.model
-    .okres_dla_daty` na pierwszym dniu), a nie brany jako „ostatni
+    Okres obrotowy jest ROZWIĄZYWANY Z MIESIĄCA (`uslugi.zamkniecie_okresu
+    .okres_obrotowy_miesiaca`, ta sama funkcja co w `uslugi.rozliczenie`), a nie brany jako „ostatni
     otwarty". Przedtem trzy powłoki dawały
     trzy różne odpowiedzi na to samo pytanie: okno brało `_okres_ostatni`
     (`max` po `data_od`), wiersz poleceń wymagał `--okres` jawnie, a
     `uslugi.rozliczenie` rozwiązywał okres z miesiąca. Zaliczka za
     styczeń policzona w okresie 2027, bo ten był „ostatni", jest kwotą
     z innego roku podatkowego niż ta, o którą właściciel pytał."""
-    okres = ksiegi_model.okres_dla_daty(conn, date.fromisoformat(f"{miesiac}-01"))
+    okres = uslugi_zamkniecie_okresu.okres_obrotowy_miesiaca(conn, miesiac)
     if okres is None:
         raise RuntimeError(
             f"Miesiąc {miesiac} nie należy do żadnego okresu obrotowego, więc "
