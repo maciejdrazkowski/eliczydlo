@@ -135,7 +135,7 @@ def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:

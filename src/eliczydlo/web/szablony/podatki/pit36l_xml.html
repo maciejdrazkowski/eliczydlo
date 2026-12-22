@@ -23,7 +23,7 @@
     <p>{{ kwota_z_konfiguracji }}</p>
     <form method="post" action="/podatki/edeklaracje/wyslij" hx-post="/podatki/edeklaracje/wyslij" hx-target="#wynik-wysylki-xml">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="token_operacji" value="{{ token_wysylki }}">
+      <input type="hidden" id="tok-wysylka" name="token_operacji" value="{{ token_wysylki }}">
       <input type="hidden" name="rok" value="{{ rok }}">
       <input type="hidden" name="plik" value="{{ nazwa_pliku }}">
       <input type="hidden" name="sha256" value="{{ sha256 }}">

@@ -54,7 +54,7 @@ GUI = PAKIET / "gui"
 #: przesłać, a jego zdalnym odpowiednikiem jest `wystaw_fakture_z_formularza`.
 ADAPTERY_ZDALNE = (
     "eksportuj_ksiege", "dopasuj_wyciag_i_eksportuj", "domknij_rozrachunki_z_wyciagu",
-    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "zrob_kopie_zapasowa",
+    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "ustaw_date_zlecenia", "zrob_kopie_zapasowa",
     "sprawdz_integralnosc_bazy", "testuj_odtworzenie_kopii", "wyslij_kopie_do_celow",
     "zapisz_ustawienia_firmy", "zmien_srodowisko_ksef", "ustaw_date_dokumentu",
     "powiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",
@@ -585,6 +585,20 @@ def test_wynik_zapisu_numeru_ex_przechodzi_lacze():
     assert kodek.zakoduj(zwolnienie)["k"] == "eliczydlo.uslugi.sme.Zwolnienie"
 
 
+def test_wynik_pozycji_listy_z_uwagami_przechodzi_lacze():
+    """`dodaj_pozycje_listy_plac` oddaje `id` i uwagi bez odmowy (zero wpłat PPK 55+ bez wniosku). Okno zdalne
+    pokazuje uwagi z tego wyniku, więc typ i krotka uwag muszą przejść łącze bez zmiany."""
+    from eliczydlo.uslugi.place import WynikPozycjiListy
+
+    wynik = WynikPozycjiListy(
+        id=7,
+        uwagi=("Uczestnik PPK skończył 55 lat (art. 23 ust. 9 ustawy o PPK). Wniosek wpisuje się zmianą umowy.",),
+    )
+    assert _identyczne(wynik, _wokol(wynik))
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.place.WynikPozycjiListy"
+    assert _wokol(wynik).uwagi == wynik.uwagi
+
+
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
     """Pierwszy kształt na drucie jest częścią umowy z serwerem: zmiana
     formatu ma czerwienić test, a nie rozjeżdżać dwie wersje programu."""
@@ -754,6 +768,22 @@ def test_daty_i_czas_ze_strefa_wracaja_dokladnie():
 def test_bajty_wracaja_bez_zmian_nawet_gdy_to_nie_utf8():
     oryginal = bytes(range(256)) + "łódź".encode("cp1250")
     assert _wokol(oryginal) == oryginal
+
+def test_krotka_zaliczek_i_wynik_zestawu_wracaja_z_zagniezdzona_dataclassa():
+    """Okno wysyła zaznaczone zaliczki jedną krotką id, a wynik niesie krotkę `WykonanaZaliczka`. Oba muszą wrócić
+    po drodze zdalnej tym samym typem, inaczej okno dostanie listy albo słownika zamiast dataklasy."""
+    from eliczydlo.uslugi.faktury import WykonanaZaliczka, WynikWykonaniaZaliczki
+
+    wynik = WynikWykonaniaZaliczki(
+        zaliczki=(WykonanaZaliczka(faktura_id=11, numer="ZAL/2026/1", kpir_wpis_id=3, netto=Decimal("500.00")),),
+        netto=Decimal("500.00"),
+        eksport=[],
+    )
+    odtworzony = _wokol(wynik)
+    assert odtworzony == wynik
+    assert type(odtworzony.zaliczki) is tuple and type(odtworzony.zaliczki[0]) is WykonanaZaliczka
+    assert _wokol((11, 12)) == (11, 12) and type(_wokol((11, 12))) is tuple
+
 
 def test_jedna_linia_json_i_polskie_znaki_bez_ucieczek():
     wartosc = "Zażółć\ngęślą\r\njaźń"

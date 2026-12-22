@@ -243,10 +243,21 @@ def test_jpk_kwartalny_caly_miesiac_miesieczny_daje_false(conn):
 def test_jpk_kwartalny_zmiana_metody_w_trakcie_miesiaca_daje_none(conn):
     """Kwartalna do 14.08, miesięczna od 15.08: sierpień ma dni obu metod, więc
     program nie zgaduje (`None`). Stara reguła `kwartalna wygrywa` gubiła wpłatę
-    cicho; teraz wołający odmawia z komunikatem."""
+    cicho; teraz wołający odmawia z komunikatem.
+
+    `zapisz` takiej zmiany dziś nie przyjmuje (`_sprawdz_granice_sasiadow`), więc stan
+    wpisano wprost, tak jak trafił do bazy przed tą regułą. Test sprawdza, że czytanie
+    takiego stanu nadal nie zgaduje."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
             czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
-    _zapisz(conn, obowiazuje_od=date(2026, 8, 15), czestotliwosc_jpk="miesieczna")
+    conn.execute(
+        "INSERT INTO profil_podatkowy (obowiazuje_od, obowiazuje_do, forma_opodatkowania, status_vat, "
+        "czestotliwosc_jpk, kod_urzedu_skarbowego, nazwa_urzedu, adres_urzedu, nip_urzedu, "
+        "wylaczenia_art113, metoda_kasowa, wplaty_ryczaltu, zaliczki_sposob, posrednik_art2pkt25b) "
+        "VALUES ('2026-08-15', NULL, 'liniowy', 'czynny', 'miesieczna', '1435', "
+        "'Urząd Skarbowy Warszawa-Śródmieście', 'ul. Marszałkowska 100/102', NULL, NULL, NULL, "
+        "'miesieczna', NULL, NULL)"
+    )
 
     assert profil.jpk_kwartalny(conn, "2026-08", _OD_DZIALALNOSCI) is None
     # Wrzesień jest już w całości miesięczny: metoda jednoznaczna.
@@ -349,6 +360,37 @@ def test_okres_przed_dzialalnoscia_vat_nie_dotyczy_a_metody_nie_ma(tmp_path, con
     assert profil.jpk_kwartalny(conn, "2026-07", date(2026, 8, 15)) is None
 
 # --- czynny_w_okresie: granice okresu, pierwszy i ostatni dzień włącznie ---
+
+
+def test_zaplanuj_zmiane_metody_kasowej_w_srodku_kwartalu_odmawia(conn):
+    """Metoda kasowa „tak” od 15.05 przy kwartalnym profilu bez niej: art. 21 ust. 1 i 3 ustawy
+    o VAT zmieniają metodę kasową od początku kwartału. Przed poprawką zmiana przechodziła,
+    bo sprawdzano tylko częstotliwość JPK. Wynik wpisany: profil bez zmian."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="metody kasowej.*od pierwszego dnia kwartału"):
+        _zaplanuj(conn, obowiazuje_od=date(2026, 5, 15), czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+    assert [(p.metoda_kasowa, p.obowiazuje_do) for p in profil.lista(conn)] == [(False, None)]
+
+
+def test_zaplanuj_zmiane_metody_kasowej_od_poczatku_kwartalu_przechodzi(conn):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    _zaplanuj(conn, obowiazuje_od=date(2026, 7, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+
+    assert [p.metoda_kasowa for p in profil.lista(conn)] == [True, False]
+
+
+def test_zapisz_po_zamknietym_profilu_pilnuje_granicy_kwartalu(conn):
+    """`zapisz` z datami nie omija granicy: następny profil od 15.05 zmienia częstotliwość
+    kwartalna→miesięczna w środku kwartału, więc odmowa. Ten sam zapis od 1.07 przechodzi."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 5, 14),
+            czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="od pierwszego dnia kwartału"):
+        _zapisz(conn, obowiazuje_od=date(2026, 5, 15), czestotliwosc_jpk="miesieczna")
+    _zapisz(conn, obowiazuje_od=date(2026, 7, 1), czestotliwosc_jpk="miesieczna")
+    assert [p.obowiazuje_od for p in profil.lista(conn)] == [date(2026, 7, 1), date(2026, 1, 1)]
 
 
 def _zaplanuj(conn, **nadpisz):

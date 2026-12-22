@@ -98,7 +98,7 @@
       {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01") }}
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
-      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie") }}
+      {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia") }}
     {% endcall %}
     </details>
   {% endif %}

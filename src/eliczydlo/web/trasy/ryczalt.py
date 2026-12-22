@@ -234,7 +234,7 @@ def post_korekta(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            korekta = polecenia.skoryguj_przychod_ryczalt(
+            korekty = polecenia.skoryguj_przychod_ryczalt(
                 kon.cfg,
                 kon.conn,
                 id_wpisu=_nr_wpisu(nr),
@@ -244,10 +244,7 @@ def post_korekta(
                 data_wpisu=_data_opcjonalna(data_wpisu),
                 kontekst=kon.kontekst("strona: korekta wpisu ryczałtu"),
             )
-            return {
-                "tekst": f"Zapisano korektę nr {korekta.id} wpisu nr {korekta.korygowany_id} "
-                f"na kwotę {formaty.kwota(-korekta.kwota)}."
-            }
+            return {"tekst": uslugi_ryczalt.tekst_korekty(korekty)}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "ryczalt_korekta", token_operacji, wykonaj)
         return _strona(

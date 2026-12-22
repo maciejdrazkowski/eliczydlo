@@ -192,9 +192,9 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('KSEF-ODB-1', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
-                  ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior')
+                  ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior', 'ok')
         """,
         (
             _NIP_DOSTAWCY,
@@ -443,15 +443,13 @@ def test_krok1_podmiot_zalozony_procedura_prowadzi_ksiegi_handlowe(
 def test_krok2_bilans_otwarcia_stawia_kapital_zakladowy_po_stronie_ma(
     spolka_po_pelnym_obiegu: Przebieg,
 ) -> None:
-    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia` +
-    `ksiegi.bilans_otwarcia.kapitaly`.
+    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia`.
 
     Kapitał zakładowy nie ma własnej tabeli i mieć nie będzie — jego
-    kwota JEST saldem konta 800 (`uslugi.ksiegi.kapitaly`)."""
+    kwota JEST saldem konta 800 (`uslugi.ksiegi.saldo_konta`). Kapitał stoi
+    po stronie Ma, więc saldo ze znakiem (plus = Wn) wynosi minus kapitał."""
     przebieg = spolka_po_pelnym_obiegu
-    salda = uslugi_ksiegi.kapitaly(przebieg.conn, na_dzien=_START)
-    kapital = next(s for s in salda if s.konto_numer == "800")
-    assert kapital.saldo == _KAPITAL
+    assert uslugi_ksiegi.saldo_konta(przebieg.conn, konto_numer="800", na_dzien=_START) == -_KAPITAL
 
 # ---------------------------------------------------------------------
 # Krok 3 — faktura sprzedaży: wystawienie, dekret, rejestr VAT, rozrachunek
@@ -1183,6 +1181,17 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--miesiac", _MIESIAC_ODPISU_CLI,
     )
 
+    # Spółka istnieje od 1.01 tego roku, a w programie nie ma deklaracji za poprzedni miesiąc, więc P_39
+    # okresu (nadwyżka do przeniesienia) nie jest znana. Program nie zgaduje: wpisuje ją człowiek z deklaracji
+    # złożonej poza programem. Tu wpis jawny, zero, bo spółka nie miała nadwyżki. Bez tego `jpk v7m` odmawia.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            conn, _OKRES_CLI, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=_NIP_SPOLKI_CLI)
+        )
+    finally:
+        conn.close()
+
     # --- 7. rozliczenie status / skrzynka / pulpit --------------------
     with pytest.MonkeyPatch.context() as zegar:
         zegar.setattr(uslugi_rozliczenie, "_dzis", lambda: _PO_MIESIACU_CLI)
@@ -1227,10 +1236,10 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('KSEF-ODB-CLI-1', 'FZ 1/CLI', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, '12000.00', '2760.00', '14760.00', 'PLN',
-                  'zakup-odbior-cli.xml', 'hash-odbior-cli')
+                  'zakup-odbior-cli.xml', 'hash-odbior-cli', 'ok')
         """,
         (
             _NIP_DOSTAWCY_CLI,

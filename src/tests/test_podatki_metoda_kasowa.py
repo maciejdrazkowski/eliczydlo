@@ -46,13 +46,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _profil(conn, *, czestotliwosc="miesieczna", metoda=False, od=date(2026, 1, 1), status="czynny"):
+def _profil(conn, *, czestotliwosc="miesieczna", metoda=False, od=date(2026, 1, 1), do=None, status="czynny"):
     """Zapis przez walidację profilu. `metoda=None` zostawia NULL tylko dla profilu, który wolno
     zapisać bez odpowiedzi (miesięczny); kwartalny bez odpowiedzi ustawiamy wprost w bazie, jak
     wiersz sprzed migracji 0163, bo walidacja zapisu go nie przepuszcza."""
     pid = profil.zapisz(
         conn,
         obowiazuje_od=od,
+        obowiazuje_do=do,
         forma_opodatkowania="liniowy",
         status_vat=status,
         czestotliwosc_jpk=czestotliwosc,
@@ -336,7 +337,7 @@ def test_zmiana_adresu_w_tym_samym_kwartalnym_rezimie_nie_rodzi_drugiego_zawiado
 def test_pierwsze_wejscie_w_kwartalne_z_miesiecznego_rodzi_zawiadomienie(conn):
     """Miesięczny profil do 31.03.2027, kwartalny bez kasowej od 1.04.2027: zawiadomienie za II kwartał 2027
     wypada 25.05.2027 (wtorek, drugi miesiąc kwartału to maj). Zmiana rejimu musi dalej rodzić termin."""
-    _profil(conn, czestotliwosc="miesieczna", metoda=False, od=date(2027, 1, 1))
+    _profil(conn, czestotliwosc="miesieczna", metoda=False, od=date(2027, 1, 1), do=date(2027, 3, 31))
     _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 4, 1))
     terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
     assert [t.data for t in terminy] == [date(2027, 5, 25)]

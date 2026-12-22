@@ -117,7 +117,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
     w_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
         data_wystawienia=faktura,
-        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 17))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 17))],
     )
     assert w_terminie.wylaczenia == ()
     assert w_terminie.ostrzezenia == ()
@@ -125,7 +125,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
     po_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
         data_wystawienia=faktura,
-        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 18))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 18))],
     )
     assert po_terminie.wylaczenia == ((2026, 12, Decimal("8000")),)
 
@@ -136,7 +136,7 @@ def test_progu_15000_nie_przekracza_dokladnie_15000():
     na_granicy = komunikat_kosztu(
         brutto=Decimal("15000"),
         data_wystawienia=date(2026, 12, 1),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), zlecenie=date(2026, 12, 10), kwota=Decimal("15000"))],
     )
     assert na_granicy.wylaczenia == ()
     assert na_granicy.ostrzezenia == ()
@@ -144,7 +144,7 @@ def test_progu_15000_nie_przekracza_dokladnie_15000():
     ponad = komunikat_kosztu(
         brutto=Decimal("15000.01"),
         data_wystawienia=date(2026, 12, 1),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000.01"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), zlecenie=date(2026, 12, 10), kwota=Decimal("15000.01"))],
     )
     assert ponad.wylaczenia == ((2026, 12, Decimal("15000.01")),)
 
@@ -155,14 +155,14 @@ def test_zaplata_spoza_wykazu_wyklucza_koszt_tylko_dla_faktur_sprzed_2027():
     przed = komunikat_kosztu(
         brutto=Decimal("20000"),
         data_wystawienia=date(2026, 12, 31),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 20), kwota=Decimal("8000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 20), zlecenie=date(2026, 12, 20), kwota=Decimal("8000"))],
     )
     assert przed.wylaczenia == ((2026, 12, Decimal("8000")),)
 
     od_2027 = komunikat_kosztu(
         brutto=Decimal("20000"),
         data_wystawienia=date(2027, 1, 4),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2027, 1, 10), kwota=Decimal("8000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2027, 1, 10), zlecenie=date(2027, 1, 10), kwota=Decimal("8000"))],
     )
     assert od_2027.wylaczenia == ()
     assert len(od_2027.ostrzezenia) == 1

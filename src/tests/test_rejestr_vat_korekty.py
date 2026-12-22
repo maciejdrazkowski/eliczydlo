@@ -30,9 +30,9 @@ def _faktura_zakupu(conn: sqlite3.Connection, *, netto: str, vat: str) -> int:
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
         ) VALUES (?, 'F/1', '1112223344', 'Dostawca Sp. z o.o.', '1122003017',
-                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10', ?, ?, ?, 'PLN', 'x.xml')
+                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10', ?, ?, ?, 'PLN', 'x.xml', 'ok')
         """,
         ("9999999999-20260905-ABCDEF123456-A1", netto, vat,
          str(Decimal(netto) + Decimal(vat))),
@@ -54,7 +54,9 @@ def test_proporcja_80_procent_z_obrotu_daje_odliczenie_800_zl_z_vat_1000(conn):
     assert proporcja == Decimal("0.8")
     faktura_id = _faktura_zakupu(conn, netto="5000.00", vat="1000.00")
     wiersz = _wiersz_zakupu(
-        conn, rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja)
+        conn, rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=proporcja, podstawa_czesciowego="art90"
+    )
     )
     assert wiersz["k_43"] == "800.00"
 

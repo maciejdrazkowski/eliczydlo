@@ -15,6 +15,8 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -422,7 +424,7 @@ def test_vat_nalezny_bez_wplaty_to_zaleglosc_z_kwota_a_wplata_ja_zdejmuje(tmp_pa
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane,
         "zbierz",
-        lambda conn, okres, *, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+        lambda conn, okres, *, cfg, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
     )
 
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=DZIS)
@@ -476,7 +478,7 @@ def test_wyjatek_z_jpk_zbierz_to_nie_sprawdzono_a_nie_zaleglosc_vat(tmp_path, co
         _dra(conn, okres)
     _oplac_wszystko(cfg, conn, ["2026-07", "2026-08", "2026-09"])
 
-    def awaria(conn, okres, *, korekty):
+    def awaria(conn, okres, *, cfg, korekty):
         raise ValueError("rejestr VAT niespójny")
 
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz", awaria)
@@ -590,7 +592,8 @@ def test_cli_zaleglosci_pokazuje_odsetki_i_odmowe_odsetek(tmp_path, capsys, monk
         )
 
     z_odsetkami = uslugi_zaleglosci._z_odsetkami(zaleglosc("10000", date(2026, 11, 20)), date(2026, 12, 21))
-    bez_stawki = uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2026, 2, 20)), date(2026, 3, 20))
+    # Termin przed 8.05.2025: brak okna stawki w rejestrze, więc odsetki to odmowa.
+    bez_stawki = uslugi_zaleglosci._z_odsetkami(zaleglosc("500", date(2025, 5, 6)), date(2026, 3, 20))
     wynik = Zaleglosci(na_dzien=date(2026, 12, 21), pozycje=(z_odsetkami, bez_stawki), nie_sprawdzono=())
     monkeypatch.setattr(uslugi_zaleglosci, "zaleglosci", lambda cfg, conn, *, dzisiaj=None: wynik)
 
@@ -760,12 +763,12 @@ def _rejestr_z_vat_miesiecznym_i_kwartalnym(monkeypatch) -> None:
     monkeypatch.setattr(
         uslugi_zaleglosci.jpk_dane,
         "zbierz",
-        lambda conn, okres, *, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
+        lambda conn, okres, *, cfg, korekty: SimpleNamespace(p_51_do_zaplaty=Decimal("230")),
     )
     monkeypatch.setattr(
         uslugi_zaleglosci.jpk_dane,
         "zbierz_kwartal",
-        lambda conn, okres, *, korekty: SimpleNamespace(
+        lambda conn, okres, *, cfg, korekty: SimpleNamespace(
             kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("500"))
         ),
     )
@@ -838,7 +841,7 @@ def test_kwartal_wyjatek_przy_liczeniu_wplaty_to_nie_sprawdzono_nie_zaleglosc(
     cfg = _cfg(tmp_path)
     _zasiej_kwartal_bez_wplat(cfg, conn)
 
-    def uszkodzony_rejestr(conn, okres, *, korekty):
+    def uszkodzony_rejestr(conn, okres, *, cfg, korekty):
         raise RuntimeError("uszkodzony rejestr")
 
     monkeypatch.setattr(uslugi_zaleglosci.jpk_dane, "zbierz_kwartal", uszkodzony_rejestr)
@@ -1585,6 +1588,29 @@ def test_dra_wlasciciela_za_miesiace_zawieszenia_w_calosci_nie_jest_zalegla(tmp_
     zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert zlozenia & {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} == set()
     assert "2026-12" in zlozenia
+
+
+def test_odmowa_obnizenia_w_kwartale_idzie_do_nie_sprawdzono(tmp_path, conn, monkeypatch):
+    """Odmowa `nalezny_vat_po_obnizeniu` za kwartał (obniżenie nie zgadza się z P_51) wyrzucała wyjątek poza `try`,
+    więc cała lista zaległości padła. Okres ma trafić do `nie_sprawdzono` jak w gałęzi miesięcznej, a reszta listy zostaje."""
+    cfg = _cfg(tmp_path)
+    monkeypatch.setattr(podatki_profil, "jpk_dotyczy_okresu", lambda *_a, **_k: True)
+    monkeypatch.setattr(podatki_profil, "jpk_kwartalny", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        jpk_dane,
+        "zbierz_kwartal",
+        lambda *_a, **_k: SimpleNamespace(kwartal_dane=SimpleNamespace(p_51_do_zaplaty=Decimal("0"))),
+    )
+
+    def odmowa_obnizenia(*_a, **_k):
+        raise NieprawidloweDaneError("obniżenie nieaktualne", kod="jpk.obnizenie_nieaktualne")
+
+    monkeypatch.setattr(jpk_dane, "nalezny_vat_po_obnizeniu", odmowa_obnizenia)
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 10))
+
+    assert "2026-09" in [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "wpłata VAT"]
+    assert [z for z in wynik.pozycje if z.obowiazek == "JPK_V7K" and z.okres == "2026-09"]
 
 
 def _cfg_jdg_2026(tmp_path) -> Konfiguracja:

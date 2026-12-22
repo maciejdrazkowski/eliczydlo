@@ -97,6 +97,7 @@ def _dzielo(cfg, conn, dzielo_na_rzecz_pracodawcy: bool | None = False) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
+        naleznosc_umowy_tekst="5000,00",
     )
 
 
@@ -123,7 +124,7 @@ def test_dzielo_bez_tytulu_przechodzi_zatwierdzenie_i_nie_trafia_do_dra(jdg, rej
     lista = _lista(cfg, conn)
     pozycja = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst_testowy("pozycja"), lista_id=lista, umowa_id=umowa, brutto_tekst="5000"
-    )
+    ).id
     _zatwierdz(cfg, conn, lista)
 
     assert uslugi_place.odczytaj_liste_plac(conn, lista).status == "zatwierdzona"
@@ -245,6 +246,7 @@ def test_zatwierdzenie_odmawia_gdy_wykonawca_wskaze_pracodawce_po_pozycji(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=True,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )
@@ -282,6 +284,7 @@ def test_dzielo_sprzed_migracji_bez_odpowiedzi_odmawia_liste_z_poleceniem(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
         pit2_platnikow=1,
         wniosek_31c=False,
     )

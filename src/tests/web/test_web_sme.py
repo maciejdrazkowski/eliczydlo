@@ -24,7 +24,8 @@ from tests.web.test_web_faktury_sprzedaz_kreator import (
 ADRES = "/sme"
 NUMER_EX = "PL123456EX"
 # Nabywca z DE z numerem VAT UE: usługa i WDT są opodatkowane w DE, więc zwolnienie SME w DE dotyczy tej sprzedaży.
-_NABYWCA_DE = {"nabywca_kod_kraju": "DE", "nabywca_rodzaj_id": "vat_ue", "vat_ue_posrednik": "nie", "nabywca_nip": "123456789"}
+# Bez `vat_ue_posrednik`: pole dotyczy wyłącznie faktury WDT (stawka „0 WDT”), a ta faktura ma stawkę `zw`.
+_NABYWCA_DE = {"nabywca_kod_kraju": "DE", "nabywca_rodzaj_id": "vat_ue", "nabywca_nip": "123456789"}
 
 
 def _zasiej_zwolnienie(ustawienia, baza_ksiegowa) -> None:

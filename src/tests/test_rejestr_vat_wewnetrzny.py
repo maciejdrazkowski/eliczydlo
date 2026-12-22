@@ -145,18 +145,55 @@ def test_prezent_15_zl_poza_ewidencja_daje_zero(conn):
     assert okres.k_20 == Decimal("0")
 
 
-def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(conn):
-    """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone.
-    Kolejny 1 zł daje 101 zł, więc ten dokument rodzi VAT: 1,00 × 23 % = 0,23 zł."""
+def test_prezent_ponad_roczny_limit_odmawia_i_wskazuje_wczesniejsze(conn):
+    """60 zł + 40 zł = 100 zł: w granicy z art. 7 ust. 4 pkt 1, więc oba wyłączone. Kolejny 1 zł daje 101 zł:
+    przepis nie wyłącza wtedy żadnego z tych prezentów. Dwa wcześniejsze są w rejestrze bez VAT, więc program
+    odmawia i wskazuje je (razem 101,00 zł, nie 1,00 zł × 23 % = 0,23 zł), a nic nie zapisuje."""
     kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     pierwszy = _zapisz(conn, wartosc="60,00", **kw)
     drugi = _zapisz(conn, wartosc="40,00", **kw)
-    trzeci = _zapisz(conn, wartosc="1,00", **kw)
-
     assert pierwszy.powod_braku_vat is not None
     assert drugi.powod_braku_vat is not None
-    assert trzeci.powod_braku_vat is None
-    assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="1,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{pierwszy.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert f"{drugi.dowod} z 2026-12-10 (40.00 zł)" in komunikat
+    assert "razem dadzą 101.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_odmowa_limitu_podaje_daty_zdarzen_i_droge_z_korekta_jpk(conn):
+    """N3: odmowa pokazuje datę zdarzenia przy każdym wskazanym numerze, każe wpisać ponownie z tą samą datą zdarzenia
+    co anulowany dokument (art. 19a ust. 1 ustawy o VAT) i wskazuje korektę JPK za okres, który już złożono. Ręcznie:
+    60 zł z 10.12.2026 i 40 zł z 11.12.2026, razem 100 zł; kolejny 1 zł daje 101 zł, więc odmowa wskazuje oba."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", data_zdarzenia="2026-12-11", **kw)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="1,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{pierwszy.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert f"{drugi.dowod} z 2026-12-11 (40.00 zł)" in komunikat
+    assert "z tą samą datą zdarzenia co anulowany dokument (art. 19a ust. 1 ustawy o VAT)" in komunikat
+    assert "Jeśli JPK za ten okres jest już złożony, złóż jego korektę." in komunikat
+
+
+def test_nazwa_osoby_liczy_sie_bez_wzgledu_na_wielkosc_liter_i_odstepy(conn):
+    """„Anna Nowak” 60 zł i „  anna   NOWAK ” 40 zł to jedna osoba: razem 100 zł, oba wyłączone. Kolejny 1 zł
+    dla „ANNA NOWAK” przekracza limit, więc odmowa. Przy porównaniu dokładnym każdy zapis miałby osobny limit."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, nazwa_odbiorcy="Anna Nowak", wartosc="60,00", **kw)
+    drugi = _zapisz(conn, nazwa_odbiorcy="  anna   NOWAK ", wartosc="40,00", **kw)
+    assert pierwszy.powod_braku_vat is not None
+    assert drugi.powod_braku_vat is not None
+
+    with pytest.raises(NieprawidloweDaneError):
+        _zapisz(conn, nazwa_odbiorcy="ANNA NOWAK", wartosc="1,00", **kw)
 
 
 def _anuluj(conn, dowod: str, powod: str = "pomyłka przy wpisie") -> str:
@@ -357,6 +394,13 @@ def test_prawo_do_odliczenia_dla_uslugi_jest_odmowa(conn):
         _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="23", odliczenie="tak")
 
 
+def test_wartosc_z_trzecim_miejscem_po_przecinku_jest_odmowa_bez_zapisu(conn):
+    # 500,005 zł × 23 % = 115,00115 zł. Bez odmowy K_19 = 500.005, a JPK_V7M odrzuciłby miesiąc (TKwotowy).
+    with pytest.raises(NieprawidloweDaneError, match="dwa miejsca"):
+        _zapisz(conn, rodzaj="przekazanie", wartosc="500,005", stawka="23", odliczenie="tak")
+    assert _liczba_wierszy(conn) == 0
+
+
 def test_stawka_spoza_listy_jest_odmowa(conn):
     with pytest.raises(NieprawidloweDaneError, match="Stawka"):
         _zapisz(conn, rodzaj="usluga", wartosc="200,00", stawka="0")
@@ -486,3 +530,100 @@ def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, ca
 
     assert main(argv + ["dokument-wewnetrzny-anuluj", "--numer", "WEW/2026/0001", "--powod", "drugi raz"]) == 1
     assert "ju\u017c anulowany" in capsys.readouterr().out
+
+
+def test_przekazanie_ponad_limit_przy_zwolnionym_prezencie_jest_odmowa_z_lista(conn):
+    """N2: prezent 60 zł w ewidencji jest zwolniony (w limicie). Przekazanie 50 zł z pełnym odliczeniem podnosi
+    sumę tej osoby do 110 zł ponad 100 zł, więc przepis nie wyłącza prezentu 60 zł. Program odmawia tak samo jak
+    przy prezencie: wskazuje 60 zł i niczego nie zapisuje. Przed poprawką przekazanie 50 zł przechodziło z VAT 11,50 zł,
+    a 60 zł zostawało bez VAT, czyli brakowało 13,80 zł (60 × 23 %). Droga z komunikatu działa do końca: po anulowaniu
+    prezentu i wpisaniu 60 zł jako przekazanie 50 zł ma już VAT 11,50 zł, bo zwolnionych nie ma."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    zwolniony = _zapisz(conn, wartosc="60,00", **kw)
+    assert zwolniony.powod_braku_vat is not None
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+
+    komunikat = str(blad.value)
+    assert f"{zwolniony.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert "razem dadzą 110.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 1
+
+    _anuluj(conn, zwolniony.dowod)
+    _zapisz(conn, rodzaj="przekazanie", wartosc="60,00", stawka="23", odliczenie="tak")
+    po_rozliczeniu = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+    assert po_rozliczeniu.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+
+
+def test_przekazanie_z_vat_nie_wchodzi_do_odmowy_prezentu(conn):
+    """Przekazanie 30 zł z VAT mieści się w sumie 90 zł, więc dostaje VAT 6,90 zł. Kolejny prezent 20 zł daje 110 zł:
+    odmowa wskazuje tylko zwolnione 60 zł, nie przekazanie z VAT."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    zwolniony = _zapisz(conn, wartosc="60,00", **kw)
+    przekazanie = _zapisz(conn, rodzaj="przekazanie", wartosc="30,00", stawka="23", odliczenie="tak")
+    assert przekazanie.kwoty == {"k_19": Decimal("30.00"), "k_20": Decimal("6.90")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="20,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{zwolniony.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert przekazanie.dowod not in komunikat
+    assert "razem dadzą 110.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_przekazanie_ponad_limit_bez_zwolnionych_dostaje_vat(conn):
+    """Samo przekazanie 150 zł nie jest prezentem i nie ma zwolnień do cofnięcia: VAT 150 × 23 % = 34,50 zł, bez odmowy."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="150,00", stawka="23", odliczenie="tak")
+    assert wynik.kwoty == {"k_19": Decimal("150.00"), "k_20": Decimal("34.50")}
+
+
+def test_po_rozliczeniu_zwolnionych_kolejny_prezent_dostaje_vat(conn):
+    """A1 i A2: droga z komunikatu do końca. 60 zł zwolnione, 50 zł odmowa (60 + 50 = 110 zł). Po anulowaniu 60 zł
+    i wpisaniu 60 zł i 50 zł jako przekazanie z VAT: 60 × 23 % = 13,80 zł, 50 × 23 % = 11,50 zł. Prezent 40 zł:
+    razem 150 zł, zwolnionych nie ma, więc VAT 40 × 23 % = 9,20 zł. Okres: K_19 150,00, K_20 34,50 (13,80 + 11,50 + 9,20)."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    with pytest.raises(NieprawidloweDaneError, match="razem dadzą 110.00 zł"):
+        _zapisz(conn, wartosc="50,00", **kw)
+
+    _anuluj(conn, pierwszy.dowod)
+    przekazany_60 = _zapisz(conn, rodzaj="przekazanie", wartosc="60,00", stawka="23", odliczenie="tak")
+    przekazany_50 = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+    assert przekazany_60.kwoty == {"k_19": Decimal("60.00"), "k_20": Decimal("13.80")}
+    assert przekazany_50.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+
+    kolejny = _zapisz(conn, wartosc="40,00", **kw)
+
+    assert kolejny.powod_braku_vat is None
+    assert kolejny.kwoty == {"k_19": Decimal("40.00"), "k_20": Decimal("9.20")}
+    okres = dane.zbierz(conn, _OKRES)
+    assert okres.k_19 == Decimal("150.00")
+    assert okres.k_20 == Decimal("34.50")
+
+
+def test_prezent_z_vat_nie_jest_wskazywany_jako_zwolniony(conn):
+    """A2: prezent 150 zł w ewidencji sam przekracza 100 zł, więc ma VAT: 150 × 23 % = 34,50 zł. Nie jest zwolnieniem.
+    Następny prezent 10 zł nie dostaje odmowy: suma 160 zł, ale zwolnionych nie ma. VAT 10 × 23 % = 2,30 zł.
+    Przed poprawką odmowa wskazywała 150 zł jako zapisane bez VAT."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="150,00", **kw)
+    assert pierwszy.kwoty == {"k_19": Decimal("150.00"), "k_20": Decimal("34.50")}
+
+    drugi = _zapisz(conn, wartosc="10,00", **kw)
+
+    assert drugi.kwoty == {"k_19": Decimal("10.00"), "k_20": Decimal("2.30")}
+
+
+def test_prezent_bez_prawa_do_odliczenia_nie_liczy_sie_do_limitu(conn):
+    """A2: prezent 150 zł w ewidencji bez prawa do odliczenia nie rodzi VAT i nie jest zwolnieniem z limitu.
+    Prezent 10 zł tej samej osoby: suma z prawem do odliczenia to 10 zł, więc zwolnienie z art. 7 ust. 4 pkt 1,
+    bez odmowy i bez VAT."""
+    _zapisz(conn, wartosc="150,00", rodzaj="prezent", stawka="23", ilosc="1", odliczenie="nie", ewidencja="tak")
+
+    drugi = _zapisz(conn, wartosc="10,00", rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+
+    assert drugi.kwoty == {}
+    assert "art. 7 ust. 4 pkt 1" in drugi.powod_braku_vat

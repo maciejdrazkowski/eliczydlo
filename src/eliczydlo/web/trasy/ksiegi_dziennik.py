@@ -86,6 +86,7 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
             "token_storno": operacje.nowy_token(),
             "token_bilans": operacje.nowy_token(),
             "token_stawka": operacje.nowy_token(),
+            "token_dowod": operacje.nowy_token(),
             "wybory_dowodu": tuple((typ, typ) for typ in polecenia.TYPY_DOWODU_DEKRETU),
             "numery_pozycji": range(1, LICZBA_POZYCJI + 1),
         },
@@ -198,6 +199,48 @@ def storno(
         EKRAN,
         operacja="ksiegi_dziennik_storno",
         tytul="Storno dekretu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dowod")
+def uzupelnij_dowod(
+    request: Request,
+    token_operacji: str = Form(""),
+    dekret: str = Form(""),
+    numer_dowodu: str = Form(""),
+    data_dowodu_tekst: str = Form(""),
+    typ_dowodu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "ID dekretu": dekret,
+                "numer dowodu": numer_dowodu,
+                "data dowodu": data_dowodu_tekst,
+                "typ dowodu": typ_dowodu,
+            }
+        )
+        polecenia.uzupelnij_dowod_dekretu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: uzupelnienie dowodu dekretu {dekret.strip()}"),
+            dekret_id_tekst=dekret,
+            numer_dowodu=numer_dowodu,
+            data_dowodu_tekst=data_dowodu_tekst,
+            typ_dowodu=typ_dowodu,
+        )
+        return f"Dowód dekretu {dekret.strip()} uzupełniony. Kwoty i konta bez zmian."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_dowod",
+        tytul="Uzupełnij dowód dekretu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

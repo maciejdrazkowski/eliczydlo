@@ -91,8 +91,8 @@ def _faktura(
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
-            netto, vat, brutto, waluta, sciezka_xml, zrodlo
-        ) VALUES (?, ?, ?, ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup.xml', ?)
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
+        ) VALUES (?, ?, ?, ?, '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup.xml', ?, 'ok')
         """,
         (
             nr,
@@ -121,6 +121,7 @@ def _ksieguj(
     kolumna: str = "13",
     odliczenie: str = "pelne",
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek: bool = False,
     miesiac: str = "2026-08",
 ) -> uslugi_kpir.WynikZaksiegowaniaZakupu:
@@ -133,6 +134,7 @@ def _ksieguj(
         kolumna_kosztu=kolumna,
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         srodek_trwaly=srodek,
     )
 
@@ -221,7 +223,15 @@ def test_prog_liczy_sie_od_wartosci_poczatkowej_z_vat_nieodliczonym(
     conn, cfg, netto, vat, odliczenie, proporcja, kol13
 ):
     f = _faktura(conn, nr="P1", netto=netto, vat=vat)
-    _ksieguj(conn, cfg, f, odliczenie=odliczenie, proporcja=proporcja, srodek=True)
+    _ksieguj(
+        conn,
+        cfg,
+        f,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        podstawa_czesciowego="pojazd_86a" if odliczenie == "czesciowe" else None,
+        srodek=True,
+    )
     assert _kolumny(conn, f)["13"] == Decimal(kol13)
 
 
@@ -362,7 +372,9 @@ def test_zdarzenie_dziennika_ma_netto_w_kwota_a_koszt_osobno(conn, cfg):
 def test_srodek_czesciowe_bez_proporcji_odmawia_bez_wpisu(conn, cfg):
     f = _faktura(conn, nr="P5", netto="12300.00", vat="2829.00")
     with pytest.raises(NieprawidloweDaneError):
-        _ksieguj(conn, cfg, f, odliczenie="czesciowe", proporcja=None, srodek=True)
+        _ksieguj(
+            conn, cfg, f, odliczenie="czesciowe", proporcja=None, podstawa_czesciowego="pojazd_86a", srodek=True
+        )
     liczba = conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
     ).fetchone()[0]
@@ -540,6 +552,18 @@ def test_faktura_nie_moze_miec_dwoch_srodkow(conn, cfg):
         _przyjmij_z_faktura(conn, cfg, f, "13000.00", date(2026, 8, 7))
     assert blad.value.kod == "kpir.faktura_juz_przypisana_srodkowi"
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 1
+
+
+def test_przyjecie_srodka_z_faktury_w_kwarantannie_xsd_odmawia(conn, cfg):
+    """Od przyjętego środka idą odpisy do KPiR, więc faktura z błędem XSD nie może go założyć."""
+    f = _faktura(conn, nr="SK13", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = ?", (f,))
+    conn.commit()
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przyjmij_z_faktura(conn, cfg, f, "12300.00", date(2026, 8, 6))
+    assert blad.value.kod == "faktury.faktura_zakupu_xsd"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
 def test_przyjecie_z_faktura_bez_flagi_srodka_odmawia(conn, cfg):

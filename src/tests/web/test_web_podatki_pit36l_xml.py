@@ -243,6 +243,7 @@ def test_strata_z_lat_ubieglych_odliczona_w_zeznaniu_jest_w_pliku_i_na_stronie(
         rok_powstania=2025,
         kwota="100000,00",
         odliczono_przed="0",
+        jednorazowe_przed_programem="nie",
         uwagi=None,
         kontekst=kontekst(),
     )

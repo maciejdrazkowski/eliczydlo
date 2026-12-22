@@ -188,7 +188,7 @@ def test_dziennik_i_obroty_pokazuja_okres_z_zapytania(klient, konto, csrf_sesji,
 
     MUTACJA-DOWOD: w `web/trasy/ksiegi_dziennik.py::dziennik` zastąp `okres_id=okres_id_z_napisu(okres_id)`
     przez brak argumentu — asercja o dekretach 2027 jest czerwona."""
-    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip, rok=2027)
     kontekst = _kontekst(ustawienia)
     uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa,

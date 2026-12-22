@@ -324,6 +324,39 @@ def test_brak_jpk_u_kwartalnika_nazywa_tylko_polecenie_v7k(conn: sqlite3.Connect
     assert "jpk v7m" not in braki[0]
 
 
+def test_odrzucona_i_robocza_nie_wchodza_do_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura odrzucona przez KSeF i robocza maja pliki na dysku, ale nie ida do teki: faktura
+    zastepcza niesie ten sam przychod. Przed poprawka obie trafialy do ZIP-a, a braki byly puste."""
+    for numer, status, nr in (("FV/2026/12/7", "odrzucona", 7), ("FV/2026/12/8", "robocza", 8)):
+        xml = _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.xml", b"<FA3>x</FA3>")
+        pdf = _plik_faktury(tmp_path, f"{numer.replace('/', '_')}.pdf", b"%PDF-1.4")
+        conn.execute(
+            """
+            INSERT INTO faktura_sprzedazy
+                (numer, rok, nr_w_roku, data_wystawienia, nabywca_nip, nabywca_nazwa,
+                 nabywca_adres, netto, vat, brutto, status, sciezka_xml, sciezka_pdf)
+            VALUES (?, 2026, ?, '2026-12-19', '2222222222', 'Nabywca Trzecia',
+                    'ul. Testowa 3', '100.00', '23.00', '123.00', ?, ?, ?)
+            """,
+            (numer, nr, status, xml, pdf),
+        )
+    conn.commit()
+
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+
+    assert len(wynik.braki) == 2
+    assert any("FV/2026/12/7" in brak and "odrzucona" in brak for brak in wynik.braki)
+    assert any("FV/2026/12/8" in brak and "robocza" in brak for brak in wynik.braki)
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        nazwy = teka.namelist()
+    assert not any("FV_2026_12_7" in n or "FV_2026_12_8" in n for n in nazwy)
+    assert "faktury/FV_2026_12_1.pdf" in nazwy
+
+
 def test_zakup_bez_pliku_xml_wpada_do_brakow(
     conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
 ) -> None:

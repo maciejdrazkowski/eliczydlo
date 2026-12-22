@@ -213,13 +213,16 @@ def odnotuj_zlozenie(
             )
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_odnotuj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "wysylki_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     # Po sukcesie token zostaje zużyty: formularz trzyma stary, więc drugie kliknięcie to powtórka, a nie drugi
     # wpis. Strona przeładowuje się po sukcesie (`odswiez_widok`), więc kolejne złożenie idzie nowym tokenem z GET.
-    # Po odmowie token jest zamknięty wynikiem odmowy, więc dostaje nowy, żeby poprawione wysłanie się udało.
-    odnow = {"id": "tok-odnotuj", "token": operacje.nowy_token()} if stan != "w_toku" and "blad" in wynik else None
+    # Po odmowie formularz dostaje nowy token, żeby poprawione wysłanie się udało także wtedy, gdy stary został
+    # zamknięty (odmowa `BazaError`, błąd programu).
     return odpowiedz_wyniku(
-        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True, odnow=odnow
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+        odnow_token="tok-odnotuj" if "blad" in wynik else "",
     )
 
 
@@ -257,11 +260,13 @@ def zmien_status_zlozenia(
             )
             return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "wysylki_zmien_status", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "wysylki_zmien_status", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     # Ta sama reguła co przy odnotowaniu: po sukcesie token zostaje zużyty, więc drugie kliknięcie nie zapisuje
     # drugiej zmiany do dziennika; strona przeładowuje się (`odswiez_widok`), więc kolejna zmiana idzie nowym tokenem
     # z GET. Po odmowie token się odnawia.
-    odnow = {"id": "tok-status", "token": operacje.nowy_token()} if stan != "w_toku" and "blad" in wynik else None
     return odpowiedz_wyniku(
-        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True, odnow=odnow
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+        odnow_token="tok-status" if "blad" in wynik else "",
     )
