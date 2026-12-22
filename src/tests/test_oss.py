@@ -333,6 +333,24 @@ def test_dostawa_z_wczesniejsza_data_nie_przesuwa_progu_po_cichu(cfg_i_baza):
     sprzedaz.sprawdz_sprzedaz(conn, mala)
 
 
+def test_przesuniecie_progu_po_zakonczeniu_rejestracji_liczy_rejestracje_z_dnia_faktury(cfg_i_baza):
+    """Rejestracja od 1.01.2027 zakończona 1.02.2027, bez sprzedaży w procedurze, więc bez wiążącego wyboru.
+    Krajowo 31.03 na 40 000 zł, potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł > 42 000 zł.
+    Faktura z 31.03 nie jest w rejestracji, więc to próg ją przesuwa i program odmawia. Początek zakończonego
+    okresu uznany za trwającą rejestrację przepuściłby tę dostawę bez słowa."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "FV/2027/1 z 2027-03-31" in str(blad.value)
+
+
 def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_baza):
     """Krajowo 31.03 na 40 000 zł (pod progiem), potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł.
     Bez potwierdzenia odmowa wymienia fakturę z 31.03. Po potwierdzeniu dostawa zapisuje się i zostaje krajowa;
