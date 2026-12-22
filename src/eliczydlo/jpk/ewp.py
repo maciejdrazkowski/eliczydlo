@@ -7,8 +7,8 @@ dwa wywołania z tymi samymi danymi dają ten sam bajt w bajt.
 Walidacja wobec schematu MF jest osobnym krokiem (`waliduj`) i wołana jest przed
 zapisem pliku: XML niewalidujący się nie wychodzi z programu.
 
-Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10
-(uwagi) są opcjonalne w schemacie i tu nie są wypełniane.
+Pola K_5 (numer KSeF) i K_6-K_7 (kraj i identyfikator kontrahenta) są opcjonalne w schemacie
+i wypełniane z deklaracji wpisu, gdy ta jest ustawiona. K_10 (uwagi) nie jest wypełniane.
 
 Korekta ewidencji to wiersz z ujemnym K_8 (K_4 niesie numer dowodu korekty). Schemat
 TKwotowy tego nie zabrania. Cel złożenia (`CelZlozenia`) wybiera wołający.
