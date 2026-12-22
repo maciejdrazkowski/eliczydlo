@@ -1743,6 +1743,10 @@ def test_platnosci_po_koncu_marzec_ryczalt_kwartalny_bez_pit_i_skladek(tmp_path,
     assert zestawienie.wiersze[1].nalezne.kwota == Decimal("510")
     assert zestawienie.wiersze[1].wplacone == Decimal("500")
 
+    rezerwa = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 15))
+    assert rezerwa.pit.kwota == Decimal("510")
+    assert rezerwa.zdrowotna.status == "nie_dotyczy"
+
 
 def test_zakladka_platnosci_po_koncu_pokazuje_pit_i_vat_kwartalny_bez_zdrowotnej(tmp_path, conn):
     """Zakładka Płatności ekranu Podatki za marzec po zakończeniu: PIT kwartalny 190,00 zł i VAT kwartalny 230,00 zł
