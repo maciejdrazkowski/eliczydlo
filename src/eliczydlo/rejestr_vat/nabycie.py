@@ -696,12 +696,14 @@ def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
 
 
 def wywoz_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool, dla_jpk: bool = True
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
-    """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
+    """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz uwagi o pozycjach do potwierdzenia.
 
-    Dostawa, której pozycja wypada ze stawką krajową bez wpisanej stawki, nie wchodzi do JPK. Odmowa dotyczy
-    całej dostawy (faktury), a komunikat podaje pozycje do uzupełnienia.
+    Dostawa, która za `okres` wchodzi ze stawką krajową, a stawki dla pozycji nie ma, to odmowa okresu
+    (`NieprawidloweDaneError`) z numerem dokumentu i poleceniem uzupełnienia, jak przy przemieszczeniach
+    (art. 42 ust. 12 ustawy o VAT). Nie pomija się jej po cichu, bo to zaniżałoby podatek. `dla_jpk=False`
+    dla VAT-UE: informacja VAT-UE nie niesie stawki krajowej, więc taka dostawa w niej nie wchodzi i nie odmawia.
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
@@ -723,10 +725,19 @@ def wywoz_do_okresu(
                 continue
             pozycje = _pozycje_wywozu(conn, w["faktura_sprzedazy_id"], rodzaj)
             bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
+            if bez_stawki:
+                if dla_jpk:
+                    raise NieprawidloweDaneError(
+                        f"Za {okres} nie można złożyć JPK: "
+                        f"{_zdanie_brak_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
+                        f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}.",
+                        kod="rejestr_vat.stawka_krajowa_okres",
+                    )
+                continue
             do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
-            if bez_stawki or do_potwierdzenia:
+            if do_potwierdzenia:
                 odmowy.append(
-                    f"{_zdanie_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki, do_potwierdzenia)} "
+                    f"{_zdanie_potwierdzenia(w['dowod_sprzedazy'], rodzaj, okres, do_potwierdzenia)} "
                     f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
                 )
                 continue
@@ -880,19 +891,6 @@ def _zdanie_potwierdzenia(
         f"Faktura {numer} ({rodzaj}) ma stawkę krajową przeniesioną z jednej stawki faktury na kilka pozycji: "
         f"{_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do JPK za {okres}, dopóki jej nie potwierdzisz."
     )
-
-
-def _zdanie_stawki(
-    numer: str,
-    rodzaj: str,
-    okres: str,
-    bez_stawki: list[_PozycjaWywozu],
-    do_potwierdzenia: list[_PozycjaWywozu],
-) -> str:
-    """Odmowa JPK dla dostawy, której stawka krajowa nie jest kompletna albo nie jest potwierdzona."""
-    if bez_stawki:
-        return _zdanie_brak_stawki(numer, rodzaj, okres, bez_stawki)
-    return _zdanie_potwierdzenia(numer, rodzaj, okres, do_potwierdzenia)
 
 
 @dataclass(frozen=True)

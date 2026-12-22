@@ -990,8 +990,8 @@ def test_podglad_upo_z_pliku_uzytkownika(
 
 
 def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):
-    """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
-    w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
+    """WDT bez dowodu i bez stawki krajowej wchodzi za okres ze stawką krajową: JPK za ten okres odmawia z numerem
+    dokumentu i poleceniem uzupełnienia, zamiast pominąć dostawę po cichu."""
     cfg, watek = watek_z_profilem
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
@@ -1013,15 +1013,16 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
     # Dostawa z października bez dowodu wypada w grudniu (art. 42 ust. 12 pkt 2): tam bez stawki.
     _pokaz_okres(qtbot, ekran, "2026-12")
     komunikaty: list[str] = []
-    monkeypatch.setattr(
-        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
-        lambda *a, **k: komunikaty.append(a[2]),
-    )
+    for metoda in ("information", "warning", "critical"):
+        monkeypatch.setattr(
+            f"eliczydlo.gui.screens.vat_jpk.QMessageBox.{metoda}",
+            lambda *a, **k: komunikaty.append(a[2]),
+        )
     with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
         ekran._przycisk_generuj_v7m.click()
 
     assert any(
-        "Pozycje poza JPK" in tekst and "rejestr-vat stawka-krajowa" in tekst for tekst in komunikaty
+        "nie można złożyć JPK" in tekst and "rejestr-vat stawka-krajowa" in tekst for tekst in komunikaty
     )
 
 

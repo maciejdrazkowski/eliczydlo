@@ -39,11 +39,13 @@ JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status 
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
 
-Dostawa, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
-stawki krajowej), nie znika po cichu: `jpk v7m`, `jpk v7k`, okno i strona
-wypisują ją razem z treścią odmowy (`DaneOkresuJPK.odmowy_pozycji`). Plik zapisuje się bez
-tej dostawy, bo reszta JPK powstaje. Strona nie daje pobrania, gdy są takie pozycje: pokazuje
-ścieżkę zapisanego pliku i pozycje.
+WDT albo eksport (z faktury albo z przemieszczenia), który za okres wchodzi ze stawką krajową bez wpisanej
+stawki, to odmowa całego okresu: JPK za ten okres nie powstaje, a komunikat podaje numer dokumentu i polecenie
+`rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Nie pomija się jej po
+cichu, bo zaniżyłoby to podatek (art. 42 ust. 12 ustawy o VAT). `DaneOkresuJPK.odmowy_pozycji` zostaje dla uwag,
+które nie blokują pliku: pozycji ze stawką do potwierdzenia (migracja 0285) i ostrzeżeń o WDT z przemieszczeń
+(`jpk v7m`, `jpk v7k`, okno i strona wypisują je razem z zapisanym plikiem). Strona nie daje pobrania, gdy są takie
+pozycje: pokazuje ścieżkę zapisanego pliku i pozycje.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 

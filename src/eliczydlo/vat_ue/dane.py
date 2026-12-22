@@ -92,8 +92,9 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
+    # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu (to robi JPK).
     wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
+        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres), dla_jpk=False
     )
     wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w

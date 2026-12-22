@@ -378,18 +378,26 @@ def test_wdt_bez_dowodu_wykazany_ze_stawka_krajowa(cfg_i_baza):
     assert pola["P_20"] == "230"
 
 
-def test_wdt_bez_stawki_krajowej_odmawia_tylko_pozycji(cfg_i_baza):
-    cfg, conn = cfg_i_baza
-    _wdt_wrzesien(conn)
+def test_wdt_bez_stawki_krajowej_odmawia_okresu_z_numerem_i_komenda(cfg_i_baza):
+    # WDT 1000,00 z 15.09.2026 bez dowodu wchodzi ze stawką krajową za listopad (art. 42 ust. 12 pkt 2).
+    # Bez stawki JPK za listopad nie powstaje: dostawa nie znika po cichu, bo zaniżyłoby to podatek.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
     _faktura(conn, 2, data="2026-11-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
+    numer = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="rejestr-vat stawka-krajowa --faktura") as blad:
+        jpk_dane.zbierz(conn, "2026-11")
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_okres"
+    assert numer in str(blad.value)
+    # VAT-UE za listopad nie niesie stawki krajowej, więc tam brak stawki nie odmawia.
+    assert vat_dane.zbierz(conn, "2026-11") is not None
+    # Stawka 23 % dla pozycji: listopad to dostawa 1000,00 (VAT 230,00) i sprzedaż 500,00 (VAT 115,00).
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
     dane = jpk_dane.zbierz(conn, "2026-11")
-    # Pozostała sprzedaż za listopad wchodzi do JPK; odmowa dotyczy tylko WDT bez stawki.
-    assert dane.k_19 == Decimal("500.00")
-    assert len(dane.odmowy_pozycji) == 1
-    assert "rejestr-vat stawka-krajowa" in dane.odmowy_pozycji[0]
-    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-11", Decimal("0"))
-    pola = _pola_xml(v7m.generuj(conn, cfg, "2026-11", data_wytworzenia=_WYTWORZONO).xml_bytes)
-    assert pola["P_19"] == "500"
+    assert (dane.k_19, dane.k_20) == (Decimal("1500.00"), Decimal("345.00"))
+    assert dane.odmowy_pozycji == ()
 
 
 def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
