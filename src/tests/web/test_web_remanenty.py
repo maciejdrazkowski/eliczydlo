@@ -19,6 +19,7 @@ warunek `z_arkusza != pozycja.wartosc` zamieniony na `False` → czerwony
 
 from __future__ import annotations
 
+import csv
 from datetime import date
 from decimal import Decimal
 
@@ -125,12 +126,22 @@ def test_zapis_remanentu_poczatkowego_zostawia_wiersze_dziennik_i_eksport(klient
     assert odp.status_code == 200, odp.text
     assert "zapisany (2 pozycji, 38,50 zł)" in odp.text
     assert [(t, r, str(w)) for t, r, w in _remanenty(baza_ksiegowa)] == [("poczatkowy", ROK, "38.50")]
-    pozycje = [tuple(w) for w in baza_ksiegowa.execute("SELECT lp, nazwa, ilosc, jm FROM pozycja_remanentu ORDER BY lp")]
-    assert [(lp, nazwa, jm) for lp, nazwa, _, jm in pozycje] == [(1, "Mąka", "kg"), (2, "Cukier", "kg")]
+    pozycje = [tuple(w) for w in baza_ksiegowa.execute(
+        "SELECT lp, nazwa, ilosc, jm, cena_jednostkowa, wartosc FROM pozycja_remanentu ORDER BY lp")]
+    # Ręcznie: Mąka 10 × 2,50 = 25,00 zł; Cukier 4,5 × 3,00 = 13,50 zł. Ilość nie może zamienić się z ceną.
+    assert [(lp, nazwa, Decimal(ilosc), jm, Decimal(cena), Decimal(wartosc))
+            for lp, nazwa, ilosc, jm, cena, wartosc in pozycje] == [
+        (1, "Mąka", Decimal("10"), "kg", Decimal("2.50"), Decimal("25.00")),
+        (2, "Cukier", Decimal("4.5"), "kg", Decimal("3.00"), Decimal("13.50")),
+    ]
     assert baza_ksiegowa.execute("SELECT lp FROM kpir_wpis WHERE rok = ? ORDER BY lp", (ROK,)).fetchone()[0] == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
     plik = ustawienia.cfg.sciezka("eksport") / "remanenty.csv"
-    assert plik.is_file() and plik.stat().st_size > 0
+    assert plik.is_file()
+    with plik.open(encoding="utf-8", newline="") as f:
+        wiersze_csv = list(csv.DictReader(f))
+    # Plik niesie wiersz remanentu, nie pozycje (kpir/eksport.py: eksportuj_remanenty): typ, rok i wartość 38,50 zł.
+    assert [(w["typ"], w["rok"], w["wartosc"]) for w in wiersze_csv] == [("poczatkowy", str(ROK), "38.50")]
     # Katalog po zapisie: blokada zamiast formularza.
     assert "już istnieje" in klient.get(f"/remanenty?rok={ROK}").text
 
