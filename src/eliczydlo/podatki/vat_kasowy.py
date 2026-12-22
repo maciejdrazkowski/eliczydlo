@@ -135,12 +135,28 @@ def rozloz(
     return tuple(zdarzenia)
 
 
+def _pierwszy_dzien_czynny(conn: sqlite3.Connection, dni: tuple[date, date]) -> date | None:
+    """Pierwszy dzień z przedziału `dni` (włącznie), w którym kartoteka VAT jest czynna; `None`, gdy takiego nie ma."""
+    dzien = dni[0]
+    while dzien <= dni[1]:
+        okres = kartoteka_vat.na_dzien(conn, dzien)
+        if okres is not None and okres.status_vat == "czynny":
+            return dzien
+        dzien += timedelta(days=1)
+    return None
+
+
 def wymagaj_metody_kasowej(
-    conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection, *, dni: tuple[date, date], jpk: str | None = None, od_dzialalnosci: date | None = None
 ) -> None:
-    """Odmowa, gdy profil obowiązujący `dzien` nie pozwala na metodę kasową: profil musi być
-    kwartalny (art. 99 ust. 2 ustawy o VAT), a podatnik mały (art. 2 pkt 25). `jpk` to nazwa pliku
-    ("V7M" albo "V7K") przy generowaniu JPK; przy wystawianiu faktury `None`."""
+    """Odmowa, gdy kartoteka VAT pierwszego dnia CZYNNEGO w `dni` (pierwszy i ostatni dzień okresu albo jeden dzień
+    faktury) nie pozwala na metodę kasową: kartoteka musi być kwartalna (art. 99 ust. 2 ustawy o VAT), a podatnik
+    mały (art. 2 pkt 25). Dni nieczynne pomija: wiersz zwolnionego przed rejestracją nie ma częstotliwości i nie
+    rozstrzyga metody. Bez dnia czynnego nie ma metody do sprawdzenia. `jpk` to nazwa pliku ("V7M" albo "V7K") przy
+    generowaniu JPK; przy wystawianiu faktury `None`."""
+    dzien = _pierwszy_dzien_czynny(conn, dni)
+    if dzien is None:
+        return
     kartoteka = kartoteka_vat.wymagaj_na_dzien(conn, dzien)
     if kartoteka.czestotliwosc_jpk is None:
         # Stary wiersz spółki bez częstotliwości: program nie wie, czy metoda kasowa jest dopuszczalna.
@@ -240,7 +256,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dic
         "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
         "f.offline_przypadek "
         "FROM rejestr_vat_sprzedaz w LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.kasowa = 1 ORDER BY w.faktura_sprzedazy_id"
+        "WHERE w.kasowa = 1 AND (f.status IS NULL OR f.status <> 'odrzucona') ORDER BY w.faktura_sprzedazy_id"
     ).fetchall()
     wynik: list[tuple[dict, dict]] = []
     for faktura in faktury:
@@ -344,6 +360,13 @@ def zaplaty_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[tup
         (faktura_zakupu_id,),
     ):
         zaplaty.append((date.fromisoformat(data_zaplaty), Decimal(kwota)))
+    # Przydziały rozdzielonej zapłaty (`bank.dopasowanie.rozdziel_zaplate_zakupu`) to zapłaty tej faktury z datą wydatku.
+    for data_waluty, kwota_grosze in conn.execute(
+        "SELECT p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie_zakup a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota_grosze).scaleb(-2)))
     return zaplaty
 
 

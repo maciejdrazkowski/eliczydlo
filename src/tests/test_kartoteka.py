@@ -29,7 +29,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.__main__ import main
-from eliczydlo.bledy import FakturyError, KsiegiError
+from eliczydlo.bledy import FakturyError, KsiegiError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import CertyfikatOffline
@@ -82,6 +82,7 @@ def _wiersz(nazwa: str = "Najem biura", cena: str = "3000.00", stawka: str = "zw
         "cena_netto": cena,
         "stawka_vat": stawka,
         "zalacznik_15": False,
+        "towar_zal15": None,
     }
 
 
@@ -253,6 +254,11 @@ def test_szablon_odmawia_zlego_trybu_cyklu_terminu_i_gtu(conn):
         _szablon(conn, termin_platnosci_dni=-3)
     with pytest.raises(ValueError, match="GTU"):
         _szablon(conn, gtu="01,99")
+
+
+def test_szablon_regula_okresu_bez_uslugi_okresowej_to_odmowa_z_obiema_podstawami(conn):
+    with pytest.raises(ValueError, match="art. 19a ust. 3 i 4 albo ust. 5 pkt 4"):
+        _szablon(conn, okres_regula="miesiac_sprzedazy")
 
 
 def test_szablon_gtu_normalizuje_kody_a_tp_i_budowlana_ida_do_szablonu(conn):
@@ -642,6 +648,49 @@ def test_kontrahenci_dodaj_i_lista_przez_cli(repo, capsys):
     ) == 1
     with pytest.raises(SystemExit):
         _uruchom(repo, "kontrahenci", "dodaj", "--nip", NIP_NABYWCY)
+
+
+def test_plan_z_faktury_art19a_nie_przenosi_okresu_i_odmawia_przed_numerem(repo, capsys):
+    """Plan `podobna` z faktury usługi z art. 19a ust. 5 pkt 4 nie niesie okresu rozliczeniowego: daty planu są nowe,
+    a okres podaje człowiek przy wystawieniu. Bez okresu `wystaw-z-planu` odmawia przed rezerwacją numeru: plan
+    zostaje `czeka` bez numeru, a w bazie jest tylko faktura źródłowa. Źródło ma okres 01.06.2026 do 30.06.2026
+    (koniec okresu = data sprzedaży), więc jego XML niesie OkresFa, a plan tego okresu nie kopiuje."""
+    assert _uruchom(
+        repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa",
+        "--iban", IBAN_WLASNY, "--domyslny",
+    ) == 0
+    assert _uruchom(
+        repo, "kpir", "remanent", "--rok", "2026", "--data", "2026-01-01",
+        "--wartosc", "0", "--spis-pusty",
+    ) == 0
+    assert _uruchom(
+        repo, "faktury", "wystaw", "--rok", "2026", "--data", "2026-06-01", "--data-sprzedazy", "2026-06-30",
+        "--miejsce", "Warszawa", "--sprzedawca-adres-l1", "ul. Własna 1",
+        "--sprzedawca-adres-l2", "00-001 Warszawa",
+        "--nip", NIP_NABYWCY, "--nazwa", "Najemca Sp. z o.o.",
+        "--adres-l1", "ul. Najemcy 2", "--adres-l2", "00-002 Warszawa",
+        "--pozycja", "Najem biura:1:mies:3000.00:23",
+        "--tryb-vat", "vat", "--usluga-art19a-5pkt4",
+        "--okres-od", "2026-06-01", "--okres-do", "2026-06-30",
+        "--termin", "2026-06-15", "--tryb", "offline",
+    ) == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    (plan,) = _zapytaj(repo, "SELECT pola, status, numer FROM plan_faktury")
+    pola = json.loads(plan["pola"])
+    assert pola["usluga_art19a_5pkt4"] is True
+    assert pola.get("okres_od") is None and pola.get("okres_do") is None
+    assert (plan["status"], plan["numer"]) == ("czeka", None)
+
+    assert _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1",
+        "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    ) == 1
+    assert "okresu" in capsys.readouterr().out
+    assert len(_zapytaj(repo, "SELECT id FROM faktura_sprzedazy")) == 1
+    assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "czeka"
 
 
 def _baza_do_wystawienia(repo: Path, capsys) -> None:
@@ -2369,3 +2418,107 @@ def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolk
     assert conn.execute(
         "SELECT count(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
     ).fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------------
+# Rodzaj towar/usługa z załącznika nr 15 w kartotece, szablonie, planie i wierszu poleceń
+# (art. 99 ust. 3a pkt 2 ustawy o VAT: próg 50 000 zł liczy się z dostaw towarów z tego załącznika)
+# ---------------------------------------------------------------------
+
+
+def test_pozycja_kartoteki_niesie_rodzaj_zal15_do_uzycia(conn):
+    """Towar z załącznika nr 15 zapisany w kartotece wraca z definicją i trafia do wiersza użycia
+    z tym samym rodzajem. Bez poprawki kartoteka nie ma kolumny `towar_zal15`, a zapis z rodzajem
+    odpada na `TypeError` przy dodaniu."""
+    pozycja_id = uslugi_kartoteka.dodaj_pozycje(
+        conn,
+        nazwa="Stal zbrojeniowa",
+        jm="kg",
+        cena_netto="10.00",
+        stawka_vat="23",
+        zalacznik_15=True,
+        towar_zal15="towar",
+        kontekst=kontekst_testowy("dodaj"),
+    )
+
+    pozycja = fak_kartoteka.pozycja_po_id(conn, pozycja_id)
+    assert pozycja is not None
+    assert pozycja.towar_zal15 == "towar"
+    wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
+    assert wiersz["towar_zal15"] == "towar"
+    assert wiersz["zalacznik_15"] is True
+
+
+def test_rodzaj_zal15_przy_pozycji_spoza_zalacznika_odmawia_bez_zapisu(conn):
+    """Rodzaj towar/usługa przy pozycji spoza załącznika nr 15 to odmowa i zero wierszy w kartotece.
+    Bez poprawki odmowy nie ma wcale: zapis z rodzajem nie istnieje."""
+    with pytest.raises(NieprawidloweDaneError, match="załącznikiem nr 15"):
+        uslugi_kartoteka.dodaj_pozycje(
+            conn,
+            nazwa="Hosting",
+            jm="mies",
+            cena_netto="50.00",
+            stawka_vat="23",
+            zalacznik_15=False,
+            towar_zal15="usluga",
+            kontekst=kontekst_testowy("dodaj"),
+        )
+    assert uslugi_kartoteka.lista_pozycji(conn) == ()
+
+
+def test_szablon_i_plan_z_szablonu_niosa_rodzaj_zal15(conn):
+    """Szablon zapisuje rodzaj towar przy pozycji z załącznikiem nr 15, a plan z szablonu przepisuje go
+    do wiersza. Bez poprawki szablon odmawia kluczem `towar_zal15` jako nieznanym polem."""
+    pozycja = {**_wiersz(nazwa="Stal", cena="1000.00", stawka="23"), "zalacznik_15": True, "towar_zal15": "towar"}
+    sz_id = _szablon(conn, tryb_vat="vat", pozycje=(pozycja,))
+
+    szablon = fak_kartoteka.szablon_po_id(conn, sz_id)
+    assert szablon is not None
+    assert szablon.pozycje[0]["towar_zal15"] == "towar"
+
+    uslugi_kartoteka.przygotuj_plany_cykliczne(
+        conn, do_dnia=date(2026, 1, 31), kontekst=kontekst_testowy("uruchom")
+    )
+    plan = fak_kartoteka.plan_po_id(conn, 1)
+    assert plan is not None
+    assert plan.pozycje[0]["towar_zal15"] == "towar"
+
+
+def test_szablon_odmawia_rodzaju_spoza_towar_usluga_z_numerem_pozycji(conn):
+    """Wartość rodzaju inna niż `towar`, `usluga` albo brak to odmowa z numerem wiersza; szablon nie
+    trafia do bazy. Program nie zgaduje rodzaju."""
+    zly = {**_wiersz(nazwa="Stal", cena="1000.00", stawka="23"), "zalacznik_15": True, "towar_zal15": "hurt"}
+    with pytest.raises(NieprawidloweDaneError, match="Pozycja 1 szablonu"):
+        _szablon(conn, pozycje=(zly,))
+    assert conn.execute("SELECT COUNT(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+
+def test_siodmy_czlon_rodzaju_przyjmuja_szablon_i_zaliczka_w_wierszu_polecen():
+    """Siódmy człon `usluga` w `--pozycja` działa tak samo poza wystawieniem (szablon, zaliczka, rozliczenie).
+    Bez poprawki `_parsuj_pozycje` odmawia go, gdy nie wystawia faktury (`z_rodzajem=False`)."""
+    from eliczydlo.__main__ import _parsuj_pozycje
+
+    (pozycja,) = _parsuj_pozycje(["Doradztwo:2:godz:100,00:23:tak:usluga"])
+    assert pozycja.zalacznik_15 is True
+    assert pozycja.towar_zal15 is False
+    assert pozycja.wartosc_netto == Decimal("200.00")
+
+
+def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
+    """Plan z faktury (`faktury podobna`) przepisuje rodzaj towar/usługa z pozycji źródła; brak rodzaju zostaje
+    „nie podano”. Bez poprawki wiersz planu nie ma klucza `towar_zal15`, a rodzaj z faktury źródłowej przepada."""
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+            zalacznik_15=True, towar_zal15=True,
+        ),
+        PozycjaFaktury(
+            nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+            zalacznik_15=True,
+        ),
+    )
+
+    wiersze = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)
+
+    assert [w["towar_zal15"] for w in wiersze] == ["towar", None]
+    assert [w["zalacznik_15"] for w in wiersze] == [True, True]

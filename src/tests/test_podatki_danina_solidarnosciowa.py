@@ -489,17 +489,9 @@ def test_odmawia_przy_ujemnym_dochodzie_pit11(conn: sqlite3.Connection):
 
 def test_odmawia_dla_roku_o_formie_mieszanej(conn: sqlite3.Connection):
     rok = 2026
-    _profil(conn, forma_opodatkowania="skala")
-    podatki_profil.zaplanuj_zmiane(
-        conn,
-        obowiazuje_od=date(rok, 7, 1),
-        forma_opodatkowania="liniowy",
-        status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
-        kod_urzedu_skarbowego="1435",
-        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
-        adres_urzedu="ul. Marszałkowska 100/102",
-    )
+    # Stan mieszany wstawiony wprost do bazy: program nie zmienia formy w trakcie roku (art. 9a PIT).
+    _profil(conn, forma_opodatkowania="skala", obowiazuje_do=date(rok, 6, 30))
+    _profil(conn, forma_opodatkowania="liniowy", obowiazuje_od=date(rok, 7, 1))
     _remanent_poczatkowy(conn, rok)
     _zaksieguj_przychod(conn, f"{rok}-01", "1300000.00", 1)
     _zamknij_rok(conn, rok)

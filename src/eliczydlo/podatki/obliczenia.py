@@ -141,7 +141,7 @@ def zaliczka_narastajaco_calkowita(
     odjęciem zaliczek należnych za poprzednie miesiące) — `stawka_pit`
     podstawy zaokrąglonej do pełnych złotych (`podstawa_zaliczki`), wynik
     zaokrąglony do pełnych złotych. Wydzielona z
-    `zaliczka_pit_narastajaco`, bo `podatki.deklaracja` potrzebuje tej
+    wzoru zaliczki narastająco, bo `podatki.deklaracja` potrzebuje tej
     wartości osobno: od niej odejmuje sumę należnych zaliczek, żeby policzyć
     zaliczkę bieżącą (art. 44 ust. 3f ustawy o PIT)."""
     podstawa = podstawa_zaliczki(
@@ -218,26 +218,3 @@ def podatek_skali_z_groszami(
             + (podstawa - prog) * stawka_ii
         )
     return max(podatek, Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
-
-
-def zaliczka_pit_narastajaco(
-    dochod_narastajaco: Decimal,
-    suma_skladki_zdrowotnej_zaplaconej_narastajaco: Decimal,
-    zaliczki_zaplacone_wczesniej: Decimal = Decimal("0"),
-    *,
-    stawka_pit: Decimal,
-    limit_odliczenia_roczny: Decimal,
-) -> Decimal:
-    """Zaliczka PIT-36L za bieżący miesiąc = zaliczka narastająco od
-    początku roku (`stawka_pit` podstawy, zaokrąglona do pełnych złotych)
-    minus zaliczki już zapłacone w poprzednich miesiącach tego roku. Wynik
-    nie może być ujemny (nadpłata rozlicza się w kolejnych miesiącach/
-    roku, nie zwraca ujemnej zaliczki)."""
-    zaliczka_narastajaco = zaliczka_narastajaco_calkowita(
-        dochod_narastajaco,
-        suma_skladki_zdrowotnej_zaplaconej_narastajaco,
-        stawka_pit=stawka_pit,
-        limit_odliczenia_roczny=limit_odliczenia_roczny,
-    )
-    zaliczka_biezaca = zaliczka_narastajaco - zaliczki_zaplacone_wczesniej
-    return max(zaliczka_biezaca, Decimal("0"))

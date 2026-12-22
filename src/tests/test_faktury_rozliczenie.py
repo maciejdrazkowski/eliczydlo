@@ -495,7 +495,7 @@ def test_roz_odmawia_gdy_zaliczka_przekracza_zamowienie_w_swojej_stawce():
         zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("30000.00"), stawka="5", data_otrzymania=date(2026, 3, 10)),
     )
     with pytest.raises(ValueError, match="Zaliczki w stawce 5"):
-        podsumuj_rozliczenie(_ZAMOWIENIE_DWIE_STAWKI, (zaliczka,), date(2026, 4, 30))
+        podsumuj_rozliczenie(_ZAMOWIENIE_DWIE_STAWKI, (zaliczka,), date(2026, 4, 30), nabywca_podatnik=True)
 
 
 # --- ROZ na zaliczce po korekcie: stan z XML KOR_ZAL -------------------------------

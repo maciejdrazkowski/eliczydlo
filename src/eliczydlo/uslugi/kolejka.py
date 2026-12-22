@@ -54,6 +54,7 @@ RODZAJE: frozenset[str] = frozenset(
     {
         "ksef_pull",
         "ksef_dosylka",
+        "ksef_ponow_wysylke",
         "ksef_identyfikator_zbiorczy",
         "faktura_wystaw",
         "faktura_wystaw_z_planu",
@@ -129,6 +130,7 @@ RODZAJE_BEZ_DEKODERA: dict[str, str] = {
 PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_pull": {"srodowisko": "str", "od_daty": "data?"},
     "ksef_dosylka": {"srodowisko": "str?"},
+    "ksef_ponow_wysylke": {"faktura_id": "int"},
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
@@ -156,6 +158,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "plan_id": "int",
         "srodowisko": "str?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
         "data_wystawienia_nadpisana": "data?",
         "data_sprzedazy_nadpisana": "data?",
@@ -177,6 +180,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "gtu": "str?",
         "tp": "bool?",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota

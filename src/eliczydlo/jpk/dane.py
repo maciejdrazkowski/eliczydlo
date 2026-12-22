@@ -912,21 +912,23 @@ def _zbierz(
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
-    # WDT i eksport wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: oba w miesiącu
-    # powstania obowiązku (także przy kwartalnym rozliczeniu); dowód wywozu decyduje o stawce 0 %.
+    # WDT i eksport (K_21, K_22) wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: każde ogniwo łańcucha
+    # (korzeń i korekty) to osobny wiersz z własnym numerem i datą, a okres i stawkę 0 % ustala łańcuch. Tutaj zostają
+    # tylko wiersze bez K_21 i K_22, tak jak w ewidencji bez wywozu.
     wiersze_sprzedaz = [
         (w, {k: _dec(w[k]) for k in _KOLUMNY_SPRZEDAZ_K if w[k] is not None})
         for w in conn.execute(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND w.k_21 IS NULL AND w.k_22 IS NULL "
+            "AND (f.status IS NULL OR f.status <> 'odrzucona') "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
     ]
-    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
+    kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
@@ -1121,8 +1123,8 @@ def _zbierz(
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
     # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
     # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
-    nabycia = rv_nabycie.wiersze_okresu(conn, okres)
-    for n in nabycia:
+    wiersze_nabyc = rv_nabycie.wiersze_okresu(conn, okres)
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_nabyc):
         if n.rodzaj == "WNT":
             kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}
         else:
@@ -1276,27 +1278,29 @@ def _zbierz(
             f"Nieznany zwrot nadwyżki {zwrot_termin!r}: dopuszczone {', '.join(ZWROTY_NADWYZKI)}."
         )
 
-    for n in nabycia:
+    # Odmowy idą po wszystkich wierszach okresu, także tych z prawem `brak`: wiersz bez wyboru blokuje JPK.
+    for w in wiersze_nabyc:
         # Wiersz sprzed wyboru środka trwałego (migracja 0321): bez niego nie wiadomo, czy to K_40/K_41 czy K_42/K_43.
-        if n.srodek_trwaly is None:
+        if w.srodek_trwaly is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
-                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
+                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak --srodek-trwaly tak|nie.",
                 kod="rejestr_vat.nabycie_bez_srodka",
             )
         # Wiersz sprzed wyboru prawa do odliczenia: bez niego nie wiadomo, czy i ile VAT wchodzi do K_43.
         # Odmowa całego okresu, bo JPK bez tego wiersza byłby cichym błędem.
-        if n.prawo_do_odliczenia is None:
+        if w.prawo_do_odliczenia is None:
             raise NieprawidloweDaneError(
-                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
-                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                f"Nabycie {w.dowod} ({w.rodzaj}) z okresu {okres} nie ma prawa do odliczenia, więc JPK za {okres} "
+                f"nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {w.id} "
                 "--odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.nabycie_bez_odliczenia",
             )
-        # Bez prawa do odliczenia (art. 88) nabycie nie wchodzi do K_42/K_43 (rejestr_vat/README.md).
-        if n.vat_do_odliczenia_pln is None:
-            continue
+    # Prawo `brak` (art. 88) wiersz wyjmuje z K_40-K_43 wcale, więc odpada przed grupowaniem (rejestr_vat/README.md);
+    # grupa dokumentu bierze VAT z pozostałych swoich wierszy.
+    wiersze_zakupu = tuple(w for w in wiersze_nabyc if w.vat_do_odliczenia_pln is not None)
+    for n in rv_nabycie.zgrupuj_dokumenty(wiersze_zakupu, wedlug_srodka_trwalego=True):
         zakup.append(
             WierszZakupu(
                 lp=len(zakup) + 1,
@@ -1429,11 +1433,66 @@ def _vat_faktury_mpp(conn: sqlite3.Connection) -> dict[int, Decimal | None]:
     }
 
 
+def _rozdziel_vat_przelewu(
+    vat_w_opisie: Decimal | None, faktury: list[tuple[int, Decimal | None]]
+) -> tuple[dict[int, Decimal], set[int]]:
+    """Podział `/VAT/` jednego przelewu między jego faktury zakupu oznaczone MPP. `faktury` to pary (id faktury,
+    VAT w złotych albo `None`, gdy nieznany). Zwraca VAT przypisany każdej fakturze i zbiór faktur bez przypisania.
+    Przelew niesie jedno `/VAT/` na cały przelew, więc nie wolno przypisać go w całości każdej fakturze:
+    - `/VAT/` równy VAT jednej faktury z przelewu idzie tylko do niej; pozostałe nie dostają VAT,
+    - `/VAT/` równy sumie VAT wszystkich faktur z przelewu: każda dostaje swój VAT,
+    - w każdym innym przypadku (także bez `/VAT/`, albo gdy VAT którejś faktury jest nieznany) żadna nie dostaje VAT.
+    Dwie faktury o tym samym VAT równym `/VAT/` to niejednoznaczność: program nie zgaduje, którą z nich wybrać."""
+    if vat_w_opisie is None or not faktury:
+        return {}, {fid for fid, _ in faktury}
+    pasujace = [fid for fid, vat in faktury if vat is not None and vat == vat_w_opisie]
+    if len(pasujace) == 1:
+        przypisany = {pasujace[0]: vat_w_opisie}
+        return przypisany, {fid for fid, _ in faktury if fid != pasujace[0]}
+    if all(vat is not None for _, vat in faktury) and sum((vat for _, vat in faktury), _ZERO) == vat_w_opisie:
+        return {fid: vat for fid, vat in faktury if vat is not None}, set()
+    return {}, {fid for fid, _ in faktury}
+
+
+def _przydzialy_mpp(
+    conn: sqlite3.Connection,
+) -> tuple[dict[int, Decimal], dict[int, Decimal | None], set[int]]:
+    """Przydziały rozdziału zakupu (`wyciag_pozycja_przypisanie_zakup`) oceniane jak zapłaty z ich przelewu, bo
+    przelew jest jeden, a faktur wiele. Zwraca: VAT przypisany MPP każdej fakturze (`_rozdziel_vat_przelewu`), VAT w
+    złotych faktur z przypisaniem i zbiór faktur, których zapłata nie rozstrzyga progu. Przydział z `zaplata_mpp`
+    NULL idzie do tego zbioru tak jak pojedyncza zapłata; przydział `0` nie wchodzi nigdzie (zapłata poza MPP)."""
+    grupy: dict[int, list[tuple[int, Decimal | None]]] = {}
+    opisy: dict[int, str] = {}
+    bez: set[int] = set()
+    for pozycja_id, fid, mpp, opis, waluta, vat, sciezka in conn.execute(
+        "SELECT a.pozycja_id, a.faktura_zakupu_id, a.zaplata_mpp, p.opis, f.waluta, f.vat, f.sciezka_xml "
+        "FROM wyciag_pozycja_przypisanie_zakup AS a "
+        "JOIN wyciag_pozycja AS p ON p.id = a.pozycja_id "
+        "JOIN faktura_zakupu AS f ON f.id = a.faktura_zakupu_id "
+        "ORDER BY a.pozycja_id, a.faktura_zakupu_id"
+    ).fetchall():
+        if mpp is None:
+            bez.add(fid)
+        elif mpp == 1:
+            grupy.setdefault(pozycja_id, []).append((fid, _vat_faktury_pln(waluta, vat, sciezka)))
+            opisy[pozycja_id] = opis or ""
+    przypisany: dict[int, Decimal] = {}
+    vat_faktur: dict[int, Decimal | None] = {}
+    for pozycja_id, faktury in grupy.items():
+        przelew_vat, nieprzypisane = _rozdziel_vat_przelewu(kwota_vat_w_opisie(opisy[pozycja_id]), faktury)
+        for fid, wartosc in przelew_vat.items():
+            przypisany[fid] = przypisany.get(fid, _ZERO) + wartosc
+        bez.update(nieprzypisane)
+        vat_faktur.update(faktury)
+    return przypisany, vat_faktur, bez
+
+
 def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
-    """Faktury zakupu z wyciągiem oznaczonym `zaplata_mpp = 1`, z VAT przelanym w MPP: suma podpól `/VAT/`
-    opisów tych linii, porównana z VAT faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto),
-    więc się jej nie bierze. Linia bez `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`.
-    Faktura w walucie obcej bez VAT w złotych też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
+    """Faktury zakupu zapłacone w MPP z VAT przelanym w MPP, z zapłat bezpośrednich (`wyciag_pozycja.faktura_zakupu_id`,
+    `zaplata_mpp = 1`) i z przydziałów rozdziału (`_przydzialy_mpp`). Suma podpól `/VAT/` opisów porównana z VAT
+    faktury w złotych. Kwota przelewu nie jest VAT-em (przelew MPP idzie brutto), więc się jej nie bierze. Linia bez
+    `/VAT/` nie wchodzi tu: jej faktura jest w `_zakupy_bez_znacznika_mpp`. Faktura w walucie obcej bez VAT w złotych
+    też nie wchodzi tu: nie ma z czym porównać kwoty z `/VAT/`."""
     vat_faktury = _vat_faktury_mpp(conn)
     vat_mpp: dict[int, Decimal] = {}
     for fid, opis in conn.execute(
@@ -1442,6 +1501,10 @@ def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
         kwota_vat = kwota_vat_w_opisie(opis or "")
         if kwota_vat is not None:
             vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + kwota_vat
+    przypisany, vat_przydzialow, _ = _przydzialy_mpp(conn)
+    for fid, czesc in przypisany.items():
+        vat_mpp[fid] = vat_mpp.get(fid, _ZERO) + czesc
+        vat_faktury[fid] = vat_przydzialow[fid]
     wynik: list[ZaplataMpp] = []
     for fid in sorted(vat_mpp):
         vat_fakt = vat_faktury.get(fid)
@@ -1452,7 +1515,8 @@ def _zaplaty_mpp(conn: sqlite3.Connection) -> tuple[ZaplataMpp, ...]:
 
 def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
     """Faktury zakupu, których zapłata nie rozstrzyga progu: bez znacznika (`zaplata_mpp IS NULL`) albo oznaczona
-    MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych."""
+    MPP bez podpola `/VAT/` w opisie wyciągu albo faktura w walucie obcej bez VAT w złotych. Dotyczy to zapłat
+    bezpośrednich i przydziałów rozdziału (`_przydzialy_mpp`)."""
     bez: set[int] = {
         fid
         for (fid,) in conn.execute(
@@ -1466,6 +1530,7 @@ def _zakupy_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple[int, ...]:
         if kwota_vat_w_opisie(opis or "") is None:
             bez.add(fid)
     bez.update(fid for fid, vat in _vat_faktury_mpp(conn).items() if vat is None)
+    bez.update(_przydzialy_mpp(conn)[2])
     return tuple(sorted(bez))
 
 

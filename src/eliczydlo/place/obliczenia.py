@@ -41,6 +41,28 @@ def _grosz(kwota: Decimal) -> Decimal:
     return kwota.quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
+def dobrowolne_chorobowe(rodzaj: str, zakres: tuple[str, ...]) -> bool:
+    """Dobrowolne chorobowe to zlecenie z chorobowym w zakresie. Kartoteka nie daje obowiązkowego chorobowego
+    ze zlecenia, więc limit 250 % dotyczy tylko takiej umowy."""
+    return rodzaj == "umowa_zlecenia" and "chorobowe" in zakres
+
+
+def limit_chorobowej_250(pierwszy: date) -> Decimal:
+    """Art. 20 ust. 3 u.s.u.s.: 250 % prognozowanego przeciętnego wynagrodzenia na miesiąc od `pierwszy`,
+    zaokrąglone do grosza. Ten sam limit liczy zapis pozycji i odczyt RCA."""
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, pierwszy)
+    return (prognoza * Decimal("2.5")).quantize(GROSZ, rounding=ROUND_HALF_UP)
+
+
+def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, limit: Decimal, pierwszy: date) -> Decimal | None:
+    """Podstawa jedynej pozycji osoby w miesiącu, której składkę zapisano bez podstawy: niższa z podstawy i `limit`
+    (250 % prognozy z miesiąca wypłaty, tak jak przy zapisie). Stawka idzie z miesiąca należności (`pierwszy`), tak jak
+    składka. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
+    przycieta = min(podstawa, limit)
+    stawka = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_CHOROBOWA, pierwszy)
+    return przycieta if _grosz(przycieta * stawka) == skladka else None
+
+
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
     """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
     Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""
@@ -302,6 +324,9 @@ class WynikPozycji:
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
+    #: Podstawa, od której policzono składkę chorobową: po przycięciu do limitu dobrowolnego chorobowego, a zero,
+    #: gdy chorobowego nie ma w zakresie. Zapisywana w pozycji, bo RCA nie umie jej odtworzyć z pozostałych kwot.
+    podstawa_chorobowa: Decimal
     podstawa_zdrowotnej: Decimal
     zdrowotna: Decimal
     kup: Decimal
@@ -388,6 +413,42 @@ def czy_ryczalt_zlecenia(
     if rodzaj not in RODZAJE_RYCZALTU_ZLECEN or pracownik_platnika:
         return False
     return ZERO < przychod and naleznosc_umowy is not None and naleznosc_umowy <= prog
+
+
+#: Zwolnienia z FP i FGŚP według przyczyny (art. 263 ustawy o rynku pracy i art. 9a ustawy o ochronie roszczeń
+#: pracowniczych; art. 262 ust. 1 i art. 9b ust. 1; art. 262 ust. 2 i art. 9c). Dotyczą umowy o pracę.
+ZWOLNIENIA_FP: tuple[str, ...] = ("powrot_z_urlopu", "bezrobotny_50", "bezrobotny_do_30")
+
+
+def wiek_zgodny_z_zwolnieniem_fp(rodzaj: str, urodzenie: date, zdarzenie: date) -> bool:
+    """Czy wiek osoby pasuje do zwolnienia `rodzaj` w dniu `zdarzenie`. Dzień zdarzenia to powrót z urlopu
+    albo zawarcie umowy o pracę z PUP, więc wiek liczy się na ten dzień. `bezrobotny_50` wymaga 50 lat
+    i więcej, `bezrobotny_do_30` poniżej 30 lat. Powrót z urlopu wieku nie ma."""
+    wiek = wiek_na_dzien(urodzenie, zdarzenie)
+    if rodzaj == "bezrobotny_50":
+        return wiek >= 50
+    if rodzaj == "bezrobotny_do_30":
+        return wiek < 30
+    return True
+
+
+def zwolnienie_fp_w_miesiacu(rodzaj: str, zdarzenie: date, urodzenie: date, pierwszy_dzien: date) -> bool:
+    """Czy umowa o pracę jest zwolniona z FP i FGŚP w miesiącu `pierwszy_dzien`.
+
+    `zdarzenie` to powrót z urlopu (36 miesięcy) albo zawarcie umowy o pracę osoby z PUP (12 miesięcy).
+    Okres zaczyna się od pierwszego miesiąca po zdarzeniu. Wiek sprawdza się na dzień zdarzenia: 50 lat
+    dla `bezrobotny_50`, poniżej 30 lat dla `bezrobotny_do_30`. Niezgodny wiek to ValueError, a nie brak zwolnienia."""
+    if rodzaj not in ZWOLNIENIA_FP:
+        raise ValueError(f"Nieznane zwolnienie z FP i FGŚP: {rodzaj!r}.")
+    if not wiek_zgodny_z_zwolnieniem_fp(rodzaj, urodzenie, zdarzenie):
+        if rodzaj == "bezrobotny_50":
+            raise ValueError("Zwolnienie „bezrobotny 50+” wymaga ukończonych 50 lat w dniu zdarzenia.")
+        raise ValueError("Zwolnienie „bezrobotny do 30 lat” wymaga, by w dniu zdarzenia nie było 30 lat.")
+    miesiace = 36 if rodzaj == "powrot_z_urlopu" else 12
+    start = date(zdarzenie.year + zdarzenie.month // 12, zdarzenie.month % 12 + 1, 1)
+    liczba = start.month - 1 + miesiace
+    koniec = date(start.year + liczba // 12, liczba % 12 + 1, 1)
+    return start <= pierwszy_dzien < koniec
 
 
 def natura_samochodu(
@@ -515,6 +576,7 @@ def wylicz(
     pierwszy_dzien: date,
     stawki: Stawki,
     limit_er: Decimal | None = None,
+    limit_chorobowej: Decimal | None = None,
     dochod_narastajaco_przed: Decimal = ZERO,
     zwolniony: Decimal = ZERO,
     zwolniony_152_154: Decimal = ZERO,
@@ -539,6 +601,8 @@ def wylicz(
     obnizenie_art_83: bool = False,
     pit2_art_83: bool | None = None,
     miesiac_przed: PrzedMiesiacem | None = None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: date | None = None,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -554,6 +618,10 @@ def wylicz(
     w roku (30-krotność minus narastanie z zatwierdzonych list i tej roboczej). `None`
     znaczy brak limitu. Powyżej niego składki emerytalne i rentowe nie liczą się od
     nadwyżki, a chorobowe, wypadkowe i FGŚP liczą się od całej podstawy.
+
+    `limit_chorobowej` to pozostała część 250 % prognozowanego przeciętnego wynagrodzenia (art. 20 ust. 3 u.s.u.s.)
+    dla dobrowolnego chorobowego osoby w miesiącu, czyli limit pomniejszony o podstawę wcześniejszych pozycji tego
+    miesiąca; przycina tylko podstawę składki chorobowej. `None` znaczy brak limitu.
 
     `dochod_narastajaco_przed` to dochód narastająco z zatwierdzonych list tego roku przed tym
     miesiącem; od niego zależy, gdzie przebiega próg skali (art. 32 ust. 2 ustawy o PIT).
@@ -592,6 +660,9 @@ def wylicz(
     to stały KUP już wykorzystany w miesiącu przez pozycje tego samego tytułu (umowa o pracę osobno, powołanie osobno), `pomniejszenie_przed` to pomniejszenie z art. 31b już zapisane przy
     tych pozycjach, a `fp_podstawa_przed` i `fp_przed` to podstawa FP i składka FP tych pozycji. Pozycja liczy
     przyrost: KUP i pomniejszenie z reszty miesięcznej kwoty, FP od sumy miesiąca minus składka już naliczona.
+
+    `zwolnienie_fp` i `zwolnienie_fp_data` to zwolnienie umowy z FP i FGŚP (kartoteka: kolumny umowy). Bez rodzaju
+    zwolnienia nie ma; rodzaj bez daty to ValueError, a nie domyślna data.
     """
     skladki_spoeczne = (
         "emerytalne" in zakres
@@ -633,7 +704,10 @@ def wylicz(
         if "emerytalne" in zakres else ZERO
     r_u = _grosz(podstawa_er * stawki.udzial_rentowy_ubezpieczonego) \
         if "rentowe" in zakres else ZERO
-    c_u = _grosz(podstawa * stawki.udzial_chorobowy_ubezpieczonego) \
+    podstawa_chorobowa = ZERO
+    if "chorobowe" in zakres:
+        podstawa_chorobowa = podstawa if limit_chorobowej is None else min(podstawa, limit_chorobowej)
+    c_u = _grosz(podstawa_chorobowa * stawki.udzial_chorobowy_ubezpieczonego) \
         if "chorobowe" in zakres else ZERO
     spoleczne_u = e_u + r_u + c_u
 
@@ -720,7 +794,8 @@ def wylicz(
         if ryczalt_nierezydent:
             zaliczka = zaliczka_ryczaltu_nierezydenta(przychod_opodatkowany, stawki)
         else:
-            zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
+            # Art. 63 § 1 OP: zaliczka z podstawy już zaokrąglonej do złotych, nie z przychodu z groszami.
+            zaliczka = _zlote(podstawa_pit * stawki.ryczalt_zlecenia_stawka)
     else:
         # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
@@ -852,6 +927,16 @@ def wylicz(
     zwolnienie_wiekowe = (
         wiek_na_dzien(urodzenie, pierwszy_dzien) >= PROG_WIEKOWY[plec]
     )
+    if zwolnienie_fp is None:
+        if zwolnienie_fp_data is not None:
+            raise ValueError("Data zwolnienia z FP i FGŚP bez jego rodzaju.")
+        zwolniony_czasowo = False
+    else:
+        if zwolnienie_fp_data is None:
+            raise ValueError("Zwolnienie z FP i FGŚP bez daty zdarzenia.")
+        zwolniony_czasowo = zwolnienie_fp_w_miesiacu(zwolnienie_fp, zwolnienie_fp_data, urodzenie, pierwszy_dzien)
+    # Zwolnienie wiekowe i czasowe wyłączają FP, FS i FGŚP w tym samym miesiącu.
+    zwolniony_fp_fgsp = zwolnienie_wiekowe or zwolniony_czasowo
 
     # FP i FS: od podstawy E/R nie niższej niż minimalne wynagrodzenie
     # (art. 259 ust. 2 ustawy o rynku pracy i służbach zatrudnienia,
@@ -863,7 +948,7 @@ def wylicz(
     # Próg i podstawę liczy się od sumy miesiąca osoby. Składka pozycji to przyrost składki od tej sumy, więc suma
     # składek pozycji tej osoby w miesiącu równa się składce od całej podstawy miesiąca (jak przy jednej liście).
     podstawa_miesiaca = fp_podstawa_przed + podstawa
-    if podstawa_miesiaca >= prog_fp and not zwolnienie_wiekowe:
+    if podstawa_miesiaca >= prog_fp and not zwolniony_fp_fgsp:
         stawka_fp_fs = _wymagana_stawka_budzetowa(
             stawki.stawka_fp_fs, (rejestr_regul.FP_STAWKA, rejestr_regul.FS_STAWKA), pierwszy_dzien
         )
@@ -879,7 +964,7 @@ def wylicz(
     # w art. 19 ust. 1 ustawy ... o systemie ubezpieczeń społecznych”);
     # stawka z ustawy budżetowej (art. 29 ust. 2). Zero przy braku E/R
     # (powołanie, student — art. 10) i po progu wiekowym (art. 9b ust. 2).
-    if podstawa > ZERO and not zwolnienie_wiekowe:
+    if podstawa > ZERO and not zwolniony_fp_fgsp:
         stawka_fgsp = _wymagana_stawka_budzetowa(
             stawki.stawka_fgsp, (rejestr_regul.FGSP_STAWKA,), pierwszy_dzien
         )
@@ -899,6 +984,7 @@ def wylicz(
         emerytalne_ubezpieczonego=e_u,
         rentowe_ubezpieczonego=r_u,
         chorobowe_ubezpieczonego=c_u,
+        podstawa_chorobowa=podstawa_chorobowa,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         zdrowotna=zdrowotna,
         kup=kwota_kup,

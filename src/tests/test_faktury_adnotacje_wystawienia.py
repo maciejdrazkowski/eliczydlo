@@ -332,7 +332,8 @@ def test_usluga_budowlana_dla_nabywcy_bez_identyfikatora_odmawia_przed_wystawien
     wystaw._sprawdz_budowlana_nabywca(bez_flagi)
     assert bez_flagi.vat == Decimal("230.00")
     assert data_obowiazku_vat(
-        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana
+        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana,
+        nabywca_rodzaj_id="brak_id",
     ) == date(2026, 9, 30)
 
 
@@ -345,7 +346,7 @@ def test_usluga_budowlana_dla_nabywcy_z_nip_zostaje_z_wystawieniem():
     )
     wystaw._sprawdz_budowlana_nabywca(z_flaga)
     assert data_obowiazku_vat(
-        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True
+        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True, nabywca_rodzaj_id="nip"
     ) == date(2026, 10, 5)
 
 

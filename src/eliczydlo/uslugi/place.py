@@ -116,6 +116,8 @@ class _Pola:
     dzielo_na_rzecz_pracodawcy: bool | None
     wymiar_etatu: str | None
     ppk_rezygnacja: date | None
+    zwolnienie_fp: str | None
+    zwolnienie_fp_data: date | None
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -325,6 +327,8 @@ def _sprawdz_pola_umowy(
     dzielo_na_rzecz_pracodawcy: bool | None,
     wymiar_etatu_tekst: str | None,
     ppk_rezygnacja_tekst: str | None,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data_tekst: str | None = None,
 ) -> _Pola:
     """Wszystkie odmowy dotyczące samej umowy, bez dostępu do bazy. Zwraca pola
     gotowe do zapisu. Wspólne dla zapisu i korekty."""
@@ -430,6 +434,37 @@ def _sprawdz_pola_umowy(
             )
         ppk_rezygnacja = _data(ppk_rezygnacja_tekst, "Data rezygnacji z PPK")
 
+    zwolnienie_fp_data: date | None = None
+    data_zwolnienia = (zwolnienie_fp_data_tekst or "").strip()
+    if zwolnienie_fp is not None or data_zwolnienia:
+        if rodzaj != "umowa_o_prace":
+            raise NieprawidloweDaneError(
+                "Zwolnienie z FP i FGŚP dotyczy wyłącznie umowy o pracę (art. 263 ustawy o rynku pracy, "
+                "art. 9a ustawy o ochronie roszczeń pracowniczych).",
+                kod="place.zwolnienie_fp",
+            )
+        if zwolnienie_fp not in obliczenia.ZWOLNIENIA_FP:
+            raise NieprawidloweDaneError(
+                "Rodzaj zwolnienia z FP i FGŚP: " + ", ".join(obliczenia.ZWOLNIENIA_FP) + ".",
+                kod="place.zwolnienie_fp",
+            )
+        if not data_zwolnienia:
+            raise NieprawidloweDaneError(
+                "Zwolnienie z FP i FGŚP wymaga daty zdarzenia: powrotu z urlopu albo zawarcia umowy o pracę.",
+                kod="place.zwolnienie_fp",
+            )
+        zwolnienie_fp_data = _data(data_zwolnienia, "Data zdarzenia zwolnienia z FP i FGŚP")
+        # Wiek liczy się w dniu zdarzenia. Bez tego sprawdzenia odmowa wychodzi dopiero przy liczeniu listy.
+        if zwolnienie_fp in ("bezrobotny_50", "bezrobotny_do_30") and not obliczenia.wiek_zgodny_z_zwolnieniem_fp(
+            zwolnienie_fp, kartoteka.data_urodzenia_z_pesel(pesel_czysty), zwolnienie_fp_data
+        ):
+            warunek = "ukończonych 50 lat" if zwolnienie_fp == "bezrobotny_50" else "poniżej 30 lat"
+            raise NieprawidloweDaneError(
+                f"Zwolnienie z FP i FGŚP wymaga, by w dniu zdarzenia ({zwolnienie_fp_data.isoformat()}) osoba miała "
+                f"{warunek}. Ta osoba tego warunku nie spełnia, więc umowy program nie zapisuje.",
+                kod="place.zwolnienie_fp",
+            )
+
     if dobrowolne_chorobowe and rodzaj != "umowa_zlecenia":
         raise NieprawidloweDaneError(
             "Dobrowolne chorobowe dotyczy wyłącznie umowy zlecenia.", kod="place.zakres"
@@ -496,6 +531,8 @@ def _sprawdz_pola_umowy(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu=wymiar_etatu,
         ppk_rezygnacja=ppk_rezygnacja,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data=zwolnienie_fp_data,
     )
 
 
@@ -669,6 +706,8 @@ def _slownik_umowy(
     wniosek_31c: bool,
     naleznosc_umowy: Decimal | None,
     naleznosc_nieokreslona: bool,
+    zwolnienie_fp: str | None,
+    zwolnienie_fp_data: date | None,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia. Zakres to zbiór: baza zwraca go posortowany,
     a program w kolejności `kartoteka.SKLADKI`, więc porównanie przed i po musi iść po posortowanej postaci."""
@@ -693,6 +732,8 @@ def _slownik_umowy(
         "wniosek_31c": wniosek_31c,
         "naleznosc_umowy": None if naleznosc_umowy is None else str(naleznosc_umowy),
         "naleznosc_nieokreslona": naleznosc_nieokreslona,
+        "zwolnienie_fp": zwolnienie_fp,
+        "zwolnienie_fp_data": None if zwolnienie_fp_data is None else zwolnienie_fp_data.isoformat(),
     }
 
 
@@ -705,9 +746,63 @@ _POLA_POZA_DRA: frozenset[str] = frozenset(
 )
 
 
+#: Pola zwolnienia z FP i FGŚP. Ich zmiana rusza DRA od pierwszego miesiąca, w którym zwolnienie daje inny wynik
+#: (`_czesci_od_zmiany_zwolnienia_fp`), bo miesiące wcześniejsze liczą się tak samo.
+_POLA_ZWOLNIENIA_FP: frozenset[str] = frozenset({"zwolnienie_fp", "zwolnienie_fp_data"})
+
+
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
-    """Stan umowy bez pól, które nie wchodzą do DRA: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
-    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
+    """Stan umowy bez pól, których zmiana nie rusza DRA całego okresu: zmiana okresu, należności i zwolnienia FP
+    to osobne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA and k not in _POLA_ZWOLNIENIA_FP}
+
+
+def _miesiac_po(dzien: date) -> date:
+    return date(dzien.year + dzien.month // 12, dzien.month % 12 + 1, 1)
+
+
+def _zwolniony_fp(rodzaj: str | None, zdarzenie: date | None, urodzenie: date, miesiac: date) -> bool:
+    """Czy zwolnienie z FP i FGŚP działa w `miesiac`. Wiersz sprzed poprawki z niezgodnym wiekiem nie daje
+    zwolnienia: liczenie listy i tak go odrzuca (ValueError w `obliczenia.zwolnienie_fp_w_miesiacu`), a korekta nie zgaduje."""
+    if rodzaj is None or zdarzenie is None:
+        return False
+    if not obliczenia.wiek_zgodny_z_zwolnieniem_fp(rodzaj, urodzenie, zdarzenie):
+        return False
+    return obliczenia.zwolnienie_fp_w_miesiacu(rodzaj, zdarzenie, urodzenie, miesiac)
+
+
+def _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> date | None:
+    """Pierwszy miesiąc, w którym zwolnienie z FP i FGŚP przed korektą i po niej daje inny wynik, albo None.
+    Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc sprawdzamy miesiące od pierwszego
+    po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
+    zdarzenia = [d for d in (stara.zwolnienie_fp_data, pola.zwolnienie_fp_data) if d is not None]
+    if not zdarzenia:
+        return None
+    urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    miesiac = _miesiac_po(min(zdarzenia))
+    ostatni = date(max(zdarzenia).year + 4, 1, 1)
+    while miesiac <= ostatni:
+        przed = _zwolniony_fp(stara.zwolnienie_fp, stara.zwolnienie_fp_data, urodzenie, miesiac)
+        po = _zwolniony_fp(pola.zwolnienie_fp, pola.zwolnienie_fp_data, urodzenie, miesiac)
+        if przed != po:
+            return miesiac
+        miesiac = _miesiac_po(miesiac)
+    return None
+
+
+def _czesci_od_zmiany_zwolnienia_fp(
+    pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
+) -> list[tuple[date, date | None]]:
+    """Części okresu umowy, które zmiana zwolnienia rusza: od pierwszego miesiąca różnicy, w każdym okresie,
+    który umowa miała przed korektą albo ma po niej. Pusta lista, gdy żaden miesiąc się nie zmienia."""
+    pierwszy = _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel, stara, pola)
+    if pierwszy is None:
+        return []
+    czesci: list[tuple[date, date | None]] = []
+    for od, do in ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do)):
+        if do is None or do >= pierwszy:
+            czesci.append((max(od, pierwszy), do))
+    return czesci
 
 
 def _uzupelnia_wymiar_1_1(
@@ -719,6 +814,8 @@ def _uzupelnia_wymiar_1_1(
     kup: str,
     pit2: bool,
     ppk: str,
+    naleznosc: Decimal | None,
+    nieokreslona: bool,
 ) -> bool:
     """Czy korekta tylko wpisuje brakujący wymiar 1/1 w umowie sprzed migracji 0104.
 
@@ -740,6 +837,10 @@ def _uzupelnia_wymiar_1_1(
         and stara.oswiadczenie == pola.oswiadczenie
         and stara.oswiadczenie_data == pola.oswiadczenie_data
         and stara.zarzad_inny_platnik == pola.zarzad_inny_platnik
+        and stara.zwolnienie_fp == pola.zwolnienie_fp
+        and stara.zwolnienie_fp_data == pola.zwolnienie_fp_data
+        and stara.naleznosc_umowy == naleznosc
+        and stara.naleznosc_nieokreslona == nieokreslona
         and sorted(stara.zakres) == sorted(pola.zakres)
     )
 
@@ -876,6 +977,8 @@ def zapisz_umowe_placowa(
     dzielo_na_rzecz_pracodawcy: bool | None = None,
     naleznosc_umowy_tekst: str | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -901,6 +1004,8 @@ def zapisz_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data_tekst=zwolnienie_fp_data,
     )
     naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
@@ -930,6 +1035,8 @@ def zapisz_umowe_placowa(
             id_nowy = kartoteka.wstaw_umowe(
                 conn,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
                 ubezpieczony_id=ubezpieczony_id,
                 rodzaj=rodzaj,
                 od=pola.od,
@@ -978,6 +1085,8 @@ def zapisz_umowe_placowa(
                 wniosek_31c=wniosek_31c,
                 naleznosc_umowy=naleznosc,
                 naleznosc_nieokreslona=nieokreslona,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
             ),
         )
         return id_nowy
@@ -1008,6 +1117,8 @@ def skoryguj_umowe_placowa(
     dzielo_na_rzecz_pracodawcy: bool | None = None,
     naleznosc_umowy_tekst: str | None = None,
     naleznosc_nieokreslona: bool = False,
+    zwolnienie_fp: str | None = None,
+    zwolnienie_fp_data: str | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
@@ -1034,6 +1145,8 @@ def skoryguj_umowe_placowa(
         dzielo_na_rzecz_pracodawcy=dzielo_na_rzecz_pracodawcy,
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
+        zwolnienie_fp=zwolnienie_fp,
+        zwolnienie_fp_data_tekst=zwolnienie_fp_data,
     )
     brak_kwoty = naleznosc_umowy_tekst is None or not naleznosc_umowy_tekst.strip()
     if brak_kwoty and not naleznosc_nieokreslona and rodzaj in obliczenia.RODZAJE_RYCZALTU_ZLECEN:
@@ -1074,6 +1187,8 @@ def skoryguj_umowe_placowa(
         wniosek_31c=stara.wniosek_31c,
         naleznosc_umowy=stara.naleznosc_umowy,
         naleznosc_nieokreslona=stara.naleznosc_nieokreslona,
+        zwolnienie_fp=stara.zwolnienie_fp,
+        zwolnienie_fp_data=stara.zwolnienie_fp_data,
     )
     dane_po = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
@@ -1096,8 +1211,20 @@ def skoryguj_umowe_placowa(
         wniosek_31c=wniosek_31c,
         naleznosc_umowy=naleznosc,
         naleznosc_nieokreslona=nieokreslona,
+        zwolnienie_fp=pola.zwolnienie_fp,
+        zwolnienie_fp_data=pola.zwolnienie_fp_data,
     )
-    if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
+    if _uzupelnia_wymiar_1_1(
+        stara,
+        pola,
+        rodzaj=rodzaj,
+        wynagradzany=wynagradzany,
+        kup=kup,
+        pit2=pit2,
+        ppk=ppk,
+        naleznosc=naleznosc,
+        nieokreslona=nieokreslona,
+    ):
         _sprawdz_wymiar_w_zlozonej_dra(
             cfg,
             conn,
@@ -1107,14 +1234,13 @@ def skoryguj_umowe_placowa(
             umowa_id=stara.id,
         )
     else:
-        _sprawdz_dra(
-            conn,
-            _zmienione_czesci(
-                (stara.obowiazuje_od, stara.obowiazuje_do),
-                (pola.od, pola.do),
-                zmiana_pol=_bez_okresu(dane_przed) != _bez_okresu(dane_po),
-            ),
+        zmiana_pol = _bez_okresu(dane_przed) != _bez_okresu(dane_po)
+        czesci = _zmienione_czesci(
+            (stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do), zmiana_pol=zmiana_pol
         )
+        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
+            czesci += _czesci_od_zmiany_zwolnienia_fp(pesel, stara, pola)
+        _sprawdz_dra(conn, czesci)
     _sprawdz_zatwierdzone_poza_okresem(
         conn, umowa_id, (stara.obowiazuje_od, stara.obowiazuje_do), pola.od, pola.do
     )
@@ -1125,6 +1251,8 @@ def skoryguj_umowe_placowa(
                 conn,
                 umowa_id,
                 dzielo_na_rzecz_pracodawcy=pola.dzielo_na_rzecz_pracodawcy,
+                zwolnienie_fp=pola.zwolnienie_fp,
+                zwolnienie_fp_data=pola.zwolnienie_fp_data,
                 rodzaj=rodzaj,
                 od=pola.od,
                 do=pola.do,
@@ -2357,6 +2485,19 @@ def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
 _NAZWA_RODZAJU_NALEZNOSCI = {"umowa_zlecenia": "Zlecenie", "umowa_o_dzielo": "Dzieło", "powolanie": "Powołanie"}
 
 
+def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy_wyplaty: date, *, podstawa_przed: Decimal) -> Decimal | None:
+    """Art. 20 ust. 3 u.s.u.s.: podstawa chorobowego dobrowolnie ubezpieczonego najwyżej 250 % prognozowanego
+    przeciętnego wynagrodzenia w miesiącu, na osobę (nie na pozycję). Dlatego od limitu odejmuje się podstawę
+    dobrowolnego chorobowego z innych pozycji tej osoby w tym miesiącu wypłaty: zatwierdzonych i z tej listy
+    (`podstawa_przed`). Limit też bierze się z miesiąca wypłaty, a nie należności: ta sama suma idzie po wypłacie,
+    a odczyt w RCA (`uslugi/zus.py`) liczy ten sam limit, więc zapis i odczyt się zgadzają. Program ma dobrowolne
+    chorobowe tylko przy zleceniu (kartoteka nie daje obowiązkowego chorobowego ze zlecenia), więc zlecenie z chorobowym
+    w zakresie to dobrowolne ubezpieczenie."""
+    if not obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+        return None
+    return max(Decimal("0"), obliczenia.limit_chorobowej_250(pierwszy_wyplaty) - podstawa_przed)
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2681,6 +2822,8 @@ def _licz_pozycje(
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
+            zwolnienie_fp=umowa.zwolnienie_fp,
+            zwolnienie_fp_data=umowa.zwolnienie_fp_data,
             wynagrodzenie_chorobowe=wynagrodzenie_chorobowe,
             zasilek_platnika=zasilek_platnika,
             zakres=umowa.zakres,
@@ -2705,6 +2848,9 @@ def _licz_pozycje(
             pit2_platnikow=umowa.pit2_platnikow,
             bez_zaliczki=bez_zaliczki,
             limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
+            limit_chorobowej=_limit_chorobowej(
+                umowa, data_wyplaty.replace(day=1), podstawa_przed=suma_miesiaca.podstawa_chorobowa_dobrowolna
+            ),
             dochod_narastajaco_przed=dochod_zatw,
             minimum_za_okres=prog_fp,
             fep_aktywny=fep_aktywny,
@@ -2999,6 +3145,7 @@ def dodaj_pozycje_listy_plac(
                 podstawa_zaliczki=podstawa,
                 rodzaj_umowy=umowa.rodzaj,
                 stan_zatwierdzonych=stan,
+                podstawa_chorobowa=wynik.podstawa_chorobowa,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
                 # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
@@ -3020,6 +3167,7 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "podstawa_chorobowa": str(wynik.podstawa_chorobowa),
                 "ryczalt_zlecenia": str(int(wynik.ryczalt_zlecenia)),
                 "naleznosc_od_uczestnika": str(naleznosc),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
@@ -8321,13 +8469,134 @@ def _ryczalt_nierezydenta_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[i
     return sumy
 
 
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
+def odczytaj_terminowosc_pit8ar(tekst: str | None) -> dict[int, bool]:
+    """Odpowiedzi użytkownika „wpłacono w terminie” z tekstu `MM:tak,MM:nie` (MM to miesiąc wypłaty, 1-12).
+    Pusty tekst to brak odpowiedzi; wtedy o terminowości decydują zapisane wpłaty."""
+    if tekst is None or not tekst.strip():
+        return {}
+    wynik: dict[int, bool] = {}
+    for czesc in tekst.split(","):
+        miesiac_tekst, _, odpowiedz = czesc.strip().partition(":")
+        miesiac_tekst = miesiac_tekst.strip()
+        odpowiedz = odpowiedz.strip().lower()
+        if not miesiac_tekst.isdigit() or not 1 <= int(miesiac_tekst) <= 12 or odpowiedz not in ("tak", "nie"):
+            raise NieprawidloweDaneError(
+                f"Odpowiedź „{czesc.strip()}” nie ma postaci MM:tak albo MM:nie, np. 03:tak,04:nie.",
+                kod="place.pit8ar_terminowosc",
+            )
+        miesiac = int(miesiac_tekst)
+        if miesiac in wynik:
+            raise NieprawidloweDaneError(
+                f"Miesiąc {miesiac:02d} podano w odpowiedziach o terminowości dwa razy.",
+                kod="place.pit8ar_terminowosc",
+            )
+        wynik[miesiac] = odpowiedz == "tak"
+    return wynik
+
+
+def _wynagrodzenie_za_miesiac(podatek_grosze: int, rok: int, miesiac: int) -> int:
+    """Wynagrodzenie płatnika (zł) za miesiąc wypłaty `miesiac`: stawka z rejestru obowiązująca pierwszego dnia tego
+    miesiąca razy pobrany podatek w groszach. Jedna funkcja dla progu terminowości i dla wiersza 37, żeby kwota
+    „do wpłaty w terminie” i wynagrodzenie nie rozjechały się."""
+    stawka = rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, miesiac, 1))
+    return _wynagrodzenie_platnika(Decimal(podatek_grosze) / 100, stawka)
+
+
+def _wplacono_pit8ar_w_terminie(
+    conn: sqlite3.Connection, rok: int, podatek_miesiecy: list[int], odpowiedzi: dict[int, bool]
+) -> list[bool]:
+    """Czy pobrany PIT-8AR za każdy miesiąc wypłat `rok` wpłacono do terminu (art. 28 § 1 Ordynacji podatkowej).
+
+    Źródłem jest zapisana wpłata zaliczki PIT-8AR za ten miesiąc, liczona do terminu z
+    `terminarz_model.termin_pit8ar_zlecen`. Płatnik wpłaca podatek pomniejszony o swoje wynagrodzenie, więc w terminie
+    trzeba wpłacić `podatek - wynagrodzenie`. Wpłata w pełnej kwocie, ale po terminie, daje „nie” bez odpowiedzi.
+    Wpłata, która razem nie pokrywa tej kwoty, bez odpowiedzi jest odmową: program nie wie, czy reszty nie zapisano,
+    i nie przyjmuje po cichu wynagrodzenia 0. Bez zapisanej wpłaty rozstrzyga odpowiedź użytkownika, a bez niej
+    odmowa. Odpowiedź sprzeczna z zapisaną wpłatą też jest odmową. Miesiąc bez pobranego podatku nie ma
+    wynagrodzenia i nie wymaga odpowiedzi."""
+    wynik: list[bool] = []
+    brak: list[str] = []
+    czesciowe: list[str] = []
+    for miesiac in range(1, 13):
+        podatek = podatek_miesiecy[miesiac - 1]
+        if podatek == 0:
+            wynik.append(False)
+            continue
+        okres = f"{rok:04d}-{miesiac:02d}"
+        odpowiedz = odpowiedzi.get(miesiac)
+        if okres in podatki_wplaty.okresy_z_wplata(
+            conn, rodzaje=(podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,), od=okres, do=okres
+        ):
+            termin = terminarz_model.termin_pit8ar_zlecen(okres).data
+            do_terminu = podatki_wplaty.suma_zaplacona_za_okresy_do(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rok=rok,
+                od_miesiaca=okres,
+                do_miesiaca=okres,
+                do_dnia=termin,
+            )
+            # Wszystkie wpłaty za miesiąc, także po terminie: odróżniają wpłatę pełną, ale spóźnioną (rozstrzygnięta)
+            # od wpłaty niepełnej (brakuje reszty, której program nie zna).
+            wszystkie = podatki_wplaty.suma_zaplacona_za_okresy_do(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rok=rok,
+                od_miesiaca=okres,
+                do_miesiaca=okres,
+            )
+            wymagane = podatek - _wynagrodzenie_za_miesiac(podatek, rok, miesiac) * 100
+            tak = do_terminu * 100 >= wymagane
+            if odpowiedz is not None and odpowiedz != tak:
+                zapis = (
+                    f"wpłynęła w całości do terminu {termin:%d.%m.%Y}"
+                    if tak
+                    else f"nie wpłynęła w całości do terminu {termin:%d.%m.%Y}"
+                )
+                raise NieprawidloweDaneError(
+                    f"Odpowiedź dla miesiąca {miesiac:02d} mówi „{'tak' if odpowiedz else 'nie'}”, a zapisana "
+                    f"wpłata PIT-8AR {zapis}. Program nie wybiera między nimi: popraw wpłatę albo odpowiedź.",
+                    kod="place.pit8ar_terminowosc",
+                )
+            if odpowiedz is None and wszystkie * 100 < wymagane:
+                czesciowe.append(
+                    f"{miesiac:02d} (zapisano {wszystkie:.2f} zł, do terminu potrzeba {Decimal(wymagane) / 100:.2f} zł)"
+                )
+            wynik.append(tak)
+        elif odpowiedz is None:
+            brak.append(f"{miesiac:02d}")
+            wynik.append(False)
+        else:
+            wynik.append(odpowiedz)
+    if brak:
+        raise NieprawidloweDaneError(
+            f"Za miesiące {', '.join(brak)} ({rok} r.) nie ma zapisanej wpłaty PIT-8AR, więc program nie wie, czy "
+            "wpłacono w terminie. Wynagrodzenie płatnika przysługuje tylko za terminową wpłatę (art. 28 § 1 "
+            "Ordynacji podatkowej). Podaj odpowiedź dla każdego z tych miesięcy: MM:tak (wpłacono w terminie) "
+            "albo MM:nie (po terminie), np. " + ",".join(f"{m}:tak" for m in brak) + " (CLI: --terminowo).",
+            kod="place.pit8ar_terminowosc",
+        )
+    if czesciowe:
+        raise NieprawidloweDaneError(
+            f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata PIT-8AR nie pokrywa podatku "
+            "pomniejszonego o wynagrodzenie płatnika, a program nie wie, czy reszta wpłynęła w terminie, więc nie "
+            "przyjmuje wynagrodzenia 0. Dopisz brakującą wpłatę PIT-8AR, jeśli wpłynęła w terminie, albo podaj MM:nie "
+            "(po terminie) dla tych miesięcy (CLI: --terminowo).",
+            kod="place.pit8ar_terminowosc",
+        )
+    return wynik
+
+
+def zbuduj_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date, terminowosc: str | None = None
+) -> tuple[bytes, str]:
     """Plik PIT-8AR za `rok`: wiersze 1 i 6 z zatwierdzonych list, wiersze 14 i 17 z zapisanych odsetek i dywidend,
     pozostałe wiersze z wpisów.
 
     Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze podatek pobrany na zatwierdzonych listach z ryczałtem. Podatek
     pozostałych wierszy liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16
-    zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach.
+    zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach,
+    tylko za miesiąc wpłacony w terminie (`terminowosc`, patrz `_wplacono_pit8ar_w_terminie`).
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
     brakuje danych podmiotu lub kodu urzędu skarbowego."""
@@ -8374,12 +8643,12 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
     for miesiac, zaliczka in nierezydenci.items():
         podatki[podatki_pit8ar.WIERSZ_NIEREZYDENTA][miesiac - 1] = int(zaliczka * 100)
+    podatek_miesiecy = [sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE) for m in range(12)]
+    w_terminie = _wplacono_pit8ar_w_terminie(
+        conn, rok, podatek_miesiecy, odczytaj_terminowosc_pit8ar(terminowosc)
+    )
     wynagrodzenia = [
-        _wynagrodzenie_platnika(
-            Decimal(sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE)) / 100,
-            rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
-        )
-        for m in range(12)
+        _wynagrodzenie_za_miesiac(podatek_miesiecy[m], rok, m + 1) if w_terminie[m] else 0 for m in range(12)
     ]
 
     platnik: pit4r.Platnik
@@ -8427,13 +8696,19 @@ class PlikPit8ar:
 
 
 def zapisz_pit8ar(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    dzisiaj: date,
+    terminowosc: str | None = None,
 ) -> PlikPit8ar:
     """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
 
     Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
     katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
-    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj, terminowosc=terminowosc)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"

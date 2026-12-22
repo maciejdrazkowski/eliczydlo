@@ -500,6 +500,8 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
         nr_ksef=None,
         zrodlo_id=f_sprzedaz,
     )
+    # Bramka wysyłki czyta też KPiR zakupu: zakup zasilony, ale niezaksięgowany, blokuje wysyłkę przed urzędem.
+    kpir_model.zaksieguj_fakture_zakupu(watek.conn, f_zakup, miesiac="2026-10")
 
     # Wysyłka idzie danymi autoryzującymi z configu (`[podatnik]`,
     # `[jpk] kwota_przychodu_<rok - 2>`) — bramka e-Dokumenty nie czyta
@@ -607,6 +609,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
     kpir_model.zapisz_remanent_poczatkowy(
         watek.conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0")
     )
+    kpir_model.zaksieguj_fakture_zakupu(watek.conn, f_zakup, miesiac="2026-10")
     kpir_model.zaksieguj_przychod(
         watek.conn,
         rok=2026,
@@ -1190,6 +1193,8 @@ def test_kwartalna_generacja_i_wysylka_v7k_z_okna(
     import sqlite3
 
     cfg, watek = watek_kwartalny
+    # P_39 grudnia niesie nadwyżkę z deklaracji za wrzesień; bez zapisu zerowej generacja odmawia (jpk.brak_nadwyzki_otwarcia).
+    _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(

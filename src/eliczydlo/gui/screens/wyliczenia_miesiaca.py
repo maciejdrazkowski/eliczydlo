@@ -77,6 +77,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -230,8 +231,14 @@ class EkranWyliczeniaMiesiaca(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i wskaż okres ponownie, a wyliczenia wrócą z serwera.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_wyliczen, 1)
@@ -296,6 +303,7 @@ class EkranWyliczeniaMiesiaca(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._banner_polaczenia.hide()
         if id_polecenia == _POL_STAN:
             self._po_stanie(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WYLICZENIA:
@@ -443,6 +451,9 @@ class EkranWyliczeniaMiesiaca(QWidget):
                 "Błąd odczytu — wyliczenia są nieznane, nie zerowe. Napraw "
                 "przyczynę błędu poniżej i naciśnij „Pokaż” ponownie."
             )
+        # Odczyt bez połączenia to baner, nie okno błędu; karty są już wyczyszczone (nieznane, nie zero).
+        if id_polecenia in (_POL_STAN, _POL_WYLICZENIA, _POL_ZRODLA) and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

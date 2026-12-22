@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Oczyszczanie skanu dokumentu z artefaktów BEZ utraty koloru.
 
-Wejście: PDF ze zeskanowanymi stronami (albo pojedynczy obraz PNG/JPG/TIF).
+Wejście: PDF ze zeskanowanymi stronami (albo obraz PNG/JPG/TIF; wielostronicowy TIFF to wiele stron).
 Wyjście: PDF (domyślnie ``<nazwa>_oczyszczony-kolor.pdf``) z białym tłem,
 usuniętymi pyłkami/włóknami papieru i cieniem krawędzi skanera, ale z
 zachowanym kolorem atramentu (niebieski podpis, pieczątki, kolorowe logo).
@@ -44,13 +44,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 try:
     import cv2
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageSequence
 except ImportError as exc:  # pragma: no cover - komunikat dla operatora
     sys.exit(
         f"Brak modułu: {exc.name}. Zainstaluj: "
@@ -137,6 +138,11 @@ def oczysc_strone(bgr: np.ndarray, p: Parametry) -> tuple[np.ndarray, dict]:
     tlo = cv2.morphologyEx(male, cv2.MORPH_CLOSE, jadro)
     tlo = cv2.GaussianBlur(tlo, (0, 0), 6)
     tlo = cv2.resize(tlo, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    # Zamknięcie nie wypełnia ciemnego pola większego od jądra, więc takie pole trafiałoby do tła i zostałoby
+    # wybielone. Tło schodzi więc nie niżej niż 75 % jasności papieru ze strony (95. percentyl kanału).
+    # Cieniowanie skanera zwykle tego nie przekracza, a pole pod tym progiem zostaje atramentem.
+    papier = np.percentile(male, 95, axis=(0, 1)).astype(np.float32)
+    tlo = np.maximum(tlo, 0.75 * papier)
     norm0 = np.clip(bgr.astype(np.float32) / np.maximum(tlo, 1.0) * 255.0, 0.0, 255.0)
     norm0_8 = norm0.astype(np.uint8)
 
@@ -156,14 +162,15 @@ def oczysc_strone(bgr: np.ndarray, p: Parametry) -> tuple[np.ndarray, dict]:
     min_lum = np.full(n, 255.0, dtype=np.float32)
     np.minimum.at(min_lum, etykiety.ravel(), np.asarray(lum, dtype=np.float32).ravel())
     zachowaj = (pola >= p.min_plamka) | ((pola >= p.min_kropka) & (min_lum < p.prog_ciemny))
-    # Cień krawędzi skanera: składowa dotyka brzegu strony i jest cienka
-    # (szerokość albo wysokość obwiedni <= 1% wymiaru strony).
+    # Cień krawędzi skanera: składowa dotyka brzegu strony i jest pasem przy nim
+    # (szerokość albo wysokość obwiedni <= 5% wymiaru strony, czyli ok. 1 cm na A4 przy 300 dpi).
+    # Przy 1% cień kilkumilimetrowy zostawał na wyniku jako szara plama.
     x0 = staty[:, cv2.CC_STAT_LEFT]
     y0 = staty[:, cv2.CC_STAT_TOP]
     sw = staty[:, cv2.CC_STAT_WIDTH]
     sh = staty[:, cv2.CC_STAT_HEIGHT]
     dotyka = (x0 == 0) | (y0 == 0) | (x0 + sw == w) | (y0 + sh == h)
-    cienka = (sw <= max(w // 100, 1)) | (sh <= max(h // 100, 1))
+    cienka = (sw <= max(w * 5 // 100, 1)) | (sh <= max(h * 5 // 100, 1))
     krawedz = dotyka & cienka
     zachowaj &= ~krawedz
     zachowaj[0] = False
@@ -218,6 +225,24 @@ def wczytaj_bgr(sciezka: Path) -> np.ndarray:
     if obraz is None:
         sys.exit(f"Nie da się wczytać obrazu: {sciezka}")
     return obraz
+
+
+def wczytaj_strony_bgr(sciezka: Path) -> list[np.ndarray]:
+    """Strony obrazu w kolejności. O liczbie stron decyduje format pliku, nie rozszerzenie: wielostronicowy
+    TIFF ze skanera daje stronę na każdą klatkę, a każdy inny format (w tym MPO z telefonu, gdzie druga klatka
+    to podgląd tego samego ujęcia) daje jedną stronę z pierwszej klatki. `cv2.imdecode` czyta tylko pierwszą
+    klatkę, więc klatki czytamy przez Pillow."""
+    strony: list[np.ndarray] = []
+    try:
+        with Image.open(sciezka) as obraz:
+            klatki: Iterable[Image.Image] = ImageSequence.Iterator(obraz) if obraz.format == "TIFF" else [obraz]
+            for klatka in klatki:
+                strony.append(cv2.cvtColor(np.array(klatka.convert("RGB")), cv2.COLOR_RGB2BGR))
+    except Exception as exc:  # Pillow zgłasza dla uszkodzonych plików różne wyjątki
+        sys.exit(f"Nie da się wczytać obrazu {sciezka}: {exc}")
+    if not strony:
+        sys.exit(f"Nie da się wczytać obrazu: {sciezka}")
+    return strony
 
 
 def zapisz_pdf_pil(obrazy_bgr: list[np.ndarray], wyjscie: Path, p: Parametry) -> None:
@@ -287,16 +312,15 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="oczysc_skan_") as tmp:
         katalog = Path(tmp)
         if a.wejscie.suffix.lower() == ".pdf":
-            strony = rasteryzuj_pdf(a.wejscie, p.dpi, katalog)
+            obrazy = [wczytaj_bgr(s) for s in rasteryzuj_pdf(a.wejscie, p.dpi, katalog)]
         elif a.wejscie.suffix.lower() in ROZSZERZENIA_OBRAZU:
-            strony = [a.wejscie]
+            obrazy = wczytaj_strony_bgr(a.wejscie)
         else:
             sys.exit(f"Nieobsługiwane rozszerzenie: {a.wejscie.suffix}")
 
         wyniki: list[np.ndarray] = []
         dowody: list[Dowod] = []
-        for i, strona in enumerate(strony, 1):
-            bgr = wczytaj_bgr(strona)
+        for i, bgr in enumerate(obrazy, 1):
             kat = 0.0
             if p.prostuj:
                 kat = zmierz_kat(bgr, p.max_kat)

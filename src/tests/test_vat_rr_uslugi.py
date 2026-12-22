@@ -442,11 +442,64 @@ def test_gotowki_z_zaplaty_rr_nie_cofa_sie_osobno(cfg, conn):
     _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
     (zaplata_id,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}") as blad:
         vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), rodzaj="bez_rachunku", zaplata_id=zaplata_id)
 
     assert blad.value.kod == "podatki.vat_kasowy_zaplata_rr"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def test_cofniecie_gotowki_rr_w_kontrahentach_odmawia_a_rr_cofnij_zaplate_cofa_calosc(cfg, conn):
+    """Cofnięcie gotówki z kontrahentów zdejmowało wiersz zapłaty RR, a zwrot i odliczenie zostawało, więc potem
+    `rr cofnij-zaplate` odmawiał. Teraz odmowa przychodzi przed zapisem, wiersze zostają, a `rr cofnij-zaplate`
+    cofa całość. Ręcznie: 10 000 zł netto + 700 zł zwrotu = 10 700 zł w KPiR; po cofnięciu koszt 10 000 zł."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+    (wpis_id, fz_id) = conn.execute("SELECT id, faktura_zakupu_id FROM zaplata_bez_rachunku").fetchone()
+    wiersze_przed = conn.execute("SELECT * FROM zaplata_bez_rachunku").fetchall()
+
+    with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}") as blad:
+        kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=fz_id, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
+        )
+
+    assert blad.value.kod == "zaplata.rr_cofniecie"
+    assert conn.execute("SELECT * FROM zaplata_bez_rachunku").fetchall() == wiersze_przed
+    assert kontrahenci.faktury_z_zaplata_bez_rachunku(conn) == ()
+
+    vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+
+
+def test_wystawienie_rr_z_gotowka_na_zakupie_odmawia_w_obu_drogach_cofniecia(cfg, conn):
+    """Odmowa obejmuje też zakup wystawienia RR, nie tylko zapłatę: wiersz gotówki tam zdjęłaby `vat-kasowy cofnij`
+    albo cofnięcie z kontrahentów. Wiersz wpisany wprost, bo droga zapisu go nie przyjmuje. Faktura nie jest zapłacona,
+    więc testowana jest tylko odmowa i brak zmian w wierszach."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    (fz_wystawienia,) = conn.execute(
+        "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (wynik.id,)
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, ?, ?)",
+        (fz_wystawienia, "2027-04-20", "10700"),
+    )
+    (wpis_id,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
+
+    with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}") as blad:
+        vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), rodzaj="bez_rachunku", zaplata_id=wpis_id)
+    assert blad.value.kod == "podatki.vat_kasowy_zaplata_rr"
+
+    with pytest.raises(NieprawidloweDaneError, match=f"rr cofnij-zaplate --id {wynik.id}"):
+        kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=fz_wystawienia, wpis_id=wpis_id, powod="pomyłka", kontekst=_kontekst()
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+    assert kontrahenci.faktury_z_zaplata_bez_rachunku(conn) == ()
 
 
 def test_rolnik_wskazany_w_ksef_blokuje_wystawienie_poza_ksef(cfg, conn):

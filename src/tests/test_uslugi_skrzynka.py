@@ -1181,16 +1181,16 @@ def test_rata_decyzji_w_skrzynce_z_kwota_terminem_i_zniknieciem_po_zaplacie(
 def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
     cfg: Konfiguracja, conn: sqlite3.Connection
 ):
-    """Za 2026-12 wpłacono 2000,00 zł VAT, deklaracja po korekcie (złożonej 10.02.2027, po terminie
-    25.01.2027) wynosi 800,00 zł: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się w 2 miesiące
-    od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy 3 miesięcy od
-    deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam wynik co w
-    test_decyzje_organu.py."""
-    for dzien in ("2027-01-25", "2027-02-10"):
+    """Za 2026-12 wpłacono 2000,00 zł VAT, korekta (złożona 10.02.2027, po terminie 25.01.2027) ma
+    P_51 = 800,00 zł odnotowane przy złożeniu: nadpłata 1200,00 zł. Korekta po terminie złożona od 1.10.2026 zwraca się
+    w 2 miesiące od jej złożenia (art. 77 § 1 pkt 6 lit. a OP, art. 35 ustawy Dz.U. 2026 poz. 846). Dolnej granicy
+    3 miesięcy od deklaracji dla VAT nie ma. 10.04.2027 to sobota, więc zwrot 12.04.2027 (art. 12 § 5 OP). Ten sam
+    wynik co w test_decyzje_organu.py."""
+    for dzien, kwota in (("2027-01-25", None), ("2027-02-10", "800")):
         conn.execute(
-            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie')",
-            (dzien,),
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie', ?)",
+            (dzien, kwota),
         )
     conn.execute(
         "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
@@ -1285,3 +1285,36 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):
+    """Kopia nie ma XML faktur zakupu, z których bierze się termin korekty art. 89b. Skrzynka czytana z kopii
+    nie liczy tej korekty i mówi to w `bledy_zrodel`, a nie milczy jak przy braku pliku na laptopie."""
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Korekta art. 89b"]
+    assert powod == skrzynka.POWOD_KOREKTA_NIESPRAWDZONA
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+
+
+def test_zakup_bez_xml_na_kopii_nie_kladzie_skrzynki_a_pozostale_zrodla_sie_licza(cfg: Konfiguracja, conn, tmp_path):
+    """Reguła dla skrzynki z kopii: zakup, którego XML wpisany w bazie nie istnieje (tak jest na laptopie), nie
+    przerywa skrzynki. Źródło, które czyta XML, trafia do `bledy_zrodel` z nazwą i powodem, a pozostałe źródła
+    dalej zwracają wynik. Wynik to obiekt `Skrzynka`, a nie wyjątek."""
+    from eliczydlo.rejestr_vat import model as rv  # noqa: PLC0415 — test potrzebuje wpisu rejestru zakupu
+    from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu  # noqa: PLC0415
+
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(tmp_path / "brak.xml"), faktura))
+    conn.commit()
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 4, 15), certyfikat_sprawdzony=False)
+
+    assert isinstance(wynik, skrzynka.Skrzynka)
+    nazwy_bledow = {nazwa for nazwa, _ in wynik.bledy_zrodel}
+    assert "Certyfikat KSeF" in nazwy_bledow
+    assert "Korekta art. 89b" in nazwy_bledow
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]
+    assert wynik.liczniki[0][0] == "Wszystkie"

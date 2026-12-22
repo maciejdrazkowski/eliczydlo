@@ -1298,7 +1298,7 @@ class DaneSkladkiZdrowotnej:
     dra_termin_zlozenia: str
     wplaty: tuple[WierszWplaty, ...]
     miesiace: tuple[WierszMiesiacaSkladki, ...]
-    #: `skladka_do_zaplaty` jako `Decimal`.
+    #: `skladka_do_zaplaty` jako `Decimal`: należna za miesiąc minus wpłacona za ten miesiąc, nie mniej niż 0.
     skladka_do_zaplaty_dec: Decimal | None = None
 
 
@@ -1349,6 +1349,7 @@ def dane_skladki_zdrowotnej(
         data_rozpoczecia=cfg.data_rozpoczecia,
         dzis=dzisiaj,
         data_zakonczenia=cfg.data_zakonczenia,
+        do_miesiaca=miesiac,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
     if miesiac not in miesiace_wg_nazwy:
@@ -1428,8 +1429,6 @@ def dane_skladki_zdrowotnej(
     wiersze: list[WierszMiesiacaSkladki] = []
     sumy_po_latach: dict[int, dict[str, Decimal]] = {}
     for m in wszystkie_miesiace:
-        if m.miesiac > miesiac:
-            continue
         rok_m = int(m.miesiac[:4])
         if rok_m not in sumy_po_latach:
             sumy_po_latach[rok_m] = wplaty.sumy_po_okresach(
@@ -1460,10 +1459,12 @@ def dane_skladki_zdrowotnej(
     wiersze.reverse()
 
     ewidencja = dane_ewidencji_wplat(cfg, conn, rok, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    # Kafel „do zapłaty” pokazuje to samo, co wiersz tabeli za `miesiac`: należna minus wpłacona.
+    do_zaplaty_miesiac = max(wynik.skladka_zdrowotna - wplacono_miesiac, Decimal("0"))
 
     return DaneSkladkiZdrowotnej(
         miesiac=miesiac,
-        skladka_do_zaplaty=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+        skladka_do_zaplaty=f"{formatuj_kwote(do_zaplaty_miesiac)} zł",
         termin_platnosci=termin.isoformat(),
         status_platnosci=status,
         wyliczenie=wyliczenie,
@@ -1484,7 +1485,7 @@ def dane_skladki_zdrowotnej(
         dra_termin_zlozenia=termin.isoformat(),
         wplaty=ewidencja.pozycje,
         miesiace=tuple(wiersze),
-        skladka_do_zaplaty_dec=wynik.skladka_zdrowotna,
+        skladka_do_zaplaty_dec=do_zaplaty_miesiac,
         status_z_flaga=_status_z_flaga(status, termin, dzisiaj),
     )
 
@@ -1880,6 +1881,23 @@ def odbiorca_urzedu_skarbowego(
     return nazwa if nazwa is not None else komunikat
 
 
+def nazwa_i_symbol_zaliczki_pit(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, sp_cywilna: bool
+) -> tuple[str, str]:
+    """Nazwa i symbol wiersza zaliczki PIT z formy profilu za `okres`: liniowy PIT-36L i PPL, skala PIT-36 i PIT.
+    Bez formy z zaliczką PIT (spółka cywilna, ryczałt, brak profilu) symbol to „—”: wiersz nie zgaduje formy,
+    bo symbol kieruje przelew na inne zobowiązanie."""
+    if sp_cywilna:
+        return "Zaliczka PIT", "—"
+    try:
+        symbol = symbol_zaliczki_pit(cfg, conn, okres)
+    except (PodatkiError, KpirError):
+        return "Zaliczka PIT", "—"
+    if symbol == podatki_mikrorachunek.SYMBOL_ZALICZKA_PIT_LINIOWY:
+        return podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36L, symbol
+    return podatki_mikrorachunek.SYMBOL_ZEZNANIE_PIT36, symbol
+
+
 def pit_kwartal_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> date | None:
     """Miesiąc zakończenia, gdy `okres` jest miesiącem 3 kwartału po końcu działalności przy kwartalnych zaliczkach
     PIT (skala albo liniowy). Ryczałt ma własne wpłaty w `uslugi.ryczalt`, więc tu nie wchodzi."""
@@ -2108,14 +2126,15 @@ def dane_platnosci(
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
+    nazwa_pit, symbol_pit = nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_pit
     )
-    rodzaj_pit, nazwa_pit, formularz_pit = (
-        (wplaty.RODZAJ_ZALICZKA_RYCZALTU, "Zaliczka ryczałtu za kwartał (PIT-28)", "PIT-28")
-        if ryczalt_kwartalu
-        else (wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", "PIT-36L")
-    )
+    rodzaj_pit = wplaty.RODZAJ_ZALICZKA_PIT
+    if ryczalt_kwartalu:
+        rodzaj_pit = wplaty.RODZAJ_ZALICZKA_RYCZALTU
+        nazwa_pit = "Zaliczka ryczałtu za kwartał (PIT-28)"
+        symbol_pit = podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU
     kwota_skl_str, wplac_skl_str, do_skl_str, termin_skl_str, status_skl = _pozycja_kwotowa(
         kwota_skladka, wplacono_skladka, termin_us
     )
@@ -2138,7 +2157,7 @@ def dane_platnosci(
             status=status_pit,
             odbiorca=odbiorca_us,
             nip=nip,
-            symbol_formularza=formularz_pit,
+            symbol_formularza=symbol_pit,
             instrukcja_rachunku=powod_pit or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
@@ -2407,6 +2426,10 @@ class WynikZapisuProfilu:
 
     profil_id: int
     ostrzezenia: tuple[str, ...]
+    #: Zdania o profilach, które zaplanowanie zmiany zapisało (numer, okres, forma przed i po): najpierw istniejące,
+    #: potem nowy profil. Wypełnia je tylko `zaplanuj_zmiane_profilu`, bo zapis i korekta zmieniają jeden profil,
+    #: który formularz już pokazuje. Klienci wypisują te zdania bez przerabiania.
+    zmiany: tuple[str, ...] = ()
 
 
 def _ostrzezenia_urzedu_profilu(
@@ -2575,6 +2598,7 @@ def popraw_profil(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
     Nie zakłada nowego okresu i nie zmienia wcześniejszych, zamkniętych miesięcy: to zadanie
@@ -2599,14 +2623,20 @@ def popraw_profil(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            podstawa_przejscia=podstawa_przejscia,
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
+        dane_po = dict(podatki_profil.pola_do_dziennika(po))
+        if podstawa_przejscia is not None:
+            # Podstawa nie jest polem profilu, więc jej jedyny ślad to dziennik.
+            dane_po["podstawa_przejscia"] = podstawa_przejscia
         dziennik.zapisz(
             conn,
             operacja="profil_podatkowy_poprawiony",
             encja="profil_podatkowy",
             encja_id=profil_id,
             dane_przed=podatki_profil.pola_do_dziennika(przed),
-            dane_po=podatki_profil.pola_do_dziennika(po),
+            dane_po=dane_po,
         )
         dra = (
             podatki_profil.dra_do_korekty(conn, po)
@@ -2644,6 +2674,49 @@ def ustaw_metode_kasowa(
         )
 
 
+def _okres_profilu_tekst(profil: podatki_profil.ProfilPodatkowy) -> str:
+    koniec = "bez końca" if profil.obowiazuje_do is None else f"do {profil.obowiazuje_do.isoformat()}"
+    return f"od {profil.obowiazuje_od.isoformat()} {koniec}"
+
+
+def _forma_przed_i_po(przed: str, po: str) -> str:
+    return f"forma {po} bez zmian" if przed == po else f"forma {przed} → {po}"
+
+
+def _zdanie_zmiany_profilu(przed: podatki_profil.ProfilPodatkowy, po: podatki_profil.ProfilPodatkowy) -> str:
+    """Zdanie o istniejącym profilu, który zaplanowanie zmiany ruszyło: numer, okres, forma przed i po. Okres sprzed
+    zmiany dopisuje się tylko wtedy, gdy się zmienił (domknięcie)."""
+    zdanie = (
+        f"profil nr {po.id}, okres {_okres_profilu_tekst(po)}, "
+        f"{_forma_przed_i_po(przed.forma_opodatkowania, po.forma_opodatkowania)}"
+    )
+    if (przed.obowiazuje_od, przed.obowiazuje_do) != (po.obowiazuje_od, po.obowiazuje_do):
+        zdanie += f" (wcześniej okres {_okres_profilu_tekst(przed)})"
+    return f"{zdanie}."
+
+
+def _zdanie_nowego_profilu(zmiana: podatki_profil.ZaplanowanaZmiana) -> str:
+    po = zmiana.profil
+    forma = f"forma {po.forma_opodatkowania}"
+    if zmiana.zastapiony is not None:
+        forma = _forma_przed_i_po(zmiana.zastapiony.forma_opodatkowania, po.forma_opodatkowania)
+    return f"nowy profil nr {po.id}, okres {_okres_profilu_tekst(po)}, {forma}."
+
+
+def _dra_po_zmianie_zaplanowanej(conn: sqlite3.Connection, zmiana: podatki_profil.ZaplanowanaZmiana) -> tuple[str, ...]:
+    """Miesiące DRA do korekty po zaplanowaniu zmiany: bez powtórzeń, posortowane. Składka zdrowotna zależy od
+    formy, więc liczą się profile, których forma się zmieniła: istniejące z par oraz nowy, jeśli przejął miesiące
+    otwartego profilu o innej formie. To ten sam mechanizm co w `popraw_profil`."""
+    zmienione = [po for przed, po in zmiana.pary if przed.forma_opodatkowania != po.forma_opodatkowania]
+    if (
+        zmiana.nowy
+        and zmiana.zastapiony is not None
+        and zmiana.zastapiony.forma_opodatkowania != zmiana.profil.forma_opodatkowania
+    ):
+        zmienione.append(zmiana.profil)
+    return tuple(sorted({m for profil in zmienione for m in podatki_profil.dra_do_korekty(conn, profil)}))
+
+
 def zaplanuj_zmiane_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2657,11 +2730,14 @@ def zaplanuj_zmiane_profilu(
     nazwa_urzedu: str,
     adres_urzedu: str,
     nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
     wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
     metoda_kasowa: bool | None = None,
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -2671,16 +2747,17 @@ def zaplanuj_zmiane_profilu(
 
     Zwraca `WynikZapisuProfilu` — ten sam kontrakt co
     `zapisz_profil_podatkowy`, patrz jej docstring i
-    `_ostrzezenia_urzedu_profilu`."""
+    `_ostrzezenia_urzedu_profilu`. Dodatkowo niesie `zmiany` (każdy zmieniony profil) i ostrzeżenie o korekcie DRA,
+    gdy zmiana formy dotyka miesięcy ze złożoną DRA. Wpisy dziennika: po jednym `profil_podatkowy_poprawiony` na parę
+    (przed, po) i `profil_podatkowy_zmiana_zaplanowana` dla nowego profilu, wszystko w jednej transakcji."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
         nazwa_pola="Obowiązuje od",
     )
     with operacja(conn, kontekst), transakcja(conn):
-        id_nowy = podatki_profil.zaplanuj_zmiane(
+        zmiana = podatki_profil.zaplanuj_zmiane_z_wynikiem(
             conn,
             obowiazuje_od=obowiazuje_od,
             forma_opodatkowania=forma_opodatkowania,
@@ -2690,26 +2767,58 @@ def zaplanuj_zmiane_profilu(
             nazwa_urzedu=nazwa_urzedu,
             adres_urzedu=adres_urzedu,
             nip_urzedu=nip_urzedu,
+            wyczysc_nip=wyczysc_nip,
             wylaczenia_art113=wylaczenia_art113,
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
             metoda_kasowa=metoda_kasowa,
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            podstawa_przejscia=podstawa_przejscia,
+            od_dzialalnosci=cfg.data_rozpoczecia,
         )
-        dziennik.zapisz(
-            conn,
-            operacja="profil_podatkowy_zmiana_zaplanowana",
-            encja="profil_podatkowy",
-            encja_id=id_nowy,
-            dane_po={
-                "obowiazuje_od": obowiazuje_od.isoformat(),
-                "forma_opodatkowania": forma_opodatkowania,
-                "status_vat": status_vat,
-                "czestotliwosc_jpk": czestotliwosc_jpk,
-            },
+        for przed, po in zmiana.pary:
+            # Ten sam kształt co w `popraw_profil`: stan przed i po. Zmiana ruszyła istniejący profil (korekta w miejscu,
+            # domknięcie, forma roku), więc dziennik ma jego poprzedni stan, a nie tylko nowy wiersz. Podstawa przejścia
+            # nie jest polem profilu, więc przy korekcie w miejscu dopisuje się ją do wpisu tego profilu.
+            dane_po = dict(podatki_profil.pola_do_dziennika(po))
+            if podstawa_przejscia is not None and not zmiana.nowy and po.id == zmiana.profil.id:
+                dane_po["podstawa_przejscia"] = podstawa_przejscia
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_poprawiony",
+                encja="profil_podatkowy",
+                encja_id=przed.id,
+                dane_przed=podatki_profil.pola_do_dziennika(przed),
+                dane_po=dane_po,
+            )
+        if zmiana.nowy:
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_zmiana_zaplanowana",
+                encja="profil_podatkowy",
+                encja_id=zmiana.profil.id,
+                dane_po={
+                    "obowiazuje_od": obowiazuje_od.isoformat(),
+                    "forma_opodatkowania": forma_opodatkowania,
+                    "status_vat": status_vat,
+                    "czestotliwosc_jpk": czestotliwosc_jpk,
+                    "podstawa_przejscia": podstawa_przejscia,
+                },
+            )
+        dra = _dra_po_zmianie_zaplanowanej(conn, zmiana)
+        przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
+            conn, dzien=obowiazuje_od, podstawa=podstawa_przejscia
         )
+        zmiany = tuple(_zdanie_zmiany_profilu(przed, po) for przed, po in zmiana.pary)
+        if zmiana.nowy:
+            zmiany = (*zmiany, _zdanie_nowego_profilu(zmiana))
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
-    return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+    if dra:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
+    return WynikZapisuProfilu(
+        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k), zmiany=zmiany
+    )
 
 
 @dataclass(frozen=True)
@@ -4326,14 +4435,14 @@ def _pozycja_remanent_koncowy(
     Zawołanie obu dałoby dwa niezależne odczyty tej samej rzeczy —
     jeden dla istnienia, drugi dla wartości — czyli dokładnie ten
     defekt, który zamknął w `dane_skladki_zdrowotnej`."""
-    opis = _opis_remanentu_koncowego(cfg, rok)
+    opis = _opis_remanentu_koncowego(cfg, conn, rok)
     wartosc = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     if wartosc is None:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_REMANENT_KONCOWY,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
-            powod=_brak_remanentu_koncowego(cfg, rok),
+            powod=_brak_remanentu_koncowego(cfg, conn, rok),
         )
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_REMANENT_KONCOWY,
@@ -4429,11 +4538,11 @@ def _pozycja_kompletnosc_dokumentow(
     „Wymaga uzupełnienia” — twierdzenie węższe („rejestr nie jest
     czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
     opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
-    # Działalność zakończona tego dnia już się skończyła (tak jak w `uslugi.kpir.powod_trwania_roku`), więc w dniu
-    # zakończenia kompletność jest dostępna. Rok bez zakończenia trwa do 31.12 włącznie.
-    trwa = dzis <= koniec if zakonczenie is None else dzis < koniec
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
+    # Ta sama granica co `uslugi.kpir.powod_trwania_roku`: dostępne dopiero PO dniu końca (rok bez zakończenia
+    # — po 31.12), także w dniu zakończenia działalności kompletność jeszcze się nie liczy.
+    trwa = dzis <= koniec
     if trwa:
         kiedy = (
             f"zakończeniu roku {rok}"
@@ -4457,12 +4566,15 @@ def _pozycja_kompletnosc_dokumentow(
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    # Ten sam warunek co krok 1 zamknięcia miesiąca: załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze
-    # z definicji, więc nie jest brakiem; liczą się tylko dokumenty, które księga powinna była przyjąć.
+    # Te same warunki co krok 1 kontroli miesiąca (`uslugi.rozliczenie._problemy_dokumenty`), inaczej pozycji nie da
+    # się domknąć. Załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze z definicji, więc nie jest brakiem; liczą
+    # się tylko dokumenty, które księga powinna była przyjąć. Kopia rozstrzygnięta jako duplikat zaksięgowanej
+    # faktury nie jest dokumentem leżącym.
     dokumenty_lezace = [
         dokument
         for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
         if dokument.rodzaj in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA
+        and not uslugi_dokumenty.kopia_zaksiegowanego_duplikatu(conn, dokument.id)
     ]
 
     braki: list[str] = []
@@ -4495,36 +4607,32 @@ _MIESIACE_PELNE: tuple[str, ...] = (
 )
 
 
-def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, rok: int) -> date:
-    """Dzień, po którym czeka rozliczenie roczne roku `rok`: koniec działalności w tym roku z configu, a w pozostałych
-    latach 31.12. To ten sam warunek co `uslugi.kpir.powod_trwania_roku` i co miesiące, których domknięcia
-    `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
+def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
+    """Dzień, po którym czeka rozliczenie roczne roku `rok`: ten sam dzień co `uslugi.kpir.powod_trwania_roku`
+    (zakończenie działalności z configu albo przekształcenia, a w pozostałych latach 31.12) i miesiąc, którego
+    domknięcia `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
     `uslugi.podsumowanie` ciągnie `uslugi.rozliczenie`, a tego importu tu nie chcemy."""
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
-    return zakonczenie if zakonczenie is not None else date(rok, 12, 31)
+    return uslugi_kpir.koniec_roku_podatkowego(cfg, conn, rok)
 
 
-def _dzien_zakonczenia_w_roku(cfg: Konfiguracja, rok: int) -> date | None:
-    """Dzień zakończenia działalności z configu, gdy wypada w roku `rok`. Wtedy spis z natury na ten dzień zastępuje
+def _dzien_zakonczenia_w_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
+    """Dzień zakończenia działalności, gdy wypada w roku `rok`. Wtedy spis z natury na ten dzień zastępuje
     remanent na 31.12 (`kpir.zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12`), więc brak remanentu wskazuje tę drogę."""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and koniec.year == rok:
-        return koniec
-    return None
+    return uslugi_kpir.koniec_dzialalnosci_w_roku(cfg, conn, rok)
 
 
-def _brak_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+def _brak_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
     if zakonczenie is None:
         return f"Nie dodano remanentu końcowego na 31.12.{rok}."
     return (
         f"Nie dodano spisu z natury na dzień zakończenia działalności {zakonczenie:%d.%m.%Y} "
-        "(`dzialalnosc spis`)."
+        "(`dzialalnosc spis` albo, przy przekształceniu, `przeksztalcenie spis`)."
     )
 
 
-def _opis_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+def _opis_remanentu_koncowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
     if zakonczenie is None:
         return OPISY_POZYCJI[POZYCJA_REMANENT_KONCOWY]
     return (
@@ -4559,10 +4667,10 @@ def _brama_rozliczenia_rocznego(
             "cofającej zamknięcie roku. Poprawka po zamknięciu wymaga storna, "
             "nie ponownego przygotowania rozliczenia."
         )
-    powod = uslugi_kpir.powod_trwania_roku(cfg, rok, dzis)
+    powod = uslugi_kpir.powod_trwania_roku(cfg, conn, rok, dzis)
     if powod:
         return powod
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
     if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         return (
             f"Dostępne po zaksięgowaniu wszystkich dokumentów za {_MIESIACE_PELNE[koniec.month - 1]} {koniec.year} "
@@ -4586,17 +4694,17 @@ def _brakujace_elementy(
     właściciel może wykonać SAM, żeby zdjąć blokadę."""
     brakujace: list[BrakujacyElement] = []
     if kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy") is None:
-        zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+        zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
         brakujace.append(
             BrakujacyElement(
                 tytul=POZYCJA_REMANENT_KONCOWY,
-                opis=_brak_remanentu_koncowego(cfg, rok),
+                opis=_brak_remanentu_koncowego(cfg, conn, rok),
                 etykieta_akcji=(
                     "Dodaj spis na dzień zakończenia" if zakonczenie is not None else "Dodaj remanent końcowy"
                 ),
             )
         )
-    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
     nazwa = f"{_MIESIACE_PELNE[koniec.month - 1]} {koniec.year}"
     if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         brakujace.append(

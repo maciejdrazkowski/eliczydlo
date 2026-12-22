@@ -6,6 +6,7 @@
   {% for linia in linie %}<p>{{ linia }}</p>{% endfor %}
   {% if blok %}<pre>{{ blok }}</pre>{% endif %}
   {% if odswiez %}<p><a class="przycisk" href="{{ odswiez }}">Odśwież widok</a></p>{% endif %}
+  {% if pobierz %}<p><a class="przycisk" href="{{ pobierz }}">Pobierz plik</a></p>{% endif %}
   {% endif %}
   {% if powtorka %}<p class="przytlumiony">To wynik wcześniejszego zapisu tych samych danych: nic nie zapisano drugi raz. Żeby dodać drugi identyczny wpis, odśwież stronę.</p>{% endif %}
 {% if odnow %}<input type="hidden" id="{{ odnow.id }}" name="token_operacji" value="{{ odnow.token }}" hx-swap-oob="true">{% endif %}

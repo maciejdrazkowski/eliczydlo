@@ -115,11 +115,19 @@ wołający:
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
   źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
+  Zmiana wykorzystania pojazdu (art. 90b ust. 1 pkt 1 i 2) zapisuje odliczenie po zmianie razy proporcję z chwili
+  nabycia (ust. 5), więc działa także przy proporcji poniżej 100 %, a sprzedaż zwolniona w roku zmiany jej nie blokuje.
+  Korekta idzie w deklaracji za miesiąc zmiany, a przy JPK kwartalnym za ostatni miesiąc kwartału. Bez metody JPK
+  w profilu program odmawia. Zmiana na brak odliczenia idzie torem art. 91 ust. 7 i odmawia, bo tej korekty dla pojazdu
+  program jeszcze nie liczy.
   Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
   `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
   poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
   pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
+  Program nie ma wyboru „pojazd tylko do sprzedaży opodatkowanej” (art. 90 ust. 1): każdy pojazd liczy się z proporcji art. 90,
+  więc przy pojeździe używanym tylko do sprzedaży opodatkowanej K_44 na minus może wyjść za duża i trzeba ją sprawdzić ręcznie. Wpis pojazdu z prawem `brak` (proporcja 0 %) daje korektę
+  na plus, a wiersz zakupu bez wpisu pojazdu z prawem `brak` to zakup bez prawa i korekty nie ma.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
   do odliczenia przez obrót ogółem i zaokrągla w górę do pełnego procenta.
   `uslugi.korekty_vat.proporcja_roku` liczy ją z rejestru sprzedaży roku
@@ -164,11 +172,26 @@ wołający:
   i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
   nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
   piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
-  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący środkiem trwałym
-  (wpis pojazdu w `rejestr_vat_pojazd` albo źródło `pojazd_86a` z zapisanym udziałem) liczy się z udziałem: proporcja roku razy
-  udział z art. 86a ust. 1, także przy prawie pełnym 100 %. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania, a nie
-  proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo `pojazd_86a` bez zapisanego udziału nie dostaje kwoty,
-  tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Samochód będący
+  środkiem trwałym (wpis pojazdu w `rejestr_vat_pojazd` albo udział zapisany przy wierszu) liczy się z udziałem z art. 86a
+  ust. 1: proporcja roku razy udział, także przy prawie pełnym. Art. 90b tu nie wchodzi, bo dotyczy zmiany wykorzystania,
+  a nie proporcji. Środek z udziałem pojazdu `nieznany` (migracja 0452) albo ze źródłem `pojazd_86a` bez zapisanego udziału
+  nie dostaje kwoty, tylko jedną pozycję do wyjaśnień w pierwszym okresie roku po zakupie. Zakup z połową VAT
+  i zapisanym udziałem 50 % (bez wpisu pojazdu) liczy się w K_45 jak każdy wiersz z udziałem. Pozycja do wyjaśnień dla korekty
+  z proporcji (udział nieznany, brak danych środka, zmiana przeznaczenia, zbycie) powstaje tylko wtedy, gdy korekta może być
+  różna od zera: różnica proporcji albo rok bez obrotu. Gdy proporcja roku równa się wstępnej, pozycji nie ma. Brak danych
+  środka (rok oddania albo rodzaj) daje pozycję w pierwszym okresie każdego roku od roku po zakupie, gdy różnica za rok
+  poprzedni jest niezerowa albo nieznana: bez rodzaju przez najdłuższe 10 lat (art. 91 ust. 2), z rodzajem przez okres z
+  tego rodzaju. Uzupełnienie danych zastępuje pozycje wyliczoną kwotą. Zbyty środek po roku zbycia pozycji nie daje. Przy udziale
+  nieznanym zera nie da się stwierdzić (zapisana proporcja to już kwota po udziale), więc pozycja zostaje.
+  Środek z WNT albo importu towarów z częściowym prawem liczy się tym samym wzorem z danych wpisanych poleceniem
+  `korekty-vat dane-srodka-nabycia` (rok oddania, miesiąc, rodzaj); bez nich albo przy udziale `nieznany` idzie do wyjaśnień
+  (rodzaj `srodek_nabycia`) bez kwoty K_44.
+  Zbycie środka z ewidencji z częściowym odliczeniem, a samochodu z wpisem pojazdu także z pełnym, idzie do wyjaśnień w
+  miesiącu zbycia (rodzaj `zbycie_w_okresie_korekty`), bez kwoty. Po sprzedaży (przyczyna `S` albo wkład niepieniężny `N`)
+  wszystkich środków z faktury o wartości początkowej powyżej 15 000 zł program nie nalicza części rocznych za rok
+  sprzedaży i lata następne: korekta za ten okres jest jednorazowa (art. 91 ust. 4 i 5), a program jej nie liczy. Przy
+  innej przyczynie zbycia części roczne liczą się dalej.
   Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
   danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
   ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.
@@ -225,7 +248,9 @@ w KSeF. Jeden wiersz niesie obie strony rejestru:
 - import art. 33a: K_25/K_26 i K_42/K_43 z IMP=1; numer zgłoszenia celnego w
   `dowod`, `NrKontrahenta` = `BRAK`. Obowiązek z dnia dopuszczenia.
 
-Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`):
+Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (`--odliczenie`). Zmiana po zapisie
+(`rejestr-vat nabycie-odliczenie`) obejmuje cały dokument: pozostałe stawki tej samej faktury i korekty, każda z VAT-em
+liczonym z własnego podatku. Ewidencja zakupu bierze VAT ze wszystkich wierszy grupy, a wiersz z prawem `brak` wypada przed grupowaniem.
 
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
@@ -280,8 +305,41 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
-0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
+Kilka stawek w jednym dokumencie (np. 23 % i 5 % na fakturze z UE): osobny wiersz na stawkę, bo klucz
+unikalny to rodzaj, kontrahent, dowód i stawka wśród wierszy niewycofanych (migracja 0476). Druga stawka musi mieć te same daty,
+walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokument`). JPK łączy wiersze
+jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
+Zmiana prawa do odliczenia obejmuje cały dokument, a znacznik środka trwałego tylko wskazany wiersz z jego korektami.
+Stawki będące środkiem trwałym i pozostałe mają w ewidencji zakupu osobne wiersze (K_40/K_41 i K_42/K_43).
+
+Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K
+--przyczyna-od-wystawienia tak|nie [--data-przyczyny RRRR-MM-DD]`, to samo w oknie i na stronie): wiersz z kwotami
+ujemnymi tej samej stawki, kontrahenta, prawa do odliczenia i znacznika środka trwałego co nabycie pierwotne, z numerem
+noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust. 1a ustawy o VAT), a nie data noty:
+`tak` (przyczyna istniała od wystawienia nabycia, pomyłka od początku) zostawia korektę w okresie nabycia,
+`nie` wymaga `--data-przyczyny` między obowiązkiem nabycia a datą noty. Brak odpowiedzi to odmowa
+(`rejestr_vat.nabycie_korekta_przyczyna`). Korekta w walucie obcej idzie po kursie i tabeli nabycia pierwotnego
+(art. 31b ust. 1). Limit liczy się w walucie nabycia (suma korekt w walucie nie przekracza kwoty nabycia), a nota,
+która zamyka tę kwotę do zera, dostaje netto i VAT równe pozostałym złotym, więc suma korekt zgadza się co do grosza.
+Nota wcześniejsza niż wystawienie nabycia pierwotnego albo z przyszłości odmawia (`rejestr_vat.nabycie_korekta_data_noty`).
+W VAT-UE korekta należy do okresu nabycia pierwotnego, więc po złożeniu informacji zmienia ją VAT-UEK.
+Korekta do okresu z złożonym JPK
+wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
+wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
+(`--potwierdzam-korekte-jpk`, pole w oknie i na stronie) przepuszcza wiersz, a wynik mówi, że korektę ewidencji składa się
+poza programem w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Błędne nabycie z takiego okresu wycofuje się bez potwierdzenia
+(`rejestr-vat nabycie-wycofaj`), a poprawne wpisuje się potem z potwierdzeniem.
+Usunięcie nabycia zapisanego po błędzie (`rejestr-vat nabycie-usun --id N`) działa tylko wtedy, gdy za okres
+nie złożono JPK ani (przy WNT) informacji VAT-UE i nie ma wysyłki bez wyniku (`rejestr_vat.nabycie_po_zlozeniu`).
+Wpisu wycofanego ani nabycia z korektami (także wycofanymi, bo wskazują jego `id`) usunąć się nie da. Pełny
+wiersz idzie do dziennika (`rejestr_vat_nabycie_usuniete`). Po złożeniu okresu, przy korektach i dla dowodu
+wywozu służy wycofanie (niżej). Nabycie z aktywnymi korektami wycofuje się dopiero po wycofaniu korekt
+(`rejestr_vat.nabycie_korekty`), a nabycia wycofanego nie da się skorygować.
+
+Data otrzymania dowodu nie może być z przyszłości (`rejestr_vat.dowod_przyszla_data`) ani wcześniejsza niż
+dostawa z faktury (`rejestr_vat.dowod_data`). Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
+0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Przy każdym wpisie stawki program pyta o cenę pozycji (`netto` albo `brutto`, migracja 0341): brutto
+wyciąga podstawę z kwoty z podatkiem (1230 zł brutto, 23 %: podstawa 1000 zł, VAT 230 zł). Dostawa WDT albo
 eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
 25. dzień następnego miesiąca, przesunięty na dzień roboczy). WDT i eksport wykazują się w miesiącu powstania obowiązku także przy kwartalnym rozliczeniu (objaśnienia do JPK, część II pkt 13), a termin dowodu zostaje terminem deklaracji za kwartał. Bez takiego dowodu dostawa
@@ -302,9 +360,30 @@ potwierdzisz: stoi w skrzynce jako „Stawka krajowa do potwierdzenia”, a skr�
 VAT-UE dostaje za nią uwagę bez wzmianki o JPK, bo nie niesie stawki krajowej.
 Kwoty krajowe liczą się z kwoty wiersza rejestru (`k_21` albo `k_22`), nie z pełnych wartości pozycji. Dla faktury
 rozliczeniowej (ROZ) wiersz niesie resztę po zaliczkach (art. 106f ust. 3 ustawy o VAT). Przy kilku stawkach
-kwota dzieli się proporcją netto pozycji w walucie faktury, reszta groszowa idzie do ostatniej stawki, a VAT
-liczy się raz na stawkę, do K_15-K_20. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
+kwota dzieli się proporcją wag grup (stawka, cena brutto), reszta groszowa idzie do ostatniej grupy, a VAT
+liczy się raz na stawkę, do K_15-K_20. Wagi to netto pozycji korzenia, a dla korekty różnice jej par przed i po,
+każda z pozycji korzenia po stawce towaru. Przykład: ROZ 600 zł po zaliczce 400 zł przy eksporcie 1000 zł, stawka 23 %:
 K_19 = 600,00, K_20 = 138,00.
+
+Łańcuch dostawy (korzeń i korekty typu 1 albo 2, także korekty korekt) to jedna dostawa WDT albo eksportu:
+
+- każda faktura łańcucha z K_21 albo K_22 (korzeń i każda korekta) daje osobny wiersz ewidencji z własnym numerem
+  i datą; korekta nie nadpisuje wiersza korzenia;
+- okres i termin dowodu wywozu biorą się z korzenia (typ 1 wraca do okresu korzenia, także gdy korekta jest
+  w późniejszym miesiącu);
+- dowód jest jeden na łańcuch: najwcześniejsza data aktywnego dowodu danego rodzaju w całym łańcuchu. Brak
+  dowodu na korzeniu i na korekcie oznacza brak dowodu dla wszystkich ogniw;
+- stawka krajowa jest cechą towaru: wpisuje się ją na fakturze pierwotnej (`rejestr-vat stawka-krajowa --faktura
+  KORZEN`). Wpis na korekcie odmawia. Stawkę krajową bierze się z pozycji korzenia: korekta z nową wartością pozycji
+  dostaje stawkę tej pozycji, a jej pary przed i po muszą się dopasować do pozycji korzenia po treści (nazwa,
+  ilość, jednostka, cena, netto, stawka). Brak dopasowania to odmowa z numerem korekty, bez zgadywania;
+- korekta typu 2 zmienia podstawę w miesiącu swojego wystawienia M i ma stawkę dostawy. Gdy korzeń wychodzi z 0 %
+  (także po dowodzie otrzymanym po terminie, art. 42 ust. 12a), korekta też ma 0 %, w późniejszym z okresów M i okresu
+  wykazania korzenia. Bez 0 % idzie ze stawką krajową w późniejszym z okresów M i okresu, w którym korzeń wykazuje się bez
+  dowodu (art. 29a ust. 17 i art. 42 ust. 12 ustawy o VAT);
+- korekta, która jedną stawkę krajową podnosi, a drugą obniża, dzieli się według różnic pozycji po kursie faktury, także
+  gdy suma zmian wynosi 0. Z kilku jednakowych pozycji faktury bierze się dowolną, jeśli mają tę samą stawkę krajową.
+  Ta reguła to wykładnia do potwierdzenia przez księgowego.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):
 
@@ -322,21 +401,22 @@ WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 us
 
 Dowód po terminie pliku miesiąca powstania, ale przed terminem kwartału (podatnik kwartalny): korekta tego pliku; dla WDT także VAT-UE za ten miesiąc, a jeśli była już złożona, korekta VAT-UEK. Eksport z dowodem po terminie okresu następnego zostaje w tym okresie ze stawką krajową,
 a korektę 0 % wskazuje skrzynka za miesiąc otrzymania dowodu (art. 41 ust. 9). Program korekty nie
-generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT w okresie, w którym
-wykazano ją ze stawką 0 %.
+generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) i brakiem stawki krajowej. Usługa np II z tej samej faktury (k_12) liczy się w miesiącu wiersza, także bez dowodu WDT. Informacja VAT-UE liczy WDT z łańcucha w okresie transakcji
+pierwotnej: korekta zostaje w okresie korzenia, a bez dowodu na łańcuch wypada z informacji i trafia do wykluczeń
+z numerem faktury.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
-`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
+`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt`, `rejestr-vat stawka-krajowa`, `rejestr-vat nabycie-korekta`,
+`rejestr-vat nabycie-usun`, `rejestr-vat nabycie-wycofaj` i `rejestr-vat dowod-wycofaj` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 
 Wycofanie wpisu z błędem: `rejestr-vat nabycie-wycofaj --id ID --uzasadnienie TEKST` i
 `rejestr-vat dowod-wycofaj --faktura ID --uzasadnienie TEKST` (okno i strona wołają te same funkcje).
 Wiersz zostaje w tabeli z `wycofane_dnia` i uzasadnieniem, a ślad idzie do dziennika w tej samej transakcji.
-Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru ani do listy brakujących dowodów; ten sam numer
-dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356). Działa także po
-złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła. Data otrzymania
-dowodu nie może być z przyszłości. `nabycie-usun` zostaje dla pomyłki przed złożeniem i usuwa wiersz bez
-śladu w dzienniku.
+Wycofany wpis nie wchodzi do VAT-UE, JPK, rejestru, korekt ani do listy brakujących dowodów; ten sam numer
+dokumentu można wpisać od nowa (częściowe UNIQUE na wiersze nieskreślone, migracja 0356, ze stawką od 0476).
+Działa także po złożeniu okresu: korektę VAT-UEK albo JPK składa się ręcznie, program jej nie wysyła.
+`nabycie-usun` zostaje dla pomyłki przed złożeniem; pełny wiersz zapisuje w dzienniku.
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 
 - Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT; `podatki.momenty.data_obowiazku_vat`). Od niego zależy okres JPK_V7M (K_29/K_30 i K_42/K_43) i dzień kursu VAT: ostatni dzień roboczy przed nim (art. 31a ust. 1).
@@ -525,4 +605,4 @@ Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa
 
 WNT z przemieszczenia (`rejestr-vat przemieszczenie --rodzaj wnt --odliczenie`): `tak` to pełne prawo (cały VAT do K_43), `nie` to brak. `czesciowe` (proporcja z art. 90 albo 86a) program odmawia bez zapisu: ewidencja WEW nie ma pola proporcji, więc nie zgaduje K_43. Zapłata towaru z art. 17 wcześniejsza niż dzień dostawy też jest odmową (art. 19a ust. 8 ustawy o VAT dotyczy otrzymanej kwoty, a program kwoty zaliczki nie zna).
 
-Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.
+Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna. Metoda kasowa sprzedawcy (P_16 = 1 w XML zakupu, art. 21 ust. 1 i art. 86 ust. 10 w zw. z ust. 10e) daje `kasowa = 1` tak samo, także gdy profil nabywcy jest memoriałowy, bo odliczenie idzie z zapłat z `podatki.vat_kasowy`. `uslugi.vat_kasowy.zaplac_zakup` wymaga tylko wiersza z `kasowa = 1`, nie metody w profilu nabywcy. Zakup z KSeF bez pliku XML przy prawie innym niż `brak` odmawia (`faktury.zakup_bez_xml`), bo bez XML nie wiadomo, czy sprzedawca ma P_16. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.

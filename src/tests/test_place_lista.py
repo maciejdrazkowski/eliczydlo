@@ -1039,6 +1039,13 @@ def test_zlecenie_do_200_zl_idzie_ryczaltem_12_procent(tmp_path, conn, kontekst)
     # przy 150 zł, czyli powyżej minimalnej stawki godzinowej 31,40 zł.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
+    # Należność jest na umowę (art. 30 ust. 1 pkt 5a), a jeden miesiąc ma jedną umowę zlecenia do ryczałtu,
+    # więc każdy przypadek to osobna umowa z własną należnością w swoim miesiącu i na osobnej liście.
+    przypadki = (
+        ("200", "200,00", "2026-10-01", "2026-10-31", "2026-11-10"),
+        ("150", "150,00", "2026-11-01", "2026-11-30", "2026-12-10"),
+        ("200,01", "200,01", "2026-12-01", "2026-12-31", "2027-01-10"),
+    )
     wyniki = {}
     # Kwota należności z umowy decyduje o ryczałcie (art. 30 ust. 1 pkt 5a), nie brutto pozycji, więc każdy przypadek
     # ma własną umowę w osobnym miesiącu: zlecenia tej osoby się nie nakładają. Pozycja 150 zł z umowy na 200 zł
@@ -1464,6 +1471,24 @@ def test_nieobecnosc_chorobowa_zmniejsza_podstawe_w_pozycji(tmp_path, conn, kont
     assert Decimal(kwoty["emerytalne_ubezpieczonego"]) == Decimal("538.75")
     assert Decimal(kwoty["rentowe_ubezpieczonego"]) == Decimal("82.80")
     assert Decimal(kwoty["chorobowe_ubezpieczonego"]) == Decimal("135.24")
+
+
+def test_prog_fp_obnizony_o_dni_choroby_przez_usluge_wchodzi_fp(tmp_path, conn, kontekst):
+    # Minimalne wynagrodzenie 4806 zł (2026). Pięć dni choroby (1–5.11) obniża próg FP o 5/30 z 4806 = 801,00 zł,
+    # więc próg to 4005,00 zł. Zasiłek płatnika: 6000 / 30 × 5 × 0,80 = 800,00 zł (podstawa z historii 6000 zł).
+    # Brutto 4806,00 zł: podstawa składek 4806 − 800 = 4006,00 zł ≥ 4005,00 zł, więc FP i FS wchodzą:
+    # 2,45 % × 4006 = 98,147 → 98,15 zł. Bez obniżenia progu (4806 zł) FP wyniósłby 0,00 zł.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista_z_nieobecnosciami(cfg, conn, kontekst)
+    _gotowa_choroba(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-01", do="2026-11-05")
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="4806,00",
+    )
+    kwoty = _kwoty(conn, pozycja_id)
+    assert Decimal(kwoty["podstawa_spoeczna"]) == Decimal("4006.00")
+    assert kwoty["fp_fs"] == "98.15"
 
 
 def test_nieobecnosc_zapisana_z_kwota_policzona_przez_usluge(tmp_path, conn, kontekst):

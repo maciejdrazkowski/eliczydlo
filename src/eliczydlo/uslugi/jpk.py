@@ -35,6 +35,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zalegly_zapis, zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import podglad as jpk_podglad
@@ -49,6 +50,9 @@ from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi.wejscie import operacja
@@ -381,7 +385,7 @@ def _wymagaj_metody_kasowej_jpk(
         # Metoda kasowa: JPK wychodzi z zapłat, o ile profil jest kwartalny i podatnik mały.
         try:
             podatki_vat_kasowy.wymagaj_metody_kasowej(
-                conn, dzien=dni[0], jpk=nazwa, od_dzialalnosci=cfg.data_rozpoczecia
+                conn, dni=dni, jpk=nazwa, od_dzialalnosci=cfg.data_rozpoczecia
             )
         except PodatkiError as blad:
             raise VatJpkError(
@@ -389,12 +393,106 @@ def _wymagaj_metody_kasowej_jpk(
                 kod=f"jpk.{nazwa.lower()}_metoda_kasowa",
             ) from blad
         return
-    zdanie = podatki_profil.komunikat_metody_kasowej(metoda)
+    zdanie = podatki_profil.komunikat_metody_kasowej(conn, metoda)
     if zdanie is not None:
         raise VatJpkError(
             f"JPK_{nazwa} za {okres} nie powstaje. {zdanie}",
             kod=f"jpk.{nazwa.lower()}_metoda_kasowa",
         )
+
+
+#: Statusy faktur wchodzących do obrotu, jak w rejestrze sprzedaży (`oss.sprzedaz.STATUSY_WYSTAWIONE`).
+_STATUSY_SPRZEDAZY_WYSTAWIONE = ("wyslana", "przyjeta", "offline")
+
+
+def _netto_pln_do_progu(numer: str, netto: str, waluta: str, kurs: str | None) -> Decimal:
+    """Netto pozycji w złotych do progu z art. 99 ust. 3a pkt 2 ustawy o VAT. Próg jest w złotych, a netto faktury w
+    walucie obcej, więc przelicza się je po kursie VAT faktury (art. 31a ustawy o VAT), tym samym co rejestr sprzedaży.
+    Waluta obca bez kursu to odmowa: program nie zgaduje kursu."""
+    if waluta == "PLN":
+        return Decimal(netto)
+    if kurs is None:
+        raise VatJpkError(
+            f"Faktura {numer} w walucie {waluta} nie ma kursu VAT, więc nie da się policzyć progu z załącznika nr 15 "
+            "(art. 99 ust. 3a pkt 2 ustawy o VAT). Program nie zgaduje kursu.",
+            kod="jpk.v7k_zal15_brak_kursu",
+        )
+    return przelicz_na_pln(Decimal(netto), Decimal(kurs.replace(",", ".")))
+
+
+def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, cfg: Konfiguracja, okres: str) -> None:
+    """Art. 99 ust. 3a pkt 2 ustawy o VAT: kwartalna metoda nie przysługuje, gdy w którymkolwiek miesiącu
+    tego kwartału albo 4 poprzedzających kwartałów dostawy towarów z załącznika nr 15 przekroczyły
+    50 000 zł netto. Przekroczenie w 1. albo 2. miesiącu kwartału zamyka kwartalne rozliczenia od tego
+    kwartału, w 3. miesiącu od następnego (art. 99 ust. 3c). Dlatego okno zawsze kończy się na 2. miesiącu kwartału, do którego należy `okres`, a nie na samym `okres`: przekroczenie w sierpniu zamyka kwartał także dla pliku za lipiec, a 3. miesiąc (wrzesień) nie wchodzi, bo nie blokuje swojego kwartału. Okno to 4 poprzedzające kwartały i 2 miesiące: 14 miesięcy.
+    Miesiąc dostawy to data sprzedaży, a bez niej data wystawienia, jak w rejestrze VAT. Korekta
+    „przed i po” wchodzi ze znakiem minus. Pozycje bez oznaczenia rodzaju liczą się jak możliwe towary:
+    program ich nie zgaduje."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
+    indeks_poczatku = rok * 12 + (pierwszy_miesiac_kwartalu - 1) - 12
+    poczatek = f"{indeks_poczatku // 12:04d}-{indeks_poczatku % 12 + 1:02d}"
+    koniec = f"{rok:04d}-{pierwszy_miesiac_kwartalu + 1:02d}"
+    znaki = ",".join("?" * len(_STATUSY_SPRZEDAZY_WYSTAWIONE))
+    wiersze = conn.execute(
+        "SELECT substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7), "
+        "p.towar_zal15, p.wartosc_netto, p.stan_przed, f.numer, f.waluta, f.kurs_nbp "
+        "FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.zalacznik_15 = 1 AND f.status IN ({znaki}) "
+        "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ?",
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, koniec),
+    ).fetchall()
+    sumy: dict[str, tuple[Decimal, Decimal]] = {}
+    for miesiac_dostawy, towar, netto, stan_przed, numer, waluta, kurs in wiersze:
+        if towar == 0:
+            continue  # usługa z załącznika nr 15: próg dotyczy wyłącznie towarów
+        netto_pln = _netto_pln_do_progu(numer, netto, waluta, kurs)
+        kwota = -netto_pln if stan_przed else netto_pln
+        towary, nieznane = sumy.get(miesiac_dostawy, (Decimal("0"), Decimal("0")))
+        if towar == 1:
+            towary += kwota
+        else:
+            nieznane += kwota
+        sumy[miesiac_dostawy] = (towary, nieznane)
+    naruszenie = jpk_v7k.przekroczenie_progu_zal15(sumy)
+    if naruszenie is None:
+        return
+    prog = jpk_v7k.PROG_TOWARY_ZAL15_NETTO
+    od_kwartalu = jpk_v7k.opis_kwartalu(naruszenie.od_miesiaca)
+    if naruszenie.pewne:
+        raise VatJpkError(
+            f"Metoda kwartalna nie przysługuje za {okres}: w miesiącu {naruszenie.miesiac} dostawy towarów "
+            f"z załącznika nr 15 wyniosły {naruszenie.towary} zł netto, a próg to {prog} zł w żadnym miesiącu "
+            "kwartału i 4 poprzedzających kwartałów (art. 99 ust. 3a pkt 2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
+            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — ustaw częstotliwość JPK „miesięczna” od {od_kwartalu} "
+            "i składaj JPK_V7M za okresy od tego kwartału.",
+            kod="jpk.v7k_zal15_towary",
+        )
+    bez_rodzaju = conn.execute(
+        "SELECT f.id, f.numer, p.lp FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.zalacznik_15 = 1 AND p.towar_zal15 IS NULL AND f.status IN ({znaki}) "
+        "AND substr(COALESCE(f.data_sprzedazy, f.data_wystawienia), 1, 7) BETWEEN ? AND ? "
+        "ORDER BY f.id, p.lp",
+        (*_STATUSY_SPRZEDAZY_WYSTAWIONE, poczatek, koniec),
+    ).fetchall()
+    polecenia = "\n".join(
+        f"  {numer}, pozycja {lp}: python -m eliczydlo faktury rodzaj-zal15 --faktura {faktura_id} "
+        f"--lp {lp} --rodzaj <towar|usluga>"
+        for faktura_id, numer, lp in bez_rodzaju
+    )
+    raise VatJpkError(
+        f"Program nie może rozstrzygnąć metody kwartalnej za {okres}: w miesiącu {naruszenie.miesiac} pozycje "
+        f"z załącznika nr 15 bez oznaczenia towar/usługa mają {naruszenie.nieznane} zł netto, a razem z towarami "
+        f"{naruszenie.towary + naruszenie.nieznane} zł przekraczają próg {prog} zł (art. 99 ust. 3a pkt 2 ustawy "
+        "o VAT, t.j. Dz.U. 2026 poz. 1263). Program nie zgaduje, które z nich są towarami.\n"
+        f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — ustaw częstotliwość JPK „miesięczna” od {od_kwartalu} "
+        "i składaj JPK_V7M za okresy od tego kwartału, albo oznacz rodzaj każdej pozycji poleceniem poniżej. "
+        "Rodzaj podaje się też w formularzu, szablonie, planie albo kartotece, zanim faktura zostanie wystawiona.\n"
+        f"Faktury z pozycją bez rodzaju w tym okresie:\n{polecenia}",
+        kod="jpk.v7k_zal15_nieznany_rodzaj",
+    )
 
 
 def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
@@ -403,6 +501,23 @@ def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
     if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
         return "kartoteka statusu VAT spółki (CLI `vat-spolki ustal`, ekran „VAT i JPK”)"
     return "ekran kartoteki „Profile podatkowe”"
+
+
+def _co_uzupelnic(cfg: Konfiguracja, nazwa: str, *, kwartalna: bool) -> str:
+    """Zdanie „CO UZUPEŁNIĆ” odmowy JPK za `nazwa` (V7M albo V7K). Spółka uzupełnia kartotekę statusu VAT: wpis
+    bez odpowiedzi poprawia `vat-spolki popraw` z częstotliwością JPK i metodą kasową, a okres bez wpisu dodaje
+    `vat-spolki ustal`. Profilu podatkowego spółka nie ma, więc tekst o nim zostaje tylko dla JDG."""
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        return (
+            "CO UZUPEŁNIĆ: kartoteka statusu VAT spółki na ekranie „VAT i JPK”: `vat-spolki popraw` z częstotliwością "
+            "JPK i metodą kasową dla wpisu bez odpowiedzi albo `vat-spolki ustal` dla okresu bez wpisu, "
+            f"po czym wygeneruj {nazwa} ponownie.\n"
+        )
+    czestotliwosc = " „kwartalna”" if kwartalna else ""
+    return (
+        "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj wpis czynnego podatnika VAT "
+        f"z częstotliwością JPK{czestotliwosc}, obejmujący ten okres, po czym wygeneruj {nazwa} ponownie.\n"
+    )
 
 
 def _wymagaj_metody_kwartalnej(
@@ -419,7 +534,14 @@ def _wymagaj_metody_kwartalnej(
     Komunikat o braku profilu nazywa to, co uzupełnić (reguła twarda 5),
     a odmowa przy metodyce miesięcznej wskazuje tor V7M — obie idą PRZED
     odczytem pliku i wierszem próby, bo nic jeszcze nie wyszło."""
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+    dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is None:
+        raise VatJpkError(
+            f"JPK_V7K za {okres} nie da się wygenerować: "
+            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
+            kod="jpk.v7k_nieustalony",
+        )
+    if dotyczy is False:
         raise VatJpkError(
             f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7K za {okres} nie powstaje.",
             kod="jpk.v7k_vat_nie_dotyczy",
@@ -431,9 +553,7 @@ def _wymagaj_metody_kwartalnej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
-            "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj "
-            "JPK_V7K ponownie.\n"
+            + _co_uzupelnic(cfg, "JPK_V7K", kwartalna=True)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
@@ -449,6 +569,7 @@ def _wymagaj_metody_kwartalnej(
             "przycisk „Generuj JPK_V7M”.",
             kod="jpk.v7k_metoda_miesieczna",
         )
+    _wymagaj_progu_towarow_zal15(conn, cfg, okres)
 
 
 def _wymagaj_metody_miesiecznej(
@@ -462,7 +583,14 @@ def _wymagaj_metody_miesiecznej(
     a także `True` (kwartalnik składa JPK_V7K, a nie V7M). Stan jest z okresu, nie
     z bieżącego dnia: status z dzisiaj nie może przepuścić V7M za okres, którego
     profil był inny (art. 99 ust. 2 i 3 ustawy o VAT)."""
-    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+    dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
+    if dotyczy is None:
+        raise VatJpkError(
+            f"JPK_V7M za {okres} nie da się wygenerować: "
+            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
+            kod="jpk.v7m_nieustalony",
+        )
+    if dotyczy is False:
         raise VatJpkError(
             f"{podatki_profil.TEKST_VAT_NIE_DOTYCZY} JPK_V7M za {okres} nie powstaje.",
             kod="jpk.v7m_vat_nie_dotyczy",
@@ -474,8 +602,7 @@ def _wymagaj_metody_miesiecznej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
-            "z częstotliwością JPK, obejmujący ten okres, po czym wygeneruj JPK_V7M ponownie.\n"
+            + _co_uzupelnic(cfg, "JPK_V7M", kwartalna=False)
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )
@@ -489,11 +616,64 @@ def _wymagaj_metody_miesiecznej(
         )
 
 
+def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres_od: str, okres_do: str) -> None:
+    """Brama okresu na wejściu do generatora i wysyłki JPK_V7M/V7K.
+
+    Odrzucona faktura sprzedaży blokuje JPK, gdy jej wiersz rejestru VAT leży w `[okres_od, okres_do]` i nikt jej nie
+    zastąpił. Dotyczy tylko faktur wystawionych offline (`tryb_wystawienia = 'offline'`, każdy przypadek): ujęcie
+    w KPiR i rejestrze powstało przy wystawieniu, a dosyłka je odrzuciła, więc sprzedaż zniknie z pliku. Faktura
+    online odrzucona od razu nie weszła do obrotu, nie ma wiersza rejestru i nie blokuje.
+
+    Okres to miesiąc, w którym zasilanie wpisałoby fakturę do rejestru (`rv_model.okres_sprzedazy`). Dla V7M
+    `okres_od == okres_do`, dla V7K kwartał, bo kwartalny plik obejmuje wszystkie trzy miesiące.
+
+    Zastępstwo: faktura przyjęta przez KSeF (`przyjeta`), której `zastepuje_fakture_id` wskazuje odrzuconą. Wysłana,
+    czekająca na odpowiedź i offline bez numeru nie zastępują, bo nie wiadomo, czy wejdą do obrotu. Łańcuch idzie
+    w górę jak w `faktury.wystaw.lancuch_odrzuconych`: zastępcza, którą też odrzucono, nie zastępuje, a zastępstwo
+    przyjęte na końcu łańcucha zastępuje wszystkie jego ogniwa. Odmowa podaje numery i polecenie
+    `faktury wystaw --zastepuje NUMER`, bez zgadywania skutku."""
+    zastapione: set[int] = set()
+    for (zastepuje_id,) in conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy "
+        "WHERE status = 'przyjeta' AND zastepuje_fakture_id IS NOT NULL"
+    ).fetchall():
+        zastapione.update(faktury_wystaw.lancuch_odrzuconych(conn, zastepuje_id))
+
+    kandydaci = conn.execute(
+        "SELECT id, numer, data_wystawienia FROM faktura_sprzedazy "
+        "WHERE status = 'odrzucona' AND tryb_wystawienia = 'offline' ORDER BY id"
+    ).fetchall()
+    rzedy: list[str] = []
+    for id_faktury, numer, data_wystawienia in kandydaci:
+        if id_faktury in zastapione:
+            continue
+        if data_wystawienia is None:
+            raise VatJpkError(
+                f"Faktura {numer} odrzucona przez KSeF nie ma daty wystawienia, z której liczy się okres VAT, "
+                "więc program nie ustala, do którego JPK należy. Popraw dane faktury przed wygenerowaniem JPK.",
+                kod="jpk.odrzucona_bez_daty",
+            )
+        if okres_od <= rv_model.okres_sprzedazy(conn, id_faktury) <= okres_do:
+            rzedy.append(numer)
+    if not rzedy:
+        return
+    opis = okres_od if okres_od == okres_do else f"{okres_od}–{okres_do}"
+    raise VatJpkError(
+        f"Za {opis} jest odrzucona przez KSeF faktura bez zastępstwa (offline, odrzucone przy dosyłce, "
+        f"była w obiegu): {', '.join(rzedy)}. JPK za ten okres nie powstaje, bo sprzedaż zniknęłaby z deklaracji "
+        "bez wyjaśnienia.\n"
+        "CO ZROBIĆ: wystaw poprawioną fakturę z `eliczydlo faktury wystaw --zastepuje NUMER` dla każdej z nich, "
+        "potem wygeneruj JPK ponownie.",
+        kod="jpk.odrzucona_bez_zastepstwa",
+    )
+
+
 def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, miesiace: tuple[str, ...]) -> None:
-    """Odmowa budowy JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze` (sprzed migracji 0343 albo
-    po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury OSS, więc plik byłby zły bez
-    ostrzeżenia. Wiersz za okres z już złożonym JPK albo z wysyłką bez wyniku nie czeka na przeliczenie: zostaje na liście
-    korekty poza programem, więc nie blokuje. Lista jest ta sama co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
+    """Odmowa budowy i wysyłki JPK, gdy wiersze OSS za `miesiace` czekają na `oss przelicz-wiersze`
+    (sprzed migracji 0343 albo po zmianie dat bez przeliczenia). Taki wiersz niesie w K_11 sprzedaż z procedury
+    OSS, więc plik byłby zły bez ostrzeżenia. Wiersz za okres z już złożonym JPK albo z wysyłką bez
+    wyniku nie czeka na przeliczenie: zostaje na liście korekty poza programem, więc nie blokuje. Lista jest ta sama
+    co w `oss przelicz-wiersze` (`uslugi.oss.plan_przeliczenia`)."""
     zaleglosci = [
         zmiana
         for zmiana in uslugi_oss.plan_przeliczenia(conn)
@@ -508,6 +688,14 @@ def _wymagaj_przeliczonych_wierszy_oss(conn: sqlite3.Connection, okres: str, mie
         "potem wygeneruj JPK ponownie. Wiersz, którego nie da się zasilić, pokazuje powód.",
         kod="jpk.wiersze_oss_do_przeliczenia",
     )
+
+
+def _miesiace_pliku_v7k(okres: str) -> tuple[str, ...]:
+    """Miesiące, których ewidencję niesie JPK_V7K za `okres`. Plik za ostatni miesiąc kwartału (deklaracja) zbiera
+    cały kwartał, a plik za miesiąc 1 albo 2 tylko swój miesiąc (`jpk.dane.zbierz_kwartal`). Wiersz OSS z późniejszego
+    miesiąca tego kwartału nie zmienia więc tego pliku."""
+    miesiace = jpk_dane._miesiace_kwartalu(okres)
+    return miesiace if okres == miesiace[2] else (okres,)
 
 
 #: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
@@ -645,6 +833,9 @@ def _wymagaj_zgodnosci_pliku_v7m(
     generowaniu wyszłaby do urzędu w starej deklaracji (C119#1). Odmowa stoi PRZED wierszem próby:
     nic nie wyszło, więc nie zostaje ślad blokujący kolejne podejście. Dostawa bez stawki krajowej
     też odmawia: plik bez niej zgadza się z rejestrami, ale zaniża podatek."""
+    # Kontrola zgodności odbudowuje XML z tych samych wierszy, więc nieprzeliczony wiersz OSS przechodzi ją bez zmian.
+    # Odmowa stoi tu też, przed wierszem próby.
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
     korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
         jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty).odmowy_pozycji, okres, skutek="Nic nie wysłano"
@@ -669,6 +860,7 @@ def _wymagaj_zgodnosci_pliku_v7k(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, xml_bytes: bytes
 ) -> None:
     """Odpowiednik `_wymagaj_zgodnosci_pliku_v7m` dla JPK_V7K (kwartalna deklaracja, ten sam powód)."""
+    _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
     korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
     _wymagaj_stawek_krajowych(
         jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty).odmowy_pliku, okres, skutek="Nic nie wysłano"
@@ -896,6 +1088,7 @@ def wyslij_v7m_i_zapisz(
             # Brama metody PRZED odczytem wiersza i próby: odmowa nie zostawia śladu,
             # a stan jest z okresu, nie z bieżącego statusu VAT.
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
+            _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -1115,6 +1308,7 @@ def wyslij_v7k_i_zapisz(
             # odmowa nie zostawia wiersza próby (nic nie wyszło) i jest
             # pierwszym, co użytkownik musi poprawić.
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
+            _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml, p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
@@ -1496,6 +1690,7 @@ def generuj_v7m(
     """
     with operacja(conn, kontekst):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
+        _wymagaj_zastapienia_odrzuconych(conn, okres, okres)
         _wymagaj_przeliczonych_wierszy_oss(conn, okres, (okres,))
         korekty = uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
@@ -1534,7 +1729,8 @@ def generuj_v7k(
     da — generator nie miałby czego składać."""
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
-        _wymagaj_przeliczonych_wierszy_oss(conn, okres, jpk_dane._miesiace_kwartalu(okres))
+        _wymagaj_zastapienia_odrzuconych(conn, *podatki_postepowania.okres_kwartalu(okres))
+        _wymagaj_przeliczonych_wierszy_oss(conn, okres, _miesiace_pliku_v7k(okres))
         korekty = uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         # Przed generacją, bo ona zapisuje plik i wiersz deklaracji.
         _wymagaj_stawek_krajowych(
@@ -1664,6 +1860,26 @@ def sciezka_zapisanego_pliku(conn: sqlite3.Connection, okres: str, rodzaj: str) 
             kod="jpk.brak_wygenerowanego",
         )
     return Path(wiersz[0])
+
+
+def sciezka_zapisanego_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
+    """Ścieżka JPK_ST(1) za `rok`, który program zapisał przy generacji. Ścieżkę ustala ta usługa z roku
+    (`jpk_st.sciezka_pliku`), nie wołający. Odmawia, gdy pliku nie ma na dysku albo jego nowsza treść czeka
+    w `plik_oczekujacy`: wtedy plik na dysku jest starszy niż ostatnia generacja."""
+    sciezka = jpk_st.sciezka_pliku(cfg, rok)
+    if zalegly_zapis(conn, sciezka):
+        raise VatJpkError(
+            f"Plik JPK_ST za {rok} ({sciezka}) ma nowszą wersję, która nie została zapisana na dysku. "
+            "Uruchom `eliczydlo plik ponow`, a potem pobierz plik ponownie.",
+            kod="jpk.plik_zalegly_zapis",
+        )
+    if not sciezka.is_file():
+        raise VatJpkError(
+            f"Za rok {rok} nie ma zapisanego JPK_ST. Najpierw zbuduj plik („Generuj JPK_ST” na ekranie VAT i JPK "
+            f"albo `jpk st --rok {rok}`).",
+            kod="jpk.brak_wygenerowanego",
+        )
+    return sciezka
 
 
 def podglad_v7m_z_pliku(sciezka: Path) -> jpk_podglad.PodgladJPK:

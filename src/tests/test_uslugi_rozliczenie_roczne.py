@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import KonfiguracjaError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -43,6 +44,7 @@ from tests.conftest import (
     zasiej_pit11_bez_wyplat,
     zasiej_zbieg_tytulow,
 )
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 from tests.test_uslugi_ryczalt import _dodaj
 
 ROK = 2026
@@ -73,7 +75,7 @@ def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1), data_zakonczenia
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": dzialalnosc,
-            "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
             "jpk": {},
@@ -246,6 +248,45 @@ def test_zalaczniki_roku_filtruje_po_roku_daty_dokumentu(tmp_path, conn):
     znalezione = uslugi_dokumenty.zalaczniki_roku(conn, ROK)
 
     assert [d.id for d in znalezione] == [w_roku]
+
+
+def test_zalacznik_z_panelu_z_data_w_roku_wraca_na_liste_roku(tmp_path, conn):
+    """Załącznik dodany z panelu (`klienci.polecenia.zarejestruj_zalacznik_roczny`) z datą w roku panelu
+    jest na liście tego roku. Przed poprawką adapter nie przyjmował daty, więc plik wypadał z listy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent.pdf", b"%PDF-R")
+
+    wynik = polecenia.zarejestruj_zalacznik_roczny(
+        _cfg(tmp_path),
+        conn,
+        str(plik),
+        rok=ROK,
+        data_dokumentu="2026-07-31",
+        kontekst=kontekst_testowy("załącznik roczny"),
+    )
+
+    assert [d.id for d in uslugi_dokumenty.zalaczniki_roku(conn, ROK)] == [wynik.dokument_id]
+
+
+@pytest.mark.parametrize("data", ["2025-12-31", "2026-13-01", "2026/07/31"])
+def test_zalacznik_z_panelu_zla_albo_obca_data_to_odmowa_bez_wpisu(tmp_path, conn, data):
+    """Data spoza roku panelu, zapis inny niż RRRR-MM-DD i data nieistniejąca to odmowa, a nie wpis, który
+    wypadłby z listy roku: rejestr i lista roku zostają puste."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    plik = _plik(tmp_path, "remanent-zla.pdf", b"Z")
+
+    with pytest.raises(NieprawidloweDaneError):
+        polecenia.zarejestruj_zalacznik_roczny(
+            _cfg(tmp_path),
+            conn,
+            str(plik),
+            rok=ROK,
+            data_dokumentu=data,
+            kontekst=kontekst_testowy("załącznik roczny"),
+        )
+
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+    assert uslugi_dokumenty.zalaczniki_roku(conn, ROK) == []
 
 
 def test_zalaczniki_roku_pomija_dokument_bez_daty(tmp_path, conn):
@@ -613,6 +654,36 @@ def test_krok_6_grudzien_liczy_wplaty_zrobione_w_styczniu(tmp_path, conn):
     assert zaplacono[wplaty.RODZAJ_ZALICZKA_PIT] == Decimal("100")
 
 
+def test_kompletnosc_roku_nie_liczy_kopii_rozstrzygnietej_jako_duplikat(tmp_path, conn):
+    """Ta sama reguła co krok 1: kopia, której para z zaksięgowaną fakturą ma werdykt `duplikat`, nie jest
+    dokumentem leżącym bez zaksięgowania. Przed poprawką pozycja „Kompletność dokumentów” liczyła ją jako jeden
+    leżący dokument i zostawała „Do uzupełnienia” bez sposobu, żeby ją zdjąć."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-zaksiegowana', "
+        "'zaksiegowana.xml', 'recznie', 'faktura_zakupu', ?)",
+        (zaksiegowana_faktura_zakupu(conn, nr_ksef="9999999999-20260731-ABCDEF123456-R1", data="2026-07-31"),),
+    )
+    conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, "
+        "sciezka, zrodlo) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0801', '5555555555', '2026-07-31', 'hash-kopia', "
+        "'kopia.pdf', 'recznie')"
+    )
+    conn.commit()
+    zaksiegowana, kopia = [w[0] for w in conn.execute("SELECT id FROM dokument ORDER BY id").fetchall()]
+    uslugi_dokumenty.oznacz_duplikat(conn, zaksiegowana, kopia, kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert "dokumenty leżące bez zaksięgowania" not in kompletnosc.powod
+
+
 def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
     """Lista kontrolna sprawdzała PIT-36L także dla roku na skali, a jego silnik dla formy innej niż
     liniowa rzuca `rok_o_formie_niejednolitej`, więc pozycja nigdy nie była gotowa. Rok w całości na skali
@@ -692,16 +763,31 @@ def test_kafle_przychodow_kosztow_i_dochodu_maja_wlasne_kwoty(tmp_path, conn):
     assert dane.dochod == "150,00 zł"
 
 
-def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path):
+def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path, conn):
     """R204#2: rok zamyka się po 31.12, ale działalność zakończona 30.06.2026 zamyka go wcześniej (remanent końcowy
     jest na dzień zakończenia). Ręcznie: 01.07.2026 po zakończeniu rok nie trwa; 29.06.2026 przed zakończeniem trwa;
+    30.06.2026, czyli w dniu zakończenia, też trwa (granica jest po dniu, jak w `zamknij_rok_i_eksportuj`);
     bez daty zakończenia 01.07.2026 trwa; 01.01.2027 po końcu roku nie trwa."""
     zakonczona = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
     bez_zakonczenia = _cfg(tmp_path)
-    assert uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 7, 1)) == ""
-    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 6, 29))
-    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK, 7, 1))
-    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+    assert uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 7, 1)) == ""
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 6, 29))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, conn, ROK, dzis=date(ROK, 6, 30))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, conn, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, conn, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+
+
+def test_przeksztalcenie_bez_data_zakonczenia_zamyka_rok_po_jego_dniu(tmp_path, conn):
+    """Przekształcenie JDG 01.07.2026 bez `data_zakonczenia` w configu: koniec działalności to wpis przekształcenia,
+    ten sam, który czyta `dni_spisow_zakonczenia`. Wcześniej powod czytał tylko config, więc rok 2026 odmawiał w grudniu
+    mimo zapisanego spisu. Ręcznie: 30.06 rok trwa; 01.07 (dzień wpisu) też trwa; 02.07 nie trwa; 22.12.2026 nie trwa."""
+    cfg = _cfg(tmp_path)
+    conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", ("2026-07-01",))
+    conn.commit()
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 6, 30))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 7, 2)) == ""
+    assert uslugi_kpir.powod_trwania_roku(cfg, conn, ROK, dzis=date(ROK, 12, 22)) == ""
 
 
 def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, conn):

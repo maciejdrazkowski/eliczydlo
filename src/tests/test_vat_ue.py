@@ -177,6 +177,65 @@ def test_korekta_ujeta_w_okresie_transakcji_pierwotnej(cfg_i_baza):
     assert vat_dane.zbierz(conn, "2026-09").pozycje == {}
 
 
+def _korekta_wprowadza_wdt(conn, nr: int, *, data: str, korygowana: int, pozycja: int, netto: str) -> int:
+    """Korekta TypKorekty 1, która zmienia pozycję korygowanej na 0 WDT: para przed (kopia pozycji, `stan_przed` = 1)
+    i po (0 WDT, `netto`), jak `faktury/korekta.py`. Korekta niesie serię FK od zapisu, więc okres bierze się z korzenia."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, sprzedawca_nip, nabywca_nip,
+            nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status, nr_ksef,
+            nabywca_kod_kraju, nabywca_rodzaj_id, vat_ue_posrednik, seria, koryguje_fakture_id, typ_korekty
+        ) VALUES (?, 2026, ?, ?, ?, '1122003017', '123456789', 'Kontrahent', 'ul. Testowa 1',
+                  'vat', '0', '0', '0', 'przyjeta', ?, 'DE', 'vat_ue', 0, 'FK', ?, 1)
+        """,
+        (f"FK/2026/{nr}", nr, data, data, f"KSEF-K{nr}", korygowana),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    przed = conn.execute(
+        "SELECT nazwa, ilosc, jm, cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto "
+        "FROM pozycja_faktury_sprzedazy WHERE id = ?",
+        (pozycja,),
+    ).fetchone()
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, stan_przed) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        (faktura_id, *przed),
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, stan_przed) VALUES (?, 2, 'Usługa', '1', 'szt', ?, ?, '0 WDT', '0', ?, 0)",
+        (faktura_id, netto, netto, netto),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    return faktura_id
+
+
+def test_korekta_wprowadzajaca_k_21_bez_dowodu_nie_wchodzi_z_dowodem_wchodzi(cfg_i_baza):
+    # Pierwotna krajowa 1000,00 zł we wrześniu (23 %). Korekta TypKorekty 1 zmienia ją na WDT 1000,00 zł. Informacja
+    # VAT-UE liczy pozycję w okresie transakcji pierwotnej (wrzesień), więc o wejściu decyduje dowód na łańcuch,
+    # a nie dowód samej korekty. Bez dowodu: pozycji nie ma, a korekta jest w wykluczeniach. Z dowodem z 10.10.2026
+    # (przed terminem września): WDT 1000 zł w informacji za wrzesień.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="PL", pozycje=(("23", "1000.00"),))
+    pozycja = conn.execute(
+        "SELECT id FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (korzen,)
+    ).fetchone()[0]
+    korekta = _korekta_wprowadza_wdt(conn, 2, data="2026-09-20", korygowana=korzen, pozycja=pozycja, netto="1000.00")
+
+    stan = vat_dane.zbierz(conn, _OKRES)
+    assert stan.pozycje == {}
+    assert len(stan.wykluczone) == 1
+    assert "FK/2026/2" in stan.wykluczone[0]
+
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=korekta, rodzaj="WDT", data_otrzymania=date(2026, 10, 10),
+        dokument="CMR 3/2026", dzisiaj=date(2026, 10, 12),
+    )
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
 def test_pozycja_zaokraglona_do_zera_jest_pominieta_z_ostrzezeniem(cfg_i_baza):
     _cfg, conn = cfg_i_baza
     _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "0.40"),))
@@ -305,8 +364,11 @@ def test_korekta_wdt_bez_dowodu_u_korzenia_nie_wchodzi(cfg_i_baza):
         conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),), z_dowodem=False
     )
     _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "5000.00"),))
+    # Korekta bez dowodu: dowód na łańcuch liczy się razem z korzeniem, więc korekta z własnym dowodem
+    # zmieniłaby wynik (A weszłaby z dowodem korekty).
     korekta = _faktura(
-        conn, 3, data="2026-09-20", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),)
+        conn, 3, data="2026-09-20", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "-400.00"),),
+        z_dowodem=False,
     )
     conn.execute(
         "UPDATE faktura_sprzedazy SET koryguje_fakture_id = ?, seria = 'FK', typ_korekty = 2 WHERE id = ?",
@@ -844,3 +906,14 @@ def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza
     assert len(zapisane) == 1
     skrot_w_wierszu = conn.execute("SELECT sha256 FROM vat_ue_informacja").fetchone()[0]
     assert hashlib.sha256(zapisane[0].read_bytes()).hexdigest() == skrot_w_wierszu
+
+
+def test_odrzucona_w_dosylce_wdt_nie_wchodzi_do_informacji_vat_ue(cfg_i_baza):
+    # WDT 1000 zł z dowodem wywozu w okresie 2026-09. KSeF odrzuca fakturę w dosyłce, więc status to 'odrzucona',
+    # a wiersz rejestru zostaje do zastępczej. Ręcznie: informacja za wrzesień nie może wykazać 1000 zł.
+    _cfg, conn = cfg_i_baza
+    faktura_id = _faktura(conn, 9, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}

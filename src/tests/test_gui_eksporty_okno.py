@@ -30,6 +30,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie  # noqa: E402
 from eliczydlo.rejestr_vat import model as rv_model  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
 from tests.test_bank_dopasowanie import _dodaj_pozycje, _rachunek_wlasny  # noqa: E402
+from tests.test_rejestr_vat_model import plik_xml_zakupu  # noqa: E402
 from tests.web import dane_testowe  # noqa: E402
 
 ROK = 2026
@@ -255,6 +256,7 @@ def test_eksport_wyciagow_bez_pozycji_odmawia_bez_pliku(qtbot, uruchom, komunika
 
 
 def _zasiej_zakup(cfg, conn) -> None:
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -267,7 +269,12 @@ def _zasiej_zakup(cfg, conn) -> None:
         """,
         (NIP_TESTOWY,),
     )
-    rv_model.zasilanie_zakup(conn, db.wymagany_lastrowid(cur))
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
+    rv_model.zasilanie_zakup(conn, faktura_id)
     conn.commit()
 
 

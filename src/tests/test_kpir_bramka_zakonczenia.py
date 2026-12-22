@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.faktury.fa3 import _NS_MAIN
 from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -177,8 +178,16 @@ def test_storno_odpisu_za_miesiac_po_zakonczeniu_tworzy_wiersz_storna(cfg, conn,
     ).fetchone()[0] == 0
 
 
-def _korekta_zakupu(conn: sqlite3.Connection, *, data_wystawienia: str, data_nadania: str) -> int:
-    # Korekta KOR z KSeF, wystawiona i otrzymana po zakończeniu 30.06. Dane fikcyjne.
+def _korekta_zakupu(conn: sqlite3.Connection, katalog, *, data_wystawienia: str, data_nadania: str) -> int:
+    # Korekta KOR z KSeF, wystawiona i otrzymana po zakończeniu 30.06. Dane fikcyjne. Koryguje fakturę spoza KSeF
+    # (NrKSeFN), więc księgowanie bierze potwierdzenie `oryginal_spoza_programu`.
+    xml = katalog / "korekta-zak.xml"
+    xml.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NS_MAIN}"><Fa>'
+        "<DaneFaKorygowanej><NrFaKorygowanej>FV/ZAK-PRZED</NrFaKorygowanej><NrKSeFN>1</NrKSeFN>"
+        "</DaneFaKorygowanej></Fa></Faktura>",
+        encoding="utf-8",
+    )
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -186,41 +195,41 @@ def _korekta_zakupu(conn: sqlite3.Connection, *, data_wystawienia: str, data_nad
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, rodzaj_faktury, status_walidacji_xsd
         ) VALUES ('KOR-ZAK', 'FK/ZAK', '1112223344', 'Dostawca Testowy', '1122003017',
-                  ?, ?, ?, ?, '-300.00', '0.00', '-300.00', 'PLN', 'x.xml', 'KOR', 'ok')
+                  ?, ?, ?, ?, '-300.00', '0.00', '-300.00', 'PLN', ?, 'KOR', 'ok')
         """,
-        (data_wystawienia, data_nadania, data_nadania, data_nadania),
+        (data_wystawienia, data_nadania, data_nadania, data_nadania, str(xml)),
     )
     conn.commit()
     return cur.lastrowid
 
 
-def test_korekta_otrzymana_po_zakonczeniu_ksieguje_sie_w_ostatnim_miesiacu(cfg, conn, kontekst):
+def test_korekta_otrzymana_po_zakonczeniu_ksieguje_sie_w_ostatnim_miesiacu(cfg, conn, kontekst, tmp_path):
     """E088 #4. Korekta otrzymana 2.07 przy zakończeniu 30.06 idzie do czerwca, ostatniego miesiąca działalności
     (art. 22 ust. 7f ustawy o PIT), mimo że wystawiono ją po zakończeniu."""
     _remanent_poczatkowy(cfg, conn, kontekst)
     korekta = _korekta_zakupu(
-        conn, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
+        conn, tmp_path, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn, korekta, miesiac="2026-06", kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="pozostale",
-        kontekst=kontekst,
+        oryginal_spoza_programu=True, kontekst=kontekst,
     )
 
     assert wynik.wpis_id is not None
     assert conn.execute("SELECT miesiac FROM kpir_wpis WHERE zrodlo_id = ?", (korekta,)).fetchone()[0] == "2026-06"
 
 
-def test_korekta_otrzymana_po_zakonczeniu_w_lipcu_odmawia(cfg, conn, kontekst):
+def test_korekta_otrzymana_po_zakonczeniu_w_lipcu_odmawia(cfg, conn, kontekst, tmp_path):
     _remanent_poczatkowy(cfg, conn, kontekst)
     korekta = _korekta_zakupu(
-        conn, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
+        conn, tmp_path, data_wystawienia="2026-07-01", data_nadania="2026-07-02T08:00:00+00:00"
     )
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg, conn, korekta, miesiac="2026-07", kolumna_kosztu="15", odliczenie="pelne", przyczyna_korekty="pozostale",
-            kontekst=kontekst,
+            oryginal_spoza_programu=True, kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"

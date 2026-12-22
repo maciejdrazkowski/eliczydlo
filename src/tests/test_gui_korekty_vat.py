@@ -102,7 +102,7 @@ def test_zrodlo_z_panelu_zapisuje_pojazd_86a_tak_jak_usluga(qtbot, tmp_path, pom
     finally:
         conn.close()
     assert podstawa == "pojazd_86a"
-    assert "nie wchodzi do K_45 ani do wyjaśnień" in panel._wynik.text()
+    assert "trafia do wyjaśnień" in panel._wynik.text()
 
 
 def test_lista_zrodla_z_panelu_pokazuje_zakup_bez_zrodla(qtbot, tmp_path, pomost_zadan, zamknij_watek):
@@ -139,7 +139,7 @@ def test_pole_szacunku_w_panelu_pojazdu_zapisuje_szacunek_jak_usluga(qtbot, tmp_
     panel._przycisk_pojazd.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
 
-    assert "proporcja 40 %" in panel._wynik.text()
+    assert "odliczenie 40 % (udział × proporcja art. 90 80 %)" in panel._wynik.text()
     assert "szacunek z art. 90 ust. 8" in panel._wynik.text()
     conn = db.polacz(sciezka_bazy)
     try:

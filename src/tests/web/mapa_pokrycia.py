@@ -80,11 +80,15 @@ MAPA: dict[str, Wpis] = {
     "odrzuc_numer_zajety": Wpis("faktury_sprzedaz", "2"),
     # Dosłanie faktur offline: strona zleca przez kolejkę (rodzaj `ksef_dosylka`), CLI woła tę samą funkcję.
     "wykonaj_ksef_dosylke": Wpis("faktury_sprzedaz", "2"),
+    # Ponowienie wysyłki szkicu z zamkniętą próbą: okno, strona i CLI wołają tę samą funkcję (rodzaj `ksef_ponow_wysylke`).
+    "ponow_wysylke_zapisanej": Wpis("faktury_sprzedaz", "2"),
     # Identyfikator zbiorczy KSeF dla faktur zakupu z listy „Do zapłaty”: okno, strona i CLI wołają tę samą usługę.
     "wykonaj_ksef_identyfikator_zbiorczy": Wpis("kontrahenci", "2"),
     # Przypadek trybu offline i data zakończenia przyczyny: okno, strona i CLI wołają tę samą funkcję.
     "zadeklaruj_przypadek_offline": Wpis("faktury_sprzedaz", "2"),
     "ustaw_srodowisko_offline": Wpis("faktury_sprzedaz", "2"),
+    # Rodzaj towar/usługa pozycji z załącznika nr 15 na wystawionej fakturze: okno, strona i CLI wołają tę samą usługę.
+    "ustaw_rodzaj_zal15_faktury": Wpis("faktury_sprzedaz", "2"),
     "potwierdz_monitoring": Wpis("skrzynka", "2"),
     "potwierdz_pkd": Wpis("skrzynka", "2"),
     "zapisz_zdarzenie_podmiotu": Wpis("skrzynka", "2"),
@@ -193,6 +197,7 @@ MAPA: dict[str, Wpis] = {
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),
     "powiaz_dokument_z_encja": Wpis("dokumenty", "2"),
+    "odwiaz_dokument_z_encja": Wpis("dokumenty", "2"),
     # Rejestr umów i polis na stronie Dokumenty: skan bajtami, zamknięcie po numerze (ta sama usługa co CLI `umowy`).
     "dodaj_umowe": Wpis("dokumenty", "2"),
     "dodaj_umowe_z_bajtow": Wpis("dokumenty", "2"),
@@ -250,6 +255,9 @@ MAPA: dict[str, Wpis] = {
     # Poprawka kwoty w walucie faktury wiersza różnicy kursowej: okno, strona i CLI wołają tę samą usługę.
     "popraw_kwote_roznicy": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
+    "rozdziel_zaplate_zakupu": Wpis("bank", "3"),
+    "cofnij_rozdzial_zakupu": Wpis("bank", "3"),
+    "cofnij_brak_dopasowania": Wpis("bank", "3"),
     "ustaw_date_zlecenia": Wpis("bank", "3"),
     # Znacznik MPP i uzupełnienie różnicy kursowej: okno, strona i CLI wołają te same usługi.
     "ustaw_znacznik_mpp": Wpis("bank", "3"),
@@ -315,6 +323,7 @@ MAPA: dict[str, Wpis] = {
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "uzupelnij_zrodlo_proporcji_vat": Wpis("vat_jpk", "4"),
     "zapisz_dane_srodka_vat": Wpis("vat_jpk", "4"),
+    "zapisz_dane_srodka_nabycia_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "popraw_oddanie_korekty_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),
@@ -342,6 +351,7 @@ MAPA: dict[str, Wpis] = {
     "wycofaj_nabycie_ue": Wpis("vat_ue", "4"),
     "wycofaj_dowod_ue": Wpis("vat_ue", "4"),
     "zapisz_dowod_wdt_ue": Wpis("vat_ue", "4"),
+    "zapisz_korekte_nabycia_ue": Wpis("vat_ue", "4"),
     "zapisz_stawke_krajowa_ue": Wpis("vat_ue", "4"),
     # --- etap 4: PIT-11 i danina (informacje od płatnika, wydruk daniny) ---
     "zapisz_informacje_pit11": Wpis("pit11_danina", "4"),
@@ -513,6 +523,8 @@ MAPA: dict[str, Wpis] = {
     # Dziennik spółki: dekret, storno czerwone i bilans otwarcia; okno i strona wołają te same adaptery co CLI.
     "zaksieguj_dekret": Wpis("ksiegi_dziennik", "5"),
     "stornuj_dekret": Wpis("ksiegi_dziennik", "5"),
+    # Wycofanie wiersza VAT zakupu po stornie dekretu: ten sam ekran co storno, okno, strona i CLI `ksiegi dekret wycofaj-vat`.
+    "wycofaj_wiersz_vat_zakupu": Wpis("ksiegi_dziennik", "5"),
     "uzupelnij_dowod_dekretu": Wpis("ksiegi_dziennik", "5"),
     "wprowadz_bilans_otwarcia": Wpis("ksiegi_dziennik", "5"),
     # Rozrachunki spółki: otwarcie zapisu jako rozrachunku. Okno, strona i CLI wołają te same adaptery;

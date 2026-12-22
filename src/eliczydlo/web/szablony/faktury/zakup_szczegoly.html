@@ -68,6 +68,7 @@
     </select>
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "") }}
     {{ wybor_segmentow("przyczyna_korekty", "Przyczyna korekty zakupu z KSeF (tylko korekta: KOR, KOR_ZAL, KOR_ROZ)", przyczyny_korekty, "", False) }}
+    {{ wybor_segmentow("oryginal_spoza_programu", "Oryginał spoza programu: faktura korygowana spoza KSeF albo ujęta przed programem, koszt był ujęty w KPiR (przy błędzie rachunkowym w miesiącu podaj miesiąc pierwotnego kosztu)", (("nie", "Nie"), ("tak", "Tak")), "", False) }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Wartość samochodu i część objętą limitem wpisz razem z VAT nieodliczonym (art. 23 ust. 5a). Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
     <label for="leasing_wartosc">Wartość samochodu z VAT nieodliczonym (zł)</label>

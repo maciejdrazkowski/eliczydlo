@@ -296,6 +296,6 @@ def test_ulga_zle_dlugi_liczy_90_dni_z_rejestru():
 
 def test_termin_faktury_budowlanej_30_dni_od_wykonania():
     """Usługa budowlana wykonana 1.09.2026: faktura najpóźniej 1.10.2026 (art. 106i ust. 3 pkt 1)."""
-    assert momenty.termin_wystawienia_faktury(date(2026, 9, 1), usluga_budowlana=True) == date(
-        2026, 10, 1
-    )
+    assert momenty.termin_wystawienia_faktury(
+        date(2026, 9, 1), usluga_budowlana=True, nabywca_rodzaj_id="nip"
+    ) == date(2026, 10, 1)
