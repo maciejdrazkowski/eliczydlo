@@ -807,7 +807,10 @@ def rozlicz_rozrachunek(
                 kwota=kwota.strip() or None,
                 wyciag_pozycja_id=int(pozycja_id) if pozycja_id.strip() else None,
             )
-            return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
+            return {
+                "tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}.",
+                "zostaje_na_ekranie": True,
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -817,7 +820,8 @@ def rozlicz_rozrachunek(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
+    # Numer rozliczenia jest potrzebny do cofnięcia pomyłki, więc wynik zostaje na ekranie, a przeładowania nie ma.
+    return _odpowiedz_akcji(request, "Rozliczenie rozrachunku", wynik, stan)
 
 
 @router.post("/bank/cofnij-rozliczenie")
