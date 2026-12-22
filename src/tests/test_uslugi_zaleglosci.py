@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.jpk import dane as jpk_dane
@@ -1587,6 +1588,63 @@ def test_dra_wlasciciela_za_miesiace_zawieszenia_w_calosci_nie_jest_zalegla(tmp_
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 6, 25))
     zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert zlozenia & {"2027-01", "2027-02", "2027-03", "2027-04", "2027-05"} == set()
+    assert "2026-12" in zlozenia
+
+
+def _zaliczki_pit(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
+    return [p for p in wynik.pozycje if p.obowiazek.startswith("Zaliczka PIT")]
+
+
+def test_zaliczka_kwartalna_zostaje_gdy_w_kwartale_jest_miesiac_poza_zawieszeniem(tmp_path, conn, monkeypatch):
+    # Kwartalny liniowiec od 14.07.2026. Zawieszenie od 01.12.2026 do 31.12.2026 obejmuje tylko grudzień, a wrzesień
+    # i październik–listopad są poza nim. Zaliczka za IV kwartał (grudzień, termin 20.01.2027) zostaje.
+    # Ręcznie: dochód narastająco 10 000 zł do grudnia, podatek 10 000 × 19 % = 1 900 zł, bez wpłat, do wpłaty 1 900 zł.
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    narastajaco = {"2026-12": Decimal("1900")}
+    monkeypatch.setattr(
+        uslugi_podatki,
+        "dane_zaliczki",
+        lambda _cfg, _conn, miesiac: SimpleNamespace(
+            wynik=SimpleNamespace(
+                zaliczka_narastajaco=narastajaco.get(miesiac, Decimal("0")), skladka_zdrowotna=Decimal("0")
+            )
+        ),
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-12-01", "2026-12-31", "wniosek testowy"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 1, 21))
+
+    assert [(p.okres, p.termin, p.brakuje) for p in _zaliczki_pit(wynik)] == [
+        ("2026-12", date(2027, 1, 20), Decimal("1900"))
+    ]
+
+
+def test_dra_platnika_za_miesiac_zawieszenia_w_calosci_zostaje(tmp_path, conn, monkeypatch):
+    # Zawieszenie od 01.12.2026 do 31.12.2026 zwalnia płatnika za siebie (art. 36a ust. 3 u.s.u.s.), a nie
+    # płatnika z osobami zgłoszonymi. Płatnik za grudzień składa DRA za te osoby, więc pozycja ZUS DRA zostaje.
+    monkeypatch.setattr(place_kartoteka, "czy_platnik_skladek", lambda _conn, okres: okres == "2026-12")
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-12-01", "2026-12-31", "wniosek testowy"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 1, 21))
+
+    zlozenia = {z.okres for z in wynik.pozycje if z.obowiazek == "ZUS DRA" and z.czego_brak == "złożenie"}
     assert "2026-12" in zlozenia
 
 

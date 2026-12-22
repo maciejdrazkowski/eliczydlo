@@ -307,6 +307,22 @@ def _wplacono_zaliczek_do_dnia(conn: sqlite3.Connection, okres: str, do_dnia: da
     )
 
 
+def _zaliczka_zawieszona_w_calosci(
+    conn: sqlite3.Connection, okres: str, terminy_zaliczki: dict[str, terminarz_model.Termin], start: date
+) -> bool:
+    """Czy zawieszenie pokrywa każdy dzień miesięcy, za które płatna jest zaliczka `okres`. Zaliczka obejmuje
+    miesiące od poprzedniej płatnej zaliczki (przy kwartalnych cały kwartał), więc zawieszenie jednego miesiąca
+    kwartału nie zdejmuje zaliczki za kwartał (art. 44 ust. 10 ustawy o PIT)."""
+    poprzednie = [m for m in terminy_zaliczki if m < okres]
+    if poprzednie:
+        ostatnia = max(poprzednie)
+        rok, mies = int(ostatnia[:4]), int(ostatnia[5:7])
+        od = date(rok + mies // 12, mies % 12 + 1, 1)
+    else:
+        od = start
+    return podatki_profil.zawieszony_caly_okres(conn, od, place_kartoteka.granice_miesiaca(okres)[1])
+
+
 def _forma_opodatkowania(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
 ) -> str | None:
@@ -839,10 +855,14 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
-            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
-                continue
-            if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
+            zawieszony_miesiac = podatki_profil.zawieszony_caly_okres(
+                conn, *place_kartoteka.granice_miesiaca(okres)
+            )
+            # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa. Płatnik z
+            # osobami zgłoszonymi składa DRA za te osoby, więc zawieszenie go nie zwalnia.
+            if (
+                not zawieszony_miesiac or place_kartoteka.czy_platnik_skladek(conn, okres)
+            ) and not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
                     _pozycja(
                         "ZUS DRA",
@@ -863,6 +883,13 @@ def zaleglosci(
                 # Po końcu działalności nie ma zaliczki ani składki do policzenia, oprócz miesiąca 3 kwartału przy
                 # wpłatach kwartalnych (art. 44 ust. 3g-3h). Odmowa z wyliczenia za miesiąc po końcu zerowałaby stan
                 # roku, czyli zaległość z miesięcy przed końcem. Pomijamy sam miesiąc.
+                continue
+            # Miesiąc zawieszony w całości nie daje składki zdrowotnej, a zaliczka odpada tylko wtedy, gdy cały okres,
+            # za który jest płatna, leży w zawieszeniu. Przy kwartalnych zawieszenie jednego miesiąca kwartału nie zdejmuje zaliczki za kwartał.
+            if zawieszony_miesiac and (
+                okres not in terminy_zaliczki
+                or _zaliczka_zawieszona_w_calosci(conn, okres, terminy_zaliczki, start)
+            ):
                 continue
             try:
                 # Za miesiąc 3 kwartału po końcu silnik odmawia, więc zaliczka jest narastająco do miesiąca zakończenia.
@@ -894,7 +921,7 @@ def zaleglosci(
                     )
                 )
                 continue
-            if koniec_dzialalnosci is None:
+            if koniec_dzialalnosci is None and not zawieszony_miesiac:
                 # Składka zdrowotna: próg z art. 44 ust. 15 jej nie dotyczy. Za miesiąc po końcu składki nie ma.
                 brakuje_skladki = wynik.skladka_zdrowotna - _wplacono(
                     conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres
