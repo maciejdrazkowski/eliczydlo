@@ -1003,3 +1003,49 @@ def test_strona_v7k_ma_podglad_upo_z_wysylki_i_z_pliku(klient, konto, zegar, ust
     assert strona.status_code == 200
     assert f'href="/vat-jpk/podglad?okres={OKRES}&amp;typ=upo"' in strona.text
     assert 'id="plik-podglad-upo"' in strona.text
+
+
+def _formularze_generowania(html_strony: str, trasa: str) -> list[str]:
+    return re.findall(rf'<form method="post" action="{re.escape(trasa)}".*?</form>', html_strony, re.S)
+
+
+def test_jpk_v7m_ma_jeden_formularz_generowania_z_wyborem_zwrotu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Na stronie jest jeden formularz „Wygeneruj JPK_V7M” i to on niesie wybór zwrotu nadwyżki, jak w oknie.
+    Dawniej obok był drugi formularz z wyborem zwrotu, a główny przycisk wysyłał bez niego: zapisana
+    deklaracja traciła `zwrot_termin` (ON CONFLICT w `jpk/v7m.py`), a plik szedł do urzędu bez zwrotu."""
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7m")
+    assert len(formularze) == 1, len(formularze)
+    assert 'name="zwrot_termin"' in formularze[0]
+    assert 'name="uzasadnienie"' in formularze[0]
+
+
+@pytest.mark.parametrize(("okres", "z_wyborem"), [("2026-08", False), ("2026-09", True)])
+def test_jpk_v7k_zwrot_tylko_w_ostatnim_miesiacu_kwartalu_i_jeden_formularz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, okres, z_wyborem
+):
+    """JPK_V7K: zwrot dotyczy deklaracji kwartalnej, czyli pliku za ostatni miesiąc kwartału (wrzesień).
+    Za sierpień formularz nie pokazuje wyboru, a za wrzesień wybór jest w tym samym formularzu co przycisk."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={okres}")
+
+    formularze = _formularze_generowania(strona.text, "/vat-jpk/generuj-v7k")
+    assert len(formularze) == 1, len(formularze)
+    assert ('name="zwrot_termin"' in formularze[0]) is z_wyborem

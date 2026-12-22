@@ -1,27 +1,9 @@
 {#- Korekty odliczenia VAT: pojazd (art. 86a), zmiana prawa do odliczenia środka (art. 91 ust. 7a),
-    ulga na złe długi (art. 89a) i wybór zwrotu nadwyżki przy JPK_V7M (art. 87). Każdy formularz
+    ulga na złe długi (art. 89a). Każdy formularz
     wola tę samą funkcję co CLI `korekty-vat` i okno; szablon niczego nie liczy. -#}
 {% from "kartoteki/_pola.html" import pole, wybor, zaznaczane, formularz with context %}
 <section aria-labelledby="naglowek-korekty-vat">
   <div class="karta-naglowek"><h2 id="naglowek-korekty-vat"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#faktura-zakup"/></svg>Korekty odliczenia VAT</h2></div>
-  {% if okres and not kwartalna and stan_metody not in ["nie_dotyczy", "nieznana"] %}
-  <form method="post" action="/vat-jpk/generuj-v7m" class="korekty-zwrot">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_v7m }}">
-    <input type="hidden" name="okres" value="{{ okres }}">
-    {{ wybor("zwrot_termin", "Nadwyżka z P_53 (JPK_V7M za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="korekty-zwrot-") }}
-    <button type="submit">Wygeneruj JPK_V7M z wyborem zwrotu i pobierz</button>
-  </form>
-  {% endif %}
-  {% if okres and kwartalna and ostatni_miesiac_kwartalu %}
-  <form method="post" action="/vat-jpk/generuj-v7k" class="korekty-zwrot">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_v7k }}">
-    <input type="hidden" name="okres" value="{{ okres }}">
-    {{ wybor("zwrot_termin", "Nadwyżka z P_53 (deklaracja kwartalna za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7k-zwrot-") }}
-    <button type="submit">Wygeneruj JPK_V7K z wyborem zwrotu i pobierz</button>
-  </form>
-  {% endif %}
   <details class="sekcja" id="korekty-odczyt">
     <summary>Proporcja art. 90, harmonogram K_44 i terminy VAT-26 (odczyt)</summary>
     <form method="get" action="/vat-jpk/korekty/proporcja" hx-get="/vat-jpk/korekty/proporcja" hx-target="#wynik-korekty-proporcja">
