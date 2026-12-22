@@ -44,6 +44,9 @@ stawki, to odmowa całego okresu: JPK za ten okres nie powstaje, a komunikat pod
 `rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Nie pomija się jej po
 cichu, bo zaniżyłoby to podatek (art. 42 ust. 12 ustawy o VAT). Stawka do potwierdzenia (migracja 0285) odmawia okresu
 tak samo, z poleceniem potwierdzenia (`rejestr_vat.stawka_do_potwierdzenia_okres`).
+W JPK_V7K plik za miesiąc 1 albo 2 kwartału zbiera tylko własną ewidencję, więc odmowa pozycji z miesiąca 3 (np. eksport
+bez dowodu i ze stawką do potwierdzenia, wchodzący w grudniu) nie blokuje tych plików. Plik za miesiąc 3, który niesie
+deklarację, odmawia za cały kwartał, bo jego sumy obejmują trzy miesiące.
 `DaneOkresuJPK.odmowy_pozycji` to pozycje poza JPK: WDT z przemieszczenia bez dowodu wywozu w miesiącu obowiązku, które
 wypadają z pliku z uwagą. `DaneOkresuJPK.uwagi_pozycji` to uwagi o WDT z przemieszczenia, które w pliku są albo z okresu
 wypadają informacyjnie: dowód po terminie (korekta z art. 42 ust. 12a) i dostawa wypadająca z okresu stawki krajowej.
