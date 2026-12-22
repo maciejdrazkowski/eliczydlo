@@ -1781,6 +1781,8 @@ def test_zaliczka_cit_za_kwartal_przecinajacy_lamany_rok_nie_ma_okresu(conn):
     Kwartał IV-VI 2026 przecina granicę okresów, więc `CIT 26K02` nie mówi, którego okresu zaliczka to dotyczy:
     okres zostaje `None`. Kwartał VII-IX 2026 leży w jednym okresie, więc `CIT 26K03` daje 2026-09 (3 x 3).
     VAT za ten sam kwartał zostaje na kwartale kalendarzowym: `JPK-V7K 26K02` daje 2026-06 (2 x 3)."""
+    from eliczydlo.ksiegi import model as ksiegi_model
+
     ksiegi_model.otworz_okres(conn, nazwa="2025/2026", data_od=date(2025, 6, 1), data_do=date(2026, 5, 31))
     ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 6, 1), data_do=date(2027, 5, 31))
     przecina = lambda koniec: bank_reguly._przecina_okresy_obrotowe(conn, koniec)  # noqa: E731
