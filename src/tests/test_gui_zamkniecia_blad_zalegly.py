@@ -122,3 +122,17 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     ekran._blad(_POL_STAN_MIESIACA, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_swiezy_blad_tego_samego_podmiotu_pokazuje_jedno_okno(ekran, okna):
+    """Kontrola dodatnia do testu wyżej: ten sam rodzaj błędu bez przełączenia podmiotu ma pokazać
+    dokładnie jedno okno z treścią wyjątku. Bez niej test „zaległy błąd nie pokazuje okna” byłby zielony
+    także przy bezwarunkowym `return` na początku `_blad`. Ręcznie: jedno okno, treść „błąd z bieżącego podmiotu”.
+
+    MUTACJA: `EkranZamkniecia._blad` zaczyna się od bezwarunkowego `return` — ten test czerwienieje (zero okien)."""
+    ekran._kontekst.wyslij(ekran._watek, _POL_STAN_MIESIACA, lambda: None)
+
+    ekran._blad(_POL_STAN_MIESIACA, RuntimeError("błąd z bieżącego podmiotu"))
+
+    assert len(okna) == 1, okna
+    assert "błąd z bieżącego podmiotu" in okna[0][1]

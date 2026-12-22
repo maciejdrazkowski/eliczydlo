@@ -28,3 +28,35 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Zaliczka od dostawcy (ZAL zakupu). Dekret zaliczki idzie na konto zaliczek podane przez właściciela
+-- (plan wzorcowy go nie ma), a VAT naliczony od faktury zaliczkowej na 222. Wiersz wiąże zaliczkę z jej
+-- rozrachunkiem i z zasadami odliczenia, z którymi została zadekretowana, bo faktura końcowa musi je
+-- powtórzyć. Rozliczenie zdejmuje zaliczkę dekretem pomocniczym (`rozliczenie_zaliczki_zakupu`) i wiąże ją
+-- z fakturą końcową. Rozliczona zaliczka ma wszystkie trzy kolumny rozliczenia, nierozliczona żadnej.
+CREATE TABLE IF NOT EXISTS zaliczka_zakupu (
+    faktura_zakupu_id INTEGER PRIMARY KEY REFERENCES faktura_zakupu (id),
+    dekret_id INTEGER NOT NULL REFERENCES dekret (id),
+    rozrachunek_id INTEGER NOT NULL REFERENCES rozrachunek (id),
+    konto_zaliczek TEXT NOT NULL,
+    prawo_do_odliczenia TEXT NOT NULL CHECK (prawo_do_odliczenia IN ('pelne', 'czesciowe', 'brak')),
+    proporcja TEXT,
+    srodek_trwaly INTEGER NOT NULL CHECK (srodek_trwaly IN (0, 1)),
+    rozliczona_przez_faktura_id INTEGER REFERENCES faktura_zakupu (id),
+    dekret_faktury_koncowej_id INTEGER REFERENCES dekret (id),
+    dekret_rozliczenia_id INTEGER REFERENCES dekret (id),
+    entity_id TEXT NOT NULL DEFAULT '',
+    CHECK (
+        (rozliczona_przez_faktura_id IS NULL) = (dekret_faktury_koncowej_id IS NULL)
+        AND (rozliczona_przez_faktura_id IS NULL) = (dekret_rozliczenia_id IS NULL)
+    )
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_zaliczka_zakupu_entity_id
+AFTER INSERT ON zaliczka_zakupu
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE zaliczka_zakupu
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;

@@ -218,3 +218,27 @@ def test_cli_eksport_roku_ze_wzorem_zapisuje_plik_i_drukuje_wydruk_kontrolny(spo
     assert _zapytaj(
         spolka_2026, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "cit8_eksport"
     ) == [(1,)]
+
+
+def test_cli_ponowny_eksport_odmawia_bez_nadpisz_i_z_nadpisz_zastepuje_plik(spolka_2026, capsys):
+    plik = spolka_2026 / "dane" / "eksport" / "2026-cit8.xml"
+    assert _uruchom(spolka_2026, "cit", "cit8", "eksport", "--rok", "2026") == 0
+    bajty_przed = plik.read_bytes()
+    capsys.readouterr()
+
+    kod = _uruchom(spolka_2026, "cit", "cit8", "eksport", "--rok", "2026")
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD:" in wyjscie
+    assert "już istnieje" in wyjscie
+    assert plik.read_bytes() == bajty_przed
+
+    assert _uruchom(spolka_2026, "cit", "cit8", "eksport", "--rok", "2026", "--nadpisz") == 0
+    wpisy = _zapytaj(
+        spolka_2026,
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id",
+        "cit8_eksport",
+    )
+    assert ["\"nadpisano\": false" in w[0] for w in wpisy] == [True, False]
+    assert "\"nadpisano\": true" in wpisy[-1][0]
