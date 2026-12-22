@@ -225,11 +225,11 @@ def _stawka(przed: Przed, po: sqlite3.Connection) -> list[str]:
             "SELECT pozycja_faktury_id, stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji"
         )
     }
-    for p, wartosc in sorted(oczekiwane.items()):
-        if jest.get(p) != wartosc:
-            bledy.append(f"pozycja {p}: oczekiwano stawka/flaga {wartosc}, jest {jest.get(p)}")
-    for p in sorted(set(jest) - set(oczekiwane)):
-        bledy.append(f"pozycja {p} ma stawkę krajową, a nie była pozycją wywozu")
+    for numer, wartosc in sorted(oczekiwane.items()):
+        if jest.get(numer) != wartosc:
+            bledy.append(f"pozycja {numer}: oczekiwano stawka/flaga {wartosc}, jest {jest.get(numer)}")
+    for numer in sorted(set(jest) - set(oczekiwane)):
+        bledy.append(f"pozycja {numer} ma stawkę krajową, a nie była pozycją wywozu")
     return bledy
 
 

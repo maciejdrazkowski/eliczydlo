@@ -150,8 +150,8 @@ def _wariant_graniczny_spolka(conn: Any, okres: int, kontekst: core_kontekst.Kon
             kontekst=kontekst,
             numer=numer,
             nazwa=nazwa,
-            rodzaj="bilansowe",  # type: ignore[arg-type]
-            typ_salda="Ma",  # type: ignore[arg-type]
+            rodzaj="bilansowe",
+            typ_salda="Ma",
             obowiazuje_od=date(ROK, 1, 1),
         )
     opis = "nkup: składki płatnika za 03/2026 (DRA 2026-03) nieopłacone w terminie 20.04.2026"
