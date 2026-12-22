@@ -7,12 +7,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ### Dodano
 - Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
+- Bank: wypłatę z wyciągu (np. przelew zbiorczy dostawcy) rozdziela się na kilka faktur zakupu (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
 - Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
+- Bank: faktura zakupu zapłacona gotówką albo wyzerowana korektą nie przyjmuje kolejnego przelewu, także w automacie. Rozdział płatności już rozliczonej w księgach jest odmową, bo zaksięgowałby ją drugi raz. Wpłata zaksięgowana ruchem zaliczki znika z wpłat bez faktury i z propozycji wpisów. Automat ostrzega o wypłacie z rachunku walutowego tak jak ręczne zatwierdzenie. Okno „Rozlicz rozrachunek” pyta o id pozycji wyciągu, bez tego domknięcie z wyciągu księguje tę wpłatę drugi raz. Strona po udanym rozliczeniu zostawia numer rozliczenia na ekranie, żeby dało się je cofnąć.
 - Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
 - Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.
 - Bank: błąd odczytu pominiętych propozycji wraca do ekranu Banku, a lista pominiętych zeruje się przy zmianie okresu.
