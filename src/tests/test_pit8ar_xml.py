@@ -305,6 +305,7 @@ def _zlecenie(cfg, conn, kontekst) -> int:
         nazwisko="Testowy",
         pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia",
+        kwota_naleznosci="200,00",
         obowiazuje_od_tekst="2026-01-01",
         obowiazuje_do_tekst=None,
         wynagradzany=True,
@@ -463,10 +464,11 @@ def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
 
 
 def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
-    # 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
+    # Należność umowy 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
     umowa_id = _zlecenie(cfg, conn, kontekst)
+    conn.execute("UPDATE umowa_placowa SET kwota_naleznosci = '200.01' WHERE id = ?", (umowa_id,))
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,01", data_wyplaty="2026-11-20",
                         numer="11/2026")
 
