@@ -411,7 +411,11 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     „np I” zapisuje się w K_11 bez K_12. Dałoby prawo tylko wtedy, gdyby w kraju była to czynność
     opodatkowana (art. 86 ust. 8 pkt 1), a tego program nie wie. Gdy w tym roku są też zwolnienia
     (K_10), odmawia z komunikatem. Bez zwolnień każda czynność w kraju dawałaby prawo, więc np I
-    wlicza się z prawem."""
+    wlicza się z prawem.
+
+    Sprzedaż OSS (WSTO, TBE ze stawką państwa, z dnia w rejestracji) nie ma K_xx, ale jest opodatkowana w kraju
+    konsumenta, więc wchodzi do obrotu z prawem i do mianownika, bez podwójnego liczenia z K_xx. Odmowy jak przy np I
+    program nie stosuje do niej: to decyzja właściciela, bo zakłada, że czynność w kraju byłaby opodatkowana."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         "SELECT * FROM rejestr_vat_sprzedaz WHERE okres >= ? AND okres <= ?",
@@ -433,6 +437,7 @@ def _obroty_roku(conn: sqlite3.Connection, rok: int) -> tuple[Decimal, Decimal]:
     zwolnione = sum((_suma_kolumn(w, ("k_10",)) for w in wiersze), _ZERO)
     np_i = np_wszystkie - np_ii
     z_prawem += np_ii
+    z_prawem += rv.netto_oss_w_procedurze_pln(conn, rok)
     if np_i != _ZERO:
         if zwolnione != _ZERO:
             raise NieprawidloweDaneError(
