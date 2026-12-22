@@ -901,6 +901,7 @@ def _wynik_zaliczki_po_wysylce(
     rejestr_vat_id: int | None,
     odmowa_kpir: str | None = None,
     nie_dokonczono: str | None = None,
+    ostrzezenie_zapisu: str | None = None,
 ) -> WynikWystawieniaIZaksiegowania:
     wystawienie = WynikWystawienia(
         faktura_id=7,
@@ -923,6 +924,7 @@ def _wynik_zaliczki_po_wysylce(
         eksport=[],
         odmowa_kpir=odmowa_kpir,
         nie_dokonczono=nie_dokonczono,
+        ostrzezenie_zapisu=ostrzezenie_zapisu,
     )
 
 
@@ -1004,6 +1006,51 @@ def test_cli_zaliczka_bez_zastrzezenia_konczy_kodem_0(tmp_path, monkeypatch, cap
     assert kod == 0
     assert "NIE WYSTAWIAJ" not in wydruk
     assert "zaliczka nie jest przychodem" in wydruk
+
+
+_ARGV_ROZLICZENIE = (
+    "faktury", "rozliczenie",
+    "--rok", "2026",
+    "--data", "2026-08-10",
+    "--miejsce", "Warszawa",
+    "--sprzedawca-adres-l1", "ul. Testowa 1",
+    "--sprzedawca-adres-l2", "00-001 Warszawa",
+    "--nip", "1234563218",
+    "--nazwa", "Nabywca",
+    "--adres-l1", "ul. Kupiecka 2",
+    "--adres-l2", "00-002 Warszawa",
+    "--pozycja", "Usluga:1:szt:1000.00:23",
+    "--tryb-vat", "vat",
+    "--zaliczka", "ZAL/2026/1",
+)
+
+
+def test_cli_rozliczenie_ryczaltowca_drukuje_ostrzezenie_ewidencji(tmp_path, monkeypatch, capsys, bez_terminu_dosylki):
+    """ROZ podatnika na ryczałcie: wynik nie ma wpisu KPiR, ale niesie ostrzeżenie o ewidencji ryczałtu. CLI ma je
+    wypisać, bo inaczej przychód faktury zostaje poza ewidencją. Zdania „zaliczka nie jest przychodem” nie drukuje,
+    bo to rozliczenie, a nie zaliczka. Kod wyjścia 0: faktura nie ma odmowy ani niedokończonego zapisu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.uslugi import faktury as uslugi_faktury
+
+    ostrzezenie = (
+        "Podatnik na ryczałcie: przychód tej faktury nie idzie do KPiR. Wpisz go w ewidencji przychodów "
+        "ryczałtu: `ryczalt przychod dodaj` (dowód: numer faktury; punkt art. 12 podajesz sam)."
+    )
+    wynik = _wynik_zaliczki_po_wysylce(
+        sciezka_pdf=Path("ROZ-2026-1.pdf"),
+        kpir_wpis_id=None,
+        rejestr_vat_id=3,
+        ostrzezenie_zapisu=ostrzezenie,
+    )
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_lub_rozliczenie", lambda *a, **k: wynik)
+    monkeypatch.setattr(uslugi_faktury, "faktura_po_numerze", lambda conn, numer: 5)
+
+    kod = main(["--config", str(_podmiot_jdg_cli(tmp_path)), *_ARGV_ROZLICZENIE])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 0
+    assert f"OSTRZEŻENIE (termin zapisu KPiR): {ostrzezenie}" in wydruk
+    assert "zaliczka nie jest przychodem" not in wydruk
 
 
 # --- Błąd PDF-u albo eksportu PO zatwierdzeniu: polecenie z komunikatu domyka sprawy ---------
