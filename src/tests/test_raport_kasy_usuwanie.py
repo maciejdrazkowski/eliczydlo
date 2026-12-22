@@ -119,6 +119,22 @@ def test_usuniecie_nieistniejacego_numeru_to_odmowa_bez_zmian(spolka) -> None:
 def test_usuniecie_raportu_z_zamknietego_miesiaca_odmawia(spolka) -> None:
     cfg, conn = spolka
     _zapisz(cfg, conn)
+    # Zamknięcie okresu wymaga polityki rachunkowości obowiązującej od jego początku (uchwalonej
+    # przez zgromadzenie); bez niej program odmawia zamknięcia, zanim dojdzie do odmowy usunięcia.
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
     uslugi_ksiegi.zamknij_okres(
         conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=_okres_id(conn)
     )
