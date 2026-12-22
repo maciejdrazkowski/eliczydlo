@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.rejestr_vat import model as rv_model
 
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
@@ -72,7 +73,7 @@ class WierszFakturyZakupu:
     status_opis: str
     sciezka_xml: str
     #: `True` wyłącznie, gdy faktura przeszła XSD, nie jest jeszcze
-    #: zaksięgowana I nie jest pominięta — jedyny stan, w którym przycisk
+    #: zaksięgowana, nie ma czynnego dekretu I nie jest pominięta — jedyny stan, w którym przycisk
     #: "Zaksięguj" ekranu ma sens kliknąć (kwarantanna wymaga decyzji
     #: człowieka poza tym ekranem, już zaksięgowana nie może być
     #: zaksięgowana drugi raz, pominięta czeka na `ksef cofnij-pominiecie`).
@@ -164,6 +165,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                 w["status_walidacji_xsd"] == "ok"
                 and w["status_ksiegowania"] == "niezaksiegowana"
                 and not w["powod_pominiecia"]
+                and not ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, w["id"])
             ),
             pominieta=bool(w["powod_pominiecia"]),
             powod_pominiecia=w["powod_pominiecia"] or "",

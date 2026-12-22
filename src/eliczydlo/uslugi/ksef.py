@@ -487,17 +487,6 @@ def zadeklaruj_przypadek_offline(
         )
 
 
-def _ujeta_w_ksiegach(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura zakupu ma czynny dekret. Dekretacja nie zmienia `status_ksiegowania`, który
-    należy do KPiR, więc w spółce sam status niczego nie mówi."""
-    return any(
-        ksiegi_dekretacja.dekret_dokumentu(conn, int(w[0])) is not None
-        for w in conn.execute(
-            "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
-        ).fetchall()
-    )
-
-
 def _faktura_zakupu_do_pominiecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> sqlite3.Row:
@@ -579,7 +568,7 @@ def pomin_fakture_zakupu(
                     "zaksięgowana — jest elementem KPiR i pominięcie jej teraz "
                     "nie usunęłoby wpisu z księgi. Wycofanie z księgi to storno, "
                     "osobna decyzja i osobna droga.", kod="ksef.pominiecie_faktury_zakupu")
-            if _ujeta_w_ksiegach(conn, faktura_id):
+            if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id):
                 raise KsefError(
                     f"Faktura {faktura['numer_faktury']} (id={faktura_id}) ma czynny dekret w księgach, "
                     "więc nie można jej oznaczyć jako pominiętej. Najpierw wystornuj dekret.",

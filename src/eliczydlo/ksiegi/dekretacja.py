@@ -487,6 +487,18 @@ def ma_stornowany_dekret(conn: sqlite3.Connection, dokument_id: int) -> bool:
     )
 
 
+def faktura_zakupu_ma_dekret(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura zakupu ma czynny dekret. Dekretacja nie zmienia `status_ksiegowania`, który
+    należy do KPiR, więc w spółce sam status niczego nie mówi. Jedyne miejsce tej reguły: pominięcie,
+    widok listy faktur i blokada zamknięcia miesiąca czytają ją stąd."""
+    return any(
+        dekret_dokumentu(conn, int(w[0])) is not None
+        for w in conn.execute(
+            "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
+        ).fetchall()
+    )
+
+
 def dekret_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> sqlite3.Row | None:
     """Czynny dekret tego dokumentu — albo `None`.
 
