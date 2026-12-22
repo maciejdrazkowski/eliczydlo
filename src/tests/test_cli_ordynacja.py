@@ -79,16 +79,23 @@ def test_interpretacja_wniosek_15_01_termin_15_04_bez_daty_nie_zaklada_milczenia
 
 
 def test_interpretacja_zmiana_przed_milczeniem_odmawia(repo, capsys):  # noqa: F811
-    # Bez doręczenia i bez daty wydania milczenie działa od 16.04.2027 (art. 14o § 1). Zmiana 10.03.2027 jest przed nim.
+    # Bez doręczenia milczenie działa dopiero po przyjęciu go w rejestrze (zamknięcie od 16.04.2027, art. 14o § 1).
+    # Wtedy zmiana 15.04.2027 jest przed dniem milczenia: program odmawia i nie zapisuje daty zmiany (art. 14o § 2).
     _uruchom(
         repo, "ordynacja", "interpretacja", "dodaj", "--znak", "DKIS-2", "--zakres", "x", "--zlozenie", "2027-01-15",
     )
+    assert _uruchom(
+        repo, "ordynacja", "interpretacja", "zamknij", "--id", "1", "--zamkniecie", "przyjeta_milczaca",
+        "--data", "2027-04-16",
+    ) == 0
     capsys.readouterr()
     kod = _uruchom(
-        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-03-10", "--rozliczenie", "kwartalne",
+        repo, "ordynacja", "interpretacja", "zmiana", "--id", "1", "--data", "2027-04-15", "--rozliczenie", "kwartalne",
     )
     assert kod == 1
-    assert "BŁĄD" in capsys.readouterr().out
+    wyjscie = capsys.readouterr().out
+    assert "BŁĄD" in wyjscie
+    assert "2027-04-16" in wyjscie
     assert _wiersze(repo, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]
 
 
