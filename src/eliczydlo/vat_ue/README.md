@@ -29,7 +29,7 @@ nabywcy o rodzaju `vat_ue`. WDT i usługa art. 28b wchodzą do informacji
 TYLKO przy nabywcy z numerem VAT UE z innego państwa UE — to reguła tego
 modułu (`vat_ue.dane`), zgodna z poprawką po stronie faktur (np II tylko
 przy `rodzaj_id == "vat_ue"`). Flaga pozycji: `0` usługa, `1` zwykła WDT,
-`2` WDT z pośrednikiem (transakcja trójstronna z art. 136, pole P_Dd/P_Nd = 2).
+`2` WDT z pośrednikiem (transakcja trójstronna z art. 136, pole P_Dd = 2). WDT bez zapisanego dowodu wywozu nie wchodzi do informacji (wyjątek: pośrednik), a program pokazuje ją w ostrzeżeniach. Po wpisaniu dowodu pozycja wchodzi do informacji za okres obowiązku podatkowego; jeśli ta informacja była już złożona, idzie korektą VAT-UEK (sekcja Korekta).
 
 Kwoty są w pełnych złotych (`TKwotaC` to `xsd:integer`), a zaokrąglenie
 następuje RAZ na sumie kontrahenta — nie suma zaokrągleń pojedynczych
