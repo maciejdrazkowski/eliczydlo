@@ -3764,7 +3764,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     termin=None,
                     termin_tekst="",
                     zrodlo="VAT",
-                    cel_nawigacji="Ustawienia firmy",
+                    cel_nawigacji="Rachunki bankowe",
                     naprawa="Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury.",
                 )
             )
