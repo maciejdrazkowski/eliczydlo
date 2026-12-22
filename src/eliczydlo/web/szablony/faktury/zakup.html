@@ -17,7 +17,7 @@
   <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" id="tok-zagraniczna" name="token_operacji" value="{{ token_zagraniczna }}">
     <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
@@ -92,7 +92,7 @@
   <p class="przytlumiony">Faktura spoza KSeF dodana przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-odliczenie" hx-post="/faktury-zakup/zagraniczna-odliczenie" hx-target="#wynik-odliczenie-importu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_odliczenie_importu }}">
+    <input type="hidden" id="tok-odliczenie-importu" name="token_operacji" value="{{ token_odliczenie_importu }}">
     <label for="oi-faktura">Id faktury zakupu</label>
     <input type="text" id="oi-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="oi-odliczenie">Prawo do odliczenia VAT z importu</label>
@@ -118,7 +118,7 @@
   <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <input type="hidden" id="tok-adres-dostawcy" name="token_operacji" value="{{ token_adres_dostawcy }}">
     <label for="ad-faktura">Id faktury zakupu</label>
     <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
@@ -216,7 +216,7 @@
   <p>Pobieranie idzie przez worker (strona nie ma łączności z KSeF); wynik pojawi się poniżej.</p>
   <form method="post" action="/faktury-zakup/pobierz" hx-post="/faktury-zakup/pobierz" hx-target="#zadanie-pull">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_pull }}">
+    <input type="hidden" id="tok-pull" name="token_operacji" value="{{ token_pull }}">
     <label for="od_daty">Data początkowa (opcjonalnie)</label>
     <input type="date" id="od_daty" name="od_daty">
     <details class="dlaczego"><summary>Co to znaczy, gdy zostawię puste?</summary><p>Bez daty pobieranie zaczyna się od punktu ciągłości zapamiętanego po poprzednim pobraniu (albo od początku działalności, jeśli to pierwsze pobranie).</p></details>
@@ -230,7 +230,7 @@
   <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
   <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <input type="hidden" id="tok-wewnetrzny" name="token_operacji" value="{{ token_wewnetrzny }}">
     <label for="w_rodzaj">Rodzaj zdarzenia</label>
     <select id="w_rodzaj" name="rodzaj" required>
       <option value="" selected>— wybierz —</option>

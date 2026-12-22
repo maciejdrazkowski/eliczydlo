@@ -284,7 +284,7 @@ def pobierz_z_ksef(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-pull")
 
 
 @router.post("/faktury-zakup/kurs-nbp")
@@ -502,8 +502,13 @@ def dodaj_zagraniczna(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Faktura zagraniczna (poza KSeF)", wynik, stan)
+        # Odmowa domeny wycofuje zapis (`transakcja`), więc token zwalniamy: poprawiony formularz tym samym tokenem się wykona.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(
+        request, "Faktura zagraniczna (poza KSeF)", wynik, stan, odnow_token="tok-zagraniczna"
+    )
 
 
 @router.post("/faktury-zakup/zagraniczna-odliczenie")
@@ -542,9 +547,11 @@ def odliczenie_importu(
             return {"wynik": f"Prawo do odliczenia importu zapisane dla faktury zakupu id={faktura_id.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj
+            kon.ust, "zakup_zagraniczny_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Prawo do odliczenia importu", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Prawo do odliczenia importu", wynik, stan, odnow_token="tok-odliczenie-importu"
+    )
 
 
 @router.post("/faktury-zakup/zagraniczna-adres")
@@ -570,8 +577,10 @@ def adres_dostawcy_zakupu(
             )
             return {"wynik": f"Adres dostawcy zapisany dla faktury zakupu id={faktura_id.strip()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zagraniczny_adres", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(request, "Adres dostawcy (K_5B)", wynik, stan, odnow_token="tok-adres-dostawcy")
 
 
 def _odliczenie_importu(tekst: str) -> str | None:
@@ -616,8 +625,12 @@ def dodaj_dokument_wewnetrzny(
             )
             return {"wynik": wynik.opis}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_operacji(
+        request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan, odnow_token="tok-wewnetrzny"
+    )
 
 
 @router.post("/faktury-zakup/dokument-wewnetrzny/anuluj")
