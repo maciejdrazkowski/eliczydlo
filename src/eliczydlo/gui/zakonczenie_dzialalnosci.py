@@ -92,15 +92,24 @@ class _DialogSpisu(QDialog):
     """Pozycje spisu z natury na dzień zakończenia (albo wpisu) albo jawny spis bez towarów."""
 
     def __init__(
-        self, parent: QWidget | None = None, *, tytul: str = "Spis z natury na dzień zakończenia"
+        self,
+        parent: QWidget | None = None,
+        *,
+        tytul: str = "Spis z natury na dzień zakończenia",
+        poprzednie: tuple[tuple[str, ...], bool] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel(_PODPOWIEDZ_SPISU))
         self._pozycje = QPlainTextEdit()
+        # Po odmowie usługi tekst wraca, zanim użytkownik poprawi jedną pozycję (C120#4). Spis z natury
+        # przepisany od zera to 80 wierszy do ponownego wpisania.
+        if poprzednie is not None:
+            self._pozycje.setPlainText("\n".join(poprzednie[0]))
         uklad.addWidget(self._pozycje)
         self._pusty = QCheckBox("Spis wykonany, nic nie było do wymienienia (wartość 0,00 zł)")
+        self._pusty.setChecked(poprzednie is not None and poprzednie[1])
         uklad.addWidget(self._pusty)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -123,6 +132,8 @@ class SekcjaZakonczenia(QGroupBox):
         self._kontekst = kontekst
         self._watek = watek
         self._stan: StanZakonczenia | None = None
+        #: Ostatni spis wysłany do usługi, zanim został przyjęty: po odmowie wraca do dialogu (C120#4).
+        self._spis_w_toku: tuple[tuple[str, ...], bool] | None = None
 
         uklad = QVBoxLayout(self)
         # Stan zakończenia czyta serwer (`pobierz_stan_zakonczenia`). Bez połączenia to banner tej sekcji, nie okno błędu,
@@ -220,11 +231,12 @@ class SekcjaZakonczenia(QGroupBox):
         )
 
     def _zapisz_spis(self) -> None:
-        dialog = _DialogSpisu(self)
+        dialog = _DialogSpisu(self, poprzednie=self._spis_w_toku)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
+        self._spis_w_toku = (wiersze, pusty)
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień zakończenia?",
@@ -290,6 +302,7 @@ class SekcjaZakonczenia(QGroupBox):
             )
         elif id_polecenia == _POL_ZAPISZ_SPIS:
             assert isinstance(wynik, WynikSpisu)
+            self._spis_w_toku = None
             QMessageBox.information(
                 self,
                 "Spis zapisany",
