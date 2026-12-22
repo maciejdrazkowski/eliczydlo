@@ -1398,8 +1398,10 @@ def podglad_upo_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladU
 def podglad_upo_wysylki(
     conn: sqlite3.Connection, okres: str, srodowisko: str = "prod"
 ) -> jpk_podglad.PodgladUPO | None:
-    """Podgląd UPO ostatniej wysyłki za `okres` na bramkę `srodowisko`; `None`,
-    gdy za ten okres nie ma jeszcze UPO (nie wysłano albo urząd nie przyjął).
+    """Podgląd UPO za `okres` na bramkę `srodowisko`; `None`, gdy za ten okres nie ma
+    jeszcze UPO (nie wysłano albo urząd nie przyjął). Gdy NAJNOWSZA wysyłka nie ma UPO
+    (odrzucona albo nierozstrzygnięta), pokazuje UPO starszej wysyłki z uwagą o statusie
+    najnowszej, a nie cicho jak o przyjętej.
 
     Domyślnie tylko `prod`: złożenie istnieje wyłącznie na bramce produkcyjnej.
     UPO testowe pokazuje się na jawne żądanie i zawsze z napisem `UWAGA_SRODOWISKO_TEST`.
@@ -1410,16 +1412,33 @@ def podglad_upo_wysylki(
     jpk_bramka.sprawdz_srodowisko(srodowisko)
     conn.row_factory = sqlite3.Row
     for tabela in ("jpk_v7m_wysylka", "jpk_v7k_wysylka"):
-        wiersz = conn.execute(
-            f"SELECT sciezka_upo FROM {tabela} "
-            "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
-            "ORDER BY id DESC LIMIT 1",
+        ostatnia = conn.execute(
+            f"SELECT status, sciezka_upo FROM {tabela} "
+            "WHERE okres = ? AND srodowisko = ? ORDER BY id DESC LIMIT 1",
             (okres, srodowisko),
         ).fetchone()
-        if wiersz is None:
+        if ostatnia is None:
             continue
+        uwagi: list[str] = [] if srodowisko == "prod" else [UWAGA_SRODOWISKO_TEST]
+        wiersz = ostatnia
+        if ostatnia["sciezka_upo"] is None:
+            # Najnowsza wysyłka nie ma UPO (odrzucona albo nierozstrzygnięta). Sam starszy
+            # plik bez słowa mówiłby, że przyjęta jest ta najnowsza, więc uwaga mówi o niej.
+            wiersz = conn.execute(
+                f"SELECT status, sciezka_upo FROM {tabela} "
+                "WHERE okres = ? AND srodowisko = ? AND sciezka_upo IS NOT NULL "
+                "ORDER BY id DESC LIMIT 1",
+                (okres, srodowisko),
+            ).fetchone()
+            if wiersz is None:
+                continue
+            uwagi.append(
+                f"Ostatnia wysyłka za {okres} na bramkę {srodowisko} ma status „{ostatnia['status']}” "
+                "i nie ma UPO. Poniżej UPO wcześniejszej wysyłki, która je ma; tamta wysyłka "
+                "nie jest ostatnią."
+            )
         upo = podglad_upo_z_pliku(Path(wiersz["sciezka_upo"]))
-        if srodowisko == "prod":
-            return upo
-        return replace(upo, uwaga=UWAGA_SRODOWISKO_TEST)
+        if uwagi:
+            return replace(upo, uwaga="\n".join(uwagi))
+        return upo
     return None

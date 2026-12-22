@@ -1755,3 +1755,67 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
 
     uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
+
+
+def _podglad_upo_bez_parsowania(monkeypatch):
+    """Atrapa czytania pliku UPO: zwraca nazwę pliku, żeby test widział, który plik wybrano."""
+    from eliczydlo.jpk import podglad as jpk_podglad
+
+    monkeypatch.setattr(
+        uslugi_jpk,
+        "podglad_upo_z_pliku",
+        lambda sciezka: jpk_podglad.PodgladUPO(pola=(("Plik", sciezka.name),)),
+    )
+
+
+def test_podglad_upo_nazywa_status_najnowszej_wysylki_bez_upo(conn, tmp_path, monkeypatch):
+    """C206#12: JPK przyjęty (wiersz z UPO), potem korekta odrzucona (wiersz bez UPO). Podgląd za
+    okres pokazuje UPO wcześniejszej wysyłki, ale z uwagą o statusie najnowszej. Bez uwagi
+    użytkownik uznałby odrzuconą korektę za przyjętą."""
+    _podglad_upo_bez_parsowania(monkeypatch)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
+        (str(tmp_path / "JPK_V7M_2026-08-UPO.xml"),),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'odrzucone', 'Status 300')"
+    )
+    conn.commit()
+
+    upo = uslugi_jpk.podglad_upo_wysylki(conn, "2026-08", "prod")
+
+    assert upo is not None
+    assert upo.pola == (("Plik", "JPK_V7M_2026-08-UPO.xml"),)
+    assert upo.uwaga is not None
+    assert "status „odrzucone”" in upo.uwaga
+    assert "nie ma UPO" in upo.uwaga
+
+
+def test_podglad_upo_bez_nowszej_wysylki_nie_dodaje_uwagi(conn, tmp_path, monkeypatch):
+    """Uwaga o nowszej wysyłce pojawia się tylko wtedy, gdy nowsza istnieje. Przyjęta wysyłka
+    bez następców pokazuje swoje UPO bez uwagi."""
+    _podglad_upo_bez_parsowania(monkeypatch)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
+        (str(tmp_path / "JPK_V7M_2026-08-UPO.xml"),),
+    )
+    conn.commit()
+
+    upo = uslugi_jpk.podglad_upo_wysylki(conn, "2026-08", "prod")
+
+    assert upo is not None
+    assert upo.pola == (("Plik", "JPK_V7M_2026-08-UPO.xml"),)
+    assert upo.uwaga is None
