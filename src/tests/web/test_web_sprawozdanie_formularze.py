@@ -70,6 +70,7 @@ def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
+            "okres_id": str(_okres_id(spolka_z_okresem)),
             "etaty": "12,5",
             "oswiadczyl": "Testowy Kierownik",
             "dzien": "2027-01-20",
@@ -96,8 +97,9 @@ def test_podpis_wieloosobowego_zarzadu_zapisuje_czlonkow(
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "podpisal": "Testowy Prezes",
-            "dzien": "2027-03-15",
+            "dzien": "2028-03-15",
             "zarzad": "wieloosobowy",
+            "okres_id": str(_okres_id(spolka_z_okresem)),
             "czlonkowie_tekst": "Anna Nowak: oswiadczenie\nPiotr Kowal: odmowa",
         },
     )
@@ -121,8 +123,9 @@ def test_zla_odpowiedz_czlonka_odmawia_zapisu_z_komunikatem(
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "podpisal": "Testowy Prezes",
-            "dzien": "2027-03-15",
+            "dzien": "2028-03-15",
             "zarzad": "wieloosobowy",
+            "okres_id": str(_okres_id(spolka_z_okresem)),
             "czlonkowie_tekst": "Anna Nowak: tak",
         },
     )
@@ -135,6 +138,7 @@ def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolk
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN,
+        "okres_id": str(_okres_id(spolka_z_okresem)),
         "etaty": "3",
         "oswiadczyl": "Testowy Kierownik",
         "dzien": "2027-01-20",
@@ -172,6 +176,7 @@ def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
             "kontynuacja": "tak",
             "zagrozenie": "nie",
             "zagrozenie_opis": "",
+            "okres_id": str(_okres_id(spolka_z_okresem)),
             "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
         },
     )
@@ -184,6 +189,28 @@ def test_teksty_zapisuja_wiersz_roku_przez_wspolna_usluge(
     assert teksty == [("Nie stosowano uproszczeń.", "tak", "nie", "Brak zdarzeń po dniu bilansowym.")]
 
 
+@pokrywa_mutacje("zapisz_teksty_sprawozdania")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_teksty_bez_wskazanego_okresu_odmawiaja_i_nie_zapisuja(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    """Formularz bez okresu nie wybiera ostatniego okresu: odmowa z komunikatem i zero wierszy tekstów."""
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert "Wybierz okres obrotowy" in odp.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_teksty") == [(0,)]
+
+
 @pokrywa_mutacje("eksportuj_sprawozdanie_xml")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
@@ -192,7 +219,12 @@ def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
     # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
     odp = klient.post(
         "/sprawozdanie/xml",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "kurs_eur": "4,3100"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(_okres_id(spolka_z_okresem)),
+            "kurs_eur": "4,3100",
+        },
     )
     # Odmowa operacji plikowej to strona z komunikatem i statusem 409, nie załącznik.
     assert odp.status_code == 409

@@ -474,6 +474,103 @@ def test_zwiniecie_analityki_nie_zmienia_zadnej_z_sum(
     assert wiersz.konto_nazwa == "Rozrachunki z odbiorcami"
 
 
+def test_obroty_okresu_sprawozdawczego_licza_miesiac_na_dzien(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Narastające obroty idą od początku roku, a obroty okresu sprawozdawczego od 1. dnia miesiąca
+    `na_dzien` do tego dnia. Ręcznie dla konta 200: luty 1000, marzec 500 (1.03) i 100 (20.03).
+    Na 10.03: narastająco 1000 + 500 = 1500, okres 500 (wpis z 20.03 jeszcze nie wchodzi).
+    Na 31.03: narastająco 1600, okres 600."""
+    _ksieguj(
+        conn,
+        date(2027, 2, 1),
+        "FV luty 2027",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("1000.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 3, 1),
+        "FV marzec 2027",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("500.00")),
+            PozycjaDekretu("700", "Ma", Decimal("500.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 3, 20),
+        "FV marzec 2027 (druga)",
+        [
+            PozycjaDekretu("200", "Wn", Decimal("100.00")),
+            PozycjaDekretu("700", "Ma", Decimal("100.00")),
+        ],
+    )
+
+    na_10 = obroty_salda.zestawienie(conn, okres=okres, na_dzien=date(2027, 3, 10))
+    na_10.sprawdz()
+    wiersz = next(w for w in na_10.wiersze if w.konto_numer == "200")
+    assert (wiersz.obroty_wn, wiersz.obroty_wn_okres) == (Decimal("1500.00"), Decimal("500.00"))
+    assert na_10.suma_obrotow_okres_wn == na_10.suma_obrotow_okres_ma == Decimal("500.00")
+
+    # Bez `na_dzien` zestawienie idzie do końca okresu (grudzień), a test mierzy marzec.
+    na_31 = obroty_salda.zestawienie(conn, okres=okres, na_dzien=date(2027, 3, 31))
+    na_31.sprawdz()
+    wiersz = next(w for w in na_31.wiersze if w.konto_numer == "200")
+    assert (wiersz.obroty_wn, wiersz.obroty_wn_okres) == (Decimal("1600.00"), Decimal("600.00"))
+    assert na_31.suma_obrotow_okres_wn == na_31.suma_obrotow_okres_ma == Decimal("600.00")
+
+
+def test_zwiniecie_nie_kompensuje_salda_wn_z_salda_ma(
+    conn: sqlite3.Connection, okres: model.OkresObrotowy
+):
+    """Konto 200.1122003017 ma saldo Wn 1000, a 200.1132568365 saldo Ma 300 (nadpłata).
+    Zwinięte konto 200 niesie oba salda obok siebie: Wn 1000 i Ma 300. Netto 700 Wn
+    by zgubiło zobowiązanie i nie zgadzałoby się z sumami analityki."""
+    kontekst = kontekst_testowy("analityka-przeciwna")
+    for nip in ("1122003017", "1132568365"):
+        uslugi_ksiegi.dodaj_konto(
+            conn,
+            kontekst=kontekst,
+            numer=f"200.{nip}",
+            nazwa=f"Odbiorca {nip}",
+            rodzaj="bilansowe",
+            typ_salda="dwustronne",
+            obowiazuje_od=_START,
+        )
+    _ksieguj(
+        conn,
+        date(2027, 2, 1),
+        "FV 1/2027",
+        [
+            PozycjaDekretu("200.1122003017", "Wn", Decimal("1000.00")),
+            PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+        ],
+    )
+    _ksieguj(
+        conn,
+        date(2027, 2, 2),
+        "Nadplata 2/2027",
+        [
+            PozycjaDekretu("221", "Wn", Decimal("300.00")),
+            PozycjaDekretu("200.1132568365", "Ma", Decimal("300.00")),
+        ],
+    )
+    rozwinnite = obroty_salda.zestawienie(conn, okres=okres)
+    zwiniete = obroty_salda.zestawienie(conn, okres=okres, syntetycznie=True)
+
+    rozwinnite.sprawdz()
+    zwiniete.sprawdz()
+    assert zwiniete.suma_sald_wn == rozwinnite.suma_sald_wn == Decimal("1300.00")
+    assert zwiniete.suma_sald_ma == rozwinnite.suma_sald_ma == Decimal("1300.00")
+
+    wiersz = next(w for w in zwiniete.wiersze if w.konto_numer == "200")
+    assert (wiersz.saldo_wn, wiersz.saldo_ma) == (Decimal("1000.00"), Decimal("300.00"))
+    assert (wiersz.obroty_wn, wiersz.obroty_ma) == (Decimal("1000.00"), Decimal("300.00"))
+
+
 def test_ksiega_konta_z_analityka_sumuje_caly_pion(
     conn: sqlite3.Connection, okres: model.OkresObrotowy
 ):

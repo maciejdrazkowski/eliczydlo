@@ -125,6 +125,13 @@ class SekcjaZakonczenia(QGroupBox):
         self._stan: StanZakonczenia | None = None
 
         uklad = QVBoxLayout(self)
+        # Stan zakończenia czyta serwer (`pobierz_stan_zakonczenia`). Bez połączenia to banner tej sekcji, nie okno błędu,
+        # tak jak w sekcji przekształcenia; ekran Remanenty odświeża ją przy każdym pokazaniu.
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i użyj „Odśwież kopię” na pasku nad oknem, potem odśwież ten ekran.",
+            parent=self,
+        )
+        uklad.addWidget(self._banner_polaczenia)
         self._opis = QLabel("Wczytywanie stanu zakończenia…")
         self._opis.setWordWrap(True)
         uklad.addWidget(self._opis)
@@ -175,6 +182,7 @@ class SekcjaZakonczenia(QGroupBox):
 
     def _pokaz_stan(self, stan: StanZakonczenia) -> None:
         self._stan = stan
+        self._banner_polaczenia.hide()
         if stan.data_zakonczenia is None:
             self._opis.setText(
                 "Działalność trwa: w configu nie ma daty zakończenia. Zapisz ją, a program poda blok do "
@@ -296,6 +304,12 @@ class SekcjaZakonczenia(QGroupBox):
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        # Odczyt stanu bez połączenia nie jest czynnością użytkownika: sekcja mówi o tym sama, bez okna błędu.
+        if id_polecenia == _POL_STAN and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            self._stan = None
+            self._opis.setText("Stan zakończenia jest na serwerze, a okno pracuje bez połączenia.")
+            self._ustaw_przyciski(zajety=False)
             return
         self._ustaw_przyciski(zajety=False)
         pokaz_blad_domenowy(self, wyjatek)

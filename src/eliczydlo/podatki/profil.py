@@ -825,6 +825,51 @@ def _miesiace_okresu_jpk(
     return okres, okres
 
 
+def _dni_kwartalu_jpk(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
+    """Pierwszy i ostatni dzień kwartału, w którym leży `okres`, przycięte do początku
+    działalności. Metoda kwartalna i zawieszenie liczą się z całego kwartału (art. 99 ust. 2,
+    3 i 7a ustawy o VAT), nie z jednego miesiąca."""
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    pierwszy_miesiac = (miesiac - 1) // 3 * 3 + 1
+    pierwszy = max(date(rok, pierwszy_miesiac, 1), od_dzialalnosci)
+    return pierwszy, _ostatni_dzien_okresu(f"{rok:04d}-{pierwszy_miesiac + 2:02d}")
+
+
+def _metody_czynnych_dni(conn: sqlite3.Connection, dni: Iterable[date]) -> set[str] | None:
+    """Częstotliwości JPK dni czynnych z `dni`. `None`, gdy któregoś dnia nie ma profilu:
+    program nie zgaduje metody za dzień bez profilu."""
+    metody: set[str] = set()
+    for dzien in dni:
+        try:
+            profil = obowiazujacy(conn, dzien)
+        except PodatkiError as blad:
+            if blad.kod != "podatki.brak_profilu":
+                raise
+            return None
+        # Dzień z profilem nieczynnym nie ma metody: czy JPK w ogóle dotyczy, mówi `jpk_dotyczy_okresu`.
+        if profil.status_vat == "czynny":
+            metody.add(profil.czestotliwosc_jpk)
+    return metody
+
+
+def _deklaracja_kwartalna_bez_dnia_czynnego(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
+) -> bool:
+    """Czy `okres` to 3. miesiąc kwartału, w którym podatnik kwartalny był czynny, choć nie w tym
+    miesiącu (np. wyrejestrowany od 1. dnia tego miesiąca). Deklaracja kwartalna składa się w 3.
+    miesiącu kwartału (art. 99 ust. 2 i 3 ustawy o VAT), więc JPK za ten miesiąc się należy."""
+    if int(okres[5:7]) % 3 != 0 or jpk_kwartalny(conn, okres, od_dzialalnosci) is not True:
+        return False
+    pierwszy, ostatni = _dni_kwartalu_jpk(okres, od_dzialalnosci)
+    return czynny_w_okresie(
+        cfg,
+        conn,
+        pierwszy_dzien=pierwszy,
+        ostatni_dzien=ostatni,
+        od_dzialalnosci=od_dzialalnosci,
+    ) is True
+
+
 def _zdarzenie_vat_w_zawieszeniu(
     conn: sqlite3.Connection, okres: str, od_dzialalnosci: date
 ) -> bool:
@@ -833,19 +878,30 @@ def _zdarzenie_vat_w_zawieszeniu(
     (pkt 2), import usług z rejestru VAT albo dostawę towarów z art. 17 ust. 1 pkt 5, w której
     nabywca jest podatnikiem (pkt 3).
 
-    Pozostałe zdarzenia z ust. 7b program nie ewidencjonuje, więc nie ma czego
-    sprawdzać. Korekta podatku naliczonego z pkt 5 wymaga
-    naraz rozliczenia czynności opodatkowanych w tym okresie, a w pełnym miesiącu
-    zawieszenia program sprzedaży nie wystawia. Pkt 1 (zwrot) jest uchylony."""
+    Pkt 5 obejmuje okres, w którym podatnik ma do rozliczenia czynność opodatkowaną albo korektę
+    naliczonego. Takie wiersze są w rejestrze sprzedaży, raporcie kasowym, wpłatach przy metodzie
+    kasowej, imporcie towarów (art. 33a, czynność z art. 5 ust. 1 pkt 3), przemieszczeniach WDT i WNT,
+    dokumentach wewnętrznych ujętych w JPK, uldze na złe długi i zmianie przeznaczenia. Sprzedaż
+    w zawieszeniu wystawia się tylko jako korekta FK (`faktury.wystaw._sprawdz_sprzedaz_poza_zawieszeniem`),
+    więc korekta FK w pełnym miesiącu zawieszenia też znosi zwolnienie. Zwykłe zakupy tu nie liczą się,
+    bo ust. 7b nie wymienia odliczenia naliczonego. Korekty z `rejestr_vat_srodek_korekty` nie są ujęte,
+    bo ich okres wynika z daty oddania, a nie z kolumny okresu. Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
+    zapytania = (
+        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
+        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
+        "SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_zle_dlugi WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE substr(data_zmiany, 1, 7) BETWEEN ? AND ?",
+    )
     wiersz = conn.execute(
-        "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? "
-        "UNION ALL "
-        "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ? "
-        "UNION ALL "
-        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'WNT' AND okres BETWEEN ? AND ? "
-        "LIMIT 1",
-        (pierwszy, ostatni, pierwszy, ostatni, pierwszy, ostatni),
+        " UNION ALL ".join(zapytania) + " LIMIT 1",
+        (pierwszy, ostatni) * len(zapytania),
     ).fetchone()
     return wiersz is not None
 
@@ -869,13 +925,16 @@ def jpk_dotyczy_okresu(
     ):
         return False
     pierwszy, ostatni = dni_okresu(okres, od_dzialalnosci)
-    return czynny_w_okresie(
+    wynik = czynny_w_okresie(
         cfg,
         conn,
         pierwszy_dzien=pierwszy,
         ostatni_dzien=ostatni,
         od_dzialalnosci=od_dzialalnosci,
     )
+    if wynik is False and _deklaracja_kwartalna_bez_dnia_czynnego(cfg, conn, okres, od_dzialalnosci):
+        return True
+    return wynik
 
 
 def jpk_kwartalny(
@@ -889,8 +948,8 @@ def jpk_kwartalny(
     więc nie dokłada `None` i nie zmienia wyniku miesiąca, w którym podatnik
     się rejestruje albo wyrejestrowuje. `None` zwracany jest, gdy:
     - którykolwiek dzień nie ma profilu (program nie zgaduje),
-    - żaden dzień nie jest czynny (wtedy wołający pyta najpierw
-      `jpk_dotyczy_okresu`),
+    - żaden dzień miesiąca i żaden dzień kwartału nie jest czynny (wtedy wołający
+      pyta najpierw `jpk_dotyczy_okresu`; miesiąc bez dnia czynnego bierze metodę z kwartału),
     - dni czynne mają różne częstotliwości (zmiana w trakcie miesiąca),
     - cały okres kończy się przed rozpoczęciem działalności (podatnik
       jeszcze nie istniał; `jpk_dotyczy_okresu` mówi wtedy `False`, więc
@@ -907,19 +966,12 @@ def jpk_kwartalny(
     # z profilu sprzed okresu — to samo założenie, które `None` zamyka.
     if _ostatni_dzien_okresu(okres) < od_dzialalnosci:
         return None
-    metody: set[str] = set()
-    for dzien in dni_okresu(okres, od_dzialalnosci):
-        try:
-            profil = obowiazujacy(conn, dzien)
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_profilu":
-                raise
-            return None
-        # Dzień z profilem nieczynnym nie ma metody: czy JPK w ogóle dotyczy,
-        # mówi `jpk_dotyczy_okresu`. Jego częstotliwość nie jest tu czytana.
-        if profil.status_vat == "czynny":
-            metody.add(profil.czestotliwosc_jpk)
-    if len(metody) != 1:
+    metody = _metody_czynnych_dni(conn, dni_okresu(okres, od_dzialalnosci))
+    if metody is not None and not metody:
+        # Miesiąc bez dnia czynnego bierze metodę z kwartału: deklaracja kwartalna składa się
+        # w jego 3. miesiącu (art. 99 ust. 2 i 3 ustawy o VAT).
+        metody = _metody_czynnych_dni(conn, _dni_kwartalu_jpk(okres, od_dzialalnosci))
+    if metody is None or len(metody) != 1:
         return None
     return metody == {"kwartalna"}
 
@@ -1076,7 +1128,8 @@ def czynny_w_okresie(
     Tri-stan i fallback do `config.toml` rozchodzą się tak:
     - ŻADEN dzień okna nie ma profilu (cały okres sprzed pierwszego profilu):
       status daje `status_vat_biezacy`, czyli config — jedyne źródło opisujące
-      te dni.
+      te dni. Status w configu do uzupełnienia to `None`: brak odpowiedzi o VAT nie
+      wyłącza terminów, które od VAT nie zależą.
     - Każdy dzień ma profil: liczą się wyłącznie profile.
     - Okres MIESZANY (część dni z profilem, część bez) i żaden dzień z
       profilem nie jest czynny: `None` — program nie dokłada do dni, które
@@ -1103,6 +1156,8 @@ def czynny_w_okresie(
         return None
     if dzien_z_profilem:
         return False
+    if cfg.status_vat_do_uzupelnienia:
+        return None
     return status_vat_biezacy(cfg, conn, pierwszy) == "czynny"
 
 
@@ -1150,6 +1205,13 @@ def kod_urzedu_dla_okresu(
     obowiązuje”, które ta funkcja już daje. Ten sam kształt zastrzeżenia
     co przy `status_vat_biezacy` wyżej — nie pisz tu znowu „jedyne
     miejsce”, dopóki oba czytelniki istnieją."""
+    # Działalność może zacząć się w środku okresu (JDG od 15.03): dzień bez profilu nie rozstrzyga
+    # urzędu, więc pierwszy dzień okresu przycina się do początku działalności (art. 18 Ordynacji
+    # podatkowej liczy urząd z dnia rozpoczęcia). Początek to dzień najstarszego profilu, bo profil
+    # zakłada się przy starcie działalności. Bez żadnego profilu `od` to date.min i nic się nie przycina.
+    od = poczatek_dzialalnosci(conn, None)
+    if pierwszy_dzien_okresu < od <= ostatni_dzien_okresu:
+        pierwszy_dzien_okresu = od
     try:
         return obowiazujacy_dla_okresu(
             conn, pierwszy_dzien_okresu, ostatni_dzien_okresu, data_wytworzenia

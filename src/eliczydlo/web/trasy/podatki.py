@@ -409,6 +409,7 @@ def _strona(
         "token_wspolnik_okres": operacje.nowy_token(),
         "token_wspolnik_zamknij": operacje.nowy_token(),
         "token_wspolnik_tytul": operacje.nowy_token(),
+        "token_wspolnik_chorobowa": operacje.nowy_token(),
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -476,8 +477,8 @@ def zapisz_wplate(
                 kontekst=kon.kontekst(f"strona: zapis wpłaty {rodzaj.strip()} za okres {okres}"),
                 okres_obrotowy_id=okres_obrotowy_id,
             )
-            zdanie = f" {wynik.zdanie}" if wynik.zdanie else ""
-            return {"tekst": f"Zapisano wpłatę (wpis #{wynik.id}).{zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
+            # `zdanie` niesie numer wpisu i rok, w którym wpis jest w ewidencji (te same słowa co okno i CLI).
+            return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
@@ -797,13 +798,11 @@ def _strona_pit36(
     kon: KontekstEkranu,
     rok: int,
     *,
-    xml: dict[str, Any] | None = None,
     dane: dict[str, Any] | None = None,
     status: int = 200,
 ) -> Response:
     kontekst: dict[str, Any] = {
         "rok": str(rok),
-        "xml": xml,
         "dane": dane,
         "token_pit36_xml": operacje.nowy_token(),
         "token_pit36_dane": operacje.nowy_token(),
@@ -871,23 +870,40 @@ def dane_pit36(
 
 
 @router.post("/podatki/pit36-xml")
-def plik_xml_pit36(request: Request, rok: str = Form(""), token_operacji: str = Form("")) -> Response:
+def plik_xml_pit36(
+    request: Request,
+    rok: str = Form(""),
+    token_operacji: str = Form(""),
+    korekta: str = Form(""),
+    uzasadnienie: str = Form(""),
+) -> Response:
+    """Zapisuje plik zeznania i pokazuje stronę z wydrukiem i przyciskiem pobrania. Zapis nie idzie
+    przez `operacje.jednorazowo`: wynik niesie ścieżkę i SHA-256, a powtórny zapis daje te same bajty."""
     rok_zeznania = _rok_formularza(rok)
+    cel = _cel_z_formularza(korekta)
+    tekst = uzasadnienie.strip()
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-
-        def wykonaj() -> dict[str, str]:
+        try:
             wynik = polecenia.zapisz_xml_pit36(
                 kon.cfg,
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: plik XML PIT-36 za {rok_zeznania}"),
+                cel_zlozenia=cel,
+                uzasadnienie=tekst or None,
             )
-            return {"tekst": polecenia.wydruk_kontrolny_xml_pit36(wynik)}
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "podatki_pit36_xml", token_operacji, wykonaj)
-        return _strona_pit36(
-            request, kon, rok_zeznania, xml=_wynik_pit36(wynik), status=409 if stan == "w_toku" else 200
+        except ODMOWY_DOMENOWE as blad:
+            return _strona_pit36_xml(
+                request,
+                kon,
+                rok_zeznania,
+                blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"),
+                korekta=korekta,
+                uzasadnienie=tekst,
+            )
+        return _strona_pit36_xml(
+            request, kon, rok_zeznania, wynik=wynik, korekta=korekta, uzasadnienie=tekst
         )
 
 
@@ -1112,6 +1128,28 @@ def ustaw_tytul_skladek_wspolnika_strona(
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
+@router.post("/podatki/wspolnik/chorobowa")
+def ustaw_chorobowa_wspolnika_strona(
+    request: Request,
+    chorobowa: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.ustaw_chorobowa_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: dobrowolna chorobowa wspólnika"),
+                chorobowa_tekst=chorobowa.strip(),
+            )
+            return {"tekst": f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {id_okresu}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
 @router.post("/podatki/wspolnik/skladka")
 def skladka_wspolnika_strona(request: Request, miesiac: str = Form("")) -> Response:
     """Składka zdrowotna wspólnika za miesiąc. Odczyt: bez tokenu, bez zapisu."""
@@ -1288,9 +1326,6 @@ def upo_edeklaracji(
 # i usuwają ulgi (ta sama funkcja co CLI `podatki pit36-ulgi`). Wszystkie POST z
 # tokenem operacji; strona niczego nie wysyła do urzędu.
 
-_POLECENIE_PIT36_ULGI = "podatki pit36-ulgi"
-
-
 def _strona_pit36_xml(
     request: Request,
     kon: KontekstEkranu,
@@ -1300,14 +1335,24 @@ def _strona_pit36_xml(
     blad: str = "",
     komunikat_ulgi: str = "",
     status: int = 200,
+    korekta: str = "",
+    uzasadnienie: str = "",
 ) -> Response:
     ulgi = polecenia.pokaz_ulgi_pit36(
         kon.cfg, kon.conn, rok, kontekst=kon.kontekst(f"strona: ulgi PIT-36 za {rok}")
     )
+    # `korekta` i `uzasadnienie` wracają do strony jako ukryte pola pobrania, jak w PIT-36L.
     kontekst: dict[str, Any] = {
         "rok": str(rok),
         "blad": blad,
         "komunikat_ulgi": komunikat_ulgi,
+        "korekta": korekta,
+        "uzasadnienie": uzasadnienie,
+        "prog_uzasadnienia_korekty": kwota(
+            polecenia.pobierz_prog_uzasadnienia_korekty(
+                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: próg uzasadnienia za {rok}")
+            )
+        ),
         "wydruk": polecenia.wydruk_kontrolny_xml_pit36(wynik) if wynik is not None else "",
         "sciezka": str(wynik.sciezka) if wynik is not None else "",
         "sha256": wynik.sha256 if wynik is not None else "",
@@ -1333,12 +1378,16 @@ def pobierz_xml_pit36(
     rok: str = Form(""),
     sha256: str = Form(""),
     token_operacji: str = Form(""),
+    korekta: str = Form(""),
+    uzasadnienie: str = Form(""),
 ) -> Response:
     """Oddaje plik zapisany przez CLI/stronę. Plik powstaje na nowo z tych samych
     funkcji; gdy dane zmieniły się od wydruku (inny SHA-256), plik nie jest oddawany."""
     rok_zeznania = _rok_formularza(rok)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
+    cel = _cel_z_formularza(korekta)
+    tekst = uzasadnienie.strip()
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         try:
@@ -1347,10 +1396,18 @@ def pobierz_xml_pit36(
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: pobranie pliku XML PIT-36 za {rok_zeznania}"),
+                cel_zlozenia=cel,
+                uzasadnienie=tekst or None,
             )
         except ODMOWY_DOMENOWE as blad:
             return _strona_pit36_xml(
-                request, kon, rok_zeznania, blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"), status=409
+                request,
+                kon,
+                rok_zeznania,
+                blad=odmowa_xml(blad, polecenie_cli="podatki pit36-xml"),
+                status=409,
+                korekta=korekta,
+                uzasadnienie=tekst,
             )
         if wynik.sha256 != sha256:
             return _strona_pit36_xml(
@@ -1358,6 +1415,8 @@ def pobierz_xml_pit36(
                 kon,
                 rok_zeznania,
                 wynik=wynik,
+                korekta=korekta,
+                uzasadnienie=tekst,
                 blad=(
                     "Dane zmieniły się od wygenerowania pliku (inny SHA-256) — plik zapisano na nowo. "
                     "Sprawdź wydruk kontrolny i pobierz plik jeszcze raz."
@@ -1393,7 +1452,8 @@ def dodaj_ulge_pit36_strona(
     rok_zeznania = _rok_formularza(rok)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, str]:
             polecenia.dodaj_ulge_pit36(
                 kon.cfg,
                 kon.conn,
@@ -1417,11 +1477,13 @@ def dodaj_ulge_pit36_strona(
                 wydatki=wydatki,
                 rok_pierwszego=rok_pierwszego,
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_pit36_xml(
-                request, kon, rok_zeznania, blad=odmowa_xml(blad, wstep="Ulgi nie zapisano. ", polecenie_cli=_POLECENIE_PIT36_ULGI), status=409
-            )
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=f"Zapisano ulgę ({rodzaj}) za {rok_zeznania}.")
+            return {"tekst": f"Zapisano ulgę ({rodzaj}) za {rok_zeznania}."}
+
+        # Odświeżenie strony ponawia POST z tym samym tokenem: wtedy zwracany jest wynik pierwszego zapisu.
+        wynik, _ = operacje.jednorazowo(kon.ust, "podatki_pit36_ulga", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
+        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])
 
 
 @router.post("/podatki/pit36-xml/ulga/usun")
@@ -1438,7 +1500,8 @@ def usun_ulge_pit36_strona(
         raise HTTPException(status_code=400, detail="Numer wpisu ulgi: liczba.")
     numer = int(id_wpisu) if id_wpisu.strip() else None
     with otworz(request, EKRAN) as kon:
-        try:
+
+        def wykonaj() -> dict[str, str]:
             polecenia.usun_ulge_pit36(
                 kon.cfg,
                 kon.conn,
@@ -1447,8 +1510,9 @@ def usun_ulge_pit36_strona(
                 numer,
                 kontekst=kon.kontekst(f"strona: usunięcie ulgi PIT-36 ({rodzaj}) za {rok_zeznania}"),
             )
-        except ODMOWY_DOMENOWE as blad:
-            return _strona_pit36_xml(
-                request, kon, rok_zeznania, blad=odmowa_xml(blad, wstep="Ulgi nie usunięto. ", polecenie_cli=_POLECENIE_PIT36_ULGI), status=409
-            )
-        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=f"Usunięto wpis ({rodzaj}) za {rok_zeznania}.")
+            return {"tekst": f"Usunięto wpis ({rodzaj}) za {rok_zeznania}."}
+
+        wynik, _ = operacje.jednorazowo(kon.ust, "podatki_pit36_ulga_usun", token_operacji, wykonaj)
+        if "blad" in wynik:
+            return _strona_pit36_xml(request, kon, rok_zeznania, blad=wynik["blad"], status=409)
+        return _strona_pit36_xml(request, kon, rok_zeznania, komunikat_ulgi=wynik["tekst"])

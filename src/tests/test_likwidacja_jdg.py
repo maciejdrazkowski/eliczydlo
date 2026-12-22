@@ -49,8 +49,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg") -> Konfiguracja:
-    dzialalnosc: dict = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
+def _cfg(
+    tmp_path, *, zakonczenie: date | None = None, forma: str = "jdg", rozpoczecie: date = date(2026, 7, 14)
+) -> Konfiguracja:
+    dzialalnosc: dict = {"data_rozpoczecia": rozpoczecie, "status_vat": "czynny"}
     if zakonczenie is not None:
         dzialalnosc["data_zakonczenia"] = zakonczenie
     return Konfiguracja(
@@ -176,7 +178,7 @@ def test_rok_likwidacji_bez_zamknietego_miesiaca_do_zakonczenia_odmawia(conn: sq
         zamkniecie_roku.waliduj_kompletnosc_roku(conn, 2027)
 
 
-def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_p38(conn: sqlite3.Connection):
+def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_k33_p33_p38(conn: sqlite3.Connection):
     _zapisz_poczatkowy(conn)
     _spis_likwidacyjny(
         conn,
@@ -188,18 +190,20 @@ def test_p33_spisu_zaprzestania_liczy_podatek_z_pozycji_i_wchodzi_do_p38(conn: s
         Decimal("5500"),
     )
 
-    p33 = jpk_dane._p33_spisu_zaprzestania(conn, "2027-09")
-    assert p33 == Decimal("1000")  # 920 + 80 + 0 (zwolnienie)
-    assert jpk_dane._p33_spisu_zaprzestania(conn, "2027-10") == Decimal("0")
+    # 4 000 zł x 23 % = 920 zł, 1 000 zł x 8 % = 80 zł, 500 zł zw = 0 zł: razem 1 000 zł.
+    podatek, data_spisu = jpk_dane._spis_zaprzestania(conn, "2027-09")
+    assert podatek == Decimal("1000")
+    assert data_spisu == "2027-09-30"
+    assert jpk_dane._spis_zaprzestania(conn, "2027-10")[0] == Decimal("0")
 
-    dane = jpk_dane.DaneOkresuJPK(
-        okres="2027-09",
-        sprzedaz=(),
-        zakup=(),
-        p_39_nadwyzka_z_poprzedniej=Decimal("0"),
-        p_33_spis_zaprzestania=p33,
-    )
+    # Ewidencja niesie podatek od spisu jako K_33 w wierszu WEW (SprzedazWiersz), a P_33, P_38
+    # i SprzedazCtrl/PodatekNalezny liczą się z tego wiersza, więc są zgodne z ewidencją.
+    dane = jpk_dane.zbierz(conn, "2027-09")
+    assert [w.kwoty for w in dane.sprzedaz] == [{"k_33": Decimal("1000")}]
+    assert dane.k_33 == Decimal("1000")
+    assert dane.p_33 == Decimal("1000")
     assert dane.p_38_podatek_nalezny == Decimal("1000")
+    assert dane.podatek_nalezny == Decimal("1000")
 
 
 def test_zakonczenie_zapisuje_dziennik_i_zwraca_blok_do_configu(tmp_path, conn: sqlite3.Connection, kontekst):
@@ -272,8 +276,8 @@ def test_pit36l_i_jpk_pkpir_za_rok_zakonczenia_do_2_maja_2028(tmp_path, conn: sq
 def test_wykaz_skladnikow_na_dzien_zakonczenia(tmp_path, conn: sqlite3.Connection, kontekst):
     cfg = _cfg(tmp_path, zakonczenie=KONIEC)
     conn.execute(
-        "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
-        " VALUES ('Samochód', '320', '2026-08-01', '50000', '0.20')"
+        "INSERT INTO srodek_trwaly (nazwa, kst, data_nabycia, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
+        " VALUES ('Samochód', '320', '2026-07-20', '2026-08-01', '50000', '0.20')"
     )
     conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna)"
@@ -321,6 +325,7 @@ def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3
             opis="Usługa po zakończeniu",
             kwota_netto=Decimal("100"),
             nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
         )
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-10'").fetchone()[0] == 0
@@ -342,6 +347,7 @@ def test_wpis_kpir_z_dniem_zakonczenia_przechodzi(tmp_path, conn: sqlite3.Connec
         opis="Ostatnia usługa",
         kwota_netto=Decimal("100"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
     assert wynik.wpis_id > 0
 
@@ -528,9 +534,10 @@ def test_p33_w_deklaracji_kwartalnej_sumuje_miesiace_kwartalu(conn: sqlite3.Conn
     # (art. 14 ust. 5 i 8 ustawy o VAT).
     # Deklaracja kwartalna (V7K) wykazuje ten sam podatek w P_33, bo sumuje trzy miesiące kwartału.
     kwartal = jpk_dane.zbierz_kwartal(conn, "2027-09")
-    assert kwartal.kwartal_dane.p_33_spis_zaprzestania == Decimal("920")
+    assert kwartal.kwartal_dane.p_33 == Decimal("920")
     assert kwartal.kwartal_dane.p_38_podatek_nalezny == Decimal("920")
-    assert kwartal.miesiac.p_33_spis_zaprzestania == Decimal("920")
+    assert kwartal.kwartal_dane.podatek_nalezny == Decimal("920")
+    assert kwartal.miesiac.p_33 == Decimal("920")
 
 
 def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
@@ -554,6 +561,9 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
     )
 
     assert b"<P_33>920</P_33>" in xml
+    # Ewidencja: wiersz spisu z K_33, a SprzedazCtrl/PodatekNalezny go liczy (XSD V7M, K_33 w SprzedazWiersz).
+    assert b"<K_33>920" in xml
+    assert b"<PodatekNalezny>920" in xml
     WalidatorXSD(XSD_JPK_V7M).waliduj_lub_wyjatek(xml)
 
 
@@ -573,7 +583,7 @@ def test_remanent_kpir_i_p33_rozdzielaja_skladniki_spisu(conn: sqlite3.Connectio
 
     wartosc = conn.execute("SELECT wartosc FROM remanent WHERE rok = 2027 AND typ = 'koncowy'").fetchone()[0]
     assert Decimal(wartosc) == Decimal("1000")
-    assert jpk_dane.zbierz(conn, "2027-09").p_33_spis_zaprzestania == Decimal("1150")
+    assert jpk_dane.zbierz(conn, "2027-09").p_33 == Decimal("1150")
 
 
 def test_spis_zakonczenia_liczy_remanent_bez_skladnika_spisu_vat(tmp_path, conn: sqlite3.Connection, kontekst):
@@ -762,3 +772,62 @@ def test_pit4r_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, c
     assert not any(t.opis.startswith("PIT-4R za 2027 r.") and t.data == date(2028, 1, 31) for t in terminy)
     # Kontrola: bez daty zaprzestania ten sam rok ma zwykły termin, więc asercja wyżej nie jest pusta.
     assert [d for d, _ in uslugi_skrzynka._terminy_pit4r(conn)] == [date(2028, 1, 31)]
+
+
+def test_pit11_przy_zaprzestaniu_zastepuje_zwykly_termin_w_terminach(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    # Wypłata zatwierdzona za 2026, zaprzestanie 30.06.2026: PIT-11 za 2026 idzie do urzędu i do podatnika
+    # do dnia zaprzestania (art. 42g ust. 2 ustawy o PIT). Zwykłe terminy 31.01.2027 i 28.02.2027 znikają.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    # Wypłata za 2026 wymaga działalności w tym roku, więc start to 1.01.2026, a nie domyślne 14.07.2026.
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 6, 30), rozpoczecie=date(2026, 1, 1))
+
+    terminy = uslugi_skrzynka.terminy_podmiotu(cfg, conn, date(2026, 6, 1))
+
+    pit11 = [t for t in terminy if t.opis.startswith("PIT-11 za 2026 r.")]
+    assert [t.data for t in pit11] == [date(2026, 6, 30)]
+    assert [t.opis for t in pit11][0].startswith("PIT-11 za 2026 r. przy zaprzestaniu")
+
+
+def test_pit11_przy_zaprzestaniu_tnie_terminy_wedlug_przesunietej_daty(conn: sqlite3.Connection, monkeypatch):
+    # Wypłata za 2026. Ustawowe terminy: urząd 31.01.2027 (niedziela, przesunięty na 1.02.2027) i podatnik
+    # 28.02.2027 (niedziela, przesunięty na 1.03.2027). Zaprzestanie w piątek 29.01 kończy oba; we wtorek 2.02
+    # urząd jeszcze zdążył (1.02 przed zaprzestaniem) i zostaje, a podatnik dostaje dzień zaprzestania.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2026})
+    zwykle = uslugi_skrzynka._terminy_pit11(conn)
+    assert [d for d, _ in zwykle] == [date(2027, 1, 31), date(2027, 2, 28)]
+
+    def przy_pit11(koniec: date) -> list[date]:
+        return [
+            d
+            for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+            if opis.startswith("PIT-11 za 2026 r. przy zaprzestaniu")
+        ]
+
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 1, 29)) == []
+    assert przy_pit11(date(2027, 1, 29)) == [date(2027, 1, 29)]
+
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 2, 2)) == [zwykle[0]]
+    assert przy_pit11(date(2027, 2, 2)) == [date(2027, 2, 2)]
+
+    # Zaprzestanie 1.03.2027 jest poza oknem PIT-11 za 2026: żadnego terminu nie rusza.
+    assert uslugi_skrzynka._terminy_pit11(conn, date(2027, 3, 1)) == zwykle
+    assert przy_pit11(date(2027, 3, 1)) == []
+
+
+def test_pit11_przy_zaprzestaniu_w_niedziele_nie_przepuszcza_terminu_przesunietego_na_poniedzialek(
+    conn: sqlite3.Connection, monkeypatch
+):
+    # Wypłata za 2025. Termin urzędu 31.01.2026 to sobota, więc przesuwa się na poniedziałek 2.02.2026. Zaprzestanie
+    # w niedzielę 1.02.2026 jest przed tym terminem: surowa data 31.01 byłaby przed zaprzestaniem, ale po
+    # przesunięciu termin wypada po nim, więc cały obowiązek kończy się w dniu zaprzestania.
+    monkeypatch.setattr(uslugi_skrzynka, "_lata_wyplat_zatwierdzonych", lambda _conn: {2025})
+    koniec = date(2026, 2, 1)
+    assert [d for d, _ in uslugi_skrzynka._terminy_pit11(conn)] == [date(2026, 1, 31), date(2026, 2, 28)]
+
+    assert uslugi_skrzynka._terminy_pit11(conn, koniec) == []
+    przy = [
+        d
+        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+        if opis.startswith("PIT-11 za 2025 r. przy zaprzestaniu")
+    ]
+    assert przy == [koniec]

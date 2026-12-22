@@ -291,6 +291,9 @@ te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.m
   w rejestrze VAT (miesiąc, w którym import wykazano). K_42/K_43 idą z wiersza sprzedaży importu.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
 - Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
+- Miejsce świadczenia: program nie rozpoznaje go sam. Bez potwierdzenia, że usługa ma miejsce świadczenia w Polsce (art. 28b ust. 1; `--potwierdzam-art-28b`, pole w oknie i na stronie), import to odmowa. Usługi o innym miejscu świadczenia, np. związane z nieruchomością jak hotel za granicą, nie wchodzą do rejestru.
+- Zwolnienie u usługodawcy (art. 43 ust. 1, 113a) wyłącza import dopiero od 1.01.2027 (art. 17 ust. 1k w brzmieniu DU/2026/1270, art. 9 tej ustawy). Przed tą datą wybór „zwolniona” to odmowa, bo import usług nadal obowiązuje.
+- Usługodawca bez numeru VAT UE: w polu numeru wpisz `BRAK`, tak jak w JPK. Wiersz idzie wtedy do K_27/K_28 (nie jest podatnikiem VAT UE), a `NrDostawcy` w JPK to BRAK. Program nie zgaduje, czy to podatnik: BRAK to wybór człowieka, bez niego z UE jest odmowa.
 - Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.
 
 ### Dokument wewnętrzny — nieodpłatne przekazanie i świadczenie bez faktury
@@ -356,6 +359,12 @@ przy zapisie raportu: suma sprzedaży konsumentom (raporty RO i faktury do nabyw
 bez NIP) z roku poprzedniego ponad próg oznacza, że zwolnienie w bieżącym roku nie
 przysługuje. Suma liczy tylko to, co wpisano w programie.
 
+Błędny raport kasy: z otwartego miesiąca usuwa się go (`raport-kasy-usun`, ślad w dzienniku).
+Z zamkniętego miesiąca usunąć się go nie da, więc wpisuje się storno (`raport-kasy-storno NUMER --data`,
+migracja 0352): nowy wiersz RO z kwotami ze znakiem minus w miesiącu daty storna. Oryginał zostaje,
+a `koryguje_dowod` wiąże oba wiersze. Raport ma co najwyżej jedno storno, a storno nie da się stornować.
+Zapis RO i storno idą do `dziennik_zdarzen` w tej samej transakcji.
+
 ## Dostawa towaru od podatnika bez siedziby w Polsce (art. 17 ust. 1 pkt 5, `rejestr_vat/towar_art17.py`)
 
 Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalności w Polsce, gdy nabywca jest czynnym podatnikiem VAT, rozlicza nabywca. Faktura jest zakupem spoza KSeF z flagą `art17_dostawa` (migracja 0248), a wiersze powstają po obu stronach ewidencji:
@@ -365,7 +374,7 @@ Zakup towaru od podatnika bez siedziby i stałego miejsca prowadzenia działalno
 
 Koszt w KPiR to netto w złotych, a VAT nieodliczony (przy `brak` cały podatek) idzie do kosztu razem z netto.
 
-Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
+Dzień obowiązku to dzień dostawy, a wcześniejsza zapłata go wyprzedza (art. 19a ust. 1 i 8). Data zapłaty jest opcjonalna: faktura jeszcze niezapłacona ma obowiązek w dniu dostawy i zostaje bez daty zapłaty. Od niego zależy miesiąc JPK i kurs VAT (dzień przed obowiązkiem, art. 31a ust. 1).
 
 Program odmawia, gdy brakuje warunku, którego nie umie ustalić: stawki 23, 8 albo 5 (wpisuje człowiek), oświadczenia dostawcy (brak siedziby w Polsce, a stałe miejsce nie uczestniczy w dostawie, art. 17 ust. 1a; brak rejestracji VAT w Polsce; dostawa nie jest WDT ani sprzedażą na odległość; towar nie jest gazem, energią ani bonem w rozumieniu lit. a), prawa do odliczenia, kursów NBP w walucie obcej, a także gdy nabywca nie jest czynnym podatnikiem VAT, na fakturze jest polski VAT albo dostawca jest z Polski. Od 1.01.2027 w art. 17 ust. 1 pkt 5 lit. a i b zmieniają się wyrazy (DU/2026/1270, skreślenie wyrazów w tiret pierwszym); treść oświadczenia trzeba wtedy przejrzeć z nową wersją przepisu.
 
@@ -384,14 +393,15 @@ Tabela `rejestr_vat_przemieszczenie` (migracja 0243) ma trzy rodzaje:
   pełnym prawie do odliczenia K_42/K_43 (zakup WEW w JPK, `TypDokumentu` WEW, `LpZakupu` ciągły
   z zakupami). VAT-UE grupa 2.
 - `wylaczenie` (art. 13 ust. 4 pkt 6-8): bez kwot i bez VAT-UE, tylko ewidencja z art. 109
-  ust. 9 i 10 (naprawa) albo 9a i 10a (użycie) z datą powrotu. Inne punkty art. 13 ust. 4
+  ust. 9 i 10 (naprawa) albo 9a i 10a (użycie) z datą powrotu. Pkt 8 obejmuje użycie najwyżej przez 24 miesiące,
+  więc datą powrotu późniejszą odmawia. Inne punkty art. 13 ust. 4
   idą fakturą i program ich nie przyjmuje tym dokumentem.
 
 Magazyn call-off wysłany z Polski (art. 13h-13l) to tabela `rejestr_vat_call_off`:
 wysyłka jest ewidencjonowana (art. 109 ust. 11c), a termin przejęcia to 12 miesięcy od
 wprowadzenia do magazynu (art. 13i). Przejęcie w terminie zamyka wysyłkę. Po terminie bez
 przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (art. 13l ust. 1)
-przez `call-off rozlicz`. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
+przez `call-off rozlicz`, którego dzień nie może być późniejszy niż dziś: WDT nie wpisuje się z wyprzedzeniem. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
 ustanie warunków przed terminem (art. 13k) mogą dotyczyć części wartości (`call-off powrot|ustanie --wartosc`, pusta kwota to cała pozostała wartość); reszta wysyłki zostaje otwarta i zamyka się dopiero, gdy pozostała wartość spadnie do zera. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie. Zastąpienie nabywcy (art. 13j) jest poza zakresem
 programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc).
@@ -403,6 +413,8 @@ Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął gr
 a 0290 dopuszcza w niej flagę 2.
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
+
+Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
 
 Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.

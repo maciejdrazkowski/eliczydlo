@@ -340,10 +340,11 @@ def test_dwa_miesiace_pracownika_i_zleceniobiorca_przez_usluge(tmp_path, conn, k
 
 
 def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn, kontekst):
-    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) jest przychodem
-    pracownika (art. 12 ust. 1 ustawy o PIT): wiersz 1 ma przychód 6000 + 90 = 6090,00 zł i KUP 250 zł
-    (art. 22 ust. 2 pkt 1). Podstawa zaliczki to 6090 − 822,60 − 250 = 5017,40 → 5017; 12% = 602,04
-    − 300 = 302,04 → 302 zł (art. 27 ust. 1 PIT). Wpłata uczestnika 120,00 zł nie jest przychodem."""
+    """Wpłata pracodawcy PPK 1,5% × 6000 = 90,00 zł (art. 26 ust. 1 ustawy o PPK) z listy za listopad, wypłaconej
+    10.12.2026, przypada na przekazanie w 2027 r., więc jest przychodem pracownika roku 2027 (art. 12 ust. 1 ustawy
+    o PIT). Wiersz 1 PIT-11 za 2026 ma przychód 6000,00 zł i KUP 250 zł (art. 22 ust. 2 pkt 1). Podstawa zaliczki
+    6000 − 822,60 − 250 = 4927,40 → 4927; 12% × 4927 = 591,24 − 300 = 291,24 → 291 zł (art. 27 ust. 1 PIT).
+    Wpłata uczestnika 120,00 zł nie jest przychodem."""
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pit2=True, ppk="uczestniczy")
@@ -379,6 +380,62 @@ def test_wplata_pracodawcy_ppk_nie_wchodzi_do_pit11_roku_wyplaty(tmp_path, conn,
     assert _wartosc(xml, "P_30") == "250.00"
     assert _wartosc(xml, "P_31") == "5750.00"
     assert _wartosc(xml, "P_33") == "291"
+
+
+def test_wplata_ppk_przekazana_w_roku_wchodzi_do_p29_pit11(tmp_path, conn, kontekst):
+    """Wpłata PPK pracodawcy przekazana w tym samym roku wchodzi do PIT-11 tego roku jako przychód
+    (art. 12 ust. 1 ustawy o PIT, art. 28 ust. 4 ustawy o PPK): przychód przypada na listę miesiąca
+    przekazania. Liczby policzone ręcznie, stawki 2026, KUP podstawowe 250 zł miesięcznie, bez PIT-2.
+    - lista 09/2026, wypłata 10.10.2026, brutto 6000,00: wpłata pracodawcy 1,5% × 6000 = 90,00 zł.
+      Podstawa zaliczki 6000 − 822,60 (9,76% + 1,5% + 2,45%) − 250 = 4927,40 → 4927; zaliczka
+      12% × 4927 = 591,24 → 591 zł.
+    - przekazanie 05.11.2026: przychód 90,00 zł wchodzi do listy 10/2026 (wypłata 10.11.2026).
+    - lista 10/2026, brutto 1000,00: składki 13,71% × 1000 = 137,10. Podstawa 1000 + 90 − 137,10 − 250
+      = 702,90 → 703; zaliczka 12% × 703 = 84,36 → 84 zł.
+    PIT-11 za 2026, wiersz 1: P_29 przychód 6000 + 1000 + 90 = 7090,00; P_30 KUP 2 × 250 = 500,00;
+    P_31 = 7090 − 500 = 6590,00; P_33 zaliczka 591 + 84 = 675 zł.
+    """
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pit2=False, ppk="uczestniczy")
+    wrzesien = _lista(cfg, conn, kontekst, miesiac="2026-09", data_wyplaty="2026-10-10", numer="09/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=wrzesien, umowa_id=umowa, brutto_tekst="6000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=wrzesien)
+    uslugi_place.ustaw_przekazanie_ppk_listy(
+        cfg, conn, kontekst=kontekst, lista_id=wrzesien, data_tekst="2026-11-05"
+    )
+    pazdziernik = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=pazdziernik, umowa_id=umowa, brutto_tekst="1000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pazdziernik)
+
+    dzis = date.today()
+    przyjmowane = podatki_pit11.kody_urzedow(KATALOG_XSD)
+    kod = next(
+        w.kod
+        for w in urzedy.wczytaj_wykaz(KATALOG_XSD)
+        if w.obowiazuje(dzis) and w.kod in przyjmowane
+    )
+    uslugi_place.ustaw_adres_podatnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_PRACOWNIK,
+        miejscowosc="Warszawa",
+        kod_pocztowy="00-950",
+        kod_urzedu=kod,
+        ulica="Testowa",
+        nr_domu="1",
+    )
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") == "7090.00"
+    assert _wartosc(xml, "P_30") == "500.00"
+    assert _wartosc(xml, "P_31") == "6590.00"
+    assert _wartosc(xml, "P_33") == "675"
 
 
 def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, kontekst):
@@ -597,9 +654,9 @@ def test_zasilek_macierzynski_311_idzie_do_wiersza_12_nie_15(tmp_path, conn, kon
     assert _wartosc(xml, "P_29") == "60000.00"
 
 
-def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
-    """Pracownica poniżej 26 lat (PESEL z 2005 r.), zasiłek 311 za 11.2026 na 3000,00 wpisany przed listą, lista z brutto
-    0,00. Zwolnienie z pkt 148 idzie w całości na zasiłek, bo wynagrodzenia nie ma (art. 21 ust. 1 pkt 148 lit. e)."""
+def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, *, brutto: str = "0,00", kwota: str = "3000") -> None:
+    """Pracownica poniżej 26 lat (PESEL z 2005 r.), zasiłek 311 za 11.2026 na `kwota` wpisany przed listą, lista z brutto
+    `brutto`. Domyślnie brutto 0,00: zwolnienie z pkt 148 idzie w całości na zasiłek, bo wynagrodzenia nie ma (art. 21 ust. 1 pkt 148 lit. e)."""
     _stopa(cfg, conn, kontekst)
     umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, pit2=True)
     place_zasilek_zus.wstaw(
@@ -610,7 +667,7 @@ def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
         okres_od=date(2026, 11, 1),
         okres_do=date(2026, 11, 30),
         liczba_dni=30,
-        kwota=Decimal("3000"),
+        kwota=Decimal(kwota),
         pobiera_wynagrodzenie=False,
         rodzaj_opieki=None,
         wariant_wniosku="standard",
@@ -629,7 +686,7 @@ def _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst) -> None:
     )
     lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
     uslugi_place.dodaj_pozycje_listy_plac(
-        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst="0,00"
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa, brutto_tekst=brutto
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
 
@@ -980,3 +1037,37 @@ def test_podstawa_zasilku_bierze_umowe_przed_obecna_bez_przerwy(tmp_path, conn, 
     lancuch = uslugi_place._umowy_bez_przerwy(conn, nowa)
 
     assert sorted(zakresy[i] for i in lancuch) == ["2026-09-15", "2026-11-02"]
+
+
+def test_robocza_lista_roku_odmawia_pit11_zamiast_pominac_wyplate(tmp_path, conn, kontekst):
+    # Lista za 12.2026 z wypłatą 31.12.2026 jest robocza. PIT-11 bez niej powstałby jako wydany, a po
+    # zatwierdzeniu listy nie dałoby się go wystawić ponownie. Odmowa: bez pliku i bez wpisu w rejestrze.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _lista(cfg, conn, kontekst, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _adres_pracownika(cfg, conn, kontekst)
+    katalog = tmp_path / "pit11"
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert not katalog.exists()
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit11_wydana").fetchone()[0] == 0
+
+
+def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_path, conn, kontekst):
+    # Pracownica do 26 lat (PESEL z 2005 r.), pensja 60 000,00 i zasiłek 311 4 000,00, oba w limicie rocznym
+    # 85 528 zł (art. 21 ust. 44). Ręcznie: pensja zwolniona 60 000 (w limicie zostaje 25 528), zasiłek zwolniony
+    # 4 000 z tego, co zostało. Wiersz 1 = 60 000 − 60 000 = 0, wiersz 12 = 4 000 − 4 000 = 0, P_109 = 64 000,
+    # P_110 = 60 000 (stosunek pracy), P_113 = 4 000 (zasiłek). Zwolniony zasiłek nie zostaje przychodem wiersza 12.
+    cfg = _cfg(tmp_path)
+    _mloda_zasilek_311_bez_wynagrodzenia(cfg, conn, kontekst, brutto="60000,00", kwota="4000")
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    assert len(wyniki) == 1
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_109") == "64000.00"
+    assert _wartosc(xml, "P_110") == "60000.00"
+    assert _wartosc(xml, "P_113") == "4000.00"
+    assert _wartosc(xml, "P_114") is None
+    assert Decimal(_wartosc(xml, "P_29") or "0") == 0
+    assert Decimal(_wartosc(xml, "P_81") or "0") == 0

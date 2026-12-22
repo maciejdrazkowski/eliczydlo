@@ -395,6 +395,24 @@ def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> boo
     return wiersz is not None
 
 
+def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
+    """SHA-256 pliku z ostatniego nieodrzuconego złożenia spełniającego `warunek` za `okres`.
+
+    None, gdy złożenia nie ma, gdy ostatnie nie ma pliku, albo gdy złożenia z tą samą datą mają różne
+    pliki: program nie zgaduje, który plik poszedł do urzędu. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT zlozono, sha256_pliku FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' ORDER BY zlozono DESC",
+        (okres,),
+    ).fetchall()
+    if not wiersze:
+        return None
+    najnowsze = {sha for zlozono, sha in wiersze if zlozono == wiersze[0][0]}
+    if len(najnowsze) != 1:
+        return None
+    return najnowsze.pop()
+
+
 def okresy_zlozone_warunkiem(
     conn: sqlite3.Connection, warunek: str, *, od: str, do: str | None
 ) -> frozenset[str]:

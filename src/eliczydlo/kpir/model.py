@@ -137,6 +137,16 @@ class CiaglaoscRemanentow:
     roznica: Decimal | None
 
 
+def tekst_niezgodnosci_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
+    """Zdanie o remanencie początkowym, który nie zgadza się z końcowym roku poprzedniego. Ten sam tekst
+    czyta wiersz poleceń i okno, żeby oba pokazywały obie kwoty i różnicę, a nie tylko stan."""
+    return (
+        f"remanent początkowy {ciaglosc.rok} ({ciaglosc.remanent_poczatkowy} zł) NIE zgadza się z remanentem "
+        f"końcowym {ciaglosc.rok_poprzedni} ({ciaglosc.remanent_koncowy_poprzedni} zł) — różnica "
+        f"{ciaglosc.roznica} zł."
+    )
+
+
 def sprawdz_ciaglosc_remanentow(
     conn: sqlite3.Connection, rok: int, *, pierwszy_rok_dzialalnosci: int
 ) -> CiaglaoscRemanentow:
@@ -1031,6 +1041,30 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
+    """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
+    wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""
+    if nr_dowodu or zrodlo_id is None:
+        return nr_dowodu
+    rekord = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zrodlo_id,)).fetchone()
+    if rekord is None:
+        raise KpirError(f"Nie ma faktury sprzedaży o id {zrodlo_id}.", kod="kpir.brak_faktury_sprzedazy")
+    return str(rekord[0])
+
+
+def _nip_kontrahenta_pl(nip: str) -> str:
+    """NIP polskiego kontrahenta jako dziesięć cyfr, tak jak wymaga kol. 5 (`PL` + NIP) i klucz
+    kartoteki kontrahentów w JPK_PKPiR. Spacje i myślniki się zdejmuje; inny zapis to odmowa, bo
+    NIP z kreskami nie znajdzie nazwy i adresu kontrahenta przy generowaniu pliku za cały rok."""
+    cyfry = nip.replace(" ", "").replace("-", "")
+    if not re.fullmatch(r"[0-9]{10}", cyfry):
+        raise KpirError(
+            f"NIP kontrahenta ma mieć dziesięć cyfr (spacje i myślniki wolno), a podano: {nip!r}.",
+            kod="kpir.nip_kontrahenta_zly",
+        )
+    return cyfry
+
+
 def zaksieguj_przychod(
     conn: sqlite3.Connection,
     *,
@@ -1063,9 +1097,11 @@ def zaksieguj_przychod(
             f"Przychód z roku {rok} nie może wejść w miesiąc {miesiac}: rok i miesiąc muszą się zgadzać.",
             kod="kpir.miesiac_inny_rok",
         )
+    if kraj_kontrahenta == "PL" and nip_kontrahenta.strip():
+        nip_kontrahenta = _nip_kontrahenta_pl(nip_kontrahenta)
     # Art. 9a dotyczy kontrahentów krajowych (NIP). Numer VAT UE albo inny identyfikator
     # zagranicznego kontrahenta nie jest NIP-em, więc nie wolno go porównywać z NIP-ami.
-    if kraj_kontrahenta == "PL":
+    if kraj_kontrahenta == "PL" and nip_kontrahenta:
         stop_9a.sprawdz(nip_kontrahenta, nip_pracodawcow, potwierdzono=potwierdzono_9a)
 
     # Remanent, otwartość miesiąca i kolejne Lp. czytają stan bazy — muszą
@@ -1083,7 +1119,15 @@ def zaksieguj_przychod(
 
         # Kol. 5: kod kraju ISO i identyfikator bez prefiksu (dla PL: "PL" + NIP). JPK_PKPiR
         # rozbija te dwa znaki na K_4A (kod kraju) i K_4B (numer).
-        kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
+        # Nabywca bez identyfikatora (BrakID) z faktury niesie sam kod kraju, bez numeru; nazwę i adres
+        # JPK bierze z faktury (`jpk.pkpir._kontrahent_z_faktury`). Przychód bez faktury i bez NIP (raport
+        # kasy) zostaje z pustą kol. 5, a kol. 6-7 też.
+        if nip_kontrahenta:
+            kol5 = f"{kraj_kontrahenta}{nip_kontrahenta}"
+        elif zrodlo_id is not None:
+            kol5 = kraj_kontrahenta
+        else:
+            kol5 = None
         kolumny.waliduj_regule_5_do_7(kol5, None, None)
 
         lp = _nastepny_lp(conn, rok)
@@ -1105,7 +1149,7 @@ def zaksieguj_przychod(
                 miesiac,
                 data_zdarzenia.isoformat(),
                 nr_ksef,
-                nr_dowodu,
+                _nr_dowodu_sprzedazy(conn, zrodlo_id, nr_dowodu),
                 kol5,
                 opis,
                 _fmt(kol9),

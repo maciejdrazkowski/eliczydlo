@@ -69,7 +69,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.dialogi_ksef import PotwierdzenieZmianySrodowiskaDialog
 from eliczydlo.gui.powloka import Karta, naglowek_ekranu
-from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji
+from eliczydlo.gui.stan_aplikacji import SRODOWISKA, StanAplikacji, dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.ksef.certyfikaty import (
     SRODOWISKA_WNIOSKU,
@@ -107,8 +107,9 @@ class EkranUstawienia(QWidget):
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip)
 
         self._selektor_roku = QSpinBox()
-        self._selektor_roku.setRange(2020, 2100)
-        self._selektor_roku.setValue(stan.rok_podatkowy)
+        rok_stanu = stan.rok_podatkowy
+        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu), 2100)
+        self._selektor_roku.setValue(rok_stanu)
 
         self._status_stawek = QLabel()
 

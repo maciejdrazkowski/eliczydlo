@@ -74,8 +74,9 @@ def sprawdz_okres(okres: str) -> None:
 
 
 def informacja_wymagana(conn: sqlite3.Connection, okres: str) -> bool:
-    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE."""
-    return bool(vat_dane.zbierz(conn, okres).pozycje)
+    """Czy za `okres` są WDT albo usługi art. 28b na rzecz podatnika UE, także wykluczone bez dowodu wywozu."""
+    jest = vat_dane.zbierz(conn, okres)
+    return bool(jest.pozycje or jest.wykluczone)
 
 
 def zlozona(conn: sqlite3.Connection, okres: str) -> bool:
@@ -101,6 +102,8 @@ def generuj(
         jest = vat_dane.zbierz(conn, okres)
         if rodzaj == "VAT-UE":
             _sprawdz_przed_vat_ue(conn, okres, jest)
+        else:
+            _sprawdz_wykluczone(okres, jest)
         kod_urzedu = podatki_profil.kod_urzedu_dla_okresu(
             cfg,
             conn,
@@ -234,47 +237,6 @@ def stan(conn: sqlite3.Connection, okres: str) -> tuple[WpisInformacji, ...]:
     )
 
 
-def ustaw_posrednika(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, posrednik: bool
-) -> None:
-    """Oznacza fakturę WDT jako dostawę pośrednika w uproszczonej procedurze
-    trójstronnej (P_Dd=2). Flaga dotyczy wyłącznie WDT z numerem VAT UE
-    nabywcy; na innej fakturze to odmowa, nie cicha zmiana.
-
-    Flaga jest też w XML (`P_23`, adnotacje art. 136), więc po zapisaniu XML
-    nie zmienia się jej wartości: taka zmiana rozjechałaby rejestr VAT UE z
-    dokumentem, a poprawia się ją korektą."""
-    with operacja(conn, kontekst), transakcja(conn):
-        faktura = conn.execute(
-            "SELECT numer, nabywca_rodzaj_id, sciezka_xml, vat_ue_posrednik "
-            "FROM faktura_sprzedazy WHERE id = ?",
-            (faktura_id,),
-        ).fetchone()
-        if faktura is None:
-            raise VatUeError(f"Brak faktury sprzedaży id={faktura_id}.", kod="vat_ue.faktura_nieznana")
-        if faktura[2] is not None and bool(faktura[3]) != posrednik:
-            raise VatUeError(
-                f"Faktura {faktura[0]} ma zapisany XML, a P_23 w nim jest już ustawione: flagi "
-                "pośrednika nie zmienia się po wystawieniu.",
-                kod="vat_ue.posrednik_po_wystawieniu",
-            )
-        if posrednik:
-            ma_wdt = conn.execute(
-                "SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = '0 WDT' LIMIT 1",
-                (faktura_id,),
-            ).fetchone()
-            if ma_wdt is None or faktura[1] != "vat_ue":
-                raise VatUeError(
-                    f"Faktura {faktura[0]} nie jest WDT z numerem VAT UE nabywcy: flaga pośrednika "
-                    "dotyczy wyłącznie takiej dostawy (art. 136 ust. 1-2 ustawy o VAT).",
-                    kod="vat_ue.posrednik_nie_wdt",
-                )
-        conn.execute(
-            "UPDATE faktura_sprzedazy SET vat_ue_posrednik = ? WHERE id = ?",
-            (1 if posrednik else 0, faktura_id),
-        )
-
-
 def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.StanInformacji) -> None:
     """Odmowy VAT-UE, zanim cokolwiek zostanie policzone albo zapisane."""
     if zlozona(conn, okres):
@@ -283,11 +245,23 @@ def _sprawdz_przed_vat_ue(conn: sqlite3.Connection, okres: str, jest: vat_dane.S
             "VAT-UEK (`vat-ue generuj --rodzaj VAT-UEK`), nie drugą VAT-UE.",
             kod="vat_ue.juz_zlozona",
         )
+    _sprawdz_wykluczone(okres, jest)
     if not jest.pozycje:
         raise VatUeError(
             f"Za {okres} nie ma WDT ani usług art. 28b na rzecz podatnika UE: "
             "informacja VAT-UE nie powstaje.",
             kod="vat_ue.brak_transakcji",
+        )
+
+
+def _sprawdz_wykluczone(okres: str, jest: vat_dane.StanInformacji) -> None:
+    """Odmowa, gdy WDT wypadła z informacji bez dowodu wywozu: plik bez niej byłby zły, a komunikat nie może
+    mówić, że za okres nie ma transakcji, skoro jest. Lista podaje każdą dostawę z kwotą i powodem."""
+    if jest.wykluczone:
+        raise VatUeError(
+            f"Za {okres} informacja VAT-UE nie powstaje, dopóki te dostawy nie mają dowodu wywozu albo "
+            "nie są poprawione na krajowe:\n- " + "\n- ".join(jest.wykluczone),
+            kod="vat_ue.wdt_bez_dowodu",
         )
 
 

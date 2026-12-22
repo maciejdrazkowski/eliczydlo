@@ -2,7 +2,9 @@
 bez wpisanej rezydencji i rozbieżności zaliczek z list. Jedna usługa dla CLI, okna i strony; skrzynka czyta ten sam podział.
 
 Wypłaty to dywidendy, zaliczki i odsetki wspólników oraz zlecenie, dzieło i powołanie z zatwierdzonych list płac.
-Podział idzie po rezydencji z kartoteki (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
+Płatności dla kontrahentów spoza list (art. 21 ust. 1 CIT) zestawienie nie obejmuje: sprawdza je osobno.
+Podział dywidend i odsetek idzie po rezydencji zapisanej na wypłacie w dniu wypłaty, a wypłat z umów po rezydencji
+osoby z kartoteki płacowej (`uslugi.rezydencja`): osoba fizyczna nierezydent to IFT-1R
 (art. 42 ust. 2 pkt 2 PIT), osoba prawna nierezydent to IFT-2R (CIT), rezydent Polski nie wchodzi nigdzie.
 Wypłata bez rezydencji nie jest zgadywana, tylko trafia do pytania.
 
@@ -23,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import lista as lista_plac
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 #: Rodzaje wypłat z umów cywilnoprawnych w zestawieniu (kolumna „rodzaj”).
 RODZAJ_ZLECENIE = "zlecenie"
@@ -88,8 +91,10 @@ def _wyplaty_umow_cywilnych(conn: sqlite3.Connection, rok: int) -> tuple[uslugi_
 
 
 def zestawienie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> ZestawienieIft:
+    # Dywidendy i odsetki są tylko spółki (`wymagaj_spolki_wspolnika`), więc JDG dostaje z zestawienia wypłaty z umów.
+    wspolnicy = uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, rok) if prowadzi_ksiegi_handlowe(cfg) else ()
     wyplaty = sorted(
-        (*uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, rok), *_wyplaty_umow_cywilnych(conn, rok)),
+        (*wspolnicy, *_wyplaty_umow_cywilnych(conn, rok)),
         key=lambda w: (w.data_wyplaty, w.wspolnik, w.rodzaj),
     )
     ift1r: list[uslugi_dywidenda.WyplataWspolnika] = []
@@ -164,7 +169,9 @@ def linie_zestawienia(zestawienie: ZestawienieIft) -> tuple[str, ...]:
     rok = zestawienie.rok
     if not (zestawienie.ift1r or zestawienie.ift2r or zestawienie.bez_rezydencji or zestawienie.rozbiezne):
         return (
-            f"W {rok} r. nie ma wypłat nierezydentom ani wypłat bez wpisanej rezydencji: IFT nie dotyczą tych wypłat.",
+            f"W {rok} r. zestawienie nie znalazło wypłat wspólników ani z list płac, które wchodzą do IFT. Zestawienie nie czyta "
+            "płatności dla kontrahentów (np. reklama, doradztwo: art. 21 ust. 1 CIT), więc sprawdź je osobno, zanim uznasz, "
+            "że IFT ich nie dotyczą.",
         )
     linie: list[str] = []
     if zestawienie.ift1r:
