@@ -10,7 +10,7 @@ Szczegóły luki nie idą do zakładki Issues: szablon „Chcę zgłosić lukę�
 
 ## Co zgłaszać
 
-Program pracuje na danych finansowych i osobowych: loguje się certyfikatem do KSeF, podpisuje nim kod KOD II faktur offline i wysyła faktury oraz deklaracje do urzędów. Zgłoś między innymi:
+Program pracuje na danych finansowych i osobowych: loguje się certyfikatem do KSeF, podpisuje certyfikatem offline KOD II faktur offline i wysyła faktury oraz deklaracje do urzędów. Zgłoś między innymi:
 
 - sposób odczytania sekretu poza katalogiem sekretów: certyfikatu KSeF z pliku `.p12` (także offline), jego hasła, hasła poczty albo klucza GUS, na przykład przez komunikat, dziennik zdarzeń, plik eksportu albo kopię zapasową;
 - sposób wysłania danych gdzie indziej niż do usług wskazanych w konfiguracji: obejście listy domen proxy, spreparowany adres w fakturze pobranej z KSeF, w konfiguracji albo w odpowiedzi urzędu;
