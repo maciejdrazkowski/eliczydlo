@@ -100,7 +100,6 @@ def test_korekta_wpisu_w_bazie_spolki(klient, csrf_sesji, ustawienia: Any, forma
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-@pokrywa_mutacje("korekta_przeksztalcenia")
 def test_strona_po_korekcie_pokazuje_niezgodny_okres(
     klient, csrf_sesji, ustawienia: Any, baza_ksiegowa, forma_prawna
 ) -> None:

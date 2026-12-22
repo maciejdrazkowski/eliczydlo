@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.rejestr_vat import model as rejestr_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
@@ -176,6 +178,37 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
 
 
 @pokrywa_mutacje("przelicz_wiersze_oss")
+def test_przelicz_wiersze_na_stronie_przenosi_stary_wiersz_do_procedury(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Wiersz sprzed migracji 0343 ma flagę OSS 0 i 1000,00 zł w K_11, choć sprzedaż z 10.02.2027 idzie w procedurze.
+    Po kliknięciu na stronie K_11 jest puste, flaga OSS ma 1, a dziennik ma jeden wpis o przeliczeniu."""
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    faktura_id = _wsto(baza_ksiegowa, 1, netto="1000.00")
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET waluta = 'PLN', kurs_nbp = NULL, gtu = '', tp = 0 WHERE id = ?", (faktura_id,)
+    )
+    rejestr_vat.zasilanie_sprzedaz(baza_ksiegowa, faktura_id)
+    baza_ksiegowa.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    baza_ksiegowa.commit()
+    odp = klient.post(
+        "/oss/przelicz-wiersze",
+        data={"csrf": csrf, "token_operacji": "token-oss-przelicz-0123456789"},
+    )
+    assert "Przeliczono wierszy rejestru VAT: 1." in odp.text
+    k_11, oss = baza_ksiegowa.execute(
+        "SELECT k_11, oss_procedura FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    assert Decimal(k_11 or "0") == 0
+    assert oss == 1
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_sprzedaz_przeliczona_oss' AND encja_id = ?",
+        (faktura_id,),
+    ).fetchone()[0] == 1
+
+
 def test_przelicz_wiersze_na_stronie_bez_zmian_gdy_rejestr_zgodny(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     _rejestracja_w_bazie(baza_ksiegowa)

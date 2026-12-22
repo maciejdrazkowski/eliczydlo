@@ -892,7 +892,6 @@ def test_sukces_dodania_przeladowuje_strone(klient, konto, csrf_sesji, ustawieni
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
 
 
-@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
 def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto, csrf_sesji, ustawienia):
     """Siedem profili to lista na select, nie na przełączniki. Bez pustej opcji przeglądarka
     wybierze pierwszy wiersz, czyli najnowszy (może przyszły) profil. Pusta opcja zostaje zaznaczona
@@ -1011,7 +1010,6 @@ def test_konflikt_tokenu_kursu_daje_nowy_token_i_poprawione_wyslanie_zleca(klien
     ]
 
 
-@pokrywa_mutacje("zapisz_profil_podatkowy")
 def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klient, konto, csrf_sesji, ustawienia):
     """Ostrzeżenie z zapisu (nazwa urzędu niezgodna z wykazem) idzie w odpowiedzi i zostaje na ekranie.
     `HX-Refresh` przprzeładowałby stronę, zanim ktokolwiek je przeczyta, więc go nie ma. Formularz zostaje przy
@@ -1026,7 +1024,6 @@ def test_ostrzezenie_z_dodania_nie_przeladowuje_strony_i_zostaje_na_ekranie(klie
     assert "Odśwież widok" in odp.text
 
 
-@pokrywa_mutacje("zaplanuj_zmiane_profilu_podatkowego")
 def test_ostrzezenie_z_zaplanowania_nie_przeladowuje_strony(klient, konto, csrf_sesji, ustawienia):
     _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
     odp = _post(
