@@ -42,6 +42,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model, osoba, plan_kont
 from eliczydlo.ksiegi.model import (
     PODSTAWA_NKUP_LIMIT_ODPISU,
+    PODSTAWA_POZNEJ_WYPLATY,
     TYPY_DOWODU,
     RodzajDekretu,
     Strona,
@@ -495,6 +496,84 @@ def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu listy odmawia, gdy jej różnica wypłaty po terminie leży w okresie zamkniętym.
+
+    Różnice (nkup w miesiącu należności i koszt spoza ksiąg w dniu wypłaty) są w `roznica_podatkowa` z dekretem
+    listy. Wyzwalacz z migracji 0037 odrzuciłby ich DELETE dopiero w środku storna. Odmowa przed każdym zapisem
+    mówi, co zostaje, i nie zostawia pół storna. Program nie cofa zamknięcia okresu.
+    """
+    zamkniete = conn.execute(
+        "SELECT r.okres_id, r.data_ujecia FROM roznica_podatkowa AS r "
+        "JOIN zamkniecie_okresu AS z ON z.okres_id = r.okres_id "
+        "WHERE r.dekret_id = ? AND r.podstawa_prawna = ? ORDER BY r.id",
+        (dekret_id, PODSTAWA_POZNEJ_WYPLATY),
+    ).fetchall()
+    if not zamkniete:
+        return
+    opisy = ", ".join(f"z dnia {data_ujecia} w okresie o id {okres_id}" for okres_id, data_ujecia in zamkniete)
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest listą płac wypłaconą po terminie. Jego różnice podatkowe leżą w zamkniętym "
+        f"okresie: {opisy}. Storno zdjęłoby je z zamkniętej ewidencji CIT, a zamknięty okres się nie zmienia. "
+        "Dekret NIE został stornowany i nic nie zapisano. Droga: zostawić listę w księgach; ewentualną korektę "
+        "dochodu wpisać w otwartym okresie ręcznie (`cit roznica dodaj`), po decyzji księgowej.",
+        kod="ksiegi.roznica_zamknietego_okresu",
+    )
+
+
+def _zwolnij_roznice_poznej_wyplaty(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu listy zdejmuje jej różnice wypłaty po terminie w tej samej transakcji, ze śladem w dzienniku.
+
+    Bez zdjęcia ponowne zaksięgowanie listy dopisałoby te różnice drugi raz w każdym roku, w którym leżą.
+    Okres zamknięty odmawia wcześniej, w `_odmow_gdy_roznica_poznej_wyplaty_zamknieta`.
+    """
+    wiersze = conn.execute(
+        "SELECT id, okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna "
+        "FROM roznica_podatkowa WHERE dekret_id = ? AND podstawa_prawna = ? ORDER BY id",
+        (dekret_id, PODSTAWA_POZNEJ_WYPLATY),
+    ).fetchall()
+    for roznica_id, okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna in wiersze:
+        conn.execute("DELETE FROM roznica_podatkowa WHERE id = ?", (roznica_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="usuniecie_roznicy_podatkowej",
+            encja="roznica_podatkowa",
+            encja_id=roznica_id,
+            dane_przed={
+                "okres_id": okres_id,
+                "data_ujecia": data_ujecia,
+                "rodzaj": rodzaj,
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+                "opis": opis,
+                "podstawa_prawna": podstawa_prawna,
+                "dekret_id": dekret_id,
+            },
+        )
+
+
+def _odmow_gdy_roznica_kursowa_zaplaty(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Dekret różnicy kursowej przy zapłacie w walucie stornuje się razem z tą zapłatą, nie osobno.
+
+    Wiąże je `dekret_roznicy_zaplaty` (migracja 0437). Osobne storno różnicy zostawiłoby zapłatę bez jej
+    różnicy, a ponowne domknięcie wyciągu księgowałoby różnicę drugi raz. Różnicę wolno stornować dopiero,
+    gdy jej zapłata jest już stornowana, a `dekretacja.stornuj_dekret` robi to w tej kolejności.
+    """
+    wiersz = conn.execute(
+        "SELECT r.dekret_zaplaty_id, d.status FROM dekret_roznicy_zaplaty AS r "
+        "JOIN dekret AS d ON d.id = r.dekret_zaplaty_id WHERE r.dekret_roznicy_id = ?",
+        (dekret_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[1] == "stornowany":
+        return
+    zaplata_id = int(wiersz[0])
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest różnicą kursową zapłaty dekretem {zaplata_id}. Stornuje się go razem z zapłatą, "
+        f"nie osobno: stornuj dekret {zaplata_id} (`ksiegi dekret storno --dekret {zaplata_id} "
+        "--data-ksiegowania RRRR-MM-DD`). Dekret NIE został stornowany.",
+        kod="ksiegi.roznica_kursowa_osobno",
+    )
+
+
 def _odepnij_liste_plac(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu listy płac odpina ten dekret od listy, w tej samej transakcji.
 
@@ -663,6 +742,9 @@ def stornuj_czerwonym(
                 "poprawia się przez ponowne zaksięgowanie dokumentu.", kod="ksiegi.storno_storna"
             )
 
+        _odmow_gdy_roznica_kursowa_zaplaty(conn, dekret_id)
+        _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn, dekret_id)
+
         pierwotne = pozycje_dekretu(conn, dekret_id)
         odwrotne = [
             PozycjaDekretu(
@@ -706,6 +788,7 @@ def stornuj_czerwonym(
         )
         _zwolnij_miesiac_odpisu(conn, dekret_id)
         _zwolnij_nkup_z_limitu(conn, dekret_id)
+        _zwolnij_roznice_poznej_wyplaty(conn, dekret_id)
         _odepnij_liste_plac(conn, dekret_id)
         _zwolnij_ruch_zaliczki_z_wyciagu(conn, dekret_id)
         core_dziennik.zapisz(

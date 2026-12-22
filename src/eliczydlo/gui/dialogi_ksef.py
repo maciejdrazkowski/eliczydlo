@@ -1362,6 +1362,8 @@ class ZakupZagranicznyDialog(QDialog):
         for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
             self._zwolniona.addItem(etykieta, wartosc)
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
+        # Jawny wybór „niezapłacona”: pusta data zapłaty bez tego znacznika to brak odpowiedzi, a program nie zgaduje.
+        self._niezaplacona = QCheckBox("Faktura jeszcze niezapłacona (obowiązek VAT przypada z wykonaniem usługi)")
         self._potwierdz_art_28b = QCheckBox("Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi")
         self._przycisk_nbp.setToolTip(
             "Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia "
@@ -1408,6 +1410,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Adres dostawcy (K_5B):", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
+        formularz.addRow("", self._niezaplacona)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
         formularz.addRow("Waluta:", self._waluta)
         formularz.addRow("Netto:", self._netto)
@@ -1448,6 +1451,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._waluta.textEdited.connect(self._wyczysc_kursy)
         for pole_daty in (self._data_wystawienia, self._data_zaplaty, self._data_wykonania):
             pole_daty.userDateChanged.connect(self._wyczysc_kursy)
+        self._niezaplacona.toggled.connect(self._przelacz_niezaplacona)
         self._zapytanie_kursu: tuple[str, date | None] = ("", None)
         self._przycisk_nbp.clicked.connect(lambda: self._pobierz_kurs_nbp("pit"))
         self._przycisk_nbp_vat.clicked.connect(lambda: self._pobierz_kurs_nbp("vat"))
@@ -1466,7 +1470,6 @@ class ZakupZagranicznyDialog(QDialog):
         należy do usługi."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
-        zaplaty = self._data_zaplaty.wartosc()
         return {
             "data_wykonania": wykonania.isoformat() if wykonania else "",
             "numer_faktury": self._numer.text().strip(),
@@ -1475,7 +1478,7 @@ class ZakupZagranicznyDialog(QDialog):
             "nr_vat_dostawcy": self._nr_vat.text().strip(),
             "adres_dostawcy": self._adres.text().strip() or None,
             "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
-            "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
+            "data_zaplaty": self._data_zaplaty_formularza(),
             "waluta": self._waluta.text().strip(),
             "kwota_netto": self._netto.text().strip(),
             "kwota_vat": self._vat.text().strip() or None,
@@ -1497,26 +1500,53 @@ class ZakupZagranicznyDialog(QDialog):
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
+    def accept(self) -> None:
+        """Brak daty zapłaty i znacznika „niezapłacona” zatrzymuje się przed zamknięciem: okno zostaje z wpisanymi
+        danymi, a nie znika razem z formularzem (reguła 5, bez wartości domyślnej)."""
+        try:
+            self.parametry()
+        except NieprawidloweDaneError as blad:
+            QMessageBox.warning(self, "Brak daty zapłaty", str(blad))
+            return
+        super().accept()
+
     def kolumna_kosztu(self) -> str:
         return str(self._kolumna.currentData())
 
     def srodek_trwaly(self) -> bool:
         return self._srodek_trwaly.isChecked()
 
+    def _przelacz_niezaplacona(self, zaznaczona: bool) -> None:
+        """Zaznaczenie „niezapłacona” czyści i blokuje pole daty zapłaty; odznaczenie je odblokowuje."""
+        if zaznaczona:
+            self._data_zaplaty.wyczysc_wybor()
+        self._data_zaplaty.setEnabled(not zaznaczona)
+        self._wyczysc_kursy()
+
+    def _data_zaplaty_formularza(self) -> str:
+        """Data zapłaty z formularza jako tekst. Pusta to tylko jawne „niezapłacona”; pusta bez znacznika to odmowa."""
+        zaplaty = self._data_zaplaty.wartosc()
+        if zaplaty is not None:
+            return zaplaty.isoformat()
+        if self._niezaplacona.isChecked():
+            return ""
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona: dzień obowiązku VAT zależy od tej "
+            "decyzji (art. 19a ust. 1 i 8 ustawy o VAT)."
+        )
+
     def _dzien_obowiazku_vat(self) -> date:
         """Dzień obowiązku podatkowego z formularza. Liczy go usługa
         (`polecenia.dzien_obowiazku_importu`); okno tylko przekazuje daty."""
         wykonania = self._data_wykonania.wartosc()
         wystawienia = self._data_wystawienia.wartosc()
-        zaplaty = self._data_zaplaty.wartosc()
-        if wykonania is None or wystawienia is None or zaplaty is None:
+        if wykonania is None or wystawienia is None:
             raise NieprawidloweDaneError(
-                "Podaj datę wykonania usługi, wystawienia i zapłaty: dzień obowiązku to "
-                "wcześniejsza z dat wykonania i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego "
-                "zależy kurs VAT."
+                "Podaj datę wykonania usługi i wystawienia: dzień obowiązku to wcześniejsza z dat wykonania "
+                "i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT), a od niego zależy kurs VAT."
             )
         return polecenia.dzien_obowiazku_importu(
-            wykonania.isoformat(), wystawienia.isoformat(), zaplaty.isoformat()
+            wykonania.isoformat(), wystawienia.isoformat(), self._data_zaplaty_formularza()
         )
 
     def _biezace_zapytanie(self, cel: str) -> tuple[str, date | None]:
@@ -1666,7 +1696,7 @@ class OdliczenieImportuDialog(QDialog):
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
         self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
-        self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
+        self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
         # VAT w koszcie KPiR przy księgowaniu: pole jest potrzebne tylko wtedy, gdy program o nie poprosi. Pusty

@@ -441,6 +441,7 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert len(pozycje) == 1
     assert pozycje[0].kategoria == "Do decyzji"
     assert "art. 108e" in pozycje[0].zdanie
+    assert pozycje[0].cel_nawigacji == "Rachunki bankowe"
 
     conn.execute(
         "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "

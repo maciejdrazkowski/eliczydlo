@@ -1366,7 +1366,8 @@ def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jp
 
 
 _KOLUMNY_DEKRETU: dict[str, object] = {
-    "dekret_id": 1, "numer": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
+    # Zapytanie `_dzienniki` zawsze zwraca `nr_w_dzienniku`; dekret 17 jest tu w dzienniku bez luk, więc 17.
+    "dekret_id": 1, "numer": 17, "nr_w_dzienniku": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
     "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
     "numer_dowodu": None, "data_dowodu": None,
     "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
