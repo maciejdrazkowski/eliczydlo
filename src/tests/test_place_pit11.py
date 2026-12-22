@@ -1184,3 +1184,78 @@ def test_zasilek_311_mlodej_z_pensja_zwolniona_odejmuje_sie_od_wiersza_12(tmp_pa
     assert _wartosc(xml, "P_114") is None
     assert Decimal(_wartosc(xml, "P_29") or "0") == 0
     assert Decimal(_wartosc(xml, "P_81") or "0") == 0
+
+
+def test_p_34_przy_calkowitym_zwolnieniu_art21_nie_wystepuje(tmp_path, conn, kontekst):
+    # Twórca 21 lat (PESEL_STUDENTKA): 8000,00 w całości zwolnione z art. 21 ust. 1 pkt 148 (limit roczny 85528,00
+    # nie wyczerpany), z 5000,00 z praw autorskich i KUP twórcy. Zwolniona część nie jest w P_34: opodatkowanych
+    # przychodów z praw autorskich jest 0 * 5000 / 8000 = 0, więc P_34 i P_35 nie są wykazane. Przed poprawką P_34 = 5000,00.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="5000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_29") in (None, "0.00")
+    assert _wartosc(xml, "P_34") is None
+    assert _wartosc(xml, "P_35") is None
+
+
+def test_p_34_przy_czesciowym_zwolnieniu_bierze_czesc_opodatkowana(tmp_path, conn, kontekst):
+    # Pierwsza lista: 80000,00 w całości zwolnione (limit 85528,00 zostaje 5528,00). Druga: 8000,00 brutto, 5000,00
+    # autorskie. Zwolnione 5528,00, opodatkowane 2472,00. P_34 = 5000 * 2472 / 8000 = 1545,00 (KUP twórcy jest, więc
+    # część opodatkowana idzie do P_34, a nie cała kwota z praw autorskich).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, pesel=PESEL_STUDENTKA, kup="tworca")
+    pierwsza = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=pierwsza, umowa_id=umowa, brutto_tekst="80000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pierwsza)
+    druga = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=druga, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="5000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_STUDENTKA)
+
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_34") == "1545.00"
+
+
+def test_p_34_przy_wyczerpanym_limicie_kup_nie_obejmuje_nowej_pozycji(tmp_path, conn, kontekst):
+    # Pierwsza lista: 300000,00 brutto z 250000,00 autorskich, bez zwolnienia (wiek 36 lat). KUP 50 % z części autorskiej
+    # to ok. 104000,00, więc limit roczny 85528,00 (art. 22 ust. 9a) przycina go do 85528,00 i wyczerpuje.
+    # Druga lista: 8000,00 brutto z 5000,00 autorskich. Limit został 0, więc KUP tej pozycji to 0 i nie idzie do P_34.
+    # P_34 = 250000,00 (cała część opodatkowana pierwszej pozycji), P_35 = 85528,00.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa = _umowa(cfg, conn, kontekst, kup="tworca")
+    pierwsza = _lista(cfg, conn, kontekst, miesiac="2026-10", data_wyplaty="2026-11-10", numer="10/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=pierwsza, umowa_id=umowa,
+        brutto_tekst="300000,00", autorskie_tekst="250000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=pierwsza)
+    druga = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10", numer="11/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=druga, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="5000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
+    _adres_pracownika(cfg, conn, kontekst)
+
+    wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    xml = wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_34") == "250000.00"
+    assert _wartosc(xml, "P_35") == "85528.00"
