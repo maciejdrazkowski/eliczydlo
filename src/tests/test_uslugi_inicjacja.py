@@ -858,6 +858,29 @@ def test_braki_spolki_nie_kaza_uzupelniac_pol_osoby_fizycznej(
         assert pole_osoby_fizycznej not in wynik.braki_konfiguracji
 
 
+def test_spolka_cywilna_dostaje_na_liste_brakow_email_spolki(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """JPK_V7M spółki cywilnej idzie pod `Podmiot1/OsobaNiefizyczna`, a jej
+    element `Email` jest obowiązkowy (`jpk/v7m.py`, gałąź inna niż jdg, czyta
+    `cfg.spolka_email`). Szablon nie miał sekcji `[spolka]`, a lista braków
+    była pusta, więc właściciel dowiadywał się o tym przy pierwszym JPK.
+
+    Liczone ręcznie: świeża spółka cywilna ma `[spolka] email = ""`, więc
+    braki zawierają `[spolka] email`, a nie zawierają `[spolka] krs` ani
+    `[podatnik] email`.
+
+    MUTACJA-DOWOD: bez wpisu `("[spolka] email", ...)` w
+    `_POLA_WYMAGANE_FORMY["sp_cywilna"]` pozycja nie pojawia się na liście."""
+    wynik = _zaloz(
+        tmp_path, rejestr, nazwa="Spółka Cywilna Alfa", forma_prawna="sp_cywilna"
+    )
+
+    assert "[spolka] email" in wynik.braki_konfiguracji
+    assert "[spolka] krs" not in wynik.braki_konfiguracji
+    assert "[podatnik] email" not in wynik.braki_konfiguracji
+
+
 def test_config_sprzed_decyzji_o_formie_dostaje_odmowe_zamiast_domyslnego_jdg(
     tmp_path: Path,
 ) -> None:

@@ -273,6 +273,11 @@ _BLOKI_SZABLONU: dict[str, dict[str, str]] = {
             "# Spółka cywilna nie ma KRS ani kapitału zakładowego. Jej wspólnicy i udziały\n"
             "# wpisuje się poleceniem `spolka wspolnik dodaj` (albo w oknie i na stronie).\n"
             "# PIT płacą wspólnicy od swojej części dochodu, nie spółka.\n"
+            "[spolka]\n"
+            "# Adres kontaktowy SPÓŁKI cywilnej — wymagany w JPK_V7M (Podmiot1/\n"
+            "# OsobaNiefizyczna/Email). Nie wpisuj tu prywatnego adresu wspólnika.\n"
+            "# DO UZUPEŁNIENIA.\n"
+            'email = ""\n'
         ),
         "opis_daty_rozpoczecia": (
             "# Data rozpoczęcia działalności — podana przy zakładaniu podmiotu.\n"
@@ -513,9 +518,11 @@ _POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, _Sprawdzenie], ...]] = {
         ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", _wlasnosc("firma_siedziba")),
         ("[firma] osoba_odpowiedzialna", _wlasnosc("firma_osoba_odpowiedzialna")),
     ),
-    # Spółka cywilna nie ma własnych danych osoby fizycznej ani KRS, a jej JPK_PKPiR idzie
-    # pod NIP-em spółki, więc żadne pole nie jest brakiem tej formy.
-    "sp_cywilna": (),
+    # Spółka cywilna nie ma danych osoby fizycznej ani KRS. Jej JPK idzie pod NIP spółki
+    # (Podmiot1/OsobaNiefizyczna), a ten element wymaga adresu e-mail spółki z [spolka].
+    "sp_cywilna": (
+        ("[spolka] email", _wlasnosc("spolka_email")),
+    ),
 }
 
 
