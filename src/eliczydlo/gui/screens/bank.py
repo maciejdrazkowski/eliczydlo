@@ -63,7 +63,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -1714,7 +1713,7 @@ class EkranBank(QWidget):
                 "Ustaw walutę rachunku (`bank rachunek ustaw-walute`), a potem uzupełnij różnicę.",
             )
             return
-        rachunek_w_zlotych = para.rachunek_waluty == "PLN"
+        rachunek_w_zlotych = para.rachunek_waluta == "PLN"
         self._wyslij_uzupelnienie(
             {
                 "pozycja_id": para.pozycja_id,
