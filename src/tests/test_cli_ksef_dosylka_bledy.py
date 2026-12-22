@@ -80,11 +80,12 @@ def test_dosylka_odrzucona_przez_ksef_konczy_sie_kodem_1(repo, capsys, monkeypat
     dosylka = SimpleNamespace(
         numer="FV/2026/9", faktura_id=9, nr_ksef=None, status="odrzucona",
         powod_odrzucenia="błędny NIP nabywcy", powod_pominiecia=None, ostrzezenia_bezpieczenstwa=(),
+        storno_nieudane=None,
     )
     pozycja = SimpleNamespace(
         dosylka=dosylka, nadrobienie=False, wizualizacja=uslugi_ksef.OdswiezenieWizualizacji(),
-        blad_domkniecia=None, brak_wpisu_kpir=False, brak_dekretu=False, kolumna_juz_wypelniona=None,
-        uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
+        blad_domkniecia=None, blad_eksportu=None, brak_wpisu_kpir=False, brak_dekretu=False,
+        kolumna_juz_wypelniona=None, uzupelniono_teraz=False, kpir_wpis_id=None, eksport=None,
     )
     monkeypatch.setattr(uslugi_ksef, "dosylka_i_eksportuj", lambda *a, **k: [pozycja])
 
