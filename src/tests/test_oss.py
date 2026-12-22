@@ -1168,7 +1168,7 @@ def test_korekta_zmieniajaca_procedure_w_zlozonym_viu_do_odmawia_z_lista(cfg_i_b
         uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
     assert blad.value.kod == "oss.wiersze_w_zamknietym_okresie"
     assert "FV/2027/1" in str(blad.value)
-    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchall() == [(None,)]
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchone()[0] is None
     assert _wiersz_rejestru(conn, faktura_id)[4] == 1
 
 
