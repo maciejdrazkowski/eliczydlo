@@ -968,7 +968,7 @@ def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqli
             f"Dostawca tej faktury ma nierozliczone zaliczki (faktury zakupu id={ids}). Faktura końcowa bez "
             "ich wskazania nie zdjęłaby zaliczki z konta zaliczek, a jej koszt zostałby niepełny. Dwie drogi: "
             "wskazać je poleceniem `--zaliczka ID` (każde osobno) albo, jeśli ta faktura nie dotyczy tych zaliczek, "
-            "poddać decyzję `--nie-rozlicza-zaliczek`. Zaliczka, która nie należy do żadnej faktury, idzie do storna. "
+            "podać decyzję `--nie-rozlicza-zaliczek`. Zaliczka, która nie należy do żadnej faktury, idzie do storna. "
             "Dekret NIE POWSTAŁ.",
             kod="ksiegi.zaliczka_nierozliczona_niewskazana",
         )
