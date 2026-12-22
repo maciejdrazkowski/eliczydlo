@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -19,9 +20,14 @@ import pytest
 from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
+from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kpir as uslugi_kpir
+from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+from tests.conftest import kontekst_testowy
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
     _mock_handler,
@@ -600,3 +606,153 @@ def test_wykonanie_zaliczki_drugi_raz_odmawia(conn, cfg, kontekst):
             cfg, conn, zal_id, data_wykonania=date(2026, 5, 2), kontekst=kontekst
         )
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
+
+
+# --- Wiersz poleceń `faktury zaliczka`: wynik po wysyłce ----------------------
+#
+# Polecenie nie niesie `http`, więc KSeF nie da się podstawić tak jak w usłudze. Test podmienia
+# ADAPTER na wynik, który niesie zapis po wysyłce; sprawdza to, co CLI robi z takim wynikiem:
+# drukuje zdanie dla właściciela i kończy kodem 1. Samo zdanie z `nie_dokonczono_po_wysylce`
+# i `_odmowa_kpir_po_wysylce` jest pokryte przez testy usługi wyżej.
+
+
+def _podmiot_jdg_cli(tmp_path: Path) -> Path:
+    return inicjacja.zaloz_podmiot(
+        tmp_path / "jdg",
+        kontekst=kontekst_testowy("założenie podmiotu"),
+        nip="1122003017",
+        nazwa="Testowa",
+        data_rozpoczecia=date(2026, 7, 14),
+        forma_prawna="jdg",
+    ).plik_config
+
+
+_ARGV_ZALICZKA = (
+    "faktury", "zaliczka",
+    "--rok", "2026",
+    "--data", "2026-08-10",
+    "--data-otrzymania", "2026-08-10",
+    "--miejsce", "Warszawa",
+    "--sprzedawca-adres-l1", "ul. Testowa 1",
+    "--sprzedawca-adres-l2", "00-001 Warszawa",
+    "--nip", "1234563218",
+    "--nazwa", "Nabywca",
+    "--adres-l1", "ul. Kupiecka 2",
+    "--adres-l2", "00-002 Warszawa",
+    "--pozycja", "Usluga:1:szt:1000.00:23",
+    "--tryb-vat", "vat",
+    "--kwota-zaplaty", "1230.00",
+    "--stawka", "23",
+)
+
+
+def _wynik_zaliczki_po_wysylce(
+    *,
+    sciezka_pdf: Path | None,
+    kpir_wpis_id: int | None,
+    rejestr_vat_id: int | None,
+    odmowa_kpir: str | None = None,
+    nie_dokonczono: str | None = None,
+) -> WynikWystawieniaIZaksiegowania:
+    wystawienie = WynikWystawienia(
+        faktura_id=7,
+        numer="ZAL/2026/1",
+        status="wyslana",
+        tryb_wystawienia="online",
+        nr_ksef=_KSEF_NUMBER,
+        sciezka_xml=Path("ZAL-2026-1.xml"),
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=[],
+        rachunek_iban="PL61109010140000071219812874",
+        rachunek_bank=None,
+    )
+    return WynikWystawieniaIZaksiegowania(
+        wystawienie=wystawienie,
+        dane=None,
+        sciezka_pdf=sciezka_pdf,
+        kpir_wpis_id=kpir_wpis_id,
+        rejestr_vat_id=rejestr_vat_id,
+        eksport=[],
+        odmowa_kpir=odmowa_kpir,
+        nie_dokonczono=nie_dokonczono,
+    )
+
+
+_ZDANIE_ODMOWY = (
+    f"Faktura ZAL/2026/1 (numer KSeF {_KSEF_NUMBER}) (id=7) jest w KSeF, ale wpisu w KPiR nie ma: "
+    "zamknięty miesiąc\n"
+    "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
+    "SKUTEK: rejestr VAT jest zasilony, przychód w KPiR nie. Gdy przyczyna zniknie, "
+    "domknij księgowanie: `faktury dokoncz-ksiegowanie --faktura 7`."
+)
+
+
+def test_cli_zaliczka_po_odmowie_kpir_drukuje_zakaz_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
+    from eliczydlo.__main__ import main
+
+    wynik = _wynik_zaliczki_po_wysylce(
+        sciezka_pdf=Path("ZAL-2026-1.pdf"),
+        kpir_wpis_id=None,
+        rejestr_vat_id=3,
+        odmowa_kpir=_ZDANIE_ODMOWY,
+    )
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_lub_rozliczenie", lambda *a, **k: wynik)
+
+    kod = main(["--config", str(_podmiot_jdg_cli(tmp_path)), *_ARGV_ZALICZKA])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert _KSEF_NUMBER in wydruk
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wydruk
+    assert "faktury dokoncz-ksiegowanie --faktura 7" in wydruk
+    # Zaliczka nie jest przychodem, więc zdanie „brak wpisu” nie może zastąpić odmowy.
+    assert "zaliczka nie jest przychodem" not in wydruk
+
+
+def test_cli_zaliczka_po_awarii_zapisu_pomija_puste_pola_i_konczy_kodem_1(tmp_path, monkeypatch, capsys):
+    from eliczydlo.__main__ import main
+
+    zdanie = (
+        f"Faktura ZAL/2026/1 (numer KSeF {_KSEF_NUMBER}) JEST w KSeF, ale program nie dokończył "
+        "zapisu po wysyłce: FakturyError: rejestr VAT\n"
+        "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF.\n"
+        "CO ZROBIĆ: `faktury dokoncz-ksiegowanie --faktura 7` dopisze brakujący wpis KPiR, "
+        "rejestr VAT, PDF i eksport; sprawdza, czego brakuje."
+    )
+    wynik = _wynik_zaliczki_po_wysylce(
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        nie_dokonczono=zdanie,
+    )
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_lub_rozliczenie", lambda *a, **k: wynik)
+
+    kod = main(["--config", str(_podmiot_jdg_cli(tmp_path)), *_ARGV_ZALICZKA])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 1
+    assert "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE" in wydruk
+    assert "faktury dokoncz-ksiegowanie --faktura 7" in wydruk
+    # Pola `None` nie są drukowane jako wynik: żadnego „nie powstał”, „id=None” ani „brak wpisu”.
+    assert "PDF:" not in wydruk
+    assert "rejestr_vat_sprzedaz id=None" not in wydruk
+    assert "zasilono rejestr VAT" not in wydruk
+    assert "brak wpisu" not in wydruk
+
+
+def test_cli_zaliczka_bez_zastrzezenia_konczy_kodem_0(tmp_path, monkeypatch, capsys):
+    from eliczydlo.__main__ import main
+
+    wynik = _wynik_zaliczki_po_wysylce(
+        sciezka_pdf=Path("ZAL-2026-1.pdf"),
+        kpir_wpis_id=None,
+        rejestr_vat_id=3,
+    )
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_lub_rozliczenie", lambda *a, **k: wynik)
+
+    kod = main(["--config", str(_podmiot_jdg_cli(tmp_path)), *_ARGV_ZALICZKA])
+
+    wydruk = capsys.readouterr().out
+    assert kod == 0
+    assert "NIE WYSTAWIAJ" not in wydruk
+    assert "zaliczka nie jest przychodem" in wydruk

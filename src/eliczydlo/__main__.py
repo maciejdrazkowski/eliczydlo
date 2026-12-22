@@ -4059,18 +4059,27 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    # Faktura JEST w KSeF: odmowa KPiR albo niedokończony zapis wraca wynikiem, a nie wyjątkiem.
+    # Wtedy wypisujemy zdania z numerem KSeF i zakazem ponownego wystawienia, a pola puste pomijamy.
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    if wynik.sciezka_pdf is not None or zastrzezenie is None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
-        print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
-    else:
+        if wynik.dekret_id is not None:
+            print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
+    elif wynik.kpir_wpis_id is not None:
         print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+    elif zastrzezenie is None:
+        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
     conn.close()
-    return 0
+    return 1 if zastrzezenie is not None else 0
 
 
 def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
