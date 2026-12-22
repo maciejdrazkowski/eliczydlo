@@ -248,6 +248,7 @@ def dodaj_pozycje(
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"umowa": umowa_id, "brutto": brutto})
         lid = _id(lista_id, "lista płac")
+        uwagi: list[str] = []
         polecenia.dodaj_pozycje_listy_plac(
             kon.cfg,
             kon.conn,
@@ -263,8 +264,9 @@ def dodaj_pozycje(
             samochod_dni_tekst=samochod_dni.strip(),
             samochod_odplatnosc_tekst=samochod_odplatnosc.strip(),
             autorskie_tekst=autorskie.strip(),
+            uwagi=uwagi,
         )
-        return f"Dodano pozycję do listy nr {lid}."
+        return " ".join([f"Dodano pozycję do listy nr {lid}.", *uwagi])
 
     return uruchom(
         request,

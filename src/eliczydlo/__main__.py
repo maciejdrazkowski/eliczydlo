@@ -15510,6 +15510,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
     cfg, conn = _otworz_baze(args)
+    uwagi: list[str] = []
     try:
         nowy_id = uslugi_place.dodaj_pozycje_listy_plac(
             cfg,
@@ -15526,6 +15527,7 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
             samochod_dni_tekst=args.samochod_dni,
             samochod_odplatnosc_tekst=args.samochod_odplatnosc,
             autorskie_tekst=args.autorskie,
+            uwagi=uwagi,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15533,6 +15535,8 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Dodano pozycję nr {nowy_id} do listy nr {args.lista}.")
+    for uwaga in uwagi:
+        print(f"UWAGA: {uwaga}")
     return 0
 
 

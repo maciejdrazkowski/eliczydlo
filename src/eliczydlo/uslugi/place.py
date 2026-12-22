@@ -2103,19 +2103,20 @@ def _zwolnienie_152_154(
     return min(brutto, pozostalo)
 
 
-def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> bool:
-    """Czy ta lista niesie wpłaty PPK za umowę. Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia
-    roku cyklu (art. 23 ust. 6 ustawy o PPK), chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat
-    (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat w tym oknie daje wpłaty tylko na wniosek złożony do końca
-    lutego (ust. 9). Bez zapisanej zmiany na uczestnictwo (`ppk` uczestniczy) lista tej osoby nie niesie wpłat."""
+def _ppk_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wyplaty: date) -> tuple[bool, str | None]:
+    """Czy ta lista niesie wpłaty PPK za umowę i uwaga dla wołającego, gdy zero wynika z wieku.
+    Uczestnik, który zrezygnował, wraca do wpłat od 1 kwietnia roku cyklu (art. 23 ust. 6 ustawy o PPK),
+    chyba że w oknie od rezygnacji do tego dnia ukończył 70 lat (ust. 8: wtedy wpłat nie ma). Ukończenie 55 lat
+    w tym oknie daje wpłaty tylko na wniosek złożony do końca lutego (ust. 9). Wniosek wpisuje się zmianą
+    umowy na uczestnictwo (`ppk` uczestniczy); bez tego lista nie niesie wpłat, a uwaga to mówi wprost."""
     if umowa.ppk == "uczestniczy":
-        return True
+        return True, None
     if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
-        return False
+        return False, None
     rezygnacja = umowa.ppk_rezygnacja
     wznowienie = kartoteka.wznowienie_wplat_ppk(rezygnacja)
     if data_wyplaty < wznowienie:
-        return False
+        return False, None
     koniec_okna = wznowienie - timedelta(days=1)
 
     def ukonczyl_w_oknie(lata: int) -> bool:
@@ -2124,12 +2125,16 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
         )
 
     if ukonczyl_w_oknie(70):
-        return False
+        return False, None
     if ukonczyl_w_oknie(55):
-        # Wpłaty idą tylko na wniosek (ust. 9), a wniosek wpisuje się jako zmianę umowy na uczestnictwo.
-        # Bez takiego wpisu lista nie niesie wpłat, bez odmowy dla całej listy.
-        return False
-    return True
+        uwaga = (
+            f"Uczestnik PPK skończył 55 lat po rezygnacji z {rezygnacja:%d.%m.%Y}, a wpłaty wracają od "
+            f"{wznowienie:%d.%m.%Y} tylko na wniosek złożony do końca lutego (art. 23 ust. 9 ustawy o PPK). "
+            "Bez wniosku ta lista nie niesie wpłat PPK. Wniosek wpisuje się zmianą umowy na uczestnictwo "
+            "(skoryguj, ppk uczestniczy, bez daty rezygnacji); od tej zmiany pozycje niesieą wpłaty."
+        )
+        return False, uwaga
+    return True, None
 
 
 def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
@@ -2294,7 +2299,7 @@ def _licz_pozycje(
     podstawa_zatw, dochod_zatw = _narastajaco(conn, umowa, rok_wyplaty=data_wyplaty.year)
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
-    ppk_uczestniczy = _ppk_uczestniczy_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
+    ppk_uczestniczy, uwaga_ppk = _ppk_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
     # Zlecenie i dzieło do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
@@ -2593,8 +2598,10 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
+    uwagi: list[str] | None = None,
 ) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. `brutto_tekst` to wynagrodzenie
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Uwagi, które nie są odmową, a zmieniają skutek
+    pozycji (np. zero wpłat PPK z wieku), dopisuje do `uwagi`, jeśli wołający je poda. `brutto_tekst` to wynagrodzenie
     w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
@@ -2726,6 +2733,8 @@ def dodaj_pozycje_listy_plac(
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
+    if uwagi is not None and uwaga_ppk is not None:
+        uwagi.append(uwaga_ppk)
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2760,6 +2769,7 @@ def dodaj_pozycje_listy_plac(
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
                 "samochod_odplatnosc": str(samochod_odplatnosc),
+                "uwaga_ppk": uwaga_ppk,
             },
         )
         return id_nowy
