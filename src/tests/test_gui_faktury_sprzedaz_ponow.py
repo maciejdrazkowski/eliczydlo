@@ -69,6 +69,8 @@ def _zbuduj_dane(numer: str) -> DaneFaktury:
         sprzedawca=Podmiot(nip=_FIRMA_NIP, nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
         nabywca=Podmiot(nip=_NABYWCA_NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
         tryb_vat="zwolniony_113",
+        jst=False,
+        gv=False,
         pozycje=(
             PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),
         ),
