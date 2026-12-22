@@ -510,6 +510,17 @@ def test_podmiot3_bez_pasujacego_znacznika_albo_bez_podmiotu_odmawia():
         )
 
 
+def test_gv_z_nipem_nabywcy_odmawia_w_modelu():
+    # Nabywca to grupa VAT (NIP 1111111111 z `_NABYWCA`), więc członek z tym samym NIP to błąd dokumentu.
+    with pytest.raises(ValueError, match="NIP nabywcy"):
+        replace(
+            _dane_ze_stawkami("23"),
+            jst=False,
+            gv=True,
+            podmiot3=(PodmiotTrzeci(rola=10, nip="1111111111", nazwa="Grupa VAT"),),
+        )
+
+
 def test_odtworzenie_z_xml_niesie_gv_i_podmiot3_bajt_w_bajt():
     dane = replace(
         _dane_ze_stawkami("23"),

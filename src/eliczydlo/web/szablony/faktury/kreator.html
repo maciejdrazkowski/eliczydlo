@@ -70,7 +70,7 @@
         <input type="text" id="jst_nazwa" name="jst_nazwa" value="{{ p.jst_nazwa }}">
       </div>
       <div class="pole">
-        <label for="gv">Członek grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
+        <label for="gv">Faktura dotyczy członka grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
         <select id="gv" name="gv">
           <option value=""{% if not p.gv %} selected{% endif %}>(wybierz)</option>
           <option value="tak"{% if p.gv == 'tak' %} selected{% endif %}>tak (faktura dla członka grupy VAT)</option>

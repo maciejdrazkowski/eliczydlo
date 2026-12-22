@@ -519,6 +519,12 @@ def przygotuj_dane_faktury(
     gv, podmioty_gv = _znacznik_podmiotu(
         "GV", pola.gv, pola.gv_nip, pola.gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT")
     podmiot3 = podmioty_jst + podmioty_gv
+    if gv and any(p.nip == nabywca_nip for p in podmioty_gv):
+        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (przy GV nabywcą jest grupa VAT).
+        raise BladFormularzaFakturyError(
+            "podmiot trzeci (GV)",
+            "przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: NIP członka nie może być "
+            "NIP nabywcy.")
     ostatni = _napis_lub_brak(pola.vat_ue_ostatni)
     kraj_sme = _napis_lub_brak(pola.zwolnienie_sme_kraj)
     if kraj_sme is not None:

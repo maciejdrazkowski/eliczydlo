@@ -4639,7 +4639,10 @@ def _dodaj_znaczniki_podmiotu(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--jst-nazwa", default=None, metavar="NAZWA", help="nazwa jednostki podrzędnej JST (Podmiot3, rola 8)")
     parser.add_argument(
         "--gv", choices=["tak", "nie"], default=None,
-        help="czy nabywca jest członkiem grupy VAT (wymagane: tak albo nie); tak wymaga --gv-nip i --gv-nazwa",
+        help=(
+            "czy faktura dotyczy członka grupy VAT (nabywcą jest wtedy grupa VAT, a członek idzie do Podmiot3; "
+            "wymagane: tak albo nie); tak wymaga --gv-nip i --gv-nazwa"
+        ),
     )
     parser.add_argument("--gv-nip", default=None, metavar="NIP", help="NIP członka grupy VAT (Podmiot3, rola 10)")
     parser.add_argument("--gv-nazwa", default=None, metavar="NAZWA", help="nazwa członka grupy VAT (Podmiot3, rola 10)")

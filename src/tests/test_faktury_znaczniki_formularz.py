@@ -69,3 +69,23 @@ def test_gv_nie_z_podanym_nip_odmawia():
             _pola(gv="nie", gv_nip="1234563218"), _POZYCJE, rok_rozpoczecia_dzialalnosci=2020
         )
     assert blad.value.pole == "podmiot trzeci (GV)"
+
+
+def test_gv_tak_z_nipem_nabywcy_odmawia_przed_numerem():
+    # Domyślny nabywca ma NIP 1234563218, czyli ten sam co członek: przy GV nabywcą jest grupa, więc odmowa.
+    with pytest.raises(BladFormularzaFakturyError) as blad:
+        przygotuj_dane_faktury(
+            _pola(gv="tak", gv_nip="1234563218", gv_nazwa="Członek Testowy"), _POZYCJE, rok_rozpoczecia_dzialalnosci=2020
+        )
+    assert blad.value.pole == "podmiot trzeci (GV)"
+
+
+def test_gv_tak_z_nipem_czlonka_daje_podmiot3_rola_10():
+    zbuduj = przygotuj_dane_faktury(
+        _pola(nabywca_nip="1111111111", gv="tak", gv_nip="1234563218", gv_nazwa="Członek Testowy"),
+        _POZYCJE,
+        rok_rozpoczecia_dzialalnosci=2020,
+    )
+    dane = zbuduj("FV/2026/1")
+    assert (dane.jst, dane.gv) == (False, True)
+    assert dane.podmiot3 == (PodmiotTrzeci(rola=10, nip="1234563218", nazwa="Członek Testowy"),)

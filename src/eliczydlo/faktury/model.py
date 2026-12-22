@@ -806,8 +806,8 @@ class DaneFaktury:
     #: niesie tę jednostkę z rolą 8. `None` = nie odpowiedziano: `buduj_fa3` odmawia, bo wartość domyślna
     #: byłaby wpisem do urzędu (reguła 5 AGENTS.md).
     jst: bool | None = None
-    #: Znacznik członka grupy VAT (`Podmiot2/GV`): `True` = nabywca jest członkiem grupy VAT, wtedy `podmiot3`
-    #: niesie grupę z rolą 10. Zasada odpowiedzi jak przy `jst`.
+    #: Znacznik członka grupy VAT (`Podmiot2/GV`): `True` = faktura dotyczy członka grupy VAT. Wtedy nabywcą jest
+    #: grupa VAT, a `podmiot3` niesie członka z rolą 10 (art. 8c ust. 3 ustawy o VAT). Zasada odpowiedzi jak przy `jst`.
     gv: bool | None = None
     #: Podmioty trzecie (`Podmiot3`) z rolą 8 albo 10, zgodne ze znacznikami (`_sprawdz_znaczniki_podmiotow`).
     podmiot3: tuple[PodmiotTrzeci, ...] = ()
@@ -1015,6 +1015,12 @@ class DaneFaktury:
                 raise ValueError(f"Podmiot trzeci z rolą {rola} wymaga znacznika {nazwa} „tak”.")
             if znacznik is None and jest_podmiot:
                 raise ValueError(f"Podmiot trzeci z rolą {rola} wymaga odpowiedzi na znacznik {nazwa}.")
+        # Przy GV nabywcą jest grupa VAT, więc członek z Podmiot3 nie może mieć NIP nabywcy (art. 8c ust. 3 ustawy o VAT).
+        if self.gv is True and any(p.rola == ROLA_PODMIOT3_GV and p.nip == self.nabywca.nip for p in self.podmiot3):
+            raise ValueError(
+                "Przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: NIP członka nie może być "
+                "NIP nabywcy."
+            )
 
     def _sprawdz_adnotacje(self) -> None:
         """Pola, które człowiek musi wskazać albo które nie mają sensu dla tej faktury.
