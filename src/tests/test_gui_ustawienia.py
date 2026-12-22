@@ -283,6 +283,27 @@ def test_blad_zapisu_sladu_cofa_stan_i_combo_a_dziennik_zostaje_pusty(
     assert ile == 0
 
 
+def test_wynik_cudzego_zlecenia_nie_cofa_sie_do_zmiany_srodowiska_przy_bledzie_sladu(qtbot, watek_gotowy):
+    """C131#5: wynik innego zlecenia z kolejki (tu obcy id, np. pull KSeF) wraca przed błędem śladu zmiany
+    środowiska. Przed poprawką każdy wynik poza wnioskiem zerował `_srodowisko_przed_zleceniem`, więc `_blad`
+    nie miał dokąd cofnąć: stan zostawał na `prod` bez wiersza w dzienniku. Liczby nie ma: to kolejność zdarzeń."""
+    cfg, watek = watek_gotowy
+    stan = _stan(srodowisko="prod", entity_id="P3-CUDZY-WYNIK")
+    ekran = EkranUstawienia(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._selektor_srodowiska.blockSignals(True)
+    ekran._selektor_srodowiska.setCurrentText("prod")
+    ekran._selektor_srodowiska.blockSignals(False)
+    ekran._srodowisko_przed_zleceniem = "test"
+
+    ekran._wynik_gotowy("ksef_pull_obcy_wynik", None)
+    assert ekran._srodowisko_przed_zleceniem == "test"
+
+    ekran._blad(ekran_ustawien._POL_ZMIEN_SRODOWISKO, UstawieniaError("atrapa: zapis śladu padł"))
+    assert stan.ksef_srodowisko == "test"
+    assert ekran._selektor_srodowiska.currentText() == "test"
+
+
 # ---: wniosek o certyfikat KSeF ---
 
 
