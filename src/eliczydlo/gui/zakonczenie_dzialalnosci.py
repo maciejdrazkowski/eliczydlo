@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
@@ -31,11 +31,12 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
 from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikKorekty, WynikPrzeksztalcenia
-from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WynikSpisu, WynikZakonczenia
+from eliczydlo.uslugi.zakonczenie import StanZakonczenia, WykazZakonczenia, WynikSpisu, WynikZakonczenia
 
 _POL_STAN = "zakonczenie_stan"
 _POL_ZAPISZ_ZAKONCZENIE = "zakonczenie_zapisz"
@@ -71,8 +72,8 @@ class _DialogDaty(QDialog):
         self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel(etykieta))
-        self._data = QDateEdit(QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        # Pole startuje puste: dzień zakończenia wybiera właściciel, a dzisiejsza data byłaby zgadywaniem (reguła 5).
+        self._data = PoleDatyBezWartosciPoczatkowej(self)
         self._data.setDisplayFormat("yyyy-MM-dd")
         uklad.addWidget(self._data)
         uklad.addWidget(
@@ -86,23 +87,41 @@ class _DialogDaty(QDialog):
         przyciski.rejected.connect(self.reject)
         uklad.addWidget(przyciski)
 
+    def accept(self) -> None:
+        """Bez wybranej daty dialog zostaje otwarty i nic nie idzie do dziennika."""
+        if self._data.wartosc() is None:
+            QMessageBox.warning(self, "Brak daty", "Nie wybrano daty. Wybierz ją w polu, zanim zapiszesz.")
+            return
+        super().accept()
+
     def data(self) -> date:
-        return date(self._data.date().year(), self._data.date().month(), self._data.date().day())
+        wybrana = self._data.wartosc()
+        assert wybrana is not None
+        return wybrana
 
 
 class _DialogSpisu(QDialog):
     """Pozycje spisu z natury na dzień zakończenia (albo wpisu) albo jawny spis bez towarów."""
 
     def __init__(
-        self, parent: QWidget | None = None, *, tytul: str = "Spis z natury na dzień zakończenia"
+        self,
+        parent: QWidget | None = None,
+        *,
+        tytul: str = "Spis z natury na dzień zakończenia",
+        poprzednie: tuple[tuple[str, ...], bool] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel(_PODPOWIEDZ_SPISU))
         self._pozycje = QPlainTextEdit()
+        # Po odmowie usługi tekst wraca, zanim użytkownik poprawi jedną pozycję (C120#4). Spis z natury
+        # przepisany od zera to 80 wierszy do ponownego wpisania.
+        if poprzednie is not None:
+            self._pozycje.setPlainText("\n".join(poprzednie[0]))
         uklad.addWidget(self._pozycje)
         self._pusty = QCheckBox("Spis wykonany, nic nie było do wymienienia (wartość 0,00 zł)")
+        self._pusty.setChecked(poprzednie is not None and poprzednie[1])
         uklad.addWidget(self._pusty)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -125,6 +144,8 @@ class SekcjaZakonczenia(QGroupBox):
         self._kontekst = kontekst
         self._watek = watek
         self._stan: StanZakonczenia | None = None
+        #: Ostatni spis wysłany do usługi, zanim został przyjęty: po odmowie wraca do dialogu (C120#4).
+        self._spis_w_toku: tuple[tuple[str, ...], bool] | None = None
 
         uklad = QVBoxLayout(self)
         # Stan zakończenia czyta serwer (`pobierz_stan_zakonczenia`). Bez połączenia to banner tej sekcji, nie okno błędu,
@@ -171,13 +192,13 @@ class SekcjaZakonczenia(QGroupBox):
         )
         self._przycisk_spis.setEnabled(gotowe and ma_date)
         self._przycisk_spis.setToolTip("" if ma_date else "Najpierw zapisz datę zakończenia.")
-        # Wykaz (art. 24 ust. 3a ustawy o PIT) liczy się tylko dla podmiotu płacącego PIT; spisu to nie dotyczy.
-        placi_pit = stan is not None and stan.placi_pit
-        self._przycisk_wykaz.setEnabled(gotowe and ma_date and placi_pit)
+        # Wykaz (art. 24 ust. 3a ustawy o PIT) dotyczy JDG i spółki cywilnej; spisu to nie dotyczy.
+        wykaz_dotyczy = stan is not None and stan.wykaz_dotyczy
+        self._przycisk_wykaz.setEnabled(gotowe and ma_date and wykaz_dotyczy)
         if not ma_date:
             tekst_wykazu = "Wykaz liczy się na dzień zakończenia."
-        elif not placi_pit:
-            tekst_wykazu = "Wykaz składników dotyczy podmiotu płacącego PIT (art. 24 ust. 3a ustawy o PIT)."
+        elif not wykaz_dotyczy:
+            tekst_wykazu = "Wykaz składników dotyczy JDG i spółki cywilnej (art. 24 ust. 3a ustawy o PIT)."
         else:
             tekst_wykazu = ""
         self._przycisk_wykaz.setToolTip(tekst_wykazu)
@@ -222,11 +243,12 @@ class SekcjaZakonczenia(QGroupBox):
         )
 
     def _zapisz_spis(self) -> None:
-        dialog = _DialogSpisu(self)
+        dialog = _DialogSpisu(self, poprzednie=self._spis_w_toku)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
+        self._spis_w_toku = (wiersze, pusty)
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień zakończenia?",
@@ -247,12 +269,24 @@ class SekcjaZakonczenia(QGroupBox):
         )
 
     def _pokaz_wykaz(self) -> None:
+        kwota: str | None = None
+        if self._stan is not None and self._stan.wymaga_kwoty_wspolnikom:
+            # Program nie zna wypłaty wspólnikom, więc pyta o nią wprost; pusta odpowiedź odmawia z komunikatem.
+            tekst, zatwierdzono = QInputDialog.getText(
+                self,
+                "Wykaz składników",
+                "Środki pieniężne wypłacone wspólnikom na dzień zakończenia, w zł (art. 24 ust. 3a ustawy o PIT):",
+            )
+            if not zatwierdzono:
+                return
+            kwota = tekst
         self._ustaw_przyciski(zajety=True)
         self._kontekst.wyslij(
             self._watek,
             _POL_WYKAZ,
             polecenia.pobierz_wykaz_zakonczenia,
             opis="Wykaz składników majątku na dzień zakończenia.",
+            wyplacone_wspolnikom=kwota,
         )
 
     # --- wyniki ---
@@ -275,11 +309,12 @@ class SekcjaZakonczenia(QGroupBox):
                 self,
                 "Zakończenie zapisane",
                 "Zakończenie zapisane w dzienniku zdarzeń.\n\n"
-                f"Wklej do config.toml:\n{wynik.do_recznego_wklejenia}\n\n"
+                f"Wklej do config.toml w sekcji [dzialalnosc]:\n{wynik.do_recznego_wklejenia}\n\n"
                 + "\n".join(wynik.konsekwencje),
             )
         elif id_polecenia == _POL_ZAPISZ_SPIS:
             assert isinstance(wynik, WynikSpisu)
+            self._spis_w_toku = None
             QMessageBox.information(
                 self,
                 "Spis zapisany",
@@ -288,8 +323,10 @@ class SekcjaZakonczenia(QGroupBox):
                 f"Podatek należny VAT: {formatuj_kwote(wynik.podatek_vat)} zł.",
             )
         elif id_polecenia == _POL_WYKAZ:
-            assert isinstance(wynik, tuple)
-            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+            assert isinstance(wynik, WykazZakonczenia)
+            QMessageBox.information(
+                self, "Wykaz składników", _tekst_wykazu(wynik.skladniki, wynik.wyplacone_wspolnikom_zl)
+            )
         self._kontekst.wyslij(self._watek, _POL_STAN, polecenia.pobierz_stan_zakonczenia, opis="Stan zakończenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -322,6 +359,8 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         self._watek = watek
         self._miejsce = miejsce
         self._stan: StanPrzeksztalcenia | None = None
+        #: Ostatni spis wysłany do usługi, zanim został przyjęty: po odmowie wraca do dialogu, tak jak w `SekcjaZakonczenia`.
+        self._spis_w_toku: tuple[tuple[str, ...], bool] | None = None
 
         uklad = QVBoxLayout(self)
         self._banner_polaczenia = BannerBezPolaczenia(
@@ -452,11 +491,16 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         )
 
     def _zapisz_spis(self) -> None:
-        dialog = _DialogSpisu(self, tytul="Spis z natury na dzień wpisu przekształcenia")
+        dialog = _DialogSpisu(
+            self,
+            tytul="Spis z natury na dzień wpisu przekształcenia",
+            poprzednie=self._spis_w_toku,
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         wiersze = dialog.wiersze()
         pusty = dialog.spis_pusty()
+        self._spis_w_toku = (wiersze, pusty)
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać spis na dzień wpisu?",
@@ -518,6 +562,7 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             self.zapisano.emit()
         elif id_polecenia == self._id(_POL_PRZ_SPIS):
             assert isinstance(wynik, WynikSpisu)
+            self._spis_w_toku = None
             QMessageBox.information(
                 self,
                 "Spis zapisany",
@@ -527,7 +572,8 @@ class SekcjaPrzeksztalcenia(QGroupBox):
             )
         elif id_polecenia == self._id(_POL_PRZ_WYKAZ):
             assert isinstance(wynik, tuple)
-            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik))
+            # JDG nie ma wspólników, więc wykaz przekształcenia nie niesie kwoty wypłaconej wspólnikom.
+            QMessageBox.information(self, "Wykaz składników", _tekst_wykazu(wynik, None))
         self._kontekst.wyslij(self._watek, self._id(_POL_PRZ_STAN), polecenia.pobierz_stan_przeksztalcenia, opis="Stan przekształcenia.")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -544,16 +590,18 @@ class SekcjaPrzeksztalcenia(QGroupBox):
         pokaz_blad_domenowy(self, wyjatek)
 
 
-def _tekst_wykazu(wiersze: tuple[WierszWykazu, ...]) -> str:
-    """Wykaz jako tekst: jeden składnik w wierszu. Brak składników to zdanie, nie pusta lista."""
-    lista = wiersze
-    if not lista:
-        return "Na dzień zakończenia nie ma składników majątku w ewidencji."
+def _tekst_wykazu(skladniki: tuple[WierszWykazu, ...], wyplacone_wspolnikom_zl: str | None) -> str:
+    """Wykaz jako tekst: jeden składnik w wierszu. Brak składników to zdanie, nie pusta lista. Kwota wypłacona
+    wspólnikom idzie osobno: tylko spółka cywilna ją ma (art. 24 ust. 3a ustawy o PIT), JDG przekazuje `None`."""
     linie = [
         f"{w.lp}. {w.nazwa}; nabycie {w.data_nabycia.isoformat()}; "
         f"wydatki na nabycie {formatuj_kwote(w.wydatki)} zł; wartość początkowa "
         f"{formatuj_kwote(w.wartosc_poczatkowa)} zł; metoda {w.metoda_amortyzacji}; "
         f"odpisy {formatuj_kwote(w.suma_odpisow)} zł; w kosztach {formatuj_kwote(w.zaliczone_do_kosztow)} zł"
-        for w in lista
-    ]
+        for w in skladniki
+    ] or ["Na dzień zakończenia nie ma składników majątku w ewidencji."]
+    if wyplacone_wspolnikom_zl is not None:
+        linie.append(
+            f"Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: {wyplacone_wspolnikom_zl}."
+        )
     return "\n".join(linie)

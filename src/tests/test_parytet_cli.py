@@ -775,6 +775,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
+        # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
+        (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),

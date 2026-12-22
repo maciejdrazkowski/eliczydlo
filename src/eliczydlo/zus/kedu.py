@@ -78,15 +78,15 @@ KOD_UBEZPIECZENIA_ZDROWOTNE = "0510"
 #: Tytuły, przy których składki społeczne z działalności bywają ZEROWE:
 #: 05 10/05 12 — zbieg tytułów (idzie wtedy tylko zdrowotna), 05 40 —
 #: ulga na start (art. 18 ust. 1 ustawy o przedsiębiorcach; od składki
-#: zdrowotnej przedsiębiorca nie jest zwolniony). Przy 05 10/05 12 bez
-#: zbiegu składki są pełne (art. 18 ust. 8 u.s.u.s.), więc generator
+#: zdrowotnej przedsiębiorca nie jest zwolniony), 05 43 — wspólnik przy etacie co najmniej
+#: minimalnym (składki społeczne dobrowolne, art. 9 ust. 1 u.s.u.s.; zdrowotna wspólnika idzie do DRA).
+#: Przy 05 10/05 12 bez zbiegu składki są pełne (art. 18 ust. 8 u.s.u.s.), więc generator
 #: przyjmuje tam zarówno zera, jak i pełne kwoty.
-KODY_MOZNA_ZERO = ("0510", "0512", "0540")
+KODY_MOZNA_ZERO = ("0510", "0512", "0540", "0543")
 #: Tytuły z NIEZEROWYMI składkami społecznymi z definicji, wykazywanymi
-#: w bloku IV i podstawami w bloku X: 05 43 (wspólnik jednoosobowej spółki z o.o. przy wybranym tytule
-#: wspólnika, składki od najniższej podstawy pełnego ZUS), 05 70/05 72 (preferencyjna podstawa, art. 18a
+#: w bloku IV i podstawami w bloku X: 05 70/05 72 (preferencyjna podstawa, art. 18a
 #: u.s.u.s.), 05 90/05 92 (Mały ZUS Plus, art. 18c u.s.u.s.).
-KODY_Z_SKLADNEKAMI = ("0543", "0570", "0572", "0590", "0592")
+KODY_Z_SKLADNEKAMI = ("0570", "0572", "0590", "0592")
 #: Jedyne czterocyfrowe początki kodu, dla których generator buduje DRA.
 KODY_DRA = KODY_MOZNA_ZERO + KODY_Z_SKLADNEKAMI
 

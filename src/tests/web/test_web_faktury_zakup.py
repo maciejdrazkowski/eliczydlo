@@ -589,6 +589,54 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
 
 
 @JDG
+def test_faktura_zagraniczna_niezaplacona_zapisuje_pusta_zaplate_i_obowiazek_z_wykonania(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Znacznik „niezapłacona” bez daty: w bazie data zapłaty NULL, obowiązek VAT z wykonania usługi (art. 19a ust. 1).
+    # Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt; VAT importu 23 % = 178,43 zł, okres VAT 2026-09.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty="", niezaplacona="tak")
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "775.80" in odp.text
+    assert wiersz(
+        ustawienia, "SELECT data_zaplaty, data_obowiazku, podatek_import_pln FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'"
+    ) == (None, "2026-09-08", "178.43")
+
+
+@JDG
+def test_faktura_zagraniczna_bez_daty_i_znacznika_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, data_zaplaty=""))
+
+    assert odp.status_code == 400, odp.text
+    assert "niezapłacona" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
+def test_faktura_zagraniczna_z_data_i_znacznikiem_naraz_to_400_i_brak_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, niezaplacona="tak"))
+
+    assert odp.status_code == 400, odp.text
+    assert "nie oba naraz" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu") == 0
+
+
+@JDG
 def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
@@ -1393,6 +1441,22 @@ def test_kurs_vat_liczy_dzien_obowiazku_z_wykonania_i_zaplaty(
     assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-11-30"}
 
 
+def test_kurs_vat_dostawy_art17_bez_zaplaty_liczy_dzien_dostawy(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Dostawa towaru z art. 17 jeszcze niezapłacona (pusta data i znacznik). Obowiązek przypada w dniu dostawy
+    # 3.12.2026, więc zlecenie kursu idzie na ten dzień (worker NBP szuka kursu z ostatniego dnia roboczego przed nim).
+    dane = {
+        **_dane_kursu(csrf_sesji, cel="vat", data_wykonania="2026-12-03", data_zaplaty=""),
+        "towar_art17": "tak",
+        "niezaplacona": "tak",
+    }
+
+    odp = klient.post("/faktury-zakup/kurs-nbp", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert json.loads(zadania[0][0]) == {"waluta": "EUR", "na_dzien": "2026-12-03"}
+
+
 def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
     """C104#4. Strona pokazuje błąd sprawdzania identyfikatorów zbiorczych z pobrania z KSeF."""
     from eliczydlo.web.podsumowania_zadan import podsumuj
@@ -1637,6 +1701,31 @@ def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
     assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
+@JDG
+def test_szczegoly_pokazuja_nie_dla_reguly_bez_srodka_trwalego(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """E124 critical: reguła z `srodek_trwaly = 0` niesie napis "nie", który w szablonie był prawdą w Jinja, więc
+    zaznaczenie wypadało na "Tak". Teraz zaznacza "Nie" i nie zaznacza "Tak" (reguła bez środka: K_40/K_41 vs K_42/K_43)."""
+    klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "pelne",
+            "proporcja": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa, sprzedawca_nip="1112223344")
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert re.search(r'name="srodek_trwaly" value="nie"[^>]*checked', html)
+    assert not re.search(r'name="srodek_trwaly" value="tak"[^>]*checked', html)
+
+
 @pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
@@ -1873,16 +1962,17 @@ def test_szczegoly_nie_zaznaczaja_prawa_do_odliczenia(
 
 
 @JDG
-def test_formularz_zagraniczny_mowi_gdzie_wpisac_adres_przy_art17(
+def test_formularz_zagraniczny_mowi_co_dzieje_sie_z_adresem_przy_art17(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """Usługa odmawia adresu dostawcy przy dostawie towaru z art. 17, więc etykieta pola mówi, że przy takiej dostawie
-    pole zostaje puste i gdzie adres wpisać. Bez tego zdania użytkownik trafiał na odmowę bez wyjaśnienia."""
+    """Usługa przyjmuje adres dostawcy przy dostawie towaru z art. 17 i zapisuje go w fakturze, więc etykieta pola
+    nie może kazać zostawić go pustym."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
 
     tekst = klient.get("/faktury-zakup?rok=2026").text
 
-    assert "Przy dostawie towaru art. 17 zostaw puste: adres wpisz niżej, po zapisie faktury." in tekst
+    assert "przy art. 17 idzie do faktury" in tekst
+    assert "Przy dostawie towaru art. 17 zostaw puste" not in tekst
 
 
 @JDG

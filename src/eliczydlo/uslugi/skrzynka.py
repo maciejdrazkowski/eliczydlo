@@ -2172,10 +2172,7 @@ def _forma_zeznania(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) 
     początku działalności, gdy ten jest późniejszy). `None`, gdy profilu nie ma: wtedy nie ma pozycji
     zeznania, a `uwaga_terminow` mówi dlaczego."""
     rok = terminarz_model.rok_zeznania_nastepnego(dzisiaj)
-    profil = podatki_profil.na_dzien_albo_brak(
-        conn, podatki_profil.dni_okresu(f"{rok}-01", cfg.data_rozpoczecia)[0]
-    )
-    return profil.forma_opodatkowania if profil is not None else None
+    return podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
 
 
 #: Naprawa braku profilu podatkowego: zapis profilu z formą. Wspólna dla braku zeznania i wpłat.
@@ -5630,6 +5627,44 @@ def _pozycje_kursow_zakupu(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, .
     )
 
 
+def _pozycje_kursow_sprzedazy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Faktura sprzedaży w walucie obcej bez kursu KPiR: usługa okresowa wystawiona przed końcem okresu. Kurs
+    NBP z dnia przed końcem okresu wchodzi do faktury po tym dniu (`kurs uzupelnij --sprzedaz`), a dopiero wtedy
+    powstaje wpis w KPiR. Do tego czasu pozycja przypomina, że KPiR czeka."""
+    poprzednie = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        wiersze = conn.execute(
+            "SELECT id, numer, nabywca_nazwa, waluta, brutto FROM faktura_sprzedazy "
+            "WHERE waluta <> 'PLN' AND kurs_pit_nbp IS NULL AND seria <> 'ZAL' "
+            "AND status IN ('wyslana', 'przyjeta', 'offline') ORDER BY data_wystawienia, id"
+        ).fetchall()
+    finally:
+        conn.row_factory = poprzednie
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kurs:sprzedaz-bez-kursu:{w['id']}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul="Faktura sprzedaży w walucie bez kursu KPiR",
+            zdanie=(
+                f"Faktura sprzedaży {w['numer']} ({w['nabywca_nazwa'] or 'bez nazwy'}, "
+                f"{w['brutto']} {w['waluta']}) nie ma kursu KPiR: to usługa okresowa wystawiona przed końcem okresu. "
+                "Kurs NBP z dnia przed końcem okresu wpisuje się po tym dniu, a wpis do KPiR powstanie dopiero z kursem."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="Faktury sprzedaży",
+            cel_nawigacji="Faktury sprzedaży",
+            naprawa=(
+                f"python -m eliczydlo kurs uzupelnij --sprzedaz --faktura {w['id']} --z-nbp, "
+                f"potem python -m eliczydlo faktury dokoncz-ksiegowanie --faktura {w['id']}"
+            ),
+        )
+        for w in wiersze
+    )
+
+
 def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zakup powyżej progu art. 22d ust. 1 PIT, oznaczony jako środek trwały,
     bez powiązanego środka i bez decyzji „to nie środek”. Jego koszt w KPiR
@@ -6402,13 +6437,6 @@ def _pozycje_formy_opodatkowania(
     )
 
 
-def _forma_na_1_stycznia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str | None:
-    """Forma z profilu na 1 stycznia `rok`, a gdy działalność zaczęła się później, na jej dzień
-    rozpoczęcia. `None`, gdy profilu nie ma."""
-    profil = _profil_okresu(cfg, conn, f"{rok}-01")
-    return profil.forma_opodatkowania if profil is not None else None
-
-
 def _forma_na_koniec_roku(conn: sqlite3.Connection, rok: int) -> str | None:
     """Forma z profilu na 31 grudnia `rok` albo `None`, gdy profilu nie ma."""
     profil = podatki_profil.na_dzien_albo_brak(conn, date(rok, 12, 31))
@@ -6420,7 +6448,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
     poprzedniego innej formy albo go nie ma. Wybór z art. 9 ust. 1 ustawy o ryczałcie obowiązuje w
     kolejnych latach (art. 9 ust. 1b), więc w następnych latach na ryczałcie oświadczenia już nie ma."""
     return (
-        _forma_na_1_stycznia(cfg, conn, rok) == "ryczalt"
+        podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia) == "ryczalt"
         and _forma_na_koniec_roku(conn, rok - 1) != "ryczalt"
     )
 
@@ -6428,7 +6456,7 @@ def _wejscie_na_ryczalt(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -
 def _wyjscie_z_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> bool:
     """Ryczałt kończy się w `rok`: profil na 1 stycznia to inna forma, a na koniec roku poprzedniego
     był ryczałt. Wtedy rezygnacja z ryczałtu i wybór formy liniowej mają ten sam termin."""
-    forma = _forma_na_1_stycznia(cfg, conn, rok)
+    forma = podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
     return forma is not None and forma != "ryczalt" and _forma_na_koniec_roku(conn, rok - 1) == "ryczalt"
 
 
@@ -7048,6 +7076,7 @@ def skrzynka_pracy(
         ("Biała lista", lambda: _pozycje_bialej_listy(conn)),
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
+        ("Kursy sprzedaży", lambda: _pozycje_kursow_sprzedazy(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
         ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),

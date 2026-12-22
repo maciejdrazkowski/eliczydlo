@@ -46,6 +46,7 @@ from eliczydlo.gui.screens.zamkniecia import EkranZamkniecia
 from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR
 from eliczydlo.jpk.st import WynikGeneracjiST
 from eliczydlo.jpk.v7m import WynikGeneracji
+from eliczydlo.kpir.model import CiaglaoscRemanentow
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji
 from eliczydlo.uslugi.jpk import WynikWysylkiIZapisu
@@ -175,9 +176,21 @@ def _jpk_st(qtbot, cfg, watek, tmp, _komunikaty, _mp):
     st = _plik(tmp, "JPK_ST-2026.xml")
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_GENERUJ_ST,
-        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2])),
+        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2]), ostrzezenia=()),
     )
     return ekran._etykieta_st.text(), [st]
+
+
+def _ciaglosc_pierwszy_rok() -> CiaglaoscRemanentow:
+    # Rok bez poprzednika: komunikat nie dopisuje zdania o ciągłości, a pola są prawdziwe, nie atrapą.
+    return CiaglaoscRemanentow(
+        stan="pierwszy_rok",
+        rok=2026,
+        rok_poprzedni=2025,
+        remanent_poczatkowy=None,
+        remanent_koncowy_poprzedni=None,
+        roznica=None,
+    )
 
 
 def _zamkniecia(rodzaj: str) -> Scenariusz:
@@ -188,9 +201,13 @@ def _zamkniecia(rodzaj: str) -> Scenariusz:
         if rodzaj == "miesiac":
             ekran._pokaz_wynik_zamkniecia_miesiaca(pliki)
         elif rodzaj == "poczatkowy":
-            ekran._pokaz_wynik_remanentu_poczatkowego(_wynik(WynikRemanentu, wpis_id=1, eksport=pliki))
+            ekran._pokaz_wynik_remanentu_poczatkowego(
+                _wynik(WynikRemanentu, wpis_id=1, eksport=pliki, ciaglosc=_ciaglosc_pierwszy_rok())
+            )
         else:
-            ekran._pokaz_wynik_remanentu_koncowego(_wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=pliki))
+            ekran._pokaz_wynik_remanentu_koncowego(
+                _wynik(WynikRemanentuKoncowego, remanent_id=2, eksport=pliki, ciaglosc=_ciaglosc_pierwszy_rok())
+            )
         return komunikaty[-1], pliki
 
     return _scenariusz
@@ -216,7 +233,8 @@ def _zbycie_srodka(qtbot, cfg, watek, tmp, komunikaty, _mp):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     pliki = [_plik(tmp, "kpir-st.csv"), _plik(tmp, "audyt-st.csv")]
-    ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=SimpleNamespace(kpir_wpis_id=3), eksport=pliki))
+    zbycie = SimpleNamespace(kpir_wpis_id=3, wylaczenie_id=None, koszt_pominiety_powod=None)
+    ekran._pokaz_wynik_zbycia(_wynik(WynikZbyciaSkladnika, zbycie=zbycie, eksport=pliki))
     return komunikaty[-1], pliki
 
 
