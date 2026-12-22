@@ -1436,6 +1436,64 @@ def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     assert [tuple(w) for w in wiersze] == [("1300.00", "text")]
 
 
+def test_licznik_preferencji_od_rozpoczecia_dzialalnosci(tmp_path: Path):
+    """05 10 od 1.01.2026 do 30.06.2026, potem 05 70 od 1.07.2026 z ulgą liczoną od rozpoczęcia działalności
+    (art. 18a ust. 1 u.s.u.s.). Licznik idzie od 1.01.2026: lipiec 2026 to miesiąc 7, grudzień 2027 to 24, a styczeń 2028
+    to 25, czyli poza limitem 24 miesięcy. Podstawa 1 485,00 zł = 30% minimalnego 2027."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 6, 30))
+    oid = _okres(conn, uid, "05 70 00", od=date(2026, 7, 1), podstawa="1485.00")
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2026, 7, 1)) == 7
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2027, 12, 1)) == 24
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2028, 1, 1)) == 25
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-12")
+    conn.close()
+    assert grudzien.podstawa == Decimal("1485.00")
+
+
+def test_licznik_preferencji_po_uldze_na_start_zaczyna_sie_od_pierwszego_05_70(tmp_path: Path):
+    """05 40 z ulgą na start od 1.01.2026 do 30.06.2026, potem 05 10 od 1.07.2026 do 31.12.2026, potem 05 70 z ulgą
+    od 1.01.2027. Po uldze na start licznik składek preferencyjnych idzie od pierwszego 05 70 (art. 18aa ust. 1 i 3 u.s.u.s.):
+    styczeń 2027 to miesiąc 1, grudzień 2028 to 24."""
+    conn, uid = _baza(tmp_path)
+    start = _okres(conn, uid, "05 40 00", od=date(2026, 1, 1), do=date(2026, 6, 30))
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=start,
+        rodzaj="ulga_na_start",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 6, 30),
+        podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 1), do=date(2026, 12, 31))
+    oid = _okres(conn, uid, "05 70 00", od=date(2027, 1, 1), podstawa="1485.00")
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2027, 1, 1)) == 1
+    assert skladki_spoleczne._numer_preferencji(conn, oid, date(2028, 12, 1)) == 24
+    conn.close()
+
+
 def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path):
     """Licznik z kartoteki (art. 18a ust. 1 u.s.u.s.): ulga od 1.01.2025 obejmuje miesiące 1 do 24, czyli
     do grudnia 2026 włącznie. Miesiąc 25 to styczeń 2027 i odmowa przed liczeniem kwot. Podstawa

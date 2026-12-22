@@ -925,7 +925,7 @@ def _numer_preferencji(conn: sqlite3.Connection, okres_id: int, miesiac: date) -
     swojej ciągłej działalności, więc minimum z tych ulg istnieje."""
     _, _, ciagla = podatki_ubezpieczenie.ciagla_dzialalnosc(conn, okres_id)
     poczatek = min(
-        wpis.obowiazuje_od
+        wpis.poczatek_liczenia
         for okres_ciagly in ciagla
         for wpis in podatki_ubezpieczenie.ulgi_okresu(conn, okres_ciagly)
         if wpis.rodzaj == "preferencyjne_skladki"
@@ -1470,9 +1470,9 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
             ulgi_ciagle = [w for okres_id in ciagla for w in podatki_ubezpieczenie.ulgi_okresu(conn, okres_id)]
             for wpis in ulgi_ciagle:
                 if wpis.rodzaj == "preferencyjne_skladki" and (
-                    poczatek_preferencji is None or wpis.obowiazuje_od < poczatek_preferencji
+                    poczatek_preferencji is None or wpis.poczatek_liczenia < poczatek_preferencji
                 ):
-                    poczatek_preferencji = wpis.obowiazuje_od
+                    poczatek_preferencji = wpis.poczatek_liczenia
         assert poczatek_preferencji is not None
         numer = _miesiac_preferencji(poczatek_preferencji, poczatek)
         if numer > PREFERENCJA_MIESIECY:

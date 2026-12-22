@@ -2891,6 +2891,7 @@ def zapisz_ulge_skladkowa(
             obowiazuje_do=obowiazuje_do,
             podstawa_prawna=podstawa_prawna,
             byly_pracodawca=byly_pracodawca,
+            data_rozpoczecia=cfg.data_rozpoczecia,
         )
         dziennik.zapisz(
             conn,

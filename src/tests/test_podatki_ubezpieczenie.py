@@ -822,6 +822,140 @@ def test_05_70_05_10_i_05_70_po_2028_odmawia_z_powodu_60_miesiecy(tmp_path, conn
     assert ub.ulgi_okresu(conn, oid) == ()
 
 
+@pytest.mark.parametrize(
+    ("do", "przechodzi"),
+    [(date(2027, 12, 31), True), (date(2028, 1, 31), False)],
+)
+def test_preferencje_po_05_10_licza_24_miesiace_od_rozpoczecia_dzialalnosci(tmp_path, conn, do, przechodzi):
+    """05 10 od 1.01.2026 do 30.06.2026, potem 05 70 od 1.07.2026: to jedna działalność od 1.01.2026. Licznik 24
+    miesięcy idzie od tego dnia (miesiąc 1 to sty 2026, miesiąc 24 to gru 2027): ulga do 31.12.2027 przechodzi, do
+    31.01.2028 odmawia limitem (sty 2028 to miesiąc 25). Przed poprawką okres 05 10 był odmową 60 miesięcy."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 7, 1), kod_tytulu="05 70 00")
+    wpis = dict(
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=do,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    if przechodzi:
+        ub.zapisz_ulge(conn, **wpis)
+        ulga = ub.ulgi_okresu(conn, oid)[0]
+        assert ulga.liczona_od == date(2026, 1, 1)
+        assert ulga.poczatek_liczenia == date(2026, 1, 1)
+    else:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            ub.zapisz_ulge(conn, **wpis)
+        assert blad.value.kod == "podatki.preferencja_24_miesiace"
+        assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_po_05_10_dluzej_niz_24_miesiace_odmawiaja_limitem(tmp_path, conn):
+    """05 10 od 1.01.2026 do 31.12.2028, potem 05 70 od 1.01.2029. Licznik idzie od 1.01.2026, więc 2029 to już po 24
+    miesiącach: odmowa limitem, a nie z powodu przerwy."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2028, 12, 31), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2029, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2029, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+            data_rozpoczecia=date(2026, 1, 1),
+        )
+    assert blad.value.kod == "podatki.preferencja_24_miesiace"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_ulga_na_start_po_05_10_tej_samej_dzialalnosci_odmawia(tmp_path, conn):
+    """05 10 od 1.01.2026 do 30.06.2026, potem 05 40 z ulgą na start od 1.07.2026: to ta sama działalność, a ulga
+    przysługuje tylko na jej początku (art. 18 ust. 1 ustawy Prawo przedsiębiorców). Z datą rozpoczęcia kod
+    `ulga_po_dzialalnosci`. Bez daty program nie wie, czy to ta sama działalność, więc odmawia jak dotąd, z dopiskiem."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 7, 1), obowiazuje_do=date(2026, 12, 31), kod_tytulu="05 40 00")
+    wpis = dict(
+        okres_ubezpieczenia_id=oid,
+        rodzaj="ulga_na_start",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as z_data:
+        ub.zapisz_ulge(conn, **wpis, data_rozpoczecia=date(2026, 1, 1))
+    assert z_data.value.kod == "podatki.ulga_po_dzialalnosci"
+
+    with pytest.raises(NieprawidloweDaneError) as bez_daty:
+        ub.zapisz_ulge(conn, **wpis)
+    assert bez_daty.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert "daty rozpoczęcia działalności" in str(bez_daty.value)
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
+def test_preferencje_po_uldze_na_start_nie_maja_liczona_od(tmp_path, conn):
+    """Ulga na start 05 40 od 1.01.2026 (6 miesięcy), potem 05 70 od 1.07.2026. Licznik składek preferencyjnych idzie
+    od własnego początku, a nie od rozpoczęcia działalności (art. 18aa ust. 1 i 3 u.s.u.s.), więc `liczona_od` zostaje puste."""
+    uid = _osoba(conn)
+    oid_start = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), kod_tytulu="05 40 00")
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid_start,
+        rodzaj="ulga_na_start",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 6, 30),
+        podstawa_prawna="art. 18 ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 7, 1), kod_tytulu="05 70 00")
+    ub.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+        data_rozpoczecia=date(2026, 1, 1),
+    )
+    ulga = ub.ulgi_okresu(conn, oid)[0]
+    assert ulga.liczona_od is None
+    assert ulga.poczatek_liczenia == date(2026, 7, 1)
+
+
+def test_preferencje_po_dzialalnosci_sprzed_rozpoczecia_odmawiaja_60_miesiecy(tmp_path, conn):
+    """Poprzednia działalność (05 10) skończyła się 31.12.2025, a nowa zaczyna się 1.01.2026: to inna działalność,
+    więc 60 miesięcy liczy się jak dotąd i odmowa zostaje."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2019, 1, 1), obowiazuje_do=date(2025, 12, 31), kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu="05 70 00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zapisz_ulge(
+            conn,
+            okres_ubezpieczenia_id=oid,
+            rodzaj="preferencyjne_skladki",
+            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_do=None,
+            podstawa_prawna="art. 18a ust. 1",
+            byly_pracodawca=False,
+            data_rozpoczecia=date(2026, 1, 1),
+        )
+    assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+    assert ub.ulgi_okresu(conn, oid) == ()
+
+
 def test_granica_60_miesiecy_ulga_na_start_liczy_od_dnia(tmp_path, conn):
     """05 10 od 1.01.2019 do 10.01.2021, nowy start 15.01.2026 z ulgą na start do 31.07.2026. Od dnia 10.01.2021
     upłynęło 60 miesięcy przed 15.01.2026 (od 10.01.2026), więc ulga przechodzi. Przed poprawką liczenie pełnymi
