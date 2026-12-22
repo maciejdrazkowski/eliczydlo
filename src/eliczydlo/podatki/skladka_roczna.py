@@ -249,6 +249,7 @@ def skladki_miesieczne(
     miesiac_startowy: str,
     dzis: date,
     data_zakonczenia: date | None = None,
+    do_miesiaca: str | None = None,
 ) -> tuple[SkladkaMiesieczna, ...]:
     """Składki należne za miesiące roku składkowego, od `miesiac_startowy`.
 
@@ -259,10 +260,16 @@ def skladki_miesieczne(
     Miesiące po miesiącu zakończenia działalności (`data_zakonczenia` z configu) są pomijane z tego
     samego powodu: tytuł ustał, więc składki za nie nie ma.
 
+    `do_miesiaca` ogranicza wynik do miesięcy do tego włącznie. Miesiące późniejsze nie są liczone
+    wcale, więc odmowa za przyszły miesiąc (brak tytułu jeszcze wpisanego) nie blokuje miesięcy
+    wcześniejszych. Bez niego liczy cały rok składkowy.
+
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
     miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
+    if do_miesiaca is not None:
+        miesiac_koncowy = min(miesiac_koncowy, do_miesiaca)
     objete = [
         m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
     ]

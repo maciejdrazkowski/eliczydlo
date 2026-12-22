@@ -11,8 +11,10 @@ import pytest
 
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
@@ -209,6 +211,71 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
 
     with pytest.raises(KonfiguracjaError, match="2026-01"):
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
+
+
+def test_dane_skladki_zdrowotnej_kafel_odejmuje_wplacone_za_miesiac(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    naleznosc = _naleznosc_w_tabeli(cfg, conn, "2026-08")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("200.00"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    # Kafel i wiersz tabeli za ten miesiąc mają pokazywać to samo: należna minus wpłacona.
+    wiersz = next(w for w in dane.miesiace if w.miesiac == "2026-08")
+    assert dane.skladka_do_zaplaty_dec == naleznosc - Decimal("200.00")
+    assert dane.skladka_do_zaplaty_dec == wiersz.do_zaplaty_dec
+    assert dane.skladka_do_zaplaty == formatuj_kwote(naleznosc - Decimal("200.00")) + " zł"
+
+
+def test_dane_skladki_zdrowotnej_kafel_nie_schodzi_ponizej_zera(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    naleznosc = _naleznosc_w_tabeli(cfg, conn, "2026-08")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=naleznosc + Decimal("50.00"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert dane.skladka_do_zaplaty_dec == Decimal("0")
+    assert dane.skladka_do_zaplaty == "0,00 zł"
+
+
+def test_dane_skladki_zdrowotnej_odmowa_za_przyszly_miesiac_nie_blokuje_karty(tmp_path, conn, monkeypatch):
+    """Brak tytułu za wrzesień (jeszcze nie wpisany) nie odbiera karty za sierpień: karta liczy tylko do
+    swojego miesiąca. Przed poprawką cały rok składkowy był liczony i odmowa wracała jako wyjątek."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    oryginalna = deklaracja.skladka_za_miesiac_wg_profilu
+
+    def odmowa_od_wrzesnia(conn_, miesiac, **kwargs):
+        if miesiac > "2026-08":
+            raise PodatkiError("Brak tytułu za przyszły miesiąc.", kod="test.brak_tytulu")
+        return oryginalna(conn_, miesiac, **kwargs)
+
+    monkeypatch.setattr(deklaracja, "skladka_za_miesiac_wg_profilu", odmowa_od_wrzesnia)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    # Od rozpoczęcia działalności (lipiec 2026) do sierpnia włącznie, malejąco.
+    assert [w.miesiac for w in dane.miesiace] == ["2026-08", "2026-07"]
+
+
+def _naleznosc_w_tabeli(cfg, conn, miesiac: str) -> Decimal:
+    """Składka należna za `miesiac` z tabeli miesiąc po miesiącu (osobna ścieżka od kafla)."""
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, miesiac)
+    return next(w for w in dane.miesiace if w.miesiac == miesiac).skladka_nalezna_dec
 
 
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):

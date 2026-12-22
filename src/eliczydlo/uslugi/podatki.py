@@ -1243,7 +1243,7 @@ class DaneSkladkiZdrowotnej:
     dra_termin_zlozenia: str
     wplaty: tuple[WierszWplaty, ...]
     miesiace: tuple[WierszMiesiacaSkladki, ...]
-    #: `skladka_do_zaplaty` jako `Decimal`.
+    #: `skladka_do_zaplaty` jako `Decimal`: należna za miesiąc minus wpłacona za ten miesiąc, nie mniej niż 0.
     skladka_do_zaplaty_dec: Decimal | None = None
 
 
@@ -1294,6 +1294,7 @@ def dane_skladki_zdrowotnej(
         miesiac_startowy=miesiac_startowy,
         dzis=dzisiaj,
         data_zakonczenia=cfg.data_zakonczenia,
+        do_miesiaca=miesiac,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
     # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
@@ -1368,8 +1369,6 @@ def dane_skladki_zdrowotnej(
     wiersze: list[WierszMiesiacaSkladki] = []
     sumy_po_latach: dict[int, dict[str, Decimal]] = {}
     for m in wszystkie_miesiace:
-        if m.miesiac > miesiac:
-            continue
         rok_m = int(m.miesiac[:4])
         if rok_m not in sumy_po_latach:
             sumy_po_latach[rok_m] = wplaty.sumy_po_okresach(
@@ -1400,10 +1399,12 @@ def dane_skladki_zdrowotnej(
     wiersze.reverse()
 
     ewidencja = dane_ewidencji_wplat(cfg, conn, rok, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    # Kafel „do zapłaty” pokazuje to samo, co wiersz tabeli za `miesiac`: należna minus wpłacona.
+    do_zaplaty_miesiac = max(wynik.skladka_zdrowotna - wplacono_miesiac, Decimal("0"))
 
     return DaneSkladkiZdrowotnej(
         miesiac=miesiac,
-        skladka_do_zaplaty=f"{formatuj_kwote(wynik.skladka_zdrowotna)} zł",
+        skladka_do_zaplaty=f"{formatuj_kwote(do_zaplaty_miesiac)} zł",
         termin_platnosci=termin.isoformat(),
         status_platnosci=status,
         wyliczenie=wyliczenie,
@@ -1421,7 +1422,7 @@ def dane_skladki_zdrowotnej(
         dra_termin_zlozenia=termin.isoformat(),
         wplaty=ewidencja.pozycje,
         miesiace=tuple(wiersze),
-        skladka_do_zaplaty_dec=wynik.skladka_zdrowotna,
+        skladka_do_zaplaty_dec=do_zaplaty_miesiac,
         status_z_flaga=_status_z_flaga(status, termin, dzisiaj),
     )
 
