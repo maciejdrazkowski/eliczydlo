@@ -1347,10 +1347,9 @@ def test_rozdzielona_zaplata_znika_z_listy_do_przejrzenia(qtbot, tmp_path, pomos
         watek.wait()
 
 
-def test_odmowa_mpp_przy_rozdziale_pyta_i_ponawia_z_odpowiedzia(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Odmowa `bank.mpp_brak_odpowiedzi` otwiera pytanie o MPP, a odpowiedź idzie w ponowionym rozdziale jako
-    `zaplata_mpp`. Pierwsze wysłanie nie ma odpowiedzi (`None`), a nie wartości domyślnej."""
-    from eliczydlo.bledy import BankError
+def _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch) -> list[dict[str, object]]:
+    """Usługa rozdziału jak domena: bez odpowiedzi o MPP odmawia, z odpowiedzią wraca bez zapisu (test nie dotyka
+    bazy). Zwraca listę wywołań, żeby test liczył, ile razy okno wysłało rozdział."""
     from eliczydlo.gui import polecenia as gui_polecenia
 
     przekazane: list[dict[str, object]] = []
@@ -1363,37 +1362,108 @@ def test_odmowa_mpp_przy_rozdziale_pyta_i_ponawia_z_odpowiedzia(qtbot, tmp_path,
 
     monkeypatch.setattr(gui_polecenia, "rozdziel_zaplate_zakupu", _zapamietaj)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
-    monkeypatch.setattr(EkranBank, "_zapytaj_o_mpp_rozdzialu", lambda self, tekst: True)
+    return przekazane
+
+
+def _pytanie_o_mpp_z_przyciskiem(monkeypatch, tekst_przycisku: str) -> None:
+    """Pytanie o MPP bez pętli zdarzeń: `exec` od razu wraca, a `clickedButton` zwraca przycisk o tym napisie, jak po
+    kliknięciu właściciela. Przyciski tworzy prawdziwe `_zapytaj_o_mpp_rozdzialu`."""
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(przycisk for przycisk in self.buttons() if przycisk.text() == tekst_przycisku),
+    )
+
+
+def _liczba_przydzialow_zakupu(tmp_path) -> int:
+    polaczenie = db.polacz(tmp_path / "test.db")
+    try:
+        return polaczenie.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0]
+    finally:
+        polaczenie.close()
+
+
+@pytest.mark.parametrize(
+    ("tekst_przycisku", "oczekiwana"),
+    [("Tak, w MPP", True), ("Nie, zwykłym przelewem", False)],
+)
+def test_odmowa_mpp_przy_rozdziale_pyta_i_ponawia_z_odpowiedzia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, tekst_przycisku, oczekiwana
+):
+    """Odmowa `bank.mpp_brak_odpowiedzi` otwiera prawdziwe pytanie o MPP, a wybrany przycisk idzie w ponowionym
+    rozdziale jako `zaplata_mpp`. Pierwsze wysłanie nie ma odpowiedzi (`None`), a nie wartości domyślnej. Od kliknięcia
+    „Rozdziel” ekran jest zajęty, a po odpowiedzi zasłona zdejmuje się dopiero po zapisie."""
+    przekazane = _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch)
+    _pytanie_o_mpp_z_przyciskiem(monkeypatch, tekst_przycisku)
     monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("7:500,00", True))
     ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
     try:
-        ekran._rozdziel_zakupu()
+        ekran._przycisk_rozdziel_zakupu.click()
 
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_rozdziel_zakupu.isEnabled()
         qtbot.waitUntil(lambda: len(przekazane) == 2, timeout=5000)
+        qtbot.waitUntil(lambda: not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
         assert przekazane[0]["zaplata_mpp"] is None
-        assert przekazane[1]["zaplata_mpp"] is True
+        assert przekazane[1]["zaplata_mpp"] is oczekiwana
         assert przekazane[1]["przydzialy"] == [(7, "500,00")]
     finally:
         watek.zatrzymaj()
         watek.wait()
 
 
-def test_odmowa_cofnij_brak_wraca_do_okna_i_nie_blokuje_ekranu(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """`bank.cofnij_brak` jest w routerze błędów: odmowa domeny trafia do okna, a nie zostaje bez obsługi."""
-    from eliczydlo.bledy import BankError
+def test_odmowa_mpp_anuluj_wysyla_raz_bez_zapisu_i_odblokowuje_ekran(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w pytaniu o MPP: jedno wywołanie usługi bez odpowiedzi, zero przydziałów w bazie, a ekran wraca do pracy
+    (zasłona zdjęta, „Rozdziel” i „Dopasuj” znów włączone). Bez odpowiedzi rozdział nie idzie drugi raz."""
     from eliczydlo.gui.screens import bank as gui_bank
 
-    pokazane: list[BaseException] = []
+    przekazane = _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch)
+    pokazane: list[BankError] = []
     monkeypatch.setattr(gui_bank, "pokaz_blad_domenowy", lambda okno, wyjatek: pokazane.append(wyjatek))
+    _pytanie_o_mpp_z_przyciskiem(monkeypatch, "Anuluj")
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("7:500,00", True))
     ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
     try:
-        monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda id_polecenia: True)
+        ekran._przycisk_rozdziel_zakupu.click()
 
-        watek.router_bledow.obsluz(
-            gui_bank._POL_COFNIJ_BRAK, BankError("Brak rozstrzygnięcia.", kod="bank.brak_dopasowania_nie_ma")
-        )
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_rozdziel_zakupu.isEnabled()
+        qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
 
-        assert len(pokazane) == 1
+        assert len(przekazane) == 1
+        assert przekazane[0]["zaplata_mpp"] is None
+        assert pokazane[0].kod == "bank.mpp_brak_odpowiedzi"
+        assert not ekran._zaslona.isVisibleTo(ekran)
+        assert ekran._przycisk_rozdziel_zakupu.isEnabled()
+        assert ekran._przycisk_dopasuj.isEnabled()
+        assert _liczba_przydzialow_zakupu(tmp_path) == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_cofnij_brak_odblokowuje_ekran_i_pokazuje_powod(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Kliknięcie „Cofnij „brak dopasowania”” na pozycji bez takiego rozstrzygnięcia: prawdziwa domena odmawia,
+    okno pokazuje powód. Ekran jest zajęty od kliknięcia i odblokowany po odmowie."""
+    from eliczydlo.gui.screens import bank as gui_bank
+
+    pokazane: list[BankError] = []
+    monkeypatch.setattr(gui_bank, "pokaz_blad_domenowy", lambda okno, wyjatek: pokazane.append(wyjatek))
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (1, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._przycisk_cofnij_brak.click()
+
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_dopasuj.isEnabled()
+        qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+
+        assert pokazane[0].kod == "bank.brak_dopasowania_nie_ma"
+        assert not ekran._zaslona.isVisibleTo(ekran)
+        assert ekran._przycisk_dopasuj.isEnabled()
+        assert ekran._przycisk_rozdziel_zakupu.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()
