@@ -264,7 +264,12 @@ def test_stawka_cit_w_roku_wpisu_i_nastepnym_to_19_procent(tmp_path, conn: sqlit
 
     for dzien in (date(2027, 9, 30), date(2028, 3, 31)):
         stawka = podatki_cit.stawka_cit(
-            conn, okres=okres, karta=_karta_maly(), na_dzien=dzien, poczatek_dzialalnosci=WPIS
+            conn,
+            okres=okres,
+            karta=_karta_maly(),
+            na_dzien=dzien,
+            poczatek_dzialalnosci=WPIS,
+            zaliczka=True,
         )
         assert stawka == Decimal("0.19")
         assert stawka == rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
@@ -281,6 +286,7 @@ def test_stawka_cit_od_2029_bez_potwierdzenia_to_odmowa(tmp_path, conn: sqlite3.
             karta=_karta_maly(),
             na_dzien=date(2029, 3, 31),
             poczatek_dzialalnosci=WPIS,
+            zaliczka=True,
         )
     assert blad.value.kod == "podatki.cit_brak_potwierdzenia_stawki"
 

@@ -295,3 +295,31 @@ def test_rozpoczynajacy_9_procent_bez_wylaczen_a_z_ust_1a_19_procent(spolka):
 
     potwierdz_stawke_cit_testowo(conn, okres_id, ust_1a=True)
     assert uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03").stawka == Decimal("0.19")
+
+
+def test_zaliczka_limit_nie_skaluje_sie_do_dlugosci_okresu(spolka):
+    """Okres 1.01–30.06.2027 (6 miesięcy), kurs 4,3000.
+
+    Rozliczenie roczne (art. 19 ust. 1 pkt 2 lit. b): 1/12 × 2 000 000 euro × 6 = 1 000 000 euro × 4,3
+    = 4 300 000 zł. Zaliczka za marzec (art. 25 ust. 1g): 2 000 000 euro × 4,3 = 8 600 000 zł, bez skalowania.
+    Przychód do 31.03.2027: 5 000 000 zł sprzedaży i kilka tysięcy zł z fixture. To ponad 4 300 000 zł,
+    ale poniżej 8 600 000 zł: zaliczka za marzec 9%, rozliczenie roczne 19%.
+    """
+    cfg, conn, okres_id, _ = spolka
+    potwierdz_stawke_cit_testowo(conn, okres_id, kurs="4.3000")
+    _dopisz_przychod(conn, date(2027, 3, 15), Decimal("5000000"))
+    okres = dataclasses.replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 6, 30))
+
+    zaliczka = podatki_cit.zaliczka(conn, okres=okres, miesiac="2027-03", poczatek_dzialalnosci=date(2027, 1, 1))
+    assert zaliczka.stawka == Decimal("0.09")
+
+    karta = podatki_cit.profil(conn, date(2027, 6, 30))
+    stawka_roczna = podatki_cit.stawka_cit(
+        conn,
+        okres=okres,
+        karta=karta,
+        na_dzien=date(2027, 6, 30),
+        poczatek_dzialalnosci=date(2027, 1, 1),
+        zaliczka=False,
+    )
+    assert stawka_roczna == Decimal("0.19")

@@ -1130,6 +1130,14 @@ def limit_przychodow_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
     return przelicz_euro(limit_euro, kurs)
 
 
+def limit_zaliczki_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
+    """Limit przychodów dla zaliczki za miesiąc z art. 25 ust. 1g: 2 000 000 euro przeliczone kursem z
+    pierwszego dnia roboczego roku, BEZ skalowania. Skalowanie 1/12 z art. 19 ust. 1 pkt 2 lit. b dotyczy
+    rozliczenia rocznego; zaliczki mają próg w pełnej kwocie także w roku krótszym albo dłuższym niż 12 miesięcy."""
+    limit_euro = rejestr_regul.wartosc(rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO, okres.data_od)
+    return przelicz_euro(limit_euro, kurs)
+
+
 def przychod_narastajaco(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
@@ -1503,8 +1511,12 @@ def stawka_cit(
     karta: ProfilCit,
     na_dzien: date,
     poczatek_dzialalnosci: date | None,
+    zaliczka: bool,
 ) -> Decimal:
     """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
+
+    `zaliczka=True` to zaliczka za miesiąc (art. 25 ust. 1g), limit bez skalowania. `zaliczka=False` to
+    rozliczenie roczne (art. 19 ust. 1 pkt 2), limit skalowany do długości okresu.
 
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
@@ -1550,7 +1562,10 @@ def stawka_cit(
             "który wskazuje art. 19 ust. 1 pkt 2 lit. a. Potwierdź warunki ponownie.",
             kod="podatki.cit_kurs_nie_z_dnia_przepisu",
         )
-    limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
+    if zaliczka:
+        limit = limit_zaliczki_zl(okres, kurs=potwierdzenie.kurs)
+    else:
+        limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
     przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
     if przychod <= limit:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
@@ -1737,6 +1752,7 @@ def zaliczka(
         karta=karta,
         na_dzien=na_dzien,
         poczatek_dzialalnosci=poczatek_dzialalnosci,
+        zaliczka=True,
     )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
@@ -1872,6 +1888,7 @@ def ewidencja_roczna(
         karta=karta,
         na_dzien=okres.data_do,
         poczatek_dzialalnosci=poczatek_dzialalnosci,
+        zaliczka=False,
     )
     dochod = dochod_podatkowy(conn, okres=okres)
     dochod.sprawdz()
