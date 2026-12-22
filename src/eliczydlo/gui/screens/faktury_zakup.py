@@ -63,6 +63,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
@@ -248,6 +249,8 @@ class EkranFakturyZakupu(QWidget):
         self._model = ModelFakturZakupu()
         self._tabela = QTableView()
         self._tabela.setModel(self._model)
+        # Ekran przewija się w całości (`uklad_przewijany`), więc tabela trzyma wysokość do czytania.
+        self._tabela.setMinimumHeight(200)
         # Wygląd wspólny dla KAŻDEJ tabeli programu — patrz
         # `powloka.zastosuj_wyglad_tabeli`. Wołane PRZED nadaniem trybów
         # zmiany szerokości poszczególnym kolumnom, bo ustawia domyślny
@@ -339,7 +342,9 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_xml.setEnabled(False)
         self._przycisk_odswiez = QPushButton("Odśwież")
 
-        pasek = QHBoxLayout()
+        # Pasek przycisków w jednym wierszu rozpychał okno. `RzadZawijany` przenosi przyciski do następnej linii,
+        # gdy nie mieszczą się w szerokości ekranu.
+        pasek = RzadZawijany()
         pasek.addWidget(self._przycisk_pobierz)
         pasek.addWidget(self._przycisk_zaksieguj)
         pasek.addWidget(self._przycisk_zadekretuj)
@@ -414,7 +419,8 @@ class EkranFakturyZakupu(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pobierz_z_ksef)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
-        uklad = QVBoxLayout(self)
+        # Ekran wyższy niż okno przewija się w pionie, dzięki temu okno zostaje 1180 x 820 px.
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek)
         uklad.addWidget(self._pusty_stan_siec)
@@ -492,6 +498,7 @@ class EkranFakturyZakupu(QWidget):
         tytul = QLabel("Faktury VAT RR")
         self._tabela_rr = QTableWidget(0, len(_KOLUMNY_RR))
         self._tabela_rr.setHorizontalHeaderLabels(_KOLUMNY_RR)
+        self._tabela_rr.setMinimumHeight(200)
         self._tabela_rr.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela_rr.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela_rr.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -524,6 +531,7 @@ class EkranFakturyZakupu(QWidget):
 
         self._tabela_regul = QTableWidget(0, len(_KOLUMNY_REGUL))
         self._tabela_regul.setHorizontalHeaderLabels(_KOLUMNY_REGUL)
+        self._tabela_regul.setMinimumHeight(200)
         self._tabela_regul.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         zastosuj_wyglad_tabeli(self._tabela_regul)
         naglowek_tabeli = self._tabela_regul.horizontalHeader()
@@ -544,6 +552,7 @@ class EkranFakturyZakupu(QWidget):
         tytul_propozycji = QLabel("Propozycje reguł (po N jednakowych decyzjach)")
         self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI_REGUL))
         self._tabela_propozycji.setHorizontalHeaderLabels(_KOLUMNY_PROPOZYCJI_REGUL)
+        self._tabela_propozycji.setMinimumHeight(200)
         self._tabela_propozycji.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         zastosuj_wyglad_tabeli(self._tabela_propozycji)
         naglowek_propozycji = self._tabela_propozycji.horizontalHeader()
