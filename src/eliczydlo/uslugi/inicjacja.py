@@ -100,7 +100,7 @@ siedziba_kod_pocztowy = ""
 siedziba_nr_domu = ""
 siedziba_ulica = ""
 siedziba_nr_lokalu = ""
-# Osoba odpowiedzialna za treść zapisów (JPK_KR_PD, D_9). DO UZUPEŁNIENIA.
+# Osoba dla dekretów bez własnej osoby (sprzed migracji 0182, JPK_KR_PD D_9). Nowe dekrety biorą osobę z `ksiegi osoba ustal`, więc pusta wartość nie blokuje zapisów.
 osoba_odpowiedzialna = ""
 
 {blok_tozsamosc}
@@ -526,7 +526,6 @@ _POLA_WYMAGANE_FORMY: dict[str, tuple[tuple[str, _Sprawdzenie], ...]] = {
         # zapisy. Bez nich generator odmawia, więc lista braków musi je pokazać
         # właścicielowi już przy zakładaniu, a nie dopiero przy pierwszym pliku.
         ("[firma] siedziba_* (wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, nr_domu)", _wlasnosc("firma_siedziba")),
-        ("[firma] osoba_odpowiedzialna", _wlasnosc("firma_osoba_odpowiedzialna")),
     ),
     # Spółka cywilna nie ma danych osoby fizycznej ani KRS. Jej JPK idzie pod NIP spółki
     # (Podmiot1/OsobaNiefizyczna), a ten element wymaga adresu e-mail spółki z [spolka].
