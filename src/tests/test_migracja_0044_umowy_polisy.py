@@ -19,10 +19,12 @@ _NIP = "1122003017"
 
 
 def _katalog_do(numer: str, tmp_path):
+    # `numer` to czterocyfrowy numer migracji: katalog ma wszystkie migracje o mniejszym numerze. Porównanie
+    # całych nazw wpuszczałoby `0042_v_zlozenie_tylko_prod` do katalogu „do 0042”, a tego nie chcemy.
     katalog = tmp_path / f"migracje_do_{numer[:4]}"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem <= numer:
+        if plik.stem[:4] < numer:
             shutil.copy(plik, katalog / plik.name)
     return katalog
 
@@ -58,12 +60,21 @@ def test_baza_sprzed_migracji_podnosi_sie_i_zostaje_nietknieta(tmp_path):
     db.migruj(conn, katalog=katalog)
     tabele = {w[0] for w in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "umowa" not in tabele
-    liczba_przed = conn.execute("SELECT count(*) FROM dokument").fetchone()[0]
+    # Wiersz z wypełnionymi kolumnami, bo sam licznik 0 == 0 nic nie dowodzi.
+    kursor = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, sciezka, zrodlo) "
+        "VALUES ('faktura_zakupu', 'FZ/2026/0001', '1111111111', '2026-03-10', 'hash-zachowaj', 'zachowaj.pdf', 'recznie')"
+    )
+    conn.commit()
+    dokument_id = kursor.lastrowid
+    kolumny = "rodzaj, numer_dokumentu, kontrahent_nip, data_dokumentu, hash_sha256, sciezka, zrodlo"
+    przed = tuple(conn.execute(f"SELECT {kolumny} FROM dokument WHERE id = ?", (dokument_id,)).fetchone())
 
     zastosowane = db.migruj(conn)
 
     assert BADANA in zastosowane
-    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == liczba_przed
+    assert tuple(conn.execute(f"SELECT {kolumny} FROM dokument WHERE id = ?", (dokument_id,)).fetchone()) == przed
+    assert przed[0] == "faktura_zakupu"
     conn.close()
 
 
