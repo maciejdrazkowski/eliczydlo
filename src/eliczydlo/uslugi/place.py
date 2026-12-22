@@ -1042,8 +1042,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
+    od_dnia_tekst: str,
 ) -> None:
-    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Te dwa pola idą do
+    """Karta osoby: prawo do emerytury lub renty i stopień niepełnosprawności. Status obowiązuje od pierwszego dnia
+    miesiąca (jeden kod tytułu na miesiąc w DRA) i nie zmienia zatwierdzonych list tej osoby. Te dwa pola idą do
     piątego i szóstego znaku kodu tytułu w DRA i RCA. Osoba musi już być w kartotece (ma umowę),
     a stopnia nie wolno zgadywać: bez orzeczenia wpisuje się 0."""
     pesel = kartoteka.sprawdz_pesel(pesel_tekst)
@@ -1064,10 +1066,29 @@ def zapisz_status_osoby(
         raise NieprawidloweDaneError(
             "Nie ma takiej osoby w kartotece. Najpierw dodaj jej umowę płacową.", kod="place.osoba"
         )
+    od_dnia = _data(od_dnia_tekst, "Status obowiązuje od")
+    if od_dnia.day != 1:
+        raise NieprawidloweDaneError(
+            f"Status obowiązuje od pierwszego dnia miesiąca, a podano {od_dnia.isoformat()}: kod tytułu w DRA jest "
+            "jeden na miesiąc. Wpisz 1. dzień miesiąca, od którego status obowiązuje.",
+            kod="place.status",
+        )
     ubezpieczony_id, imie, nazwisko, _ = osoba
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_osoby_od(
+        conn, ubezpieczony_id, od_dnia.strftime("%Y-%m"), tylko_umowy_o_prace=False
+    )
+    if zatwierdzone:
+        raise NieprawidloweDaneError(
+            f"Zatwierdzona lista za {zatwierdzone[0]} ma pozycję tej osoby policzoną ze starym statusem. Status od "
+            f"{od_dnia.isoformat()} nie zmieni tej listy ani jej DRA, a program ich nie koryguje. Ustaw status od miesiąca "
+            f"następnego po ostatniej zatwierdzonej liście (za {zatwierdzone[-1]}).",
+            kod="place.status",
+        )
     with operacja(conn, kontekst), transakcja(conn):
-        przed = kartoteka.status_osoby(conn, ubezpieczony_id)
-        kartoteka.ustaw_status_osoby(conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien)
+        przed = kartoteka.status_osoby(conn, ubezpieczony_id, od_dnia.strftime("%Y-%m"))
+        kartoteka.ustaw_status_osoby(
+            conn, ubezpieczony_id, prawo=znak_prawa, stopien=stopien, od_dnia=od_dnia
+        )
         dziennik.zapisz(
             conn,
             operacja="status_osoby_zapisany",
@@ -1076,6 +1097,7 @@ def zapisz_status_osoby(
             dane_przed={"prawo_emerytury_renty": przed[0], "stopien_niepelnosprawnosci": przed[1]},
             dane_po={
                 "osoba": f"{imie} {nazwisko}",
+                "od_dnia": od_dnia.isoformat(),
                 "prawo_emerytury_renty": znak_prawa,
                 "stopien_niepelnosprawnosci": stopien,
             },
@@ -3409,8 +3431,8 @@ def ustaw_znacznik_fep(
             "Znacznik FEP wymaga podstawy: tekstu, na jakiej podstawie praca jest szczególna. Bez podstawy program nie zapisuje.",
             kod="place.fep",
         )
-    zatwierdzone = lista_plac.zatwierdzone_miesiace_pracownika_od(
-        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m")
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_osoby_od(
+        conn, umowa.ubezpieczony_id, od_dnia.strftime("%Y-%m"), tylko_umowy_o_prace=True
     )
     if zatwierdzone:
         raise NieprawidloweDaneError(

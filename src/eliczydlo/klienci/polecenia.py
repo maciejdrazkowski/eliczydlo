@@ -5894,8 +5894,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
+    od_dnia_tekst: str,
 ) -> None:
-    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby."""
+    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby, od pierwszego dnia
+    miesiąca `od_dnia_tekst`. Ta sama funkcja w CLI, oknie i na stronie."""
     uslugi_place.zapisz_status_osoby(
         cfg,
         conn,
@@ -5903,6 +5905,7 @@ def zapisz_status_osoby(
         pesel_tekst=pesel_tekst,
         prawo_emerytury_renty=prawo_emerytury_renty,
         stopien_tekst=stopien_tekst,
+        od_dnia_tekst=od_dnia_tekst,
     )
 
 

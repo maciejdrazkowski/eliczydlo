@@ -546,8 +546,8 @@ def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
         "--pit2", "nie", "--ppk", "nie_uczestniczy",
     ) == 0
     assert _uruchom(
-        repo, "place", "osoba", "status",
-        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1",
+        "place", "osoba", "status",
+        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1", "--od", "2026-01-01",
     ) == 0
     assert "Zapisano status osoby" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")

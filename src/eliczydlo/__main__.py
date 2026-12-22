@@ -14141,6 +14141,7 @@ def _polecenie_place_osoba_status(args: argparse.Namespace) -> int:
             pesel_tekst=_pesel_z_wejscia(args.pesel),
             prawo_emerytury_renty=args.prawo,
             stopien_tekst=args.stopien,
+            od_dnia_tekst=args.od,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21766,6 +21767,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=("0", "1", "2", "3", "4"),
         help="stopień niepełnosprawności z orzeczenia: 0 brak, 1 lekki, 2 umiarkowany, 3 znaczny, 4 do 16. roku życia",
+    )
+    place_osoba_status.add_argument(
+        "--od", required=True, metavar="RRRR-MM-DD",
+        help="pierwszy dzień miesiąca, od którego status obowiązuje (kod tytułu w DRA jest jeden na miesiąc)",
     )
     place_osoba_dane = place_osoba_sub.add_parser(
         "dane",

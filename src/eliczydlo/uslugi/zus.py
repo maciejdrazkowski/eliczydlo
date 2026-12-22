@@ -922,7 +922,9 @@ def _zbierz_osoby(
                     kod="zus.dra_rca_brak_kodu",
                 )
             pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
-            kod = place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, pozycja.kod_tytulu)
+            kod = place_kartoteka.kod_tytulu_dla_osoby(
+                conn, umowa.ubezpieczony_id, pozycja.kod_tytulu, lista.miesiac_naleznosci
+            )
             klucz = (pesel, kod)
             zbior = zbiory.get(klucz)
             wymiar = _wymiar_dra(umowa)
@@ -1169,7 +1171,7 @@ def _nieobecnosci_rsa(
             umowa_pozycji = place_kartoteka.pobierz_umowe(conn, p.umowa_id)
             if kod_pozycji is not None and umowa_pozycji is not None:
                 kod_pozycji = place_kartoteka.kod_tytulu_dla_osoby(
-                    conn, umowa_pozycji.ubezpieczony_id, kod_pozycji
+                    conn, umowa_pozycji.ubezpieczony_id, kod_pozycji, lista.miesiac_naleznosci
                 )
             kody[p.umowa_id] = kod_pozycji
         for n in place_lista.nieobecnosci_listy(conn, lista.id):
@@ -1217,7 +1219,9 @@ def _nieobecnosci_zus_rsa(conn: sqlite3.Connection, miesiac: str) -> tuple[kedu_
                 nazwisko=umowa.nazwisko,
                 imie=umowa.imie,
                 pesel=place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id),
-                kod_tytulu=place_kartoteka.kod_tytulu_dla_osoby(conn, umowa.ubezpieczony_id, umowa.kod_tytulu),
+                kod_tytulu=place_kartoteka.kod_tytulu_dla_osoby(
+                    conn, umowa.ubezpieczony_id, umowa.kod_tytulu, zasilek.miesiac_naleznosci
+                ),
                 kod_swiadczenia=zasilek.kod_swiadczenia,
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
@@ -1672,7 +1676,7 @@ def _zgloszona(
     dobrowolne = "chorobowe" in zakres and not pracownik
     return _Zgloszona(
         osoba=osoba,
-        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod),
+        kod=place_kartoteka.kod_tytulu_dla_osoby(conn, osoba.id, kod, od.strftime("%Y-%m")),
         od=od,
         do=do,
         klucz=klucz,

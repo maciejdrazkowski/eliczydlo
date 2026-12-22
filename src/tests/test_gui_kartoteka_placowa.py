@@ -599,13 +599,14 @@ def test_zwolnienie_pkt_153_bez_dzieci_z_okna_to_odmowa_bez_wiersza(qtbot, watek
         baza.close()
 
 
-def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str) -> None:
+def _status_w_oknie(monkeypatch, *, pesel: str, prawo: str, stopien: str, od: str = "2026-11-01") -> None:
     """Okno „Status osoby” z wybranymi polami i „Ok”: `exec` zastępuje klik, `dane()` zostaje prawdziwe."""
 
     def wypelnij_i_zatwierdz(self):
         self._pesel.setText(pesel)
         self._prawo.setCurrentIndex(self._prawo.findData(prawo))
         self._stopien.setCurrentIndex(self._stopien.findData(stopien))
+        self._od.setText(od)
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._StatusOsobyDialog, "exec", wypelnij_i_zatwierdz)

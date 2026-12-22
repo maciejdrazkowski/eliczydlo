@@ -590,16 +590,20 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
     )
 
 
-def zatwierdzone_miesiace_pracownika_od(conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str) -> list[str]:
-    """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję
-    z umowy o pracę. Znacznik FEP wpisany wstecz na te miesiące nie wejdzie do zatwierdzonej listy."""
+def zatwierdzone_miesiace_osoby_od(
+    conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str, *, tylko_umowy_o_prace: bool
+) -> list[str]:
+    """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję.
+    `tylko_umowy_o_prace` zawęża do umowy o pracę (znacznik FEP). Zmiana danej osoby wpisana wstecz na te miesiące
+    nie wejdzie do zatwierdzonej listy."""
+    filtr_rodzaju = " AND u.rodzaj = 'umowa_o_prace'" if tylko_umowy_o_prace else ""
     return [
         wiersz[0]
         for wiersz in conn.execute(
             "SELECT DISTINCT l.miesiac_naleznosci FROM pozycja_listy_plac AS p "
             "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
-            "WHERE l.status = 'zatwierdzona' AND u.ubezpieczony_id = ? AND u.rodzaj = 'umowa_o_prace' "
+            f"WHERE l.status = 'zatwierdzona' AND u.ubezpieczony_id = ?{filtr_rodzaju} "
             "AND l.miesiac_naleznosci >= ? ORDER BY l.miesiac_naleznosci",
             (ubezpieczony_id, od_miesiaca),
         ).fetchall()

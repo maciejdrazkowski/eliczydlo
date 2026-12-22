@@ -191,6 +191,7 @@
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece") }}
       {{ wybierz("prawo_emerytury_renty", "Emerytura lub renta", opcje_prawo_emerytury_renty) }}
       {{ wybierz("stopien", "Stopień niepełnosprawności", opcje_stopien_niepelnosprawnosci) }}
+      {{ pole("od_dnia", "Obowiązuje od", podpowiedz="RRRR-MM-DD, pierwszy dzień miesiąca") }}
     {% endcall %}
   </details>
   <details class="sekcja">

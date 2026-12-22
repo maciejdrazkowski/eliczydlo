@@ -371,7 +371,7 @@ def test_status_osoby_z_karty_idzie_do_kodu_tytulu(tmp_path, conn, kontekst):
     umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
     _dane_osoby(cfg, conn, kontekst)
     uid = place_kartoteka.pobierz_umowe(conn, umowa_id).ubezpieczony_id
-    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="2")
+    place_kartoteka.ustaw_status_osoby(conn, uid, prawo="1", stopien="2", od_dnia=date(2026, 1, 1))
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
