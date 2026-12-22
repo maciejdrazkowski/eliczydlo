@@ -591,7 +591,7 @@ def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
     """Status VAT bez odliczenia (art. 113: `niezarejestrowany` albo `zwolniony`)
     bez utraty w tym okresie: podsumowanie nie podaje pozycji VAT, jej terminu ani
     tytułu JPK_V7M, tylko
-    zdanie z powodem ze statusu, a „razem” to zaliczka do zapłaty i składka. `zwolniony`
+    zdanie z powodem ze statusu, a „razem” to suma PIT i składki. `zwolniony`
     config.toml nie umie wyrazić, więc status idzie z profilu podatkowego."""
     _ustaw_config(tmp_path)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
@@ -633,12 +633,7 @@ def test_firma_bez_vat_nie_dostaje_pozycji_vat(tmp_path: Path, status: str):
     assert "JPK-V7M" not in dane.tekst
     assert "termin 2026-09-25" not in dane.tekst
     assert "VAT: 0,00 zł" not in dane.tekst
-    # Pozycja PIT to zaliczka DO ZAPŁATY, nie należna: 19% z 1600 zł (1000 + 800 - 200)
-    # to 304 zł, a zaliczka nie przekraczająca 1000 zł nie podlega wpłacie (art. 44 ust. 15
-    # ustawy o PIT). Należna zaliczka za sierpień wejdzie we wpłatę, gdy narastająco
-    # przekroczy próg.
-    assert wynik.zaliczka_do_zaplaty == Decimal("0")
-    razem = wynik.zaliczka_do_zaplaty + wynik.skladka_zdrowotna
+    razem = wynik.zaliczka_biezaca + wynik.skladka_zdrowotna
     assert dane.sumy == SumyZobowiazan(
         nalezne=razem, zaplacono=Decimal("0"), zostaje=razem, nadplata=Decimal("0")
     )

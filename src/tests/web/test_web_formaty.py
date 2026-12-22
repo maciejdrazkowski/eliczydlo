@@ -28,7 +28,6 @@ def test_zdanie_dla_dra_ma_kwoty_bez_separatora_tysiecy():
         miesiac_podstawy_skladki="2026-08",
         dochod_podstawy_skladki=Decimal("20690.50"),
         zaliczka_biezaca=Decimal("12950.5"),
-        zaliczka_do_zaplaty=Decimal("12950.5"),
         przychod_narastajaco=Decimal("0"),
         koszty_narastajaco=Decimal("0"),
         dochod_narastajaco=Decimal("0"),
