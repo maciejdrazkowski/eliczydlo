@@ -290,8 +290,12 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
     ekran = EkranFakturySprzedazy(cfg, watek, stan)
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
+    # Przycisk jest wyłączony, aż `_selekcja_zmieniona` zobaczy fakturę offline. Atrapa wiersza niesie wszystko,
+    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `status`).
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline"))
+        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania=""))
+    ekran._selekcja_zmieniona()
+    assert ekran._przycisk_przypadek.isEnabled() is True
 
     class _DialogWypelniony:
         DialogCode = dialogi_ksef.PrzypadekOfflineDialog.DialogCode
