@@ -1225,8 +1225,8 @@ def zastosuj_ulge_zle_dlugi(
     """Stosuje ulgę na złe długi do faktury sprzedaży i zwraca okres `RRRR-MM` JPK, w którym
     korekta podatku należnego wejdzie ze znakiem minus (art. 89a ust. 1 i 3).
 
-    Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura ma zapłatę w
-    dopasowaniach bankowych; nie ma terminu w dokumencie (program nie zgaduje kredytu);
+    Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura jest zapłacona w całości (zapłaty
+    z wyciągu i ręczne sumują się do brutto do dnia ulgi); nie ma terminu w dokumencie (program nie zgaduje kredytu);
     minęły 3 lata od końca roku wystawienia (ust. 2 pkt 5); nabywca nie jest VAT czynny
     według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna);
     faktura na metodzie kasowej (podatek należny nie był wykazany); faktura, która ma korektę
@@ -1236,7 +1236,7 @@ def zastosuj_ulge_zle_dlugi(
         conn.row_factory = sqlite3.Row
         faktura = conn.execute(
             "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy, "
-            "koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
+            "koryguje_fakture_id, brutto FROM faktura_sprzedazy WHERE id = ?",
             (faktura_sprzedazy_id,),
         ).fetchone()
         if faktura is None:
@@ -1292,12 +1292,16 @@ def zastosuj_ulge_zle_dlugi(
                 f"{(koniec_okna + timedelta(days=1)).isoformat()} (art. 89a ust. 1a).",
                 kod="korekty.za_wczesnie",
             )
-        if podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_sprzedazy_id):
+        # Zapłaty do dnia ulgi zmniejszają podstawę (art. 89a ust. 1): ulga idzie od części nieuregulowanej.
+        zaplacone_przed_ulga = _zaplacone_do(conn, faktura_sprzedazy_id, dzisiaj)
+        brutto_faktury = _dec(faktura["brutto"])
+        if zaplacone_przed_ulga >= brutto_faktury:
             raise NieprawidloweDaneError(
-                f"Faktura #{faktura_sprzedazy_id} ma już zapłatę (z wyciągu albo wpisaną ręcznie): "
-                "wierzytelność nie jest nieściągalna.",
+                f"Faktura #{faktura_sprzedazy_id} jest zapłacona w całości ({zaplacone_przed_ulga} zł z "
+                f"{brutto_faktury} zł): wierzytelność nie jest nieściągalna.",
                 kod="korekty.zaplacona",
             )
+        frac = (brutto_faktury - zaplacone_przed_ulga) / brutto_faktury
         rok_wystawienia = int(faktura["data_wystawienia"][:4])
         if dzisiaj > date(rok_wystawienia + 3, 12, 31):
             raise NieprawidloweDaneError(
@@ -1329,8 +1333,8 @@ def zastosuj_ulge_zle_dlugi(
                         faktura_sprzedazy_id,
                         stawka,
                         okres,
-                        str(_dec(netto)),
-                        str(_dec(vat)),
+                        str(_zaokr(_dec(netto) * frac)),
+                        str(_zaokr(_dec(vat) * frac)),
                         dzisiaj.isoformat(),
                     ),
                 )
@@ -1362,6 +1366,15 @@ def _okres_dnia(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
+def _zaplacone_do(conn: sqlite3.Connection, faktura_sprzedazy_id: int, dzien: date) -> Decimal:
+    """Suma zapłat brutto faktury sprzedaży z datą do `dzien` włącznie (wyciąg, gotówka, ręczne wpisy)."""
+    return sum(
+        (kwota for data_zaplaty, kwota in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_sprzedazy_id)
+         if data_zaplaty <= dzien),
+        _ZERO,
+    )
+
+
 def _sprzedaz_zle_dlugi(
     conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]
 ) -> list[WierszSprzedazy]:
@@ -1375,7 +1388,7 @@ def _sprzedaz_zle_dlugi(
     conn.row_factory = sqlite3.Row
     wiersze: list[WierszSprzedazy] = []
     ulgi = conn.execute(
-        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat "
+        "SELECT z.faktura_sprzedazy_id, z.stawka, z.okres, z.netto, z.vat, z.data_zastosowania "
         "FROM rejestr_vat_zle_dlugi z WHERE z.okres <= ? ORDER BY z.id",
         (okres,),
     ).fetchall()
@@ -1383,15 +1396,17 @@ def _sprzedaz_zle_dlugi(
         faktura_id = u["faktura_sprzedazy_id"]
         kol_netto, kol_vat = next((k, v) for s, k, v in _STAWKI_SPRZEDAZY if s == u["stawka"])
         ulga = {kol_netto: _dec(u["netto"]), kol_vat: _dec(u["vat"])}
-        brutto = _dec(
+        # Podstawa ulgi to brutto minus zapłaty do dnia ulgi, a zapłaty późniejsze dzielą ją proporcjonalnie.
+        data_ulgi = date.fromisoformat(u["data_zastosowania"])
+        baza = _dec(
             conn.execute("SELECT brutto FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
-        )
-        zaplaty = podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id)
-        # Ponad brutto to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara nadpłata
-        # nie blokuje późniejszych JPK.
+        ) - _zaplacone_do(conn, faktura_id, data_ulgi)
+        zaplaty = [z for z in podatki_vat_kasowy.zaplaty_sprzedazy(conn, faktura_id) if z[0] > data_ulgi]
+        # Ponad podstawę to odmowa tylko przy ulgi dotyczącej tego okresu albo zapłaty w tym okresie: stara
+        # nadpłata nie blokuje późniejszych JPK.
         if u["okres"] == okres or any(d.isoformat()[:7] == okres for d, _ in zaplaty):
-            _sprawdz_nie_ponad_brutto(zaplaty, brutto, f"za fakturę sprzedaży #{faktura_id}")
-        zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, brutto, zaplaty)
+            _sprawdz_nie_ponad_brutto(zaplaty, baza, f"za fakturę sprzedaży #{faktura_id}")
+        zdarzenia = podatki_vat_kasowy.rozloz_zakup(ulga, baza, zaplaty)
         if u["okres"] != okres and not any(z.okres == okres for z in zdarzenia):
             continue
         przed_zlozeniem, po_zlozeniu = _przed_i_po_zlozeniu(

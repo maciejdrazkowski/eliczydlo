@@ -1113,6 +1113,53 @@ def test_ulga_czesciowa_zaplata_przed_zlozeniem_znosi_tylko_zaplacona_czesc(conn
     assert [w.kwoty for w in sprzedaz_lipiec] == [{"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}]
 
 
+def _faktura_12300_do_ulgi(conn, monkeypatch):
+    # FV netto 10 000 + VAT 2 300 = brutto 12 300 zł, termin 2.02.2026, nabywca czynny. Ulga od 3.05.2026.
+    faktura = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "10000.00", "2300.00"),), data="2026-01-29")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = '12300.00', "
+        "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    return faktura
+
+
+def test_ulga_po_czesciowej_zaplacie_liczy_sie_od_nieuregulowanej_czesci(conn, monkeypatch):
+    # Zapłata 100 zł w marcu, przed ulgą. Podstawa ulgi to 12 300 − 100 = 12 200 zł (art. 89a ust. 1, część
+    # nieuregulowana). Netto 10 000 × 12 200 / 12 300 = 9 918,70 zł; VAT 2 300 × 12 200 / 12 300 = 2 281,30 zł.
+    # Zapłata 6 100 zł w czerwcu, po złożeniu JPK za 05 (25.05.2026): to połowa podstawy, więc zwrot w 06
+    # to połowa ulgi: netto 4 959,35 zł i VAT 1 140,65 zł (art. 89a ust. 4 w odniesieniu do tej części).
+    oznacz_profil_vat(conn)
+    faktura = _faktura_12300_do_ulgi(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-03-01", "100.00")
+    assert korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    ) == "2026-05"
+    _zlozenie_jpk(conn, "2026-05", "2026-05-25T09:00:00")
+    _wplata_z_wyciagu(conn, faktura, "2026-06-10", "6100.00")
+
+    sprzedaz_maj, _ = korekty_vat.wiersze_okresu(conn, "2026-05")
+    sprzedaz_czerwiec, _ = korekty_vat.wiersze_okresu(conn, "2026-06")
+    assert [w.kwoty for w in sprzedaz_maj] == [{"k_19": Decimal("-9918.70"), "k_20": Decimal("-2281.30")}]
+    assert [w.kwoty for w in sprzedaz_czerwiec] == [{"k_19": Decimal("4959.35"), "k_20": Decimal("1140.65")}]
+
+
+def test_ulga_na_fakturze_zaplaconej_w_calosci_przed_ulga_to_odmowa(conn, monkeypatch):
+    # Zapłata 12 300 zł (cała brutto) w marcu: nie ma nieuregulowanej części, więc ulga nie ma podstawy.
+    oznacz_profil_vat(conn)
+    faktura = _faktura_12300_do_ulgi(conn, monkeypatch)
+    _wplata_z_wyciagu(conn, faktura, "2026-03-01", "12300.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+    assert blad.value.kod == "korekty.zaplacona"
+
+
 def test_ulga_zaplata_gotowka_przed_zlozeniem_jpk_znosi_minus(conn, monkeypatch):
     # Zapłata gotówką (vat_kasowy_zaplata) przed złożeniem to zapłata jak z wyciągu (wspólne źródło
     # zapłat sprzedaży): ulga się nie zapisuje w 05.
