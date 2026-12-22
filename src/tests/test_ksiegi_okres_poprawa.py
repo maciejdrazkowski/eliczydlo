@@ -72,14 +72,15 @@ def test_przeniesienie_okresu_2027_na_2024_obok_2026_odmawia_bez_zapisu(tmp_path
 
 
 def test_zmiana_samej_nazwy_przy_istniejacej_dziurze_przechodzi(tmp_path: Path):
-    """2026 i 2028 zostawiają 2027 bez okresu. Poprawa samej nazwy tej dziury nie powiększa, więc przechodzi."""
+    """2026 i 2028 zostawiają 2027 bez okresu. Poprawa samej nazwy tej dziury nie powiększa, więc przechodzi.
+    Usługa takiego okresu już nie założy, więc dziurę ze starszej bazy zakłada model."""
     _, conn = _spolka(tmp_path, date(2026, 1, 1))
     kontekst = kontekst_testowy("okresy")
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
     )
-    okres_2028 = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    okres_2028 = model.otworz_okres(
+        conn, nazwa="2028", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
     )
     uslugi_ksiegi.popraw_okres_obrotowy(
         conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_2028,
@@ -121,6 +122,8 @@ def test_poprawa_bez_wyboru_pol_roku_obrotowego_zostawia_zapisane(tmp_path: Path
     uslugi_ksiegi.popraw_okres_obrotowy(
         conn, kontekst=kontekst_testowy("poprawa"), okres_id=okres_id,
         nazwa="2027-2028 po korekcie", data_od=date(2027, 1, 1), data_do=date(2028, 6, 30),
+        # Okres ponad 12 miesięcy wymaga podstawy także przy poprawie; flagi i początku roku nie podaję.
+        podstawa="zmiana roku obrotowego (test)",
     )
     assert _okres(conn, okres_id) == ("2027-2028 po korekcie", date(2027, 1, 1), date(2028, 6, 30), True)
     assert model.okres_po_id(conn, okres_id).poczatek_roku_obrotowego == date(2027, 1, 1)

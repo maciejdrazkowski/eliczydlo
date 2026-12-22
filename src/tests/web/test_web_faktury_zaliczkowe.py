@@ -22,6 +22,8 @@ import pytest
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
@@ -98,17 +100,18 @@ def test_zal_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawienia, fo
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_zal_z_zalacznikiem_15_odmawia_przed_kolejka(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Zaliczka z pozycją z załącznika nr 15 wymaga MPP, którego program nie prowadzi: odmowa 400 przed kolejką,
-    bez zadania i bez faktury (`faktury/model.py`, odmowa przy budowie treści)."""
+def test_zal_z_zalacznikiem_15_niesie_znacznik_do_zadania(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Zaliczka z pozycją z załącznika nr 15 jest wystawiana (art. 108a ust. 1c ustawy o VAT), a P_18A liczy worker z
+    kwoty zaliczki. Strona ma więc przekazać znacznik pozycji: bez niego faktura wyszłaby bez podzielonej płatności."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", zalacznik_15="tak")
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 400, odp.text
-    assert "załącznika nr 15" in odp.json()["detail"]
-    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+    assert odp.status_code == 200, odp.text
+    ((rodzaj, stan, parametry),) = wiersze(ustawienia, "SELECT rodzaj, stan, parametry FROM kolejka_zadan")
+    assert (rodzaj, stan) == ("faktura_zaliczkowa", "oczekuje")
+    assert [p["zalacznik_15"] for p in json.loads(parametry)["pozycje"]] == [True]
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
@@ -290,7 +293,39 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
 
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
-@DWA_TORY
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rozliczenie_w_spolce_wymaga_terminu_przed_kolejka(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """ROZ w spółce otwiera rozrachunek z odbiorcą, więc pusty termin odmawia 400 przed kolejką i nie zużywa tokenu.
+    Ten sam formularz z terminem i tym samym tokenem zleca jedno zadanie."""
+    kontekst = kontekst_testowy("księgi spółki")
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    numer = wiersze(ustawienia, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zaliczka,))[0][0]
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, rodzaj="ROZ", potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", zaliczki=numer, termin=""
+    )
+
+    bez_terminu = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert bez_terminu.status_code == 400, bez_terminu.text
+    assert "terminu płatności nie podano" in bez_terminu.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data={**dane, "termin": "2026-09-08"})
+
+    assert odp.status_code == 200, odp.text
+    (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
+    assert (parametry["rodzaj"], parametry["zaliczki"], parametry["termin"]) == ("ROZ", numer, "2026-09-08")
+
+
+@pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
+@JDG
 def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
@@ -320,20 +355,16 @@ def test_rozliczenie_z_pustym_terminem_dochodzi_do_kolejki(
 
 @pokrywa_mutacje("wystaw_zaliczke_lub_rozliczenie", "wystaw_zaliczke_z_formularza")
 @DWA_TORY
-def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
-    """C025#4: pusty wybór JST nie dostaje wartości z góry. Zadanie niesie pusty znacznik, worker odmawia
-    przed rezerwacją numeru, więc zero faktur i zadanie w stanie `blad`."""
+def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Pusty wybór JST nie dostaje wartości z góry: odmowa 400 przed kolejką, bez zadania i bez faktury."""
     srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
     dane = _formularz_zal(csrf_sesji, potwierdzenie=f"WYSLIJ {srodowisko} {NIP}", jst="")
 
     odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
 
-    assert odp.status_code == 200, odp.text
-    (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
-    assert json.loads(zadanie[0])["pola"]["jst"] == ""
-    zadanie_bledu = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie_bledu is not None and zadanie_bledu.stan == "blad", zadanie_bledu
-    assert "JST" in zadanie_bledu.wynik["blad"], zadanie_bledu.wynik
+    assert odp.status_code == 400, odp.text
+    assert "czy faktura dotyczy jednostki podrzędnej JST" in odp.json()["detail"]
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
@@ -367,12 +398,14 @@ def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_
 
 
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca_nip: str = NIP) -> int:
-    """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
+    """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto. Tor jak w programie: u JDG wpis KPiR,
+    w spółce dekret (okres i plan kont zakłada test)."""
+    spolka = ksiegi_dokumenty.prowadzi_ksiegi_handlowe(ustawienia.cfg)
     # Domyślny rachunek jest tylko jeden (unikalny indeks `uq_rachunek_bankowy_domyslny`), więc drugie wywołanie
     # w tej samej bazie go nie wstawia.
     if baza_ksiegowa.execute("SELECT 1 FROM rachunek_bankowy WHERE domyslny = 1").fetchone() is None:
         wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
-    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
+    if not spolka and not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
         kpir_model.zapisz_remanent_poczatkowy(
             baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
         )
@@ -398,6 +431,22 @@ def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str, nabywca
         )
 
     with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        if spolka:
+            zadekretowana = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+                ustawienia.cfg,
+                baza_ksiegowa,
+                dane,
+                kontekst=kontekst_testowy(),
+                rok=2026,
+                nabywca_nip=nabywca_nip,
+                termin=None,
+                tryb="offline",
+                offline_przypadek="niedostepnosc",
+                http=klient_bl,
+                seria="ZAL",
+                konta={"srodki_pieniezne": "130"},
+            )
+            return int(zadekretowana.wystawienie.faktura_id)
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
             ustawienia.cfg,
             baza_ksiegowa,

@@ -611,18 +611,15 @@ def _stary_profil_zwolniony_kwartalny(conn) -> int:
 
 def test_korekta_samej_odpowiedzi_przechodzi_w_starym_profilu_z_pustymi_polami(conn):
     pid = _stary_profil_zwolniony_kwartalny(conn)
-    assert conn.execute(
-        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
-    ).fetchone() == (None, None)
+    pola = "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?"
+    assert tuple(conn.execute(pola, (pid,)).fetchone()) == (None, None)
 
     _korekta(
         conn, pid, status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wczesniejsza_dzialalnosc=False
     )
 
     assert _odpowiedz_w_wierszu(conn, pid) == 0
-    assert conn.execute(
-        "SELECT wylaczenia_art113, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (pid,)
-    ).fetchone() == (None, None)
+    assert tuple(conn.execute(pola, (pid,)).fetchone()) == (None, None)
 
 
 def test_korekta_z_inna_zmiana_w_starym_profilu_nadal_zada_pol(conn):

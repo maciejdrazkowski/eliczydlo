@@ -14,6 +14,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Faktura zaliczkowa z pozycją z załącznika nr 15 jest wystawiana, a znacznik podzielonej płatności (P_18A) liczy się od kwoty zaliczki (próg 15 000 zł). Wcześniej program jej odmawiał.
 - Bank: przelew, którego opis wskazuje fakturę zakupu zapłaconą gotówką albo kartą, trafia do przejrzenia z tą fakturą i powodem, że nie ma już czego zapłacić. Wcześniej był na liście bez wyjaśnienia. Program nie przypisuje go sam.
 - Dekret i bilans otwarcia z kwotą 0,00 zł: program odmawia i wskazuje konto. Wcześniej polecenie kończyło się surowym błędem bazy.
 - Zakup od sprzedawcy, którego reguła ma źródło odliczenia `pojazd_86a` (samochód), bez podanego prawa do odliczenia: program odmawia i mówi, co podać. Wcześniej koszt samochodu wchodził do KPiR w całości, bez limitu z art. 23 ust. 1 pkt 46, 46a i 47 ustawy o PIT. Jawnie podane prawo nadal jest przyjmowane.
