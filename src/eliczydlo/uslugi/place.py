@@ -2267,15 +2267,15 @@ def _licz_pozycje(
     )
     if dni_przepracowane is not None:
         # Art. 8 ust. 1 ustawy o minimalnym wynagrodzeniu: w niepełnym wymiarze minimum jest proporcjonalne do
-        # wymiaru etatu. Odmowa porównuje brutto (z wynagrodzeniem za czas choroby) z minimum pomniejszonym o dni
-        # choroby z listy, tym samym 1/30 stawki na dzień co próg FP. Dni choroby nie są dniami pracy, więc
-        # ich minimum nie należy.
-        minimum_odmowy = _minimum_przy_wymiarze(umowa, prog_fp)
+        # wymiaru etatu. Brutto zawiera wynagrodzenie za czas choroby (art. 6 ust. 4 tej ustawy), a nieobecność z powodu
+        # choroby nie pomniejsza minimum (§ 12 ust. 1 rozporządzenia MPiPS z 29.05.1996 r.), więc odmowa porównuje
+        # brutto z pełnym minimum za okres. Próg FP wyżej jest osobnym przepisem i zostaje bez zmian.
+        minimum_odmowy = _minimum_przy_wymiarze(umowa, minimum)
         if brutto < minimum_odmowy:
             raise NieprawidloweDaneError(
                 f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
                 f"jest poniżej minimalnego wynagrodzenia proporcjonalnego {_kwota_tekst(minimum_odmowy)} zł "
-                f"(minimum za okres pomniejszone o {dni_choroby} dni choroby razy wymiar etatu {umowa.wymiar_etatu}). "
+                f"(minimum za okres razy wymiar etatu {umowa.wymiar_etatu}). "
                 "Pozycja nie zostanie zapisana.",
                 kod="place.minimalne",
             )

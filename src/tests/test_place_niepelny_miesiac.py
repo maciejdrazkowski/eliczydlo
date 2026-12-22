@@ -275,10 +275,10 @@ def test_polowa_etatu_minimum_za_okres_mnozy_sie_przez_wymiar(tmp_path, conn, ko
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
 
 
-def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path, conn, kontekst):
-    # Umowa od 15 listopada 2026: minimum za okres 4806 × 88 / 160 = 2643,30 zł. Pięć dni choroby z listy (16-20 listopada)
-    # zmniejsza je o 4806 × 5 / 30 = 801,00 zł, czyli próg to 1842,30 zł. Bez odjęcia dni choroby brutto 1850 zł
-    # byłoby odmową (1850 < 2643,30), więc test jest czerwony bez poprawki.
+def test_choroba_z_listy_nie_obniza_minimum_za_czesc_miesiaca(tmp_path, conn, kontekst):
+    # Umowa od 15 listopada 2026: minimum za okres 4806 × 88 / 160 = 2643,30 zł (§ 12 ust. 1 i 2 rozporządzenia z
+    # 29.05.1996: nieobecność z powodu choroby nie pomniejsza wynagrodzenia za okres, bo chorobowe płaci się osobno).
+    # Brutto 1850 zł (płaca plus chorobowe 5 dni) jest poniżej minimum, więc odmowa. Brutto 2643,30 zł przechodzi.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2026-11-15")
     _stopa(cfg, conn, kontekst)
@@ -297,10 +297,11 @@ def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path
         dni_u_innych_platnikow_tekst="0",
         podstawa_przejeta_tekst="4806,00",
     )
-    with pytest.raises(NieprawidloweDaneError, match="proporcjonalnego 1842,30") as blad:
-        _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1842,29", dni_przepracowane_tekst="16")
+    with pytest.raises(NieprawidloweDaneError, match="proporcjonalnego 2643,30") as blad:
+        _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1850,00", dni_przepracowane_tekst="16")
     assert blad.value.kod == "place.minimalne"
-    _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "1850,00", dni_przepracowane_tekst="16")
+    assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+    _pozycja(cfg, conn, kontekst, lista_id, umowa_id, "2643,30", dni_przepracowane_tekst="16")
     assert conn.execute("SELECT COUNT(*) FROM pozycja_listy_plac").fetchone()[0] == 1
 
 
