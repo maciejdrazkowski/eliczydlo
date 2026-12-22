@@ -132,7 +132,12 @@ _OPERACJE_WYSTAWIENIA = ("faktura_wyslana_ksef", "faktura_offline")
 _OPERACJA_ODRZUCENIA = "faktura_odrzucona_ksef"
 #: Wpisy księgowania po wysyłce, które zostawiają fakturę w KSeF bez pełnego zapisu: `.nieudana`
 #: (księgowanie wycofane) i `.nie_dokonczono` (PDF albo eksport po zatwierdzonym zapisie).
-_OPERACJE_NIEDOKONCZONEGO_ZAPISU = ("faktura_zaksiegowanie.nieudana", "faktura_zaksiegowanie.nie_dokonczono")
+_OPERACJE_NIEDOKONCZONEGO_ZAPISU = (
+    "faktura_zaksiegowanie.nieudana",
+    "faktura_zaksiegowanie.nie_dokonczono",
+    "faktura_dekretacja.nieudana",
+    "faktura_dekretacja.nie_dokonczono",
+)
 _ZDANIE_NIEDOKONCZONY_ZAPIS = (
     "Faktura JEST w KSeF, ale program nie dokończył zapisu po wysyłce. "
     "NIE WYSTAWIAJ TEJ FAKTURY PONOWNIE: drugie wysłanie to duplikat w KSeF. "
