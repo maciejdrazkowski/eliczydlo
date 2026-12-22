@@ -12,6 +12,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Korekta VAT zakupu bez pliku XML: pozycja idzie do wyjaśnień okresu (`brak_xml`), a nie znika bez śladu. Wcześniej przy braku ścieżki XML program pomijał fakturę po cichu i K_46 nie pojawiał się w wyjaśnieniach.
+- KPiR: korekta zakupu, której faktura korygowana nie jest w programie, odmawia z komunikatem przed zapisem. Wcześniej wywracała się na błędzie typu.
 - Plan „podobnej” faktury z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 da się wystawić: okres rozliczeniowy podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --okres-od --okres-do`, pola „Okres od” i „Okres do” w oknie i na stronie). Bez okresu odmowa przed numerem mówi, gdzie go podać. Wcześniej taki plan został w stanie czekającym bez możliwości wystawienia.
 - Plan „podobnej” faktury eksportowej 0 EX do nabywcy z UE nie przenosi potwierdzenia wywozu. Potwierdzenie podaje się przy zatwierdzeniu (`faktury wystaw-z-planu --potwierdzenie-wywozu`, pole w oknie i na stronie); bez niego odmowa przed numerem.
 - Odwiązanie dokumentu od zapisu w KPiR (`dokumenty odwiaz`, okno, strona): odmowa w JDG mówi, że zapis stoi w KPiR i w rejestrze VAT, a program go nie zdejmuje. Wcześniej podawała polecenia dekretowe (storno, wycofanie VAT), których JDG nie ma. W spółce odmowa bez zmian.
