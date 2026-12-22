@@ -122,7 +122,8 @@ def _wiersz_decyzji(d: Any) -> dict[str, str]:
 def _opis_kandydata(kandydat: Any) -> str:
     if kandydat is None:
         return "brak propozycji"
-    return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
+    # Id faktury idzie do opisu, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
+    return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
 
 
 def _strona(

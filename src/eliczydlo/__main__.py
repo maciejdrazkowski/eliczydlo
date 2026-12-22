@@ -9285,7 +9285,7 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
         else:
             powod = (
                 f"propozycja: {wiersz.kandydat.typ} {wiersz.kandydat.numer} "
-                f"(pewność {wiersz.kandydat.pewnosc}) — {wiersz.kandydat.powod}"
+                f"(id {wiersz.kandydat.faktura_id}, pewność {wiersz.kandydat.pewnosc}) — {wiersz.kandydat.powod}"
             )
         print(f"  poz. {wiersz.pozycja_id}  {wiersz.kwota}  {wiersz.opis}")
         print(f"      {powod}")

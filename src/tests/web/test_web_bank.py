@@ -1053,3 +1053,21 @@ def test_zakladki_okresu_po_imporcie_ida_na_ekran_bank_a_nie_pod_post(klient, cs
     assert 'href="?okres=' not in odp.text
     assert f'href="/bank?okres={OKRES}"' in odp.text
     assert klient.get(f"/bank?okres={OKRES}").status_code == 200
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wynik dopasowania podaje id faktury kandydata, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
+    Przelew 1230,00 zł bez numeru w tytule i jedna faktura 1230,00 zł: kandydat jest niepewny."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/7")
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="przelew bez numeru faktury")
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "id"})
+
+    assert odp.status_code == 200
+    assert f"faktura sprzedaz FV/2026/7 (id {faktura_id}, niepewne" in tekst_strony(odp)
