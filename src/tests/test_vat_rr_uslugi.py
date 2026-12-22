@@ -742,3 +742,79 @@ def test_flaga_ksef_ustawiona_po_dodaniu_rolnika_odmawia_wystawienia_poza_ksef(c
         _wystaw(cfg, conn, rolnik_id)
     assert blad.value.kod == "rr.rolnik_wskazany_w_ksef"
     assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_cofnij_zaplate_przelew_zdejmuje_odliczenie_a_ponowna_zaplata_nie_dubluje_netto(cfg, conn):
+    # Ręcznie: 10 t × 1000 zł = 10 000 zł netto, zwrot 7 % = 700 zł. Zapłata z tytułem daje odliczenie 700 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id)
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00", 1, "RR/2027/0001")]
+
+    cofniecie = vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+
+    assert cofniecie.storno_kpir_wpis_id is None
+    assert _rejestr(conn, "RR/2027/0001") == []
+    assert conn.execute(
+        "SELECT faktura_zakupu_id, data_zaplaty, forma_zaplaty, ma_prawo_odliczenia FROM faktura_rr WHERE id = ?",
+        (wynik.id,),
+    ).fetchone() == (None, None, None, None)
+    assert conn.execute(
+        "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (cofniecie.faktura_zakupu_id,)
+    ).fetchone()[0] is None
+    # Koszt netto z dnia wystawienia zostaje w KPiR: cofnięcie zapłaty go nie rusza.
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rr_zaplata_cofnieta'"
+    ).fetchone()[0] == 1
+
+    ponownie = _zaplac(cfg, conn, wynik.id, data_zaplaty=date(2027, 4, 22))
+
+    assert ponownie.ma_prawo_odliczenia
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00", 1, "RR/2027/0001")]
+    # Netto nie wchodzi drugi raz: w KPiR zostaje 10 000 zł, a faktura zakupu jest jedna.
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+    assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu WHERE numer_faktury = 'RR/2027/0001'").fetchone()[0] == 1
+
+
+def test_cofnij_zaplate_gotowka_stornuje_zwrot_w_koszcie_i_zdejmuje_zapis_gotowki(cfg, conn):
+    # Ręcznie: zwrot bez odliczenia idzie w koszt: 10 000 zł netto + 700 zł zwrotu = 10 700 zł w KPiR.
+    # Storno zwrotu (−700 zł) zostawia koszt 10 000 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10700.00")
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+    cofniecie = vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+
+    assert cofniecie.storno_kpir_wpis_id is not None
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    assert _rejestr(conn, "RR/2027/0001") == []
+    # Ponowna zapłata przelewem z tytułem: odliczenie, zwrot nie wraca do KPiR, koszt nadal 10 000 zł.
+    ponownie = _zaplac(cfg, conn, wynik.id)
+    assert ponownie.ma_prawo_odliczenia
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10000.00")
+
+
+def test_cofnij_zaplate_przy_zamknietym_miesiacu_kpir_odmawia_bez_zmian(cfg, conn):
+    # Storno zwrotu idzie w miesiąc wystawienia (kwiecień 2027). Zamknięty miesiąc odmawia przed zapisem.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+    _zamknij_miesiac(conn, "2027-04")
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+        vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] == "2027-04-20"
+    assert _kpir_koszt(conn, "2027-04") == Decimal("10700.00")
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def test_cofnij_zaplate_niezaplaconej_faktury_odmawia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    with pytest.raises(NieprawidloweDaneError, match="nie jest zapłacona"):
+        vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)

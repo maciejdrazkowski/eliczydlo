@@ -676,6 +676,154 @@ def zaplac_fakture(
     )
 
 
+_WYJSCIE_COFNIECIE_ZAMKNIETY_MIESIAC = (
+    "storno zwrotu w koszcie idzie w miesiąc wystawienia, który jest zamknięty. Zgłoś to biuru rachunkowemu, "
+    "bo korekta KPiR za zamknięty miesiąc to decyzja księgowa, nie program."
+)
+
+
+@dataclass(frozen=True)
+class WynikCofnieciaZaplatyRR:
+    faktura_rr_id: int
+    faktura_zakupu_id: int
+    numer: str
+    #: Wpis storna zwrotu w KPiR (ze znakiem minus, w miesiącu wystawienia); `None`, gdy zwrot nie był w koszcie.
+    storno_kpir_wpis_id: int | None
+    eksport: list[Path]
+
+
+def cofnij_zaplate(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_rr_id: int,
+) -> WynikCofnieciaZaplatyRR:
+    """Cofa błędnie zapisaną zapłatę faktury RR: pola zapłaty i odliczenia w fakturze, wiersz rejestru VAT zakupu,
+    zapis gotówki bez rachunku i zwrot wpisany w koszt KPiR. Koszt netto zostaje w KPiR z dnia wystawienia,
+    a faktura wraca do stanu sprzed zapłaty: ponowna zapłata przechodzi i nie dubluje netto.
+
+    Zwrot w koszcie wraca stornem (wpis ze znakiem minus w miesiącu wystawienia), a nie usunięciem wpisu,
+    bo KPiR ma ciągłe numery `lp`. Cofnięcie błędu idzie w miesiąc pierwotnego kosztu (art. 22 ust. 7c PIT,
+    oczywista omyłka), więc zamknięty miesiąc wystawienia odmawia przed zapisem. Rejestr VAT zakupu nie ma
+    blokady: złożony JPK dostaje korektę w następnej generacji, jak przy cofnięciu zapłaty z podatków
+    (`vat_kasowy.cofnij_zaplate`). Dziennik zdarzeń niesie stan sprzed cofnięcia."""
+    wymagaj_ksiege_podatkowej(cfg)
+    wiersz = conn.execute(
+        "SELECT numer, data_wystawienia, data_zaplaty, forma_zaplaty, faktura_zakupu_id, ma_prawo_odliczenia, "
+        "kwota_zwrotu, wartosc_brutto, rolnik_id, rachunek_zaplaty, dokument_zaplaty "
+        "FROM faktura_rr WHERE id = ?",
+        (faktura_rr_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma faktury VAT RR o id={faktura_rr_id}.", kod="rr.brak_faktury")
+    (
+        numer,
+        data_wystawienia_txt,
+        data_zaplaty_txt,
+        forma,
+        fz_id,
+        ma_prawo,
+        zwrot_txt,
+        brutto_txt,
+        rolnik_id,
+        rachunek,
+        dokument,
+    ) = tuple(wiersz)
+    if fz_id is None or data_zaplaty_txt is None:
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} nie jest zapłacona, więc nie ma zapłaty do cofnięcia.", kod="rr.nie_zaplacona"
+        )
+    data_wystawienia = date.fromisoformat(str(data_wystawienia_txt))
+    data_zaplaty = date.fromisoformat(str(data_zaplaty_txt))
+    zwrot = Decimal(str(zwrot_txt))
+    brutto = Decimal(str(brutto_txt))
+    # `ma_prawo_odliczenia = 0` znaczy, że zwrot wszedł w koszt KPiR w miesiącu wystawienia.
+    storno = ma_prawo == 0
+    rolnik = _rolnik(conn, int(rolnik_id))
+    if storno:
+        _wymagaj_miesiaca_kpir(
+            conn, data_wystawienia, "zwrotu", wyjscie=_WYJSCIE_COFNIECIE_ZAMKNIETY_MIESIAC
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        rejestr_przed = [
+            {"okres": w[1], "prawo_do_odliczenia": w[2], "k_42": w[3], "k_43": w[4]}
+            for w in conn.execute(
+                "SELECT id, okres, prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+                (fz_id,),
+            ).fetchall()
+        ]
+        storno_id: int | None = None
+        if storno:
+            storno_id = kpir_model.zaksieguj_korekte_kosztu_rr(
+                conn,
+                faktura_zakupu_id=int(fz_id),
+                rok=data_wystawienia.year,
+                miesiac=data_wystawienia.strftime("%Y-%m"),
+                data_zdarzenia=data_wystawienia,
+                numer=str(numer),
+                nazwa_rolnika=rolnik[0],
+                nip_rolnika=rolnik[3],
+                kwota=-zwrot,
+                prefiks="Storno zwrotu zryczałtowanego: ",
+                ogon=f", faktura VAT RR {numer}, zapłata cofnięta po wpisie (art. 22 ust. 7c ustawy o PIT)",
+            )
+        gotowka_przed: list[int] = []
+        if forma == "gotowka":
+            # Zapis gotówki wpisuje się z kwotą brutto faktury (`zapisz_zaplate_bez_rachunku`), więc szukamy po tej kwocie.
+            for zapis_id, kwota in conn.execute(
+                "SELECT id, kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ?",
+                (fz_id, data_zaplaty_txt),
+            ).fetchall():
+                if Decimal(str(kwota)) == brutto:
+                    gotowka_przed.append(int(zapis_id))
+            if not gotowka_przed:
+                raise NieprawidloweDaneError(
+                    f"Nie ma zapisu gotówki {brutto} zł z dnia {data_zaplaty_txt} dla faktury {numer}, "
+                    "więc nie ma czego cofnąć. Program nie zgaduje, który zapis usunąć.",
+                    kod="rr.brak_zapisu_gotowki",
+                )
+            for zapis_id in gotowka_przed:
+                conn.execute("DELETE FROM zaplata_bez_rachunku WHERE id = ?", (zapis_id,))
+        conn.execute("UPDATE faktura_zakupu SET data_zaplaty = NULL WHERE id = ?", (fz_id,))
+        conn.execute("DELETE FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fz_id,))
+        conn.execute(
+            "UPDATE faktura_rr SET faktura_zakupu_id = NULL, data_zaplaty = NULL, forma_zaplaty = NULL, "
+            "rachunek_zaplaty = NULL, dokument_zaplaty = NULL, ma_prawo_odliczenia = NULL, powod_odliczenia = NULL "
+            "WHERE id = ?",
+            (faktura_rr_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rr_zaplata_cofnieta",
+            encja="faktura_rr",
+            encja_id=faktura_rr_id,
+            dane_przed={
+                "numer": str(numer),
+                "faktura_zakupu_id": int(fz_id),
+                "data_zaplaty": str(data_zaplaty_txt),
+                "forma_zaplaty": forma,
+                "rachunek_zaplaty": rachunek,
+                "dokument_zaplaty": dokument,
+                "ma_prawo_odliczenia": ma_prawo,
+                "rejestr_vat": rejestr_przed,
+                "zaplata_bez_rachunku_id": gotowka_przed,
+                "zwrot_w_koszcie": str(zwrot) if storno else None,
+                "storno_kpir_wpis_id": storno_id,
+            },
+        )
+        eksport = eksportuj_po_zmianie(cfg, conn, data_zaplaty.year)
+        if storno_id is not None and data_wystawienia.year != data_zaplaty.year:
+            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, data_wystawienia.year)]
+    return WynikCofnieciaZaplatyRR(
+        faktura_rr_id=faktura_rr_id,
+        faktura_zakupu_id=int(fz_id),
+        numer=str(numer),
+        storno_kpir_wpis_id=storno_id,
+        eksport=eksport,
+    )
+
+
 def _identyfikator_dostawcy(rolnik: tuple[object, ...]) -> str:
     """`NrDostawcy` dla faktury VAT RR: „W przypadku faktur VAT-RR wykazuje się NIP lub PESEL dostawcy”, a „BRAK”
     tylko gdy żadnego nie ma (broszura JPK_VAT z deklaracją, od 1.02.2026, opis pola NrDostawcy). Rolnik zawsze ma
