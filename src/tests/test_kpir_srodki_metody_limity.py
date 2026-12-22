@@ -582,6 +582,11 @@ def test_745_nieosobowy_z_odpisem_nie_dostaje_kategorii(conn: sqlite3.Connection
     kol15 = conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
     assert Decimal(kol15) == Decimal("3500.00")
 
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
+    assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
+    assert _kategoria_w_bazie(conn, srodek_id) is None
+
 
 # --- odpowiedź o samochód osobowy (kolumna `samochod_osobowy`, migracja 0485) ---
 
@@ -702,11 +707,6 @@ def test_uzupelnienie_kategorii_po_odpisach_bez_odpowiedzi_i_ponowna_zmiana(conn
             srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu=nowa)
         assert blad.value.kod == "kpir.kategoria_samochodu_ustalona"
     assert _kategoria_w_bazie(conn, srodek_id) == "a"
-
-    with pytest.raises(KpirError) as blad:
-        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, kategoria_samochodu="a")
-    assert blad.value.kod == "kpir.kategoria_po_odpisach_nieosobowego"
-    assert _kategoria_w_bazie(conn, srodek_id) is None
 
 
 def test_koszt_samochodu_udzial_limitu():

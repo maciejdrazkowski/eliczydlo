@@ -1304,9 +1304,9 @@ def test_migracja_0474_uzupelnia_flage_srodka_z_dziennika_tylko_bez_wiersza_reje
 
 def test_migracja_0485_odpowiedz_samochodu_z_dziennika_przyjecia(tmp_path):
     """0485 wypełnia `samochod_osobowy` tylko z tego, co wynika na pewno. Ręcznie: KŚT 741 z kategorią „b” daje 1;
-    KŚT 741 bez kategorii daje 1 z samego symbolu; KŚT 745 z kategorią „a” daje 1; KŚT 745 bez kategorii, z kluczem
-    `kategoria_samochodu` o wartości null w dzienniku przyjęcia, daje 0 (nieosobowy); KŚT 745 bez kategorii i bez tego klucza
-    zostaje NULL (nie zapytano). Dziennik sprzed przyjęcia nie ma klucza, więc żadnego zgadywania."""
+    KŚT 741 bez kategorii daje 1 z samego symbolu; KŚT 745 z kategorią „a” daje 1. KŚT 745 bez kategorii zostaje NULL,
+    także gdy w dzienniku przyjęcia jest klucz `kategoria_samochodu` o wartości null: ten klucz istniał przed pytaniem
+    o samochód osobowy, więc null w nim znaczy „nie zapytano”, a nie „nieosobowy”."""
     katalog = tmp_path / "przed0485"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
@@ -1326,21 +1326,21 @@ def test_migracja_0485_odpowiedz_samochodu_z_dziennika_przyjecia(tmp_path):
     osobowy_741 = wstaw("Osobowy", "741", "b")
     osobowy_741_bez_kat = wstaw("Osobowy bez kategorii", "741", None)
     elektryk_a = wstaw("Elektryk osobowy", "745", "a")
-    nieosobowy = wstaw("Ciężarówka elektryczna", "745", None)
-    bez_odpowiedzi = wstaw("Stary elektryk", "745", None)
+    z_kluczem_null = wstaw("Ciężarówka elektryczna", "745", None)
+    bez_klucza = wstaw("Stary elektryk", "745", None)
     dziennik.zapisz(
         conn,
         operacja="przyjecie_srodka_trwalego",
         encja="srodek_trwaly",
-        encja_id=nieosobowy,
-        dane_po={"id": nieosobowy, "kategoria_samochodu": None},
+        encja_id=z_kluczem_null,
+        dane_po={"id": z_kluczem_null, "kategoria_samochodu": None},
     )
     dziennik.zapisz(
         conn,
         operacja="przyjecie_srodka_trwalego",
         encja="srodek_trwaly",
-        encja_id=bez_odpowiedzi,
-        dane_po={"id": bez_odpowiedzi, "nazwa": "Stary elektryk"},
+        encja_id=bez_klucza,
+        dane_po={"id": bez_klucza, "nazwa": "Stary elektryk"},
     )
     conn.commit()
 
@@ -1350,8 +1350,8 @@ def test_migracja_0485_odpowiedz_samochodu_z_dziennika_przyjecia(tmp_path):
         osobowy_741: 1,
         osobowy_741_bez_kat: 1,
         elektryk_a: 1,
-        nieosobowy: 0,
-        bez_odpowiedzi: None,
+        z_kluczem_null: None,
+        bez_klucza: None,
     }
 
 
