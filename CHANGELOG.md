@@ -308,6 +308,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Strona: lista faktur sprzedaży mieści się w karcie, a plakietka „BRAK” w kolumnie Księgi jest cała.
 - Strona VAT i JPK: w nagłówku zostaje wybór miesiąca, a eksport CSV rejestrów sprzedaży i zakupów ma własną kartę pod nagłówkiem.
 - Strona KPiR: korekta VAT po utracie zwolnienia ma własną kartę pod zapisem przychodu, a podtytuł nie mówi już „tylko do odczytu”, skoro ekran ma formularze zapisu.
+- Przy `[baza] migracja_przy_starcie = true` okno, CLI, strona i kolejka robią przed pierwszą migracją po aktualizacji zrzut bazy, tak jak `eliczydlo serwis migruj`. Gdy zrzut się nie uda, baza zostaje bez zmian i program podaje przyczynę.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
 - Okno: kolumna Kontrahent w fakturach sprzedaży, Sprzedawca w fakturach zakupu i Adres w kontrahentach nie zwężają się do kilkunastu pikseli; tabela przewija się w poziomie.
 - Okno, środki trwałe: nazwa składnika ma czytelne 180 px, a data przyjęcia i stawka są całe; tabela przewija się w poziomie.

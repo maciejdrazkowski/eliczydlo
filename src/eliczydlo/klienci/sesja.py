@@ -15,7 +15,9 @@ zanim cokolwiek dotknie pliku;
    (`tryb_migracji="migruj"`);
 3. `db.zapewnij_baze_nie_zniknela` — PRZED `db.polacz`, bo
    `sqlite3.connect` tworzy plik przy samym otwarciu;
-4. `db.polacz` → `db.migruj` (albo sprawdzenie, że nie ma czego);
+4. `db.polacz` → zrzut przed migracją (tylko przy `wedlug_configu`, gdy
+   baza ma zastosowane migracje i czeka na kolejne) → `db.migruj` (albo
+   sprawdzenie, że nie ma czego);
 5. `db.zapewnij_baze_nie_wyprzedzila_programu` — PO migracji;
 6. `uslugi.podmiot.zapewnij_podmiot` — cudza baza to odmowa, zanim
    ktokolwiek zobaczy nieswoje księgi.
@@ -39,7 +41,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
 
-from eliczydlo.bledy import BazaError, KonfiguracjaError, OknoError
+from eliczydlo.bledy import BackupError, BazaError, KonfiguracjaError, OknoError
 from eliczydlo.core import db
 from eliczydlo.core import podmiot as core_podmiot
 from eliczydlo.core.config import Konfiguracja, wczytaj_config_serwera_do_odczytu
@@ -103,6 +105,63 @@ def przeniesiono_na(cfg: Konfiguracja) -> str | None:
     return adres.strip()
 
 
+def _ma_oczekujace_przy_zastosowanych(conn: sqlite3.Connection) -> bool:
+    """Baza ma co najmniej jedną zastosowaną migrację i co najmniej jedną
+    oczekującą. Nowa, pusta baza tego nie spełnia (nie ma zastosowanych)."""
+    if not db.oczekujace_migracje(conn):
+        return False
+    tabela = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+    ).fetchone()
+    if tabela is None:
+        return False
+    return conn.execute("SELECT 1 FROM schema_migrations LIMIT 1").fetchone() is not None
+
+
+def _zrzut_przed_migracja(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+    """Zrzut bazy przed migracją przy `[baza] migracja_przy_starcie = true`.
+    To ten sam zrzut, co robi `serwis migruj` (`uslugi.backup.zrzut_przed_migracja`).
+
+    Zrzut powstaje tylko dla bazy z zastosowanymi migracjami i oczekującymi.
+    Nowa, pusta baza nie ma czego chronić, a baza aktualna nie ma czego migrować.
+    Stan sprawdza się dwa razy. Pierwsze sprawdzenie idzie bez blokady, więc
+    zwykły start nic nie zapisuje. Drugie idzie pod `BEGIN IMMEDIATE`, bo drugi
+    proces mógł zmigrować bazę w międzyczasie. Zrzut czyta z osobnego połączenia,
+    a w WAL czytelnik nie czeka na pisarza. Migracje otwierają własne `BEGIN` w
+    skryptach, więc blokada kończy się przed nimi.
+
+    Nieudany zrzut to odmowa z przyczyną: migracja nie rusza, baza zostaje bez zmian."""
+    from eliczydlo.uslugi import backup as uslugi_backup
+
+    if not _ma_oczekujace_przy_zastosowanych(conn):
+        return
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as exc:
+        raise BazaError(
+            f"Baza jest zajęta przez inny proces ({exc}). Migracja przy starcie "
+            "nie ruszyła bazy.\n"
+            "CO ZROBIĆ: zamknij drugi proces programu (okno, CLI, harmonogram) "
+            "i uruchom program ponownie.",
+            kod="baza.zajeta",
+        ) from exc
+    try:
+        if _ma_oczekujace_przy_zastosowanych(conn):
+            try:
+                uslugi_backup.zrzut_przed_migracja(cfg)
+            except (BackupError, OSError, sqlite3.Error) as exc:
+                raise BazaError(
+                    "Zrzut bazy przed migracją się nie udał, więc migracja nie "
+                    "została uruchomiona. Baza zostaje bez zmian.\n"
+                    f"Przyczyna: {exc}\n"
+                    "CO ZROBIĆ: usuń przyczynę z komunikatu i uruchom program ponownie; "
+                    "migracja ruszy dopiero po udanym zrzucie.",
+                    kod="baza.zrzut_przed_migracja",
+                ) from exc
+    finally:
+        conn.execute("ROLLBACK")
+
+
 def otworz_baze(
     cfg: Konfiguracja,
     *,
@@ -143,6 +202,9 @@ def otworz_baze(
     conn = db.polacz(sciezka, check_same_thread=check_same_thread)
     try:
         if migruj_teraz:
+            # `serwis migruj` robi zrzut sam, w `migruj_z_zrzutem`, zanim tu dojdzie.
+            if tryb_migracji == "wedlug_configu":
+                _zrzut_przed_migracja(cfg, conn)
             db.migruj(conn)
         else:
             oczekujace = db.oczekujace_migracje(conn)
