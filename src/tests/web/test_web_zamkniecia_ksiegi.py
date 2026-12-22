@@ -413,3 +413,41 @@ def test_poprawa_strony_ustawia_i_zdejmuje_podstawe_zamkniecia(
         okres_id,
         f"{ROK + 1}-12-31",
     ) == 1
+
+
+# 41 znaków: strona nie może ucinać nazwy okresu do 40 (okno też nie ucina).
+NAZWA_41_STRONA = "Okres obrotowy 2027 spolki testowej dlugi"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_nie_ucina_nazwy_okresu_do_40_znakow(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    assert len(NAZWA_41_STRONA) == 41
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        NAZWA_41_STRONA,
+        date(ROK + 1, 1, 1),
+        date(ROK + 1, 6, 30),
+        kontekst=_kontekst(),
+    )
+    okres_id = _id_okresu(baza_ksiegowa, NAZWA_41_STRONA)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}")
+    assert odp.status_code == 200
+    assert 'maxlength="40"' not in odp.text
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "nazwa": NAZWA_41_STRONA,
+            "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-07-31",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND nazwa = ? AND data_do = ?",
+        okres_id,
+        NAZWA_41_STRONA,
+        f"{ROK + 1}-07-31",
+    ) == 1

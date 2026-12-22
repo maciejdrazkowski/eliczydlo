@@ -909,6 +909,7 @@ class EkranZamkniecia(QWidget):
         self._selektor_miesiaca.blockSignals(False)
         self._combo_okres.clear()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
+        self._wyczysc_pola_okresu()
         self._ustaw_stan_przyciskow()
 
     # --- routing wyników ---
@@ -957,6 +958,7 @@ class EkranZamkniecia(QWidget):
         elif id_polecenia == _POL_POPRAW_OKRES:
             self._ustaw_zajety(False)
             self._pokaz_poprawe_okresu()
+            self._wyczysc_pola_okresu()
             self.odswiez()
         elif id_polecenia == _POL_USUN_OKRES:
             self._ustaw_zajety(False)
@@ -1291,7 +1293,6 @@ class EkranZamkniecia(QWidget):
         pasek_zamkniecia.addWidget(self._przycisk_zamknij_okres)
 
         self._pole_nazwa_okresu = QLineEdit()
-        self._pole_nazwa_okresu.setMaxLength(40)
         self._pole_od = PoleDatyBezWartosciPoczatkowej()
         self._pole_do = PoleDatyBezWartosciPoczatkowej()
         self._pole_podstawa_okresu = QLineEdit()
@@ -1306,6 +1307,9 @@ class EkranZamkniecia(QWidget):
         )
         self._pole_pierwszy_po_zmianie = QCheckBox("pierwszy po zmianie roku obrotowego (do 23 miesięcy)")
         self._pole_poczatek_roku = PoleDatyBezWartosciPoczatkowej()
+        self._przycisk_wyczysc_poczatek = QPushButton("Wyczyść")
+        self._przycisk_wyczysc_poczatek.setToolTip("Bez początku roku obrotowego okres zaczyna się 1 stycznia.")
+        self._przycisk_wyczysc_poczatek.clicked.connect(self._wyczysc_poczatek_roku)
         self._przycisk_otworz_okres = QPushButton("Otwórz okres")
         self._przycisk_otworz_okres.clicked.connect(self._otworz_okres)
         pasek_otwarcia = QHBoxLayout()
@@ -1322,6 +1326,7 @@ class EkranZamkniecia(QWidget):
         pasek_otwarcia.addWidget(self._pole_pierwszy_po_zmianie)
         pasek_otwarcia.addWidget(QLabel("Początek roku obrotowego:"))
         pasek_otwarcia.addWidget(self._pole_poczatek_roku)
+        pasek_otwarcia.addWidget(self._przycisk_wyczysc_poczatek)
         pasek_otwarcia.addStretch()
         pasek_otwarcia.addWidget(self._przycisk_otworz_okres)
 
@@ -1369,6 +1374,8 @@ class EkranZamkniecia(QWidget):
         return sekcja
 
     def _pokaz_okresy(self, okresy: tuple[WierszOkresuObrotowego, ...]) -> None:
+        # Odświeżona lista wraca na „— wybierz okres —” bez sygnału, więc sama nie czyści pól: robi to tutaj.
+        byl_wybrany = isinstance(self._combo_okres.currentData(), int)
         self._combo_okres.blockSignals(True)
         self._combo_okres.clear()
         self._combo_okres.addItem(_NAPIS_BRAK_OKRESU, None)
@@ -1376,10 +1383,14 @@ class EkranZamkniecia(QWidget):
         for okres in okresy:
             self._combo_okres.addItem(okres.etykieta, okres.okres_id)
         self._combo_okres.blockSignals(False)
+        if byl_wybrany:
+            self._wyczysc_pola_okresu()
 
     def _wypelnij_z_okresu(self, _indeks: int) -> None:
-        """Wybór okresu z listy kopiuje jego nazwę, daty i pola roku obrotowego do pól poprawy. Bez wyboru
-        („— wybierz okres —”) pola zostają, jak były."""
+        """Wybór okresu z listy kopiuje jego nazwę, daty, podstawę zamknięcia i pola roku obrotowego do pól poprawy.
+        Pole Podstawa (tekst) jest czyszczone, bo lista okresów nie niesie jej wartości. Wybór „— wybierz okres —”
+        czyści wszystkie pola okresu, bo nie ma już okresu, do którego należały."""
+        self._wyczysc_pola_okresu()
         identyfikator = self._combo_okres.currentData()
         okres = self._wiersze_okresow.get(identyfikator) if isinstance(identyfikator, int) else None
         if okres is None:
@@ -1396,6 +1407,21 @@ class EkranZamkniecia(QWidget):
         else:
             poczatek = okres.poczatek_roku_obrotowego
             self._pole_poczatek_roku.setDate(QDate(poczatek.year, poczatek.month, poczatek.day))
+
+    def _wyczysc_pola_okresu(self) -> None:
+        """Jedno miejsce, które czyści pola okresu obrotowego: nazwę, daty, Podstawę (tekst), podstawę zamknięcia ksiąg,
+        flagę i początek roku. Wołane przy zmianie podmiotu, po udanej poprawie i gdy lista wraca na „— wybierz okres —”,
+        żeby dane jednej spółki nie zostały w polach drugiej."""
+        self._pole_nazwa_okresu.clear()
+        self._pole_od.wyczysc()
+        self._pole_do.wyczysc()
+        self._pole_podstawa_okresu.clear()
+        self._combo_podstawa_zamkniecia.setCurrentIndex(0)
+        self._pole_pierwszy_po_zmianie.setChecked(False)
+        self._pole_poczatek_roku.wyczysc()
+
+    def _wyczysc_poczatek_roku(self) -> None:
+        self._pole_poczatek_roku.wyczysc()
 
     def _pokaz_otwarcie_okresu(self, okres_id: int) -> None:
         QMessageBox.information(

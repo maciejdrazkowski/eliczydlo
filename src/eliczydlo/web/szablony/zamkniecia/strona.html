@@ -22,7 +22,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_otworz }}">
     <label for="okres-nazwa">Nazwa okresu</label>
-    <input type="text" id="okres-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <input type="text" id="okres-nazwa" name="nazwa" required autocomplete="off">
     <label for="okres-od">Początek okresu</label>
     <input type="date" id="okres-od" name="od" required>
     <label for="okres-do">Koniec okresu</label>
@@ -66,7 +66,7 @@
       {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
     </select>
     <label for="okres-poprawa-nazwa">Nazwa okresu po poprawie</label>
-    <input type="text" id="okres-poprawa-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <input type="text" id="okres-poprawa-nazwa" name="nazwa" required autocomplete="off">
     <label for="okres-poprawa-od">Nowy początek okresu</label>
     <input type="date" id="okres-poprawa-od" name="od" required>
     <label for="okres-poprawa-do">Nowy koniec okresu</label>
