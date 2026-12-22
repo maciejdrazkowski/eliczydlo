@@ -41,7 +41,6 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import pull as ksef_pull
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
-from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.faktury import OdswiezenieWizualizacji, odswiez_wizualizacje
 from eliczydlo.uslugi.wejscie import operacja
@@ -83,6 +82,9 @@ def _uzupelnij_kolumne3(
     jest nadpisywana."""
     if not nr_ksef:
         return UzupelnienieKolumny3()
+    # Import w funkcji, żeby ładowanie `uslugi.ksef` nie ciągnęło `uslugi.ksiegi_dokumenty`.
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
     if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         bez_dekretu = any(
             f.faktura_id == faktura_id
