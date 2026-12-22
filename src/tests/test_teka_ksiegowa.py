@@ -388,20 +388,50 @@ def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -
     assert "`jpk v7k --okres 2027-05`" in braki[0]
 
 
-def test_raport_kasy_w_okresie_wpada_do_brakow_teki(
+def test_raport_kasy_i_wew_sa_w_csv_bez_brakow(
     conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
 ) -> None:
-    """Raport kasy (RO) z grudnia nie wchodzi do pliku rejestru, więc teka wymienia go na liście
-    braków z liczbą 1. Przed poprawką teka miała `braki == ()`, jakby rejestr był pełny."""
+    """Raport kasy (RO) i dokument WEW z grudnia są w CSV sprzedaży (`rejestr_vat.eksport`), więc teka nie
+    zgłasza ich jako braków. Przed poprawką lista twierdziła, że CSV ich nie ma, a księgowa doliczała
+    raport drugi raz."""
     conn.execute(
         "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, "
         "brutto, netto, podatek, k_19, k_20) "
         "VALUES ('2026-12', 'RO/2026/12/1', '2026-12-20', '23', '1230.00', '1000.00', '230.00', '1000.00', '230.00')"
     )
+    conn.execute(
+        "INSERT INTO rejestr_vat_wewnetrzny (okres, dowod_sprzedazy, data_zdarzenia, rodzaj, "
+        "nazwa_odbiorcy, wartosc, stawka, k_19, k_20) "
+        "VALUES ('2026-12', 'WEW/2026/1', '2026-12-21', 'przekazanie', 'Przyjaciel', "
+        "'200.00', '23', '200.00', '46.00')"
+    )
+    conn.commit()
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert wynik.braki == ()
+    with zipfile.ZipFile(wynik.sciezka_zip) as teka:
+        csv_sprzedaz = teka.read(
+            "rejestry/rejestr-vat-sprzedaz-2026-12.csv"
+        ).decode("utf-8")
+    assert "RO/2026/12/1" in csv_sprzedaz
+    assert "WEW/2026/1" in csv_sprzedaz
+
+
+def test_sprzedaz_kasowa_wpada_do_brakow_z_opisem_czesci_z_zaplat(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object], tmp_path: Path
+) -> None:
+    """Faktura sprzedaży na metodzie kasowej jest w CSV całą kwotą w miesiącu wystawienia, a JPK wykazuje ją
+    częściami z zapłat. Lista braków mówi o tym, zamiast twierdzić, że JPK jej nie zbiera."""
+    id_faktury = _dodaj_fakture(
+        conn, tmp_path, numer="FV/2026/12/9", rok=2026, nr_w_roku=9, data="2026-12-09"
+    )
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (id_faktury,))
     conn.commit()
     wynik = uslugi_teka.zbuduj_teke_ksiegowa(
         cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
     )
     assert wynik.braki == (
-        "rejestr VAT za 2026-12, raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
+        "rejestr VAT za 2026-12, sprzedaż na metodzie kasowej: CSV ma całą kwotę w miesiącu wystawienia, "
+        "JPK wykazuje części z zapłat (wierszy: 1).",
     )

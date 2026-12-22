@@ -203,28 +203,19 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
         "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
     ),
     (
-        "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE okres = ? "
-        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
-    ),
-    (
-        "WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt')",
-    ),
-    (
-        "raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE okres = ?",
-    ),
-    (
         "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE okres = ? AND kasowa = 1",
     ),
     (
-        "sprzedaż na metodzie kasowej albo z K_21/K_22 bez korekty: CSV ma je, JPK nie zbiera ich w ewidencji sprzedaży",
+        "sprzedaż na metodzie kasowej: CSV ma całą kwotę w miesiącu wystawienia, JPK wykazuje części z zapłat",
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE okres = ? AND kasowa = 1",
+    ),
+    (
+        "WDT i eksport z K_21/K_22: CSV ma je w miesiącu wystawienia, JPK wykazuje je według dowodu wywozu",
         "SELECT COUNT(*) FROM rejestr_vat_sprzedaz w "
         "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.okres = ? AND (w.kasowa = 1 OR ((w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
-        "AND f.koryguje_fakture_id IS NULL))",
+        "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
+        "AND f.koryguje_fakture_id IS NULL",
     ),
 )
 
