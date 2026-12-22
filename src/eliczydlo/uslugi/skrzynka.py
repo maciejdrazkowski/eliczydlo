@@ -900,16 +900,21 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
 _PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
 
 
+def _polecenie_zlozenia(rodzaj: str, rok: str) -> str:
+    """Polecenie odnotowania złożenia dokumentu, którego program nie wytwarza. `rodzaj` podaje się
+    już w cudzysłowie, jeśli ma spacje. Rok to okres rejestru złożeń (`RRRR`), wymagany dla CIT-8."""
+    return (
+        f"python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj {rodzaj} "
+        f"--okres {rok} --zlozono <data z potwierdzenia>"
+    )
+
+
 def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
     dni = (termin.data - dzisiaj).days
-    brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
     zgloszenie_zus = termin.opis.startswith(_PREFIKSY_TERMINOW_ZUS)
     tytul, _, dopisek = termin.opis.partition("\n")
-    if brak_generatora:
-        naprawa = (
-            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
-            f"'{tytul}' --zlozono <data z potwierdzenia>"
-        )
+    if termin.naprawa is not None:
+        naprawa = termin.naprawa
     elif zgloszenie_zus:
         naprawa = "Sprawdź termin w panelu Zgłoszenia ZUS na ekranie Osoby i umowy."
     else:
@@ -1336,8 +1341,8 @@ def _terminy_spolki(
     if brak_zaliczki is not None:
         braki.append(brak_zaliczki)
 
-    przesuwane: list[tuple[date, str]] = []
-    nieprzesuwane: list[tuple[date, str]] = []
+    przesuwane: list[terminarz_model.TerminJednorazowy] = []
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     otwarta_likwidacja = uslugi_likwidacja.stan(conn)
@@ -1401,8 +1406,13 @@ def _terminy_spolki(
 
     tpr_terminy, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
-    # i naprawę „zlozenia dodaj”, a nie wskazanie ekranu bez TPR.
-    przesuwane.extend((d, f"{opis} {_DOPISEK_BRAK_GENERATORA}") for d, opis in tpr_terminy)
+    # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
+    for d, opis, rok in tpr_terminy:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_TPR, rok):
+            continue
+        przesuwane.append(
+            (d, f"{opis} {_DOPISEK_BRAK_GENERATORA}", _polecenie_zlozenia("TPR", rok))
+        )
     if tpr_bez_okresu is not None:
         braki.append(_brak_tpr_bez_okresu(tpr_bez_okresu))
 
@@ -1417,20 +1427,26 @@ def _terminy_spolki(
         for o in okresy
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
-        przesuwane.append(
-            (
-                _termin_cit8(zamkniety.data_do),
-                f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
-                f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+        # Złożenie nieodrzucone za rok okresu zdejmuje termin; naprawa podaje rodzaj i rok wprost.
+        rok = str(zamkniety.data_od.year)
+        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, rok):
+            przesuwane.append(
+                (
+                    _termin_cit8(zamkniety.data_do),
+                    f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
+                    f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+                    _polecenie_zlozenia("CIT-8", rok),
+                )
             )
-        )
-        nieprzesuwane.append(
-            (
-                _termin_sprawozdania(zamkniety.data_do),
-                f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
-                f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE, rok):
+            nieprzesuwane.append(
+                (
+                    _termin_sprawozdania(zamkniety.data_do),
+                    f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
+                    f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+                    _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
+                )
             )
-        )
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony

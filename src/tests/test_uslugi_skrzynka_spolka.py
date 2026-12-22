@@ -66,6 +66,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
@@ -908,3 +909,109 @@ def test_zaliczka_za_grudzien_ma_termin_w_styczniu_nastepnego_roku(tmp_path: Pat
     # Po terminie zostaje pierwsza zaliczka nowego roku.
     nastepne = [t for t in _terminy(podmiot, date(2028, 1, 21)) if t.opis.startswith("Zaliczka CIT")]
     assert "2027-12" not in nastepne[0].opis
+
+
+def _pozycje_z_tytulem(podmiot: Podmiot, dzisiaj: date, poczatek: str) -> list[uslugi_skrzynka.PozycjaSkrzynki]:
+    return [p for p in _skrzynka_w_dniu(podmiot, dzisiaj).pozycje if p.tytul.startswith(poczatek)]
+
+
+def _sprzedaz_z_tp(conn: sqlite3.Connection, okres: str) -> None:
+    """Sprzedaż z nabywcą powiązanym (`rejestr_vat_sprzedaz.tp = 1`) w okresie `RRRR-MM`, tak jak
+    `test_terminarz_tpr._wstaw`: najpierw faktura, potem wiersz rejestru."""
+    rok = int(okres[:4])
+    numer = f"FV/{rok}/1"
+    fid = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, koryguje_fakture_id, typ_korekty) "
+        "VALUES (?, ?, 1, 'FV', NULL, NULL)",
+        (numer, rok),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, tp) VALUES (?, ?, '1111111111', 'Nabywca', ?, ?, 1)",
+        (okres, fid, numer, f"{okres}-15"),
+    )
+
+
+def test_cit8_naprawa_nosi_rodzaj_i_okres_wprost(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Termin CIT-8 za 2025 (31.03.2026) podpowiada odnotowanie z rodzajem `CIT-8` i okresem `2025`.
+
+    Przed poprawką rodzajem był TYTUŁ terminu („CIT-8 za okres obrotowy 2025 — złożenie…”), a okresu nie było,
+    więc rejestr nie rozpoznawał złożenia CIT-8 (`WARUNEK_CIT8` wymaga rodzaju `CIT8` i okresu `2025`).
+    Ręcznie: 31.03.2026 jest wtorkiem, bez przesunięcia."""
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+
+    assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj CIT-8 --okres 2025 --zlozono <data z potwierdzenia>"
+    )
+
+
+def test_zlozony_cit8_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Odnotowane złożenie CIT-8 za 2025 zdejmuje termin 31.03.2026 ze Skrzynki, zanim ten dzień minie.
+    Przed poprawką termin wisiał do 31.03 mimo złożenia."""
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie CIT-8", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="CIT-8",
+        okres="2025",
+        zlozono="2026-03-20",
+    )
+
+    assert _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "CIT-8 za okres obrotowy 2025") == []
+
+
+def test_sprawozdanie_naprawa_nosi_rodzaj_i_okres(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Termin sprawozdania za 2025 (31.03.2026) podaje rodzaj `Sprawozdanie finansowe` i okres `2025`.
+    Przed poprawką rodzajem był tytuł terminu z dopiskiem „— sporządzenie i podpisanie”."""
+    pozycje = _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+    )
+
+    assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj 'Sprawozdanie finansowe' --okres 2025 "
+        "--zlozono <data z potwierdzenia>"
+    )
+
+
+@pytest.mark.parametrize("rodzaj", ["Sprawozdanie finansowe", "e-Sprawozdanie KSH za 2025"])
+def test_zlozone_sprawozdanie_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot, rodzaj: str) -> None:
+    """Złożenie sprawozdania za 2025 zdejmuje termin 31.03.2026. Ręczny rodzaj i e-Sprawozdanie z eksportu
+    ksiąg liczą się tak samo (`WARUNEK_SPRAWOZDANIE`)."""
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie sprawozdania", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj=rodzaj,
+        okres="2025",
+        zlozono="2026-03-20",
+    )
+
+    assert _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Sprawozdanie finansowe za okres obrotowy 2025"
+    ) == []
+
+
+def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Sprzedaż z TP w 2026 daje informację TPR z terminem 30.11.2027 (koniec 11. miesiąca po 31.12.2026,
+    wtorek, bez przesunięcia). Podpowiedź ma rodzaj `TPR` i okres `2026`. Odnotowane złożenie ją zdejmuje."""
+    _sprzedaz_z_tp(spolka_po_pierwszym_roku.conn, "2026-03")
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026")
+
+    assert [p.termin for p in pozycje] == [date(2027, 11, 30)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj TPR --okres 2026 --zlozono <data z potwierdzenia>"
+    )
+
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie TPR", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="TPR",
+        okres="2026",
+        zlozono="2026-03-20",
+    )
+    assert _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026"
+    ) == []
