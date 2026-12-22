@@ -610,7 +610,7 @@ def _zawieszenie_wprost(conn: sqlite3.Connection, od: str, do: str) -> None:
     )
 
 
-def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy):
+def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy, monkeypatch):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
     _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
@@ -629,6 +629,7 @@ def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy)
     ekran._tabela_zawieszen.selectRow(0)
     assert ekran._przycisk_usun_zawieszenie.isEnabled()
 
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     ekran._usun_zawieszenie()
     qtbot.waitUntil(lambda: ekran._tabela_zawieszen.rowCount() == 0, timeout=5000)
     assert ekran._tabela_zawieszen.isHidden()
@@ -637,6 +638,37 @@ def test_okno_pokazuje_zawieszenia_i_usuwa_zaznaczony_okres(qtbot, watek_gotowy)
     conn = db.polacz(sciezka_bazy)
     assert uslugi_zawieszenie.lista(conn) == []
     conn.close()
+def test_usuniecie_okresu_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek_gotowy, monkeypatch):
+    """C106#5: „Usuń zaznaczony okres…” pyta przed wysłaniem. Anuluj nie wysyła polecenia,
+    więc okres i jego odpowiedź o metodzie kasowej zostają. Pytanie niesie numer i obie daty."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    _zawieszenie_wprost(conn, "2027-02-01", "2027-03-31")
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_zawieszen.selectRow(0)
+
+    pytania: list[str] = []
+
+    def anuluj(okno, tytul, tekst, *args, **kwargs):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.Cancel
+
+    wyslane: list[tuple] = []
+    monkeypatch.setattr(QMessageBox, "question", anuluj)
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+
+    ekran._usun_zawieszenie()
+
+    assert len(pytania) == 1
+    assert "2027-02-01" in pytania[0] and "2027-03-31" in pytania[0]
+    assert wyslane == []
+
+
 def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
     """Sposób zaliczek i pośrednik startują jako brak odpowiedzi (`None`), a nie domyślnie.
 

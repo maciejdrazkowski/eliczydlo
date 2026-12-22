@@ -1111,8 +1111,19 @@ class EkranProfilePodatkowe(QWidget):
         )
 
     def _usun_zawieszenie(self) -> None:
+        # Usunięcie okresu kasuje też odpowiedź o metodzie kasowej z tego okresu, więc idzie po potwierdzeniu.
         zawieszenie = self._zaznaczone_zawieszenie()
         if zawieszenie is None:
+            return
+        do_tekst = zawieszenie.do.isoformat() if zawieszenie.do else "bezterminowo"
+        odpowiedz = QMessageBox.question(
+            self,
+            "Usunięcie zawieszenia",
+            f"Usunąć okres zawieszenia nr {zawieszenie.id} (od {zawieszenie.od.isoformat()} do {do_tekst})? "
+            "Razem z nim znika odpowiedź o metodzie kasowej z tego okresu. Zapis zostaje w dzienniku zdarzeń.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
