@@ -320,8 +320,6 @@ class EkranVatUe(QWidget):
                 ("Numer noty korygującej", "dowod"),
                 ("Data noty (RRRR-MM-DD)", "data"),
                 ("Kwota zmniejszenia netto w walucie", "kwota"),
-                ("Kurs NBP (poza PLN)", "kurs"),
-                ("Tabela NBP (poza PLN)", "tabela"),
             )
         )
         self._przycisk_korekta = QPushButton("Zapisz korektę nabycia")
@@ -625,8 +623,6 @@ class EkranVatUe(QWidget):
             f["dowod"].text().strip(),
             f["data"].text().strip(),
             f["kwota"].text().strip(),
-            f["kurs"].text().strip() or None,
-            f["tabela"].text().strip() or None,
             opis="Korekta nabycia z UE",
         )
 

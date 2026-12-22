@@ -319,10 +319,9 @@ def zapisz_korekte(
     dowod: str,
     data_wystawienia: str,
     kwota: str,
-    kurs: str | None = None,
-    tabela_nbp: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
-    """Korekta nabycia z UE (zmniejszenie podstawy) w okresie nabycia pierwotnego. Ta sama funkcja dla CLI, okna i strony."""
+    """Korekta nabycia z UE (zmniejszenie podstawy). Ta sama funkcja dla CLI, okna i strony. Kurs i tabelę
+    bierze z nabycia pierwotnego, więc korekta ich nie przyjmuje."""
     with operacja(conn, kontekst):
         return rv_nabycie.zapisz_korekte(
             conn,
@@ -330,8 +329,6 @@ def zapisz_korekte(
             dowod=dowod,
             data_wystawienia=_data("Data wystawienia korekty", data_wystawienia),
             kwota=parsuj_kwote(kwota),
-            kurs=_opcjonalna_kwota(kurs),
-            tabela_nbp=tabela_nbp or None,
         )
 
 

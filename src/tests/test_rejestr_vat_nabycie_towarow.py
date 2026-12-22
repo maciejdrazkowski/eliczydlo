@@ -1480,8 +1480,6 @@ def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
-        kurs=Decimal("4.30"),
-        tabela_nbp="173/A/NBP/2026",
     )
     assert korekta.okres == "2026-09"
     assert korekta.netto_pln == Decimal("-860.00")
@@ -1501,8 +1499,6 @@ def test_korekta_w_innym_okresie_niz_nabycie_odmawia(cfg_i_baza):
             dowod="DE-KOR/2026/2",
             data_wystawienia=date(2026, 10, 5),
             kwota=Decimal("200"),
-            kurs=Decimal("4.30"),
-            tabela_nbp="173/A/NBP/2026",
         )
     assert blad.value.kod == "rejestr_vat.nabycie_korekta_okres"
 
@@ -1518,8 +1514,46 @@ def test_korekta_ponad_podstawe_odmawia(cfg_i_baza):
             dowod="DE-KOR/2026/3",
             data_wystawienia=date(2026, 9, 20),
             kwota=Decimal("1001"),
-            kurs=Decimal("4.30"),
-            tabela_nbp="173/A/NBP/2026",
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
+
+
+def test_korekta_w_walucie_idzie_po_kursie_pierwotnym_bez_podawania_kursu(cfg_i_baza):
+    # WNT 1000 EUR x 4,30 = 4 300,00 zł. Zwrot 200 EUR bez kursu: 200 x 4,30 = 860,00 zł, VAT 23 % = 197,80 zł.
+    # Wiersz korekty niesie kurs i tabelę nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT).
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/7",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+    )
+    assert korekta.netto_pln == Decimal("-860.00")
+    assert korekta.podatek_pln == Decimal("-197.80")
+    kurs_i_tabela = conn.execute(
+        "SELECT kurs, tabela_nbp FROM rejestr_vat_nabycie_towarow WHERE id = ?", (korekta.id,)
+    ).fetchone()
+    assert tuple(kurs_i_tabela) == ("4.30", "173/A/NBP/2026")
+
+
+def test_limit_korekt_w_walucie_liczy_sie_w_zlotych_po_kursie_pierwotnym(cfg_i_baza):
+    # Nabycie 1000 EUR x 4,30 = 4 300,00 zł. Korekty 600 EUR (2 580,00 zł) i 400 EUR (1 720,00 zł) razem wyczerpują
+    # podstawę co do grosza. Kolejny 1 EUR (4,30 zł) przekracza ją, więc odmowa.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    nabycie.zapisz_korekte(
+        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/8", data_wystawienia=date(2026, 9, 20), kwota=Decimal("600")
+    )
+    nabycie.zapisz_korekte(
+        conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/9", data_wystawienia=date(2026, 9, 21), kwota=Decimal("400")
+    )
+    netto_okresu = sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, _OKRES)), Decimal(0))
+    assert netto_okresu == Decimal("0.00")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn, nabycie_id=pierwotne.id, dowod="DE-KOR/2026/10", data_wystawienia=date(2026, 9, 22), kwota=Decimal("1")
         )
     assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
 
@@ -1544,8 +1578,6 @@ def test_nabycie_z_korekta_nie_usuwa_sie_przed_korekta(cfg_i_baza):
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
-        kurs=Decimal("4.30"),
-        tabela_nbp="173/A/NBP/2026",
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         nabycie.usun_nabycie(conn, nabycie_id=pierwotne.id)
@@ -1598,8 +1630,6 @@ def test_wycofanie_nabycia_z_korekta_odmawia_az_do_wycofania_korekty(cfg_i_baza)
         dowod="DE-KOR/2026/1",
         data_wystawienia=date(2026, 9, 20),
         kwota=Decimal("200"),
-        kurs=Decimal("4.30"),
-        tabela_nbp="173/A/NBP/2026",
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_towary_ue.wycofaj_nabycie(

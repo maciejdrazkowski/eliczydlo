@@ -10775,8 +10775,6 @@ def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
             dowod=args.dowod,
             data_wystawienia=args.data_wystawienia,
             kwota=args.kwota,
-            kurs=args.kurs,
-            tabela_nbp=args.tabela,
         )
         print(
             f"Korekta nabycia id={args.id} zapisana jako wiersz id={wynik.id} w okresie {wynik.okres}: "
@@ -23242,9 +23240,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_korekta_parser.add_argument("--id", required=True, type=int, metavar="ID", help="id nabycia pierwotnego")
     nabycie_korekta_parser.add_argument("--dowod", required=True, help="numer noty korygującej")
     nabycie_korekta_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD", help="data noty, w tym samym miesiącu co nabycie")
-    nabycie_korekta_parser.add_argument("--kwota", required=True, help="wielkość zmniejszenia netto w walucie nabycia (dodatnia)")
-    nabycie_korekta_parser.add_argument("--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)")
-    nabycie_korekta_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_korekta_parser.add_argument("--kwota", required=True, help="wielkość zmniejszenia netto w walucie nabycia (dodatnia); kurs jak w nabyciu pierwotnym")
     stawka_krajowa_parser = rejestr_vat_sub.add_parser(
         "stawka-krajowa",
         help="stawka krajowa dla dostawy WDT albo eksportu wykazanej ze stawką krajową",

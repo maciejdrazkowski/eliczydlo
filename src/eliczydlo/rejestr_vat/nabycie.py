@@ -858,13 +858,14 @@ def zapisz_korekte(
     dowod: str,
     data_wystawienia: date,
     kwota: Decimal,
-    kurs: Decimal | None = None,
-    tabela_nbp: str | None = None,
 ) -> WynikNabycia:
     """Korekta nabycia (zmniejszenie podstawy, np. zwrot towaru): wiersz z kwotami ujemnymi tej samej
     stawki, kontrahenta i prawa do odliczenia co nabycie pierwotne. Kwota to wielkość zmniejszenia w walucie
-    nabycia (dla PLN bez kursu). Korektę wpisuje się tylko w okres pierwotnego nabycia, którego JPK jeszcze nie
-    złożono: w innym okresie korekta idzie poza programem (JPK i VAT-UEK za okres pierwotny), więc program odmawia."""
+    nabycia (dla PLN bez kursu).
+
+    Korekta w walucie obcej idzie po kursie i tabeli z nabycia pierwotnego (art. 31b ust. 1 ustawy o VAT):
+    zmiana kursu nie zmienia podstawy, więc korekta nie niesie własnego kursu. Limit liczy się w złotych,
+    po tym samym kursie, co zapisane netto nabycia."""
     dowod_n = (dowod or "").strip()
     if not dowod_n:
         raise NieprawidloweDaneError("Podaj numer dokumentu korekty (noty).", kod="rejestr_vat.nabycie_dane")
@@ -907,7 +908,8 @@ def zapisz_korekte(
             Decimal(0),
         )
         netto_pierwotnego = Decimal(pierwotne["netto_pln"])
-        netto_nowej = _netto_pln(kwota, pierwotne["waluta"], kurs, tabela_nbp)
+        kurs_pierwotny = None if pierwotne["kurs"] is None else Decimal(pierwotne["kurs"])
+        netto_nowej = _netto_pln(kwota, pierwotne["waluta"], kurs_pierwotny, pierwotne["tabela_nbp"])
         if netto_nowej > netto_pierwotnego + netto_korekt:
             raise NieprawidloweDaneError(
                 f"Korekta przekracza podstawę nabycia {nabycie_id}: zostało "
@@ -926,8 +928,8 @@ def zapisz_korekte(
             waluta=pierwotne["waluta"],
             kwota=kwota,
             stawka_vat=pierwotne["stawka_vat"],
-            kurs=kurs,
-            tabela_nbp=tabela_nbp,
+            kurs=kurs_pierwotny,
+            tabela_nbp=pierwotne["tabela_nbp"],
             prawo_do_odliczenia=pierwotne["prawo_do_odliczenia"],
             proporcja=(
                 Decimal(pierwotne["proporcja_odliczenia"])
