@@ -147,7 +147,27 @@ def ustaw_kurs_ebc(
         )
 
 
-def _sprawdz_zlozenie_viu_do(conn: sqlite3.Connection, *, koniec: date, zlozono: date) -> None:
+def _sprawdz_czas_zlozenia(*, koniec: date, zlozono: date, dzisiaj: date, prefiks: str, okres: str) -> None:
+    """Złożenie odnotowuje się dopiero po końcu okresu i nie później niż dziś wg zegara programu. Data z formularza
+    nie jest dowodem: złożenie z przyszłości wygasza pozycję „nie złożony” w skrzynce, a złożenie przed końcem okresu nie ma
+    czego potwierdzać."""
+    if dzisiaj <= koniec:
+        raise OssError(
+            f"Okres {okres} kończy się {koniec.isoformat()}, a dziś jest {dzisiaj.isoformat()}. "
+            "Złożenia nie odnotowuje się, zanim okres się skończy.",
+            kod=f"{prefiks}.okres_nieskonczony",
+        )
+    if zlozono > dzisiaj:
+        raise OssError(
+            f"Złożenie {zlozono.isoformat()} jest późniejsze niż dziś ({dzisiaj.isoformat()}). "
+            "Data złożenia nie może być z przyszłości.",
+            kod=f"{prefiks}.zlozenie_z_przyszlosci",
+        )
+
+
+def _sprawdz_zlozenie_viu_do(
+    conn: sqlite3.Connection, *, koniec: date, zlozono: date, dzisiaj: date
+) -> None:
     """VIU-DO odnotowuje się tylko po rejestracji, za kwartał, który nie kończy się przed nią, i po końcu tego
     kwartału (art. 130c ustawy o VAT). Program nie zgaduje, za który kwartał i kiedy składa się deklarację."""
     poczatek = sprzedaz.rejestracja(conn)
@@ -168,6 +188,7 @@ def _sprawdz_zlozenie_viu_do(conn: sqlite3.Connection, *, koniec: date, zlozono:
             "VIU-DO składa się po zakończeniu kwartału, którego dotyczy.",
             kod="oss.zlozenie_przed_koncem_kwartalu",
         )
+    _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="oss", okres="kwartału")
 
 
 def zloz_deklaracje(
@@ -177,13 +198,16 @@ def zloz_deklaracje(
     rok: int,
     kwartal: int,
     zlozono: date,
+    dzisiaj: date,
     identyfikator: str | None = None,
 ) -> int:
-    """Odnotowuje złożenie VIU-DO za kwartał (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
+    """Odnotowuje złożenie VIU-DO za kwartał (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
+
+    `dzisiaj` to dzień z zegara programu, a nie data wpisana w formularzu (patrz `_sprawdz_czas_zlozenia`)."""
     okres = sprzedaz.okres_viu_do(rok, kwartal)
     koniec = koniec_kwartalu(rok, kwartal)
     with operacja(conn, kontekst), transakcja(conn):
-        _sprawdz_zlozenie_viu_do(conn, koniec=koniec, zlozono=zlozono)
+        _sprawdz_zlozenie_viu_do(conn, koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,
@@ -282,13 +306,24 @@ def zloz_deklaracje_ioss(
     rok: int,
     miesiac: int,
     zlozono: date,
+    dzisiaj: date,
     identyfikator: str | None = None,
 ) -> int:
-    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu."""
+    """Odnotowuje złożenie deklaracji IOSS za miesiąc (wpis w rejestrze złożeń, kanał `inny`). Zwraca id wpisu.
+
+    Te same granice czasu co VIU-DO: po końcu miesiąca i nie później niż dziś wg zegara programu."""
     if not 1 <= miesiac <= 12:
         raise OssError(f"Miesiąc to 1-12, nie {miesiac}.", kod="ioss.miesiac")
     okres = f"{rok:04d}-{miesiac:02d}"
+    koniec = koniec_miesiaca(rok, miesiac)
     with operacja(conn, kontekst), transakcja(conn):
+        if zlozono <= koniec:
+            raise OssError(
+                f"Złożenie {zlozono.isoformat()} nie jest późniejsze niż koniec miesiąca ({koniec.isoformat()}). "
+                "Deklaracja IOSS składa się po zakończeniu miesiąca, którego dotyczy.",
+                kod="ioss.zlozenie_przed_koncem_miesiaca",
+            )
+        _sprawdz_czas_zlozenia(koniec=koniec, zlozono=zlozono, dzisiaj=dzisiaj, prefiks="ioss", okres=okres)
         return uslugi_zlozenia.odnotuj(
             conn,
             kontekst=kontekst,

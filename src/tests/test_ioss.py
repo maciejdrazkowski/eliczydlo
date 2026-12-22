@@ -429,12 +429,12 @@ def test_wydruk_ioss_termin_i_kwoty_do_przepisania(cfg_i_baza):
 def test_zloz_ioss_odnotowuje_viou_do_w_rejestrze_zlozen(cfg_i_baza):
     cfg, conn = cfg_i_baza
     wpis_id = uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
     )
     assert wpis_id > 0
     assert uslugi_zlozenia.czy_zlozono(conn, kanal="inny", rodzaj="VIOSS-DO", okres="2027-03")
     with pytest.raises(OssError) as blad:
-        uslugi_oss.zloz_deklaracje_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=13, zlozono=date(2027, 4, 20))
+        uslugi_oss.zloz_deklaracje_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=13, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25))
     assert blad.value.kod == "ioss.miesiac"
 
 
@@ -460,7 +460,7 @@ def test_skrzynka_ioss_przez_przelom_roku_i_zdjecie_po_zlozeniu(cfg_i_baza):
     # Terminy liczone ręcznie: 31.01.2027 (niedziela) i 28.02.2027 (niedziela), bez przesunięcia (art. 138g ust. 3).
     assert [p.termin for p in pozycje] == [date(2027, 1, 31), date(2027, 2, 28)]
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2026, miesiac=12, zlozono=date(2027, 1, 20)
+        conn, kontekst=_kontekst(), rok=2026, miesiac=12, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 4, 25)
     )
     assert [p.identyfikator for p in _pozycje_ioss_w_skrzynce(cfg, conn, dzisiaj)] == ["ioss:2027-01"]
 
@@ -860,7 +860,7 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
     assert blad.value.kod == "ioss.brak_wpisu"
     wpis_id = _zestawienie(conn)
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
     )
     with pytest.raises(OssError) as blad:
         _zestawienie(conn, netto="5.00")
@@ -942,7 +942,7 @@ def test_cofniecie_odmawia_bez_potwierdzenia_i_po_zlozeniu_viosdo(cfg_i_baza):
         conn, kontekst=_kontekst(), rok=2027, miesiac=3, potwierdzono=date(2027, 4, 2), dzisiaj=date(2027, 4, 2)
     )
     uslugi_oss.zloz_deklaracje_ioss(
-        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20)
+        conn, kontekst=_kontekst(), rok=2027, miesiac=3, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
     )
     with pytest.raises(OssError) as blad:
         uslugi_oss.cofnij_brak_sprzedazy_ioss(conn, kontekst=_kontekst(), rok=2027, miesiac=3)

@@ -253,6 +253,7 @@ def zloz(
             kwartal=kwartal_nr,
             zlozono=zlozono,
             identyfikator=identyfikator.strip() or None,
+            dzisiaj=kon.teraz.date(),
             kontekst=kon.kontekst("oss: złożenie VIU-DO"),
         )
         return [
@@ -355,6 +356,7 @@ def ioss_zloz(
             miesiac=miesiac_nr,
             zlozono=zlozono,
             identyfikator=identyfikator.strip() or None,
+            dzisiaj=kon.teraz.date(),
             kontekst=kon.kontekst("oss: złożenie VIOSS-DO"),
         )
         return [f"Złożenie VIOSS-DO odnotowane: wpis rejestru złożeń id={wpis_id}."]

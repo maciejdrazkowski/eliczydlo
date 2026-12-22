@@ -226,6 +226,8 @@ def test_kurs_ebc_odmowa_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(
 
 @pokrywa_mutacje("zloz_viu_do")
 def test_zlozenie_odnotowuje_viu_do_za_kwartal(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zegar strony za koniec kwartału i po złożeniu (20.04.2027): inaczej złożenie jest z przyszłości i odmawia.
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
     _rejestracja_w_bazie(baza_ksiegowa)
     odp = klient.post(
@@ -373,6 +375,7 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
 
 @pokrywa_mutacje("zloz_ioss")
 def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    zegar.teraz = datetime(2027, 4, 25, 10, 0, 0, tzinfo=UTC)
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/ioss-zloz",

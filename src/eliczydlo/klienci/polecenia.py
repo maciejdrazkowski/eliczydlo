@@ -11440,14 +11440,18 @@ def zloz_viu_do(
     zlozono: str,
     identyfikator: str | None,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Odnotowanie złożenia VIU-DO za kwartał. Ta sama funkcja co `oss zloz`. Nic nie wysyła."""
+    """Odnotowanie złożenia VIU-DO za kwartał. Ta sama funkcja co `oss zloz`. Nic nie wysyła.
+
+    `dzisiaj` to zegar wywołującego (strona podaje swój), a bez niego dzień z zegara komputera."""
     return uslugi_oss.zloz_deklaracje(
         conn,
         kontekst=kontekst,
         rok=rok,
         kwartal=kwartal,
         zlozono=_data_oss(zlozono, "zlozono"),
+        dzisiaj=dzisiaj or date.today(),
         identyfikator=identyfikator,
     )
 
@@ -11506,14 +11510,18 @@ def zloz_ioss(
     zlozono: str,
     identyfikator: str | None,
     kontekst: Kontekst,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła."""
+    """Odnotowanie złożenia deklaracji IOSS za miesiąc. Ta sama funkcja co `oss ioss-zloz`. Nic nie wysyła.
+
+    `dzisiaj` jak w `zloz_viu_do`."""
     return uslugi_oss.zloz_deklaracje_ioss(
         conn,
         kontekst=kontekst,
         rok=rok,
         miesiac=miesiac,
         zlozono=_data_oss(zlozono, "zlozono"),
+        dzisiaj=dzisiaj or date.today(),
         identyfikator=identyfikator,
     )
 

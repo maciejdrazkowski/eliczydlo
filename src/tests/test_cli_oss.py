@@ -11,8 +11,17 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import inicjacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+
+class _DzisiajPoKwartale(date):
+    """Zegar komputera w teście: 25.04.2027, po końcu I kwartału i po złożeniu z 20.04.2027."""
+
+    @classmethod
+    def today(cls) -> date:
+        return date(2027, 4, 25)
 
 
 @pytest.fixture
@@ -32,7 +41,8 @@ def _oss(plik: Path, *argv: str) -> int:
     return main(["--config", str(plik), "oss", *argv])
 
 
-def test_oss_zarejestruj_kurs_deklaracja_zloz_przez_cli(plik_config: Path, capsys):
+def test_oss_zarejestruj_kurs_deklaracja_zloz_przez_cli(plik_config: Path, capsys, monkeypatch):
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKwartale)
     assert _oss(plik_config, "zarejestruj", "--data", "2026-12-01") == 0
     assert "rejestracja od 2026-12-01 zapisana" in capsys.readouterr().out
 
