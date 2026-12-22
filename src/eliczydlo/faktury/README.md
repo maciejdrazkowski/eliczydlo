@@ -79,9 +79,9 @@ nie przelicza wystawionych faktur.
 
 ## Zależności
 
-`faktury` NIE zależy od `kpir` — wywołuje wyłącznie `core.stop_9a` (współdzielone z
-`kpir`) i `ksef.wyslij`/`ksef.auth`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
-sklejką na poziomie CLI (`eliczydlo.__main__._zaksieguj_przychod_z_faktury`), analogicznie do wzorca
+`faktury` NIE zależy od `kpir`. Wywołuje `core.stop_9a` (współdzielone z
+`kpir`), `ksef.wyslij`/`ksef.auth` i moduły `kontrahenci`, `oss`, `podatki`, `dokumenty`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
+sklejką w warstwie usług (`uslugi.faktury.wystaw_i_zaksieguj`, wspólną dla wiersza poleceń, okna i strony), analogicznie do wzorca
 `podatki`/`kpir` — **zbudowane**. `faktury wystaw` woła ją automatycznie po każdym wystawieniu, więc
 faktura zawsze ląduje w KPIR w tej samej operacji: numer KSeF (jeśli już znany, tryb `online`) trafia
 od razu do kolumny 3, a dla trybu `offline` wpis powstaje z pustą kolumną 3, uzupełnianą później przez
