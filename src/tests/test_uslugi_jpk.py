@@ -10,6 +10,7 @@ ponownie waliduje plik wobec schemy JPK_V7M(3) przed wierszem próby."""
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from lxml import etree
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import db
@@ -1683,6 +1685,94 @@ def test_zamknij_probe_przyjeta_zapisuje_numer_referencyjny_w_obu_tabelach(tmp_p
     ).fetchone()
     assert tuple(wiersz) == (proba_id, "wyslane", "NR-2026-0917", 1)
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-09", "test", tabela="proba_wysylki_jpk_v7k") is None
+
+
+def test_zamkniecie_przyjetej_proby_zapisuje_wysylke_i_blokuje_ponowna_wysylke(tmp_path, conn, kontekst):
+    """Wysyłka na prod urwała się przy odpytywaniu o status: próba zostaje otwarta, a skrót pliku jest już w niej.
+    Operator sprawdził w e-US, że deklaracja jest przyjęta, i zamyka próbę numerem. Ta sama transakcja zapisuje
+    przyjętą wysyłkę w `jpk_v7m_wysylka`, więc `v_zlozenie` widzi złożenie. Ponowna wysyłka tego pliku
+    odmawia przed bramką, a nowy plik za ten okres idzie jako korekta (CelZlozenia 2), nie jako drugie złożenie pierwotne."""
+    cfg = _cfg(tmp_path)
+    sciezka = _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    xml_pierwotny = sciezka.read_bytes()
+    skrot = hashlib.sha256(xml_pierwotny).hexdigest()
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_zerwane_polaczenie)) as client:
+        with pytest.raises(httpx.ConnectTimeout):
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+            )
+    assert _proby(conn)[0]["skrot_pliku"] == skrot
+    assert _proby(conn)[0]["zakonczono_ts"] is None
+
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-2026-0812", kontekst=kontekst)
+
+    p_51 = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = '2026-08'").fetchone()[0]
+    wysylki = conn.execute(
+        "SELECT status, srodowisko, numer_referencyjny, skrot_pliku, p_51_do_zaplaty FROM jpk_v7m_wysylka"
+    ).fetchall()
+    assert [tuple(w) for w in wysylki] == [("przetworzone", "prod", "NR-2026-0812", skrot, p_51)]
+    zlozenie = conn.execute(
+        "SELECT status FROM v_zlozenie WHERE rodzaj = 'JPK_V7M' AND okres = '2026-08'"
+    ).fetchall()
+    assert [tuple(z) for z in zlozenie] == [("przyjete",)]
+
+    # Ponowna wysyłka tego samego, już nieaktualnego pliku (CelZlozenia 1 zamiast 2) odmawia przed bramką.
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_nie_wolno)) as client:
+        with pytest.raises(VatJpkError):
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
+            )
+    assert len(_proby(conn)) == 1
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
+    # Sam skrót zapisany w wierszu złożenia odmawia drugiej wysyłki tego pliku.
+    with pytest.raises(VatJpkError) as blad_skrotu:
+        uslugi_jpk._wymagaj_nowego_pliku(
+            conn, "2026-08", "prod", wysylka="jpk_v7m_wysylka", skrot=skrot, rodzaj="JPK_V7M"
+        )
+    assert blad_skrotu.value.kod == "jpk.plik_juz_wyslany"
+
+    # Nowy plik za ten okres: CelZlozenia 2 i osobny plik korekty, pierwotny zostaje bajt w bajt.
+    nowy = jpk_v7m.generuj(conn, cfg, "2026-08")
+    assert nowy.sciezka_xml.name == "JPK_V7M_2026-08_korekta.xml"
+    assert etree.fromstring(nowy.xml_bytes).find(".//{*}CelZlozenia").text == "2"
+    assert sciezka.read_bytes() == xml_pierwotny
+
+
+def test_zamkniecie_starej_proby_bez_skrotu_zapisuje_wysylke_bez_skrotu(tmp_path, conn, kontekst):
+    """Próba sprzed migracji 0401 nie ma skrótu. Program go nie zgaduje: wiersz złożenia dostaje NULL,
+    a okres i tak jest złożony, bo `v_zlozenie` nie czyta skrótu."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'prod', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    conn.commit()
+
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-STARA", kontekst=kontekst)
+
+    assert conn.execute("SELECT skrot_pliku FROM jpk_v7m_wysylka").fetchone()[0] is None
+    assert conn.execute(
+        "SELECT COUNT(*) FROM v_zlozenie WHERE rodzaj = 'JPK_V7M' AND okres = '2026-08' AND status = 'przyjete'"
+    ).fetchone()[0] == 1
+
+
+def test_zamkniecie_probe_v7k_przyjetej_zapisuje_wysylke_w_tabeli_kwartalnej(conn, kontekst):
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, skrot_pliku) "
+        "VALUES ('2026-09', 'prod', 'dane_autoryzujace', 'skrot-v7k')"
+    )
+    conn.commit()
+
+    uslugi_jpk.zamknij_probe(conn, "2026-09", "prod", numer_referencyjny="NR-2026-0917", kontekst=kontekst)
+
+    wysylki = conn.execute(
+        "SELECT status, numer_referencyjny, skrot_pliku FROM jpk_v7k_wysylka"
+    ).fetchall()
+    assert [tuple(w) for w in wysylki] == [("przetworzone", "NR-2026-0917", "skrot-v7k")]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
 def test_zamknij_probe_odrzucona_w_v7k_nie_ma_numeru(tmp_path, conn, kontekst):

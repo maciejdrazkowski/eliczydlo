@@ -251,7 +251,8 @@ def zamknij_probe(
     jak rozstrzygnął ją urząd, sprawdzone przez operatora w e-Urzędzie Skarbowym.
 
     `numer_referencyjny` podany (po przycięciu) znaczy, że urząd deklarację PRZYJĘŁ pod tym numerem:
-    wynik `wyslane`, a numer trafia do wiersza jako dowód przyjęcia. Pusty znaczy, że deklaracji za
+    wynik próby `wyslane` z numerem jako dowodem przyjęcia, a w tej samej transakcji wiersz przyjętej wysyłki
+    w rejestrze złożeń (`jpk_v7m_wysylka` albo `jpk_v7k_wysylka`, status `przetworzone`), bo tylko tam czyta złożenia `v_zlozenie`. Pusty znaczy, że deklaracji za
     `okres` w urzędzie NIE MA: wynik `odrzucone`. Bez rozstrzygnięcia próba blokuje każdą kolejną
     wysyłkę za okres i środowisko, a zamknięcie bez sprawdzenia mogłoby dać drugą deklarację.
     Zapis w dzienniku niesie treść pierwotnej próby, żeby ślad nie został nadpisany. Zwraca id zamkniętej próby."""
@@ -260,11 +261,11 @@ def zamknij_probe(
     with operacja(conn, kontekst):
         with transakcja(conn):
             # Miesięczny i kwartalny plik mają osobne tabele prób, a za jeden miesiąc składa się jeden z nich.
-            tabela: TabelaProby = "proba_wysylki_jpk"
+            tabele = _TABELE_V7M
             wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko)
             if wiersz is None:
-                tabela = "proba_wysylki_jpk_v7k"
-                wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabela)
+                tabele = _TABELE_V7K
+                wiersz = nierozstrzygnieta_proba(conn, okres, srodowisko, tabela=tabele.proba)
             if wiersz is None:
                 raise VatJpkError(
                     f"Nie ma nierozstrzygniętej próby wysyłki za {okres} na bramkę {srodowisko}.",
@@ -272,10 +273,24 @@ def zamknij_probe(
                 )
             proba_id = int(wiersz["id"])
             conn.execute(
-                f"UPDATE {tabela} SET zakonczono_ts = "
+                f"UPDATE {tabele.proba} SET zakonczono_ts = "
                 "strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = ?, numer_referencyjny = ? WHERE id = ?",
                 (wynik, numer or None, proba_id),
             )
+            wysylka_id: int | None = None
+            if numer:
+                # Przyjęta deklaracja idzie do rejestru złożeń we właściwej tabeli, w tej samej transakcji co
+                # zamknięcie próby. `v_zlozenie` czyta tylko ten rejestr: bez wiersza nie ma złożenia, więc kolejny
+                # plik nie dostaje CelZlozenia 2, a ponowna wysyłka przechodzi bramki. Skrót pochodzi z próby, zapisanej
+                # przed wysyłką. Stara próba bez skrótu daje NULL: program nie zgaduje skrótu z pliku na dysku.
+                kursor_wysylki = conn.execute(
+                    f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, "
+                    "numer_referencyjny, skrot_pliku, p_51_do_zaplaty) "
+                    f"VALUES (?, ?, ?, 'przetworzone', ?, ?, "
+                    f"(SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+                    (okres, wiersz["tryb_autoryzacji"], srodowisko, numer, wiersz["skrot_pliku"], okres),
+                )
+                wysylka_id = wymagany_lastrowid(kursor_wysylki)
             if numer:
                 potwierdzenie = (
                     f"operator sprawdził w e-Urzędzie Skarbowym, że deklaracja jest przyjęta, numer referencyjny {numer}"
@@ -285,14 +300,19 @@ def zamknij_probe(
             dziennik.zapisz(
                 conn,
                 operacja="jpk_proba_zamknieta_recznie",
-                encja=tabela,
+                encja=tabele.proba,
                 encja_id=proba_id,
                 dane_przed={
                     "okres": okres,
                     "srodowisko": srodowisko,
                     "szczegoly": wiersz["szczegoly"],
                 },
-                dane_po={"wynik": wynik, "numer_referencyjny": numer, "potwierdzenie": potwierdzenie},
+                dane_po={
+                    "wynik": wynik,
+                    "numer_referencyjny": numer,
+                    "potwierdzenie": potwierdzenie,
+                    "wysylka_id": wysylka_id,
+                },
             )
     return proba_id
 
@@ -619,15 +639,17 @@ def _wymagaj_nowego_pliku(
 
 @dataclass(frozen=True)
 class _TabeleWysylki:
-    """Tabele jednej drogi wysyłki: próba, rejestr złożeń i nazwa operacji w dzienniku."""
+    """Tabele jednej drogi wysyłki: próba, rejestr złożeń, deklaracja (z której idzie kwota P_51)
+    i nazwa operacji w dzienniku."""
 
-    proba: str
+    proba: TabelaProby
     wysylka: str
+    deklaracja: str
     operacja: str
 
 
-_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jpk_v7m")
-_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
+_TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "jpk_v7m_deklaracja", "wysylka_jpk_v7m")
+_TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "jpk_v7k_deklaracja", "wysylka_jpk_v7k")
 
 
 def _zamknij_probe_po_bledzie(
@@ -835,10 +857,11 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
+            # Skrót pliku idzie do próby przed żądaniem: zamknięcie numerem przenosi go do rejestru złożeń.
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, skrot_pliku) "
+                "VALUES (?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, skrot),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1051,10 +1074,11 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
+            # Skrót pliku idzie do próby przed żądaniem: zamknięcie numerem przenosi go do rejestru złożeń.
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, skrot_pliku) "
+                "VALUES (?, ?, ?, ?)",
+                (okres, srodowisko, tryb_autoryzacji, skrot),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
