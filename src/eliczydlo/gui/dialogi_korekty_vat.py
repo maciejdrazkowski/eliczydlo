@@ -41,6 +41,7 @@ _POL_TERMINY = "terminy"
 _POL_ZRODLO = "zrodlo"
 _POL_ZRODLO_LISTA = "zrodlo_lista"
 _POL_DANE = "dane_srodka"
+_POL_DANE_NABYCIE = "dane_srodka_nabycia"
 
 
 def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
@@ -176,6 +177,11 @@ class PanelKorektVat(QGroupBox):
         )
         self._przycisk_dane = QPushButton("Zapisz dane środka")
         self._przycisk_dane.setObjectName("korekty_dane_zapisz")
+        self._dane_nabycie = QLineEdit()
+        self._dane_nabycie.setObjectName("korekty_dane_nabycie")
+        self._dane_nabycie.setPlaceholderText("id nabycia WNT albo importu z rejestru VAT")
+        self._przycisk_dane_nabycie = QPushButton("Zapisz dane środka z nabycia")
+        self._przycisk_dane_nabycie.setObjectName("korekty_dane_nabycie_zapisz")
 
         # --- ulga na złe długi (art. 89a) ---
         self._ulga_faktura = QLineEdit()
@@ -313,6 +319,11 @@ class PanelKorektVat(QGroupBox):
         uklad_dane_rodzaj.addWidget(QLabel("Nieruchomość:"))
         uklad_dane_rodzaj.addWidget(self._dane_nieruchomosc)
         uklad.addLayout(uklad_dane_rodzaj)
+        uklad_dane_nabycie = QHBoxLayout()
+        uklad_dane_nabycie.addWidget(QLabel("Dane środka z nabycia (WNT albo import), id nabycia:"))
+        uklad_dane_nabycie.addWidget(self._dane_nabycie)
+        uklad_dane_nabycie.addWidget(self._przycisk_dane_nabycie)
+        uklad.addLayout(uklad_dane_nabycie)
         uklad_terminy = QHBoxLayout()
         uklad_terminy.addWidget(self._przycisk_terminy)
         uklad_terminy.addStretch()
@@ -328,10 +339,11 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
         self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
         self._przycisk_dane.clicked.connect(self._zapisz_dane_srodka)
+        self._przycisk_dane_nabycie.clicked.connect(self._zapisz_dane_srodka_nabycia)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for pole in (
             _POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY, _POL_ZRODLO, _POL_ZRODLO_LISTA,
-            _POL_DANE,
+            _POL_DANE, _POL_DANE_NABYCIE,
         ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
@@ -387,6 +399,22 @@ class PanelKorektVat(QGroupBox):
             miesiac_oddania_tekst=self._dane_miesiac.text(),
             nieruchomosc_tekst=str(self._dane_nieruchomosc.currentData() or ""),
             opis="Dane środka do korekty z proporcji",
+        )
+
+    def _zapisz_dane_srodka_nabycia(self) -> None:
+        if not self._dane_nabycie.text().strip():
+            self._wynik.setText("Dane środka z nabycia: podaj id wiersza WNT albo importu towarów z rejestru VAT.")
+            return
+        self._przycisk_dane_nabycie.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_DANE_NABYCIE),
+            polecenia.zapisz_dane_srodka_nabycia_vat,
+            nabycie_id=self._dane_nabycie.text(),
+            rok_oddania_tekst=self._dane_rok.text(),
+            miesiac_oddania_tekst=self._dane_miesiac.text(),
+            nieruchomosc_tekst=str(self._dane_nieruchomosc.currentData() or ""),
+            opis="Dane środka z nabycia do korekty z proporcji",
         )
 
     def _pokaz_zrodla(self) -> None:
@@ -480,6 +508,10 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText(
                 "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
             )
+        elif pole == _POL_DANE_NABYCIE:
+            self._wynik.setText(
+                "Dane środka z nabycia zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+            )
         elif pole == _POL_ZMIANA:
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA):
@@ -515,6 +547,8 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_terminy.setEnabled(True)
         elif pole == _POL_DANE:
             self._przycisk_dane.setEnabled(True)
+        elif pole == _POL_DANE_NABYCIE:
+            self._przycisk_dane_nabycie.setEnabled(True)
         elif pole == _POL_ZRODLO:
             self._przycisk_zrodlo.setEnabled(True)
         elif pole == _POL_ZRODLO_LISTA:

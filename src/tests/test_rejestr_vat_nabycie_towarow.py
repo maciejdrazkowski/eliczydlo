@@ -903,6 +903,43 @@ def test_wnt_srodek_z_czesciowym_prawem_idzie_do_wyjasnien_bez_kwoty_k44(cfg_i_b
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-02") == ()
 
 
+def test_wnt_srodek_z_danymi_daje_k44_z_proporcji_i_nie_wchodzi_do_k45(cfg_i_baza):
+    # WNT 100 000 zł netto, VAT 23 000 zł, środek trwały, proporcja zakupu 0,5 (odliczone 11 500 zł).
+    # Rok oddania 2026, rodzaj: nie nieruchomość, więc okres 5 lat (art. 91 ust. 2).
+    # Proporcja roku 2026 z obrotu: 80 000 z prawem z 100 000 zł, czyli 0,8 (odliczenie 18 400 zł, nieodliczone 4 600 zł).
+    # Różnica za 2026: 11 500 - 4 600 = 6 900 zł więcej odliczenia. Pierwszy rok okresu to 2026, więc 1/5 = 1 380,00 zł.
+    # Ten sam zakup nie wchodzi do K_45: K_45 bierze nabycie tylko bez środka trwałego, więc jego lista jest pusta.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    _faktura(conn, 11, data="2026-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    korekty_vat.zapisz_dane_srodka_nabycia(
+        conn, nabycie_id=wynik.id, rok_oddania=2026, miesiac_oddania=None, nieruchomosc=False, kontekst=kontekst_testowy()
+    )
+
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {}
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+    zakup = korekty_vat.wiersze_okresu(conn, "2027-01")[1]
+    assert [w.kwoty for w in zakup] == [{"k_44": Decimal("1380.00")}]
+    assert korekty_vat.wiersze_okresu(conn, "2027-02")[1] == ()
+
+
+def test_wnt_srodek_bez_roku_oddania_to_odmowa_bez_zapisu(cfg_i_baza):
+    # Nabycie nie ma ewidencji środka, więc rok oddania wpisuje człowiek. Bez roku program nie zgaduje: odmowa.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zapisz_dane_srodka_nabycia(
+            conn, nabycie_id=wynik.id, rok_oddania=None, miesiac_oddania=None, nieruchomosc=False,
+            kontekst=kontekst_testowy(),
+        )
+
+    assert blad.value.kod == "korekty.brak_roku_oddania"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_srodek_nabycia").fetchone()[0] == 0
+
+
 def test_wnt_pelne_odliczenie_daje_pelny_vat_w_k43(cfg_i_baza):
     # Pełne prawo: K_43 = VAT 23 000 zł.
     _cfg, conn = cfg_i_baza

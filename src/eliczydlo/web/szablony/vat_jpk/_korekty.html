@@ -78,6 +78,14 @@
       {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu (powyżej " ~ przepisy_korekt.prog_korekty ~ " zł)", [("tak", "tak, " ~ przepisy_korekt.lata_nieruchomosci ~ " lat"), ("nie", "nie, " ~ przepisy_korekt.lata_srodka ~ " lat")], pusta="wybierz", radio_do=0, wymagane=False, prefiks="korekty-dane-") }}
     {% endcall %}
     <div id="wynik-korekty-dane" aria-live="polite"></div>
+    <p class="przytlumiony">Środek z WNT albo importu towarów nie ma ewidencji, więc rok oddania wpisujesz zawsze. Id nabycia to numer wiersza z rejestru VAT.</p>
+    {% call formularz("/vat-jpk/korekty/dane-srodka-nabycia", "wynik-korekty-dane-nabycia", token_dane_nabycie, "Zapisz dane środka z nabycia") %}
+      {{ pole("nabycie", "Id nabycia WNT albo importu towarów", typ="text", podpowiedz="id z rejestru VAT", prefiks="korekty-dane-nab-") }}
+      {{ pole("rok_oddania", "Rok oddania do użytkowania", podpowiedz="np. 2024", prefiks="korekty-dane-nab-") }}
+      {{ pole("miesiac_oddania", "Miesiąc oddania (tylko do " ~ przepisy_korekt.prog_korekty ~ " zł)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-dane-nab-") }}
+      {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu (powyżej " ~ przepisy_korekt.prog_korekty ~ " zł)", [("tak", "tak, " ~ przepisy_korekt.lata_nieruchomosci ~ " lat"), ("nie", "nie, " ~ przepisy_korekt.lata_srodka ~ " lat")], pusta="wybierz", radio_do=0, wymagane=False, prefiks="korekty-dane-nab-") }}
+    {% endcall %}
+    <div id="wynik-korekty-dane-nabycia" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-ulga">
     <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>
