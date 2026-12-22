@@ -80,6 +80,7 @@ Import `uslugi.kpir` jest tu świadomie NIEOBECNY, mimo że kusi
 from __future__ import annotations
 
 import calendar
+import re
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import date
@@ -3351,6 +3352,11 @@ def okres_wspolnika_w_miesiacu(conn: sqlite3.Connection, okres: str) -> bool:
     ) is not None
 
 
+#: Okres ekranu płatności: `RRRR-MM` z miesiącem 01-12. `2026-3` nie wchodzi, bo
+#: wyliczenie narastające buduje `2026-03` i nie znajduje wpisu o takim kluczu.
+_OKRES_PLATNOSCI = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
 def platnosci_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3420,6 +3426,12 @@ def platnosci_miesiaca(
     zaliczki PIT-4 ani PIT-8AR, a DRA spółki bez takiej listy też nie. Kod QR, podsumowanie, prognoza i zaległości biorą je z
     tej samej funkcji albo z tych samych reguł (`uslugi.zus.dra_za_okres`,
     `terminarz.model.termin_pit4`)."""
+    # Odmowa przed wszystkim: okno, strona i CLI wołają tę funkcję, więc mówią to samo zdanie.
+    if _OKRES_PLATNOSCI.fullmatch(okres) is None:
+        raise NieprawidloweDaneError(
+            f"Okres „{okres}” nie jest okresem RRRR-MM z miesiącem 01-12, np. 2026-03.",
+            kod="rozliczenie.okres",
+        )
     if uslugi_spolka.jest_spolka_cywilna(cfg):
         bazowe = _platnosci_miesiaca_spolki_cywilnej(cfg, conn, okres, dzisiaj=dzisiaj)
     elif _prowadzi_ksiegi(cfg):

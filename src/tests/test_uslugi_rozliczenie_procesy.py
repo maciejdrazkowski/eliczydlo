@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -373,6 +374,18 @@ def test_platnosci_miesieczny_nie_ma_wiersza_informacyjnego_vat(cfg_conn):
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
 
     assert wynik.informacje == ()
+
+
+@pytest.mark.parametrize("okres", ["2026-3", "2026-13", "2026/08", "26-08"])
+def test_platnosci_okres_inny_niz_rrrr_mm_odmawia_nazwanym_bledem(cfg_conn, okres):
+    """`2026-3` przechodziło dalej i padało na `assert` w wyliczeniu zaliczki bez komunikatu.
+    Teraz to odmowa z kodem, a okno, strona i CLI dostają tę samą treść."""
+    cfg, conn = cfg_conn
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, okres)
+
+    assert blad.value.kod == "rozliczenie.okres"
+    assert "RRRR-MM" in str(blad.value)
 
 
 def test_kwartalnik_w_sierpniu_bez_pozycji_vat_i_z_wierszem_o_wplacie_kwartalnej(
