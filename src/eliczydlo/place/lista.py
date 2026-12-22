@@ -847,12 +847,13 @@ def _z_wiersza_nieobecnosci(w: tuple) -> NieobecnoscListy:
     )
 
 
-def okresy_choroby_wynagrodzenia_umowy(conn: sqlite3.Connection, umowa_id: int) -> list[tuple[date, date]]:
-    """Dni niezdolności opłacone przez płatnika (331) we wszystkich listach umowy. Wchodzą do okresu zasiłkowego
-    tak samo jak zasiłki ZUS (art. 9 ust. 1 ustawy zasiłkowej)."""
+def okresy_choroby_wynagrodzenia_osoby(conn: sqlite3.Connection, ubezpieczony_id: int) -> list[tuple[date, date]]:
+    """Dni niezdolności opłacone przez płatnika (331) we wszystkich listach wszystkich umów tej osoby. Wchodzą
+    do okresu zasiłkowego po osobie, tak samo jak zasiłki ZUS (art. 9 ust. 1 ustawy zasiłkowej)."""
     wiersze = conn.execute(
-        "SELECT okres_od, okres_do FROM nieobecnosc_listy_plac WHERE umowa_placowa_id = ? AND kod_swiadczenia = ? ORDER BY id",
-        (umowa_id, KOD_SWIADCZENIA_CHOROBA),
+        "SELECT okres_od, okres_do FROM nieobecnosc_listy_plac WHERE kod_swiadczenia = ? AND umowa_placowa_id IN "
+        "(SELECT id FROM umowa_placowa WHERE ubezpieczony_id = ?) ORDER BY id",
+        (KOD_SWIADCZENIA_CHOROBA, ubezpieczony_id),
     ).fetchall()
     return [(date.fromisoformat(od), date.fromisoformat(do)) for od, do in wiersze]
 
