@@ -774,6 +774,7 @@ def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
     wyjscie = capsys.readouterr().out
     assert "Brakujące etaty do 6 %: 0.80" in wyjscie
     assert "Kwota wpłaty (DEK-I-0): 3030 zł" in wyjscie
+    assert "Zastrzeżenie: program liczy wskaźnik 6 %" in wyjscie
 
 
 def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, capsys):

@@ -50,6 +50,7 @@ class WplataPfron:
     wylaczone_z_orzeczeniem: Decimal = Decimal("0")
     #: Zastrzeżenie przy każdej wpłacie: program nie zna rodzaju jednostki (ust. 2a, 2b, 2e), certyfikatu dostępności (ust. 8),
     #: obniżenia z art. 22 ani schorzeń szczególnych (art. 21 ust. 4). Pusty, gdy obowiązku nie ma i nie ma wpłaty.
+    zastrzezenie: str = ""
 
 
 def wymaga_wylaczen(etaty_zatrudnienia: Decimal, dzien: date) -> bool:

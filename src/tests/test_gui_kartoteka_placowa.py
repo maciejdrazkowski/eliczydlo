@@ -34,6 +34,7 @@ from eliczydlo.gui.screens.kartoteka_placowa import (
     _StatusOsobyDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.place import pfron as place_pfron
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -818,6 +819,23 @@ def test_zestawienie_pfron_bez_wylaczen_z_okna_pokazuje_brak_obowiazku(qtbot, wa
     ekran._zestawienie_pfron()
 
     qtbot.waitUntil(lambda: any("Brak obowiązku wpłaty" in k for k in komunikaty), timeout=5000)
+
+
+def test_opis_pfron_z_obowiazkiem_pokazuje_kwote_i_zastrzezenie():
+    """30 etatów, jedna osoba w stopniu znacznym: brakuje 0,8 etatu, 9317,01 x 40,65 % x 0,8 = 3029,89 zł, czyli 3030 zł.
+    Zestawienie w oknie pokazuje kwotę i zastrzeżenie o obniżeniach. Gałąź z obowiązkiem czyta pole `zastrzezenie`."""
+    wplata = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=date(2026, 12, 1),
+        niepelnosprawni_ze_stopniem=1,
+    )
+
+    opis = modul_ekranu._opis_pfron(wplata)
+
+    assert opis.startswith("Wpłata za 2026-12: 3030 zł\n")
+    assert "\nZastrzeżenie: program liczy wskaźnik 6 %" in opis
 
 
 def _podstawa_w_oknie(monkeypatch, *, miesiac_od: str, kwota: str, miesiac_do: str = "") -> None:

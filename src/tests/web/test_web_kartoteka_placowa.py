@@ -9,13 +9,16 @@ na początku) -> czerwony `test_korekta_okresu_w_dra_to_odmowa`. Po cofnięciu z
 from __future__ import annotations
 
 import re
+from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
 import pytest
 
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.place import pfron as place_pfron
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
+from eliczydlo.web.trasy import kartoteka_placowa as trasa
 
 from tests.dane_zgloszenia import DANE_OSOBY
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -950,6 +953,23 @@ def test_zestawienie_zfss_ze_strony_pokazuje_odpis(klient, konto, csrf_sesji, us
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zestaw-zfss", "rok": "2026"},
     )
     assert "Odpis za 2026: 2943.23 zł" in odp.text, odp.text
+
+
+def test_opis_pfron_strony_z_obowiazkiem_pisze_kwote_i_zastrzezenie():
+    """30 etatów, jedna osoba w stopniu znacznym: strona pisze 3030 zł (0,8 etatu x 9317,01 x 40,65 %, zaokrąglone
+    do złotych) i zastrzeżenie. Liczy usługa, strona tylko pisze jej wynik."""
+    wplata = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=date(2026, 12, 1),
+        niepelnosprawni_ze_stopniem=1,
+    )
+
+    opis = trasa._opis_pfron_strona(wplata)
+
+    assert opis.startswith("Wpłata za 2026-12: 3030 zł. ")
+    assert " Zastrzeżenie: program liczy wskaźnik 6 %" in opis
 
 
 def test_zestawienie_pfron_ze_strony_bez_obowiazku_pisze_powod(klient, konto, csrf_sesji, ustawienia):
