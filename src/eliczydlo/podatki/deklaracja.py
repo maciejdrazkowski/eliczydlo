@@ -49,6 +49,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.kpir import kolumny
 
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
@@ -212,13 +213,21 @@ def _suma_przychodu_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
 
 
 def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
+    """Koszty do dochodu miesiąca (kol. 12 + 13 + 16 bez natury w kol. 14), ta sama reguła co
+    `kpir.kolumny.koszty_do_dochodu` w księdze i w rocznym rozliczeniu."""
     rows = conn.execute(
-        "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol16_razem_wydatki "
-        "FROM kpir_wpis WHERE miesiac = ?",
+        "SELECT k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, k.kol16_razem_wydatki, "
+        "COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis AS k LEFT JOIN wynagrodzenie_natura AS n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac = ?",
         (miesiac,),
     ).fetchall()
     return sum(
-        (Decimal(r[0]) + Decimal(r[1]) + Decimal(r[2]) for r in rows), Decimal("0")
+        (
+            kolumny.koszty_do_dochodu(Decimal(r[0]), Decimal(r[1]), Decimal(r[2]), Decimal(r[3]))
+            for r in rows
+        ),
+        Decimal("0"),
     )
 
 

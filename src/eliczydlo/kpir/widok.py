@@ -52,12 +52,15 @@ class WierszKpir:
 def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
     """Wszystkie wiersze `rok`, posortowane po Lp. (kolejność księgi),
     z sumami narastająco kolumny 11 (przychód) i kosztów do dochodu
-    (kol.12+13+16, `kolumny.koszty_do_dochodu` — TA SAMA funkcja, której
+    (kol.12+13+16 minus natura, `kolumny.koszty_do_dochodu` — TA SAMA funkcja, której
     używa `kpir.stan.stan_ksiegi` per miesiąc, tu liczona narastająco
     wiersz po wierszu)."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
-        "SELECT * FROM kpir_wpis WHERE rok = ? ORDER BY lp", (rok,)
+        "SELECT k.*, COALESCE(n.kwota, '0') AS natura FROM kpir_wpis AS k "
+        "LEFT JOIN wynagrodzenie_natura AS n ON n.kpir_wpis_id = k.id "
+        "WHERE k.rok = ? ORDER BY k.lp",
+        (rok,),
     ).fetchall()
 
     wynik: list[WierszKpir] = []
@@ -75,7 +78,7 @@ def wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszKpir, ...]:
         kol18 = Decimal(w["kol18_koszty_br"])
 
         przychod_suma += kol11
-        koszty_suma += kolumny.koszty_do_dochodu(kol12, kol13, kol16)
+        koszty_suma += kolumny.koszty_do_dochodu(kol12, kol13, kol16, Decimal(w["natura"]))
 
         wynik.append(
             WierszKpir(

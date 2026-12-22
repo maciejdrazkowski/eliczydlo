@@ -399,7 +399,8 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
     wiersze = conn.execute(
         "SELECT w.id, w.lp, w.kol5_id_podatkowy_kraj, w.zrodlo_typ, "
         "w.kol11_razem_przychod, w.kol12_zakup_towarow, "
-        "w.kol13_koszty_uboczne_zakupu, w.kol16_razem_wydatki, w.data_zdarzenia, "
+        "w.kol13_koszty_uboczne_zakupu, w.kol16_razem_wydatki, "
+        "COALESCE(nat.kwota, '0') AS natura, w.data_zdarzenia, "
         "EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31') "
         "AND z.przychody_kasowe = 1) AS kasowe, "
@@ -411,6 +412,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         "FROM kpir_wpis AS w "
         "LEFT JOIN faktura_sprzedazy AS f ON w.zrodlo_typ = 'faktura_sprzedazy' AND f.id = w.zrodlo_id "
         "LEFT JOIN kontrahent_powiazany AS kp ON kp.identyfikator = w.kol5_id_podatkowy_kraj "
+        "LEFT JOIN wynagrodzenie_natura AS nat ON nat.kpir_wpis_id = w.id "
         "WHERE w.rok = ? AND EXISTS (SELECT 1 FROM okres_zawieszenia AS z "
         "WHERE w.data_zdarzenia BETWEEN z.od AND COALESCE(z.do, '9999-12-31'))",
         (rok,),
@@ -427,6 +429,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         kol12,
         kol13,
         kol16,
+        natura,
         data_zdarzenia,
         kasowe,
         bez_odpowiedzi,
@@ -440,7 +443,7 @@ def _przychod_i_koszt_zawieszony(conn: sqlite3.Connection, rok: int) -> tuple[De
         koszt_wpisu = (
             Decimal("0")
             if wpis_id in koszt_zbycia
-            else kolumny.koszty_do_dochodu(Decimal(kol12), Decimal(kol13), Decimal(kol16))
+            else kolumny.koszty_do_dochodu(Decimal(kol12), Decimal(kol13), Decimal(kol16), Decimal(natura))
         )
         if bez_odpowiedzi and (przychod_wpisu != 0 or koszt_wpisu != 0):
             zawieszenie = conn.execute(
