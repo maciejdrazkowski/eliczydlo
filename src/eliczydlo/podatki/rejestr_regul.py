@@ -1242,6 +1242,21 @@ REGULY: tuple[Regula, ...] = (
     ),
     Regula(
         klucz=MINIMALNA_STAWKA_GODZINOWA,
+        wartosc=Decimal("30.50"),
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        zrodlo=(
+            "§ 2 rozporządzenia Rady Ministrów z 12.09.2024 r. w sprawie wysokości minimalnego "
+            "wynagrodzenia za pracę oraz wysokości minimalnej stawki godzinowej w 2025 r. (Dz.U. "
+            "2024 poz. 1362): od dnia 1 stycznia 2025 r. minimalna stawka godzinowa 30,50 zł."
+        ),
+        podstawy=(
+            Podstawa("DU/2002/1679", "art. 2 ust. 5"),
+            Podstawa("DU/2024/1362", "§ 2"),
+        ),
+    ),
+    Regula(
+        klucz=MINIMALNA_STAWKA_GODZINOWA,
         wartosc=Decimal("31.40"),
         obowiazuje_od=date(2026, 1, 1),
         obowiazuje_do=date(2026, 12, 31),
