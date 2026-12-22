@@ -847,6 +847,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             nazwa_dostawcy=args.dostawca,
             kraj_dostawcy=args.kraj,
             nr_vat_dostawcy=args.nr_vat,
+            adres_dostawcy=args.adres_dostawcy,
             data_wystawienia=args.data_wystawienia,
             data_wykonania=args.data_wykonania,
             data_zaplaty=args.data_zaplaty,
@@ -15938,6 +15939,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zagraniczny_parser.add_argument("--dostawca", required=True, help="nazwa usługodawcy")
     zagraniczny_parser.add_argument("--kraj", required=True, help="kod kraju usługodawcy (np. IE, US)")
     zagraniczny_parser.add_argument("--nr-vat", required=True, help="numer VAT usługodawcy (np. IE1234567T)")
+    zagraniczny_parser.add_argument(
+        "--adres-dostawcy",
+        default=None,
+        help="adres usługodawcy z kraju innego niż PL (K_7 w JPK_PKPiR), wymagany dla takiego kraju",
+    )
     zagraniczny_parser.add_argument("--data-wystawienia", required=True, metavar="YYYY-MM-DD")
     zagraniczny_parser.add_argument(
         "--data-zaplaty",

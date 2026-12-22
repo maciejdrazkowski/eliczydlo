@@ -679,6 +679,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     nazwa_dostawcy: str
     kraj_dostawcy: str
     nr_vat_dostawcy: str
+    adres_dostawcy: str
     data_wystawienia: str
     data_wykonania: str
     data_zaplaty: str
@@ -1110,6 +1111,8 @@ class ZakupZagranicznyDialog(QDialog):
         self._kraj.setPlaceholderText("np. IE, US")
         self._nr_vat = QLineEdit()
         self._nr_vat.setPlaceholderText("np. IE1234567T")
+        self._adres = QLineEdit()
+        self._adres.setPlaceholderText("wymagany, gdy kraj nie jest PL (K_7 w JPK_PKPiR)")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._data_wykonania = PoleDatyBezWartosciPoczatkowej()
@@ -1169,6 +1172,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
         formularz.addRow("Numer VAT:", self._nr_vat)
+        formularz.addRow("Adres dostawcy:", self._adres)
         formularz.addRow("Data wystawienia:", self._data_wystawienia)
         formularz.addRow("Data zapłaty:", self._data_zaplaty)
         formularz.addRow("Data wykonania usługi:", self._data_wykonania)
@@ -1233,6 +1237,7 @@ class ZakupZagranicznyDialog(QDialog):
             "nazwa_dostawcy": self._dostawca.text().strip(),
             "kraj_dostawcy": self._kraj.text().strip(),
             "nr_vat_dostawcy": self._nr_vat.text().strip(),
+            "adres_dostawcy": self._adres.text().strip(),
             "data_wystawienia": wystawienia.isoformat() if wystawienia else "",
             "data_zaplaty": zaplaty.isoformat() if zaplaty else "",
             "waluta": self._waluta.text().strip(),

@@ -307,6 +307,7 @@ def _dane_zagraniczne(csrf: str, **zmiany: str) -> dict[str, str]:
         "nazwa_dostawcy": "Dostawca Alfa Ireland, Limited",
         "kraj_dostawcy": "IE",
         "nr_vat_dostawcy": "IE1234567FA",
+        "adres_dostawcy": "Testowa 1, Dublin",
         "data_wystawienia": "2026-09-08",
         "data_wykonania": "2026-09-08",
         "data_zaplaty": "2026-09-08",

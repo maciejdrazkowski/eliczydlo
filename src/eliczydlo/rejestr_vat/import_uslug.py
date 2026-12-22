@@ -171,6 +171,8 @@ class ZakupPozaKSeF:
     numer_faktury: str
     nazwa_dostawcy: str
     dostawca: Dostawca
+    #: Adres dostawcy zagranicznego (K_7 w JPK_PKPiR). Wymagany, gdy kraj dostawcy nie jest PL.
+    adres_dostawcy: str | None
     data_wystawienia: date
     data_zaplaty: date
     data_wykonania: date
@@ -241,6 +243,7 @@ def przygotuj(
     nazwa_dostawcy: str,
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
+    adres_dostawcy: str | None = None,
     data_wystawienia: str,
     data_wykonania: str,
     data_zaplaty: str,
@@ -373,6 +376,7 @@ def przygotuj(
         numer_faktury=numer,
         nazwa_dostawcy=nazwa,
         dostawca=dostawca,
+        adres_dostawcy=(adres_dostawcy or "").strip() or None,
         data_wystawienia=d_wyst,
         data_zaplaty=d_zapl,
         data_wykonania=d_wykon,
@@ -471,9 +475,9 @@ def zapisz_fakture(
                 data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
-                prawo_do_odliczenia_importu, proporcja_odliczenia_importu
+                prawo_do_odliczenia_importu, proporcja_odliczenia_importu, dostawca_adres
             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '',
-                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 zakup.nr_ksef_techniczny,
@@ -505,6 +509,7 @@ def zapisz_fakture(
                 None if zakup.usluga_zwolniona is None else int(zakup.usluga_zwolniona),
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)

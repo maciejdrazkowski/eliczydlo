@@ -66,6 +66,7 @@ def _dodaj(cfg, conn, **zmiany):
         nazwa_dostawcy=_DOSTAWCA_DE[0],
         kraj_dostawcy=_DOSTAWCA_DE[1],
         nr_vat_dostawcy=_DOSTAWCA_DE[2],
+        adres_dostawcy="Testowa 1, Berlin",
         data_wystawienia="2026-10-05",
         data_wykonania="2026-10-05",
         data_zaplaty="2026-10-20",
@@ -269,7 +270,7 @@ def test_cli_dostawa_art17_drukuje_k31_k32_i_zapisuje_koszt(cfg, tmp_path, capsy
     kod = main([
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
         "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
@@ -300,7 +301,7 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
     kod = main([
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-0002", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-0002", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
         "--towar-art17", "--stawka", "23",

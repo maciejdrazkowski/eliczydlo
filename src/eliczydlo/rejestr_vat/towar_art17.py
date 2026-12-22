@@ -57,6 +57,8 @@ class ZakupTowaruArt17:
     numer_faktury: str
     nazwa_dostawcy: str
     dostawca: Dostawca
+    #: Adres dostawcy zagranicznego (K_7 w JPK_PKPiR). Wymagany, bo dostawca towaru z art. 17 jest spoza PL.
+    adres_dostawcy: str | None
     data_wystawienia: date
     data_dostawy: date
     data_zaplaty: date
@@ -140,6 +142,7 @@ def przygotuj(
     nazwa_dostawcy: str,
     kraj_dostawcy: str,
     nr_vat_dostawcy: str,
+    adres_dostawcy: str | None = None,
     data_wystawienia: str,
     data_dostawy: str,
     data_zaplaty: str,
@@ -266,6 +269,7 @@ def przygotuj(
         numer_faktury=numer,
         nazwa_dostawcy=nazwa,
         dostawca=dostawca,
+        adres_dostawcy=(adres_dostawcy or "").strip() or None,
         data_wystawienia=d_wyst,
         data_dostawy=d_dostawy,
         data_zaplaty=d_zapl,
@@ -314,12 +318,12 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
                 prawo_do_odliczenia_importu, proporcja_odliczenia_importu,
-                art17_dostawa, art17_stawka
+                art17_dostawa, art17_stawka, dostawca_adres
             ) VALUES (
                 ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?,
                 '0', ?, ?, '', 'poza_ksef', ?, ?, ?, ?, ?, ?,
                 '0', NULL, ?, ?, ?, ?, ?, ?,
-                NULL, ?, ?, 1, ?
+                NULL, ?, ?, 1, ?, ?
             )
             """,
             (
@@ -349,6 +353,7 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
                 zakup.stawka,
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)

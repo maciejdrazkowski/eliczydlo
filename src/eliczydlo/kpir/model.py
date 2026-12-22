@@ -772,7 +772,14 @@ def zaksieguj_fakture_zakupu(
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
         if poza_ksef:
             kol3 = None
-            kol5 = row["dostawca_nr_vat"]
+            # Numer dostawcy spoza Polski bez własnego prefiksu (same cyfry) dostaje kod kraju dostawcy,
+            # bo JPK czyta kod z dwóch pierwszych znaków. Numer z prefiksem (IE1234567FA) zostaje jak był.
+            kraj = row["kraj_dostawcy"]
+            nr = row["dostawca_nr_vat"]
+            if kraj and kraj != "PL" and nr and not nr[:2].isalpha():
+                kol5 = kraj + nr
+            else:
+                kol5 = nr
             if row["waluta"] == "PLN":
                 opis_przeliczenia = f"{_fmt(_dec(row['netto']))} PLN"
             else:

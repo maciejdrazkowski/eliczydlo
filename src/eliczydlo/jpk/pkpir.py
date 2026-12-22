@@ -270,11 +270,32 @@ def _kontrahent_zagraniczny(
     """K_5A (nazwa) i K_5B (adres) kontrahenta spoza Polski, czyli wiersza, którego kol.5
     niesie kod kraju inny niż PL.
 
+    Zakup spoza KSeF bierze nazwę i adres z faktury zakupu (`sprzedawca_nazwa` i
+    `dostawca_adres`, zbierane przy dodawaniu), a brak adresu to odmowa.
+
     Cache `kontrahenci` zna wyłącznie NIP, więc dla numeru zagranicznego nie ma w nim
     adresu. Adres i nazwę bierze się z faktury, z której wiersz powstał
     (`faktura_sprzedazy.nabywca_nazwa` i `nabywca_adres`, ten sam zapis co na PDF).
     Wiersz bez faktury źródłowej nie ma skąd wziąć adresu: program odmawia,
     zamiast wstawić cokolwiek zastępczego."""
+    if zrodlo_typ == "faktura_zakupu" and zrodlo_id is not None:
+        zakup = conn.execute(
+            "SELECT sprzedawca_nazwa, dostawca_adres FROM faktura_zakupu WHERE id = ?",
+            (zrodlo_id,),
+        ).fetchone()
+        if zakup is None:
+            raise VatJpkError(
+                f"Wiersz lp={lp} (rok {rok}): faktura zakupu źródłowa id={zrodlo_id} nie istnieje.",
+                kod="jpk.brak_adresu_kontrahenta",
+            )
+        if not (zakup[1] or "").strip():
+            raise VatJpkError(
+                f"Wiersz lp={lp} (rok {rok}): faktura zakupu id={zrodlo_id} nie ma adresu dostawcy (K_5B). "
+                "Uzupełnij adres dostawcy na fakturze zakupu; program nie zgaduje adresu. "
+                "Generowanie JPK_PKPiR PRZERWANE.",
+                kod="jpk.brak_adresu_kontrahenta",
+            )
+        return zakup[0] or "", zakup[1]
     if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
         raise VatJpkError(
             f"Wiersz lp={lp} (rok {rok}): kontrahent zagraniczny bez faktury sprzedaży jako "
