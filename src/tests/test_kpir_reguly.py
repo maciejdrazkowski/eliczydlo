@@ -474,3 +474,27 @@ def test_prog_reguly_zakupu_odczyt_configu(tmp_path):
 )
 def test_opis_decyzji_podstawa_vat_w_wartosci_poczatkowej(prawo, proporcja, srodek, oczekiwany):
     assert kpir_reguly.opis_decyzji("13", prawo, proporcja, srodek) == oczekiwany
+
+
+# Jedna propozycja na NIP: odrzucenie wskazuje tylko NIP, więc druga propozycja tego samego
+# sprzedawcy odrzuciłaby się w miejsce tej, którą właściciel widział.
+# Ręcznie: prog 3; 10 decyzji 15/pełne i 3 decyzje 12/pełne. Przed poprawką były dwie propozycje.
+def test_jedna_propozycja_na_nip_i_odrzucenie_zdejmuje_te_widoczna(conn):
+    for numer in range(10):
+        _zaksieguj(conn, nr_ksef=f"A{numer}")
+    for numer in range(3):
+        _zaksieguj(conn, nr_ksef=f"B{numer}", kolumna="12")
+    propozycje = kpir_reguly.propozycje(conn, 3)
+    assert [(p.kolumna_kosztu, p.liczba_decyzji) for p in propozycje] == [("15", 10)]
+    kpir_reguly.odrzuc(conn, NIP_DOSTAWCY, prog=3)
+    propozycje = kpir_reguly.propozycje(conn, 3)
+    assert [(p.kolumna_kosztu, p.liczba_decyzji) for p in propozycje] == [("12", 3)]
+
+
+# Remis najczęstszych decyzji to brak propozycji, a nie wybór jednej z nich.
+# Ręcznie: 3 decyzje 15/pełne i 3 decyzje 12/pełne przy progu 3.
+def test_remis_dwoch_decyzji_nie_daje_propozycji(conn):
+    for numer in range(3):
+        _zaksieguj(conn, nr_ksef=f"A{numer}")
+        _zaksieguj(conn, nr_ksef=f"B{numer}", kolumna="12")
+    assert kpir_reguly.propozycje(conn, 3) == ()
