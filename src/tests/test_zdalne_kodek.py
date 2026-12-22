@@ -66,7 +66,7 @@ ADAPTERY_ZDALNE = (
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie", "odrzuc_numer_zajety",
-    "zamknij_szkic_nie_do_ponowienia",
+    "ponow_wysylke_zapisanej", "zamknij_szkic_nie_do_ponowienia",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
     "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
@@ -81,7 +81,7 @@ ADAPTERY_ZDALNE = (
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
     "pobierz_stan_kopii", "pobierz_diagnostyke", "pobierz_opis_srodowiska",
-    "pobierz_dane_firmy", "pobierz_podmioty_rejestru",
+    "pobierz_dane_firmy", "pobierz_podmioty_rejestru", "podsumowanie_ponowienia",
 )
 
 #: Parametry dokładane przez wykonawcę na serwerze; łącze ich nie niesie.
