@@ -386,6 +386,19 @@ class Konfiguracja:
         )
 
     @property
+    def pierwsza_sprzedaz_wystawiona(self) -> bool:
+        """Klucz [dzialalnosc] pierwsza_sprzedaz_wystawiona: `true`, gdy faktury sprzedaży z numeracją
+        sprzed programu już istnieją. Brak klucza to `false`. Inny typ (np. napis "true") odmawia, bo
+        wtedy program nie wiedziałby, czy numeracja jest przed programem, a zgadywanie nie wchodzi w grę."""
+        wartosc = self.dane_surowe["dzialalnosc"].get("pierwsza_sprzedaz_wystawiona", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona musi być true albo false.",
+                kod="konfiguracja.pierwsza_sprzedaz_wystawiona",
+            )
+        return wartosc
+
+    @property
     def data_zakonczenia(self) -> date | None:
         """Dzień zakończenia działalności z config.toml [dzialalnosc]
         data_zakonczenia, albo `None`, gdy klucza nie ma: działalność trwa.
