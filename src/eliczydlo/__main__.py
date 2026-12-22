@@ -14942,7 +14942,11 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         plik = polecenia.zapisz_pit8ar(
-            cfg, conn, kontekst=_kontekst(cfg, f"place pit8ar zbuduj {args.rok}"), rok=args.rok
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"place pit8ar zbuduj {args.rok}"),
+            rok=args.rok,
+            terminowosc=args.terminowo,
         )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
@@ -14988,7 +14992,9 @@ def _polecenie_place_pit8ar_zapisz(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        plik = polecenia.zapisz_pit8ar(cfg, conn, kontekst=_kontekst(cfg, "place pit8ar zapisz"), rok=args.rok)
+        plik = polecenia.zapisz_pit8ar(
+            cfg, conn, kontekst=_kontekst(cfg, "place pit8ar zapisz"), rok=args.rok, terminowosc=args.terminowo
+        )
     except (NieprawidloweDaneError, PodatkiError, KonfiguracjaError) as e:
         print(f"ODMOWA: {e}")
         return 1
@@ -22617,10 +22623,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit8ar_zbuduj.add_argument("--rok", type=int, required=True)
     place_pit8ar_zbuduj.add_argument("--plik", required=True, help="plik wynikowy XML")
+    place_pit8ar_zbuduj.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany PIT-8AR za miesiąc wpłacono w terminie; wymagane za miesiące bez zapisanej wpłaty zaliczki PIT-8AR (art. 28 § 1 OP)")
     place_pit8ar_zapisz = place_pit8ar_sub.add_parser(
         "zapisz", help="zapisuje XML PIT-8AR za rok w katalogu programu i wypisuje wydruk kontrolny"
     )
     place_pit8ar_zapisz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_zapisz.add_argument("--terminowo", default=None, metavar="MM:tak,MM:nie", help="czy pobrany PIT-8AR za miesiąc wpłacono w terminie; wymagane za miesiące bez zapisanej wpłaty zaliczki PIT-8AR (art. 28 § 1 OP)")
     place_pit8ar_pokaz = place_pit8ar_sub.add_parser(
         "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
     )

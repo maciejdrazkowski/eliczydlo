@@ -212,6 +212,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_usun_pit8ar.clicked.connect(self._usun_pit8ar)
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
         self._przycisk_zapisz_pit8ar.clicked.connect(self._zapisz_pit8ar)
+        self._terminowosc_pit8ar = QLineEdit()
+        self._terminowosc_pit8ar.setPlaceholderText("np. 03:tak,04:nie; tylko za miesiące bez zapisanej wpłaty PIT-8AR")
         self._werdykt_pit8ar = QLabel()
         self._werdykt_pit8ar.setWordWrap(True)
         self._wydruk_pit8ar = QPlainTextEdit()
@@ -227,6 +229,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit8ar.addWidget(self._przycisk_wpisz_pit8ar)
         pasek_pit8ar.addWidget(self._przycisk_usun_pit8ar)
         pasek_pit8ar.addWidget(self._przycisk_zapisz_pit8ar)
+        pasek_pit8ar.addWidget(QLabel("Wpłacono w terminie (MM:tak,MM:nie):"))
+        pasek_pit8ar.addWidget(self._terminowosc_pit8ar)
         pasek_pit8ar.addStretch()
 
         pasek_pit11 = QHBoxLayout()
@@ -617,6 +621,7 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.zapisz_pit8ar,
             opis=f"PIT-8AR za {rok} r.",
             rok=rok,
+            terminowosc=self._terminowosc_pit8ar.text().strip(),
         )
 
     def _odnotuj_pit4r(self) -> None:

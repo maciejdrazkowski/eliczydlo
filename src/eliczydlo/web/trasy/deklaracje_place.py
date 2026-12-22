@@ -314,11 +314,17 @@ def usun_pit8ar(
 
 
 @router.post(f"{EKRAN.sciezka}/pit8ar/zapisz")
-def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def zapisz_pit8ar(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_i = _rok(rok)
         plik = polecenia.zapisz_pit8ar(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         )
         return Wynik(
             linie=(
@@ -340,11 +346,17 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
 
 
 @router.post(f"{EKRAN.sciezka}/pit8ar/pobierz")
-def pobierz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def pobierz_pit8ar(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Path:
         rok_i = _rok(rok)
         return polecenia.zapisz_pit8ar(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie PIT-8AR za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pobranie PIT-8AR za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         ).sciezka
 
     return plik_po_operacji(

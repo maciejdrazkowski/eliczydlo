@@ -144,12 +144,12 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
     # Razem podatek 285 zł. Drugie pobranie tym samym tokenem ma oba miesiące, a nie stary plik.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
     _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
-    pierwszy = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    pierwszy = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025", terminowo="03:tak,04:tak")
     _post(
         klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN_WPISU_KWIECIEN,
         rok="2025", wiersz="14", miesiac="4", kwota="500,00",
     )
-    drugi = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    drugi = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025", terminowo="03:tak,04:tak")
 
     assert pierwszy.status_code == 200, pierwszy.text
     assert drugi.status_code == 200, drugi.text

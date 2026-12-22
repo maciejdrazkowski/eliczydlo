@@ -25,6 +25,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.test_pit8ar_xml import TERMINOWO
 
 PESEL_PRACOWNIK = "90010100009"  # 1990-01-01
 PESEL_ZLECENIUSZ = "85122000017"  # 1985-12-20
@@ -213,5 +214,5 @@ def test_zlecenie_ryczaltem_nie_zwalnia_sie_z_pkt_148_u_osoby_do_26_lat(lista_zl
     zaliczka, zwolniony = conn.execute("SELECT zaliczka, zwolniony_art21 FROM pozycja_listy_plac").fetchone()
     assert (Decimal(str(zaliczka)), Decimal(str(zwolniony))) == (Decimal("24"), Decimal("0"))
     assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
-    _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert "razem: podatek 24.00 zł" in wydruk

@@ -674,6 +674,7 @@ def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monk
     ekran._pole_rok.setText("2026")
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
 
+    ekran._terminowosc_pit8ar.setText("03:tak")
     ekran._zapisz_pit8ar()
     _czekaj(qtbot, ekran)
 

@@ -6841,12 +6841,15 @@ def przychody_pit8ar(
 
 
 def zapisz_pit8ar(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, terminowosc: str | None = None
 ) -> uslugi_place.PlikPit8ar:
     """„Zapisz PIT-8AR”: XML za rok z wpisanych przychodów (XSD sprawdzony) i wydruk kontrolny.
     Ta sama usługa co CLI `place pit8ar zapisz`; plik nazwany SHA-256 leży w `biezace/<rok>/pit8ar/`.
-    Dzisiejsza data idzie do usługi tu, nie z formularza."""
-    return uslugi_place.zapisz_pit8ar(cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today())
+    Dzisiejsza data idzie do usługi tu, nie z formularza. `terminowosc` to odpowiedź `MM:tak,MM:nie`
+    o wpłacie w terminie, potrzebna tylko za miesiące bez zapisanej wpłaty zaliczki PIT-8AR."""
+    return uslugi_place.zapisz_pit8ar(
+        cfg, conn, kontekst=kontekst, rok=rok, dzisiaj=date.today(), terminowosc=terminowosc
+    )
 
 
 def lista_pit11(
