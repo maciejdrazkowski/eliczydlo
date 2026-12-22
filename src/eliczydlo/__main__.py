@@ -4407,6 +4407,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             potwierdzono_9a=args.potwierdz_9a,
             gtu=gtu,
             tp=args.tp,
+            zbycie_srodka_trwalego=args.zbycie_srodka_trwalego,
         )
     except PodatkiError as e:
         if e.kod != "podatki.ryzyko_utraty_liniowego":
@@ -18592,6 +18593,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--tp",
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
+    )
+    wystaw_parser.add_argument(
+        "--zbycie-srodka-trwalego",
+        action="store_true",
+        help="sprzedając w zawieszeniu własny środek trwały albo wyposażenie (art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców)",
     )
 
     podobna_parser = faktury_sub.add_parser(

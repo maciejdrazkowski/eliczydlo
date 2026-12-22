@@ -483,19 +483,22 @@ def sprawdz_tozsamosc_zaliczek(
 
 
 def _sprawdz_sprzedaz_poza_zawieszeniem(
-    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
+    conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date, zbycie_srodka_trwalego: bool
 ) -> None:
     """W okresie zawieszenia przedsiębiorca nie wykonuje działalności ani nie osiąga
     bieżących przychodów (art. 25 ust. 1 ustawy Prawo przedsiębiorców), więc sprzedaż
     datowana w zawieszeniu nie istnieje. Korekta (seria FK) poprawia sprzedaż sprzed
-    zawieszenia i dlatego jest wyjątkiem."""
-    if seria == "FK":
+    zawieszenia i dlatego jest wyjątkiem. Zbycie własnych środków trwałych i wyposażenia (art. 25 ust. 2 pkt 3)
+    wymaga jawnej flagi wystawiającego, bo program nie zgaduje tego z pozycji faktury."""
+    if seria == "FK" or zbycie_srodka_trwalego:
         return
     if podatki_profil.czy_zawieszona(conn, data_sprzedazy):
         raise FakturyError(
             f"Data sprzedaży {data_sprzedazy.isoformat()} przypada w zawieszeniu działalności "
-            "wpisanym do CEIDG albo KRS. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
-            "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
+            "wpisanym do CEIDG albo KRS. W okresie zawieszenia przedsiębiorca nie wykonuje działalności "
+            "(art. 25 ust. 1 ustawy Prawo przedsiębiorców), a może zbywać tylko własne środki trwałe "
+            "i wyposażenie (art. 25 ust. 2 pkt 3). Wybierz datę sprzedaży poza zawieszeniem albo "
+            "zaznacz, że to zbycie własnego środka trwałego lub wyposażenia.",
             kod="faktury.sprzedaz_w_zawieszeniu")
 
 
@@ -578,6 +581,7 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawienia:
     """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
@@ -697,7 +701,7 @@ def wystaw(
             kod="faktury.metoda_kasowa_zaliczka",
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
-    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
+    _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy, zbycie_srodka_trwalego)
     oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)

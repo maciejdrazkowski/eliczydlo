@@ -129,6 +129,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
+        # Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu (art. 25 ust. 2 pkt 3): jawna flaga.
+        "zbycie_srodka_trwalego": "bool?",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
         "nabywca_nip": "str?",
         "srodowisko": "str?",

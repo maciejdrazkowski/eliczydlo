@@ -1371,6 +1371,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     http: httpx.Client | None = None,
     seria: Seria = "FV",
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
 ) -> WynikWystawieniaIZadekretowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
     DEKRET w dzienniku księgowań, rozrachunek z odbiorcą, zasilenie
@@ -1437,6 +1438,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
             zaliczki_ids=zaliczki_ids,
+            zbycie_srodka_trwalego=zbycie_srodka_trwalego,
             http=http,
         )
 

@@ -1095,6 +1095,7 @@ def wystaw_i_zaksieguj(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     zaliczki_ids: tuple[int, ...] = (),
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania:
     """Wystawienie faktury, wysyłka (albo tryb offline24), zapis PDF,
@@ -1137,6 +1138,7 @@ def wystaw_i_zaksieguj(
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
             zaliczki_ids=zaliczki_ids,
+            zbycie_srodka_trwalego=zbycie_srodka_trwalego,
             http=http,
         )
 

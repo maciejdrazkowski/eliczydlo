@@ -706,6 +706,7 @@ def wystaw_fakture(
     termin: date | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
@@ -745,6 +746,7 @@ def wystaw_fakture(
             potwierdzono_9a=potwierdzono_9a,
             gtu=gtu,
             tp=tp,
+            zbycie_srodka_trwalego=zbycie_srodka_trwalego,
             http=http,
         )
         return _dopisz_ostrzezenia_limitu(wynik_zaksiegowany, ostrzezenia)
@@ -764,6 +766,7 @@ def wystaw_fakture(
         srodowisko=srodowisko,
         gtu=gtu,
         tp=tp,
+        zbycie_srodka_trwalego=zbycie_srodka_trwalego,
         http=http,
     )
     return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
@@ -1344,6 +1347,7 @@ def wystaw_fakture_z_formularza(
     termin: date | None = None,
     gtu: str | None = None,
     tp: bool = False,
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Wystawienie faktury z NAPISÓW formularza — droga strony i kolejki
@@ -1378,6 +1382,7 @@ def wystaw_fakture_z_formularza(
         termin=termin,
         gtu=kody_gtu,
         tp=tp,
+        zbycie_srodka_trwalego=zbycie_srodka_trwalego,
         http=http,
     )
 
