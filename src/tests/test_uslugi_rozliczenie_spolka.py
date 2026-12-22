@@ -1015,3 +1015,87 @@ def test_waliduj_gotowosc_roku_spolki_liczy_okresem_obrotowym(spolka) -> None:
         uslugi_rozliczenie.waliduj_gotowosc_roku(spolka.cfg, spolka.conn, 2030)
     assert "okresu obrotowego" in str(blad.value)
     assert "CO ZROBIĆ" in str(blad.value)
+
+
+def _zaliczka_cit_testowa(*, podatek_narastajaco: str, zaplacono: str):
+    """Zaliczka CIT kwietnia z ręcznie zadanymi kwotami; dochód i stawka nie wchodzą do należności."""
+    from eliczydlo.podatki import cit as podatki_cit
+
+    return podatki_cit.Zaliczka(
+        miesiac="2026-04",
+        dochod=podatki_cit.DochodPodatkowy(
+            na_dzien=date(2026, 4, 30), wynik_rachunkowy=Decimal("50000"), korekty=()
+        ),
+        stawka=Decimal("0.19"),
+        status_podatnika="pozostaly",
+        podatek_narastajaco=Decimal(podatek_narastajaco),
+        zaplacono=Decimal(zaplacono),
+        wersja_regul="test",
+        prog_nie_wplacania=None,
+    )
+
+
+def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None:
+    """Krok 6: zaliczka CIT za kwiecień, podatek narastająco 10 000,00 zł, wcześniej nic nie
+    wpłacono, za kwiecień wpłacono 6 000,00 zł. Należność za kwiecień to 10 000,00 zł (przed
+    wpłatą), zostaje 4 000,00 zł, status „częściowo”.
+
+    Dawniej kwota pozycji była już pomniejszona o wpłatę tego miesiąca (10 000 − 6 000 = 4 000),
+    a status porównywał wpłatę 6 000 z tą resztą i dawał „opłacone”, więc niedopłata znikała.
+
+    MUTACJA-DOWOD: powrót do `kwota=zaliczka_cit.do_zaplaty` w `_zobowiazanie_cit` daje kwotę
+    4 000,00 i status „oplacone”: test czerwony."""
+    zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
+        _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="6000"),
+        nip=spolka.cfg.firma_nip,
+        miesiac=4,
+        rok=2026,
+        termin="2026-05-21",
+        odbiorca="Urząd",
+        rachunek="0",
+        wplacono=Decimal("6000"),
+        powod="",
+    )
+
+    assert zobowiazanie.kwota == Decimal("10000")
+    assert zobowiazanie.status == "czesciowo"
+    assert zobowiazanie.zaplacono == Decimal("6000")
+
+
+def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiace(spolka) -> None:
+    """Krok 6: podatek narastająco 10 000,00 zł, za luty wpłacono 2 000,00 zł, za kwiecień 6 000,00 zł.
+    Należność za kwiecień przed jego wpłatą to 10 000 − 2 000 = 8 000,00 zł; wpłata 6 000,00 zł
+    zostawia 2 000,00 zł do zapłaty, status „częściowo”.
+
+    MUTACJA-DOWOD: pominięcie wpłat za wcześniejsze miesiące (`zaplacono - wplacono`) daje
+    należność 10 000,00 i test jest czerwony."""
+    zobowiazanie = uslugi_rozliczenie._zobowiazanie_cit(
+        _zaliczka_cit_testowa(podatek_narastajaco="10000", zaplacono="8000"),
+        nip=spolka.cfg.firma_nip,
+        miesiac=4,
+        rok=2026,
+        termin="2026-05-21",
+        odbiorca="Urząd",
+        rachunek="0",
+        wplacono=Decimal("6000"),
+        powod="",
+    )
+
+    assert zobowiazanie.kwota == Decimal("8000")
+    assert zobowiazanie.status == "czesciowo"
+
+
+def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna) -> None:
+    """Krok 4, społka na zaliczkach kwartalnych, sierpień (miesiąc 2 kwartału): zaliczki CIT tego miesiąca
+    nie ma, więc karta „Zaliczka CIT” nie pokazuje kwoty i nie wchodzi do „Razem”. Zostaje karta VAT,
+    której kwota w miesiącu 2 kwartału wynosi 0,00 zł (wpłata VAT przychodzi za cały kwartał).
+    Zdanie o zaliczce kwartalnej stoi w „nie dotyczy”.
+
+    MUTACJA-DOWOD: usunięcie gałęzi `kwartalny_poza_zaliczka` daje dwie karty i test jest czerwony."""
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(
+        spolka_kwartalna.cfg, spolka_kwartalna.conn, "2026-08"
+    )
+
+    assert tuple(p.nazwa for p in wyliczenia.pozycje) == ("VAT",)
+    assert wyliczenia.razem == Decimal("0")
+    assert any("Zaliczka CIT" in zdanie for zdanie in wyliczenia.nie_dotyczy)

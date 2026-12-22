@@ -1853,6 +1853,13 @@ NIE_DOTYCZY_SPOLKI: tuple[str, ...] = (
     "zeznaniem osoby fizycznej opodatkowanej liniowo.",
 )
 
+#: Zdanie na miesiącu, który nie jest miesiącem zaliczki kwartalnej: karty CIT nie ma w kroku 4 ani w sumie.
+ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA = (
+    "Zaliczka CIT — w tym miesiącu zaliczki nie ma. Społka na zaliczkach kwartalnych płaci je "
+    "za marzec, czerwiec, wrzesień i grudzień, w terminie do 20. dnia miesiąca po kwartale "
+    "(art. 25 ust. 1b i 1c ustawy o CIT)."
+)
+
 #: Zdania „nie dotyczy” dla spółki cywilnej. Dochód dzielą wspólnicy według udziałów (art. 8
 #: ust. 1 ustawy o PIT), więc PIT i składka to ich zobowiązania, nie spółki.
 NIE_DOTYCZY_SPOLKI_CYWILNEJ: tuple[str, ...] = (
@@ -2088,11 +2095,24 @@ def _wyliczenia_miesiaca_ksiegi(
     zaliczka_cit, _ = _zaliczka_cit_lub_powod(cfg, conn, okres)
     kwoty_vat = _kwoty_vat_wg_metody(conn, cfg, okres)
 
-    cit = _pozycja_cit(cfg, conn, okres)
     vat = _vat_wyliczenie(kwoty_vat)
-
-    razem_cit: Decimal | None = None
     kwota_vat = kwoty_vat[0]
+    # W miesiącu bez zaliczki kwartalnej karta CIT z kwotą byłaby zobowiązaniem, którego nie ma;
+    # ten sam kalendarz, który krok 6 stosuje do wiersza CIT, rozstrzyga o tym.
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    if not powod_kalendarza and okres not in miesiace_zaliczek:
+        return WyliczeniaMiesiaca(
+            okres=okres,
+            pozycje=(vat,),
+            nie_dotyczy=NIE_DOTYCZY_SPOLKI + (ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA,),
+            razem_tekst=_KWOTA_NIEZNANA if kwota_vat is None else f"{formatuj_kwote(kwota_vat)} zł",
+            razem=kwota_vat,
+            wersja_regul=rejestr_regul.wersja_regul_cit(date.fromisoformat(f"{okres}-01")),
+            policzono_ts="",
+        )
+
+    cit = _pozycja_cit(cfg, conn, okres)
+    razem_cit: Decimal | None = None
     if zaliczka_cit is None or kwota_vat is None:
         razem_tekst = _KWOTA_NIEZNANA
     else:
@@ -2668,6 +2688,16 @@ def _status_zobowiazania(
     return "czesciowo"
 
 
+def _nalezna_cit_miesiaca(zaliczka_cit: podatki_cit.Zaliczka, wplacono: Decimal) -> Decimal:
+    """Zaliczka CIT za miesiąc PRZED wpłatami tego miesiąca.
+
+    `zaliczka_cit.zaplacono` to wpłaty za miesiące do bieżącego włącznie, a `wplacono` to wpłaty za
+    sam bieżący miesiąc, liczone tym samym filtrem okresu obrotowego (`suma_zaplacona_za_okresy_do`).
+    Różnica to więc wpłaty za miesiące wcześniejsze. Odejmowanie tej kwoty dwa razy (raz tu, raz
+    przy sumie kroku 6) zaniżało zaliczkę, której wpłata częściowa jeszcze nie zamknęła."""
+    return zaliczka_cit.nalezna_za_miesiac(zaliczka_cit.zaplacono - wplacono)
+
+
 def _zobowiazanie_cit(
     zaliczka_cit: podatki_cit.Zaliczka | None,
     *,
@@ -2723,17 +2753,18 @@ def _zobowiazanie_cit(
             status="nieoplacone",
             zaplacono=wplacono,
         )
+    nalezna = _nalezna_cit_miesiaca(zaliczka_cit, wplacono)
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
         nazwa="Zaliczka CIT",
-        kwota_tekst=f"{formatuj_kwote(zaliczka_cit.do_zaplaty)} zł",
+        kwota_tekst=f"{formatuj_kwote(nalezna)} zł",
         termin=termin,
         odbiorca=odbiorca,
         rachunek=rachunek,
         tytul_przelewu=tytul,
         zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
-        status=_status_zobowiazania(zaliczka_cit.do_zaplaty, wplacono),
-        kwota=zaliczka_cit.do_zaplaty,
+        status=_status_zobowiazania(nalezna, wplacono),
+        kwota=nalezna,
         zaplacono=wplacono,
     )
 
@@ -2996,7 +3027,9 @@ def _platnosci_miesiaca_ksiegi(
     # * zaliczka NIEPOLICZALNA — suma z nieznanym składnikiem nie jest
     #   sumą, więc myślnik, nie „VAT + 0";
     # * zaliczka policzona — suma obu.
-    kwota_cit = None if cit is None or zaliczka_cit is None else zaliczka_cit.do_zaplaty
+    kwota_cit = (
+        None if cit is None or zaliczka_cit is None else _nalezna_cit_miesiaca(zaliczka_cit, wplacono_cit)
+    )
     wplacono_cit_w_sumie = wplacono_cit if cit is not None else Decimal("0")
     razem_ksiegi: Decimal | None = None
     pozostalo_ksiegi: Decimal | None = None
