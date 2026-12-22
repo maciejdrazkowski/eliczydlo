@@ -317,6 +317,67 @@ def test_dialog_pozycji_z_powtorzona_umowa_pokazuje_odmowe_bez_wiersza(
         watek.wait()
 
 
+def test_dialog_pozycji_zlecenia_bez_kwoty_pokazuje_odmowe_z_polem_do_uzupelnienia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    # Zlecenie bez kwoty należności i bez odpowiedzi „nieokreślona”: okno pokazuje odmowę pozycji z poleceniem,
+    # które kwotę uzupełnia, a wiersz nie powstaje.
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    conn = db.polacz(sciezka_bazy)
+    zlecenie_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zlecenie bez kwoty"),
+        imie="Ewa",
+        nazwisko="Zlecona",
+        pesel="85020212343",
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=None,
+    )
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+
+        odmowy: list[BaseException] = []
+        monkeypatch.setattr(
+            modul_ekranu, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(wyjatek)
+        )
+        _wypelnij_dialog(
+            monkeypatch, _DodajPozycjeDialog, zlecenie_id, _brutto="3000,00", _godziny="90"
+        )
+
+        ekran._dodaj_pozycje()
+        qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
+
+        assert odmowy[0].kod == "place.naleznosc"
+        assert "--naleznosc KWOTA" in str(odmowy[0])
+        conn = db.polacz(sciezka_bazy)
+        try:
+            assert conn.execute("SELECT count(*) FROM pozycja_listy_plac").fetchone()[0] == 0
+        finally:
+            conn.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dialog_pozycji_przekazuje_godziny(qtbot):
     # Okno nie liczy niczego: godziny trafiają do usługi takie, jak je wpisano. Podstawy z etatu
     # w oknie nie ma: usługa bierze ją z kartoteki podstaw osoby.
