@@ -1713,15 +1713,36 @@ def _sprawdz_zakrywa_miesiac(umowa: UmowaPlacowa, pierwszy: date, ostatni: date)
         )
 
 
+def _przychod_ppk_po_ustaniu_umowy(
+    umowa: UmowaPlacowa, pierwszy: date, *, brutto: Decimal, natura: Decimal, ppk_przychod: Decimal
+) -> bool:
+    """Pozycja niesie tylko przychód PPK z przekazania (brutto 0, bez natury), a umowa skończyła się przed
+    miesiącem należności. Nie ma wynagrodzenia, więc nie ma składek liczonych za cały miesiąc umowy."""
+    return (
+        brutto == 0
+        and natura == 0
+        and ppk_przychod > 0
+        and umowa.obowiazuje_do is not None
+        and umowa.obowiazuje_do < pierwszy
+    )
+
+
 def _sprawdz_dni_przepracowane(
-    umowa: UmowaPlacowa, dni: int | None, pierwszy: date, ostatni: date
+    umowa: UmowaPlacowa,
+    dni: int | None,
+    pierwszy: date,
+    ostatni: date,
+    *,
+    przychod_ppk_po_ustaniu: bool = False,
 ) -> None:
     """Pozycja za część miesiąca: umowa o pracę z liczbą dni przepracowanych (np. zatrudnienie
     od 15. dnia). Program nie zgaduje dat, więc dni nie mogą być więcej niż dni, w których umowa
-    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, jak dotąd. Zlecenie
+    obowiązuje w tym miesiącu. Bez dni umowa musi obejmować cały miesiąc, chyba że pozycja niesie
+    tylko przychód PPK po ustaniu umowy (bez wynagrodzenia nie ma składek za miesiąc). Zlecenie
     i dzieło mają składki za cały miesiąc obowiązywania, więc dni dla nich są odmową."""
     if dni is None:
-        _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
+        if not przychod_ppk_po_ustaniu:
+            _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         return
     if umowa.rodzaj != "umowa_o_prace":
         raise NieprawidloweDaneError(
@@ -2044,7 +2065,12 @@ def _licz_pozycje(
             "zakresu nie mówi, od czego liczyć składki.",
             kod="place.zakres",
         )
-    _sprawdz_dni_przepracowane(umowa, dni_przepracowane, pierwszy, ostatni)
+    przychod_ppk_po_ustaniu = samochod is None and _przychod_ppk_po_ustaniu_umowy(
+        umowa, pierwszy, brutto=brutto, natura=natura_kwota, ppk_przychod=ppk_przychod or Decimal(0)
+    )
+    _sprawdz_dni_przepracowane(
+        umowa, dni_przepracowane, pierwszy, ostatni, przychod_ppk_po_ustaniu=przychod_ppk_po_ustaniu
+    )
     _sprawdz_zbieg(umowa, podstawa_etatu, pierwszy)
     _sprawdz_stawke_godzinowa(umowa, brutto, godziny, pierwszy)
 
@@ -2346,6 +2372,13 @@ def _licz_pozycje(
             wynik = wylicz(pit2=False, bez_zaliczki=False)
 
     if wynik.netto < Decimal("0") and natura == 0 and przychod_ppk > 0:
+        if brutto == 0 and umowa.obowiazuje_do is not None and umowa.obowiazuje_do < pierwszy:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
+                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczki od tego przychodu "
+                "nie ma z czego pobrać: program nie ustala, kto ją pobiera, więc pozycji nie zapisuje.",
+                kod="place.ppk",
+            )
         raise NieprawidloweDaneError(
             f"Gotówka z pozycji ({brutto} zł) nie wystarcza na zaliczkę od przychodu PPK z przekazania "
             f"({przychod_ppk} zł). Zaliczka idzie z wynagrodzenia w tym miesiącu, więc wpisz wynagrodzenie "
@@ -4592,7 +4625,9 @@ def zatwierdz_liste_plac(
                 "w DRA. Pozycji takiej umowy nie zatwierdzi.",
                 kod="place.kod",
             )
-        if pozycja.dni_przepracowane is None:
+        if pozycja.dni_przepracowane is None and not _przychod_ppk_po_ustaniu_umowy(
+            umowa, pierwszy, brutto=pozycja.brutto, natura=pozycja.natura, ppk_przychod=pozycja.ppk_przychod
+        ):
             _sprawdz_zakrywa_miesiac(umowa, pierwszy, ostatni)
         po_osobie[umowa.ubezpieczony_id] = (
             po_osobie.get(umowa.ubezpieczony_id, Decimal(0)) + pozycja.podstawa_er
