@@ -15011,16 +15011,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         return 1
 
     wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
-    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
-        print(f"  OSTRZEŻENIE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
-        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    _wypisz_naglowek_wystawienia(wystawienie, conn, wystawienie.ostrzezenia_limitu_vat)
     # Faktura już istnieje: pól, których zapis nie wytworzył, nie drukuje się jako wyniku, a kod wyjścia to 1.
     zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
     if wynik.sciezka_pdf is not None or zastrzezenie is None:
@@ -15033,8 +15024,6 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             )
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
-            print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
