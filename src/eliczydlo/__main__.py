@@ -3824,6 +3824,47 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
+    """`podatki profil popraw --id N ...` — korekta błędnie wpisanego profilu w miejscu. Ta sama
+    funkcja co okno i strona (`uslugi.podatki.popraw_profil`)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_podatki.popraw_profil(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki profil popraw nr {args.id}"),
+            profil_id=args.id,
+            forma_opodatkowania=args.forma_opodatkowania,
+            status_vat=args.status_vat,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            kod_urzedu_skarbowego=args.kod_urzedu_skarbowego,
+            nazwa_urzedu=args.nazwa_urzedu,
+            adres_urzedu=args.adres_urzedu,
+            nip_urzedu=args.nip_urzedu,
+            wyczysc_nip=args.wyczysc_nip,
+            wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            wyczysc_wylaczenia_art113=args.wyczysc_wylaczenia_art113,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
+            wplaty_ryczaltu=args.wplaty_ryczaltu,
+            zaliczki_sposob=args.zaliczki,
+            posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    print(
+        f"Poprawiono profil nr {wynik.profil_id}: {args.forma_opodatkowania}, VAT {args.status_vat}, "
+        f"JPK {args.czestotliwosc_jpk}. Okres profilu bez zmian; zapisano stan przed i po w dzienniku."
+    )
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    conn.close()
+    return 0
+
+
 def _polecenie_podatki_profil_ustaw_metode_kasowa(args: argparse.Namespace) -> int:
     """`podatki profil ustaw-metode-kasowa --id N --metoda-kasowa tak|nie` — odpowiedź
     o metodzie kasowej w profilu. Ta sama funkcja co okno i strona."""
@@ -18962,6 +19003,64 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="pośrednik, agent albo zleceniobiorca z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro); brak wyboru zostawia obecną odpowiedź",
     )
 
+    profil_popraw = profil_sub.add_parser(
+        "popraw",
+        help=(
+            "popraw błędnie wpisany profil w miejscu (ten sam nr i okres); odmowa, gdy za jego okres "
+            "jest już złożony plik"
+        ),
+    )
+    profil_popraw.add_argument("--id", type=int, required=True, help="nr profilu z `podatki profil pokaz`")
+    profil_popraw.add_argument(
+        "--forma-opodatkowania", required=True, choices=["liniowy", "skala", "ryczalt"]
+    )
+    profil_popraw.add_argument(
+        "--status-vat", required=True, choices=["czynny", "zwolniony", "niezarejestrowany"]
+    )
+    profil_popraw.add_argument(
+        "--czestotliwosc-jpk", required=True, choices=["miesieczna", "kwartalna"]
+    )
+    profil_popraw.add_argument("--kod-urzedu-skarbowego", required=True, metavar="KOD")
+    profil_popraw.add_argument("--nazwa-urzedu", required=True)
+    profil_popraw.add_argument("--adres-urzedu", required=True)
+    profil_popraw.add_argument(
+        "--nip-urzedu", default=None, metavar="NIP", help="NIP urzędu — opcjonalny"
+    )
+    profil_popraw.add_argument(
+        "--wylaczenia-art113",
+        default=None,
+        metavar="KODY|brak",
+        help=(
+            "wymagane przy statusie zwolniony: \"brak\" albo rodzaje działalności wyłączone "
+            "z art. 113 ust. 13, po przecinku; dopuszczalne: " + ", ".join(WYLACZENIA_ART113_UST13)
+        ),
+    )
+    profil_popraw.add_argument(
+        "--wplaty-ryczaltu", default=None, choices=["miesieczna", "kwartalna"],
+        help="sposób wpłat ryczałtu; brak wyboru zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
+        help="sposób wpłacania zaliczek PIT; brak wyboru zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--posrednik", default=None, choices=["tak", "nie"],
+        help="pośrednik z art. 2 pkt 25 lit. b ustawy o VAT; brak wyboru zostawia zapisaną odpowiedź",
+    )
+    profil_popraw.add_argument(
+        "--metoda-kasowa", default=None, choices=["tak", "nie"],
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma, a jej zmianę robi `ustaw-metode-kasowa`",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-nip", action="store_true",
+        help="usuwa zapisany NIP urzędu; bez tej flagi brak --nip-urzedu zostawia zapisany",
+    )
+    profil_popraw.add_argument(
+        "--wyczysc-wylaczenia-art113", action="store_true",
+        help="usuwa zapisaną odpowiedź o wyłączenia z art. 113 ust. 13 (brak odpowiedzi); bez tej flagi brak --wylaczenia-art113 zostawia zapisaną",
+    )
+
+
     profil_pokaz = profil_sub.add_parser(
         "pokaz", help="pokaż profile i wskaż, który obejmuje wskazany dzień"
     )
@@ -24089,6 +24188,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_profil_zapisz(args)
             if args.profil_polecenie == "zaplanuj-zmiane":
                 return _polecenie_podatki_profil_zaplanuj_zmiane(args)
+            if args.profil_polecenie == "popraw":
+                return _polecenie_podatki_profil_popraw(args)
             if args.profil_polecenie == "pokaz":
                 return _polecenie_podatki_profil_pokaz(args)
             if args.profil_polecenie == "ustaw-metode-kasowa":

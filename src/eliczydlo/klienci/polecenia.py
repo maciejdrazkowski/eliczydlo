@@ -3688,6 +3688,54 @@ def cofnij_zaplate_kasowa(
     )
 
 
+
+
+def popraw_profil_podatkowy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
+    metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+) -> WynikZapisuProfilu:
+    """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu. Osobna czynność od
+    „Zaplanuj zmianę profilu”: nie zamyka okresu i nie zakłada nowego wiersza. Okno, strona i CLI
+    wołają TĘ funkcję (reguła 4 z AGENTS.md)."""
+    return uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=profil_id,
+        forma_opodatkowania=forma_opodatkowania,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+        nazwa_urzedu=nazwa_urzedu,
+        adres_urzedu=adres_urzedu,
+        nip_urzedu=nip_urzedu,
+        wyczysc_nip=wyczysc_nip,
+        wylaczenia_art113=wylaczenia_art113,
+        wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
+        metoda_kasowa=metoda_kasowa,
+        wplaty_ryczaltu=wplaty_ryczaltu,
+        zaliczki_sposob=zaliczki_sposob,
+        posrednik_art2pkt25b=posrednik_art2pkt25b,
+    )
+
+
 def ustaw_metode_kasowa_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

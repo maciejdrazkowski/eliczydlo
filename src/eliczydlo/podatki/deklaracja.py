@@ -734,6 +734,9 @@ def wylicz_narastajaco(
             "narastająco jednym sposobem dla całego przebiegu.",
             kod="podatki.sposob_zaliczek_nieobslugiwany",
         )
+    # Rok, w którym profile mają sprzeczne sposoby zaliczek, nie ma zaliczek ani za ten przebieg, ani za inne
+    # miesiące tego roku: program odmawia, dopóki profile nie będą zgodne (`podatki.profil.wymagaj_zgodnego_sposobu_zaliczek`).
+    podatki_profil.wymagaj_zgodnego_sposobu_zaliczek(conn, int(miesiac_docelowy[:4]))
     sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od))
     rok_startu = od_dzialalnosci.year if od_dzialalnosci is not None else None
     if sposob != zaliczki_sposob.SPOSOB_MIESIECZNE and rok_startu is None:

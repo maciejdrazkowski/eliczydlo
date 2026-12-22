@@ -82,7 +82,6 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.deklaracja import WynikMiesiaca
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
 from eliczydlo.terminarz import model as terminarz_model
@@ -2181,6 +2180,8 @@ class ProfilPodatkowy:
     metoda_kasowa: bool | None
     zaliczki_sposob: str | None
     posrednik_art2pkt25b: bool | None
+    #: Odpowiedź o wyłączenia z art. 113 ust. 13 z profilu: `()` to zapisane „brak”, `None` to brak odpowiedzi.
+    wylaczenia_art113: tuple[str, ...] | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -2221,6 +2222,7 @@ def dane_profili_podatkowych(
             metoda_kasowa=p.metoda_kasowa,
             zaliczki_sposob=p.zaliczki_sposob,
             posrednik_art2pkt25b=p.posrednik_art2pkt25b,
+            wylaczenia_art113=p.wylaczenia_art113,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
         )
@@ -2317,21 +2319,6 @@ def wylaczenia_art113_z_tekstu(tekst: str | None) -> tuple[str, ...] | None:
     return tuple(k.strip() for k in tekst.split(",") if k.strip())
 
 
-def _wymagaj_odpowiedzi_art113(status_vat: str, wylaczenia_art113: tuple[str, ...] | None) -> None:
-    """Podatnik zwolniony musi odpowiedzieć, czy jego działalność jest wyłączona z art. 113 ust. 13.
-
-    Pytanie dotyczy tylko zwolnienia: przy VAT czynnym przepis go nie wymaga, więc profil bez
-    odpowiedzi zapisuje się bez zmian. Odmowa podaje, jak odpowiedzieć, a wiersze zapisane przed tą
-    zmianą zostają bez odpowiedzi i działają dalej."""
-    if status_vat == "zwolniony" and wylaczenia_art113 is None:
-        raise NieprawidloweDaneError(
-            "Status VAT „zwolniony” wymaga odpowiedzi, czy działalność jest wyłączona z art. 113 ust. 13 "
-            "ustawy o VAT. Wpisz „brak”, gdy wyłączeń nie ma, albo rodzaje działalności po przecinku: "
-            + ", ".join(WYLACZENIA_ART113_UST13) + ".",
-            kod="podatki.profil.brak_odpowiedzi_art113",
-        )
-
-
 def zapisz_profil_podatkowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2360,7 +2347,7 @@ def zapisz_profil_podatkowy(
     nazwy urzędu z wykazem `podatki.urzedy`, gdy kod w wykazie jest,
     patrz `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
+    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
@@ -2397,6 +2384,98 @@ def zapisz_profil_podatkowy(
         )
     ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
+
+
+
+
+def _ostrzezenie_dra_po_zmianie_formy(miesiace: tuple[str, ...]) -> str:
+    """Forma opodatkowania wchodzi do DRA (składka zdrowotna). Złożona DRA za te miesiące nie zna nowej formy,
+    a program nie składa korekty sam, więc mówi, za które miesiące ją złożyć."""
+    return (
+        "Zmieniono formę opodatkowania, a forma wchodzi do DRA (składka zdrowotna). "
+        f"DRA za miesiące {', '.join(miesiace)} jest już złożona i nowej formy w niej nie ma: "
+        "złóż korektę DRA za te miesiące. Program nie składa korekty sam."
+    )
+
+
+def _ostrzezenie_zaliczki_uproszczone(sprzeczne: tuple[podatki_profil.ProfilPodatkowy, ...]) -> str:
+    """Korekta zapisała sposób zaliczek, który nie zgadza się z innymi profilami tego roku. Uproszczona forma
+    obowiązuje przez cały rok, więc program nie zmienia tych profili sam, a do ich poprawienia odmawia zaliczek
+    i PIT-36L za ten rok."""
+    return (
+        "Zapisany sposób zaliczek nie zgadza się z innymi profilami tego roku, a uproszczona forma obowiązuje "
+        "przez cały rok podatkowy (art. 44 ust. 6c pkt 2 ustawy o PIT): "
+        + "; ".join(podatki_profil.opis_profilu(p) for p in sprzeczne)
+        + ". Do czasu poprawienia tych profili program odmówi zaliczek i PIT-36L za ten rok. "
+        "Program nie zmienia ich sam."
+    )
+
+
+def popraw_profil(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wyczysc_nip: bool = False,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wyczysc_wylaczenia_art113: bool = False,
+    metoda_kasowa: bool | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+) -> WynikZapisuProfilu:
+    """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
+    Nie zakłada nowego okresu i nie zmienia wcześniejszych, zamkniętych miesięcy: to zadanie
+    `zaplanuj_zmiane_profilu`. Odmowa, gdy za okres profilu jest już złożony plik (szczegóły w
+    `podatki.profil.popraw`). Dziennik zapisuje stan przed i po."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed, po = podatki_profil.popraw(
+            conn,
+            profil_id=profil_id,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+            wyczysc_nip=wyczysc_nip,
+            wylaczenia_art113=wylaczenia_art113,
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113,
+            metoda_kasowa=metoda_kasowa,
+            wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_poprawiony",
+            encja="profil_podatkowy",
+            encja_id=profil_id,
+            dane_przed=podatki_profil.pola_do_dziennika(przed),
+            dane_po=podatki_profil.pola_do_dziennika(po),
+        )
+        dra = (
+            podatki_profil.dra_do_korekty(conn, po)
+            if przed.forma_opodatkowania != po.forma_opodatkowania
+            else ()
+        )
+        sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    if dra:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
+    if sprzeczne:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
+    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
 
 
 def ustaw_metode_kasowa(
@@ -2450,7 +2529,7 @@ def zaplanuj_zmiane_profilu(
     `zapisz_profil_podatkowy`, patrz jej docstring i
     `_ostrzezenia_urzedu_profilu`."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
+    podatki_profil.wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
     obowiazuje_od = _parsuj_date_pola(
         obowiazuje_od_tekst,
         blad=NieprawidloweDaneError,
