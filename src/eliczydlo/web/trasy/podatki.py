@@ -1142,19 +1142,25 @@ def ustaw_tytul_skladek_wspolnika_strona(
 def ustaw_chorobowa_wspolnika_strona(
     request: Request,
     chorobowa: str = Form(""),
+    od_miesiaca: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
+    potwierdzam_date_z_wniosku: bool = Form(False),
     token_operacji: str = Form(""),
 ) -> Response:
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            id_okresu = polecenia.ustaw_chorobowa_wspolnika(
+            komunikat = polecenia.ustaw_chorobowa_wspolnika(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: dobrowolna chorobowa wspólnika"),
                 chorobowa_tekst=chorobowa.strip(),
+                od_miesiaca_tekst=od_miesiaca.strip() or None,
+                potwierdzam_korekte_dra=potwierdzam_korekte_dra,
+                potwierdzam_date_z_wniosku=potwierdzam_date_z_wniosku,
             )
-            return {"tekst": f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {id_okresu}."}
+            return {"tekst": komunikat}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
