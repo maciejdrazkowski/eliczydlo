@@ -333,12 +333,12 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
         raise FakturyError(
             "Nie ma domyślnego, aktywnego rachunku bankowego firmy — faktury "
             "sprzedaży nie da się wystawić bez numeru rachunku do zapłaty.\n"
-            "CO ZROBIĆ: w kartotece rachunków bankowych (tabela "
-            "`rachunek_bankowy`, migracja 0026) dodaj własny rachunek firmy "
-            "(wlasciciel_typ='wlasny') i oznacz go jako domyślny "
-            "(domyslny=1) oraz aktywny (aktywny=1) — dokładnie jeden taki "
-            "wiersz naraz. Ekran kartoteki rachunków (nr 20) i polecenie "
-            "CLI do jej wypełniania są poza zakresem tej zmiany.", kod="faktury.brak_domyslnego_rachunku")
+            "CO ZROBIĆ: dodaj własny rachunek firmy poleceniem "
+            "`bank rachunek dodaj --nazwa NAZWA --iban IBAN --waluta PLN --domyslny` "
+            "albo na ekranie „Kartoteki — Rachunki bankowe”. Gdy masz już inny rachunek "
+            "domyślny, przełącz go poleceniem `bank rachunek ustaw-domyslny --id N` "
+            "albo tym samym ekranem. Domyślny rachunek jest dokładnie jeden, własny i aktywny.",
+            kod="faktury.brak_domyslnego_rachunku")
     return wiersz[0], wiersz[1]
 
 
