@@ -730,6 +730,7 @@ _POLECENIA_SZABLONOW = (
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
 _WYBORY_TRYBU_VAT: tuple[tuple[str, str], ...] = (("vat", "vat"), ("zwolniony_113", "zwolniony_113"))
+_WYBORY_ROD_ZAL15: tuple[tuple[str, str], ...] = (("towar", "towar"), ("usluga", "usługa"))
 
 _NAGLOWKI_KARTOTEKI = ("Nr", "Nazwa", "JM", "Cena netto", "Stawka VAT", "Załącznik 15", "Stan")
 _POLA_POZYCJI_KARTOTEKI = (
@@ -738,6 +739,7 @@ _POLA_POZYCJI_KARTOTEKI = (
     Pole("cena_netto", "Cena netto", "np. 150,00"),
     Pole("stawka_vat", "Stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("zalacznik_15", "Załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("towar_zal15", "Rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
@@ -791,6 +793,7 @@ _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("pozycja_cena_netto", "Pozycja: cena netto", "np. 500,00"),
     Pole("pozycja_stawka_vat", "Pozycja: stawka VAT", wybory=_WYBORY_STAWEK),
     Pole("pozycja_zalacznik_15", "Pozycja: załącznik 15", wybory=_WYBORY_TAK_NIE),
+    Pole("pozycja_towar_zal15", "Pozycja: rodzaj z załącznika 15", "puste: nie podano", wybory=_WYBORY_ROD_ZAL15, opcjonalne=True),
 )
 
 
@@ -890,7 +893,7 @@ class KartotekaPozycjiDialog(QDialog):
                 pozycja.jm,
                 formatuj_kwote(pozycja.cena_netto),
                 pozycja.stawka_vat,
-                "tak" if pozycja.zalacznik_15 else "nie",
+                "nie" if not pozycja.zalacznik_15 else ("tak" if pozycja.towar_zal15 is None else f"tak, {pozycja.towar_zal15}"),
                 "aktywna" if pozycja.aktywna else "wycofana",
             )
             for kolumna, tekst in enumerate(wartosci):
@@ -946,6 +949,7 @@ class KartotekaPozycjiDialog(QDialog):
             cena_netto=wartosci["cena_netto"],
             stawka_vat=wartosci["stawka_vat"],
             zalacznik_15=wartosci["zalacznik_15"] == "tak",
+            towar_zal15=wartosci["towar_zal15"] or None,
         )
 
     def _zmien_cene(self) -> None:
@@ -1147,6 +1151,7 @@ class SzablonyCykliczneDialog(QDialog):
             "cena_netto": w["pozycja_cena_netto"],
             "stawka_vat": w["pozycja_stawka_vat"],
             "zalacznik_15": w["pozycja_zalacznik_15"] == "tak",
+            "towar_zal15": w["pozycja_towar_zal15"] or None,
         }
         self._wyslij(
             _POL_SZABLONY_DODAJ,

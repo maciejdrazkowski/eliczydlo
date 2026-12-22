@@ -46,7 +46,11 @@ from eliczydlo.faktury.model import (
 #: Klucze jednego wiersza pozycji w kształcie formularza (`klienci
 #: .formularze_faktury.WierszPozycji`); taka lista idzie do JSON-a
 #: szablonu i planu.
-KLUCZE_POZYCJI = ("nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15")
+KLUCZE_POZYCJI = ("nazwa", "ilosc", "jm", "cena_netto", "stawka_vat", "zalacznik_15", "towar_zal15")
+
+#: Rodzaj pozycji z załącznika nr 15 w kartotece, szablonie i planie: napis `towar` albo `usluga`,
+#: brak (`None`) to „nie podano”. Program nie zgaduje rodzaju, więc inna wartość to odmowa.
+_RODZAJE_ZAL15 = {"towar": True, "usluga": False}
 
 #: Stany planu (`plan_faktury.status`). `wystawiana` bez wyniku BLOKUJE
 #: ponowne wystawienie do jawnego rozstrzygnięcia (`porzucona`), wzorem
@@ -66,6 +70,8 @@ class PozycjaKartoteki:
     cena_netto: Decimal
     stawka_vat: str
     zalacznik_15: bool
+    #: `towar`, `usluga` albo `None` (nie podano); tylko dla pozycji z załącznikiem nr 15.
+    towar_zal15: str | None
     aktywna: bool
     utworzono_ts: str
     zaktualizowano_ts: str
@@ -154,8 +160,28 @@ class PlanFaktury:
     zaktualizowano_ts: str
 
 
+def _rodzaj_zal15(wartosc: object, *, pole: str = "towar/usługa") -> bool | None:
+    """`towar` -> `True`, `usluga` -> `False`, `None` albo pusty napis -> `None` (nie podano).
+    Inna wartość to odmowa, a nie zgadywanie rodzaju."""
+    if wartosc is None or wartosc == "":
+        return None
+    if isinstance(wartosc, str) and wartosc in _RODZAJE_ZAL15:
+        return _RODZAJE_ZAL15[wartosc]
+    raise NieprawidloweDaneError(
+        f"Pole „{pole}” ma być „towar”, „usluga” albo puste, otrzymano {wartosc!r}.",
+        kod="kartoteka.zle_dane",
+    )
+
+
 def _pozycja_probna(
-    *, nazwa: str, ilosc: Decimal, jm: str, cena_netto: Decimal, stawka_vat: str, zalacznik_15: bool
+    *,
+    nazwa: str,
+    ilosc: Decimal,
+    jm: str,
+    cena_netto: Decimal,
+    stawka_vat: str,
+    zalacznik_15: bool,
+    towar_zal15: bool | None,
 ) -> PozycjaFaktury:
     """Definicja pozycji przepuszczona przez konstruktor pozycji faktury:
     te same granice schematu FA(3) (dopuszczone stawki, ilość dodatnia,
@@ -170,6 +196,7 @@ def _pozycja_probna(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kartoteka.zle_dane") from e
@@ -228,6 +255,7 @@ def _pozycja_z_wiersza(wiersz: sqlite3.Row) -> PozycjaKartoteki:
         cena_netto=Decimal(wiersz["cena_netto"]),
         stawka_vat=wiersz["stawka_vat"],
         zalacznik_15=bool(wiersz["zalacznik_15"]),
+        towar_zal15=None if wiersz["towar_zal15"] is None else ("towar" if wiersz["towar_zal15"] else "usluga"),
         aktywna=bool(wiersz["aktywna"]),
         utworzono_ts=wiersz["utworzono_ts"],
         zaktualizowano_ts=wiersz["zaktualizowano_ts"],
@@ -242,13 +270,16 @@ def dodaj_pozycje(
     cena_netto: str,
     stawka_vat: str,
     zalacznik_15: bool,
+    towar_zal15: str | None = None,
 ) -> int:
     """Zapisuje definicję pozycji po sprawdzeniu granic schematu FA(3).
     Zwraca id wiersza. Odzaistniała stawka, pusta nazwa albo cena, która
-    nie jest liczbą, to odmowa bez zapisu."""
+    nie jest liczbą, to odmowa bez zapisu. `towar_zal15` (`towar`, `usluga`, brak)
+    tylko przy załączniku nr 15; rodzaj bez załącznika to odmowa."""
     nazwa_wzor = _napis("nazwa", nazwa, maks=512)
     jm_wzor = _napis("jednostka miary", jm, maks=256)
     cena = _kwota("cena netto", cena_netto)
+    rodzaj = _rodzaj_zal15(towar_zal15)
     # Kartoteka pozycji nie ma ilości; 1 to tylko próbka do sprawdzenia ceny i stawki.
     _pozycja_probna(
         nazwa=nazwa_wzor,
@@ -257,13 +288,21 @@ def dodaj_pozycje(
         cena_netto=cena,
         stawka_vat=stawka_vat,
         zalacznik_15=zalacznik_15,
+        towar_zal15=rodzaj,
     )
     cur = conn.execute(
         """
-        INSERT INTO pozycja_kartoteki (nazwa, jm, cena_netto, stawka_vat, zalacznik_15)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO pozycja_kartoteki (nazwa, jm, cena_netto, stawka_vat, zalacznik_15, towar_zal15)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
-        (nazwa_wzor, jm_wzor, str(cena), stawka_vat, 1 if zalacznik_15 else 0),
+        (
+            nazwa_wzor,
+            jm_wzor,
+            str(cena),
+            stawka_vat,
+            1 if zalacznik_15 else 0,
+            None if rodzaj is None else (1 if rodzaj else 0),
+        ),
     )
     return wymagany_lastrowid(cur)
 
@@ -304,6 +343,7 @@ def ustaw_cene_pozycji(conn: sqlite3.Connection, pozycja: PozycjaKartoteki, cena
         cena_netto=cena,
         stawka_vat=pozycja.stawka_vat,
         zalacznik_15=pozycja.zalacznik_15,
+        towar_zal15=_rodzaj_zal15(pozycja.towar_zal15),
     )
     conn.execute(
         """
@@ -340,6 +380,7 @@ def wiersz_pozycji(pozycja: PozycjaKartoteki, ilosc: str) -> dict[str, Any]:
         "cena_netto": str(pozycja.cena_netto).replace(".", ","),
         "stawka_vat": pozycja.stawka_vat,
         "zalacznik_15": pozycja.zalacznik_15,
+        "towar_zal15": pozycja.towar_zal15,
     }
 
 
@@ -379,6 +420,10 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
     te kwoty, które potem pójdą do XML. `numer` (od 1) trafia do
     komunikatu odmowy, żeby wskazać wiersz."""
     try:
+        rodzaj = _rodzaj_zal15(wiersz.get("towar_zal15"))
+    except NieprawidloweDaneError as e:
+        raise NieprawidloweDaneError(f"Pozycja {numer}: {e}", kod="kartoteka.zle_dane") from e
+    try:
         return PozycjaFaktury(
             nazwa=_napis("nazwa", wiersz.get("nazwa"), maks=512),
             ilosc=_liczba_zapisana(wiersz.get("ilosc")),
@@ -386,6 +431,7 @@ def _pozycja_z_wiersza_formularza(wiersz: dict[str, Any], numer: int) -> Pozycja
             cena_netto=_liczba_zapisana(wiersz.get("cena_netto")),
             stawka_vat=str(wiersz.get("stawka_vat", "")),
             zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
+            towar_zal15=rodzaj,
         )
     except ValueError as e:
         # `parsuj_kwote` daje `NieprawidloweDaneError`, konstruktor
@@ -477,6 +523,7 @@ def _pozycje_szablonu_do_tekstu(pozycje: tuple[dict[str, Any], ...] | list[dict[
                 cena_netto=cena,
                 stawka_vat=str(wiersz.get("stawka_vat", "")),
                 zalacznik_15=bool(wiersz.get("zalacznik_15", False)),
+                towar_zal15=_rodzaj_zal15(wiersz.get("towar_zal15")),
             )
         except NieprawidloweDaneError as e:
             # Numer wiersza mówi, którą pozycję szablonu poprawić, gdy szablon ma ich kilka.

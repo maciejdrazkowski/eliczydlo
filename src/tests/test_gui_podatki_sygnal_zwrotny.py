@@ -27,6 +27,7 @@ pytestmark = pytest.mark.gui
 
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
@@ -36,6 +37,7 @@ from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.screens.podatki import (
     _POL_EDEKLARACJE_STATUS,
     _POL_EDEKLARACJE_WYSLIJ,
+    _POL_OS_PODATKOW,
     _POL_PIT36L,
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
@@ -163,23 +165,71 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     )
 
 
-def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
-    """Te dwa przyciski mutujące ewidencję wpłat mają ten sam kształt
-    zlecenia co cztery odczytowe wyżej — osobny test, bo wymagają
-    przygotowania (wybór rodzaju wpłaty / zaznaczony wiersz) zanim
-    kliknięcie w ogóle coś zleci."""
+def _przygotuj_zapis_wplaty(ekran):
     ekran._pokaz_ewidencje_wplat(
-        type("D", (), {"rodzaje": (("zaliczka_pit", "Zaliczka PIT"),), "pozycje": ()})()
+        SimpleNamespace(rodzaje=(("zaliczka_pit", "Zaliczka PIT"),), pozycje=(), okresy=(), podsumowanie="")
     )
     ekran._pole_kwota_wplaty.setText("100,00")
-    ekran._przycisk_zapisz_wplate.click()
-    assert ekran._przycisk_zapisz_wplate.isEnabled() is False
+
+
+def _przygotuj_wybrana_wplate(ekran):
+    """Ewidencja z jedną wpłatą (id 7) i zaznaczonym wierszem: usuwanie i zmiana rodzaju
+    biorą wpłatę z zaznaczonego wiersza, bez zaznaczenia kończą się ostrzeżeniem."""
+    wplata = SimpleNamespace(
+        id=7,
+        data_wplaty="2026-08-20",
+        okres="2026-07",
+        kwota="100,00 zł",
+        rodzaj_nazwa="Zaliczka PIT",
+        uwagi="",
+        okres_obrotowy="",
+    )
+    ekran._pokaz_ewidencje_wplat(
+        SimpleNamespace(
+            rodzaje=(("zaliczka_pit", "Zaliczka PIT"),),
+            pozycje=(wplata,),
+            okresy=((1, "rok 2026"),),
+            podsumowanie="",
+        )
+    )
+    ekran._tabela_wplat.setCurrentCell(0, 0)
+
+
+def _przygotuj_os(ekran):
+    ekran._pole_rok_os.setText("2026")
+
+
+@pytest.mark.parametrize(
+    ("id_polecenia", "przycisk", "przygotuj", "pyta_o_potwierdzenie"),
+    [
+        (_POL_WPLATA_ZAPISZ, "_przycisk_zapisz_wplate", _przygotuj_zapis_wplaty, False),
+        (_POL_WPLATA_USUN, "_przycisk_usun_wplate", _przygotuj_wybrana_wplate, True),
+        (_POL_WPLATA_PRZEKLASYFIKUJ, "_przycisk_na_ryczalt", _przygotuj_wybrana_wplate, True),
+        (_POL_OS_PODATKOW, "_przycisk_os", _przygotuj_os, False),
+    ],
+)
+def test_zalegla_odpowiedz_wraca_do_zycia_dla_kazdego_przycisku_zlecenia(
+    ekran, okno_z_powloka, okna, monkeypatch, id_polecenia, przycisk, przygotuj, pyta_o_potwierdzenie
+):
+    """Każdy przycisk, który wyłącza się na czas zlecenia, wraca po przełączeniu podmiotu, także gdy odpowiedź
+    jest zaległa. Dwa przypadki (usuń wpłatę, zmiana na ryczałt) pytają najpierw o potwierdzenie, więc
+    potwierdzenie „Tak” jest tu podmienione, a komunikaty nie mogą się pojawić.
+
+    MUTACJA: usuń z `_podmiot_zmieniony` (`gui/screens/podatki.py`) linię `setEnabled(True)` dla tego przycisku:
+    czerwienieje tylko ten przypadek."""
+    if pyta_o_potwierdzenie:
+        monkeypatch.setattr(
+            QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+        )
+    przygotuj(ekran)
+    getattr(ekran, przycisk).click()
+    assert getattr(ekran, przycisk).isEnabled() is False
 
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
-    ekran._wynik_gotowy(_POL_WPLATA_ZAPISZ, object())
+    ekran._wynik_gotowy(id_polecenia, object())
 
     assert okna == []
-    assert ekran._przycisk_zapisz_wplate.isEnabled() is True
+    assert getattr(ekran, przycisk).isEnabled() is True
 
 
 def test_przeklasyfikacja_na_ryczalt_wraca_do_zycia_po_odmowie(ekran):

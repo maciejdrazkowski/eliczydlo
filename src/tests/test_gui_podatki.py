@@ -394,14 +394,17 @@ def test_bledna_kwota_wplaty_daje_okno_komunikatu_a_nie_wywala_ekranu(
     assert wplaty.lista(watek.conn) == []
 
 
-def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
+def test_platnosci_karta_pokazuje_urzad_z_profilu_wraz_z_instrukcja_rachunku(
     qtbot, tmp_path, pomost_zadan
 ):
-    """Dowód od strony odbiorcy: otwarcie zakładki „Płatności”
-    pokazuje zobowiązanie z prawdziwą nazwą urzędu (kod „0202” z `podatki.
-    urzedy.WYKAZ`, ten sam wiersz co /) ORAZ zdaniem zamiast numeru
-    rachunku (`Zobowiazanie.instrukcja_rachunku`) — nie pustą komórką ani
-    prawdziwym numerem, którego program świadomie nie generuje."""
+    """Dowód od strony odbiorcy: otwarcie zakładki „Platności” pokazuje zobowiązanie z nazwą i adresem
+    urzędu z PROFILU podatkowego (1471), a nie z kodu „0202” z `config.toml`, choć config go podaje:
+    profil wygrywa (`uslugi.podatki.odbiorca_urzedu_skarbowego`). Obok zdanie zamiast numeru rachunku
+    (`Zobowiazanie.instrukcja_rachunku`), nie pusta komórka ani prawdziwy numer, którego program nie generuje.
+
+    Kwoty z ręcznego rachunku: PIT-36L za sierpień 2026 = 0,19 × 10 000,33 = 1 900,00 zł, wpłacono 500,00 zł, do zapłaty
+    1 400,00 zł, termin 21.09.2026. Składka zdrowotna za sierpień = minimum 9 % × 4 806,00 zł = 432,54 zł, bez wpłaty,
+    do zapłaty 432,54 zł, ten sam termin."""
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
@@ -435,6 +438,14 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         kwota_netto=Decimal("10000.33"),
         nip_pracodawcow=[],
     )
+    # Częściowa wpłata zaliczki PIT za sierpień: 500,00 zł z 1 900,00 zł należnych.
+    wplaty.zapisz(
+        conn_setup,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("500.00"),
+    )
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -460,6 +471,24 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         # Składka zdrowotna ma stały odbiorca (ZUS), niezależny od kodu
         # urzędu skarbowego — nie przechodzi przez ten sam resolver.
         assert ekran._tabela_platnosci.item(1, 6).text() == "Zakład Ubezpieczeń Społecznych"
+        # Kwoty z ręcznego rachunku, nie z funkcji, która je liczy. PIT-36L za sierpień 2026: przychód 10 000,33 zł,
+        # bez kosztów i składek, liniowo 19 %: 0,19 × 10 000,33 = 1 900,0627, w pełnych złotych 1 900,00 zł.
+        # Wpłacono 500,00 zł, więc do zapłaty 1 400,00 zł. Termin 20.09.2026 to niedziela, przesunięty na
+        # poniedziałek 21.09.2026 (art. 12 § 5 Ordynacji podatkowej). Kolumny: 1 kwota, 2 wpłacono,
+        # 3 do zapłaty, 4 termin, 5 status.
+        assert ekran._tabela_platnosci.item(0, 1).text() == "1900,00 zł"
+        assert ekran._tabela_platnosci.item(0, 2).text() == "500,00 zł"
+        assert ekran._tabela_platnosci.item(0, 3).text() == "1400,00 zł"
+        assert ekran._tabela_platnosci.item(0, 4).text() == "2026-09-21"
+        assert ekran._tabela_platnosci.item(0, 5).text() == "Częściowo opłacone"
+        # Składka zdrowotna za sierpień 2026, ręcznie: podstawą jest dochód miesiąca poprzedzającego (art. 81 ust. 2c),
+        # czyli lipca, który wynosi 0 (działalność ruszyła 14.07, przychód jest dopiero w sierpniu). Obowiązuje więc
+        # minimum: 9 % × 4 806,00 zł płacy minimalnej 2026 = 432,54 zł. Nic nie wpłacono, więc do zapłaty 432,54 zł.
+        # Termin składki jest taki sam jak PIT (termin_us): 20.09.2026 to niedziela, przesunięte na 21.09.2026.
+        assert ekran._tabela_platnosci.item(1, 1).text() == "432,54 zł"
+        assert ekran._tabela_platnosci.item(1, 2).text() == "0,00 zł"
+        assert ekran._tabela_platnosci.item(1, 3).text() == "432,54 zł"
+        assert ekran._tabela_platnosci.item(1, 4).text() == "2026-09-21"
     finally:
         watek.zatrzymaj()
         watek.wait()

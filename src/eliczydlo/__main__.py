@@ -40,7 +40,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13, jpk_kwartalny
+from eliczydlo.podatki.profil import PODSTAWY_POWROTU_NA_MIESIECZNE, WYLACZENIA_ART113_UST13, jpk_kwartalny
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -4373,22 +4373,28 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             nazwa_urzedu=args.nazwa_urzedu,
             adres_urzedu=args.adres_urzedu,
             nip_urzedu=args.nip_urzedu,
+            wyczysc_nip=args.wyczysc_nip,
             wylaczenia_art113=uslugi_podatki.wylaczenia_art113_z_tekstu(args.wylaczenia_art113),
+            wyczysc_wylaczenia_art113=args.wyczysc_wylaczenia_art113,
             metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
     print(
-        f"Zaplanowano zmianę profilu (nowy nr {wynik.profil_id}): {args.forma_opodatkowania}, "
+        f"Zaplanowano zmianę profilu: {args.forma_opodatkowania}, "
         f"VAT {args.status_vat}, JPK {args.czestotliwosc_jpk}, obowiązuje od {args.od}. "
-        "Poprzedni otwarty profil zamknięty dniem poprzedzającym — rozliczenia "
-        "zakończonych miesięcy się nie zmieniają."
+        "Rozliczenia zakończonych miesięcy się nie zmieniają."
     )
+    for zdanie in wynik.zmiany:
+        print(f"  {zdanie}")
+    if args.podstawa_przejscia is not None:
+        print(f"Podstawa przejścia: {args.podstawa_przejscia} (zapisana w dziennik_zdarzen).")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()
@@ -4421,6 +4427,7 @@ def _polecenie_podatki_profil_popraw(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -4795,7 +4802,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
 
 
 def _parsuj_pozycje(wpisy: list[str]):
-    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]`
+    """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]`
     (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
     `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
     pozycji (np. usługa, licencja, szkolenie) —
@@ -4807,6 +4814,10 @@ def _parsuj_pozycje(wpisy: list[str]):
     ustawy o VAT — decyzja podatnika, program tylko
     ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A).
 
+    Siódmy człon (`towar` albo `usluga`) mówi, czy pozycja z załącznika nr 15 to towar, czy usługa.
+    Ten sam zapis przyjmują wystawienie, szablon, plan, faktura zaliczkowa i rozliczeniowa. Bez członu
+    rodzaj zostaje nieznany, a rodzaj przy pozycji bez załącznika nr 15 odmawia konstruktor pozycji.
+
     Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
     `PozycjaFaktury` (liczby, przycinanie, odmowy) robi
     `klienci.formularze_faktury` — to samo miejsce co w oknie i na stronie.
@@ -4815,11 +4826,11 @@ def _parsuj_pozycje(wpisy: list[str]):
 
     wiersze = []
     for wpis in wpisy:
-        czesci = wpis.split(":", 5)
-        if len(czesci) not in (5, 6):
+        czesci = wpis.split(":", 6)
+        if len(czesci) not in (5, 6, 7):
             raise ValueError(
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
-                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]' "
+                "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]' "
                 "(nazwa nie może zawierać ':')."
             )
         nazwa, ilosc, jm, cena_netto, stawka, *reszta = czesci
@@ -4831,6 +4842,7 @@ def _parsuj_pozycje(wpisy: list[str]):
                 cena_netto=cena_netto,
                 stawka_vat=stawka,
                 zalacznik_15=reszta[0] if reszta else None,
+                towar_zal15=reszta[1] if len(reszta) > 1 else None,
             )
         )
     try:
@@ -5359,7 +5371,7 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help="pozycja ZAMÓWIENIA (art. 106f ust. 1 pkt 4), powtórz --pozycja dla każdej kolejnej",
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
@@ -7839,6 +7851,31 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
+    return 0
+
+
+def _polecenie_faktury_rodzaj_zal15(args: argparse.Namespace) -> int:
+    """`faktury rodzaj-zal15` — oznaczenie pozycji wystawionej faktury z załącznika nr 15 jako towar albo usługa.
+    Ta sama funkcja co okno i strona: `klienci.polecenia.ustaw_rodzaj_zal15_faktury`."""
+    from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_rodzaj_zal15_faktury(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "faktury rodzaj-zal15"),
+            faktura_id=args.faktura,
+            lp=args.lp,
+            rodzaj=args.rodzaj,
+        )
+    except (FakturyError, NieprawidloweDaneError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Faktura id={args.faktura}, pozycja {args.lp}: rodzaj {args.rodzaj} z załącznika nr 15 zapisany.")
     return 0
 
 
@@ -15594,6 +15631,7 @@ def _polecenie_pozycje_dodaj(args: argparse.Namespace) -> int:
             cena_netto=args.cena,
             stawka_vat=args.stawka,
             zalacznik_15=args.zalacznik_15,
+            towar_zal15=args.towar_zal15,
             kontekst=_kontekst(cfg, "pozycje dodaj"),
         )
     except NieprawidloweDaneError as e:
@@ -15618,7 +15656,10 @@ def _polecenie_pozycje_lista(args: argparse.Namespace) -> int:
         return 0
     for p in pozycje:
         stan = "" if p.aktywna else "  [NIEAKTYWNA]"
-        zalacznik = ", załącznik 15" if p.zalacznik_15 else ""
+        zalacznik = ""
+        if p.zalacznik_15:
+            rodzaj = "" if p.towar_zal15 is None else f", {p.towar_zal15}"
+            zalacznik = f", załącznik 15{rodzaj}"
         print(
             f"{p.id:>4}  {p.nazwa} — {p.jm}, {p.cena_netto} netto, "
             f"VAT {p.stawka_vat}{zalacznik}{stan}"
@@ -15938,6 +15979,9 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
                         "cena_netto": str(pozycja.cena_netto).replace(".", ","),
                         "stawka_vat": pozycja.stawka_vat,
                         "zalacznik_15": pozycja.zalacznik_15,
+                        "towar_zal15": None
+                        if pozycja.towar_zal15 is None
+                        else ("towar" if pozycja.towar_zal15 else "usluga"),
                     }
                 )
             continue
@@ -21606,6 +21650,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
     )
     profil_zaplanuj.add_argument(
+        "--wyczysc-nip", action="store_true",
+        help="usuwa NIP urzędu z nowego profilu; bez tej flagi brak --nip-urzedu bierze NIP z zastepowanego profilu",
+    )
+    profil_zaplanuj.add_argument(
+        "--wyczysc-wylaczenia-art113", action="store_true",
+        help="usuwa odpowiedź o wyłączenia z art. 113 ust. 13 (brak odpowiedzi); bez tej flagi brak --wylaczenia-art113 bierze ją z zastepowanego profilu",
+    )
+    profil_zaplanuj.add_argument(
+        "--podstawa-przejscia", default=None, choices=list(PODSTAWY_POWROTU_NA_MIESIECZNE),
+        help=(
+            "powrót z kwartalnych na miesięczne: dobrowolny (art. 99 ust. 4 ustawy o VAT, po 4 kwartałach "
+            "z deklaracjami kwartalnymi) albo obowiązkowa: prog_zal15 (ust. 3c), import_33a (ust. 3d), "
+            "brak_terminala (ust. 3e), limit_sprzedazy (ust. 5 i 6 pkt 2); przed upływem 4 kwartałów wymagana obowiązkowa"
+        ),
+    )
+    profil_zaplanuj.add_argument(
         "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],
         help="sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT); brak wyboru zostawia obecny sposób",
     )
@@ -21661,6 +21721,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); przyjmuje się tylko wtedy, gdy zapisanej jeszcze nie ma, a jej zmianę robi `ustaw-metode-kasowa`",
+    )
+    profil_popraw.add_argument(
+        "--podstawa-przejscia", default=None, choices=list(PODSTAWY_POWROTU_NA_MIESIECZNE),
+        help=(
+            "powrót z kwartalnych na miesięczne, gdy profil kwartalny zamykany jest tą korektą: dobrowolny (po 4 kwartałach "
+            "z deklaracjami kwartalnymi) albo obowiązkowa: prog_zal15, import_33a, brak_terminala, limit_sprzedazy"
+        ),
     )
     profil_popraw.add_argument(
         "--wyczysc-nip", action="store_true",
@@ -22282,15 +22349,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         required=True,
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help=(
             "jedna pozycja faktury, powtórz --pozycja dla każdej kolejnej "
             "(np. usługa, licencja i szkolenie to zwykle "
             "trzy osobne pozycje, nie jedna). Format: "
-            "'Laptop:1:szt:2000.00:23:tak' — ostatni, opcjonalny "
+            "'Laptop:1:szt:2000.00:23:tak' — szósty, opcjonalny "
             "człon (domyślnie 'nie') oznacza przynależność do załącznika "
             "nr 15 ustawy o VAT (obowiązkowy MPP powyżej 15 000 zł brutto "
-            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT)."
+            "faktury, art. 106e ust. 1 pkt 18a ustawy o VAT). Siódmy człon [:TOWAR] "
+            "(`towar` albo `usluga`) podajesz tylko przy załączniku nr 15; bez niego rodzaj zostaje nieznany."
         ),
     )
     wystaw_parser.add_argument(
@@ -22651,7 +22719,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--pozycja",
         action="append",
         default=[],
-        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15]",
+        metavar="NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]",
         help="pozycja szablonu, ten sam format co `faktury wystaw --pozycja`; powtarzaj",
     )
     cykliczne_dodaj_parser.add_argument(
@@ -22973,6 +23041,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"
     )
     wykonanie_zaliczki_parser.set_defaults(faktury_polecenie="wykonanie-zaliczki")
+
+    rodzaj_zal15_parser = faktury_sub.add_parser(
+        "rodzaj-zal15",
+        help="oznacz pozycję wystawionej faktury z załącznika nr 15 jako towar albo usługę (próg kwartalnego JPK_V7K)",
+    )
+    rodzaj_zal15_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury sprzedaży")
+    rodzaj_zal15_parser.add_argument(
+        "--lp", type=int, required=True, metavar="N", help="numer pozycji na fakturze (lp)"
+    )
+    rodzaj_zal15_parser.add_argument(
+        "--rodzaj", required=True, choices=("towar", "usluga"), help="towar albo usluga; bez wyboru program nie zgaduje"
+    )
+    rodzaj_zal15_parser.set_defaults(faktury_polecenie="rodzaj-zal15")
 
     odepnij_parser = faktury_sub.add_parser(
         "odepnij-zastepowana",
@@ -24673,6 +24754,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "towar/usługa należy do załącznika nr 15 ustawy o VAT "
             "(obowiązkowy MPP powyżej 15 000 zł brutto faktury)"
         ),
+    )
+    pozycje_dodaj_parser.add_argument(
+        "--towar-zal15",
+        choices=["towar", "usluga"],
+        default=None,
+        help="z --zalacznik-15: rodzaj pozycji, towar albo usługa; bez tego program go nie zgaduje",
     )
 
     pozycje_lista_parser = pozycje_sub.add_parser("lista", help="definicje pozycji, od najnowszych")
@@ -27688,6 +27775,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "faktury_polecenie", None) == "dokoncz-ksiegowanie"
     ):
         return _polecenie_faktury_dokoncz_ksiegowanie(args)
+
+    if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "rodzaj-zal15":
+        return _polecenie_faktury_rodzaj_zal15(args)
 
     if args.polecenie == "faktury" and getattr(args, "faktury_polecenie", None) == "wykonanie-zaliczki":
         return _polecenie_faktury_wykonanie_zaliczki(args)

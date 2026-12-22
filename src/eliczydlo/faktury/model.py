@@ -174,6 +174,10 @@ class PozycjaFaktury:
     #: Oznaczenie w procedurze OSS (art. 130a-130d ustawy o VAT): rodzaj sprzedaży i stawka
     #: państwa konsumenta ze źródłem. `None` dla każdej pozycji poza OSS.
     oss: OssPozycja | None = None
+    #: Rodzaj pozycji z załącznika nr 15: `True` towar, `False` usługa, `None` nie podano. Tylko dla
+    #: pozycji z załącznikiem. Bramka JPK_V7K (art. 99 ust. 3a pkt 2 ustawy o VAT) liczy próg z
+    #: samych towarów; `None` bramka traktuje zachowawczo, bo nie zgaduje rodzaju.
+    towar_zal15: bool | None = None
 
     def __post_init__(self) -> None:
         if self.stawka_vat not in STAWKI_DOPUSZCZONE:
@@ -185,6 +189,8 @@ class PozycjaFaktury:
             raise ValueError("Ilość pozycji musi być dodatnia.")
         if self.cena_netto < 0:
             raise ValueError("Cena netto nie może być ujemna.")
+        if self.towar_zal15 is not None and not self.zalacznik_15:
+            raise ValueError("Rodzaj towar/usługa podaje się tylko dla pozycji z załącznikiem nr 15.")
 
     @property
     def wartosc_netto(self) -> Decimal:

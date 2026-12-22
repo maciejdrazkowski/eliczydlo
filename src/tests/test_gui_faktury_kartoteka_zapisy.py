@@ -158,6 +158,7 @@ def test_dodanie_pozycji_zapisuje_wiersz_i_dziennik(qtbot, przygotuj, monkeypatc
             "cena_netto": "120,50",
             "stawka_vat": "23",
             "zalacznik_15": "nie",
+            "towar_zal15": "",
         },
     )
     komunikaty = _przechwyc_komunikaty(monkeypatch)
@@ -272,6 +273,7 @@ _WARTOSCI_SZABLONU = {
     "pozycja_cena_netto": "100,00",
     "pozycja_stawka_vat": "zw",
     "pozycja_zalacznik_15": "nie",
+    "pozycja_towar_zal15": "",
     "gtu": "",
     "tp": "nie",
     "usluga_budowlana": "nie",

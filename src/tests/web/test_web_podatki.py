@@ -10,6 +10,7 @@ pole `zaliczka_biezaca` podmienione na `zaliczka_narastajaco` → czerwony
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -572,3 +573,42 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_wg_formy(klient, csrf_sesji, usta
     )
     assert dobra.status_code == 200
     assert f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {ustawienia.cfg.firma_nip}." in dobra.text
+
+
+def test_poprawiony_formularz_wplaty_po_odmowie_zapisuje_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa domeny (kwota "abc") zwalnia token, więc poprawiony formularz bez odświeżania strony zapisuje wpłatę,
+    a nie wraca stara odmowa. Oczekiwane: jeden wiersz, 100,50 zł."""
+    odmowa = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
+    assert "nie jest poprawną kwotą" in odmowa.text
+
+    poprawiona = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
+
+    assert poprawiona.status_code == 200
+    assert "nie jest poprawną kwotą" not in poprawiona.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+
+
+def test_druga_wplata_z_tego_formularza_po_sukcesie_jest_nowym_zapisem(klient, csrf_sesji, baza_ksiegowa):
+    """Klucz operacji obejmuje dane formularza: druga wpłata z tego formularza (inny rodzaj, data i kwota)
+    to drugi wiersz, a nie powtórka pierwszego wyniku. Oczekiwane: dwa wiersze, składka 100,50 zł i zaliczka 50,00 zł."""
+    pierwsza = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="skladka_zdrowotna"))
+    assert pierwsza.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+
+    druga = klient.post(
+        "/podatki/wplata",
+        data=_wplata(csrf_sesji, rodzaj="zaliczka_pit", data_wplaty="2026-10-20", kwota_wplaty="50,00"),
+    )
+
+    assert druga.status_code == 200
+    assert "To wynik wcześniejszego wysłania" not in druga.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(2,)]
+
+
+def test_rodzaj_wplaty_nie_jest_zaznaczony_z_gory(klient, csrf_sesji):
+    """Program nie zgaduje rodzaju wpłaty: żadna opcja formularza nie jest zaznaczona z góry (pierwsza
+    opcja to składka zdrowotna, więc zaznaczona domyślnie zapisałaby ją bez pytania)."""
+    tekst = klient.get("/podatki?karta=roczne").text
+
+    assert 'name="rodzaj" value=' in tekst
+    assert re.search(r'name="rodzaj"[^>]*\schecked', tekst) is None

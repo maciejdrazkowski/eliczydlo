@@ -764,3 +764,36 @@ def test_round_trip_faktury_na_metodzie_kasowej():
     dane = replace(podstawa, tryb_vat="vat", pozycje=(pozycja,), metoda_kasowa=True)
     odtworzone = dane_z_fa3(buduj_fa3(dane), zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzone.metoda_kasowa is True
+
+
+def test_odtworzenie_niesie_rodzaj_towar_usluga_z_zalacznika_15():
+    """Rodzaj towar/usługa z załącznika nr 15 wraca z odtworzenia faktury (`towar_zal15_wierszy` z bazy),
+    bo XML go nie niesie. Bez poprawki `dane_z_fa3` nie zna tego argumentu, a plan z tej faktury gubi rodzaj.
+    Oczekiwane: 2 × 30 000,00 zł netto towaru z pierwszej pozycji; druga pozycja to usługa."""
+    dane = DaneFaktury(
+        numer="FV/2026/7",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=False,
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone = dane_z_fa3(
+        xml, zalacznik_15_wierszy=(True, True), towar_zal15_wierszy=(True, False), usluga_budowlana=False
+    )
+
+    assert [p.towar_zal15 for p in odtworzone.pozycje] == [True, False]
+    assert odtworzone.pozycje[0].wartosc_netto == Decimal("60000.00")

@@ -56,9 +56,11 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_pit,
     dzien_powstania_kursu_vat,
 )
+from eliczydlo.faktury.widok import pozycje_zal15
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.ksef.proba import dostala_duplikat
+from eliczydlo.oss.sprzedaz import STATUSY_WYSTAWIONE
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -1094,6 +1096,7 @@ def _wiersz_startowy() -> dict[str, str]:
         "cena_netto": "",
         "stawka_vat": "",
         "zalacznik_15": "nie",
+        "towar_zal15": "",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
         "oss_zrodlo_stawki": "",
@@ -1246,6 +1249,7 @@ def kreator_formularz(request: Request) -> Response:
                     "cena_netto": str(p.cena_netto).replace(".", ","),
                     "stawka_vat": p.stawka_vat,
                     "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                    "towar_zal15": "" if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
                     "oss_rodzaj": "" if p.oss is None else p.oss.rodzaj,
                     "oss_stawka_panstwa": ""
                     if p.oss is None or p.oss.stawka_panstwa is None
@@ -1478,6 +1482,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_cena_netto", w["cena_netto"]),
                 ("poz_stawka_vat", w["stawka_vat"]),
                 ("poz_zalacznik_15", w["zalacznik_15"]),
+                ("poz_towar_zal15", w["towar_zal15"]),
                 ("poz_oss_rodzaj", w["oss_rodzaj"]),
                 ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
@@ -1561,6 +1566,10 @@ def kreator_wystaw(
     return fragment_zadania(request, zadanie)
 
 
+#: Etykiety rodzaju pozycji z załącznika nr 15 na karcie faktury (`None` to pozycja bez oznaczenia).
+_ETYKIETY_RODZAJU_ZAL15 = {True: "towar", False: "usługa", None: "nie podano"}
+
+
 def _strona_szczegolow(
     request: Request, kon: Any, faktura_id: int, *, wynik: dict[str, str] | None = None, status: int = 200
 ) -> Response:
@@ -1588,6 +1597,15 @@ def _strona_szczegolow(
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+    # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
+    zal15_pozycje = (
+        [
+            {"lp": p.lp, "nazwa": p.nazwa, "rodzaj": _ETYKIETY_RODZAJU_ZAL15[p.towar_zal15]}
+            for p in pozycje_zal15(kon.conn, faktura_id)
+        ]
+        if w.status in STATUSY_WYSTAWIONE
+        else []
+    )
     return strona_ekranu(
         request,
         kon,
@@ -1596,6 +1614,7 @@ def _strona_szczegolow(
             "f": widok,
             "rok": rok_widoku,
             "tor_ksiegi": tor_ksiegi,
+            "zal15_pozycje": zal15_pozycje,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
@@ -1603,6 +1622,7 @@ def _strona_szczegolow(
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
             "token_srodowisko": operacje.nowy_token(),
+            "token_rodzaj_zal15": operacje.nowy_token(),
             "token_ponow": operacje.nowy_token(),
             "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
         },
@@ -1726,6 +1746,41 @@ def srodowisko_offline(
             skrot_danych=request.state.skrot_danych,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Środowisko offline, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/rodzaj-zal15")
+def rodzaj_zal15(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    lp: str = Form(""),
+    rodzaj: str = Form(""),
+) -> Response:
+    """Rodzaj (towar albo usługa) pozycji z załącznikiem nr 15 wystawionej faktury: ta sama funkcja co
+    `faktury rodzaj-zal15`. Numer pozycji i rodzaj idzą z formularza bez wartości domyślnej; odmowa usługi
+    wraca pełną stroną i nic nie zapisuje."""
+    if not lp.strip().isdigit() or int(lp.strip()) < 1:
+        raise HTTPException(status_code=400, detail="Numer pozycji (lp) to liczba od 1.")
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        numer_lp = int(lp.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_rodzaj_zal15_faktury(
+                kon.cfg,
+                kon.conn,
+                faktura_id=faktura_id,
+                lp=numer_lp,
+                rodzaj=rodzaj.strip(),
+                kontekst=kon.kontekst(f"strona: rodzaj zal. 15 pozycji {numer_lp}, faktura {w.numer}"),
+            )
+            return {"tekst": f"Faktura {w.numer}: pozycja {numer_lp} oznaczona jako {rodzaj.strip()} z załącznika nr 15."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_rodzaj_zal15", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Rodzaj z załącznika nr 15, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 
@@ -2247,6 +2302,7 @@ def dodaj_pozycje_kartoteki(
     cena_netto: str = Form(""),
     stawka_vat: str = Form(""),
     zalacznik_15: str = Form(""),
+    towar_zal15: str = Form(""),
 ) -> Response:
     """Definicja pozycji kartoteki: ta sama usluga co `pozycje dodaj` i okno. Pola bez wartosci
     domyslnych; odmowe z nazwa pola daje usluga, a odmowa zwalnia token."""
@@ -2261,6 +2317,7 @@ def dodaj_pozycje_kartoteki(
                 cena_netto=cena_netto.strip(),
                 stawka_vat=stawka_vat.strip(),
                 zalacznik_15=zalacznik_15 == "1",
+                towar_zal15=towar_zal15.strip() or None,
                 kontekst=kon.kontekst(f"strona: pozycja kartoteki {nazwa.strip()}"),
             )
             return {"wynik": f"Zapisano pozycję kartoteki nr {numer}: {nazwa.strip()}."}
@@ -2364,6 +2421,7 @@ def dodaj_szablon_cykliczny(
     pozycja_cena_netto: str = Form(""),
     pozycja_stawka_vat: str = Form(""),
     pozycja_zalacznik_15: str = Form(""),
+    pozycja_towar_zal15: str = Form(""),
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
     zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
@@ -2386,6 +2444,7 @@ def dodaj_szablon_cykliczny(
             "cena_netto": pozycja_cena_netto.strip(),
             "stawka_vat": pozycja_stawka_vat.strip(),
             "zalacznik_15": pozycja_zalacznik_15 == "1",
+            "towar_zal15": pozycja_towar_zal15.strip() or None,
         }
     ]
     with otworz(request, EKRAN) as kon:
