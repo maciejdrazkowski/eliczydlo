@@ -3912,7 +3912,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
         assert nowy is not None
         uslugi_zus.oznacz_pliki_z_zasilkiem(cfg, conn, nowy)
         return id_nowy
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
 
@@ -3984,7 +3984,7 @@ def zloz_wniosek_wyrownania_macierzynskiego(
                 "wyrownane_zasilki": [id_zasilku for id_zasilku, _, _ in kandydaci],
             },
         )
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return WynikWnioskuWyrownania(id=id_wniosku, komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci))
 
@@ -4464,29 +4464,9 @@ def _sprawdz_limit_opieki(
     place_zasilki.sprawdz_limit_opieki(dni, rok=okres_od.year)
 
 
-def _nastepny_miesiac(okres: str) -> str:
-    rok, miesiac = int(okres[:4]), int(okres[5:7])
-    if miesiac == 12:
-        return f"{rok + 1:04d}-01"
-    return f"{rok:04d}-{miesiac + 1:02d}"
-
-
-def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[str]:
-    """DRA, które niosą zasiłki wypłacone przez płatnika i wyrównania za `miesiac` należności: wypłaty list o tym miesiącu należności
-    oraz miesiąc następny, bo bez listy DRA za miesiąc wypłaty niesie zasiłki poprzedniego
-    (`uslugi.zus.miesiac_naleznosci_dla_dra`). Zasiłku z ZUS to nie dotyczy: idzie do DRA za miesiąc choroby."""
-    okresy = {
-        _okres_wyplaty(lista.data_wyplaty)
-        for lista in lista_plac.lista_list(conn)
-        if lista.miesiac_naleznosci == miesiac
-    }
-    okresy.add(_nastepny_miesiac(miesiac))
-    return okresy
-
-
 def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
     """Okres DRA, która niesie zasiłki płatnika albo wyrównanie za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
+    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac)):
         if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
             return okres
     return None
@@ -4494,8 +4474,8 @@ def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
 
 def _powod_zlozonej_dra_z_zus(cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Powód, gdy zasiłek z ZUS stoi w RSA złożonej DRA: za miesiąc choroby albo, w dawnym układzie RSA, za
-    następny. Decyduje treść złożonego pliku. Bez pliku program nie wie, czy zasiłek w nim jest, więc też odmawia."""
-    for okres in (zasilek.miesiac_naleznosci, _nastepny_miesiac(zasilek.miesiac_naleznosci)):
+    późniejszy. Decyduje treść złożonego pliku. Bez pliku program nie wie, czy zasiłek w nim jest, więc też odmawia."""
+    for okres in uslugi_zus.okresy_rsa_zasilku(conn, zasilek.miesiac_naleznosci):
         niesie = uslugi_zus.zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres)
         if niesie is None:
             return (
@@ -4611,7 +4591,7 @@ def nieobecnosci_miesiaca_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[WpisNieobecnosci, ...]:
     """Nieobecności, które DRA płatnika za `okres` niesie: wpisy list z wypłatą w `okres`, zasiłki płatnika za miesiąc
-    należności z `uslugi.zus.miesiac_naleznosci_dla_dra` i zasiłki z ZUS za `okres`. Zasiłek z ZUS za poprzedni miesiąc
+    należności z `uslugi.zus.miesiac_naleznosci_dla_dra` i zasiłki z ZUS za `okres`. Zasiłek z ZUS za wcześniejszy miesiąc
     jest tu tylko wtedy, gdy złożona DRA wymaga jego korekty; `opis` mówi, co skorygować.
     Odczyt dla panelu DRA i RCA w oknie i na stronie; usuwalność liczy ta sama reguła co usuwanie."""
     wpisy: list[WpisNieobecnosci] = []
@@ -4640,7 +4620,7 @@ def nieobecnosci_miesiaca_dra(
         for zasilek in place_zasilek_zus.dla_miesiaca(conn, miesiac)
         if zasilek.kwota is not None
     ]
-    for zasilek in place_zasilek_zus.z_zus_do_miesiaca(conn, od=miesiac, do=okres):
+    for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
         if zasilek.miesiac_naleznosci == okres:
             opis = f"zasiłek ZUS za {okres}" + (f"; KOREKTA: {korekta}" if korekta else "")
@@ -5125,7 +5105,7 @@ def usun_nieobecnosc_zus_rsa(
         miesiace_dra.add(wniosek.miesiac_naleznosci)
     okresy_dra: set[str] = set()
     for miesiac in miesiace_dra:
-        okresy_dra |= _okresy_dra_niosace_zasilek(conn, miesiac)
+        okresy_dra |= uslugi_zus.okresy_dra_za_naleznosci(conn, miesiac)
     for okres in sorted(okresy_dra):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
@@ -5167,7 +5147,7 @@ def usun_wniosek_wyrownania(
                 "zasilek_id": None,
             },
         )
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, wniosek.miesiac_naleznosci)):
+    for okres in sorted(uslugi_zus.okresy_dra_za_naleznosci(conn, wniosek.miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.podatki import wplaty as podatki_wplaty
@@ -30,6 +31,7 @@ from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
     _pesel_nr,
     _platnik_21_osob_z_dwunastoma_listami,
+    _stopa,
     _umowa,
     _wlasciciel_jdg,
     _zasilek,
@@ -406,6 +408,53 @@ def test_zasilek_zus_z_strony_i_z_cli_to_ten_sam_wiersz_i_ta_sama_odmowa(
     assert "wychodzi poza miesiąc 2026-11" in tekst_strony(odp_odmowy)
     assert "HX-Refresh" not in odp_odmowy.headers
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 2
+
+
+def _dra_za_listopad_zlozona_bez_zasilku(ustawienia, conn) -> int:
+    """JDG z Anną od 1.11.2026 bez wypłaty w listopadzie: DRA za listopad z jej zerowym blokiem jest złożona, a jej plik
+    leży na dysku. Zwraca id umowy Anny."""
+    kontekst = kontekst_testowy("DRA za listopad złożona bez zasiłku")
+    _przygotuj(ustawienia, conn, z_osobami=False)
+    _stopa(ustawienia.cfg, conn, kontekst)
+    anna = _umowa(ustawienia.cfg, conn, kontekst, obowiazuje_od_tekst="2026-11-01")
+    uslugi_zus.potwierdz_brak_wyplat(ustawienia.cfg, conn, "2026-11", kontekst=kontekst)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(ustawienia.cfg, conn, "2026-11", dzis=date(2026, 12, 10))
+    polecenia.odnotuj_zlozenie_dra_rca_kedu(
+        ustawienia.cfg, conn, "2026-11", kontekst=kontekst, zlozono="2026-12-10", identyfikator=None,
+        oczekiwany_sha256=listopad.sha256,
+    )
+    conn.commit()
+    return anna
+
+
+def test_cli_zasilek_zus_po_zlozeniu_dra_wypisuje_korekte(ustawienia, podmiot_web, baza_ksiegowa, capsys):
+    anna = _dra_za_listopad_zlozona_bez_zasilku(ustawienia, baza_ksiegowa)
+
+    kod, wyjscie = uruchom_cli(
+        podmiot_web, capsys, "place", "zasilek-zus", "dodaj", "--umowa", str(anna), "--miesiac", "2026-11",
+        "--kod", "313", "--od", "2026-11-02", "--do", "2026-11-04", "--przyczyna-100", "brak",
+    )
+
+    assert kod == 0, wyjscie
+    assert "UWAGA, KOREKTA: Anna Testowa" in wyjscie
+    assert "Skoryguj w ePłatniku DRA i RSA za 2026-11" in wyjscie
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_zus_rsa")
+def test_strona_zasilek_zus_po_zlozeniu_dra_pokazuje_korekte(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    anna = _dra_za_listopad_zlozona_bez_zasilku(ustawienia, baza_ksiegowa)
+
+    odp = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/zasilek", okres="2026-11", umowa_id=str(anna),
+        miesiac_naleznosci="2026-11", okres_od="2026-11-02", okres_do="2026-11-04", przyczyna_100="brak",
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_strony(odp)
+    assert "KOREKTA: Anna Testowa" in tekst
+    assert "Skoryguj w ePłatniku DRA i RSA za 2026-11" in tekst
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == 1
 
 
 def test_zasilek_zus_bez_pracownika_i_zle_okresy_nie_zapisuja_wiersza(klient, csrf_sesji, baza_ksiegowa):
