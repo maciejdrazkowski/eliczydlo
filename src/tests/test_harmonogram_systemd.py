@@ -331,7 +331,9 @@ def test_niezerowy_kod_systemctl_to_nie_wiem(monkeypatch: pytest.MonkeyPatch) ->
 @pytest.fixture
 def conn() -> sqlite3.Connection:
     polaczenie = sqlite3.connect(":memory:")
-    polaczenie.execute("CREATE TABLE dziennik_zdarzen (ts TEXT, operacja TEXT)")
+    polaczenie.execute(
+        "CREATE TABLE dziennik_zdarzen (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, operacja TEXT, dane_po TEXT)"
+    )
     return polaczenie
 
 
