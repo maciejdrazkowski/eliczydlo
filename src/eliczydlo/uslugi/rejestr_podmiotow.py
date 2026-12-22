@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from eliczydlo.bledy import RejestrError
+from eliczydlo.core.config import ucieczka_toml
 from eliczydlo.core.db import ZMIENNA_DOPUSC_PRODUKCJE_W_TESTACH
 
 __all__ = [
@@ -126,7 +127,7 @@ def _tekst_toml(wartosc: str) -> str:
             f"Wartość {wartosc!r} zawiera znak nowej linii — rejestr trzyma "
             "jednolinijkowe napisy (NIP, nazwa, ścieżka).", kod="rejestr.znak_nowej_linii"
         )
-    return '"' + wartosc.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + ucieczka_toml(wartosc) + '"'
 
 
 def _sciezka_rejestru_lub(sciezka: Path | None) -> Path:

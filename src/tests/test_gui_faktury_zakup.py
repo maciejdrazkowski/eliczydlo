@@ -165,6 +165,41 @@ def test_model_koloruje_kwarantanne(qtbot):
     tlo = model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole)
     assert tlo is not None
 
+
+def test_kwoty_faktury_w_walucie_maja_kod_waluty(qtbot):
+    """Faktura 1000 USD i faktura w PLN z tymi samymi kwotami. W kolumnach netto, VAT i brutto
+    (indeksy 5, 6, 7) pierwsza ma kod USD, druga nie. Napisy wpisane ręcznie: przecinek i dwa
+    miejsca po nim. Bez poprawki wiersz USD dawał „1000,00”, czyli test czerwony."""
+    from eliczydlo.ksef.widok import WierszFakturyZakupu
+
+    def wiersz(numer: int, waluta: str) -> WierszFakturyZakupu:
+        return WierszFakturyZakupu(
+            id=numer,
+            nr_ksef=f"KSEF-{numer}",
+            numer_faktury=f"INV/{numer}",
+            sprzedawca_nip="1112223344",
+            sprzedawca_nazwa="Dostawca",
+            data_wystawienia="2026-08-01",
+            data_trwalego_zapisu="2026-08-01",
+            netto=Decimal("1000.00"),
+            vat=Decimal("0.00"),
+            brutto=Decimal("1000.00"),
+            status_walidacji_xsd="ok",
+            status_ksiegowania="niezaksiegowana",
+            status_opis="niezaksięgowana",
+            sciezka_xml="x.xml",
+            mozna_zaksiegowac=True,
+            waluta=waluta,
+        )
+
+    model = ModelFakturZakupu((wiersz(1, "USD"), wiersz(2, "PLN")))
+
+    def kwoty(numer_wiersza: int) -> list[str]:
+        return [model.data(model.index(numer_wiersza, k), Qt.ItemDataRole.DisplayRole) for k in (5, 6, 7)]
+
+    assert kwoty(0) == ["1000,00 USD", "0,00 USD", "1000,00 USD"]
+    assert kwoty(1) == ["1000,00", "0,00", "1000,00"]
+
 def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
     # zbudowania `sciezka_bazy` (fixture funkcyjny — jeden `tmp_path` na
@@ -190,9 +225,8 @@ def test_zaksieguj_do_kpir_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan,
     ekran._tabela.selectRow(0)
     assert ekran._przycisk_zaksieguj.isEnabled()
 
-    # Dialog parametrów zaksięgowania zaakceptowany z domyślnymi polami
-    # (miesiąc wypełniony z data_wystawienia, kolumna '15', pełne
-    # odliczenie) — bez otwierania prawdziwego okna modalnego.
+    # Dialog parametrów zaksięgowania zaakceptowany z wyborem użytkownika, bez otwierania prawdziwego
+    # okna modalnego. Odliczenie startuje na „— wybierz —”, więc test musi je wybrać.
     def _wypelnij_zaksieguj(self):
         # Wartości inne niż domyślne: miesiąc, kolumna 12 i brak prawa do odliczenia (koszt = netto + cały VAT).
         self._pole_miesiac.setText("2026-09")

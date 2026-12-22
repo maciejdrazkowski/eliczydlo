@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
@@ -24,7 +24,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 
 _START = date(2026, 1, 1)
 _KONIEC = date(2026, 12, 31)
@@ -176,12 +176,14 @@ def test_crbr_14_dni_roboczych_od_10_11_2022(spolka):
     )
 
 
-def test_crbr_przed_13_10_2019_bez_pozycji(spolka):
-    """Wpis 12.10.2019: rozdz. 6 ustawy o przeciwdziałaniu praniu pieniędzy wchodzi w życie 13.10.2019,
-    więc przed tą datą reguły terminu nie ma i program nie wiąże pozycji CRBR z żadną datą."""
+def test_crbr_przed_13_10_2019_daje_uwage_o_art_195(spolka):
+    """Wpis 12.10.2019 jest przed wejściem w życie rozdziału 6 (13.10.2019). Art. 195 daje 9 miesięcy od tego dnia:
+    13.10.2019 + 9 miesięcy = 13.07.2020. Termin minął, więc nie ma go w terminach, a uwaga o obowiązku jest.
+    Przed poprawką test utrwalał, że obowiązku nie ma."""
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 10, 12), kontekst=_kontekst())
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 10, 1)))
+    assert "do 13.07.2020" in uslugi_skrzynka.uwaga_terminow(cfg, conn, date(2027, 1, 1))
 
 
 def test_zbycie_udzialow_crbr_14_dni_roboczych(spolka):
@@ -221,12 +223,14 @@ def test_wykreslenie_nie_daje_terminu_crbr(spolka):
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2027, 2, 26)))
 
 
-def test_zdarzenie_przed_rozdzialem_6_nie_rodzi_terminu_crbr(spolka):
-    """Rozdział 6 ustawy wchodzi w życie 13.10.2019 (art. 194 i 195). Wpis z 2.09.2019 nie ma obowiązku
-    CRBR, bo 14 dni roboczych wypadłoby 20.09.2019 (3-6, 9-13, 16-20.09), a przepis tego dnia jeszcze nie działał."""
+def test_zdarzenie_przed_rozdzialem_6_daje_uwage_o_art_195(spolka):
+    """Wpis z 2.09.2019 też jest przed rozdziałem 6, więc obowiązek z art. 195 (do 13.07.2020) obowiązuje.
+    Termin 14 dni roboczych nie wchodzi w grę: reguła CRBR zaczyna się 13.10.2019 (14 dni roboczych od 2.09.2019
+    wypadłoby 20.09.2019, a przepis tego dnia jeszcze nie działał). Test utrwalał błędny brak obowiązku."""
     cfg, conn = spolka
     uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2019, 9, 2), kontekst=_kontekst())
     assert not any("CRBR" in opis for _, opis in _terminy(cfg, conn, date(2019, 9, 3)))
+    assert "do 13.07.2020" in uslugi_skrzynka.uwaga_terminow(cfg, conn, date(2027, 1, 1))
 
 
 def test_uchwala_daje_zatwierdzenie_zois_i_krs(spolka):
@@ -303,6 +307,67 @@ def test_nieznany_rodzaj_odmawia(spolka):
     assert blad.value.kod == "podmiot.zdarzenie_nieznane"
 
 
+def test_zmiana_krs_liczy_termin_od_dnia_zmiany_a_opis_to_mowi(spolka):
+    """Zarząd zmieniony 1.03.2027 (poniedziałek), wniosek do KRS złożony 6.03.2027. Termin z art. 22 ust. 1
+    ustawy o KRS to 7 dni od zdarzenia: 1.03 + 7 = 8.03.2027 (poniedziałek). CRBR z art. 60 ust. 1a pkt 1:
+    14 dni roboczych od zdarzenia, 19.03.2027 (ta sama liczba co przy wpisie 1.03.2027). Opis pola mówi,
+    że to dzień zmiany, a nie dzień złożenia wniosku, bo od niego liczy się termin."""
+    cfg, conn = spolka
+    assert "dzień zmiany" in uslugi_zdarzenia.RODZAJE["zmiana_krs"]
+    assert "zgłoszenia" not in uslugi_zdarzenia.RODZAJE["zmiana_krs"]
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="zmiana_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    terminy = _terminy(cfg, conn, date(2027, 3, 2))
+    assert (date(2027, 3, 8), "Zgłoszenie zmiany do KRS z 2027-03-01") in terminy
+    assert any(d == date(2027, 3, 19) and opis.startswith("Aktualizacja CRBR po zmianie w KRS z 2027-03-01") for d, opis in terminy)
+
+
+def test_zmiana_kodu_pkd_po_potwierdzeniu_wraca_na_liste(spolka, monkeypatch):
+    """Potwierdzenie dotyczy kodu z chwili potwierdzenia (docstring modułu). Po zmianie kodu w konfiguracji
+    z 62.01.Z na 62.02.Z pozycja PKD wraca na listę od 1.01.2027, a potwierdzenie starego kodu nie wystarcza."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=_kontekst())
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.02.Z"))
+    pozycje = {p.identyfikator for p in uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 1)).pozycje}
+    assert _ID_PKD in pozycje
+
+
+def test_wycofanie_pomylki_zdejmuje_termin_i_zostawia_slad(spolka):
+    """Wpis KRS z rokiem 2028 zamiast 2027: termin NIP to 1.03.2028 + 21 dni = 22.03.2028. Wycofanie zdejmuje go
+    z terminów, a w dzienniku zostają oba wpisy: zdarzenie i wycofanie."""
+    cfg, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2028, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    assert (date(2028, 3, 22), "NIP i REGON po wpisie do KRS z 2028-03-01") in _terminy(cfg, conn, date(2028, 2, 1))
+    uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    assert uslugi_zdarzenia.odczytaj(conn, "wpis_krs") == ()
+    assert not any("2028-03-01" in opis for _, opis in _terminy(cfg, conn, date(2028, 2, 1)))
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)) == 2
+
+
+def test_wycofanie_dwa_razy_i_nieistniejacego_numeru_odmawia(spolka):
+    _, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id + 100, kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.zdarzenie_nie_ma"
+    uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=_kontekst())
+    assert blad.value.kod == "podmiot.zdarzenie_wycofane"
+    assert len(dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)) == 2
+
+
+def test_wycofanie_w_cudzym_podmiocie_odmawia(spolka):
+    _, conn = spolka
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=_kontekst())
+    [(wpis_id, _)] = uslugi_zdarzenia.odczytaj_z_id(conn, "wpis_krs")
+    with pytest.raises(BazaError):
+        uslugi_zdarzenia.wycofaj(conn, wpis_id=wpis_id, kontekst=kontekst_testowy("wycofanie", nip=NIP_TESTOWY))
+    assert len(uslugi_zdarzenia.odczytaj(conn, "wpis_krs")) == 1
+
+
 def test_pcc_zaokragla_polowe_w_gore():
     """Podstawa 10 100 zł × 0,5 % = 50,50 zł → 51 zł (OP art. 63 § 1: 50 groszy i więcej w górę)."""
     assert podatki_pcc.podatek_od_umowy_spolki(1_010_000, 0, date(2027, 2, 20)) == 51
@@ -360,3 +425,36 @@ def test_uchwala_2028_krs_w_sobote_bez_przesuniecia(spolka):
     )
     assert date(2028, 7, 15).weekday() == 5
     assert any(d == date(2028, 7, 15) and "Złożenie sprawozdania w KRS" in opis for d, opis in _terminy(cfg, conn, date(2028, 7, 1)))
+
+
+def test_zapis_zdarzenia_niesie_koperte_polecenia_w_dzienniku(spolka):
+    """Wpis daty zdarzenia dostaje command_id, source i reason z koperty polecenia. Przed poprawką
+    usługa nie wchodziła w operację, więc wszystkie trzy pola zostawały puste (NULL)."""
+    _, conn = spolka
+    kontekst = _kontekst()
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wpis_krs", data=date(2027, 3, 1), kontekst=kontekst)
+    wpis = dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA)[-1]
+    assert (wpis["command_id"], wpis["source"], wpis["reason"]) == (kontekst.command_id, "test", "zdarzenie podmiotu")
+
+
+def test_potwierdzenie_pkd_niesie_koperte_polecenia_w_dzienniku(spolka, monkeypatch):
+    """Potwierdzenie PKD dostaje command_id i reason z koperty polecenia (przed poprawką puste)."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_ustawienia, "dane_firmy", lambda _cfg: SimpleNamespace(pkd="62.01.Z"))
+    kontekst = _kontekst()
+    uslugi_zdarzenia.potwierdz_pkd(cfg, conn, kontekst=kontekst)
+    wpis = dziennik.wpisy(conn, uslugi_zdarzenia.ENCJA_PKD)[-1]
+    assert (wpis["command_id"], wpis["reason"]) == (kontekst.command_id, "zdarzenie podmiotu")
+
+
+def test_zapis_zdarzenia_odmawia_bazy_innego_podmiotu(spolka):
+    """Kontekst z NIP innego podmiotu niż baza: odmowa przed zapisem. Przed poprawką zapis przechodził."""
+    _, conn = spolka
+    with pytest.raises(BazaError):
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            conn,
+            rodzaj="wpis_krs",
+            data=date(2027, 3, 1),
+            kontekst=kontekst_testowy("zdarzenie podmiotu", nip=NIP_TESTOWY),
+        )
+    assert _wpisy_zdarzen(conn) == 0

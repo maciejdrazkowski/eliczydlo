@@ -31,6 +31,7 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
+from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
 _POL_KORYGUJ = "faktury_korekty_koryguj"
 
@@ -125,6 +126,8 @@ class EkranFakturyKorekty(QWidget):
         # Watek rozgłasza wyniki wszystkich poleceń: bez porównania id przyjmij przepuściłoby obce wyniki.
         if id_polecenia != _POL_KORYGUJ or not self._kontekst.przyjmij(id_polecenia):
             return
+        # Adapter korekty zwraca jeden z dwóch wyników wystawienia; oba niosą `wystawienie`.
+        assert isinstance(wynik, (WynikWystawieniaIZaksiegowania, WynikWystawieniaIZadekretowania))
         wystawienie = wynik.wystawienie
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         # Korekta jest już w KSeF: ponowne wysłanie dawałoby duplikat, więc przycisk zostaje wyłączony.

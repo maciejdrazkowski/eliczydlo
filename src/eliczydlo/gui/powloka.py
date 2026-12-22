@@ -1207,11 +1207,18 @@ class NakladkaZajetosci(QWidget):
         zabiera mu fokus. Kontrolki w środku dziecka zostają nietknięte, więc po
         zdjęciu zasłony wracają do stanu, który ustawił ekran.
         Wyłączamy tylko to, co było włączone, żeby nie przywrócić czegoś, co ekran
-        wyłączył przed zasłoną."""
+        wyłączył przed zasłoną.
+
+        Okna potomne (dialogi otwarte z ekranu, `parent=self`) nie są treścią
+        ekranu: zasłona ich nie wyłącza. Dialog po `deleteLater` znika z drzewa,
+        a lista wyłączonych trzymałaby jego martwy widżet, więc `ukryj` potem
+        rzucał `RuntimeError: Internal C++ object already deleted`."""
         if self._wylaczone is not None:
             return
         self._wylaczone = [
-            w for w in rodzic.children() if isinstance(w, QWidget) and w is not self and w.isEnabled()
+            w
+            for w in rodzic.children()
+            if isinstance(w, QWidget) and w is not self and not w.isWindow() and w.isEnabled()
         ]
         for w in self._wylaczone:
             w.setEnabled(False)

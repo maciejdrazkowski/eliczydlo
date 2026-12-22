@@ -47,6 +47,10 @@ class RolnikRRDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Usługa nie ma daty bez wyboru, więc OK czeka na datę oświadczenia rolnika.
+        self._ok.setEnabled(False)
+        self._data_oswiadczenia.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_oswiadczenia.wybrano()))
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
@@ -103,14 +107,22 @@ class WystawRRDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
         self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
-        # OK dopiero po wyborze rolnika z listy (pusta lista też zostaje wyłączona).
+        # OK dopiero po wyborze rolnika z listy (pusta lista też zostaje wyłączona) i po obu datach:
+        # usługa nie ma daty bez wyboru, a program jej nie zgaduje.
         self._ok.setEnabled(False)
-        self._rolnik.currentIndexChanged.connect(lambda indeks: self._ok.setEnabled(indeks >= 0))
+        self._rolnik.currentIndexChanged.connect(lambda _indeks: self._odswiez_ok())
+        self._data_nabycia.dateChanged.connect(lambda _data: self._odswiez_ok())
+        self._data_wystawienia.dateChanged.connect(lambda _data: self._odswiez_ok())
         uklad = QVBoxLayout(self)
         if not rolnicy:
             uklad.addWidget(QLabel("Brak rolników ryczałtowych. Najpierw dodaj rolnika przyciskiem „Rolnik VAT RR”."))
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
+
+    def _odswiez_ok(self) -> None:
+        self._ok.setEnabled(
+            self._rolnik.currentIndex() >= 0 and self._data_nabycia.wybrano() and self._data_wystawienia.wybrano()
+        )
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.wystaw_fakture_rr` bez kontekstu. Daty są
@@ -164,6 +176,10 @@ class ZaplataRRDialog(QDialog):
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Zapłata bez dnia nie ma daty dla usługi, więc OK czeka na dzień zapłaty.
+        self._ok.setEnabled(False)
+        self._data_zaplaty.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_zaplaty.wybrano()))
         uklad = QVBoxLayout(self)
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
