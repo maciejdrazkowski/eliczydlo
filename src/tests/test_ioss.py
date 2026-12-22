@@ -682,9 +682,15 @@ def test_zestawienie_w_zlotych_bez_kursu_ebc_w_tabeli_to_odmowa(cfg_i_baza):
         uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     assert blad.value.kod == "oss.brak_kursu_ebc"
     assert "2027-03-31" in str(blad.value)
-    # Kurs EBC z dnia następnego (art. 138g ust. 7) wystarcza, a deklaracja liczy się z kursu wpisu.
+    # 31.03.2027 to dzień publikacji EBC, więc kurs z 1.04 go nie zastępuje (art. 138g ust. 7).
     _kurs_ebc_dnia(conn, date(2027, 4, 1), "4,25")
-    assert uslugi_oss.deklaracja_ioss(conn, 2027, 3).kurs_pln == Decimal("4.25")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    _kurs_ebc_dnia(conn, date(2027, 3, 31), "4,25")
+    dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
+    assert dekl.kurs_ebc_dzien == date(2027, 3, 31)
+    assert dekl.kurs_pln == Decimal("4.25")
 
 
 @pytest.mark.parametrize(

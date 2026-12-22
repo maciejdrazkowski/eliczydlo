@@ -222,24 +222,51 @@ def test_deklaracja_pusty_kwartal_to_deklaracja_zerowa_z_terminem(cfg_i_baza):
 
 def test_deklaracja_pln_bez_kursu_ebc_odmawia(cfg_i_baza):
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
 
 
-def test_kurs_ebc_z_nastepnego_dnia_publikacji(cfg_i_baza):
-    """Art. 130c ust. 7: gdy 31.03 nie publikowano kursu, liczy się kurs następnej publikacji."""
+def test_kurs_ebc_z_dnia_publikacji_nie_zastepuje_nastepnym(cfg_i_baza):
+    """Art. 130c ust. 7: 31.03.2027 to środa, dzień publikacji EBC. Kurs z 1.04 nie zastępuje kursu z 31.03,
+    bo EBC publikował kurs 31.03; program nie bierze go za brak publikacji."""
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
-        conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.25"), zrodlo="test"
+        conn, kontekst=_kontekst(), dzien=date(2027, 4, 1), kurs_pln=Decimal("4.30"), zrodlo="test"
     )
-    assert uslugi_oss.deklaracja(conn, 2027, 1).kurs_ebc_pln == Decimal("4.25")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja(conn, 2027, 1)
+    assert blad.value.kod == "oss.brak_kursu_ebc"
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    dekl = uslugi_oss.deklaracja(conn, 2027, 1)
+    # Kurs z 31.03 (4,25), nie z 1.04 (4,30): 8 500 zł / 4,25 = 2 000 EUR.
+    assert dekl.kurs_ebc_dzien == date(2027, 3, 31)
+    assert dekl.kurs_ebc_pln == Decimal("4.25")
+
+
+def test_kurs_ebc_koniec_kwartalu_w_sobote_bierze_poniedzialek(cfg_i_baza):
+    """30.09.2028 to sobota: EBC nie publikuje, więc kurs z 2.10.2028 (poniedziałek) liczy się za III kwartał.
+    Ręcznie: 8 500 zł / 4,25 = 2 000 EUR netto, VAT 19 % = 380 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    _sprzedaz(conn, 1, data="2028-08-10", netto="8500.00")
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2028, 10, 2), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    dekl = uslugi_oss.deklaracja(conn, 2028, 3)
+    assert dekl.kurs_ebc_dzien == date(2028, 10, 2)
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("2000.00"), Decimal("380.00")),)
 
 
 def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
     cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
     _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
     uslugi_oss.ustaw_kurs_ebc(
         conn, kontekst=_kontekst(), dzien=date(2027, 4, 2), kurs_pln=Decimal("4.25"), zrodlo="test"
@@ -247,6 +274,71 @@ def test_kurs_ebc_dwa_dni_po_koncu_kwartalu_to_brak_kursu(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         uslugi_oss.deklaracja(conn, 2027, 1)
     assert blad.value.kod == "oss.brak_kursu_ebc"
+
+
+def test_deklaracja_liczy_dostawy_od_rejestracji(cfg_i_baza):
+    """Rejestracja 1.06.2027. Sprzedaż z kwietnia i maja rozliczona poza OSS nie wchodzi do VIU-DO za II kwartał.
+    Ręcznie: DE 19 %, 300 EUR netto, VAT 57,00 EUR. Bez poprawki wyszłoby 1 800 EUR i VAT 342,00 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 6, 1))
+    _sprzedaz(conn, 1, data="2027-04-10", netto="1000.00", waluta="EUR")
+    _sprzedaz(conn, 2, data="2027-05-10", netto="500.00", waluta="EUR")
+    _sprzedaz(conn, 3, data="2027-06-10", netto="300.00", waluta="EUR")
+    dekl = uslugi_oss.deklaracja(conn, 2027, 2)
+    assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("300.00"), Decimal("57.00")),)
+    assert dekl.vat_ogolem == Decimal("57.00")
+
+
+def test_deklaracja_ze_sprzedaza_oss_bez_zgloszenia_odmawia(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-04-10", netto="1000.00", waluta="EUR")
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.deklaracja(conn, 2027, 2)
+    assert blad.value.kod == "oss.brak_rejestracji"
+
+
+def test_dostawa_z_wczesniejsza_data_nie_przesuwa_progu_po_cichu(cfg_i_baza):
+    """Próg 42 000 zł w 2027 (bez rejestracji). Wystawiono krajowo dostawę z 31.03 na 40 000 zł (pod progiem).
+    Teraz faktura z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł > 42 000 zł, więc dostawa z 31.03 miała iść
+    w kraju konsumenta. Program odmawia. Kontrola: 1 000 zł daje 41 000 zł, próg nieprzekroczony, przechodzi."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "FV/2027/1" in str(blad.value)
+    mala = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                 data=date(2027, 3, 1), cena=Decimal("1000"))
+    sprzedaz.sprawdz_sprzedaz(conn, mala)
+
+
+def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
+    """Zamówienie 25 000 zł (WSTO, DE): ZAL na 10 000 zł i ROZ na 15 000 zł reszty. Próg liczy 25 000 zł.
+    Ta sama dostawa nie wchodzi dwa razy, a pozycje zamówienia są na obu fakturach. Ręcznie: 10 000 + 15 000 = 25 000.
+    Bez poprawki wyszłoby 50 000 zł."""
+    cfg, conn = cfg_i_baza
+    zal = _sprzedaz(conn, 1, data="2027-02-10", netto="25000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL', netto = '10000.00' WHERE id = ?", (zal,))
+    roz = _sprzedaz(conn, 2, data="2027-03-10", netto="25000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ROZ', netto = '15000.00' WHERE id = ?", (roz,))
+    conn.commit()
+    assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("25000")
+
+
+def test_konsument_z_ue_z_identyfikatorem_nr_id_to_konsument(cfg_i_baza):
+    """Nabywca z UE bez numeru VAT UE z identyfikatorem spoza UE (`nr_id`) to konsument (art. 22a i 28k).
+    Pozycja bez oznaczenia OSS to odmowa, tak jak przy `brak_id`."""
+    cfg, conn = cfg_i_baza
+    dane = _dane(pozycje=(_pozycja("23", oss=None),), nabywca_kod="DE", data=date(2027, 3, 15),
+                 rodzaj_id="nr_id", nip="1234567890")
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dane)
+    assert blad.value.kod == "oss.pozycja_bez_oznaczenia"
 
 
 def test_wydruk_deklaracji_ma_kwoty_termin_i_kurs(cfg_i_baza):
@@ -464,7 +556,8 @@ def _pozycja(stawka_vat: str, *, oss: OssPozycja | None):
 
 
 def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
-          kurs: Decimal | None = None, cena: Decimal | None = None) -> DaneFaktury:
+          kurs: Decimal | None = None, cena: Decimal | None = None,
+          rodzaj_id: str = "brak_id", nip: str = "") -> DaneFaktury:
     """Dane faktury w pamięci: `cena` zastępuje cenę netto pozycji (wartość sprzedaży w `waluta`)."""
     if cena is not None:
         pozycje = tuple(
@@ -474,12 +567,12 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
             for p in pozycje
         )
     nabywca = Podmiot(
-        nip="",
+        nip=nip,
         nazwa="Konsument",
         adres_l1="ul. Testowa 1",
         adres_l2="10-000 Berlin",
         kod_kraju=nabywca_kod,
-        rodzaj_id="brak_id",
+        rodzaj_id=rodzaj_id,
     )
     sprzedawca = Podmiot(
         nip=NIP_SPRZEDAWCY,

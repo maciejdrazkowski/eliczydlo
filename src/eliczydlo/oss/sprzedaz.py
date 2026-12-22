@@ -92,41 +92,51 @@ def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
 def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, Decimal]:
     """Kurs EBC z ostatniego dnia okresu (kwartału dla VIU-DO, miesiąca dla IOSS), a gdy wtedy nie
     publikowano, z pierwszego dnia publikacji po nim, także po weekendzie i dniu wolnym TARGET
-    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Zwraca dzień kursu i kurs. Dzień bez publikacji
-    nie jest kandydatem, więc wpis kursu w sobotę nie zastępuje kursu z poniedziałku. Brak kursu to
-    odmowa: program nie zgaduje."""
-    nastepny = pierwszy_dzien_publikacji_ebc_po(koniec)
-    kandydaci = [koniec, nastepny] if dzien_publikacji_ebc(koniec) else [nastepny]
-    for dzien in kandydaci:
-        kurs = _kurs_ebc_z_dnia(conn, dzien)
-        if kurs is not None:
-            return dzien, kurs
-    wymagany = " ani ".join(f"z {dzien.isoformat()}" for dzien in kandydaci)
-    raise OssError(
-        f"Brak kursu EBC {wymagany}: ostatni dzień okresu to {koniec.isoformat()}, a kurs EBC bez publikacji "
-        f"tego dnia przechodzi na pierwszy dzień publikacji po nim, {nastepny.isoformat()}. Wpisz kurs "
-        "poleceniem `oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
-        kod="oss.brak_kursu_ebc",
-    )
+    (art. 130c ust. 7 i art. 138g ust. 7 ustawy o VAT). Dzień publikacji wyznacza kalendarz, więc
+    jest tylko jeden kandydat: gdy EBC publikował w ostatnim dniu, kurs z następnego dnia nie zastępuje
+    brakującego kursu z tego dnia. Zwraca dzień kursu i kurs. Brak kursu to odmowa: program nie zgaduje."""
+    dzien = koniec if dzien_publikacji_ebc(koniec) else pierwszy_dzien_publikacji_ebc_po(koniec)
+    kurs = _kurs_ebc_z_dnia(conn, dzien)
+    if kurs is None:
+        raise OssError(
+            f"Brak kursu EBC z {dzien.isoformat()}: ostatni dzień okresu to {koniec.isoformat()}, a kurs za "
+            f"ten okres to kurs z dnia publikacji {dzien.isoformat()}. Wpisz kurs poleceniem "
+            "`oss kurs-ebc --dzien RRRR-MM-DD --kurs K --zrodlo Z`.",
+            kod="oss.brak_kursu_ebc",
+        )
+    return dzien, kurs
 
 
 def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = None) -> Decimal:
-    """Suma netto w złotych sprzedaży WSTO i TBE wystawionej w `rok` (do dnia `do`, jeśli podany)."""
+    """Suma netto w złotych sprzedaży WSTO i TBE wystawionej w `rok` (do dnia `do`, jeśli podany).
+
+    Pozycje zamówienia na fakturze zaliczkowej i rozliczeniowej to tylko opis (art. 106f ust. 1 pkt 4), więc
+    z nich liczy się kwota faktury: zaliczka dla ZAL, reszta z sum faktury dla ROZ. Pozycje zamówienia policzyłyby
+    tę samą dostawę dwa razy."""
     znaki = ",".join("?" * len(RODZAJE_PROGOWE))
-    zapytanie = (
+    statusy = ",".join("?" * len(STATUSY_WYSTAWIONE))
+    warunki = f"f.status IN ({statusy}) AND substr(f.data_sprzedazy, 1, 4) = ?"
+    parametry: list[object] = [*STATUSY_WYSTAWIONE, f"{rok:04d}"]
+    if do is not None:
+        warunki += " AND f.data_sprzedazy <= ?"
+        parametry.append(do.isoformat())
+    fv = conn.execute(
         "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, p.wartosc_netto "
         "FROM pozycja_faktury_sprzedazy AS p "
         "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
-        f"WHERE p.oss_rodzaj IN ({znaki}) "
-        f"AND f.status IN ({','.join('?' * len(STATUSY_WYSTAWIONE))}) "
-        "AND substr(f.data_sprzedazy, 1, 4) = ?"
-    )
-    parametry: list[object] = [*RODZAJE_PROGOWE, *STATUSY_WYSTAWIONE, f"{rok:04d}"]
-    if do is not None:
-        zapytanie += " AND f.data_sprzedazy <= ?"
-        parametry.append(do.isoformat())
+        f"WHERE p.oss_rodzaj IN ({znaki}) AND f.seria NOT IN ('ZAL', 'ROZ') AND {warunki}",
+        [*RODZAJE_PROGOWE, *parametry],
+    ).fetchall()
+    zal_roz = conn.execute(
+        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, f.netto "
+        "FROM faktura_sprzedazy AS f "
+        "WHERE f.seria IN ('ZAL', 'ROZ') AND EXISTS ("
+        "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
+        f"WHERE p.faktura_id = f.id AND p.oss_rodzaj IN ({znaki})) AND {warunki}",
+        [*RODZAJE_PROGOWE, *parametry],
+    ).fetchall()
     suma = Decimal("0")
-    for _data, waluta, kurs, netto in conn.execute(zapytanie, parametry).fetchall():
+    for _data, waluta, kurs, netto in [*fv, *zal_roz]:
         suma += wartosc_pln(
             Decimal(netto), waluta, None if kurs is None else Decimal(kurs)
         )
@@ -146,6 +156,61 @@ def stan(conn: sqlite3.Connection, na_dzien: date) -> Stan:
         suma_poprzedni_rok=_suma_progowa_pln(conn, na_dzien.year - 1),
         suma_biezacy_rok=_suma_progowa_pln(conn, na_dzien.year, do=na_dzien),
     )
+
+
+def _suma_progowa_z_nowa(
+    conn: sqlite3.Connection, rok: int, *, do: date | None, nowa: tuple[date, Decimal]
+) -> Decimal:
+    """Suma progowa roku (do dnia `do`, a gdy None to cały rok) z dostawą `nowa` (dzień, kwota w złotych),
+    której jeszcze nie ma w bazie."""
+    suma = _suma_progowa_pln(conn, rok, do=do)
+    dzien, kwota = nowa
+    if dzien.year == rok and (do is None or dzien <= do):
+        suma += kwota
+    return suma
+
+
+def _sprawdz_przesuniecie_progu(conn: sqlite3.Connection, dzien: date, wartosc: Decimal) -> None:
+    """Nowa dostawa z `dzien` może przesunąć próg na już wystawione późniejsze faktury krajowe (art. 22a ust. 2
+    ustawy o VAT): sprzedaż zapisana jako krajowa, a po wcześniejszym wpisie dostawy o wcześniejszej dacie
+    suma przekracza próg. Program nie zmienia wystawionych faktur (KSeF), więc odmawia i wskazuje je.
+    Odmowa tylko gdy nowa dostawa zmienia wynik; próg przekroczony wcześniej nie blokuje."""
+    nowa = (dzien, zaokr(wartosc))
+    znaki = ",".join("?" * len(RODZAJE_PROGOWE))
+    kandydaci = conn.execute(
+        "SELECT DISTINCT f.numer, f.data_sprzedazy FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.oss_rodzaj IN ({znaki}) AND p.stawka_vat != ? "
+        f"AND f.status IN ({','.join('?' * len(STATUSY_WYSTAWIONE))}) AND f.data_sprzedazy > ? "
+        "ORDER BY f.data_sprzedazy, f.numer",
+        [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE, dzien.isoformat()],
+    ).fetchall()
+    reg = rejestracja(conn)
+    for numer, data_txt in kandydaci:
+        data = date.fromisoformat(data_txt)
+        prog = prog_pln_na_dzien(data)
+        przed = cel_zagraniczny(
+            prog_pln=prog,
+            suma_poprzedni_rok=_suma_progowa_pln(conn, data.year - 1),
+            suma_biezacy_do_dostawy=_suma_progowa_pln(conn, data.year, do=data),
+            rejestracja=reg,
+            data_sprzedazy=data,
+        )
+        po = cel_zagraniczny(
+            prog_pln=prog,
+            suma_poprzedni_rok=_suma_progowa_z_nowa(conn, data.year - 1, do=None, nowa=nowa),
+            suma_biezacy_do_dostawy=_suma_progowa_z_nowa(conn, data.year, do=data, nowa=nowa),
+            rejestracja=reg,
+            data_sprzedazy=data,
+        )
+        if po and not przed:
+            raise OssError(
+                f"Dostawa z {dzien.isoformat()} przesuwa próg na wystawioną wcześniej fakturę {numer} z "
+                f"{data.isoformat()}: po niej suma przekracza próg, więc tamta sprzedaż idzie w kraju konsumenta, "
+                "a nie krajową stawką. Program nie zmienia wystawionej faktury. Popraw datę albo kwotę tej dostawy "
+                "albo rozlicz sprzedaż poza programem.",
+                kod="oss.prog_przesuniety",
+            )
 
 
 def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
@@ -218,13 +283,18 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
         return
     kurs = dane.kurs.kurs if dane.kurs is not None else None
     try:
-        wartosc = sum(
-            (wartosc_pln(p.wartosc_netto, dane.waluta, kurs) for _n, p, _o in progowe),
-            Decimal("0"),
-        )
+        if dane.zaliczka is not None or dane.rozliczone_zaliczki:
+            # Jak w `_suma_progowa_pln`: ZAL i ROZ liczy się kwotą faktury, nie pozycjami zamówienia.
+            wartosc = wartosc_pln(dane.netto, dane.waluta, kurs)
+        else:
+            wartosc = sum(
+                (wartosc_pln(p.wartosc_netto, dane.waluta, kurs) for _n, p, _o in progowe),
+                Decimal("0"),
+            )
     except ValueError as blad:
         raise OssError(str(blad), kod="oss.waluta") from blad
     dzien = dane.data_sprzedazy
+    _sprawdz_przesuniecie_progu(conn, dzien, wartosc)
     zagraniczna = cel_zagraniczny(
         prog_pln=prog_pln_na_dzien(dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
@@ -270,9 +340,13 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
 
     Liczą się pozycje WSTO/TBE z kodem `np I` i wpisaną stawką państwa, czyli sprzedaż
     opodatkowana za granicą. Kwoty w złotych przelicza się kursem EBC z ostatniego dnia kwartału
-    (art. 130c ust. 7). Zaokrąglenie raz na grupę (art. 130c ust. 4 pkt 2), nie na pozycję."""
+    (art. 130c ust. 7). Zaokrąglenie raz na grupę (art. 130c ust. 4 pkt 2), nie na pozycję.
+    Sprzedaż sprzed zgłoszenia OSS jest rozliczana poza procedurą (art. 130c ust. 1), więc do VIU-DO nie
+    wchodzi. Bez zgłoszenia i ze sprzedażsą OSS w kwartale program odmawia: nie ma czego składać."""
     koniec = koniec_kwartalu(rok, kwartal)
     poczatek = date(rok, koniec.month - 2, 1)
+    reg = rejestracja(conn)
+    od = poczatek if reg is None or reg <= poczatek else reg
     znaki = ",".join("?" * len(STATUSY_WYSTAWIONE))
     wiersze_bazy = conn.execute(
         "SELECT f.waluta, f.kurs_nbp, f.nabywca_kod_kraju, p.oss_stawka_panstwa, p.wartosc_netto "
@@ -282,8 +356,14 @@ def deklaracja(conn: sqlite3.Connection, rok: int, kwartal: int) -> Deklaracja:
         "AND p.stawka_vat = ? AND p.oss_stawka_panstwa IS NOT NULL "
         f"AND f.status IN ({znaki}) AND f.data_sprzedazy BETWEEN ? AND ?",
         [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE,
-         poczatek.isoformat(), koniec.isoformat()],
+         od.isoformat(), koniec.isoformat()],
     ).fetchall()
+    if reg is None and wiersze_bazy:
+        raise OssError(
+            f"Sprzedaż OSS w kwartale {rok} Q{kwartal} jest, a zgłoszenia OSS nie ma. VIU-DO składa się po "
+            "zarejestrowaniu (`oss rejestracja`), a sprzedaż przed zgłoszeniem rozlicza się poza procedurą.",
+            kod="oss.brak_rejestracji",
+        )
     kurs_ebc_dzien: date | None = None
     kurs_ebc: Decimal | None = None
     if any(waluta == "PLN" for waluta, *_ in wiersze_bazy):

@@ -163,6 +163,8 @@ def test_zlozenie_bez_roku_odmawia_i_nic_nie_zapisuje(klient, konto, zegar, usta
 
 def test_deklaracja_pokazuje_kwoty_w_euro_z_faktury_wsto(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
+    baza_ksiegowa.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, '2026-12-01')")
+    baza_ksiegowa.commit()
     _wsto(baza_ksiegowa, 1)
     odp = klient.get("/oss?rok=2027&kwartal=1")
     assert odp.status_code == 200
