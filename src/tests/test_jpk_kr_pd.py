@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from lxml import etree
@@ -831,3 +832,37 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     assert zois[0].nadrzedne == "201"
     assert zois[0].obroty_wn_grosze == 12300
     assert zois[0].saldo_wn_grosze == 12300
+
+
+def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkeypatch):
+    """C030#6: przychód niepodatkowy idzie do K_2, koszt spoza ksiąg do K_8. Obie pozycje mają
+    ostrzeżenie, bo trwale zwolniony przychód należy do K_1, a koszt ujęty w księgach lat ubiegłych do K_6.
+    Kwoty ręcznie: dywidenda zwolniona 500,00 zł = 50000 gr w K_2; koszt spoza ksiąg 123,00 zł = 12300 gr w K_8."""
+    korekty = (
+        SimpleNamespace(rodzaj="przychod_niepodatkowy", kierunek="zmniejsza", kwota_grosze=50000),
+        SimpleNamespace(rodzaj="koszt_podatkowy_spoza_ksiag", kierunek="zwieksza", kwota_grosze=12300),
+    )
+    monkeypatch.setattr(
+        kr_pd.podatki_cit,
+        "dochod_podatkowy",
+        lambda conn, *, okres, na_dzien: SimpleNamespace(korekty=korekty),
+    )
+
+    rpd, ostrzezenia = kr_pd._rpd(None, SimpleNamespace(data_do=date(_ROK, 12, 31)))
+
+    assert rpd["K_2"] == 50000 and rpd["K_8"] == 12300
+    assert [o.split(" ")[0] for o in ostrzezenia] == ["K_2", "K_8"]
+
+
+def test_opisy_pol_rpd_sa_zgodne_z_xsd():
+    """C030#6: opis pola w komunikacie o zerze bez potwierdzenia to dokumentacja pola z XSD
+    (bez nawiasu z objaśnieniem), z małej litery. Porównanie z plikiem schematu, nie z kodem."""
+    xs = "{http://www.w3.org/2001/XMLSchema}"
+    dokumentacja = {}
+    for element in etree.parse(str(SCHEMAT)).iter(f"{xs}element"):
+        if element.get("name") in kr_pd.POLA_RPD:
+            dokumentacja[element.get("name")] = element.findtext(f"{xs}annotation/{xs}documentation")
+    assert sorted(dokumentacja) == sorted(kr_pd.POLA_RPD)
+    for pole in kr_pd.POLA_RPD:
+        opis_xsd = dokumentacja[pole].split(" (")[0]
+        assert kr_pd.OPIS_POL_RPD[pole] == opis_xsd[0].lower() + opis_xsd[1:], pole

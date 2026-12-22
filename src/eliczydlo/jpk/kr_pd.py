@@ -104,15 +104,16 @@ ZNACZNIK_TYPU = "TMapKontaPOZ"
 POLA_RPD: tuple[str, ...] = ("K_1", "K_2", "K_3", "K_4", "K_5", "K_6", "K_7", "K_8")
 #: Pola RPD bez źródła w ewidencji `roznica_podatkowa` (brak rodzaju).
 POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_1", "K_3", "K_6")
+#: Opisy zgodne z dokumentacją pól w `Schemat_JPK_KR_PD_1_1.xsd` (test porównuje je z plikiem).
 OPIS_POL_RPD: dict[str, str] = {
     "K_1": "przychody zwolnione z opodatkowania",
-    "K_2": "przychody niepodlegające opodatkowaniu",
-    "K_3": "przychody podlegające opodatkowaniu ujęte w księgach lat ubiegłych",
+    "K_2": "przychody niepodlegające opodatkowaniu w roku bieżącym",
+    "K_3": "przychody podlegające opodatkowaniu w roku bieżącym, ujęte w księgach rachunkowych lat ubiegłych",
     "K_4": "koszty niestanowiące kosztów uzyskania przychodów",
-    "K_5": "koszty nieuznawane za koszty uzyskania przychodów w roku",
-    "K_6": "koszty uznawane za koszty uzyskania przychodów ujęte w księgach lat ubiegłych",
-    "K_7": "przychody podlegające opodatkowaniu nieujęte w księgach",
-    "K_8": "koszty uznawane za koszty uzyskania przychodów nieujęte w księgach",
+    "K_5": "koszty nieuznawane za koszty uzyskania przychodów w bieżącym roku",
+    "K_6": "koszty uznawane za koszty uzyskania przychodów w roku bieżącym, ujęte w księgach lat ubiegłych",
+    "K_7": "przychody podlegające opodatkowaniu nie ujmowane w księgach rachunkowych",
+    "K_8": "koszty uznawane za koszty uzyskania przychodów nie ujmowane w księgach rachunkowych",
 }
 #: Rodzaj korekty z ewidencji `roznica_podatkowa` → pole RPD. Amortyzacja
 #: jest rozstrzygana po kierunku (`_pole_korekty`), nie tutaj.
@@ -132,6 +133,16 @@ OSTRZEZENIE_NKUP = (
     "K_4 zawiera koszty niestanowiące kosztu uzyskania przychodu bez "
     "rozróżnienia różnic trwałych i czasowych (przyjęte mapowanie: nkup "
     "→ K_4). Sprawdź klasyfikację przed wysyłką."
+)
+#: K_2 bierze każdy przychód niepodatkowy, także trwale zwolniony, który należy do K_1.
+OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY = (
+    "K_2 zawiera przychody niepodlegające opodatkowaniu bez rozróżnienia przychodów trwale "
+    "zwolnionych (K_1) i przychodów ujętych w księgach lat ubiegłych. Sprawdź klasyfikację przed wysyłką."
+)
+#: K_8 bierze każdy koszt spoza ksiąg, także ujęty w księgach lat ubiegłych, który należy do K_6.
+OSTRZEZENIE_KOSZT_SPOZA_KSIEG = (
+    "K_8 zawiera koszty uznawane za koszty uzyskania przychodów nieujęte w księgach bez rozróżnienia "
+    "kosztów ujętych w księgach lat ubiegłych (K_6). Sprawdź klasyfikację przed wysyłką."
 )
 OSTRZEZENIE_AMORTYZACJA = (
     "K_5 i K_8 zawierają różnice amortyzacji bilansowej i podatkowej z "
@@ -575,6 +586,10 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
         rpd[pole] += korekta.kwota_grosze
         if korekta.rodzaj == "nkup" and OSTRZEZENIE_NKUP not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_NKUP)
+        if korekta.rodzaj == "przychod_niepodatkowy" and OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY not in ostrzezenia:
+            ostrzezenia.append(OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY)
+        if korekta.rodzaj == "koszt_podatkowy_spoza_ksiag" and OSTRZEZENIE_KOSZT_SPOZA_KSIEG not in ostrzezenia:
+            ostrzezenia.append(OSTRZEZENIE_KOSZT_SPOZA_KSIEG)
         if korekta.rodzaj == podatki_cit.RODZAJ_AMORTYZACJA and OSTRZEZENIE_AMORTYZACJA not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_AMORTYZACJA)
     return rpd, ostrzezenia
