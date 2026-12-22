@@ -183,6 +183,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
+        "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
+        "odnotowania DRA płatnika; CLI dla takiego miesiąca ma to samo w `zus dra-rca-kedu-zlozenie`, które woła "
+        "`odnotuj_zlozenie_dra_rca`."
+    ),
     ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
         "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
         "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
@@ -796,6 +801,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
         (_MODUL_ADAPTERA, "wpisy_wspolnikow"),
         (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
+        # `korekty-vat dane-srodka`: `__main__.py` woła adapter wprost, a adapter woła usługę bez odmowy przed nią.
+        (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
+        # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
+        (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
     }
 )
 
