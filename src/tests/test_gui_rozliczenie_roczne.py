@@ -465,6 +465,70 @@ def test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza(
         watek.zatrzymaj()
         watek.wait()
 
+def test_blad_eksportu_po_zamknieciu_roku_odswieza_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zamknięcie roku zatwierdza się w transakcji, a eksport CSV biegnie PO niej.
+    Błąd eksportu (pełny dysk) zostawia rok zamknięty w bazie. Bez odświeżenia
+    w `_blad` ekran pokazywał stan sprzed zamknięcia: bez plakietki „Rok zamknięty”
+    i z aktywnym „Przygotuj rozliczenie roczne”.
+
+    MUTACJA-DOWOD: usunięcie gałęzi `_POL_ZAMKNIJ_ROK` w `_blad` (wywołania
+    `_odswiez_po_mutacji`) — licznik `pobierz_dane_rozliczenia_rocznego` zostaje
+    na 1, a czekanie na drugie czytanie kończy się `TimeoutError`.
+    """
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_do_zamkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        wywolania_danych: list[int] = []
+        oryginalne_dane = polecenia.pobierz_dane_rozliczenia_rocznego
+
+        def _sledz_dane(cfg, conn, rok, *, kontekst):
+            wywolania_danych.append(rok)
+            return oryginalne_dane(cfg, conn, rok, kontekst=kontekst)
+
+        monkeypatch.setattr(
+            polecenia, "pobierz_dane_rozliczenia_rocznego", _sledz_dane
+        )
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieRokuDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+
+        def _pelny_dysk(cfg, conn, rok):
+            raise OSError(28, "Brak miejsca na dysku")
+
+        monkeypatch.setattr(uslugi_kpir, "eksportuj_po_zmianie", _pelny_dysk)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert wywolania_danych == [ROK]
+        assert ekran._przycisk_przygotuj.isEnabled()
+
+        ekran._przycisk_przygotuj.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=10000)
+        qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=10000)
+        qtbot.waitUntil(
+            lambda: ekran._dane is not None and ekran._dane.rok_zamkniety,
+            timeout=5000,
+        )
+
+        # Rok jest zamknięty w bazie mimo błędu eksportu; ekran to pokazuje.
+        assert _rok_zamkniety_w_bazie(sciezka_bazy) is True
+        assert ekran._plakietka_zamkniecia.isHidden() is False
+        assert not ekran._przycisk_przygotuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- załączniki --------------------------------------------------------
 
 def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(

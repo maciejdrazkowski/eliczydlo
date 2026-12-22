@@ -776,6 +776,13 @@ class EkranRozliczenieRoczne(QWidget):
             )
             self._ustaw_stan_przyciskow()
 
+        if id_polecenia == _POL_ZAMKNIJ_ROK:
+            # Zamknięcie zatwierdza się w transakcji, a eksport biegnie PO niej.
+            # Błąd eksportu (pełny dysk, brak uprawnień) zostawia rok zamknięty w
+            # bazie, więc ekran czyta stan od nowa, zamiast zostawiać widok sprzed
+            # zamknięcia z aktywnym przyciskiem.
+            self._odswiez_po_mutacji()
+
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---
