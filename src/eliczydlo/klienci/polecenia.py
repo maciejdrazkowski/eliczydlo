@@ -239,6 +239,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.podatki.wspolnik import OkresWspolnika
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
@@ -4084,6 +4085,38 @@ def zamknij_okres_wspolnika(
     return uslugi_podatki.zamknij_okres_wspolnika(
         cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
     )
+
+
+def popraw_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usługa co CLI
+    `podatki wspolnik-popraw`."""
+    return uslugi_podatki.popraw_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+    )
+
+
+def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> int:
+    """Okno i strona: usunięcie okresu wspólnika wpisanego przez pomyłkę (`uslugi.podatki.usun_okres_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-usun`."""
+    return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[OkresWspolnika, ...]:
+    """Okno i strona: okresy wspólnika z numerami do wyboru przy poprawce i usunięciu. Czysty odczyt."""
+    return uslugi_podatki.lista_okresow_wspolnika(cfg, conn)
 
 
 def pobierz_skladke_zdrowotnej_wspolnika(

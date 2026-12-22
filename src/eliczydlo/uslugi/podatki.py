@@ -2885,6 +2885,13 @@ def usun_okres_wspolnika(
         return id_okresu
 
 
+def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[podatki_wspolnik.OkresWspolnika, ...]:
+    """`podatki wspolnik-okresy`, okno i strona: okresy wspólnika właściciela z numerami, najnowszy pierwszy.
+    Numer z tej listy idzie do poprawki i usunięcia okresu. Czysty odczyt."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return podatki_wspolnik.okresy(conn)
+
+
 def skladka_zdrowotna_wspolnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, miesiac: str
 ) -> podatki_wspolnik.SkladkaWspolnika | None:

@@ -501,6 +501,8 @@ MAPA: dict[str, Wpis] = {
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),
+    "popraw_okres_wspolnika": Wpis("podatki", "w3"),
+    "usun_okres_wspolnika": Wpis("podatki", "w3"),
     "ustaw_tytul_skladek_wspolnika": Wpis("podatki", "w3"),
     "ustaw_chorobowa_wspolnika": Wpis("podatki", "w3"),
     "zeznanie_pit28_ryczalt_xml": Wpis("ryczalt", "2"),
