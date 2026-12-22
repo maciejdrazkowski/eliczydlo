@@ -450,9 +450,9 @@ def test_zaplata_przed_wystawieniem_z_dokumentem_zaplaty_daje_odliczenie(cfg, co
     )
 
     assert zaplata.ma_prawo_odliczenia
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT okres, prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
-    ).fetchone() == ("2027-04", "pelne", "10000.00", "700.00")
+    ).fetchone()) == ("2027-04", "pelne", "10000.00", "700.00")
 
 
 def test_zaplata_na_obcy_rachunek_nie_daje_odliczenia(cfg, conn):
@@ -606,9 +606,9 @@ def test_zaplata_bez_tytulu_z_dokumentem_zaplaty_na_fakturze_daje_odliczenie(cfg
 
     assert zaplata.ma_prawo_odliczenia
     assert "dane identyfikacyjne dokumentu zapłaty na fakturze" in zaplata.powod
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
-    ).fetchone() == ("pelne", "10000.00", "700.00")
+    ).fetchone()) == ("pelne", "10000.00", "700.00")
     assert conn.execute("SELECT dokument_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] == "PRZ 2027/04/20 nr 77"
 
 
@@ -649,9 +649,9 @@ def test_zmiana_rachunku_rolnika_przed_zaplata_kieruje_zwrot_na_nowy_rachunek(cf
     zaplata = _zaplac(cfg, conn, wynik.id, rachunek=INNY_RACHUNEK)
 
     assert zaplata.ma_prawo_odliczenia
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
-    ).fetchone() == ("pelne", "700.00")
+    ).fetchone()) == ("pelne", "700.00")
 
 
 def test_zmiana_rolnika_zostawia_nazwe_i_identyfikator_i_pisze_dziennik(cfg, conn):
@@ -660,7 +660,7 @@ def test_zmiana_rolnika_zostawia_nazwe_i_identyfikator_i_pisze_dziennik(cfg, con
         conn, kontekst=_kontekst(), rolnik_id=rolnik_id, adres="Wieś 2, 00-002 Wieś", rachunek=None, wskazany_w_ksef=False
     )
 
-    assert conn.execute("SELECT nazwa, nip, adres, rachunek FROM rolnik_ryczaltowy WHERE id = ?", (rolnik_id,)).fetchone() == (
+    assert tuple(conn.execute("SELECT nazwa, nip, adres, rachunek FROM rolnik_ryczaltowy WHERE id = ?", (rolnik_id,)).fetchone()) == (
         "Jan Kowalski", NIP_ROLNIKA, "Wieś 2, 00-002 Wieś", None
     )
     assert conn.execute(
@@ -710,7 +710,8 @@ def test_wydruk_rr_niesie_oswiadczenie_rolnika_i_kwoty_z_zaplata(cfg, conn, monk
 
     class PrzechwytywanyDokument(prawdziwy_dokument):
         def build(self, story, *args, **kwargs):
-            story_wydruku.append(story)
+            # reportlab opróżnia `story` w `build`, więc teksty bierzę przed wywołaniem
+            story_wydruku.append(_teksty_story(story))
             return super().build(story, *args, **kwargs)
 
     monkeypatch.setattr(rr_pdf, "SimpleDocTemplate", PrzechwytywanyDokument)
@@ -718,7 +719,7 @@ def test_wydruk_rr_niesie_oswiadczenie_rolnika_i_kwoty_z_zaplata(cfg, conn, monk
     sciezka = vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
 
     assert sciezka.read_bytes().startswith(b"%PDF")
-    tekst = "\n".join(_teksty_story(story_wydruku[0]))
+    tekst = "\n".join(story_wydruku[0])
     assert "Faktura VAT RR nr RR/2027/0001" in tekst
     assert (
         "Oświadczam, że jestem rolnikiem ryczałtowym zwolnionym od podatku od towarów i usług "
@@ -760,10 +761,10 @@ def test_cofnij_zaplate_przelew_zdejmuje_odliczenie_a_ponowna_zaplata_nie_dubluj
 
     assert cofniecie.storno_kpir_wpis_id is None
     assert _rejestr(conn, "RR/2027/0001") == []
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT faktura_zakupu_id, data_zaplaty, forma_zaplaty, ma_prawo_odliczenia FROM faktura_rr WHERE id = ?",
         (wynik.id,),
-    ).fetchone() == (None, None, None, None)
+    ).fetchone()) == (None, None, None, None)
     assert conn.execute(
         "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (cofniecie.faktura_zakupu_id,)
     ).fetchone()[0] is None
@@ -837,6 +838,19 @@ def _skoryguj(cfg, conn, faktura_rr_id: int, **zmiany):
     return vat_rr.skoryguj_fakture(cfg, conn, kontekst=_kontekst(), **dane)
 
 
+def _rozlicz(cfg, conn, korekta_id: int, **zmiany):
+    dane = dict(
+        korekta_id=korekta_id,
+        data_przeplywu=date(2027, 5, 12),
+        rachunek=None,
+        tytul_przelewu=None,
+        dokument_zaplaty=None,
+        dzisiaj=date(2027, 6, 1),
+    )
+    dane.update(zmiany)
+    return vat_rr.rozlicz_korekte(cfg, conn, kontekst=_kontekst(), **dane)
+
+
 def test_korekta_w_dol_przed_zaplata_zmniejsza_kpir_a_zaplata_bierze_nowe_kwoty(cfg, conn):
     # Ręcznie: 1 szt. po 7000 zł netto, zwrot 7 % = 490 zł. Korekta ceny do 700 zł: netto 700 zł, zwrot 49 zł.
     # Różnica netto −6300 zł, zwrot −441 zł. Oczywista omyłka: wpis KPiR w miesiącu wystawienia (kwiecień).
@@ -852,15 +866,14 @@ def test_korekta_w_dol_przed_zaplata_zmniejsza_kpir_a_zaplata_bierze_nowe_kwoty(
     assert korekta.netto_po == Decimal("700.00")
     assert korekta.zwrot_po == Decimal("49.00")
     assert korekta.kpir_miesiac == "2027-04"
-    assert korekta.rejestr_zakup_id is None
     # KPiR: 7000 − 6300 = 700 zł. Przed zapłatą rejestr VAT jeszcze nie ma wiersza.
     assert _kpir_koszt(conn, "2027-04") == Decimal("700.00")
     assert _rejestr(conn, "RR/2027/0001") == []
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT rodzaj, korygowana_id, wartosc_netto, kwota_zwrotu, wartosc_netto_przed, kwota_zwrotu_przed, po_zaplacie "
         "FROM faktura_rr WHERE id = ?",
         (korekta.id,),
-    ).fetchone() == ("korekta", wynik.id, "700.00", "49.00", "7000.00", "490.00", 0)
+    ).fetchone()) == ("korekta", wynik.id, "700.00", "49.00", "7000.00", "490.00", 0)
 
     _zaplac(cfg, conn, wynik.id)
 
@@ -878,13 +891,18 @@ def test_korekta_w_gore_po_zaplacie_z_odliczeniem_idzie_do_rejestru_w_okresie_do
     _zaplac(cfg, conn, wynik.id)
 
     korekta = _skoryguj(
-        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="7000",
-        oczywista_omylka=False, data_przeplywu=date(2027, 5, 10),
+        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="7000", oczywista_omylka=False,
+    )
+    assert _rejestr(conn, "RR/2027/0002") == []
+
+    rozliczenie = _rozlicz(
+        cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 10), rachunek=RACHUNEK_ROLNIKA,
+        tytul_przelewu=dom.tytul_korekty_podpowiedz("RR/2027/0002", date(2027, 5, 5)),
     )
 
     assert korekta.kpir_miesiac == "2027-05"
-    assert korekta.okres_vat == "2027-05"
-    assert korekta.rejestr_zakup_id is not None
+    assert rozliczenie.okres_vat == "2027-05"
+    assert rozliczenie.rejestr_zakup_id is not None
     assert _kpir_koszt(conn, "2027-04") == Decimal("700.00")
     assert _kpir_koszt(conn, "2027-05") == Decimal("6300.00")
     assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "700.00", "49.00", 1, "RR/2027/0001")]
@@ -900,10 +918,10 @@ def test_korekta_w_dol_po_zaplacie_w_maju_bez_kosztow_daje_przychod_6300_zl(cfg,
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     _zaplac(cfg, conn, wynik.id)
 
-    _skoryguj(
-        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
-        oczywista_omylka=False, data_przeplywu=date(2027, 5, 12),
+    korekta = _skoryguj(
+        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700", oczywista_omylka=False,
     )
+    _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 12))
 
     assert _kpir_koszt(conn, "2027-05") == Decimal("0")
     assert conn.execute(
@@ -913,16 +931,13 @@ def test_korekta_w_dol_po_zaplacie_w_maju_bez_kosztow_daje_przychod_6300_zl(cfg,
     assert _rejestr(conn, "RR/2027/0002") == [("2027-05", "VAT_RR", "pelne", "-6300.00", "-441.00", 1, "RR/2027/0002")]
 
 
-def test_korekta_odmawia_bez_wyboru_bez_zmiany_i_bez_daty_przeplywu(cfg, conn):
+def test_korekta_odmawia_bez_wyboru_i_bez_zmiany_wartosci(cfg, conn):
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     with pytest.raises(NieprawidloweDaneError, match="oczywistej omyłki"):
         _skoryguj(cfg, conn, wynik.id, oczywista_omylka=None)
     with pytest.raises(NieprawidloweDaneError, match="nie zmienia"):
         _skoryguj(cfg, conn, wynik.id, cena="7000")
-    _zaplac(cfg, conn, wynik.id)
-    with pytest.raises(NieprawidloweDaneError, match="przepływu"):
-        _skoryguj(cfg, conn, wynik.id, cena="700", oczywista_omylka=False)
     assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE rodzaj = 'korekta'").fetchone()[0] == 0
     assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
 
@@ -932,7 +947,7 @@ def test_cofnij_zaplate_po_korekcie_wystawionej_po_zaplacie_odmawia(cfg, conn):
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     _zaplac(cfg, conn, wynik.id)
     _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
-              oczywista_omylka=False, data_przeplywu=date(2027, 5, 12))
+              oczywista_omylka=False)
     with pytest.raises(NieprawidloweDaneError, match="po zapłacie"):
         vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
     assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "7000.00", "490.00", 1, "RR/2027/0001")]
@@ -948,11 +963,11 @@ def test_faktura_pierwotna_po_korekcie_zostaje_z_wystawienia_a_lista_i_wydruk_ma
     assert conn.execute(
         "SELECT ilosc, cena_jednostkowa, wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr WHERE id = ?",
         (wynik.id,),
-    ).fetchone() == ("1", "7000", "7000.00", "490.00", "7490.00")
-    assert conn.execute(
+    ).fetchone()) == ("1", "7000", "7000.00", "490.00", "7490.00")
+    assert tuple(conn.execute(
         "SELECT ilosc, cena_jednostkowa, wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr WHERE id = ?",
         (korekta.id,),
-    ).fetchone() == ("1", "700", "700.00", "49.00", "749.00")
+    ).fetchone()) == ("1", "700", "700.00", "49.00", "749.00")
 
     # Wydruk pierwotnej: wartości z wystawienia, bez różnicy z korekty.
     dane: list[rr_pdf.DaneRR] = []
@@ -999,8 +1014,9 @@ def test_korekta_po_zaplacie_z_odliczeniem_jpk_nie_dubluje_ani_nie_pomija_wiersz
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     _zaplac(cfg, conn, wynik.id)
-    _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
-              oczywista_omylka=False, data_przeplywu=date(2027, 5, 12))
+    korekta = _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
+              oczywista_omylka=False)
+    _rozlicz(cfg, conn, korekta.id, data_przeplywu=date(2027, 5, 12))
 
     kwiecien = _wiersze_rr(_jpk(conn, cfg, "2027-04"))
     maj = _wiersze_rr(_jpk(conn, cfg, "2027-05"))
@@ -1026,7 +1042,7 @@ def _fz_wystawienia(conn: sqlite3.Connection, faktura_rr_id: int) -> int:
 def test_rr_bez_odliczenia_po_korekcie_wchodzi_do_p48_stanem_biezacym(cfg, conn):
     # Ręcznie: wystawienie 7000 zł netto, zwrot 490 zł. Zapłata 20.04.2027 bez tytułu, czyli bez odliczenia.
     # Korekta 5.05.2027 do 700 zł: netto 700 zł, zwrot 49 zł. Zakup dopisany do P_48 w maju (art. 91 ust. 7d):
-    # K_42 700,00, K_43 49,00 i P_48 49 zł. Nie 490 zł z wystawienia.
+    # VAT 49 zł zbiorczo w K_45 (WEW), P_48 49 zł. Nie 490 zł z wystawienia.
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
@@ -1034,20 +1050,22 @@ def test_rr_bez_odliczenia_po_korekcie_wchodzi_do_p48_stanem_biezacym(cfg, conn)
     assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
 
     xml = _jpk_z_korektami(conn, cfg, "2027-05", KorektyZakupu(dopisane=frozenset({_fz_wystawienia(conn, wynik.id)})))
-    assert [(w["K_42"], w["K_43"]) for w in _wiersze_rr(xml)] == [("700.00", "49.00")]
+    assert _wiersze_rr(xml) == []
+    assert [w["K_45"] for w in _zakup_wiersze(xml) if w.get("DokumentZakupu") == "WEW"] == ["49.00"]
     assert b"<P_48>49</P_48>" in xml
 
 
 def test_rr_bez_korekty_bez_odliczenia_daje_te_same_kwoty_co_dotad(cfg, conn):
     # Ręcznie: wystawienie 7000 zł netto, zwrot 490 zł, zapłata bez odliczenia, bez korekty.
-    # Dopisany do P_48 w maju: K_42 7000,00, K_43 490,00 i P_48 490 zł.
+    # Dopisany do P_48 w maju: VAT 490 zł zbiorczo w K_45 (WEW) i P_48 490 zł.
     rolnik_id = _rolnik(conn)
     wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
     _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
     assert _rejestr(conn, "RR/2027/0001")[0][2] == "brak"
 
     xml = _jpk_z_korektami(conn, cfg, "2027-05", KorektyZakupu(dopisane=frozenset({_fz_wystawienia(conn, wynik.id)})))
-    assert [(w["K_42"], w["K_43"]) for w in _wiersze_rr(xml)] == [("7000.00", "490.00")]
+    assert _wiersze_rr(xml) == []
+    assert [w["K_45"] for w in _zakup_wiersze(xml) if w.get("DokumentZakupu") == "WEW"] == ["490.00"]
     assert b"<P_48>490</P_48>" in xml
 
 
