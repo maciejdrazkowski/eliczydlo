@@ -164,6 +164,13 @@ def dzien_w_polsce(znacznik: str) -> date:
     return (utc + przesuniecie).date()
 
 
+def obowiazek_bez_faktury(data_dostawy: date) -> date:
+    """Obowiązek podatkowy bez wystawionej faktury (przemieszczenie własnego towaru, konwersja
+    call-off): art. 20 ust. 1 i 5 ustawy o VAT, czyli 15. dzień miesiąca następującego po miesiącu
+    dostawy albo WNT. Dokument WEW nie jest fakturą, więc nie przesuwa tego terminu."""
+    return obowiazek_wdt(data_dostawy, date.max)
+
+
 def okres_miesieczny(dzien: date) -> str:
     """Etykieta okresu 'YYYY-MM' — jedyne miejsce zamieniające datę
     momentu podatkowego na okres deklaracji i wpisu w księdze."""

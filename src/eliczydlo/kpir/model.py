@@ -690,7 +690,10 @@ def zaksieguj_fakture_zakupu(
         # Nieodliczony VAT spoza KSeF to VAT importu usług (art. 23 ust. 1 pkt 43 lit. a ustawy
         # o PIT), więc wymaga importu na fakturze. Polski VAT sprzedawcy idzie wyłącznie przez
         # `vat_obcy_do_kosztow`, nie tym argumentem.
-        if poza_ksef and vat_nieodliczony != 0 and row["podatek_import_pln"] is None:
+        # Dostawa z art. 17 ust. 1 pkt 5 ma VAT z odwrotnego obciążenia: ten, którego nie wolno odliczyć,
+        # wchodzi do kosztu razem z netto, tak jak VAT nieodliczony z KSeF.
+        art17 = row["art17_dostawa"] == 1
+        if poza_ksef and vat_nieodliczony != 0 and row["podatek_import_pln"] is None and not art17:
             raise KpirError(
                 "Faktura spoza KSeF nie ma importu VAT, więc nie ma nieodliczonego VAT do kosztu.",
                 kod="kpir.brak_importu_vat",
@@ -778,7 +781,7 @@ def zaksieguj_fakture_zakupu(
                     f"(tabela {row['tabela_nbp']})"
                 )
             opis_zdarzenia = _opis_zakupu(
-                opis_poza_ksef,
+                "Zakup towaru, art. 17 ust. 1 pkt 5 VAT: " if art17 else opis_poza_ksef,
                 _nazwa_sprzedawcy(row),
                 f", faktura {row['numer_faktury']}: {opis_przeliczenia}{ogon_progu}",
             )

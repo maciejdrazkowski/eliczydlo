@@ -13,8 +13,13 @@ Klucz pozycji: (grupa, kraj, nr_vat, flaga).
     flaga zawsze 0, bo schema nie ma dla niej P_xd.
 
   * grupa 'WNT': wewnątrzwspólnotowe nabycie towarów (Grupa2 w schemie, P_N*),
-    źródło: rejestr nabyć (`rejestr_vat.nabycie`), flaga zawsze 1, bo program
-    nie prowadzi trójstronnych nabyć.
+    źródło: rejestr nabyńĪ (`rejestr_vat.nabycie`), flaga zawsze 1, bo program
+    nie prowadzi trójstronnych nabyńĪ.
+  * grupa 'CO': przemieszczenie towarów w procedurze call-off stock z Polski (Grupa4 w
+    schemie, P_C*), bez kwoty: schema nie ma pola kwoty. W klucz wpisujemy wartość 1 jako
+    znacznik obecności pozycji. Flaga 1 to wysyłka do magazynu w miesiącu wysyłki, flaga 2 to
+    powrót towaru do Polski (P_Cd = 2) w miesiącu powrotu (art. 100 ust. 3 pkt 2). Oba stany to
+    osobne pozycje, bo różnią się P_Cd w xsd:unique.
 
 Kwoty w PEŁNYCH ZŁOTYCH: TKwotaC to xsd:integer. Zaokrąglenie half-up jest
 JEDNO, na sumie pozycji (doradca, 07.12.2026), nie na każdej fakturze.
@@ -27,13 +32,16 @@ from decimal import ROUND_HALF_UP, Decimal
 GRUPA_WDT = "WDT"
 GRUPA_WNT = "WNT"
 GRUPA_USL = "USL"
+GRUPA_CALL_OFF = "CO"
 
-#: Kolejność grup w XML (Grupa1 przed Grupa3) — schema wymaga jej wprost.
-KOLEJNOSC_GRUP: tuple[str, ...] = (GRUPA_WDT, GRUPA_WNT, GRUPA_USL)
+#: Kolejność grup w XML (Grupa1, potem Grupa2, 3 i 4): schema wymaga jej wprost.
+KOLEJNOSC_GRUP: tuple[str, ...] = (GRUPA_WDT, GRUPA_WNT, GRUPA_USL, GRUPA_CALL_OFF)
 
 FLAGA_ZWYKLA = 1
 FLAGA_POSREDNIK = 2
 FLAGA_USLUGA = 0
+#: Grupa 4 z P_Cd = 2: pozycja dotyczy powrotnego przemieszczenia (schema VAT-UE(5) v2-0E).
+FLAGA_CO_POWROT = 2
 
 #: Klucz pozycji: (grupa, kraj VAT UE, numer VAT UE bez prefiksu, flaga).
 Klucz = tuple[str, str, str, int]

@@ -195,6 +195,7 @@ from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.rejestr_regul import Regula
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.model import PrawoDoOdliczenia
 from eliczydlo.uslugi import backup as uslugi_backup
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -2318,12 +2319,17 @@ def dodaj_zakup_zagraniczny(
     kolumna_kosztu: str = "15",
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
+    towar_art17: bool = False,
+    stawka_vat: str | None = None,
+    oswiadczenie_art17: bool | None = None,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
     Kwoty i kurs idą jako napisy z formularza — parsuje je usługa.
     `srodek_trwaly`: zakup dotyczy środka (K_40/K_41, próg art. 22d), jak przy KSeF.
-    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak)."""
+    `odliczenie`: prawo do odliczenia VAT z importu (pelne, pojazd-50, proporcja-art90, brak).
+    `towar_art17`: dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT
+    (art. 17 ust. 1 pkt 5); wtedy `stawka_vat` i `oswiadczenie_art17` są wymagane."""
     return uslugi_zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -2348,6 +2354,9 @@ def dodaj_zakup_zagraniczny(
         kolumna_kosztu=kolumna_kosztu,
         srodek_trwaly=srodek_trwaly,
         odliczenie=odliczenie,
+        towar_art17=towar_art17,
+        stawka_vat=stawka_vat,
+        oswiadczenie_art17=oswiadczenie_art17,
     )
 
 
@@ -10796,12 +10805,16 @@ def wydruk_kontrolny_vat_ue(wynik: uslugi_vat_ue.WynikInformacji) -> str:
     ]
     if wynik.rodzaj == "VAT-UE":
         for (grupa, kraj, nr, flaga), kwota in wynik.stan:
-            linie.append(f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: {kwota} zł")
+            opis = _opis_pozycji_vat_ue(grupa, kraj, nr, flaga)
+            # Wysyłka call-off (grupa 4) nie ma kwoty w VAT-UE: opis bez "zł", inaczej wygląda na usługę za 1 zł.
+            linie.append(f"  {opis}" if grupa == "CO" else f"  {opis}: {kwota} zł")
     else:
         for (grupa, kraj, nr, flaga), byl, jest in wynik.zmiany:
-            linie.append(
-                f"  {_opis_pozycji_vat_ue(grupa, kraj, nr, flaga)}: BYŁO {byl} zł, JEST {jest} zł"
-            )
+            opis = _opis_pozycji_vat_ue(grupa, kraj, nr, flaga)
+            if grupa == "CO":
+                linie.append(f"  {opis}: BYŁO {byl} szt., JEST {jest} szt.")
+            else:
+                linie.append(f"  {opis}: BYŁO {byl} zł, JEST {jest} zł")
     linie.extend(f"UWAGA: {o}" for o in wynik.ostrzezenia)
     linie.append(
         "Składanie: e-formularz VAT-UE/VAT-UEK w e-Urzędzie Skarbowym albo e-formularzach MF. "
@@ -10817,6 +10830,8 @@ def _opis_pozycji_vat_ue(grupa: str, kraj: str, nr: str, flaga: int) -> str:
         return f"WDT {kraj} {nr} (flaga {flaga})"
     if grupa == "WNT":
         return f"WNT {kraj} {nr}"
+    if grupa == "CO":
+        return f"Wysyłka call-off (grupa 4) {kraj} {nr}"
     return f"USL {kraj} {nr}"
 
 
@@ -10862,6 +10877,128 @@ def ustaw_posrednika_vat_ue(
     uslugi_vat_ue.ustaw_posrednika(
         conn, kontekst=kontekst, faktura_id=faktura_id, posrednik=posrednik
     )
+
+
+def zapisz_przemieszczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    data: str,
+    kraj: str,
+    wartosc: str,
+    nr_vat_ue: str = "",
+    stawka: str = "",
+    odliczenie: str = "",
+    punkt: str = "",
+    data_powrotu: str = "",
+) -> uslugi_rejestr_vat.WynikPrzemieszczenia:
+    """Przemieszczenie własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11 ust. 1,
+    wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
+    `cfg` stoi pierwszy, bo wątek roboczy okna woła każde zlecenie jako `(cfg, conn, ...)`."""
+    return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        conn,
+        kontekst=kontekst,
+        rodzaj=rodzaj,
+        data=data,
+        kraj=kraj,
+        wartosc=wartosc,
+        nr_vat_ue=nr_vat_ue,
+        stawka=stawka,
+        odliczenie=odliczenie,
+        punkt=punkt,
+        data_powrotu=data_powrotu,
+    )
+
+
+def zapisz_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nazwa_nabywcy: str,
+    nr_vat_nabywcy: str,
+    nr_vat_wlasny: str,
+    data_wysylki: str,
+    data_wprowadzenia: str,
+    wartosc: str,
+) -> int:
+    """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
+    i strona."""
+    return uslugi_rejestr_vat.zapisz_call_off(
+        conn,
+        kontekst=kontekst,
+        nazwa_nabywcy=nazwa_nabywcy,
+        nr_vat_nabywcy=nr_vat_nabywcy,
+        nr_vat_wlasny=nr_vat_wlasny,
+        data_wysylki=data_wysylki,
+        data_wprowadzenia=data_wprowadzenia,
+        wartosc=wartosc,
+    )
+
+
+def przejecie_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    wartosc: str = "",
+) -> None:
+    """Przejęcie towaru z magazynu call-off (całość albo część): ta sama funkcja co `rejestr-vat call-off przejecie`."""
+    uslugi_rejestr_vat.przejecie_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
+    )
+
+
+def powrot_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    wartosc: str = "",
+) -> None:
+    """Towar z magazynu wrócił do Polski, cały albo częściowo: ta sama funkcja co `rejestr-vat call-off powrot`
+    i strona."""
+    uslugi_rejestr_vat.powrot_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, wartosc=wartosc
+    )
+
+
+def ustanie_call_off(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    powod: str,
+    wartosc: str = "",
+) -> tuple[int, str]:
+    """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
+    `rejestr-vat call-off ustanie`."""
+    return uslugi_rejestr_vat.ustanie_call_off(
+        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+    )
+
+
+def otwarte_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[rv_przemieszczenia.WierszCallOff, ...]:
+    """Wysyłki, którym można jeszcze przypisać przejęcie, powrót albo ustanie: lista dla okna i strony."""
+    return rv_przemieszczenia.otwarte(conn)
+
+
+def rozlicz_call_off(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+) -> tuple[int, str]:
+    """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
+    funkcja co `rejestr-vat call-off rozlicz` i strona."""
+    return uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
 
 
 def _data_oss(napis: str, pole: str) -> date:

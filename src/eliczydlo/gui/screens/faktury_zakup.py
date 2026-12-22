@@ -35,7 +35,10 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_ksef import (
+    CallOffDialog,
     DokumentWewnetrznyDialog,
+    CallOffZdarzenieDialog,
+    PrzemieszczenieDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
@@ -57,7 +60,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
-from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_bazy import Polecenie, WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.reguly import PropozycjaReguly, RegulaZakupu, opis_decyzji
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -74,6 +77,10 @@ _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
+_POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
+_POL_CALL_OFF = "faktury_zakupu_call_off"
+_POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
+_POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_WYSTAW = "faktury_zakupu_rr_wystaw"
@@ -203,6 +210,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
+        self._przycisk_przemieszczenie = QPushButton("Przemieszczenie towaru (UE)")
+        self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
+        self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
+        self._przycisk_call_off_lista = QPushButton("Otwarte wysyłki call-off")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -239,6 +250,10 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_odliczenie_importu)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
+        pasek.addWidget(self._przycisk_przemieszczenie)
+        pasek.addWidget(self._przycisk_call_off)
+        pasek.addWidget(self._przycisk_call_off_zdarzenie)
+        pasek.addWidget(self._przycisk_call_off_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_wystaw)
@@ -315,6 +330,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
+        self._przycisk_przemieszczenie.clicked.connect(self._dodaj_przemieszczenie)
+        self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
+        self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
+        self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_wystaw.clicked.connect(self._wystaw_rr)
@@ -802,6 +821,22 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
+        elif id_polecenia == _POL_PRZEMIESZCZENIE:
+            self._ustaw_zajety(False)
+            self._pokaz_wynik_przemieszczenia(wynik)
+        elif id_polecenia == _POL_CALL_OFF:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Magazyn call-off", f"Zapisano wysyłkę call-off id={wynik}."
+            )
+        elif id_polecenia == _POL_CALL_OFF_ZDARZENIE:
+            self._ustaw_zajety(False)
+            # Przejęcie i powrót nie zwracają nic, ustanie i rozliczenie zwracają (id, numer WEW).
+            dokument = f" Dokument: {wynik[1]}." if isinstance(wynik, tuple) else ""
+            QMessageBox.information(self, "Magazyn call-off", f"Zapisano zdarzenie wysyłki call-off.{dokument}")
+        elif id_polecenia == _POL_CALL_OFF_LISTA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -960,6 +995,10 @@ class EkranFakturyZakupu(QWidget):
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
+        self._przycisk_przemieszczenie.setEnabled(wolny)
+        self._przycisk_call_off.setEnabled(wolny)
+        self._przycisk_call_off_zdarzenie.setEnabled(wolny)
+        self._przycisk_call_off_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1423,6 +1462,110 @@ class EkranFakturyZakupu(QWidget):
             ),
             opis=f"Dokument wewnętrzny VAT ({parametry['rodzaj'] or 'bez rodzaju'})",
         )
+
+    def _dodaj_przemieszczenie(self) -> None:
+        dialog = PrzemieszczenieDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZEMIESZCZENIE,
+            partial(
+                polecenia.zapisz_przemieszczenie,
+                rodzaj=parametry["rodzaj"],
+                data=parametry["data"],
+                kraj=parametry["kraj"],
+                wartosc=parametry["wartosc"],
+                nr_vat_ue=parametry["nr_vat_ue"],
+                stawka=parametry["stawka"],
+                odliczenie=parametry["odliczenie"],
+                punkt=parametry["punkt"],
+                data_powrotu=parametry["data_powrotu"],
+            ),
+            opis=f"Przemieszczenie towaru ({parametry['rodzaj'] or 'bez rodzaju'})",
+        )
+
+    def _dodaj_call_off(self) -> None:
+        dialog = CallOffDialog(parent=self)
+        if dialog.exec() != CallOffDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF,
+            partial(
+                polecenia.zapisz_call_off,
+                nazwa_nabywcy=parametry["nazwa_nabywcy"],
+                nr_vat_nabywcy=parametry["nr_vat_nabywcy"],
+                nr_vat_wlasny=parametry["nr_vat_wlasny"],
+                data_wysylki=parametry["data_wysylki"],
+                data_wprowadzenia=parametry["data_wprowadzenia"],
+                wartosc=parametry["wartosc"],
+            ),
+            opis="Magazyn call-off (wysyłka do magazynu)",
+        )
+
+    def _zdarzenie_call_off(self) -> None:
+        dialog = CallOffZdarzenieDialog(parent=self)
+        if dialog.exec() != CallOffZdarzenieDialog.DialogCode.Accepted:
+            return
+        p = dialog.parametry()
+        if not p["id"].isdigit():
+            QMessageBox.warning(self, "Zdarzenie wysyłki", "Podaj numer wysyłki (liczbę) z listy otwartych wysyłek.")
+            return
+        numer = int(p["id"])
+        dzien = p["data"]
+        # Zdarzenia zwracają różne typy (przejęcie nic, ustanie i rozliczenie krotkę), więc typ to wspólne polecenie.
+        wykonanie: Polecenie
+        if p["rodzaj"] == "przejecie":
+            wykonanie = partial(
+                polecenia.przejecie_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
+            )
+        elif p["rodzaj"] == "powrot":
+            wykonanie = partial(
+                polecenia.powrot_call_off, call_off_id=numer, data=dzien, wartosc=p["wartosc"]
+            )
+        elif p["rodzaj"] == "ustanie":
+            wykonanie = partial(
+                polecenia.ustanie_call_off, call_off_id=numer, data=dzien, powod=p["powod"], wartosc=p["wartosc"]
+            )
+        elif p["rodzaj"] == "rozlicz":
+            wykonanie = partial(polecenia.rozlicz_call_off, call_off_id=numer, na_dzien=dzien)
+        else:
+            QMessageBox.warning(self, "Zdarzenie wysyłki", "Wybierz rodzaj zdarzenia.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_ZDARZENIE,
+            wykonanie,
+            opis=f"Zdarzenie wysyłki call-off ({p['rodzaj']})",
+        )
+
+    def _lista_call_off(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_LISTA,
+            polecenia.otwarte_call_off,
+            opis="Otwarte wysyłki call-off",
+        )
+
+    @staticmethod
+    def _opis_otwartych(wysylki) -> str:
+        if not wysylki:
+            return "Brak otwartych wysyłek call-off."
+        return "\n".join(
+            f"id={w.id}, nabywca {w.nazwa_nabywcy} ({w.nr_vat_nabywcy}), pozostało {w.pozostalo} zł, "
+            f"termin {w.termin.isoformat()}, WDT z art. 13 ust. 3 dnia {w.konwersja.isoformat()}"
+            for w in wysylki
+        )
+
+    def _pokaz_wynik_przemieszczenia(self, wynik) -> None:
+        QMessageBox.information(self, "Przemieszczenie towaru", wynik.opis)
 
     def _pokaz_wynik_wewnetrzny(self, wynik) -> None:
         QMessageBox.information(self, "Dokument wewnętrzny", wynik.opis)

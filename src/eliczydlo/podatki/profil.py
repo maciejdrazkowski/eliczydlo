@@ -821,20 +821,22 @@ def _zdarzenie_vat_w_zawieszeniu(
 ) -> bool:
     """Czy w okresie rozliczeniowym `okres` jest zdarzenie, które znosi zwolnienie
     z art. 99 ust. 7a ustawy o VAT (art. 99 ust. 7b): WNT z rejestru nabyć towarów UE
-    (pkt 2) albo import usług z rejestru VAT (pkt 3).
+    (pkt 2), import usług z rejestru VAT albo dostawę towarów z art. 17 ust. 1 pkt 5, w której
+    nabywca jest podatnikiem (pkt 3).
 
     Pozostałe zdarzenia z ust. 7b program nie ewidencjonuje, więc nie ma czego
-    sprawdzać: nabycie towarów, w których nabywca jest podatnikiem (pkt 3), nie ma
-    wiersza w rejestrze. Korekta podatku naliczonego z pkt 5 wymaga
+    sprawdzać. Korekta podatku naliczonego z pkt 5 wymaga
     naraz rozliczenia czynności opodatkowanych w tym okresie, a w pełnym miesiącu
     zawieszenia program sprzedaży nie wystawia. Pkt 1 (zwrot) jest uchylony."""
     pierwszy, ostatni = _miesiace_okresu_jpk(conn, okres, od_dzialalnosci)
     wiersz = conn.execute(
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ? "
         "UNION ALL "
+        "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ? "
+        "UNION ALL "
         "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'WNT' AND okres BETWEEN ? AND ? "
         "LIMIT 1",
-        (pierwszy, ostatni, pierwszy, ostatni),
+        (pierwszy, ostatni, pierwszy, ostatni, pierwszy, ostatni),
     ).fetchone()
     return wiersz is not None
 

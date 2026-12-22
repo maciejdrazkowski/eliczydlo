@@ -834,6 +834,9 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             kolumna_kosztu=args.kolumna,
             srodek_trwaly=args.srodek_trwaly,
             odliczenie=args.odliczenie,
+            towar_art17=args.towar_art17,
+            stawka_vat=args.stawka,
+            oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
         )
     except (
         ValueError,
@@ -852,8 +855,9 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
     print(f"  {wynik.opis_kosztu}")
     print(f"  {wynik.opis_vat}")
     if wynik.rejestr_import_id is not None:
+        tabela_sprzedazy = "rejestr_vat_dostawa_art17" if args.towar_art17 else "rejestr_vat_import_uslug"
         print(
-            f"  (rejestr_vat_import_uslug id={wynik.rejestr_import_id}, "
+            f"  ({tabela_sprzedazy} id={wynik.rejestr_import_id}, "
             f"rejestr_vat_zakup id={wynik.rejestr_zakup_id})"
         )
     _wypisz_eksport(wynik.eksport)
@@ -9178,6 +9182,191 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
+    """`rejestr-vat przemieszczenie`: własny towar przemieszczony do/z innego państwa UE bez faktury.
+    Ta sama funkcja co okno i strona (`uslugi.rejestr_vat.zapisz_przemieszczenie`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie"),
+            rodzaj=args.rodzaj,
+            data=args.data,
+            kraj=args.kraj,
+            wartosc=args.wartosc,
+            nr_vat_ue=args.nr_vat_ue,
+            stawka=args.stawka,
+            odliczenie=args.odliczenie,
+            punkt=args.punkt,
+            data_powrotu=args.data_powrotu,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(wynik.opis)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off dodaj`: wysyłka do magazynu call-off z Polski (art. 13h). Ta sama funkcja
+    co okno i strona (`uslugi.rejestr_vat.zapisz_call_off`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
+            nazwa_nabywcy=args.nabywca,
+            nr_vat_nabywcy=args.nr_vat_nabywcy,
+            nr_vat_wlasny=args.nr_vat_wlasny,
+            data_wysylki=args.data_wysylki,
+            data_wprowadzenia=args.data_wprowadzenia,
+            wartosc=args.wartosc,
+        )
+        wysylka = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(
+        f"Zapisano wysyłkę call-off id={id_wysylki}. Nabywca przejmuje towar do "
+        f"{wysylka.termin.isoformat()} (art. 13i); po terminie WDT z art. 13 ust. 3 "
+        f"powstaje dnia {wysylka.konwersja.isoformat()} (art. 13l), jeśli nie ma przejęcia."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off przejecie`: nabywca przejął towar z magazynu call-off."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_rejestr_vat.przejecie_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off przejecie"),
+            call_off_id=args.id,
+            data=args.data,
+            wartosc=args.wartosc,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off rozlicz`: po terminie bez przejęcia powstaje WDT z art. 13 ust. 3 (art. 13l)."""
+    from datetime import date
+
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
+            call_off_id=args.id,
+            na_dzien=args.na_dzien or date.today().isoformat(),
+        )
+        dzien = rv_przemieszczenia.wiersz_call_off(conn, args.id).konwersja.isoformat()
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(
+        f"Rozliczono wysyłkę call-off id={args.id}: WDT z art. 13 ust. 3 dnia {dzien} jako {dowod} "
+        f"(rejestr_vat_przemieszczenie id={id_przem})."
+    )
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off powrot`: towar wrócił do Polski i jest w ewidencji (art. 13l ust. 2)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_rejestr_vat.powrot_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
+            call_off_id=args.id,
+            data=args.data,
+            wartosc=args.wartosc,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2).")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off ustanie`: warunki przestały być spełnione przed terminem, WDT dnia zdarzenia (art. 13k)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
+            call_off_id=args.id,
+            data=args.data,
+            powod=args.powod,
+            wartosc=args.wartosc,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off lista`: wysyłki otwarte z pozostałą wartością i terminą."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    otwarte = polecenia.otwarte_call_off(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat call-off lista"))
+    if not otwarte:
+        print("Brak otwartych wysyłek call-off.")
+    for w in otwarte:
+        print(
+            f"id={w.id} nabywca={w.nazwa_nabywcy} {w.nr_vat_nabywcy} wartosc={w.wartosc} "
+            f"pozostalo={w.pozostalo} termin={w.termin.isoformat()} konwersja={w.konwersja.isoformat()}"
+        )
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
     """`rejestr-vat nabycie-wnt`: WNT z faktury dostawcy z UE. Ta sama funkcja co
     okno i strona (`uslugi.towary_ue`)."""
@@ -15616,6 +15805,29 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kolumna", default="15", choices=["12", "13", "14", "15"], help="kolumna kosztu KPIR, domyślnie 15"
     )
     zagraniczny_parser.add_argument(
+        "--towar-art17",
+        action="store_true",
+        help=(
+            "dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5): "
+            "K_31/K_32 i K_42/K_43; wymaga --stawka i --oswiadczenie-art17, bez --usluga-zwolniona i --vat-do-kosztow"
+        ),
+    )
+    zagraniczny_parser.add_argument(
+        "--stawka",
+        default=None,
+        choices=["23", "8", "5"],
+        help="stawka VAT dostawy towaru z --towar-art17 (program nie zna klasyfikacji towaru)",
+    )
+    zagraniczny_parser.add_argument(
+        "--oswiadczenie-art17",
+        action="store_true",
+        help=(
+            "z --towar-art17: dostawca nie ma siedziby w Polsce (albo stałe miejsce nie uczestniczy w dostawie, "
+            "art. 17 ust. 1a), nie jest zarejestrowany jako podatnik VAT w Polsce, dostawa nie jest WDT ani "
+            "sprzedażą na odległość, towar nie jest gazem, energią ani bonem"
+        ),
+    )
+    zagraniczny_parser.add_argument(
         "--srodek-trwaly",
         action="store_true",
         help=(
@@ -19451,6 +19663,111 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="numer dokumentu z komunikatu dokument-wewnetrzny, np. WEW/2026/0001",
     )
     anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
+    przemieszczenie_parser = rejestr_vat_sub.add_parser(
+        "przemieszczenie",
+        help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
+        "albo wyłączenie z art. 13 ust. 4 (dokument WEW)",
+    )
+    przemieszczenie_parser.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=["wdt", "wnt", "wylaczenie"],
+        help="wdt: wysyłka z Polski do innego państwa UE (K_21); wnt: powrót z innego państwa UE (K_23/K_24, "
+        "K_42/K_43); wylaczenie: przemieszczenie bez WDT, np. do naprawy (art. 13 ust. 4 pkt 6-8)",
+    )
+    przemieszczenie_parser.add_argument(
+        "--data", required=True, metavar="YYYY-MM-DD", help="dzień przemieszczenia (wysyłki albo powrotu)"
+    )
+    przemieszczenie_parser.add_argument(
+        "--kraj", required=True, help="kod ISO państwa UE: przeznaczenia (wdt) albo wysyłki (wnt), np. DE"
+    )
+    przemieszczenie_parser.add_argument(
+        "--nr-vat-ue", default="", help="numer VAT UE podatnika w tym państwie z prefiksem, np. DE123456789 (wdt, wnt)"
+    )
+    przemieszczenie_parser.add_argument(
+        "--wartosc",
+        required=True,
+        metavar="KWOTA",
+        help="cena nabycia towaru albo koszt wytworzenia (art. 29a ust. 3), bez VAT, w złotych",
+    )
+    przemieszczenie_parser.add_argument(
+        "--stawka", default="", choices=["23", "8", "5"], help="wnt: stawka krajowa towaru"
+    )
+    przemieszczenie_parser.add_argument(
+        "--odliczenie",
+        default="",
+        choices=["tak", "nie"],
+        help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia",
+    )
+    przemieszczenie_parser.add_argument(
+        "--punkt",
+        default="",
+        choices=["6", "7", "8"],
+        help="wylaczenie: punkt art. 13 ust. 4, na podstawie którego towar nie jest WDT",
+    )
+    przemieszczenie_parser.add_argument(
+        "--data-powrotu", default="", metavar="YYYY-MM-DD", help="wylaczenie: dzień powrotu towaru do Polski"
+    )
+
+    call_off_parser = rejestr_vat_sub.add_parser(
+        "call-off",
+        help="magazyn call-off wysłany z Polski do innego państwa UE (art. 13h-13l): wysyłka, przejęcie, rozliczenie",
+    )
+    call_off_sub = call_off_parser.add_subparsers(dest="call_off_polecenie", required=True)
+    call_off_dodaj = call_off_sub.add_parser(
+        "dodaj", help="wysyłka do magazynu: ewidencja z art. 109 ust. 11c, start 12 miesięcy od wprowadzenia"
+    )
+    call_off_dodaj.add_argument("--nabywca", required=True, help="nazwa nabywcy, który przejmie towar z magazynu")
+    call_off_dodaj.add_argument(
+        "--nr-vat-nabywcy", required=True, help="numer VAT UE nabywcy z prefiksem, np. DE123456789"
+    )
+    call_off_dodaj.add_argument(
+        "--nr-vat-wlasny", required=True, help="numer VAT UE podatnika w kraju magazynu, do WDT z art. 13l"
+    )
+    call_off_dodaj.add_argument("--data-wysylki", required=True, metavar="YYYY-MM-DD")
+    call_off_dodaj.add_argument(
+        "--data-wprowadzenia", required=True, metavar="YYYY-MM-DD", help="dzień wprowadzenia do magazynu (start terminu)"
+    )
+    call_off_dodaj.add_argument("--wartosc", required=True, metavar="KWOTA", help="cena nabycia albo koszt wytworzenia")
+    call_off_przejecie = call_off_sub.add_parser(
+        "przejecie",
+        help="nabywca przejął towar z magazynu, całość albo część (WDT z art. 13 ust. 1 wykazuje się fakturą)",
+    )
+    call_off_przejecie.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_przejecie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień przejęcia")
+    call_off_przejecie.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część przejęta; pusta to cała pozostała wartość"
+    )
+    call_off_powrot = call_off_sub.add_parser(
+        "powrot", help="towar (cały albo część) wrócił do Polski i jest w ewidencji: bez WDT, reszta wysyłki zostaje otwarta (art. 13l ust. 2)"
+    )
+    call_off_powrot.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu do Polski")
+    call_off_powrot.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część wartości, która wróciła; pusta to cała pozostała wartość"
+    )
+    call_off_ustanie = call_off_sub.add_parser(
+        "ustanie", help="warunki przestały być spełnione przed terminem: WDT dnia zdarzenia (art. 13k)"
+    )
+    call_off_ustanie.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_ustanie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień zdarzenia")
+    call_off_ustanie.add_argument(
+        "--wartosc", default="", metavar="KWOTA", help="część towaru, której zdarzenie dotyczy; pusta to cała pozostała wartość"
+    )
+    call_off_ustanie.add_argument(
+        "--powod",
+        required=True,
+        choices=["zbycie", "dalsza-wysylka", "utrata"],
+        help="zbycie innemu podmiotowi (art. 13k ust. 2), dalsza wysyłka (ust. 3), utrata, kradzież, zniszczenie (ust. 4)",
+    )
+    call_off_rozlicz = call_off_sub.add_parser(
+        "rozlicz", help="po terminie bez przejęcia: WDT z art. 13 ust. 3 dnia następnego po terminie (art. 13l)"
+    )
+    call_off_rozlicz.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_rozlicz.add_argument(
+        "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
+    )
+    call_off_sub.add_parser("lista", help="wysyłki otwarte: bez zamknięcia, z pozostałą wartością i numerami zdarzeń")
 
     nabycie_wnt_parser = rejestr_vat_sub.add_parser(
         "nabycie-wnt",
@@ -22549,6 +22866,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
         if args.rejestr_vat_polecenie == "dokument-wewnetrzny-anuluj":
             return _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args)
+        if args.rejestr_vat_polecenie == "przemieszczenie":
+            return _polecenie_rejestr_vat_przemieszczenie(args)
+        if args.rejestr_vat_polecenie == "call-off":
+            if args.call_off_polecenie == "dodaj":
+                return _polecenie_rejestr_vat_call_off_dodaj(args)
+            if args.call_off_polecenie == "przejecie":
+                return _polecenie_rejestr_vat_call_off_przejecie(args)
+            if args.call_off_polecenie == "rozlicz":
+                return _polecenie_rejestr_vat_call_off_rozlicz(args)
+            if args.call_off_polecenie == "powrot":
+                return _polecenie_rejestr_vat_call_off_powrot(args)
+            if args.call_off_polecenie == "ustanie":
+                return _polecenie_rejestr_vat_call_off_ustanie(args)
+            if args.call_off_polecenie == "lista":
+                return _polecenie_rejestr_vat_call_off_lista(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":

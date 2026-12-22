@@ -14,7 +14,7 @@
 {% if tor_kpir %}
 <section>
   <h2>Dodaj fakturę zagraniczną (poza KSeF)</h2>
-  <p>Import usług od zagranicznego usługodawcy: koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
+  <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
@@ -50,6 +50,15 @@
     <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "pit"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (koszt PIT)</button>
     <button type="button" hx-post="/faktury-zakup/kurs-nbp" hx-vals='{"cel": "vat"}' hx-target="#wynik-kurs-nbp" hx-include="closest form">Pobierz kurs z NBP (VAT)</button>
     <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP); wynik pojawi się poniżej i tylko TY przepisujesz go do pól kursu i tabeli. Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia (art. 11a ust. 2 ustawy o PIT). Kurs VAT: średni NBP z ostatniego dnia roboczego przed dniem obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT); dzień obowiązku to wcześniejsza z dat wykonania usługi i zapłaty (art. 19a ust. 1 i 8 ustawy o VAT). Od 1.01.2027 zwolnienie u usługodawcy wyłącza import (art. 17 ust. 1k ustawy o VAT); wtedy kurs VAT nie jest potrzebny.</p>
+    <label><input type="checkbox" name="towar_art17" value="tak"> Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5; zamiast importu usług)</label>
+    <label for="z_stawka">Stawka VAT dostawy towaru (tylko przy art. 17 ust. 1 pkt 5; program nie zna klasyfikacji towaru)</label>
+    <select id="z_stawka" name="stawka_vat">
+      <option value="" selected>— wybierz —</option>
+      <option value="23">23 %</option>
+      <option value="8">8 %</option>
+      <option value="5">5 %</option>
+    </select>
+    <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
       <option value="" selected>— wybierz —</option>
@@ -386,4 +395,143 @@
   <div id="wynik-rr-rolnik" aria-live="polite" data-pokaz-odmowe></div>
 </section>
 {% endif %}
+
+<section>
+  <h2>Przemieszczenie własnego towaru do lub z innego państwa UE (bez faktury)</h2>
+  <p>WDT z art. 13 ust. 3, WNT z art. 11 ust. 1 albo wyłączenie z art. 13 ust. 4 (np. wysyłka do naprawy). Wartość to cena nabycia albo koszt wytworzenia (art. 29a ust. 3). Brak wymaganego pola to odmowa, nie wartość domyślna.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie" hx-post="/faktury-zakup/przemieszczenie" hx-target="#wynik-przemieszczenie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_przemieszczenie }}">
+    <label for="p_rodzaj">Rodzaj przemieszczenia</label>
+    <select id="p_rodzaj" name="rodzaj" required>
+      <option value="" selected>— wybierz —</option>
+      <option value="wdt">Wysyłka do innego państwa UE (WDT, art. 13 ust. 3)</option>
+      <option value="wnt">Powrót z innego państwa UE (WNT, art. 11 ust. 1)</option>
+      <option value="wylaczenie">Przemieszczenie bez WDT, np. do naprawy (art. 13 ust. 4)</option>
+    </select>
+    <label for="p_data">Dzień przemieszczenia</label>
+    <input type="date" id="p_data" name="data" required>
+    <label for="p_kraj">Kod kraju UE (np. DE)</label>
+    <input type="text" id="p_kraj" name="kraj" required>
+    <label for="p_nr_vat">Numer VAT UE podatnika w tym państwie (WDT, WNT)</label>
+    <input type="text" id="p_nr_vat" name="nr_vat_ue">
+    <label for="p_wartosc">Cena nabycia albo koszt wytworzenia bez VAT w zł</label>
+    <input type="text" id="p_wartosc" name="wartosc" inputmode="decimal" required>
+    <label for="p_stawka">Stawka krajowa (tylko WNT)</label>
+    <select id="p_stawka" name="stawka">
+      <option value="" selected>— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <label for="p_odliczenie">Prawo do odliczenia VAT z nabycia (tylko WNT)</label>
+    <select id="p_odliczenie" name="odliczenie">
+      <option value="" selected>— wybierz —</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <label for="p_punkt">Punkt art. 13 ust. 4 (tylko wyłączenie)</label>
+    <select id="p_punkt" name="punkt">
+      <option value="" selected>— wybierz —</option>
+      {% for kod, opis in punkty_wylaczen %}
+      <option value="{{ kod }}">{{ opis }}</option>
+      {% endfor %}
+    </select>
+    <label for="p_powrot">Data powrotu towaru (tylko wyłączenie)</label>
+    <input type="date" id="p_powrot" name="data_powrotu">
+    <button type="submit">Zapisz przemieszczenie</button>
+  </form>
+  <div id="wynik-przemieszczenie" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Magazyn call-off wysłany z Polski (art. 13h–13l)</h2>
+  <p>Wysyłka towaru do magazynu w innym państwie UE. Termin przejęcia to 12 miesięcy od wprowadzenia do magazynu. Po terminie bez przejęcia powstaje WDT z art. 13 ust. 3.</p>
+  <form method="post" action="/faktury-zakup/call-off" hx-post="/faktury-zakup/call-off" hx-target="#wynik-call-off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off }}">
+    <label for="c_nabywca">Nabywca, który przejmie towar</label>
+    <input type="text" id="c_nabywca" name="nazwa_nabywcy" required>
+    <label for="c_nr_nabywcy">Numer VAT UE nabywcy (z prefiksem kraju)</label>
+    <input type="text" id="c_nr_nabywcy" name="nr_vat_nabywcy" required>
+    <label for="c_nr_wlasny">Numer VAT UE podatnika w kraju magazynu</label>
+    <input type="text" id="c_nr_wlasny" name="nr_vat_wlasny" required>
+    <label for="c_data_wysylki">Dzień wysyłki</label>
+    <input type="date" id="c_data_wysylki" name="data_wysylki" required>
+    <label for="c_data_wprowadzenia">Dzień wprowadzenia do magazynu (start terminu)</label>
+    <input type="date" id="c_data_wprowadzenia" name="data_wprowadzenia" required>
+    <label for="c_wartosc">Cena nabycia albo koszt wytworzenia bez VAT w zł</label>
+    <input type="text" id="c_wartosc" name="wartosc" inputmode="decimal" required>
+    <button type="submit">Zapisz wysyłkę</button>
+  </form>
+  <div id="wynik-call-off" aria-live="polite"></div>
+
+  <h3>Otwarte wysyłki call-off</h3>
+  {% if otwarte_call_off %}
+  <table class="tabela" id="tabela-otwartych-wysylek">
+    <thead><tr><th scope="col">Numer</th><th scope="col">Nabywca</th><th scope="col">Numer VAT UE nabywcy</th><th scope="col" class="liczba">Pozostało w zł</th><th scope="col">Termin przejęcia</th><th scope="col">WDT z art. 13 ust. 3 dnia</th></tr></thead>
+    <tbody>
+    {% for w in otwarte_call_off %}
+      <tr>
+        <td data-label="Numer">{{ w.id }}</td>
+        <td data-label="Nabywca">{{ w.nazwa_nabywcy }}</td>
+        <td data-label="Numer VAT UE nabywcy">{{ w.nr_vat_nabywcy }}</td>
+        <td data-label="Pozostało w zł" class="liczba">{{ w.pozostalo }}</td>
+        <td data-label="Termin przejęcia">{{ w.termin }}</td>
+        <td data-label="WDT dnia">{{ w.konwersja }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Brak otwartych wysyłek call-off.</p>
+  {% endif %}
+
+  <h3>Przejęcie albo rozliczenie wysyłki</h3>
+  <form method="post" action="/faktury-zakup/call-off/przejecie" hx-post="/faktury-zakup/call-off/przejecie" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_przejecie }}">
+    <label for="cp_id">Numer wysyłki</label>
+    <input type="text" id="cp_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cp_data">Dzień przejęcia</label>
+    <input type="date" id="cp_data" name="data" required>
+    <label for="cp_wartosc">Część wartości przejęta w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cp_wartosc" name="wartosc" inputmode="decimal">
+    <button type="submit">Zapisz przejęcie</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/powrot" hx-post="/faktury-zakup/call-off/powrot" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_powrot }}">
+    <label for="cw_id">Numer wysyłki</label>
+    <input type="text" id="cw_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cw_data">Dzień powrotu do Polski</label>
+    <input type="date" id="cw_data" name="data" required>
+    <label for="cw_wartosc">Część wartości, która wróciła, w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cw_wartosc" name="wartosc" inputmode="decimal">
+    <button type="submit">Zapisz powrót towaru</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/ustanie" hx-post="/faktury-zakup/call-off/ustanie" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_ustanie }}">
+    <label for="cu_id">Numer wysyłki</label>
+    <input type="text" id="cu_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cu_data">Dzień zdarzenia przed terminem</label>
+    <input type="date" id="cu_data" name="data" required>
+    <label for="cu_powod">Powód (zbycie, dalsza-wysylka, utrata)</label>
+    <input type="text" id="cu_powod" name="powod" required>
+    <label for="cu_wartosc">Część towaru, której dotyczy, w zł (puste: cała pozostała wartość)</label>
+    <input type="text" id="cu_wartosc" name="wartosc" inputmode="decimal">
+    <button type="submit">Zapisz ustanie warunków (WDT)</button>
+  </form>
+  <form method="post" action="/faktury-zakup/call-off/rozlicz" hx-post="/faktury-zakup/call-off/rozlicz" hx-target="#wynik-call-off-akcja">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_call_off_rozlicz }}">
+    <label for="cr_id">Numer wysyłki po terminie</label>
+    <input type="text" id="cr_id" name="call_off_id" inputmode="numeric" required>
+    <label for="cr_dzien">Dzień rozliczenia (po terminie)</label>
+    <input type="date" id="cr_dzien" name="na_dzien" required>
+    <button type="submit">Rozlicz wysyłkę</button>
+  </form>
+  <div id="wynik-call-off-akcja" aria-live="polite"></div>
+</section>
 {% endblock %}

@@ -29,6 +29,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -270,12 +271,22 @@ class DaneOkresuJPK:
         return sum((w.kwoty.get("k_30", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
 
     @property
+    def k_31(self) -> Decimal:
+        return sum((w.kwoty.get("k_31", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
+
+    @property
+    def k_32(self) -> Decimal:
+        return sum((w.kwoty.get("k_32", _ZERO) for w in self._sprzedaz_w_deklaracji), _ZERO)
+
+    @property
     def podatek_nalezny(self) -> Decimal:
         """SprzedazCtrl/PodatekNalezny — "suma kwot z K_16, K_18, K_20, K_24,
         K_26, K_28, K_30, K_32, K_33 i K_34 pomniejszona o kwotę z K_35, K_36 i
-        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30 (WNT i import art. 33a,
-        import usług), reszta zawsze 0."""
-        return self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30
+        K_360" — u nas K_16+K_18+K_20+K_24+K_26+K_28+K_30+K_32 (WNT, import art. 33a,
+        import usług i dostawa z art. 17 ust. 1 pkt 5), reszta zawsze 0."""
+        return (
+            self.k_16 + self.k_18 + self.k_20 + self.k_24 + self.k_26 + self.k_28 + self.k_30 + self.k_32
+        )
 
     # --- Zakup ---
 
@@ -370,13 +381,14 @@ class DaneOkresuJPK:
         P_13, P_15, P_17, P_19, P_21, P_22, P_23, P_25, P_27, P_29, P_31"
         — u nas P_10(=k_10)+P_11(=k_11)+P_13(=k_13)+P_15(=k_15)+P_17(=k_17)
         +P_19(=k_19)+P_21(=k_21)+P_22(=k_22)+P_23(=k_23)+P_25(=k_25)+P_27(=k_27)
-        +P_29(=k_29) (import usług), reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_29(=k_29) (import usług) i P_31(=k_31) (dostawa z art. 17 ust. 1 pkt 5), reszta zawsze 0.
+        Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
                     self.k_10, self.k_11, self.k_13, self.k_15, self.k_17, self.k_19,
-                    self.k_21, self.k_22, self.k_23, self.k_25, self.k_27, self.k_29,
+                    self.k_21, self.k_22, self.k_23, self.k_25, self.k_27, self.k_29, self.k_31,
                 )
             ),
             _ZERO,
@@ -387,12 +399,12 @@ class DaneOkresuJPK:
         """"Łączna wysokość podatku należnego. Suma kwot z P_16, P_18, P_20,
         [...] pomniejszona o kwotę z P_35, P_36 i P_360" — u nas suma
         P_16(=k_16)+P_18(=k_18)+P_20(=k_20)+P_24(=k_24)+P_26(=k_26)+P_28(=k_28)
-        +P_30(=k_30)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
+        +P_30(=k_30)+P_32(=k_32)+P_33, reszta zawsze 0. Każde pole w pełnych złotych."""
         return sum(
             (
                 pole_deklaracji(k)
                 for k in (
-                    self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30,
+                    self.k_16, self.k_18, self.k_20, self.k_24, self.k_26, self.k_28, self.k_30, self.k_32,
                     self.p_33_spis_zaprzestania,
                 )
             ),
@@ -531,6 +543,7 @@ _KOLUMNY_SPRZEDAZ_K = (
     "k_21", "k_22",
 )
 _KOLUMNY_IMPORT_USLUG_K = ("k_27", "k_28", "k_29", "k_30")
+_KOLUMNY_ART17_K = ("k_31", "k_32")
 _KOLUMNY_WEWNETRZNE_K = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
 _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
@@ -639,6 +652,9 @@ def zbierz(
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
     conn.row_factory = sqlite3.Row
+    # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
+    # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
+    rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)
 
     # Kod kraju nabywcy i rodzaj identyfikatora są na fakturze, nie w rejestrze.
     # WDT i eksport wchodzą tu przez `rejestr_vat.nabycie.wywoz_do_okresu`: oba w miesiącu
@@ -711,6 +727,32 @@ def zbierz(
             )
         )
 
+    # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
+    # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
+    wiersze_art17 = conn.execute(
+        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? ORDER BY faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    for w in wiersze_art17:
+        kwoty = {k: _dec(w[k]) for k in _KOLUMNY_ART17_K if w[k] is not None}
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta=w["nr_kontrahenta"],
+                nazwa_kontrahenta=w["nazwa_kontrahenta"],
+                dowod_sprzedazy=w["dowod_sprzedazy"],
+                data_wystawienia=w["data_wystawienia"],
+                data_sprzedazy=w["data_sprzedazy"],
+                nr_ksef=None,
+                typ_dokumentu=None,
+                gtu=(),
+                tp=False,
+                kwoty=kwoty,
+                kod_kraju_tin=w["kod_kraju_tin"],
+                bfk=True,
+            )
+        )
+
     # Dokumenty wewnętrzne (art. 7 ust. 2, art. 8 ust. 2 ustawy o VAT): dowód bez
     # faktury, więc BFK i TypDokumentu WEW. Dokument bez kwot (VAT nie powstał) nie
     # wchodzi do ewidencji.
@@ -738,6 +780,59 @@ def zbierz(
                 znacznik="DI",
             )
         )
+
+    # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
+    # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
+    zakup_przemieszczen: list[WierszZakupu] = []
+    for p in conn.execute(
+        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        (okres,),
+    ).fetchall():
+        nazwa = (
+            f"Przemieszczenie własnego towaru do {p['kraj']}"
+            if p["rodzaj"] == "wdt"
+            else f"Przemieszczenie własnego towaru z {p['kraj']}"
+        )
+        kwoty_sprzedazy = (
+            {"k_21": _dec(p["k_21"])}
+            if p["rodzaj"] == "wdt"
+            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
+        )
+        sprzedaz.append(
+            WierszSprzedazy(
+                lp=len(sprzedaz) + 1,
+                nr_kontrahenta="BRAK",
+                nazwa_kontrahenta=nazwa,
+                dowod_sprzedazy=p["dowod_sprzedazy"],
+                data_wystawienia=p["data_przemieszczenia"],
+                data_sprzedazy=None,
+                nr_ksef=None,
+                typ_dokumentu="WEW",
+                gtu=(),
+                tp=False,
+                kwoty=kwoty_sprzedazy,
+                kod_kraju_tin=p["kraj"] if p["rodzaj"] == "wnt" else None,
+                bfk=True,
+            )
+        )
+        if p["rodzaj"] == "wnt" and p["prawo_do_odliczenia"] == "pelne":
+            zakup_przemieszczen.append(
+                WierszZakupu(
+                    lp=0,
+                    nr_dostawcy="BRAK",
+                    nazwa_dostawcy=nazwa,
+                    dowod_zakupu=p["dowod_sprzedazy"],
+                    data_zakupu=p["data_przemieszczenia"],
+                    data_wplywu=None,
+                    nr_ksef=None,
+                    dokument_zakupu="WEW",
+                    imp=False,
+                    srodek_trwaly=False,
+                    kwoty={"k_42": _dec(p["k_42"]), "k_43": _dec(p["k_43"])},
+                    kod_kraju_tin=p["kraj"],
+                    bfk=True,
+                )
+            )
 
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
     # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
@@ -803,7 +898,10 @@ def zbierz(
         "ORDER BY r.faktura_zakupu_id",
         (okres, json.dumps(sorted(korekty.dopisane))),
     ).fetchall()
-    zakup = []
+    zakup: list[WierszZakupu] = []
+    # Wiersze zakupu z WNT przemieszczenia otwierają ewidencję zakupu; lp nadaje się po kolei.
+    for wiersz in zakup_przemieszczen:
+        zakup.append(replace(wiersz, lp=len(zakup) + 1))
     wiersze_zakup = [w for w in wiersze_zakup if w["faktura_zakupu_id"] not in korekty.wykluczone]
     # Import usług zapisany przed wyborem prawa do odliczenia (migracja 0216) ma wiersz zakupu z dawnym
     # pełnym odliczeniem. Program tego prawa nie zgaduje, więc JPK za okres, w którym ten wiersz wchodzi, odmawia.
@@ -824,11 +922,12 @@ def zbierz(
                 f"--faktura {fid} --odliczenie pelne|pojazd-50|proporcja-art90|brak.",
                 kod="rejestr_vat.import_uslug_bez_odliczenia",
             )
-    for lp, w in enumerate(wiersze_zakup, start=1):
+    # Numer LpZakupu ciągły z wierszami WNT przemieszczenia wyżej, a nie od nowa (JPK_V7M: unikalny LpZakupu).
+    for w in wiersze_zakup:
         kwoty = _kwoty_zakupu(w)
         zakup.append(
             WierszZakupu(
-                lp=lp,
+                lp=len(zakup) + 1,
                 nr_dostawcy=w["nr_dostawcy"],
                 nazwa_dostawcy=w["nazwa_dostawcy"],
                 dowod_zakupu=w["dowod_zakupu"],

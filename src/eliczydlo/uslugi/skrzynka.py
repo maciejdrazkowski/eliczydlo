@@ -164,6 +164,7 @@ from eliczydlo.place import zfss as place_zfss
 from eliczydlo.zus.kedu import termin_wyrejestrowania
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 
 __all__ = [
     "Kategoria",
@@ -4212,6 +4213,35 @@ def _kwartal_daty(dzien: date) -> int:
     return (dzien.month - 1) // 3 + 1
 
 
+def _pozycje_call_off(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wysyłki do magazynu call-off, których termin przejęcia minął bez przejęcia. Od dnia następnego
+    towar jest WDT z art. 13 ust. 3 (art. 13l), więc trzeba go rozliczyć przed JPK za ten okres."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"call-off-po-terminie:{w.id}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"Magazyn call-off do {w.nr_vat_nabywcy}: termin przejęcia minął",
+            zdanie=(
+                f"Nabywca nie przejął towaru z magazynu do {w.termin.isoformat()} (art. 13i ustawy o VAT). "
+                f"Od {w.konwersja.isoformat()} pozostała wartość wysyłki jest WDT z art. 13 ust. 3 (art. 13l): "
+                f"{w.pozostalo} zł."
+            ),
+            termin=w.konwersja,
+            termin_tekst=w.konwersja.strftime("%d.%m.%Y"),
+            zrodlo="VAT",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                f"Jeśli towar wrócił albo warunki ustąły, wpisz to z datą w terminie: `rejestr-vat call-off powrot` "
+                "albo `rejestr-vat call-off ustanie`, z `--wartosc` przy części towaru. Resztę rozlicz poleceniem "
+                f"`rejestr-vat call-off rozlicz --id {w.id}`: powstanie dokument WEW z WDT. Bez tego JPK i VAT-UE "
+                "za ten okres nie powstaną."
+            ),
+        )
+        for w in rv_przemieszczenia.przeterminowane(conn, dzisiaj)
+    )
+
+
 def _pozycje_limitu_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5853,6 +5883,7 @@ def skrzynka_pracy(
         ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
+        ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),
         ("Ulga 90 dni", lambda: _pozycje_ulgi_90_dni(cfg, conn, dzisiaj)),
         ("Próg skali", lambda: _pozycje_progu_skali(cfg, conn, dzisiaj)),
         ("Forma opodatkowania", lambda: _pozycje_formy_opodatkowania(cfg, conn, dzisiaj)),

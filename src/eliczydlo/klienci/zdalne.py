@@ -123,6 +123,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         # Czysta funkcja: zamienia pole GTU z formularza faktury na kody, bez bazy i bez zapisu.
         "kody_gtu_z_formularza",
         "pozycje_wywozu_ue",
+        # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
+        "otwarte_call_off",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
         "stan_oss",
         "wydruk_viu_do",
@@ -346,6 +348,12 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
     "anuluj_dokument_wewnetrzny",
+    "zapisz_przemieszczenie",
+    "zapisz_call_off",
+    "przejecie_call_off",
+    "powrot_call_off",
+    "ustanie_call_off",
+    "rozlicz_call_off",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",

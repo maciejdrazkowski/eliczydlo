@@ -115,6 +115,12 @@ MAPA: dict[str, Wpis] = {
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "anuluj_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
+    "zapisz_przemieszczenie": Wpis("faktury_zakup", "2"),
+    "zapisz_call_off": Wpis("faktury_zakup", "2"),
+    "przejecie_call_off": Wpis("faktury_zakup", "2"),
+    "rozlicz_call_off": Wpis("faktury_zakup", "2"),
+    "powrot_call_off": Wpis("faktury_zakup", "2"),
+    "ustanie_call_off": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Usunięcie błędnego raportu kasy (RO): okno, strona i CLI wołają tę samą funkcję.
     "usun_raport_kasy": Wpis("faktury_sprzedaz", "2"),

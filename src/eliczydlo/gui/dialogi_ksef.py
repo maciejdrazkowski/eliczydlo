@@ -75,6 +75,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu
 from eliczydlo.ksef.widok import WierszFakturyZakupu
 from eliczydlo.kursy.nbp import WynikKursu
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi.ustawienia import ostrzezenie_zmiany_srodowiska
 
 #: (kod kolumny KPIR, etykieta) — te same cztery kody co
@@ -692,6 +693,9 @@ class ParametryZakupuZagranicznego(TypedDict):
     vat_do_kosztow: bool | None
     odliczenie: str | None
     opis: str | None
+    towar_art17: bool
+    stawka_vat: str | None
+    oswiadczenie_art17: bool | None
 
 
 def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -800,6 +804,195 @@ class DokumentWewnetrznyDialog(QDialog):
             "ilosc": self._ilosc.text().strip(),
             "odliczenie": self._odliczenie.currentData(),
             "ewidencja": self._ewidencja.currentData(),
+        }
+
+
+class PrzemieszczenieDialog(QDialog):
+    """Zbiera dane przemieszczenia własnego towaru bez faktury (WDT z art. 13 ust. 3, WNT z art. 11
+    ust. 1, wyłączenie z art. 13 ust. 4) PRZED wywołaniem `polecenia.zapisz_przemieszczenie`, czyli tej
+    samej funkcji co CLI i strona (reguła 4). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Przemieszczenie towaru (VAT bez faktury)")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Wysyłka do innego państwa UE (WDT, art. 13 ust. 3), powrót (WNT, art. 11 ust. 1) "
+                "albo przemieszczenie bez WDT (art. 13 ust. 4). Dokument dostaje numer WEW."
+            )
+        )
+        formularz = QFormLayout()
+        self._rodzaj = _lista_wyboru(
+            [
+                ("", "— wybierz —"),
+                ("wdt", "Wysyłka do innego państwa UE (WDT, art. 13 ust. 3)"),
+                ("wnt", "Powrót z innego państwa UE (WNT, art. 11 ust. 1)"),
+                ("wylaczenie", "Przemieszczenie bez WDT, np. do naprawy (art. 13 ust. 4)"),
+            ]
+        )
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD: dzień przemieszczenia")
+        self._kraj = QLineEdit()
+        self._kraj.setPlaceholderText("kod ISO państwa UE, np. DE")
+        self._nr_vat_ue = QLineEdit()
+        self._nr_vat_ue.setPlaceholderText("numer VAT UE podatnika w tym państwie (WDT, WNT)")
+        self._wartosc = QLineEdit()
+        self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        self._stawka = _lista_wyboru(
+            [("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")]
+        )
+        self._odliczenie = _lista_wyboru(
+            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
+        )
+        self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
+        self._data_powrotu = QLineEdit()
+        self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
+        formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
+        formularz.addRow("Dzień przemieszczenia", self._data)
+        formularz.addRow("Kraj UE", self._kraj)
+        formularz.addRow("Numer VAT UE w tym państwie", self._nr_vat_ue)
+        formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Stawka krajowa (tylko WNT)", self._stawka)
+        formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
+        formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
+        formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz przemieszczenie")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_przemieszczenie`."""
+        return {
+            "rodzaj": self._rodzaj.currentData(),
+            "data": self._data.text().strip(),
+            "kraj": self._kraj.text().strip(),
+            "nr_vat_ue": self._nr_vat_ue.text().strip(),
+            "wartosc": self._wartosc.text(),
+            "stawka": self._stawka.currentData(),
+            "odliczenie": self._odliczenie.currentData(),
+            "punkt": self._punkt.currentData(),
+            "data_powrotu": self._data_powrotu.text().strip(),
+        }
+
+
+class CallOffZdarzenieDialog(QDialog):
+    """Zdarzenie wysyłki call-off PRZED wywołaniem tej samej funkcji co CLI i strona (reguła 4):
+    przejęcie (art. 13i), powrót towaru (art. 13l ust. 2), ustanie warunków przed terminem (art. 13k) albo
+    rozliczenie po terminie (art. 13l ust. 1). Żadne pole nie ma wartości domyślnej (reguła 5)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zdarzenie wysyłki call-off")
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie, powrót i ustanie mogą dotyczyć "
+                "części wartości; reszta wysyłki zostaje otwarta."
+            )
+        )
+        formularz = QFormLayout()
+        self._rodzaj = QComboBox()
+        self._rodzaj.addItem("— wybierz —", "")
+        self._rodzaj.addItem("Przejęcie towaru przez nabywcę (art. 13i)", "przejecie")
+        self._rodzaj.addItem("Powrót towaru do Polski, w ewidencji (art. 13l ust. 2)", "powrot")
+        self._rodzaj.addItem("Ustanie warunków przed terminem (art. 13k)", "ustanie")
+        self._rodzaj.addItem("Rozliczenie po terminie bez przejęcia (art. 13l ust. 1)", "rozlicz")
+        formularz.addRow("Zdarzenie", self._rodzaj)
+        self._id = QLineEdit()
+        formularz.addRow("Numer wysyłki", self._id)
+        self._data = QLineEdit()
+        self._data.setPlaceholderText("RRRR-MM-DD")
+        formularz.addRow("Dzień zdarzenia", self._data)
+        self._wartosc = QLineEdit()
+        self._wartosc.setPlaceholderText("puste: cała pozostała wartość")
+        formularz.addRow("Część wartości w zł (przejęcie, powrót, ustanie)", self._wartosc)
+        self._powod = QComboBox()
+        self._powod.addItem("— wybierz —", "")
+        self._powod.addItem("zbycie innemu podmiotowi (art. 13k ust. 2)", "zbycie")
+        self._powod.addItem("dalsza wysyłka (art. 13k ust. 3)", "dalsza-wysylka")
+        self._powod.addItem("utrata, kradzież albo zniszczenie (art. 13k ust. 4)", "utrata")
+        formularz.addRow("Powód ustania (tylko ustanie)", self._powod)
+        uklad.addLayout(formularz)
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz zdarzenie")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza: wybór rodzaju zdarzenia i pola w kształcie argumentów poleceń wysyłki."""
+        return {
+            "rodzaj": self._rodzaj.currentData(),
+            "id": self._id.text().strip(),
+            "data": self._data.text().strip(),
+            "wartosc": self._wartosc.text().strip(),
+            "powod": self._powod.currentData(),
+        }
+
+
+class CallOffDialog(QDialog):
+    """Zbiera dane wysyłki do magazynu call-off z Polski (art. 13h) PRZED wywołaniem
+    `polecenia.zapisz_call_off`, czyli tej samej funkcji co CLI i strona (reguła 4)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Magazyn call-off wysłany z Polski")
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(
+            QLabel(
+                "Wysyłka do magazynu w innym państwie UE. Termin przejęcia to 12 miesięcy od "
+                "wprowadzenia do magazynu (art. 13i). Wysyłka dostaje numer ewidencji call-off."
+            )
+        )
+        formularz = QFormLayout()
+        self._nabywca = QLineEdit()
+        self._nabywca.setPlaceholderText("nazwa nabywcy, który przejmie towar")
+        self._nr_vat_nabywcy = QLineEdit()
+        self._nr_vat_nabywcy.setPlaceholderText("numer VAT UE nabywcy z prefiksem, np. DE987654321")
+        self._nr_vat_wlasny = QLineEdit()
+        self._nr_vat_wlasny.setPlaceholderText("numer VAT UE podatnika w kraju magazynu")
+        self._data_wysylki = QLineEdit()
+        self._data_wysylki.setPlaceholderText("RRRR-MM-DD: dzień wysyłki")
+        self._data_wprowadzenia = QLineEdit()
+        self._data_wprowadzenia.setPlaceholderText("RRRR-MM-DD: wprowadzenie do magazynu (start terminu)")
+        self._wartosc = QLineEdit()
+        self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        formularz.addRow("Nabywca", self._nabywca)
+        formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
+        formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
+        formularz.addRow("Dzień wysyłki", self._data_wysylki)
+        formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
+        formularz.addRow("Wartość bez VAT", self._wartosc)
+        uklad.addLayout(formularz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zapisz wysyłkę")
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, str]:
+        """Napisy z formularza w kształcie argumentów `polecenia.zapisz_call_off`."""
+        return {
+            "nazwa_nabywcy": self._nabywca.text().strip(),
+            "nr_vat_nabywcy": self._nr_vat_nabywcy.text().strip(),
+            "nr_vat_wlasny": self._nr_vat_wlasny.text().strip(),
+            "data_wysylki": self._data_wysylki.text().strip(),
+            "data_wprowadzenia": self._data_wprowadzenia.text().strip(),
+            "wartosc": self._wartosc.text(),
         }
 
 
@@ -962,6 +1155,16 @@ class ZakupZagranicznyDialog(QDialog):
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._odliczenie = _combo_odliczenia_importu()
         self._opis = QLineEdit()
+        self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
+        self._stawka = QComboBox()
+        self._stawka.addItem("— wybierz —", None)
+        for stawka in ("23", "8", "5"):
+            self._stawka.addItem(f"{stawka} %", stawka)
+        self._oswiadczenie = QCheckBox(
+            "Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), "
+            "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
+            "gazem, energią ani bonem"
+        )
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
@@ -986,6 +1189,9 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
+        formularz.addRow("", self._towar_art17)
+        formularz.addRow("Stawka VAT dostawy towaru (art. 17):", self._stawka)
+        formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -1036,6 +1242,10 @@ class ZakupZagranicznyDialog(QDialog):
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "odliczenie": self._odliczenie.currentData(),
             "opis": self._opis.text().strip() or None,
+            "towar_art17": self._towar_art17.isChecked(),
+            "stawka_vat": self._stawka.currentData(),
+            # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
+            "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
         }
 
     def kolumna_kosztu(self) -> str:

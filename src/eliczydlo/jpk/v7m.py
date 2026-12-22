@@ -65,11 +65,11 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 #: Kolejność K_xx w `SprzedazWiersz` — wprost jak w schemie (K_10, K_11, K_12,
 #: K_13, K_15/16, K_17/18, K_19/20, K_21, K_22, K_23..K_26 (WNT i import art. 33a),
-#: potem K_27..K_30). K_14 pominięte
+#: potem K_27..K_30, a na koniec K_31/K_32 dostawy z art. 17 ust. 1 pkt 5). K_14 pominięte
 #: — poza zakresem, patrz `jpk.dane`.
 _KOLEJNOSC_K_SPRZEDAZ = (
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
-    "k_21", "k_22", "k_23", "k_24", "k_25", "k_26", "k_27", "k_28", "k_29", "k_30",
+    "k_21", "k_22", "k_23", "k_24", "k_25", "k_26", "k_27", "k_28", "k_29", "k_30", "k_31", "k_32",
 )
 
 #: Kolumny korekt w `ZakupWiersz` po K_40 do K_43, w kolejności schemy.
@@ -255,7 +255,11 @@ def pozycje_szczegolowe(
     if kwoty.k_29 or kwoty.k_30:
         element(pozycje, "P_29", kwota_deklaracji(kwoty.k_29))
         element(pozycje, "P_30", kwota_deklaracji(kwoty.k_30))
-    # P_33 po P_30, przed P_37 (kolejność ze schemy). Pojawia się tylko w okresie zakończenia
+    # Dostawa z art. 17 ust. 1 pkt 5 (nabywca rozlicza VAT): P_31/P_32 po P_30, przed P_33 (kolejność ze schemy).
+    if kwoty.k_31 or kwoty.k_32:
+        element(pozycje, "P_31", kwota_deklaracji(kwoty.k_31))
+        element(pozycje, "P_32", kwota_deklaracji(kwoty.k_32))
+    # P_33 po P_32, przed P_37 (kolejność ze schemy). Pojawia się tylko w okresie zakończenia
     # działalności, gdy spis z natury niesie podatek należny (art. 14 ust. 5 ustawy o VAT).
     if kwoty.p_33_spis_zaprzestania:
         element(pozycje, "P_33", kwota_deklaracji(kwoty.p_33_spis_zaprzestania))
