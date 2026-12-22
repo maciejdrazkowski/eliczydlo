@@ -281,7 +281,7 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         ekran._przycisk_przelicz.click()
         # Rachunek ręczny: przychód 6000,00 zł, bez kosztów, bez wpłat zaliczek i składki,
         # więc dochód narastająco to 6000,00 zł, a PIT liniowy to 19% z 6000 = 1140,00 zł.
-        # 1140 > 1000 (PROG_WPLATY_ZALICZKI_PIT w podatki/obliczenia.py), więc zaliczka jest płatna w całości.
+        # Zaliczka miesięczna jest płatna w całości, silnik miesięczny nie stosuje progu z art. 44 ust. 15.
         oczekiwana_kwota = f"{formatuj_kwote(Decimal('1140.00'))} zł"
         qtbot.waitUntil(lambda: ekran._karta_pit._kwota.text() == oczekiwana_kwota, timeout=5000)
         assert ekran._etykieta_razem.text() != razem_przed
