@@ -152,7 +152,14 @@ def _uzupelnij_kolumne3(
         (faktura_id,),
     ).fetchone()
     if wpis is None:
-        return UzupelnienieKolumny3(brak_wpisu_kpir=True)
+        # Brak wpisu alarmuje tylko fakturę, którą `niezaksiegowane` uznaje za wymagającą wpisu KPiR. Ryczałt,
+        # zaliczka i faktura do paragonu wpisu nie mają z założenia, więc ich brak nie jest zaległym księgowaniem.
+        from eliczydlo.uslugi import faktury as uslugi_faktury
+
+        brak_wpisu = any(
+            f.faktura_id == faktura_id and f.brak_kpir for f in uslugi_faktury.niezaksiegowane(cfg, conn)
+        )
+        return UzupelnienieKolumny3(brak_wpisu_kpir=brak_wpisu)
     if wpis["kol3_nr_ksef"]:
         return UzupelnienieKolumny3(
             kpir_wpis_id=wpis["id"], kolumna_juz_wypelniona=wpis["kol3_nr_ksef"]

@@ -190,10 +190,19 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
     ),
+    ("eliczydlo.uslugi.faktury", "sprawdz_zaliczki_przed_numerem"): (
+        "odmowy ZAL i ROZ z formularza przed kolejką; tylko odczyt, bez numeru. Okno i strona wołają to przed "
+        "zleceniem, żeby odmowa wróciła do formularza. CLI `faktury zaliczka` i `faktury rozliczenie` dostają te same "
+        "odmowy w `wystaw`, przed rezerwacją numeru (`sprawdz_zaliczki_do_rozliczenia`, `sprawdz_tozsamosc_zaliczek`)"
+    ),
     ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wymagaj_terminu_roz"): (
+        "odmowa ROZ bez terminu przed kolejką na stronie (bez bazy i bez zapisu); CLI wystawia od razu przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, którego usługa woła tę samą funkcję"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.zwolnienie_vat", "korekty_kwartalu"): (
@@ -664,6 +673,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "zdarzenia_call_off"),
         (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
         (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
@@ -674,6 +684,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
+        (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
+        (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
         (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),

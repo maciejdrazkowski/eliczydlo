@@ -69,7 +69,8 @@ ZDANIE_ZATWIERDZENIA = (
 #: idzie pod symbolem zaliczki miesięcznej z wykazu (`CIT`), a nie pod
 #: `CIT-8`, który to zeznanie roczne. Składka zdrowotna
 #: idzie jako „DRA”, jak `symbol_formularza` pozycji składki: ZUS
-#: księguje wpłatę po rachunku składkowym, tytuł jest opisowy.
+#: księguje wpłatę po rachunku składkowym, tytuł jest opisowy. Zaliczka ryczałtu idzie pod symbolem PPE
+#: (`mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU`), a kwartalna z okresem RRKk, zob. `_tytul_kodu`.
 _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_VAT: podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY,
     wplaty.RODZAJ_ZALICZKA_CIT: podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT,
@@ -77,6 +78,7 @@ _SYMBOLE_RODZAJOW = {
     wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA: "DRA",
     wplaty.RODZAJ_ZALICZKA_PIT4: podatki_mikrorachunek.SYMBOL_PIT4R,
     wplaty.RODZAJ_ZALICZKA_PIT8AR: podatki_mikrorachunek.SYMBOL_PIT8AR,
+    wplaty.RODZAJ_ZALICZKA_RYCZALTU: podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU,
 }
 
 

@@ -6,6 +6,8 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from eliczydlo.konta import magazyn
@@ -151,3 +153,57 @@ def test_w_toku_nie_daje_nowego_tokenu_i_powtorka_nie_zapisuje(klient, csrf_sesj
     ponowne = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
     assert ponowne.status_code == 409
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+def _wycofaj(klient, csrf: str, *, czynnosc_id: str, potwierdzenie: str):
+    return klient.post(
+        "/czynnosci-cywilnoprawne/wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "czynnosc_id": czynnosc_id,
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+
+
+@pokrywa_mutacje("wycofaj_czynnosc_cywilnoprawna")
+def test_wycofanie_usuwa_wiersz_i_zostawia_slad_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'")
+
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id=str(numer), potwierdzenie=f"WYCOFAJ CZYNNOSC {numer}")
+
+    assert odp.status_code == 200
+    assert "Wycofano" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'") == przed + 1
+
+
+def test_wycofanie_bez_wymaganej_frazy_odmawia_i_nie_rusza_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id=str(numer), potwierdzenie="tak")
+
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 1
+
+
+def test_wycofanie_nieistniejacego_numeru_odmawia_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id="999", potwierdzenie="WYCOFAJ CZYNNOSC 999")
+
+    assert "Nie ma czynności o numerze 999" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'") == 0
+
+
+def test_zapis_z_data_z_przyszlosci_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    """Dziś 22.12.2026: zakup z 23.12.2026 jest odmawiany przed zapisem, bez wiersza i bez wpisu."""
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    monkeypatch.setattr(uslugi_czynnosci, "dzisiaj", lambda: date(2026, 12, 22))
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500", data="2026-12-23")
+
+    assert "jest po dniu dzisiejszym" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 0

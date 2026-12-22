@@ -32,7 +32,9 @@ from eliczydlo.uslugi import diagnostyka, harmonogram
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
-def _wygeneruj_p12(*, not_valid_after: datetime, haslo: bytes | None = None) -> bytes:
+def _wygeneruj_p12(
+    *, not_valid_after: datetime, haslo: bytes | None = None, od: datetime | None = None
+) -> bytes:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test KSeF")])
     cert = (
@@ -41,7 +43,7 @@ def _wygeneruj_p12(*, not_valid_after: datetime, haslo: bytes | None = None) -> 
         .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
+        .not_valid_before(od if od is not None else datetime.now(UTC) - timedelta(days=1))
         .not_valid_after(not_valid_after)
         .sign(key, hashes.SHA256())
     )
@@ -108,16 +110,48 @@ def test_stan_sekretow_brak_wszystkiego(cfg: Konfiguracja):
 def test_stan_sekretow_nie_niesie_pol_z_wartoscia_sekretu(cfg: Konfiguracja):
     """Kontrakt: „ŻADNEGO pola z wartością sekretu — to jest kontrakt,
     nie przeoczenie." Sprawdzone strukturalnie, nie tylko „jest puste"."""
-    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
-        _wygeneruj_p12(not_valid_after=datetime.now(UTC) + timedelta(days=10))
+    haslo_p12 = "HASLO-P12-TESTOWE-4471"
+    haslo_jawne = "JAWNE-HASLO-P12-8830"
+    dane_p12 = _wygeneruj_p12(
+        not_valid_after=datetime.now(UTC) + timedelta(days=10), haslo=haslo_p12.encode("ascii")
     )
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(dane_p12)
+    # Hasło do `ksef-test.p12` idzie pod `haslo_p12_test`; przynęta leży pod `haslo_p12_prod`, którego
+    # to środowisko nie czyta, więc nie może wyjść w stanie.
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        f'[ksef]\nhaslo_p12_test = "{haslo_p12}"\nhaslo_p12_prod = "{haslo_jawne}"\n', encoding="utf-8"
+    )
+    klucz, _certyfikat, _dodatkowe = pkcs12.load_key_and_certificates(dane_p12, haslo_p12.encode("ascii"))
+    pem_klucza = klucz.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode("ascii")
+    pierwsza_linia_klucza = pem_klucza.splitlines()[1]  # pierwsza linia treści Base64 klucza prywatnego
 
     stan = diagnostyka.stan_sekretow(cfg, "test")
 
+    # Zamknięta lista: nowe pole to świadoma zmiana tej listy, a nie ciche dopisanie sekretu.
+    dozwolone_pola = {
+        "certyfikat_obecny",
+        "certyfikat_srodowisko",
+        "certyfikat_wygasa_tekst",
+        "certyfikat_dni_do_wygasniecia",
+        "haslo_p12_zaszyfrowane",
+        "haslo_p12_format",
+        "przeniesienie_z_ukladu",
+        "niesprawdzono_w_procesie",
+        "offline_wygasa_tekst",
+    }
+    assert set(stan.__dataclass_fields__) == dozwolone_pola
     nazwy_pol = {pole for pole in stan.__dataclass_fields__}
     assert "cert_pem" not in nazwy_pol
     assert "klucz" not in nazwy_pol
     assert "token" not in nazwy_pol
+    # Wartości, nie tylko nazwy: hasło z `.p12`, hasło jawne z `secrets.toml` i treść klucza prywatnego.
+    jawny_tekst = repr(stan)
+    assert haslo_p12 not in jawny_tekst
+    assert haslo_jawne not in jawny_tekst
+    assert pierwsza_linia_klucza not in jawny_tekst
+    assert "BEGIN" not in jawny_tekst
 
 
 def test_stan_sekretow_liczy_dni_do_wygasniecia(cfg: Konfiguracja):
@@ -222,6 +256,30 @@ def test_nieudana_operacja_zamyka_sie_udanym_biegiem_tej_samej_operacji_na_tym_s
 
     otwarte = {w["operacja"] for w in diagnostyka.nieudane_operacje(conn)}
     assert otwarte == {"faktura_zaksiegowanie.nieudana", "kpir.zaksieguj.nieudana"}
+
+
+def test_porazka_ksiegowania_faktury_zamyka_sie_dokonczeniem_na_tym_samym_id(conn: sqlite3.Connection):
+    """Porażki księgowania i dekretacji faktury zapisują encja_id. Udane dokończenie zapisuje się pod swoją nazwą,
+    więc zamyka porażkę tej samej faktury. Trzecia porażka dekretacji (faktura 10) nie ma sukcesu i zostaje."""
+    wpisy = [
+        ("faktura_zaksiegowanie.nieudana", 5),
+        ("faktura_korygujaca_zaksiegowanie.nieudana", 7),
+        ("faktura_dekretacja.nieudana", 9),
+        ("faktura_dekretacja.nieudana", 10),
+        ("faktura_dokonczenie_ksiegowania", 5),
+        ("faktura_korygujaca_zaksiegowana", 7),
+        ("faktura_dokonczenie_dekretacji", 9),
+    ]
+    for operacja, encja_id in wpisy:
+        conn.execute(
+            "INSERT INTO dziennik_zdarzen (ts, operacja, encja, encja_id) "
+            "VALUES ('2026-08-27T09:00:00.000Z', ?, 'faktura_sprzedazy', ?)",
+            (operacja, encja_id),
+        )
+    conn.commit()
+
+    otwarte = [(w["operacja"], w["encja_id"]) for w in diagnostyka.nieudane_operacje(conn)]
+    assert otwarte == [("faktura_dekretacja.nieudana", 10)]
 
 
 def test_wersje_regul_zamknietych_rozroznia_null(conn: sqlite3.Connection):
@@ -501,3 +559,188 @@ def test_stan_systemu_izoluje_awarie_nieudanych_operacji(
     assert reguly_pozycja.status in ("ok", "uwaga")
     assert stan.zdarzenia_blad == ""
     assert stan.zdarzenia_24h == 1
+
+
+def _zapisz_certyfikat_za(cfg: Konfiguracja, dni: int) -> None:
+    """Certyfikat KSeF środowiska test, którego termin wypada `dni` dni od dziś (ujemne: już po terminie)."""
+    wygasa = datetime.combine(date.today() + timedelta(days=dni), time(12, 0), tzinfo=UTC)
+    (cfg.sekrety_katalog / "ksef-test.p12").write_bytes(
+        _wygeneruj_p12(not_valid_after=wygasa, od=wygasa - timedelta(days=365))
+    )
+
+
+def _pozycja_certyfikatu(cfg: Konfiguracja, conn: sqlite3.Connection) -> diagnostyka.PozycjaDiagnostyki:
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    return next(p for p in stan.pozycje if p.obszar == "Certyfikat")
+
+
+def test_certyfikat_po_terminie_jest_uwaga_z_data_wygasniecia(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Wygasły 5 dni temu certyfikat nie może mieć statusu „ok”: wysyłki KSeF padają."""
+    _zapisz_certyfikat_za(cfg, -5)
+
+    pozycja = _pozycja_certyfikatu(cfg, conn)
+
+    assert pozycja.status == "uwaga"
+    assert "wygasł" in pozycja.szczegoly
+    assert (date.today() - timedelta(days=5)).isoformat() in pozycja.szczegoly
+
+
+@pytest.mark.parametrize(("dni", "status"), [(0, "uwaga"), (30, "uwaga"), (31, "ok")])
+def test_certyfikat_ostrzega_od_progu_30_dni_wlacznie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dni: int, status: str
+):
+    """Próg jak w skrzynce: termin za 30 dni już ostrzega, za 31 jeszcze nie."""
+    _zapisz_certyfikat_za(cfg, dni)
+
+    assert _pozycja_certyfikatu(cfg, conn).status == status
+
+
+def _stan_certyfikatu(srodowisko: str, dni: int | None, *, niesprawdzono: bool = False) -> diagnostyka.StanSekretow:
+    obecny = not niesprawdzono
+    return diagnostyka.StanSekretow(
+        certyfikat_obecny=obecny,
+        certyfikat_srodowisko=srodowisko,
+        certyfikat_wygasa_tekst="2026-09-01" if obecny else "",
+        certyfikat_dni_do_wygasniecia=dni,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format=diagnostyka.FORMAT_HASLA_DPAPI,
+        niesprawdzono_w_procesie=niesprawdzono,
+    )
+
+
+def test_certyfikat_test_po_terminie_wskazuje_polecenie_wniosku_programu():
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("test", -5), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "python -m eliczydlo ksef certyfikat-wniosek" in pozycja.szczegoly
+
+
+def test_certyfikat_prod_po_terminie_nie_wskazuje_polecenia_ktore_odmawia():
+    """Program nie składa wniosku dla prod (`SRODOWISKA_WNIOSKU` to test i demo), więc polecenie
+    `ksef certyfikat-wniosek` dla prod zawsze odmawia. Zdanie dla prod ma wskazać aplikację KSeF."""
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("prod", -5), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "wygasł" in pozycja.szczegoly
+    assert "certyfikat-wniosek" not in pozycja.szczegoly
+    assert "w aplikacji KSeF" in pozycja.szczegoly
+    assert "ksef-prod.p12" in pozycja.szczegoly
+
+
+@pytest.mark.parametrize("dni", [0, 30])
+def test_certyfikat_prod_przed_terminem_nie_wskazuje_polecenia_ktore_odmawia(dni: int):
+    pozycja = diagnostyka._policz_pozycja_certyfikat(_stan_certyfikatu("prod", dni), sprawdzono_tekst="x")
+
+    assert pozycja.status == "uwaga"
+    assert "certyfikat-wniosek" not in pozycja.szczegoly
+    assert "przed tym dniem" in pozycja.szczegoly
+    assert "w aplikacji KSeF" in pozycja.szczegoly
+
+
+def test_certyfikat_w_poswiadczeniach_systemd_mowi_tylko_to_co_wiadomo():
+    """Certyfikat, którego ten proces nie widzi, nie jest dowodem, gdzie leży. Komunikat mówi, że nie
+    sprawdzono w tym procesie, i nie twierdzi, że leży w poświadczeniach workera."""
+    pozycja = diagnostyka._policz_pozycja_certyfikat(
+        _stan_certyfikatu("prod", None, niesprawdzono=True), sprawdzono_tekst="x"
+    )
+
+    assert pozycja.status == "uwaga"
+    assert "Nie sprawdzono w tym procesie" in pozycja.szczegoly
+    assert "workera" not in pozycja.szczegoly
+    assert "źródłem sekretów są poświadczenia systemd" in pozycja.szczegoly
+
+
+def test_incydent_pokazuje_komunikat_bledu_z_dane_po_nie_powod(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Przyczyna awarii jest w `dane_po.komunikat`, a `reason` to tylko po co uruchomiono polecenie."""
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja, dane_po, reason) VALUES (?, ?, ?, ?, ?)",
+        (
+            "2026-08-28T01:00:00.000Z",
+            "backup_wyslij.nieudana",
+            "backup",
+            '{"blad": "RuntimeError", "komunikat": "rclone: brak zdalnego gdrive"}',
+            "nocna kopia",
+        ),
+    )
+    conn.commit()
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.nieudane_operacje == (
+        "2026-08-28T01:00:00.000Z backup_wyslij.nieudana (backup) — rclone: brak zdalnego gdrive",
+    )
+
+
+def test_incydent_bez_czytelnego_komunikatu_pokazuje_sama_operacje(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja, dane_po) VALUES (?, ?, ?, ?)",
+        ("2026-08-28T01:00:00.000Z", "backup_wyslij.nieudana", "backup", "nie-json"),
+    )
+    conn.commit()
+
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+
+    assert stan.nieudane_operacje == ("2026-08-28T01:00:00.000Z backup_wyslij.nieudana (backup)",)
+
+
+def _pozycja_obszaru(
+    cfg: Konfiguracja, conn: sqlite3.Connection, obszar: str
+) -> diagnostyka.PozycjaDiagnostyki:
+    stan = diagnostyka.stan_systemu(
+        cfg, conn, teraz=datetime(2026, 8, 28, 12, 0, tzinfo=UTC), pytaj_system=False
+    )
+    return next(p for p in stan.pozycje if p.obszar == obszar)
+
+
+def test_migracje_bez_wpisu_w_schema_migrations_daja_uwaga_z_nazwa(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Baza bez wpisu o ostatniej migracji z katalogu: pozycja „Migracje” ma być „uwaga” i nazwać tę migrację."""
+    zalegla = db.dostepne_migracje()[-1].stem
+    conn.execute("DELETE FROM schema_migrations WHERE wersja = ?", (zalegla,))
+    conn.commit()
+
+    pozycja = _pozycja_obszaru(cfg, conn, "Migracje")
+
+    assert pozycja.status == "uwaga"
+    assert f"Zaległe migracje: 1 ({zalegla})" in pozycja.szczegoly
+
+
+def test_migracje_w_komplecie_daja_ok_bez_zaleglych(cfg: Konfiguracja, conn: sqlite3.Connection):
+    pozycja = _pozycja_obszaru(cfg, conn, "Migracje")
+
+    assert pozycja.status == "ok"
+    assert "Zaległe" not in pozycja.szczegoly
+
+
+@pytest.mark.parametrize(
+    ("koniec", "status"),
+    [
+        ("2026-08-27T07:00:00.000Z", "ok"),  # 1 dzień bez pobrania
+        ("2026-08-25T07:00:00.000Z", "ok"),  # 3 dni: jeszcze w progu ciszy
+        ("2026-08-24T07:00:00.000Z", "uwaga"),  # 4 dni: próg przekroczony
+        ("2026-08-20T07:00:00.000Z", "uwaga"),  # 8 dni
+    ],
+)
+def test_automat_ksef_uwaga_dopiero_po_progu_ciszy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, koniec: str, status: str
+):
+    """Próg ciszy pulla (`harmonogram.PROG_MILCZENIA_DNI`, 3 dni) rozstrzyga „ok” albo „uwaga”."""
+    _wstaw_zdarzenie(conn, koniec, "ksef_pull_koniec")
+
+    pozycja = _pozycja_obszaru(cfg, conn, "Automat KSeF")
+
+    assert pozycja.status == status
+    assert "Ostatnie udane pobranie z KSeF:" in pozycja.szczegoly

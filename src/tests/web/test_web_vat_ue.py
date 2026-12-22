@@ -7,13 +7,21 @@ odpowiedzi. Plik XML nie jest wysyłany nigdzie: test nie dotyka sieci.
 from __future__ import annotations
 
 import hashlib
+import re
+from datetime import date
+from pathlib import Path
 
 from eliczydlo.core import db
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.rejestr_vat import nabycie
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
 
 TOKEN = "token-vat-ue-0123456789abcdef"
+# Każde POST-owane polecenie ma własny token, żeby powtórka tokenu nie wyglądała na ponowienie.
+TOKEN_GENERUJ = "token-vat-ue-generuj-0123456789"
+TOKEN_ODNOTUJ = "token-vat-ue-odnotuj-0123456789"
+TOKEN_KOREKTA = "token-vat-ue-korekta-0123456789"
 
 
 def _wdt(conn, nr: int, *, data: str = "2026-09-15") -> int:
@@ -80,6 +88,70 @@ def test_generuj_bez_transakcji_nie_zapisuje_informacji(klient, konto, zegar, us
     assert liczba == 0, "odmowa nie może zostawić wiersza informacji"
 
 
+@pokrywa_mutacje("zapisz_vat_ue")
+def test_generuj_wdt_zapisuje_wybrany_rodzaj_i_plik_z_wpisem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Udana generacja: wiersz informacji niesie okres, rodzaj z formularza, skrót pliku i plik na dysku z tym
+    rodzajem w KodFormularza. Trasa przekazuje rodzaj z formularza; stała "VAT-UE" zamiast pola zapisałaby zwykłą
+    informację zamiast korekty, a żaden test strony tego dotąd nie wykrywał. Kwoty: DE WDT 1000,00 zł (VAT-UE), potem drugie 1000,00 zł: BYŁO 1000, JEST 2000."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=faktura_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+
+    klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_GENERUJ, "okres": "2026-09", "rodzaj": "VAT-UE"},
+    )
+    (wiersz,) = baza_ksiegowa.execute(
+        "SELECT rodzaj, sha256, sciezka_xml FROM vat_ue_informacja WHERE okres = '2026-09'"
+    ).fetchall()
+    rodzaj, sha, sciezka = wiersz
+    assert rodzaj == "VAT-UE"
+    plik = Path(sciezka).read_bytes()
+    assert hashlib.sha256(plik).hexdigest() == sha
+    assert re.search(rb"KodFormularza[^>]*>VAT-UE<", plik)
+
+    klient.post(
+        "/vat-ue/odnotuj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN_ODNOTUJ,
+            "okres": "2026-09",
+            "sha256": sha,
+            "zlozono": "2026-10-05",
+            "identyfikator": "",
+        },
+    )
+
+    drugi_id = _wdt(baza_ksiegowa, 2)
+    nabycie.zapisz_dowod(
+        baza_ksiegowa,
+        faktura_sprzedazy_id=drugi_id,
+        rodzaj="WDT",
+        data_otrzymania=date(2026, 10, 20),
+        dokument="CMR 2026",
+    )
+    baza_ksiegowa.commit()
+    klient.post(
+        "/vat-ue/generuj",
+        data={"csrf": csrf, "token_operacji": TOKEN_KOREKTA, "okres": "2026-09", "rodzaj": "VAT-UEK"},
+    )
+    wiersze = baza_ksiegowa.execute(
+        "SELECT rodzaj, sciezka_xml FROM vat_ue_informacja WHERE okres = '2026-09' ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wiersze] == ["VAT-UE", "VAT-UEK"]
+    xml_uek = Path(wiersze[1][1]).read_bytes()
+    assert re.search(rb"KodFormularza[^>]*>VAT-UEK<", xml_uek)
+    assert re.search(rb"P_DBc>1000<", xml_uek)
+    assert re.search(rb"P_DJc>2000<", xml_uek)
+
+
 @pokrywa_mutacje("odnotuj_zlozenie_vat_ue")
 def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     klient, konto, zegar, ustawienia, baza_ksiegowa, tmp_path
@@ -109,6 +181,60 @@ def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     zlozenie_id = baza_ksiegowa.execute("SELECT zlozenie_id FROM vat_ue_informacja").fetchone()[0]
     assert zlozenie_id is not None, "odnotowanie musi wiązać informację z wpisem rejestru złożeń"
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("wycofaj_nabycie_ue")
+def test_wycofanie_nabycia_ze_strony_zostawia_wpis_ze_sladem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    odp = klient.post(
+        "/vat-ue/nabycie-wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-vat-ue-wycofanie-0123456789",
+            "nabycie_id": "1",
+            "uzasadnienie": "zły numer VAT UE",
+        },
+    )
+    assert "Wycofano nabycie id=1 za 2026-09." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wycofane_dnia, wycofane_uzasadnienie FROM rejestr_vat_nabycie_towarow WHERE id = 1"
+    ).fetchone()
+    assert wiersz[0] is not None
+    assert wiersz[1] == "zły numer VAT UE"
+
+
+@pokrywa_mutacje("wycofaj_dowod_ue")
+def test_wycofanie_dowodu_ze_strony_zostawia_wpis_ze_sladem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    klient.post(
+        "/vat-ue/dowod-wdt",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "faktura_id": str(faktura_id),
+            "rodzaj": "WDT",
+            "data_otrzymania": "2026-10-20",
+            "dokument": "CMR 17/2026",
+        },
+    )
+    odp = klient.post(
+        "/vat-ue/dowod-wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-vat-ue-dowod-wycofanie-0123456789",
+            "faktura_id": str(faktura_id),
+            "uzasadnienie": "CMR z innej dostawy",
+        },
+    )
+    assert f"Wycofano dowód WDT faktury id={faktura_id}." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wycofane_dnia, wycofane_uzasadnienie FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz[0] is not None
+    assert wiersz[1] == "CMR z innej dostawy"
 
 
 def _pola_wnt(**zmiany: str) -> dict[str, str]:

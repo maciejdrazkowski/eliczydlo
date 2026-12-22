@@ -53,6 +53,8 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
+        # Ustanie wyłączenia zapisuje WDT w JPK_V7M i VAT-UE, więc jest w ZAPISY i w WYMAGAJA_POTWIERDZENIA.
+        "ustanie_wylaczenia",
         "ustaw_dane_samochodu",
         "dodaj_rachunek",
         "dodaj_strate",
@@ -159,6 +161,7 @@ ZAPISY_OKNA = frozenset(
         "usun_nieobecnosc_listy_plac",
         "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
+        "uzupelnij_dowod_dekretu",
     }
 )
 
@@ -325,10 +328,19 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 109
+    assert len(ZAPISY_OKNA) == 110
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+
+
+def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
+    # Serwer przyjmuje zapis tylko z listy `ZAPISY`, a z potwierdzeniem tylko z `WYMAGAJA_POTWIERDZENIA`.
+    # Brak którejkolwiek oznaczałby odmowę serwera albo zapis bez zgody, więc sprawdzamy obie.
+    assert "ustanie_wylaczenia" in ZAPISY
+    assert "ustanie_wylaczenia" in zdalne.WYMAGAJA_POTWIERDZENIA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_SERWERA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
 
 
 def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():

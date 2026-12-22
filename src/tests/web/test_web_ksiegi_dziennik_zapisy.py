@@ -10,10 +10,13 @@ w każdym teście: dla JDG strona odpowiada 404, co pokrywa osobny test ekranu.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
+from eliczydlo.ksiegi import dziennik
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN, wiersze, zasiej_ksiegi
 
@@ -93,6 +96,51 @@ def test_zaksieguj_niezbilansowany_dekret_odmawia_bez_zapisu(
     assert odp.status_code == 200
     assert "niezbilansowany" in odp.text
     assert _dekrety(ustawienia) == dekrety_przed
+
+
+@pokrywa_mutacje("uzupelnij_dowod_dekretu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_uzupelnienie_dowodu_zapisuje_pola_bez_zmiany_kwot_i_drugie_odmawia(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Ręcznie: dekret 100,00 zł (Wn 130, Ma 700) bez numeru dowodu, w otwartym okresie. Uzupełnienie daje
+    # numer FZ/77, typ zewnętrzny obcy i datę dowodu; kwoty zostają 100,00 zł, a drugie uzupełnienie odmawia.
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    start = date.fromisoformat(str(wiersze(ustawienia, "SELECT min(data_od) FROM okres_obrotowy")[0][0]))
+    operacja = start + timedelta(days=10)
+    dekret_id = dziennik.zaksieguj(
+        baza_ksiegowa,
+        data_operacji=operacja,
+        data_zaksiegowania=operacja,
+        opis="zakup bez dowodu",
+        pozycje=[
+            PozycjaDekretu("130", "Wn", Decimal("100.00")),
+            PozycjaDekretu("700", "Ma", Decimal("100.00")),
+        ],
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN_DRUGI,
+        "dekret": str(dekret_id),
+        "numer_dowodu": "FZ/77",
+        "data_dowodu_tekst": operacja.isoformat(),
+        "typ_dowodu": "zewnetrzny_obcy",
+    }
+
+    odp = klient.post(f"{ADRES}/dowod", data=dane)
+
+    assert odp.status_code == 200
+    assert "uzupełniony" in odp.text
+    assert wiersze(ustawienia, "SELECT numer_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)) == [
+        ("FZ/77", "zewnetrzny_obcy")
+    ]
+    assert wiersze(ustawienia, "SELECT numer_dowodu FROM dekret WHERE id = ?", (dekret_id,)) == [(None,)]
+    assert _zapisy_dekretu(ustawienia, dekret_id) == [("130", "Wn", "100.00"), ("700", "Ma", "100.00")]
+
+    ponownie = klient.post(f"{ADRES}/dowod", data={**dane, "token_operacji": TOKEN_TRZECI})
+    assert ponownie.status_code == 200
+    assert "już uzupełnienie" in ponownie.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM dekret_uzupelnienie_dowodu")[0][0] == 1
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])

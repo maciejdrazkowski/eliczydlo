@@ -19,6 +19,7 @@ warunek `z_arkusza != pozycja.wartosc` zamieniony na `False` → czerwony
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -266,6 +267,50 @@ def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar,
     assert odp.status_code == 200
     assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
     assert "Okno nie ma limitu pozycji." in odp.text
+
+
+def _csrf_formularza(klient, klasa: str) -> str:
+    """Pole `csrf` z formularza na stronie remanentów. Przeglądarka wysyła to, co jest w HTML formularza,
+    a nie token z sesji, więc test czyta pole z tego formularza."""
+    strona = klient.get(f"/remanenty?rok={ROK}")
+    assert strona.status_code == 200, strona.text
+    formularz = re.search(rf'<form [^>]*class="{klasa}">(.*?)</form>', strona.text, re.S)
+    assert formularz, f"brak formularza {klasa} na stronie remanentów"
+    pole = re.search(r'<input type="hidden" name="csrf" value="([^"]+)"', formularz.group(1))
+    assert pole, f"formularz {klasa} nie ma pola csrf"
+    return pole.group(1)
+
+
+@pokrywa_mutacje("zapisz_remanent_miesieczny", "wycofaj_remanent_miesieczny")
+def test_wycofanie_miesiecznego_wymaga_frazy_z_tym_miesiacem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Remanent czerwca zapisany stroną znika dopiero po frazie `WYCOFAJ REMANENT 2026-06`. Fraza z innym
+    miesiącem to 400 i wiersz zostaje."""
+    csrf = zaloguj(klient, zegar)
+    assert _zapisz(klient, csrf, SPIS, token=TOKEN + "p").status_code == 200  # początkowy: warunek miesięcznego
+    zapis = klient.post(
+        "/remanenty/miesieczny",
+        data={"rok": str(ROK), "miesiac": "2026-06", "wartosc": "50000",
+              "potwierdzenie": "ZAPISZ REMANENT MIESIECZNY",
+              "csrf": _csrf_formularza(klient, "remanent-miesieczny")},
+    )
+    assert zapis.status_code == 200, zapis.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 1
+
+    zle = klient.post(
+        "/remanenty/miesieczny/wycofanie",
+        data={"rok": str(ROK), "miesiac": "2026-06", "potwierdzenie": "WYCOFAJ REMANENT 2026-07",
+              "csrf": _csrf_formularza(klient, "remanent-miesieczny-wycofanie")},
+    )
+    assert zle.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 1
+
+    dobre = klient.post(
+        "/remanenty/miesieczny/wycofanie",
+        data={"rok": str(ROK), "miesiac": "2026-06", "potwierdzenie": "WYCOFAJ REMANENT 2026-06",
+              "csrf": _csrf_formularza(klient, "remanent-miesieczny-wycofanie")},
+    )
+    assert dobre.status_code == 200, dobre.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM remanent_miesieczny") == 0
 
 
 def test_wiersz_bez_nazwy_z_cena_odmawia_zamiast_znikac_z_remanentu():

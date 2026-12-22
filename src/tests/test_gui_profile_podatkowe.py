@@ -881,7 +881,7 @@ class _PytanieTakNie:
 
 def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkeypatch):
     """Art. 81b § 1 pkt 1 Ordynacji: wpis kontroli z okna zostaje w bazie i w tabeli ekranu."""
-    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.gui.screens import postepowania_podatkowe as ekran_postepowan
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -898,10 +898,10 @@ def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkey
         self._data_wszczecia.setText("2027-03-01")
         return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(ekran_profili._PostepowanieDialog, "exec", wypelnij_i_zatwierdz)
-    ekran = EkranProfilePodatkowe(cfg, watek)
+    monkeypatch.setattr(ekran_postepowan._PostepowanieDialog, "exec", wypelnij_i_zatwierdz)
+    ekran = ekran_postepowan.EkranPostepowanPodatkowych(cfg, watek)
     qtbot.addWidget(ekran)
-    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._przycisk_postepowanie.isEnabled(), timeout=5000)
     assert ekran._tabela_postepowan.isHidden()
 
     ekran._dodaj_postepowanie()
@@ -926,7 +926,7 @@ def test_okno_dodaje_kontrole_i_pokazuje_ja_w_tabeli(qtbot, watek_gotowy, monkey
     ],
 )
 def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monkeypatch, wybrany, rodzaj, oczekiwana):
-    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.gui.screens import postepowania_podatkowe as ekran_postepowan
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -944,12 +944,12 @@ def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monke
     )
     conn.close()
 
-    monkeypatch.setattr(ekran_profili, "QMessageBox", _PytanieTakNie)
+    monkeypatch.setattr(ekran_postepowan, "QMessageBox", _PytanieTakNie)
     monkeypatch.setattr(_PytanieTakNie, "wybrany", wybrany)
-    monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
-    ekran = EkranProfilePodatkowe(cfg, watek)
+    monkeypatch.setattr(ekran_postepowan.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
+    ekran = ekran_postepowan.EkranPostepowanPodatkowych(cfg, watek)
     qtbot.addWidget(ekran)
-    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._przycisk_postepowanie.isEnabled(), timeout=5000)
     qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
     assert not ekran._przycisk_zakoncz_postepowanie.isEnabled()
 
@@ -965,7 +965,7 @@ def test_okno_konczy_wpis_i_zapisuje_date_zakonczenia(qtbot, watek_gotowy, monke
 
 def test_okno_wpisuje_doreczenie_119g_tylko_dla_wpisu_bez_daty(qtbot, watek_gotowy, monkeypatch):
     """Art. 81b § 1a: przycisk doręczenia działa dla wpisu 119g bez daty i zapisuje ją przez tę samą usługę co CLI."""
-    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.gui.screens import postepowania_podatkowe as ekran_postepowan
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -983,10 +983,10 @@ def test_okno_wpisuje_doreczenie_119g_tylko_dla_wpisu_bez_daty(qtbot, watek_goto
     )
     conn.close()
 
-    monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-03-10", True))
-    ekran = EkranProfilePodatkowe(cfg, watek)
+    monkeypatch.setattr(ekran_postepowan.QInputDialog, "getText", lambda *_a, **_k: ("2027-03-10", True))
+    ekran = ekran_postepowan.EkranPostepowanPodatkowych(cfg, watek)
     qtbot.addWidget(ekran)
-    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._przycisk_postepowanie.isEnabled(), timeout=5000)
     qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
     assert not ekran._przycisk_doreczenie_postepowania.isEnabled()
 
@@ -1164,7 +1164,7 @@ def test_zaplanuj_zmiane_przekazuje_odpowiedzi_sposobu_zaliczek_posrednika_i_wpl
 
 def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypatch):
     """Anuluj w pytaniu o decyzję nie zamyka wpisu: data zakończenia zostaje pusta."""
-    from eliczydlo.gui.screens import profile_podatkowe as ekran_profili
+    from eliczydlo.gui.screens import postepowania_podatkowe as ekran_postepowan
     from eliczydlo.uslugi import postepowania as uslugi_postepowania
 
     cfg, watek, sciezka_bazy = watek_gotowy
@@ -1182,12 +1182,12 @@ def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypat
     )
     conn.close()
 
-    monkeypatch.setattr(ekran_profili, "QMessageBox", _PytanieTakNie)
+    monkeypatch.setattr(ekran_postepowan, "QMessageBox", _PytanieTakNie)
     monkeypatch.setattr(_PytanieTakNie, "wybrany", "Anuluj")
-    monkeypatch.setattr(ekran_profili.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
-    ekran = EkranProfilePodatkowe(cfg, watek)
+    monkeypatch.setattr(ekran_postepowan.QInputDialog, "getText", lambda *_a, **_k: ("2027-04-30", True))
+    ekran = ekran_postepowan.EkranPostepowanPodatkowych(cfg, watek)
     qtbot.addWidget(ekran)
-    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._przycisk_postepowanie.isEnabled(), timeout=5000)
     qtbot.waitUntil(lambda: ekran._tabela_postepowan.rowCount() == 1, timeout=5000)
     ekran._tabela_postepowan.selectRow(0)
     ekran._zakoncz_postepowanie()

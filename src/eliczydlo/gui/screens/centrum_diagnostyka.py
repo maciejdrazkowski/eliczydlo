@@ -322,6 +322,11 @@ class EkranCentrumDiagnostyka(QWidget):
                     f"{sekrety.certyfikat_wygasa_tekst} "
                     f"(za {sekrety.certyfikat_dni_do_wygasniecia} dni)."
                 )
+            elif sekrety.niesprawdzono_w_procesie:
+                self._kafel_certyfikat.setText(
+                    f"Certyfikat KSeF ({sekrety.certyfikat_srodowisko}): nie sprawdzono w tym procesie, "
+                    "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
+                )
             else:
                 self._kafel_certyfikat.setText(
                     f"Certyfikat KSeF: nie znaleziono dla środowiska "

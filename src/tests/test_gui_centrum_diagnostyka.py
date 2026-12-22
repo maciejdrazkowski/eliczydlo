@@ -127,6 +127,35 @@ def test_kafel_hasla_mowi_czym_zaszyfrowano_jak_strona(
     assert ekran._kafel_haslo.text() == f"Format zapisu hasła .p12: zaszyfrowane ({format_hasla})."
 
 
+def test_kafel_certyfikatu_w_poswiadczeniach_systemd_mowi_tylko_to_co_wiadomo(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Certyfikat w poświadczeniach systemd nie jest widoczny w tym procesie. Kafel pisze, że nie sprawdzono,
+    i nie twierdzi, że certyfikat leży w poświadczeniach workera (tego program nie sprawdził)."""
+    cfg, watek = watek_gotowy
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=False,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="",
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format="systemd-credentials",
+        niesprawdzono_w_procesie=True,
+    )
+    monkeypatch.setattr(uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+    ekran = EkranCentrumDiagnostyka(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
+        ekran._przycisk_test.click()
+
+    assert ekran._kafel_certyfikat.text() == (
+        "Certyfikat KSeF (test): nie sprawdzono w tym procesie, "
+        "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
+    )
+    assert "workera" not in ekran._kafel_certyfikat.text()
+
+
 def test_awaria_sprawdzenia_sekretow_nie_udaje_ze_nic_nie_znaleziono(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):

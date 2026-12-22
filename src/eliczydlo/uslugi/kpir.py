@@ -149,14 +149,10 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
     if koniec is not None and data > koniec:
+        wpis = podatki_cit.wpis_przeksztalcenia(conn) if cfg.rodzaj_ksiegi == "kpir" else None
+        przeksztalcenie = None if wpis is None else wpis - timedelta(days=1)
         zrodlo = (
             "dnia przed wpisem przekształcenia w spółkę"
             if przeksztalcenie is not None and koniec == przeksztalcenie
@@ -541,28 +537,40 @@ def _prawo_zakupu(
     faktura_zakupu_id: int,
     odliczenie: PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
-) -> tuple[PrawoDoOdliczenia, Decimal | None]:
-    """Prawo i proporcja zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
+    """Prawo, proporcja i źródło proporcji zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
     (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
-    prawo i proporcję z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
+    prawo, proporcję i źródło z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
     wpis = conn.execute(
-        "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wpis is None:
         if odliczenie is None:
-            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja
-        return odliczenie, proporcja
+            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
+        return odliczenie, proporcja, podstawa_czesciowego
     prawo_wpisu: PrawoDoOdliczenia = wpis[0]
     proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
-    if odliczenie is not None and (odliczenie, proporcja) != (prawo_wpisu, proporcja_wpisu):
+    podstawa_wpisu: rv_model.PodstawaCzesciowego | None = wpis[2]
+    if odliczenie is not None:
+        if (odliczenie, proporcja, podstawa_czesciowego) != (prawo_wpisu, proporcja_wpisu, podstawa_wpisu):
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
+                f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
+                f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
+                "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
+                "Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`.",
+                kod="kpir.prawo_rozni_sie_od_rejestru",
+            )
+    elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
-            f"a podano {odliczenie}. Prawo ustala się przed księgowaniem, a księgowanie go nie zmienia: "
-            "zostaw wybór pusty albo podaj to samo prawo.",
+            f"Faktura zakupu id={faktura_zakupu_id} ma w rejestrze VAT źródło {podstawa_wpisu}, "
+            f"a podano {podstawa_czesciowego}. Źródła nie zmienia się po cichu.",
             kod="kpir.prawo_rozni_sie_od_rejestru",
         )
-    return prawo_wpisu, proporcja_wpisu
+    return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
 
 
 def _vat_nieodliczony_z_faktury(
@@ -654,6 +662,7 @@ def zaksieguj_zakup_i_eksportuj(
     # także `pelne` od zwolnionego (zakup, od którego prawo powstaje po utracie zwolnienia).
     odliczenie: PrawoDoOdliczenia | None = None,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
 ) -> WynikZaksiegowaniaZakupu:
@@ -682,7 +691,9 @@ def zaksieguj_zakup_i_eksportuj(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-            odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
+            odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+            )
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
@@ -720,6 +731,7 @@ def zaksieguj_zakup_i_eksportuj(
                     prawo_do_odliczenia=odliczenie,
                     proporcja=proporcja,
                     srodek_trwaly=srodek_trwaly,
+                    podstawa_czesciowego=podstawa_czesciowego,
                 )
             except ValueError as e:
                 raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
@@ -825,11 +837,12 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
-    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
-    `kpir.reguly.wstaw_regule`, przed zapisem."""
+    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia, proporcji i źródła
+    proporcji w `kpir.reguly.wstaw_regule`, przed zapisem."""
     wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -839,6 +852,7 @@ def dodaj_regule_zakupu(
                 kolumna_kosztu=kolumna_kosztu,
                 prawo_do_odliczenia=prawo_do_odliczenia,
                 proporcja=proporcja,
+                podstawa_czesciowego=podstawa_czesciowego,
                 srodek_trwaly=srodek_trwaly,
             )
             dziennik.zapisz(
@@ -851,6 +865,7 @@ def dodaj_regule_zakupu(
                     "kolumna_kosztu": kolumna_kosztu,
                     "prawo_do_odliczenia": prawo_do_odliczenia,
                     "proporcja": str(proporcja) if proporcja is not None else None,
+                    "podstawa_czesciowego": podstawa_czesciowego,
                     "srodek_trwaly": srodek_trwaly,
                 },
             )
@@ -912,6 +927,7 @@ def odrzuc_propozycje_reguly(
                     "proporcja": (
                         str(propozycja.proporcja) if propozycja.proporcja is not None else None
                     ),
+                    "podstawa_czesciowego": propozycja.podstawa_czesciowego,
                     "srodek_trwaly": propozycja.srodek_trwaly,
                     "liczba_decyzji": propozycja.liczba_decyzji,
                 },
@@ -1538,6 +1554,53 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(conn: sqlite3.Connection, rok: int) -> list[tuple[str, str]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt."""
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:
@@ -1672,6 +1735,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1747,6 +1811,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1764,9 +1829,11 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
-    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
+    (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
+    dla KST 110 (migracja 0351); odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -1785,6 +1852,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

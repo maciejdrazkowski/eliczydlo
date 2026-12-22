@@ -299,6 +299,7 @@ def prog_skali(
     miesiac_startowy: str,
     miesiac_docelowy: str | None = None,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> ProgSkali | None:
     """Fakty o progu skali albo `None`, gdy kontroli dziś nie ma.
 
@@ -318,7 +319,12 @@ def prog_skali(
         return None
     try:
         wynik = podatki_deklaracja.wylicz_narastajaco(
-            conn, miesiac_startowy, miesiac_docelowy, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
+            conn,
+            miesiac_startowy,
+            miesiac_docelowy,
+            rok=dzisiaj.year,
+            od_dzialalnosci=od_dzialalnosci,
+            data_zakonczenia=data_zakonczenia,
         )
     except PodatkiError as blad:
         if blad.kod != "podatki.forma_opodatkowania_nieobslugiwana":
@@ -332,7 +338,12 @@ def prog_skali(
     if wynik.dochod_po_stracie_narastajaco > prog:
         for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
             czesciowy = podatki_deklaracja.wylicz_narastajaco(
-                conn, miesiac_startowy, m, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
+                conn,
+                miesiac_startowy,
+                m,
+                rok=dzisiaj.year,
+                od_dzialalnosci=od_dzialalnosci,
+                data_zakonczenia=data_zakonczenia,
             )
             if czesciowy.dochod_po_stracie_narastajaco > prog:
                 miesiac_przekroczenia = m

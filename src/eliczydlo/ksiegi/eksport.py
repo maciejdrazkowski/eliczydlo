@@ -407,13 +407,14 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
     rzedy = conn.execute(
         f"""
         SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
-               d.osoba_odpowiedzialna, d.typ_dowodu, d.wykaz_dowodow,
+               d.osoba_odpowiedzialna, dd.typ_dowodu, d.wykaz_dowodow,
                d.opis AS opis_dekretu,
-               COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
-               COALESCE(dk.data_dokumentu, d.data_dowodu) AS data_dowodu,
+               COALESCE(dk.numer_dokumentu, dd.numer_dowodu) AS numer_dowodu,
+               COALESCE(dk.data_dokumentu, dd.data_dowodu) AS data_dowodu,
                z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.okres_id = ? AND d.status IN ({statusy})
          ORDER BY d.numer, z.lp

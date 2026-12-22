@@ -20,11 +20,12 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.uslugi.backup import katalog_zrzutow_probnych
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from eliczydlo.worker import petla
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 URL = "/centrum/backup"
 KOLEJKA = "SELECT token_operacji, rodzaj, parametry, stan FROM kolejka_zadan ORDER BY id"
@@ -130,7 +131,15 @@ def test_odtworzenie_wymaga_frazy_i_zostawia_slad_w_dzienniku(klient, konto, csr
     assert not probne.exists()
     odp = _post(klient, csrf_sesji, "odtworzenie", token=TOKEN + "2", potwierdzenie="SPRAWDZ ODTWORZENIE")
     assert "Próbne odtworzenie UDANE" in odp.text, odp.text
-    assert probne.is_dir() and any(probne.iterdir())
+    assert "HX-Refresh" not in odp.headers
+    # Strona nie podaje katalogu: kopia z danymi firmy została usunięta po sprawdzeniu, zrzut zrodlowy został.
+    assert "usunięta po sprawdzeniu" in odp.text
+    assert not any(probne.rglob("eliczydlo-odtworzona.db"))
+    # Katalog sprawdzenia został pusty: kopia z danymi firmy poszła, a katalog nadrzędny zostaje.
+    assert probne.is_dir() and not any(probne.iterdir())
+    # Zrzut źródłowy (próbny, w `dane/backup/probne/`) przetrwał sprawdzenie; usługa kasuje tylko kopię z danymi firmy.
+    zrodlo = katalog_zrzutow_probnych(ustawienia.cfg)
+    assert zrodlo.is_dir() and any(p.is_file() for p in zrodlo.iterdir())
     assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'backup_testuj_odtworzenie'")[0][0] >= 1
     assert "nigdy" not in tekst_widoczny(klient.get(URL).text).split("Ostatnie udane próbne odtworzenie")[1][:12]
 
@@ -234,6 +243,40 @@ def test_wysylka_plikow_bez_potwierdzenia_nie_woła_adaptera(
         assert "WYSLIJ PLIKI" in odp.text
     assert wiersze(ustawienia, KOLEJKA) == []
     assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa) is None and wolania == []
+
+
+# Nazwa kopii, SHA-256, wynik PRAGMA i komunikat odtworzenia są tylko w odpowiedzi. Bez przeładowania
+# widok ich nie gubi, a formularz dostaje nowy token przez `odnow_token`.
+
+
+@pytest.mark.parametrize("ustawienia", ["cel_z_szyfrowaniem"], indirect=True)
+@pokrywa_mutacje("zrob_kopie_zapasowa")
+def test_kopia_bez_przeladowania_pokazuje_nazwe_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _kopia(klient, csrf_sesji)
+
+    (nazwa,) = _nazwy_zrzutow(ustawienia)
+    assert "HX-Refresh" not in odp.headers
+    assert nazwa in odp.text
+    assert odnowiony_token(odp.text, "tok-wynik-kopii") != TOKEN
+
+
+@pokrywa_mutacje("sprawdz_integralnosc_bazy")
+def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "integralnosc")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Wynik PRAGMA integrity_check: ok" in odp.text
+    assert odnowiony_token(odp.text, "tok-wynik-integralnosci") != TOKEN
+
+
+@pokrywa_mutacje("testuj_odtworzenie_kopii")
+def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(klient, csrf_sesji, "odtworzenie", potwierdzenie="tak")
+
+    assert "komunikat-blad" in odp.text and "SPRAWDZ ODTWORZENIE" in odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert odnowiony_token(odp.text, "tok-wynik-odtworzenia") != TOKEN
 
 
 def test_strona_nie_zna_stanu_szyfrowania_wiec_nie_pokazuje_gotowosci(ustawienia, baza_ksiegowa):

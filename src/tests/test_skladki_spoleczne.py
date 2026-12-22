@@ -626,6 +626,50 @@ def test_zbieg_zamkniety_miesiac_z_podstawa_rowna_minimum_potwierdza_zbieg(tmp_p
     assert wynik.suma_do_zaplaty == Decimal("0.00")
 
 
+def test_preferencyjne_zbieg_zdrowotny_przy_etacie_rownym_minimum_daje_zero(tmp_path: Path):
+    """Kod 05 70 00, zakres tylko zdrowotny, etat 4 806,00 zł = minimum 2026. Art. 9 ust. 1 i 1a u.s.u.s.: etat od
+    minimum wyłącza emerytalną i rentową z działalności, więc preferencyjna podstawa 1 441,80 zł (30 % minimum) nie
+    liczy E, R ani W. Składki społeczne z działalności to 0,00 zł, bez odmowy, bo etat potwierdza zbieg."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(
+        conn, uid, "05 70 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa="1441.80", podstawa_er_z_etatu="4806.00",
+    )
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2026, 1, 1), do=date(2026, 12, 31))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_maly_zus_plus_zbieg_zdrowotny_przy_etacie_rownym_minimum_daje_zero(tmp_path: Path):
+    """Kod 05 90 00, zakres tylko zdrowotny, etat 4 806,00 zł = minimum 2026: jak wyżej, podstawa MZP 3 000 zł nie
+    liczy E, R ani W z działalności (art. 9 ust. 1 i 1a u.s.u.s.). Suma składek społecznych to 0,00 zł."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(
+        conn, uid, "05 90 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa="3000.00", podstawa_er_z_etatu="4806.00",
+    )
+    _ulga(conn, okres, "maly_zus_plus", od=date(2026, 1, 1), do=date(2026, 12, 31))
+
+    wynik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+    assert wynik.suma_do_zaplaty == Decimal("0.00")
+
+
+def test_wakacje_pelny_zus_z_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Pełny ZUS 5 652,00 zł z chorobowym, wakacje składkowe we wrześniu 2026 i etat 4 806,00 zł (minimum). Chorobowa
+    z działalności nie przysługuje przy etacie od minimum (art. 9 ust. 1 i 1a, art. 11 ust. 2). Kontrola wypada przed
+    zwolnieniem z art. 17a, a nie po nim, więc odmowa pada także w miesiącu wakacji."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="5652.00", podstawa_er_z_etatu="4806.00")
+    _ulga(conn, okres, "wakacje_skladkowe", od=date(2026, 9, 1), do=date(2026, 9, 30))
+
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    conn.close()
+
+
 def test_zmiana_podstawy_od_miesiaca_nastepnego_liczy_sie_z_nowej_kwoty(tmp_path: Path):
     """Podstawa z etatu jest kwotą za miesiąc, więc zmiana pensji daje nową kwotę
     od miesiąca, który ją obejmuje. Grudzień z 4 900 zł (≥ 4 806 zł) przechodzi,
@@ -1402,12 +1446,12 @@ def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
 def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):
     """C064#12: pełny ZUS od 13.07.2026 z podstawą 6 000,00 zł, wyższą niż najniższa 5 652,00 zł.
     Program nie ma reguły proporcji dla takiej podstawy za część miesiąca, więc odmawia jako
-    `OdmowaPierwszegoMiesiaca`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
+    `OdmowaMiesiacaRecznego`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
     Dni: 19 z 31 (13-31.07). Przed poprawką odmowa była zwykłym `PodatkiError`, którego kwota ręczna nie odblokowywała."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
 
-    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
 
     skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
@@ -1606,7 +1650,7 @@ def test_mzp_zawieszenie_w_czesci_miesiaca_odmawia(tmp_path: Path):
     podatki_ubezpieczenie.zapisz_podstawe_mzp(conn, ubezpieczony_id=uid, rok=2026, kwota=Decimal("2465.76"))
     _zawieszenie(conn, date(2026, 3, 2), None)
 
-    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-03")
     conn.close()
 
@@ -2214,6 +2258,23 @@ def test_nieznany_marzec_wiazacy_limit_nadal_odmawia(tmp_path: Path):
     with pytest.raises(PodatkiError, match="nie zna podstawy emerytalnej i rentowej za 2026-03"):
         skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
     conn.close()
+
+
+def test_reczna_suma_za_miesiac_zwiazany_limitem_zastepuje_odliczenie(tmp_path: Path):
+    """Ten sam marzec z nieznaną podstawą co wyżej: listopad zależy od marca, więc program odmawia listopada
+    i nie zgaduje podstawy. Suma składek wpisana za listopad (3 000,00 zł, kwota fikcyjna) zastępuje odliczenie:
+    zaliczka PIT liczy się z tej sumy. Przed poprawą wpis był odrzucany, a odliczenie rzucało zwykłym PodatkiError."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 2, 28), podstawa="30000.00")
+    _okres(conn, uid, "05 10 00", od=date(2026, 3, 15), podstawa="30000.00")
+
+    with pytest.raises(skladki_spoleczne.OdmowaMiesiacaRecznego):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-11", kwota=Decimal("3000.00"))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-11")
+    conn.close()
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("3000.00")
 
 
 def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):

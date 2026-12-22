@@ -650,3 +650,25 @@ def test_storno_dekretu_spolki_zapisuje_dziennik_eksportu(ksiegi_spolki, konteks
         ("zatwierdzony", "200", "Wn", "-100.00"),
         ("zatwierdzony", "700", "Ma", "-100.00"),
     ]
+
+
+def test_zapis_i_wycofanie_remanentu_miesiecznego_odswiezaja_remanenty_csv(cfg, conn, tmp_path, kontekst):
+    """Uwaga N2. Ręcznie: remanent początkowy 0 zł, spis miesięczny 30 000 zł na koniec sierpnia (31.08). Po zapisie
+    `remanenty.csv` ma wiersz `2026,miesieczny,2026-08-31,30000,`. Po wycofaniu tego wiersza już nie ma: plik nie zostaje
+    z wycofaną kwotą."""
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+    )
+    plik = tmp_path / "eksport" / "remanenty.csv"
+    tresc_przed = plik.read_bytes()
+    wiersz = b"2026,miesieczny,2026-08-31,30000,"
+
+    uslugi_kpir.zapisz_remanent_miesieczny(cfg, conn, kontekst=kontekst, miesiac="2026-08", wartosc=Decimal("30000"))
+    tresc_po_zapisie = plik.read_bytes()
+    assert tresc_po_zapisie != tresc_przed
+    assert wiersz in tresc_po_zapisie
+
+    assert uslugi_kpir.wycofaj_remanent_miesieczny(cfg, conn, kontekst=kontekst, miesiac="2026-08") == Decimal("30000")
+    tresc_po_wycofaniu = plik.read_bytes()
+    assert wiersz not in tresc_po_wycofaniu
+    assert tresc_po_wycofaniu == tresc_przed

@@ -20,7 +20,6 @@ sugerować szyfrowanie."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -68,15 +67,15 @@ _POL_PLIKI = "centrum_backup_pliki"
 _KOLUMNA_ROZCIAGANA = 0
 
 
-#: Treść bannera „Co zrobi program" dla `Testuj odtworzenie` —
-#: `{katalog}` podstawiane w `_testuj_odtworzenie`. Użytkownik ma
-#: zobaczyć katalog docelowy PRZED potwierdzeniem, więc ścieżka
-#: jest częścią tego zdania, nie tylko logu.
+#: Treść bannera „Co zrobi program" dla `Testuj odtworzenie`. Kopia
+#: sprawdzana przez program zawiera dane firmy, więc baner mówi, że
+#: program ją usunie, zanim użytkownik potwierdzi.
 _SKUTKI_TEST_ODTWORZENIA = (
     "Test odtworzenia zrobi NOWY zrzut bazy i odtworzy go na czystym, PUSTYM "
     "katalogu. Backup, którego nikt nigdy nie odtworzył, nie jest backupem — "
     "to jedyny sposób sprawdzić, że kopia da się realnie otworzyć jako "
-    "księga.\n\nKatalog odtworzenia: {katalog}"
+    "księga.\n\nKopia do sprawdzenia zawiera dane firmy, więc program usunie ją "
+    "zaraz po sprawdzeniu. Zrzut, z którego powstała, zostaje."
 )
 
 #: To samo zdanie w oknie zdalnym: katalog odtworzenia wybiera serwer (tak samo
@@ -86,7 +85,7 @@ _SKUTKI_TEST_ODTWORZENIA_ZDALNIE = (
     "czystym, PUSTYM katalogu tymczasowym serwera. Backup, którego nikt "
     "nigdy nie odtworzył, nie jest backupem — to jedyny sposób sprawdzić, że "
     "kopia da się realnie otworzyć jako księga.\n\nKatalog odtworzenia "
-    "wybiera serwer."
+    "wybiera serwer. Kopia do sprawdzenia zostaje usunięta po sprawdzeniu."
 )
 
 #: Treść bannera dla „Wyślij do chmury" — `{plik}` podstawiane w
@@ -641,15 +640,10 @@ class EkranCentrumBackup(QWidget):
             opis="Sprawdzenie integralności bazy (PRAGMA integrity_check).",
         )
 
-    def _katalog_probny(self) -> Path:
-        znacznik = datetime.now().strftime("%Y%m%dT%H%M%S")
-        return self._cfg.katalog_glowny / "dane" / "probne-odtworzenie" / znacznik
-
     def _testuj_odtworzenie(self) -> None:
         zdalnie = self._watek.tryb_zdalny
-        katalog = self._katalog_probny()
-        # Z potwierdzeniem: użytkownik musi zobaczyć katalog
-        # docelowy przed potwierdzeniem. Jedyna droga do czerwonego
+        # Z potwierdzeniem: użytkownik ma wiedzieć, że kopia próbna zostanie
+        # usunięta po sprawdzeniu. Jedyna droga do czerwonego
         # przycisku w tym programie (`dialogi.potwierdz_nieodwracalne`) —
         # operacja nieodwracalna ma własne, czerwone potwierdzenie.
         if not potwierdz_nieodwracalne(
@@ -658,27 +652,18 @@ class EkranCentrumBackup(QWidget):
             skutki=(
                 _SKUTKI_TEST_ODTWORZENIA_ZDALNIE
                 if zdalnie
-                else _SKUTKI_TEST_ODTWORZENIA.format(katalog=katalog)
+                else _SKUTKI_TEST_ODTWORZENIA
             ),
             napis_potwierdzenia="Testuj odtworzenie",
         ):
             return
         self._ustaw_zajety(True)
-        if zdalnie:
-            # Katalog próby wybiera serwer; ścieżka laptopa nie idzie do łącza.
-            self._kontekst.wyslij(
-                self._watek,
-                _POL_ODTWORZENIE,
-                polecenia.testuj_odtworzenie_kopii,
-                opis="Test odtworzenia kopii bazy na katalogu próbnym serwera.",
-            )
-            return
+        # Katalog próbny zakłada i kasuje usługa, lokalnie albo na serwerze: okno go nie podaje.
         self._kontekst.wyslij(
             self._watek,
             _POL_ODTWORZENIE,
             polecenia.testuj_odtworzenie_kopii,
-            katalog,
-            opis=f"Test odtworzenia kopii bazy na katalogu próbnym {katalog}.",
+            opis="Test odtworzenia kopii bazy; kopia próbna jest usuwana po sprawdzeniu.",
         )
 
     def _wyslij_pliki(self) -> None:

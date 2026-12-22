@@ -93,7 +93,8 @@ def rejestr_2027(monkeypatch):
 
 def _umowa(cfg, conn, *, pesel: str, rodzaj: str = "umowa_o_prace", kup: str = "podstawowe",
            pit2: bool = False, pit2_platnikow: int = 1, wniosek_31c: bool = False,
-           od: str = "2027-01-01", kod: str | None = "011000", nazwisko: str = "Testowa") -> int:
+           od: str = "2027-01-01", kod: str | None = "011000", nazwisko: str = "Testowa",
+           naleznosc_umowy_tekst: str | None = None) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -114,6 +115,7 @@ def _umowa(cfg, conn, *, pesel: str, rodzaj: str = "umowa_o_prace", kup: str = "
         dzielo_na_rzecz_pracodawcy=False if rodzaj == "umowa_o_dzielo" else None,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
     )
 
 
@@ -199,7 +201,10 @@ def test_natura_bez_gotowki_na_skladki_odmowa(jdg, rejestr_2027):
 
 def test_samochod_tylko_dla_pracownika(jdg, rejestr_2027):
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None,
+        naleznosc_umowy_tekst="1000,00",
+    )
     lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="1000", samochod="do_60kw")
@@ -209,7 +214,10 @@ def test_samochod_tylko_dla_pracownika(jdg, rejestr_2027):
 def test_umowa_o_dzielo_kup_20_bez_skladek(jdg, rejestr_2027):
     """Dzieło 1000 zł: bez składek ZUS i zdrowotnej, KUP 20% = 200, zaliczka 12% z 800 = 96, netto 904."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None,
+        naleznosc_umowy_tekst="1000,00",
+    )
     lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     wiersz = _pozycja_wiersz(conn, _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="1000"))
     assert wiersz["zdrowotna"] == Decimal("0")
@@ -221,7 +229,10 @@ def test_umowa_o_dzielo_kup_20_bez_skladek(jdg, rejestr_2027):
 def test_umowa_o_dzielo_ryczalt_do_200(jdg, rejestr_2027):
     """Dzieło 150 zł: ryczałt 12% bez KUP, zaliczka 18, netto 132."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="procent20", kod=None,
+        naleznosc_umowy_tekst="150,00",
+    )
     lista = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     wiersz = _pozycja_wiersz(conn, _pozycja(cfg, conn, lista_id=lista, umowa_id=umowa, brutto="150"))
     assert wiersz["zaliczka"] == Decimal("18")
@@ -295,7 +306,10 @@ def test_limit_kup_tworcy_roku_przycina_kup_autorski_do_120000(jdg, rejestr_2027
     Lista 2 (kwiecień, wypłata 10.05): autorskie 100 000 zł, KUP 50 000 zł, przycięty do 20 000 zł.
     Obciążenie roku po obu listach: 100 000 + 20 000 = 120 000 zł (dokładnie do progu)."""
     cfg, conn = jdg
-    umowa = _umowa(cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="tworca", kod=None)
+    umowa = _umowa(
+        cfg, conn, pesel=PESEL_DZIELO, rodzaj="umowa_o_dzielo", kup="tworca", kod=None,
+        naleznosc_umowy_tekst="200000,00",
+    )
     lista1 = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-04-10")
     pozycja1 = _pozycja(cfg, conn, lista_id=lista1, umowa_id=umowa, brutto="200000", autorskie_tekst="200000")
     assert _pozycja_wiersz(conn, pozycja1)["kup_autorski"] == Decimal("100000.00")

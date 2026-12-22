@@ -841,9 +841,15 @@ class EkranWysylkiMiesiaca(QWidget):
         if kwartalna and self._dane_kwartalu is None:
             return
         dane_kwartalu = self._dane_kwartalu
+        dane_do_wysylki = dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk
+        if dane_do_wysylki.p_39_nadwyzka_z_poprzedniej is None:
+            # Bez znanej nadwyżki plik się nie wygenerował, a okno potwierdzenia czyta P_39 i rzucałoby wyjątek
+            # w slocie Qt. Odmowa niesie powód z programu, tak jak generator.
+            QMessageBox.warning(self, "Wysyłka JPK", dane_do_wysylki.p_39_powod)
+            return
         dialog = PotwierdzenieWysylkiJPKDialog(
             okres,
-            (dane_kwartalu.kwartal_dane if kwartalna and dane_kwartalu is not None else self._dane_jpk),
+            dane_do_wysylki,
             srodowisko,
             parent=self,
             forma_prawna=self._cfg.forma_prawna,

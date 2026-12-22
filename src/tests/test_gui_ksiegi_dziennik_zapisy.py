@@ -254,6 +254,31 @@ def test_storno_zaznaczonego_dekretu_zapisuje_storno(qtbot, przygotuj, monkeypat
     assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed + 1
 
 
+def test_uzupelnij_dowod_zaznaczonego_dekretu_zapisuje_pola(qtbot, przygotuj, monkeypatch):
+    """Przycisk „Uzupełnij dowód…” jest aktywny przy zaznaczonym dekrecie i zapisuje numer, datę i typ przez
+    `polecenia.uzupelnij_dowod_dekretu`. Kwoty dekretu zostają bez zmian (tabela uzupełnień ma jeden wiersz)."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    assert ekran._przycisk_dowod.isEnabled() is False  # nic nie zaznaczono
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_dowod.isEnabled()
+
+    kwoty_przed = _zapytaj(sciezka_bazy, "SELECT konto_numer, strona, kwota_grosze FROM zapis ORDER BY dekret_id, lp")
+    _formularz_zaakceptowany(
+        monkeypatch,
+        {"numer_dowodu": "FZ/77", "data_dowodu_tekst": f"{ROK}-06-30", "typ_dowodu": "zewnetrzny_obcy"},
+    )
+    komunikaty = _przechwyc(monkeypatch, ekran_modul, "information")
+    ekran.uzupelnij_dowod()
+
+    qtbot.waitUntil(lambda: bool(komunikaty), timeout=5000)
+    assert komunikaty == [ekran_modul._KOMUNIKATY_DZIENNIKA[ekran_modul._POL_DOWOD]]
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret_uzupelnienie_dowodu")[0][0] == 1
+    assert _zapytaj(sciezka_bazy, "SELECT konto_numer, strona, kwota_grosze FROM zapis ORDER BY dekret_id, lp") == kwoty_przed
+
+
 def test_storno_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, przygotuj, pomost_zadan, monkeypatch):
     """Storno w oknie na kopii z serwera: zaakceptowany formularz storna jest potwierdzeniem, więc
     polecenie dochodzi do łącza z `potwierdzenie: true` i stornuje dekret NA SERWERZE. Bez owinięcia
