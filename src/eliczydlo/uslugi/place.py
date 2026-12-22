@@ -6266,7 +6266,7 @@ def zaplac_skladki_platnika(
             "pokrywa całość."
         )
         if data > uslugi_zus.termin_dra(cfg, okres):
-            komunikat += f" Jeśli nkup za tę DRA był ujęty, odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
+            komunikat += _zdanie_o_nkup_bez_naleznych(conn, okres, data)
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6292,6 +6292,22 @@ def _ekwiwalent_blokuje_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
         if blad.kod == "zus.dra_rca_ekwiwalent_sprzed_poprawki":
             return str(blad)
     return None
+
+
+def _zdanie_o_nkup_bez_naleznych(conn: sqlite3.Connection, okres: str, data: date) -> str:
+    """Zdanie dla wpłaty po terminie, gdy należnych nie da się policzyć: co z nkup tej DRA. Nkup już odwrócony dostaje
+    wskazanie korekty, a nie drugie odwrócenie. Bez ujętego nkup nie ma czego odwracać, więc zdania nie ma."""
+    korekta = conn.execute(
+        "SELECT o.roznica_id FROM odwrocenie_nkup AS o JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id "
+        "WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if korekta is not None:
+        return f" Nkup za tę DRA jest już odwrócony korektą nr {korekta[0]}, nie dodawaj drugiej."
+    ujety = conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]
+    if not ujety:
+        return ""
+    return f" Nkup za tę DRA jest ujęty i nieodwrócony: odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
 
 
 def _odwroc_nkup_po_wplacie(

@@ -1631,7 +1631,7 @@ def test_spolka_wplata_po_terminie_przy_ekwiwalencie_sprzed_podstawy_zapisuje_si
     """Społka: DRA za 2026-12 (lista za 2026-11, wypłata 10.12.2026) z ekwiwalentem sprzed 0267 bez podstawy.
     Wpłata 20.01.2027 jest po terminie 15.01.2027, więc program szuka nkup do odwrócenia. Należności nie da się
     policzyć, więc wpłata zapisuje się z dekretem 225/130 (przed poprawką wyjątek wycofywał cały zapis), a komunikat
-    mówi, że nkup trzeba odwrócić ręcznie. Bez policzonej należności nie ma odwrócenia w bazie."""
+    nie mówi o odwracaniu nkup, bo nkup nie jest ujęty (PP1). Bez policzonej należności nie ma odwrócenia w bazie."""
     cfg, conn = spolka_z_lista
     lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
     _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)
@@ -1644,7 +1644,7 @@ def test_spolka_wplata_po_terminie_przy_ekwiwalencie_sprzed_podstawy_zapisuje_si
     assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 0
     assert "nie da się policzyć" in wynik.komunikat
     assert f"lista nr {lista_id}, umowa nr {umowa_id}" in wynik.komunikat
-    assert "odwróć go ręcznie" in wynik.komunikat
+    assert "odwróć go ręcznie" not in wynik.komunikat
 
 
 def test_jdg_doplata_po_zaksiegowanej_kol15_nie_mowi_ze_wpisu_nie_ma(jdg_z_pracownica_5000):
@@ -1816,6 +1816,24 @@ def test_wplata_po_terminie_przy_roboczej_liscie_przechodzi_i_mowi_o_nkup(spolka
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
     assert _odwrocenia_nkup(conn) == []
     assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_po_terminie_przy_ekwiwalencie_po_odwroceniu_nkup_nie_kaze_odwracac_drugi_raz(spolka_z_lista):
+    """PP1: nkup 1769,70 ujęty, wpłata 3815,67 (20.01.2027) go odwraca. Potem ekwiwalent sprzed 0267 odbiera liczenie
+    należnych, więc wpłata 100,00 (25.01.2027) przechodzi bez policzenia należnych. Komunikat wskazuje korektę
+    odwrócenia i nie każe odwracać nkup drugi raz. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
+    odwrocenie_id = _liczba(conn, "SELECT roznica_id FROM odwrocenie_nkup")
+    lista_id, umowa_id = conn.execute("SELECT lista_plac_id, umowa_placowa_id FROM pozycja_listy_plac").fetchone()
+    _ekwiwalent_sprzed_podstawy(conn, lista_id, umowa_id)
+
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-25", kwota_tekst="100,00")
+
+    assert f"już odwrócony korektą nr {odwrocenie_id}" in wynik.komunikat
+    assert "odwóć go ręcznie" not in wynik.komunikat
+    assert _liczba(conn, "SELECT COUNT(*) FROM odwrocenie_nkup") == 1
 
 
 def test_wplata_w_terminie_przy_zlozonym_cit8_zostawia_nkup_i_mowi_o_korekcie(spolka_z_lista):
