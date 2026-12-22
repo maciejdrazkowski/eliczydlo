@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Rezydencja odbiorcy, lista rezydencji i zestawienie IFT w oknie i na stronie PIT-4R i PIT-11 są też dla jednoosobowej działalności, w karcie „Rezydencja odbiorcy i IFT”. Zleceniobiorcę wpisuje się z jego numerem z kartoteki płacowej. Dywidenda, odsetki i pożyczka wspólnika zostają tylko dla spółki.
 - Składki za miesiąc, którego wynik rocznego limitu 30-krotności zależy od miesięcy z nieznaną podstawą, można wpisać sumą (`podatki skladka-reczna`, okno, strona): zaliczka PIT i karta liczy się z tej sumy, zamiast odmawiać do końca roku. Program nie wyznacza z sumy podstawy, bo różne podstawy dają po zaokrągleniu tę samą sumę.
 - DRA za miesiąc po wyczerpaniu rocznego limitu 30-krotności podstawy liczy emerytalne i rentowe od przyciętej podstawy, czyli zero, i nie odmawia zerowych składek; X.02 niesie tę podstawę, a wypadkowa i X.04 idą od pełnej podstawy.
 - Ryczałt: cofnięcie błędnie zapisanej wpłaty z pozycji, z której wypłacono dywidendę, nie jest odmawiane, bo dywidenda liczy się z ryczałtu pozycji, a nie z wpłat. Komunikat przy usuwaniu takiej pozycji nie odsyła już do cofnięcia dywidendy, którego program nie ma.
