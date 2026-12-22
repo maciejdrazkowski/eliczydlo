@@ -159,6 +159,20 @@ def test_zawiadomienie_po_terminie_odmawia_bez_wiersza(klient, csrf_sesji, ustaw
 
 
 @SPOLKA
+def test_zawiadomienie_w_pierwszym_dniu_roboczym_po_weekendzie_przechodzi_na_stronie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+    _zapisz_warunki(klient, csrf_sesji)
+
+    # 31.01.2026 to sobota: art. 12 § 5 OP przenosi termin na poniedziałek 2.02.2026, więc 2.02 jest w terminie.
+    odp = _zloz_zawiadomienie(klient, csrf_sesji, data_zlozenia="2026-02-02")
+
+    assert "jest po terminie" not in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
+
+
+@SPOLKA
 @pokrywa_mutacje("zapisz_status_roku_estonski")
 def test_status_roku_z_formularza_zapisuje_stawke_i_przepuszcza_pozycje(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
