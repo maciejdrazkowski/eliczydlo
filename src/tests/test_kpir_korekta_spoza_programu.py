@@ -358,6 +358,60 @@ def test_korekta_tylko_vat_bierze_prawo_z_oryginalu(conn_uslugi, cfg, kontekst, 
     assert Decimal(k_43) == Decimal("-230.00")
 
 
+@pytest.mark.parametrize("powod", ["reprezentacja", "pominieta"])
+def test_zwiekszenie_do_oryginalu_nie_kosztowego_odmawia(conn_uslugi, cfg, kontekst, tmp_path, powod):
+    """Korekta +200,00 zł netto do oryginału, który jest reprezentacją albo został pominięty, nie wchodzi do kosztu
+    po cichu: odmowa z drogą i bez wpisu KPiR. Koszt oryginału w KPiR wynosi 0,00 zł, więc +200,00 zł byłoby nowym kosztem."""
+    _remanenty(conn_uslugi)
+    oryginal = _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-NK", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00",
+        reprezentacja=1 if powod == "reprezentacja" else 0,
+    )
+    if powod == "pominieta":
+        conn_uslugi.execute(
+            "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'test')", (oryginal,)
+        )
+        conn_uslugi.commit()
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-NK", netto="200.00", rodzaj_faktury="KOR",
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, f"kor-nk-{powod}.xml", "ZAK-NK"),
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+            przyczyna_korekty="pozostale", kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "kpir.korekta_zwieksza_oryginal_nie_kosztem"
+    assert _wpis_korekty(conn_uslugi, korekta) is None
+
+
+def test_zwiekszenie_oznaczone_jako_reprezentacja_przechodzi(conn_uslugi, cfg, kontekst, tmp_path):
+    """Korekta +200,00 zł do reprezentacji sama oznaczona jako reprezentacja zeruje koszt, więc nie jest odmawiana."""
+    _remanenty(conn_uslugi)
+    _wstaw_fakture(
+        conn_uslugi, nr_ksef="ZAK-NR", netto="1000.00",
+        data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00", reprezentacja=1,
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-NR", netto="200.00", rodzaj_faktury="KOR", reprezentacja=1,
+        data_wystawienia="2027-03-05", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "kor-nr.xml", "ZAK-NR"),
+    )
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
+        przyczyna_korekty="pozostale", kontekst=kontekst,
+    )
+
+    assert wynik.faktura_zakupu_id == korekta
+
+
 def test_korekta_tylko_vat_pominieta_odmawia_i_zostawia_slad(conn_uslugi, cfg, kontekst, tmp_path):
     """Korekta pominięta (`ksef pomin`) nie wchodzi do rejestru VAT ani do `zaksiegowana`, także gdy oryginał nie był
     kosztem. Odmowa tym samym kodem co tor zwykły, a w dzienniku zostaje wpis `.nieudana`. Korekta -230,00 zł VAT."""

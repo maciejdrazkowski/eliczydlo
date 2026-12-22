@@ -616,6 +616,7 @@ def _wymagaj_miesiaca_korekty(
                 "dotyczy tylko korekty zmniejszającej. Zaksięguj ją bez niego.",
                 kod="kpir.korekta_zwiekszajaca_z_potwierdzeniem",
             )
+        _wymagaj_oryginalu_kosztowego(conn, faktura_zakupu_id, numer)
     else:
         numery = _numery_korygowanych(conn, faktura_zakupu_id, numer)
         poza_programem = any(
@@ -782,6 +783,44 @@ def _prawo_zakupu(
             kod="kpir.prawo_rozni_sie_od_rejestru",
         )
     return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
+
+
+def _wymagaj_oryginalu_kosztowego(conn: sqlite3.Connection, faktura_zakupu_id: int, numer: str) -> None:
+    """Korekta zwiększająca do faktury, która nie jest kosztem w KPiR (reprezentacja albo pominięta), nie wchodzi do
+    kosztu po cichu: art. 23 ust. 1 pkt 23 ustawy o PIT wyklucza z kosztu reprezentację, a pominiętej faktury KPiR nie
+    ma. Korekta sama oznaczona jako reprezentacja zeruje koszt, więc przechodzi. Bez czytelnego wskazania oryginału
+    (brak DaneFaKorygowanej albo nieczytelny XML) program nie wie, którą fakturę zwiększa, i tej kontroli nie robi."""
+    if conn.execute("SELECT reprezentacja FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()[0]:
+        return
+    try:
+        numery = nr_ksef_korygowanych_zakupu(conn, faktura_zakupu_id)
+    except ValueError:
+        return
+    for nr in numery:
+        if nr is None:
+            continue
+        oryginal = conn.execute(
+            "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
+        ).fetchone()
+        if oryginal is None:
+            continue
+        pominiety = (
+            conn.execute(
+                "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (oryginal[0],)
+            ).fetchone()
+            is not None
+        )
+        if not pominiety and not oryginal[2]:
+            continue
+        powod = "pominięta w programie" if pominiety else "reprezentacja"
+        raise KpirError(
+            f"Korekta {numer} zwiększa koszt faktury {oryginal[1]}, która nie jest kosztem w KPiR ({powod}). "
+            "Podwyżka weszłaby do kosztu po cichu, a program jej nie zalicza. Jeśli oryginał jest reprezentacją, "
+            f"oznacz korektę jako reprezentację (`kpir reprezentacja --faktura-id {faktura_zakupu_id}`), a koszt "
+            "zostanie zerowy. Jeśli oryginał był pominięty, pomiń korektę (`ksef pomin --faktura-id "
+            f"{faktura_zakupu_id} --powod '…'`).",
+            kod="kpir.korekta_zwieksza_oryginal_nie_kosztem",
+        )
 
 
 def _wymagaj_niepominietej_korekty(conn: sqlite3.Connection, faktura_zakupu_id: int, *, miesiac: str) -> None:
