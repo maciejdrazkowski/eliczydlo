@@ -19283,7 +19283,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_dekret_zakup.add_argument(
         "--w-biezacym-okresie",
         action="store_true",
-        help="faktura w złotych z dniem wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
+        help="dzień wykonania w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
