@@ -10187,15 +10187,9 @@ def zamknij_okres(
     NIEODWRACALNE: wynik idzie na 860, okres dostaje pieczęć i przestaje przyjmować dekrety.
     Wynik niesie pieczęć, żeby ekran mógł ją pokazać.
 
-    Bramka `uslugi.rozliczenie.waliduj_gotowosc_okresu_obrotowego` idzie tu, a nie w
-    `uslugi.ksiegi`, bo `rozliczenie` importuje `ksiegi` (cykl importu) i bramka potrzebuje `cfg`.
-    Obie kroki w jednej transakcji: odmowa bramki nie zostawia częściowego zamknięcia."""
-    from eliczydlo.core.transakcja import transakcja
-
-    with transakcja(conn):
-        okres = ksiegi_model.okres_po_id(conn, okres_id)
-        uslugi_rozliczenie.waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
-        return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    Bramkę i pieczęć składa `uslugi.rozliczenie.zamknij_okres_obrotowy`, więc odmowa jest ta sama
+    z każdego klienta. Ten adapter tylko przekazuje wynik dalej."""
+    return uslugi_rozliczenie.zamknij_okres_obrotowy(cfg, conn, okres_id, kontekst=kontekst)
 
 
 def rozlicz_wynik_finansowy(

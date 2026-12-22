@@ -1838,13 +1838,29 @@ def waliduj_gotowosc_okresu_obrotowego(
     do KSeF albo JPK i faktura bez dekretu. Pieczęć jest nieodwracalna,
     a po niej wyzwalacze migracji 0036 nie wpuszczają już żadnego dekretu do okresu.
 
-    Wołana w `klienci.polecenia.zamknij_okres` w tej samej transakcji co pieczęć."""
+    Wołana w `zamknij_okres_obrotowy` w tej samej transakcji co pieczęć."""
     _odmow_gdy_miesiace_niegotowe(
         cfg,
         conn,
         _miesiace_okresu_obrotowego(okres_obrotowy),
         f"okresu obrotowego „{okres_obrotowy.nazwa}”",
     )
+
+
+def zamknij_okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> uslugi_ksiegi.WynikZamknieciaOkresu:
+    """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
+
+    Bramka `waliduj_gotowosc_okresu_obrotowego` i pieczęć `uslugi.ksiegi.zamknij_okres` idą w JEDNEJ
+    transakcji, więc odmowa bramki nie zostawia częściowego zamknięcia. Bramka żyje w tej usłudze, a nie
+    w kliencie, żeby CLI, okno i strona odmawiały tak samo. Bramka siedzi tu, a nie w `uslugi.ksiegi`,
+    bo `rozliczenie` importuje `ksiegi` i odwrotny import dałby cykl.
+    """
+    with transakcja(conn):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def _odmow_gdy_miesiace_niegotowe(
