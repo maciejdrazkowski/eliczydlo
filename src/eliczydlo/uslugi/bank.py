@@ -134,7 +134,11 @@ def importuj_csv_i_eksportuj(
     """Jak wyżej, dla wyciągu w CSV. `rachunek_wlasny` uzupełnia numer
     rachunku, gdy profil nie ma kolumny z nim — a nie ma jej żaden
     znany dziś format eksportu z bankowości internetowej."""
-    from eliczydlo.bank import csv_import, model as bank_model
+    from eliczydlo.bank import csv_import, model as bank_model, rachunki
+
+    if rachunek_wlasny:
+        rachunek_wlasny = rachunki.znormalizuj_rachunek_wlasny(rachunek_wlasny)
+        rachunki.waliduj_iban(rachunek_wlasny)
 
     with operacja(conn, kontekst):
         pozycje = csv_import.parsuj(
