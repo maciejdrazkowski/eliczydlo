@@ -3444,12 +3444,12 @@ def zloz_wniosek_wyrownania_macierzynskiego(
     umowa_id: int,
     miesiac_naleznosci: str,
     data_porodu_tekst: str,
-) -> int:
+) -> WynikWnioskuWyrownania:
     """Wniosek o jednorazowe wyrównanie do 100 % (art. 31 ust. 4) w miesiącu bez nowego zasiłku 311: ta sama funkcja
     co CLI `place zasilek-zus wniosek-wyrownania`, okno, strona i tryb zdalny. Wyrównuje zasiłki 311 pierwszego roku
     życia dziecka tej umowy, które go jeszcze nie mają, a kwota idzie na listę za `miesiac_naleznosci`. Odmowa bez
     zapisu, gdy nie ma czego wyrównać, wniosek za ten poród już jest, umowa ma pozycję w tym miesiącu, DRA za ten
-    miesiąc jest złożona albo wypłaca ZUS. Zwraca numer wniosku."""
+    miesiąc jest złożona albo wypłaca ZUS. Zwraca numer wniosku i komunikat, którego DRA za ten miesiąc nie zbuduje."""
     umowa = kartoteka.pobierz_umowe(conn, umowa_id)
     if umowa is None:
         raise NieprawidloweDaneError(f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa")
@@ -3505,7 +3505,26 @@ def zloz_wniosek_wyrownania_macierzynskiego(
         )
     for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
-    return id_wniosku
+    return WynikWnioskuWyrownania(id=id_wniosku, komunikat=_komunikat_wniosku(id_wniosku, miesiac_naleznosci))
+
+
+@dataclass(frozen=True)
+class WynikWnioskuWyrownania:
+    """Złożony wniosek o wyrównanie: numer i komunikat dla okna, strony i CLI."""
+
+    id: int
+    komunikat: str
+
+
+def _komunikat_wniosku(id_wniosku: int, miesiac_naleznosci: str) -> str:
+    """Tekst po złożeniu wniosku. Mówi od razu, czego DRA nie zbuduje, bo wiersza RSA dla wyrównania program nie
+    zapisuje: źródła nie podają jego okresu ani liczby dni."""
+    return (
+        f"Złożono wniosek o wyrównanie do 100 % nr {id_wniosku} na listę za {miesiac_naleznosci}. "
+        "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje: wiersza RSA dla wyrównania nie zapisuje, "
+        "bo źródła nie podają jego okresu i liczby dni. Złóż DRA w ePłatniku z kwotami z listy płac albo, gdy lista "
+        "nie ma jeszcze pozycji tej umowy, cofnij wniosek."
+    )
 
 
 #: Rodzaje, przy których wyjątek z art. 34 zdanie drugie dotyczy chorego dziecka w wieku do 2 lat: pkt 2 (chore
@@ -4042,6 +4061,17 @@ def _powod_zmiany_wyrownania(conn: sqlite3.Connection, umowa_id: int, miesiac: s
     return ""
 
 
+def _powod_usuniecia_wniosku(conn: sqlite3.Connection, wniosek: place_zasilek_zus.WniosekWyrownania) -> str:
+    """Pusty napis, gdy wniosek bez wpisu wolno cofnąć. Wniosek z wpisem 311 cofa się usunięciem tego wpisu
+    (`usun_nieobecnosc_zus_rsa`), więc tu odmawia. Wniosek bez wpisu zdejmuje wyrównanie tak jak zmiana wyrównania."""
+    if wniosek.zasilek_id is not None:
+        return (
+            f"Wniosek nr {wniosek.id} jest złożony z zasiłkiem 311 nr {wniosek.zasilek_id}: cofa się usunięciem "
+            f"tego wpisu (`place zasilek-zus usun --id {wniosek.zasilek_id}`)."
+        )
+    return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
+
+
 def _powod_usuniecia_nieobecnosci_listy(
     conn: sqlite3.Connection, nieobecnosc: lista_plac.NieobecnoscListy
 ) -> str:
@@ -4121,6 +4151,26 @@ def nieobecnosci_miesiaca_dra(conn: sqlite3.Connection, okres: str) -> tuple[Wpi
                 okres_od=zasilek.okres_od,
                 okres_do=zasilek.okres_do,
                 opis=f"zasiłek ZUS za należności {miesiac}",
+                usuwalny=powod == "",
+                powod=powod,
+            )
+        )
+    for wniosek in place_zasilek_zus.wnioski_bez_wpisu_miesiaca(conn, miesiac):
+        powod = _powod_usuniecia_wniosku(conn, wniosek)
+        od, do = kartoteka.granice_miesiaca(wniosek.miesiac_naleznosci)
+        kwota = place_zasilek_zus.kwota_wniosku(conn, wniosek)
+        wpisy.append(
+            WpisNieobecnosci(
+                zrodlo="wniosek",
+                id=wniosek.id,
+                osoba=_osoba_umowy(conn, wniosek.umowa_id),
+                kod="wyrównanie",
+                okres_od=od,
+                okres_do=do,
+                opis=(
+                    f"wniosek nr {wniosek.id}, umowa nr {wniosek.umowa_id}, poród {wniosek.data_porodu.isoformat()}, "
+                    f"wyrównanie {_kwota_tekst(kwota)} zł"
+                ),
                 usuwalny=powod == "",
                 powod=powod,
             )
@@ -4311,6 +4361,47 @@ def usun_nieobecnosc_zus_rsa(
     for miesiac in miesiace_dra:
         okresy_dra |= _okresy_dra_niosace_zasilek(conn, miesiac)
     for okres in sorted(okresy_dra):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
+
+
+def usun_wniosek_wyrownania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wniosek_id: int,
+) -> None:
+    """Cofa wniosek o wyrównanie do 100 % złożony bez wpisu 311: zdejmuje wyrównanie z zasiłków 311, które wniosek
+    objął, i usuwa wniosek. Ta sama funkcja co CLI `place zasilek-zus wniosek-wyrownania-usun`, okno i strona. Odmowa bez
+    zapisu, gdy umowa ma pozycję na liście tego miesiąca albo DRA za ten miesiąc jest złożona, a wniosek z wpisem 311
+    cofa się usunięciem tego wpisu. Plik DRA miesiąca, który niesie wyrównanie, dostaje nazwę `.nieaktualny`."""
+    wniosek = place_zasilek_zus.odczytaj_wniosek(conn, wniosek_id)
+    if wniosek is None:
+        raise NieprawidloweDaneError(f"Nie ma wniosku o wyrównanie nr {wniosek_id}.", kod="place.nieobecnosci")
+    powod = _powod_usuniecia_wniosku(conn, wniosek)
+    if powod:
+        raise NieprawidloweDaneError(powod, kod="place.zasilek")
+    with operacja(conn, kontekst), transakcja(conn):
+        place_zasilek_zus.wyczysc_wyrownanie(
+            conn,
+            umowa_id=wniosek.umowa_id,
+            miesiac_naleznosci=wniosek.miesiac_naleznosci,
+            data_porodu=wniosek.data_porodu,
+        )
+        place_zasilek_zus.usun_wniosek(conn, wniosek.id)
+        dziennik.zapisz(
+            conn,
+            operacja="wniosek_wyrownania_macierzynskiego_cofniety",
+            encja="wniosek_wyrownania_macierzynskiego",
+            encja_id=wniosek.id,
+            dane_przed={
+                "umowa_placowa_id": wniosek.umowa_id,
+                "miesiac_naleznosci": wniosek.miesiac_naleznosci,
+                "data_porodu": wniosek.data_porodu.isoformat(),
+                "zasilek_id": None,
+            },
+        )
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, wniosek.miesiac_naleznosci)):
         oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
 
 

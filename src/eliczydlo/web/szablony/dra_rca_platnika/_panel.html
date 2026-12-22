@@ -48,7 +48,7 @@
     {% for wpis in dra_rca.nieobecnosci %}
     <li>{{ wpis.osoba }}, kod {{ wpis.kod }}, {{ wpis.okres }}, {{ wpis.opis }}
       {% if wpis.usuwalny %}
-      {{ formularz_operacji(wpis.akcja, "wynik-nieobecnosci-platnika", wpis.token, "Usuń", [("okres", miesiac), ("nieobecnosc_id", wpis.id)]) }}
+      {{ formularz_operacji(wpis.akcja, "wynik-nieobecnosci-platnika", wpis.token, wpis.przycisk, [("okres", miesiac), ("nieobecnosc_id", wpis.id)]) }}
       {% else %}
       <span class="przytlumiony">Nie do usunięcia: {{ wpis.powod }}</span>
       {% endif %}
