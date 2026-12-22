@@ -54,6 +54,7 @@ _POL_WYMOG = "dra_rca_wymog"
 _POL_PLIK = "dra_rca_plik"
 _POL_ODNOTUJ = "dra_rca_odnotuj"
 _POL_UJETO_RECZNIE = "dra_rca_ujeto_recznie"
+_POL_BRAK_WYPLAT = "dra_rca_brak_wyplat"
 _POL_WPLATA = "dra_rca_wplata"
 _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
@@ -67,6 +68,7 @@ _POLECENIA = (
     _POL_PLIK,
     _POL_ODNOTUJ,
     _POL_UJETO_RECZNIE,
+    _POL_BRAK_WYPLAT,
     _POL_WPLATA,
     _POL_NKUP,
     _POL_QR,
@@ -187,6 +189,16 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_ujeto.addWidget(self._przycisk_ujeto)
         uklad_ujeto.addWidget(self._wynik_ujeto)
         uklad_ujeto.addStretch()
+
+        # Potwierdzenie braku wypłat w miesiącu DRA (JDG z umową bez wypłaty): ta sama usługa co CLI.
+        self._przycisk_brak_wyplat = QPushButton("Potwierdź: w tym miesiącu nie było wypłat")
+        self._przycisk_brak_wyplat.setObjectName("dra_rca_brak_wyplat")
+        self._wynik_brak_wyplat = QLabel()
+        self._wynik_brak_wyplat.setWordWrap(True)
+        uklad_brak_wyplat = QHBoxLayout()
+        uklad_brak_wyplat.addWidget(self._przycisk_brak_wyplat)
+        uklad_brak_wyplat.addWidget(self._wynik_brak_wyplat)
+        uklad_brak_wyplat.addStretch()
 
         # --- wpłata składek płatnika ---
         self._pole_data_wplaty = QLineEdit()
@@ -389,6 +401,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addWidget(self._wymog)
         uklad.addLayout(uklad_pliku)
         uklad.addLayout(uklad_ujeto)
+        uklad.addLayout(uklad_brak_wyplat)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
@@ -420,6 +433,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
         self._przycisk_ujeto.clicked.connect(self._ujmij_reczne)
+        self._przycisk_brak_wyplat.clicked.connect(self._potwierdz_brak_wyplat)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
@@ -444,6 +458,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_odnotowania.clear()
         self._wynik_ujeto.clear()
         self._przycisk_ujeto.setEnabled(True)
+        self._wynik_brak_wyplat.clear()
+        self._przycisk_brak_wyplat.setEnabled(True)
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
         self._wynik_wniosku.clear()
@@ -605,6 +621,16 @@ class PanelDraRcaPlatnika(QGroupBox):
             opis=f"Oznaczenie wynagrodzenia za {self._okres()} jako ujętego ręcznie",
         )
 
+    def _potwierdz_brak_wyplat(self) -> None:
+        self._przycisk_brak_wyplat.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_BRAK_WYPLAT),
+            polecenia.potwierdz_brak_wyplat_zus,
+            okres=self._okres(),
+            opis=f"Potwierdzenie braku wypłat za {self._okres()}",
+        )
+
     def _odnotuj(self) -> None:
         if self.ostatni_plik is None:
             return
@@ -753,6 +779,9 @@ class PanelDraRcaPlatnika(QGroupBox):
             assert isinstance(wynik, str)
             self._przycisk_ujeto.setEnabled(True)
             self._wynik_ujeto.setText(wynik)
+        elif pole == _POL_BRAK_WYPLAT:
+            self._przycisk_brak_wyplat.setEnabled(True)
+            self._wynik_brak_wyplat.setText("Zapisano w dzienniku, że nie było wypłat.")
         elif pole == _POL_WPLATA:
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
@@ -817,6 +846,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_UJETO_RECZNIE:
             self._przycisk_ujeto.setEnabled(True)
             self._wynik_ujeto.setText(f"Oznaczenie nie zapisane. {tekst}")
+        elif pole == _POL_BRAK_WYPLAT:
+            self._przycisk_brak_wyplat.setEnabled(True)
+            self._wynik_brak_wyplat.setText(f"Potwierdzenie nie zapisane. {tekst}")
         elif pole == _POL_WPLATA:
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(f"Wpłata nie zapisana. {tekst}")
