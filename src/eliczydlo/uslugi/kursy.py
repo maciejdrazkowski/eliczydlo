@@ -112,7 +112,7 @@ def uzupelnij_kurs_zakupu(
     dzień roboczy przed wystawieniem).
 
     Kurs VAT (art. 31a ustawy o VAT) pobiera tryb `z_nbp`, gdy jego dzień tabeli różni się od
-    dnia kursu PIT). Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
+    dnia kursu PIT. Rejestr VAT przelicza VAT i netto zakupu właśnie tym kursem, więc bez niego
     zakup się nie zaksięguje. Kurs VAT można też wpisać ręcznie (`kurs_vat_reczny`, `tabela_vat_reczna`),
     tak jak kurs PIT, bo tabela A NBP nie ma walut z tabeli B. Brak kursu albo błąd sieci to odmowa bez zapisu.
     Netto w złotych liczy się tak samo jak przy odbiorze, więc KPiR dostaje tę samą kwotę."""
