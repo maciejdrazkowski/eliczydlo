@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Eksport rejestru VAT (sprzedaż i zakup, rocznie i miesięcznie) niesie przemieszczenia tak jak JPK: WDT w K_21 po stronie sprzedaży, WNT z prawem do odliczenia w K_42/K_43 po stronie zakupu. Rok z samymi przemieszczeniami dostaje plik sprzedaży.
 - Faktury zakupu od usługodawców bez numeru VAT (wpis BRAK) nie kolidują ze sobą: dwie różne firmy z tą samą fakturą trafiają do rejestru, a duplikat tej samej firmy nadal jest odrzucany.
 - Złożona informacja VAT-UE blokuje usunięcie tylko nabycia WNT, a nie importu. Odmowa usunięcia po złożeniu mówi, że wiersz zostaje, zamiast odsyłać do korekty, której program przy tym wierszu nie zrobi.
 - Usunięcie nabycia w rejestrze VAT zostawia pełny wiersz w dzienniku zdarzeń, a sprawdzenia i usunięcie idą w jednej transakcji.

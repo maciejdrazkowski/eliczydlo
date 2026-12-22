@@ -86,6 +86,25 @@ def _sprzedaz_bez_faktury(conn: sqlite3.Connection, warunek_okresu: str, paramet
             }
             | {k: w[k] for k in _KOLUMNY_K_BEZ_FAKTURY}
         )
+    # WDT z przemieszczenia wchodzi do K_21 w JPK (`jpk.dane`), więc eksport sprzedaży niesie go tak samo.
+    for w in conn.execute(
+        f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} "
+        "AND rodzaj = 'wdt' AND anulowany_powod IS NULL ORDER BY id",
+        (parametr,),
+    ).fetchall():
+        wiersze.append(
+            {pole: None for pole in _POLA_SPRZEDAZ}
+            | {
+                "okres": w["okres"],
+                "nr_kontrahenta": "BRAK",
+                "nazwa_kontrahenta": f"Przemieszczenie własnego towaru do {w['kraj']}",
+                "dowod_sprzedazy": w["dowod_sprzedazy"],
+                "data_wystawienia": w["data_przemieszczenia"],
+                "typ_dokumentu": "WEW",
+                "tp": 0,
+                "k_21": w["k_21"],
+            }
+        )
     return wiersze
 
 
@@ -119,25 +138,53 @@ def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path
     return _eksportuj(_sprzedaz_razem(conn, "= ?", okres), _POLA_SPRZEDAZ, sciezka)
 
 
-def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+def _zakup_z_przemieszczen(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """WNT z przemieszczenia z prawem do odliczenia, tak jak w JPK (K_42/K_43 po stronie zakupu). Wnt bez
+    prawa (`brak`) i anulowany nie wchodzi, bo JPK go nie wykazuje."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres LIKE ? "
-        "ORDER BY okres, faktura_zakupu_id",
-        (f"{rok}-%",),
-    ).fetchall()
-    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
+    return [
+        {pole: None for pole in _POLA_ZAKUP}
+        | {
+            "okres": w["okres"],
+            "nr_dostawcy": "BRAK",
+            "nazwa_dostawcy": f"Przemieszczenie własnego towaru z {w['kraj']}",
+            "dowod_zakupu": w["dowod_sprzedazy"],
+            "data_zakupu": w["data_przemieszczenia"],
+            "prawo_do_odliczenia": w["prawo_do_odliczenia"],
+            "proporcja_odliczenia": w["proporcja_odliczenia"],
+            "k_42": w["k_42"],
+            "k_43": w["k_43"],
+        }
+        for w in conn.execute(
+            f"SELECT * FROM rejestr_vat_przemieszczenie WHERE okres {warunek_okresu} "
+            "AND rodzaj = 'wnt' AND anulowany_powod IS NULL "
+            "AND prawo_do_odliczenia IN ('pelne', 'czesciowe') ORDER BY id",
+            (parametr,),
+        ).fetchall()
+    ]
+
+
+def _zakup_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """Faktury zakupu, potem WNT z przemieszczenia tego samego okresu. Sortowanie po okresie jest stabilne."""
+    conn.row_factory = sqlite3.Row
+    faktury = [
+        dict(w)
+        for w in conn.execute(
+            f"SELECT * FROM rejestr_vat_zakup WHERE okres {warunek_okresu} ORDER BY okres, faktura_zakupu_id",
+            (parametr,),
+        ).fetchall()
+    ]
+    wiersze = faktury + _zakup_z_przemieszczen(conn, warunek_okresu, parametr)
+    return sorted(wiersze, key=lambda w: str(w["okres"]))
+
+
+def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+    return _eksportuj(_zakup_razem(conn, "LIKE ?", f"{rok}-%"), _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
     """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej."""
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_zakup WHERE okres = ? "
-        "ORDER BY okres, faktura_zakupu_id",
-        (okres,),
-    ).fetchall()
-    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
+    return _eksportuj(_zakup_razem(conn, "= ?", okres), _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_wszystko(conn: sqlite3.Connection, katalog_eksport: Path, rok: int) -> list[Path]:

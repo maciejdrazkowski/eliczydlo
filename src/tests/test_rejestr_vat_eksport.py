@@ -11,9 +11,11 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.core import db
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
+from eliczydlo.rejestr_vat import przemieszczenia, raport_kasy, wewnetrzny
+from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
 
@@ -82,6 +84,52 @@ def test_eksport_sprzedazy_wlicza_raport_kasy_i_wew_jak_jpk(conn, tmp_path):
     assert [w["dowod_sprzedazy"] for w in wiersze] == ["RO/2026/0001", "WEW/2026/0001"]
     assert sum(Decimal(w["k_19"]) for w in wiersze) == Decimal("1500.00")
     assert sum(Decimal(w["k_20"]) for w in wiersze) == Decimal("345.00")
+
+
+def test_eksport_niesie_wdt_i_wnt_z_przemieszczenia_jak_jpk(conn, tmp_path):
+    """Przemieszczenie WDT idzie do eksportu sprzedaży jako K_21, a WNT z prawem do odliczenia do zakupu jako
+    K_42/K_43, tak jak w JPK (`jpk.dane`). Rok z samymi przemieszczeniami ma plik sprzedaży.
+    Ręcznie: WDT 10 000,00 zł (K_21 10 000,00); WNT 2 000,00 zł, VAT 23 % = 460,00 zł (K_42 2 000,00, K_43 460,00)."""
+    wdt = przemieszczenia.przygotuj(
+        rodzaj="wdt", data=date(2026, 3, 10), kraj="DE", wartosc=Decimal("10000.00"), nr_vat_ue="DE123456789"
+    )
+    wnt = przemieszczenia.przygotuj(
+        rodzaj="wnt",
+        data=date(2026, 3, 12),
+        kraj="DE",
+        wartosc=Decimal("2000.00"),
+        nr_vat_ue="DE123456789",
+        stawka="23",
+        prawo_do_odliczenia="pelne",
+    )
+    with transakcja(conn):
+        przemieszczenia.zapisz(conn, wdt)
+        przemieszczenia.zapisz(conn, wnt)
+
+    sprzedaz = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz-2026.csv")
+    with sprzedaz.open(encoding="utf-8", newline="") as f:
+        wiersze_sprzedazy = list(csv.DictReader(f))
+    assert [Decimal(w["k_21"]) for w in wiersze_sprzedazy if w["k_21"]] == [Decimal("10000.00")]
+
+    zakup = rv_eksport.eksportuj_zakup(conn, 2026, tmp_path / "zakup-2026.csv")
+    with zakup.open(encoding="utf-8", newline="") as f:
+        wiersze_zakupu = list(csv.DictReader(f))
+    assert len(wiersze_zakupu) == 1
+    assert (Decimal(wiersze_zakupu[0]["k_42"]), Decimal(wiersze_zakupu[0]["k_43"])) == (
+        Decimal("2000.00"),
+        Decimal("460.00"),
+    )
+
+
+def test_lata_sprzedazy_widza_rok_z_samymi_przemieszczeniami(conn):
+    """Rok bez faktur, raportu kasy i WEW, z samym WDT z przemieszczenia, też dostaje plik sprzedaży."""
+    wdt = przemieszczenia.przygotuj(
+        rodzaj="wdt", data=date(2026, 3, 10), kraj="DE", wartosc=Decimal("10000.00"), nr_vat_ue="DE123456789"
+    )
+    with transakcja(conn):
+        przemieszczenia.zapisz(conn, wdt)
+
+    assert uslugi_rejestr_vat._lata_sprzedazy(conn) == [2026]
 
 
 def test_eksport_zakup_wiersz(conn, tmp_path):
