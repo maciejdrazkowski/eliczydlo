@@ -1452,3 +1452,43 @@ def test_wycofany_dowod_wraca_do_brakow_a_nowy_dowod_zamyka_brak(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_towary_ue.wycofaj_dowod(conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=999, uzasadnienie="x")
     assert blad.value.kod == "rejestr_vat.dowod_brak"
+
+
+def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):
+    # WDT 1000 z 15.09.2026, dowod 20.10.2026 przed terminem za wrzesien (26.10): 0 % w JPK za wrzesien.
+    # JPK za wrzesien zlozony z 0 %. Wycofanie dowodu zmienia ten plik, wiec komunikat ma to powiedziec.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7m', 'JPKV7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+    )
+    conn.commit()
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "Za 2026-09 złożono już VAT-UE albo JPK" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
+
+
+def test_wycofanie_dowodu_bez_zlozenia_nie_mowi_o_korekcie_i_opisuje_brak(cfg_i_baza):
+    # Ten sam WDT bez zlozonego pliku: brak ostrzezenia o korekcie. Komunikat mowi, co program naprawde robi:
+    # brak dowodu pokazuje tylko do terminu, a nie az do konca.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 1/2026"
+    )
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczy innej faktury"
+    )
+
+    assert "złożono" not in komunikat
+    assert "pokazuje tylko do terminu" in komunikat
+    assert "wskaże brak w rejestrze" not in komunikat

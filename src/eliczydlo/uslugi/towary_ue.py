@@ -230,16 +230,25 @@ def wycofaj_dowod(
     uzasadnienie: str,
 ) -> str:
     """Wycofuje aktywny dowód wywozu faktury z uzasadnieniem i śladem w dzienniku. Faktura wraca do stanu bez
-    dowodu: program wskaże brak w rejestrze, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Ta sama funkcja
-    dla CLI, okna i strony."""
+    dowodu: brak pokazuje się do terminu deklaracji, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Złożony plik
+    za okres wykazania dostaje komunikat o korekcie, bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
+        okres = rv_nabycie.okres_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
-    return (
-        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu program nie wykaże stawki 0 % "
-        "i wskaże brak w rejestrze, dopóki nie wpiszesz nowego dowodu."
+        zlozone = okres is not None and (uslugi_vat_ue.zlozona(conn, okres) or _jpk_zlozony(conn, okres))
+    tekst = (
+        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu dostawa nie wejdzie jako 0 %, "
+        "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
+        "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."
     )
+    if zlozone and okres is not None:
+        tekst += (
+            f" Za {okres} złożono już VAT-UE albo JPK: zmiana dotrze do pliku dopiero korektą, "
+            "którą składa się ręcznie; program jej nie wysyła."
+        )
+    return tekst
 
 
 def zapisz_dowod(

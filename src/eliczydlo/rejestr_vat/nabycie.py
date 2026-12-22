@@ -516,6 +516,24 @@ def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: 
     return wiersz[0]
 
 
+def okres_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str | None:
+    """Okres, za który dostawa z aktywnym dowodem wywozu jest wykazana (0 %, także korektą). None, gdy faktura
+    nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+    wiersz = conn.execute(
+        "SELECT w.okres, w.k_21 IS NOT NULL, d.rodzaj, d.data_otrzymania "
+        "FROM rejestr_vat_sprzedaz w "
+        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL "
+        "WHERE w.faktura_sprzedazy_id = ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    okres: str = wiersz[0]
+    rodzaj = "WDT" if wiersz[1] else "EKS"
+    dowod = date.fromisoformat(wiersz[3]) if wiersz[2] == rodzaj and wiersz[3] is not None else None
+    return wykazania(rodzaj, okres, kwartalny=okres_kwartalny(conn, okres), dowod=dowod)[0].okres
+
+
 def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasadnienie: str) -> str:
     """Wycofuje aktywny dowód wywozu faktury. Dowód zostaje w bazie z datą i uzasadnieniem, a faktura wraca
     do stanu bez dowodu (stawka 0 % nie wejdzie do JPK ani VAT-UE, dopóki nie wpisze się nowego dowodu).
