@@ -456,6 +456,65 @@ def test_wycofanie_przepisuje_eksport_zakupu_za_rok_dostawy_i_storna(cfg, conn):
     assert "DE-0001" not in (katalog / "rejestr-vat-zakup-2027.csv").read_text(encoding="utf-8")
 
 
+def _zaplata_z_wyciagu(conn, faktura_id: int, *, kwota: str = "-12300.00") -> int:
+    cur = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji, faktura_zakupu_id, pewnosc_dopasowania) VALUES ('PL61109010140000071219812874', '2026-10-20', ?, "
+        "'Zapłata DE-0001', 'wyciag.mt940', 'mt940', 'hash-zaplata-dostawy', ?, 'pewne')",
+        (kwota, faktura_id),
+    )
+    return cur.lastrowid
+
+
+def test_wycofanie_dostawy_z_zaplata_rozpina_pozycje_wyciagu(cfg, conn):
+    """Zapłata przypisana do dostawy wraca do nierozliczonych w tej samej transakcji co wycofanie. Pozycja wyciągu to
+    fakt z banku, więc zostaje, a jej przypisanie do wycofanej faktury znika. Komunikat podaje, która pozycja wróciła."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id)
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert _rzad(conn, "SELECT id, faktura_zakupu_id, pewnosc_dopasowania FROM wyciag_pozycja") == [(pozycja, None, None)]
+    assert f"pozycje id {pozycja}) wraca do nierozliczonych" in komunikat
+
+
+def test_wycofanie_stornuje_roznice_kursowa_zaplaty_w_kpir(cfg, conn):
+    """Zapłata 10 015,00 zł za dostawę wyceną netto 10 000,00 zł po kursie NBP: różnica 15,00 zł kosztu. Wiersz
+    `roznica_kursowa` wpisano wprost (zapłata w walucie obcej wymagałaby innej faktury), a wpis KPiR różnicy zapisano
+    funkcją programu. Po wycofaniu w listopadzie idzie storno -15,00 zł w kol. 15, więc suma różnicy po obu wpisach to zero,
+    wiersz różnicy znika, a pozycja wyciągu wraca do nierozliczonych."""
+    wynik = _dodaj(cfg, conn)
+    pozycja = _zaplata_z_wyciagu(conn, wynik.faktura_zakupu_id, kwota="-10015.00")
+    kursowy = kpir_model.zaksieguj_roznice_kursowa(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 20),
+        numer_dowodu="DE-0001",
+        opis="Różnica kursowa art. 24c do faktury DE-0001",
+        kol10=Decimal("0"),
+        kol15=Decimal("15.00"),
+    )
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
+        "kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, NULL, '2026-10-20', '10000.00', '10000.00', '10015.00', NULL, ?)",
+        (pozycja, wynik.faktura_zakupu_id, kursowy),
+    )
+
+    komunikat = _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    assert "stornowana w KPiR: 1 wpis(y)" in komunikat
+    assert _rzad(conn, "SELECT count(*) FROM roznica_kursowa") == [(0,)]
+    assert _rzad(conn, "SELECT faktura_zakupu_id FROM wyciag_pozycja") == [(None,)]
+    assert _rzad(conn, "SELECT kol15_pozostale_wydatki, miesiac FROM kpir_wpis ORDER BY id") == [
+        ("10000.00", "2026-10"),
+        ("15.00", "2026-10"),
+        ("-15.00", "2026-11"),
+        ("-10000.00", "2026-11"),
+    ]
+
+
 def test_ta_sama_faktura_po_wycofaniu_wchodzi_ponownie(cfg, conn):
     wynik = _dodaj(cfg, conn)
     _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
