@@ -147,6 +147,15 @@ def test_usuniecie_raportu_z_zamknietego_miesiaca_odmawia(spolka) -> None:
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 0
 
 
+def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:
+    # Spółka nie prowadzi KPiR, więc przychód księguje dekret. Netto 1230,00 zł brutto × 100 / 123 = 1000,00 zł.
+    cfg, conn = spolka
+    wynik = _zapisz(cfg, conn)
+
+    assert "netto 1000.00 zł dekretem `ksiegi dekret ksieguj --pozycja KONTO:Wn:KWOTA" in wynik.opis
+    assert "kpir zaksieguj" not in wynik.opis
+
+
 def _okres_id(conn) -> int:
     return _liczba(conn, "SELECT id FROM okres_obrotowy ORDER BY id LIMIT 1")
 
@@ -212,6 +221,9 @@ def test_zapis_raportu_do_zamknietego_miesiaca_odmawia_bez_wiersza(spolka) -> No
         _zapisz(cfg, conn, data_raportu="2026-11-10")
 
     assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert (
+        "CO ZROBIĆ: dopisz tę sprzedaż korektą JPK_V7 za 2026-11 poza programem (art. 109 ust. 3e ustawy o VAT)."
+    ) in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'") == 0
 

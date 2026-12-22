@@ -39,6 +39,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
+from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -142,12 +143,12 @@ class WynikRaportuKasy:
     rejestr_id: int
     #: Numer raportu `RO/RRRR/NNNN`.
     dowod: str
-    #: Dzień raportu w postaci RRRR-MM-DD (do komendy KPiR).
-    data_raportu: str
     okres: str
     brutto: Decimal
     netto: Decimal
     podatek: Decimal
+    #: Zdanie o zaksięgowaniu netto według toru podmiotu w dniu raportu (ksiąga, ewidencja ryczałtu albo KPiR).
+    ksiegowanie: str
     #: Ostrzeżenie o progu zwolnienia z kas; `None`, gdy sprzedaż konsumentów mieści się w progu.
     uwaga: str | None
 
@@ -156,18 +157,37 @@ class WynikRaportuKasy:
         """Jedno zdanie o wyniku dla wiersza polecenia, okna i strony (ten sam tekst wszędzie)."""
         tekst = (
             f"Zapisano {self.dowod} (okres {self.okres}): brutto {self.brutto} zł, "
-            f"netto {self.netto} zł, VAT {self.podatek} zł."
+            f"netto {self.netto} zł, VAT {self.podatek} zł. {self.ksiegowanie}"
         )
-        # Raport kasy zasila tylko rejestr VAT. Przychód do KPiR księguje się osobnym poleceniem z
-        # netto raportu, bo program nie wie, czy ta sprzedaż nie jest już ujęta fakturą do paragonu.
-        ksiegowanie = (
-            f"Przychód z raportu nie trafia do KPiR sam: zaksięguj netto {self.netto} zł poleceniem "
-            f"`kpir zaksieguj przychod --rok {self.okres[:4]} --miesiac {self.okres} --data {self.data_raportu} "
-            f"--opis \"Raport kasy {self.dowod}\" --kwota {self.netto} --dowod {self.dowod}`, "
-            "chyba że ta sprzedaż jest już w KPiR."
-        )
-        tekst = f"{tekst} {ksiegowanie}"
         return tekst if self.uwaga is None else f"{tekst} {self.uwaga}"
+
+
+def _ksiegowanie_raportu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, dowod: str, okres: str, netto: Decimal
+) -> str:
+    """Zdanie o zaksięgowaniu netto raportu według toru podmiotu w dniu raportu. Raport zasila tylko rejestr VAT,
+    a przychód księguje się osobno, bo program nie wie, czy ta sprzedaż nie jest już ujęta fakturą do paragonu.
+    Spółka dekretuje (predykat jak przy zamknięciu miesiąca), ryczałt wpisuje ewidencję przychodów (profil jak przy
+    fakturze, `faktury._wymagaj_nie_ryczalt`), a JDG na KPiR. Punktu art. 12 ryczałtu program nie zgaduje."""
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return (
+            f"Przychód z raportu nie trafia do ksiąg sam: zaksięguj netto {netto} zł dekretem "
+            "`ksiegi dekret ksieguj --pozycja KONTO:Wn:KWOTA --pozycja KONTO:Ma:KWOTA`, konta z planu kont "
+            "podajesz sam, chyba że ta sprzedaż jest już zaksięgowana."
+        )
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    if profil is not None and profil.forma_opodatkowania == "ryczalt":
+        return (
+            f"Przychód z raportu nie trafia do KPiR, bo podatnik na ryczałcie prowadzi ewidencję przychodów: "
+            f"zapisz netto {netto} zł poleceniem `ryczalt przychod dodaj --data {dzien.isoformat()} "
+            f"--kwota {netto} --dowod {dowod} --punkt <wg art. 12 ust. 1>`, chyba że ta sprzedaż jest już w ewidencji."
+        )
+    return (
+        f"Przychód z raportu nie trafia do KPiR sam: zaksięguj netto {netto} zł poleceniem "
+        f"`kpir zaksieguj przychod --rok {okres[:4]} --miesiac {okres} --data {dzien.isoformat()} "
+        f"--opis \"Raport kasy {dowod}\" --kwota {netto} --dowod {dowod}`, "
+        "chyba że ta sprzedaż jest już w KPiR."
+    )
 
 
 def zapisz_raport_kasy(
@@ -213,8 +233,10 @@ def zapisz_raport_kasy(
             if czy_miesiac_zamkniety(cfg, conn, raport.okres):
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
-                    "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr, a program "
-                    "nie wpisuje korekty raportu kasy.",
+                    "zamkniętego rejestru VAT. Nic nie zapisano: zapis zmieniłby rozliczony rejestr.\n"
+                    f"CO ZROBIĆ: dopisz tę sprzedaż korektą JPK_V7 za {raport.okres} poza programem "
+                    "(art. 109 ust. 3e ustawy o VAT). Program nie wysyła korekt JPK i nie wpisuje raportu do "
+                    "zamkniętego miesiąca.",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             rejestr_id, dowod = raport_kasy.zapisz(
@@ -223,6 +245,7 @@ def zapisz_raport_kasy(
             przekroczenie = raport_kasy.sprzedaz_poza_zwolnieniem(conn, dzien.year)
             jpk_zlozony = _jpk_zlozony_za_okres(conn, raport.okres)
 
+    ksiegowanie = _ksiegowanie_raportu(cfg, conn, dzien, dowod, raport.okres, raport.netto)
     uwagi = []
     if przekroczenie is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.KASY_LIMIT_SPRZEDAZY_KONSUMENTOM, date(dzien.year, 1, 1))
@@ -236,11 +259,11 @@ def zapisz_raport_kasy(
     return WynikRaportuKasy(
         rejestr_id=rejestr_id,
         dowod=dowod,
-        data_raportu=dzien.isoformat(),
         okres=raport.okres,
         brutto=raport.brutto,
         netto=raport.netto,
         podatek=raport.podatek,
+        ksiegowanie=ksiegowanie,
         uwaga=" ".join(uwagi) or None,
     )
 

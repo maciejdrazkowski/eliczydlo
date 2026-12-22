@@ -236,6 +236,31 @@ def test_wynik_raportu_podaje_netto_i_komende_kpir_zeby_przychod_nie_zostal_bez_
     ) in wynik.opis
 
 
+def test_wynik_raportu_ryczaltowca_idzie_do_ewidencji_a_nie_do_kpir(conn):
+    # Ryczałt od 1.01.2026: przychód idzie do ewidencji przychodów (art. 12 ustawy o ryczałcie), a nie do KPiR,
+    # którego ryczałt nie prowadzi. Ręcznie: 1230,00 zł brutto × 100 / 123 = 1000,00 zł netto; punktu art. 12 program nie zgaduje.
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        metoda_kasowa=False,
+    )
+    wynik = _zapisz(conn)
+
+    assert (
+        "netto 1000.00 zł poleceniem `ryczalt przychod dodaj --data 2026-12-10 --kwota 1000.00 "
+        "--dowod RO/2026/0001 --punkt <wg art. 12 ust. 1>`"
+    ) in wynik.opis
+    assert "kpir zaksieguj" not in wynik.opis
+
+
 def test_skrzynka_pokazuje_brak_zwolnienia_gdy_sprzedaz_konsumentow_przekroczyla_prog(conn):
     # 25 000,00 zł brutto w 2026 r. przy progu 20 000 zł (ręcznie: 25 000 > 20 000): od 1.01.2027 zwolnienia nie ma.
     _zapisz(conn, data_raportu="2026-06-30", brutto="25000,00", stawka="8")
