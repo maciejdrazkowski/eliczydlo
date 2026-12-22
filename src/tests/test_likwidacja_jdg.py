@@ -430,6 +430,16 @@ def test_pozycja_spisu_zly_format_i_liczba_z_litera_to_odmowa():
     assert [p.stawka_vat for p in pozycje] == ["zw", "0"]
 
 
+def test_liczba_niejednoznaczna_w_spisie_podaje_powod_odmowy():
+    # „1.500” to 1500 albo 1,5, więc kwoty odmawiają (test_core_kwoty). Odmowa spisu musi powiedzieć tę przyczynę,
+    # a nie tylko „muszą być liczbami”.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:1.500:kg:4:23:oba",))
+    assert blad.value.kod == "zakonczenie.spis_nieliczbowa"
+    assert "można czytać na dwa sposoby" in str(blad.value)
+    assert "(„1500”)" in str(blad.value)
+
+
 def test_stan_zakonczenia_bez_daty_to_dzialalnosc_trwa(tmp_path):
     stan = uslugi_zakonczenie.stan_zakonczenia(_cfg(tmp_path))
 

@@ -202,7 +202,7 @@ def pozycje_spisu_z_wierszy(wiersze: tuple[str, ...]) -> tuple[kpir_model.Pozycj
         except NieprawidloweDaneError as blad:
             raise NieprawidloweDaneError(
                 f"Pozycja spisu nr {numer}: ilość {ilosc!r} i cena {cena!r} muszą być liczbami "
-                "(przecinek albo kropka).",
+                f"(przecinek albo kropka). {blad}",
                 kod="zakonczenie.spis_nieliczbowa",
             ) from blad
         try:
