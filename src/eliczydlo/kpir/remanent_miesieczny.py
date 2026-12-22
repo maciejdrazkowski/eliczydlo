@@ -33,8 +33,9 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Stany remanentu na koniec miesiąca roku `rok`, posortowane po miesiącu.
 
     Zawiera zapisane remanenty miesięczne oraz remanent końcowy roczny w miesiącu swojej daty.
-    Remanent końcowy musi być ostatnim stanem roku: miesięczny stan w tym samym albo późniejszym
-    miesiącu to sprzeczność, którą program odmawia zamiast ją rozstrzygać."""
+    Remanent końcowy musi być ostatnim stanem roku: miesięczny stan w późniejszym miesiącu to sprzeczność,
+    którą program odmawia zamiast ją rozstrzygać. W tym samym miesiącu remanent końcowy zastępuje
+    zapisany stan miesięczny (np. spis likwidacyjny na 30.06 zamiast stanu z czerwca)."""
     stany: dict[str, Decimal] = {
         miesiac: Decimal(wartosc)
         for miesiac, wartosc in conn.execute(
@@ -48,12 +49,11 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     if koncowy is not None:
         miesiac_koncowego = koncowy[0][:7]
         for miesiac in stany:
-            if miesiac >= miesiac_koncowego:
+            if miesiac > miesiac_koncowego:
                 raise KpirError(
                     f"Remanent na koniec {miesiac} jest zapisany po remanencie końcowym roku {rok} "
-                    f"(na {koncowy[0]}) albo na tym samym miesiącu. Remanent końcowy kończy łańcuch "
-                    f"stanów roku, więc ten wpis trzeba wycofać: `kpir remanent-miesieczny-wycofaj "
-                    f"--miesiac {miesiac} --potwierdzam`.",
+                    f"(na {koncowy[0]}). Remanent końcowy kończy łańcuch stanów roku, więc ten wpis "
+                    f"trzeba wycofać: `kpir remanent-miesieczny-wycofaj --miesiac {miesiac} --potwierdzam`.",
                     kod="kpir.remanent_po_koncowym",
                 )
         stany[miesiac_koncowego] = Decimal(koncowy[1])

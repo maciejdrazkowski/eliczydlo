@@ -409,3 +409,43 @@ def test_dochod_spolki_wlicza_remanent_raz_i_dzieli_go_wedlug_udzialow(conn: sql
     dochod_grudzien = podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-12")
     assert dochod_grudzien == Decimal("80000")
     assert dochod_grudzien * Decimal("0.5") == Decimal("40000")
+
+
+def test_spis_likwidacyjny_w_miesiacu_stanu_zastepuje_stan_miesieczny(conn: sqlite3.Connection):
+    """Uwaga 2.6. Ręcznie: remanent początkowy 0 zł, przychód 100 000 zł w styczniu, stan miesięczny za czerwiec
+    50 000 zł, potem spis likwidacyjny na 30.06 na 70 000 zł. Spis zastępuje stan czerwca: różnica narastająca
+    czerwca to 70 000 zł − 0 zł, nie 50 000 zł ani 120 000 zł. Odczyt roku nie odrzuca wiersza czerwca."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-06", wartosc=Decimal("50000"))
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        2026,
+        date(2026, 6, 30),
+        Decimal("70000"),
+        pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("70000"), "remanent")],
+        dni_spisu_zakonczenia=frozenset({date(2026, 6, 30)}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    assert remanent_miesieczny.roznica_narastajaco(conn, "2026-06") == Decimal("70000")
+    assert remanent_miesieczny.korekta_remanentowa_miesiaca(conn, "2026-06") == Decimal("70000")
+
+
+def test_spis_likwidacyjny_przed_pozniejszym_stanem_odmawia_przed_zapisem(conn: sqlite3.Connection):
+    """Uwaga 2.6, druga połowa. Ręcznie: stan miesięczny za sierpień 40 000 zł, potem spis na 30.06. Program odmawia
+    przed zapisem: wiersza remanentu końcowego nie ma, a odmowa podaje drogę wycofania sierpnia."""
+    _firma_z_przychodem_i_poczatkowym(conn)
+    remanent_miesieczny.zapisz_remanent_miesieczny(conn, miesiac="2026-08", wartosc=Decimal("40000"))
+    with pytest.raises(KpirError) as blad:
+        kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+            conn,
+            2026,
+            date(2026, 6, 30),
+            Decimal("70000"),
+            pozycje=[kpir_model.PozycjaRemanentu("Towar", Decimal("1"), "szt", Decimal("70000"), "remanent")],
+            dni_spisu_zakonczenia=frozenset({date(2026, 6, 30)}),
+            ze_spisu_zakonczenia=True,
+        )
+    assert blad.value.kod == "kpir.remanent_miesieczny_pozniejszy"
+    assert "kpir remanent-miesieczny-wycofaj --miesiac 2026-08 --potwierdzam" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
