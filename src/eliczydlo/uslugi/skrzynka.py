@@ -3120,7 +3120,7 @@ def _pozycje_wyrejestrowania_vat(cfg: Konfiguracja, conn: sqlite3.Connection) ->
 
     Ustawa nie podaje terminu zgłoszenia, więc pozycja nie ma daty i nie wynika z niej żadna data. Znika,
     gdy w rejestrze złożeń jest odnotowane złożenie tego dokumentu od dnia zakończenia."""
-    koniec = cfg.data_zakonczenia
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     if koniec is None or uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     if koniec.year >= uslugi_zakonczenie.ROK_WNIOSEK_CEIDG_ZAMIAST_VAT_Z:

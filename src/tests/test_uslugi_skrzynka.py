@@ -1237,3 +1237,34 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_wyrejestrowanie_vat_liczy_koniec_z_wpisu_przeksztalcenia_nie_z_configu(tmp_path, conn, monkeypatch):
+    # ZK3 w skrzynce: jeden koniec podmiotu. Config podaje koniec 30.09.2027, a koniec JDG (podmieniony odczyt, jak wpis
+    # przekształcenia) to 30.06.2027. Pozycja wyrejestrowania VAT (od 2027 CEIDG-1) niesie datę końca z identyfikatora,
+    # więc ma być `wyrejestrowanie-vat:CEIDG-1:2027-06-30`. Przed poprawką czytała config i dawała 2027-09-30.
+    from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+
+    monkeypatch.setattr(
+        uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", lambda _cfg, _conn: date(2027, 6, 30)
+    )
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 7, 14),
+                "data_zakonczenia": date(2027, 9, 30),
+                "status_vat": "czynny",
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+    skrzynka_wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 7, 1))
+
+    wyrejestrowanie = [p.identyfikator for p in skrzynka_wynik.pozycje if p.identyfikator.startswith("wyrejestrowanie-vat:")]
+    assert wyrejestrowanie == ["wyrejestrowanie-vat:CEIDG-1:2027-06-30"]
