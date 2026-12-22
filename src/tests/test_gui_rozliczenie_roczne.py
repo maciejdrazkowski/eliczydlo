@@ -647,6 +647,42 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
         watek.zatrzymaj()
         watek.wait()
 
+def test_zalacznik_bez_daty_dokumentu_pokazuje_uzupelnij_i_nie_rejestruje(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Pusta data dokumentu kończyła się po cichu: plik nie wchodził do rejestru i okno nie mówiło dlaczego.
+    Teraz okno pokazuje „Uzupełnij” i nie zleca rejestracji ani nie blokuje ekranu."""
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+        plik = tmp_path / "bez-daty.pdf"
+        plik.write_bytes(b"%PDF-1.4 bez daty")
+        monkeypatch.setattr(
+            ekran_modul.QFileDialog,
+            "getOpenFileName",
+            staticmethod(lambda *a, **k: (str(plik), "")),
+        )
+        monkeypatch.setattr(
+            ekran_modul.QInputDialog,
+            "getText",
+            staticmethod(lambda *a, **k: ("   ", True)),
+        )
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+        ekran._przycisk_zalacznik.click()
+
+        assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+        assert zapadka_okien_bledu.statyczne[0].tekst.startswith("Uzupełnij: data dokumentu")
+        assert ekran._zajety is False
+        assert _liczba_dokumentow(sciezka_bazy) == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
 # --- stan 1 (ładowanie) -----------------------------------------------
 
 def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(

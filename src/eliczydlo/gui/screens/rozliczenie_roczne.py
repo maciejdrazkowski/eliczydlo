@@ -861,7 +861,14 @@ class EkranRozliczenieRoczne(QWidget):
             f"Data dokumentu załącznika {dane.rok}",
             f"Data dokumentu RRRR-MM-DD (w roku {dane.rok}), za który plik jest dowodem:",
         )
-        if not potwierdzono or not data.strip():
+        if not potwierdzono:
+            return
+        if not data.strip():
+            QMessageBox.warning(
+                self,
+                f"Załącznik roczny {dane.rok}",
+                f"Uzupełnij: data dokumentu RRRR-MM-DD, w roku {dane.rok}. Bez niej załącznik nie trafi do listy roku.",
+            )
             return
         # Bez potwierdzenia: rejestracja pliku
         # jest odwracalna w tym sensie, że niczego nie zmienia w księdze,
