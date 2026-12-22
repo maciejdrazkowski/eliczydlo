@@ -2048,16 +2048,19 @@ def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
 def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
     """Korekta roczna art. 91 ust. 1 ustawy o VAT za `rok`, z proporcji zakończonego roku (art. 90 ust. 2–6).
 
-    Obejmuje zakupy z częściowym odliczeniem, które nie są środkami trwałymi (korekta ust. 2) i nie są pojazdami
-    (udział 50 % z art. 86a, bez proporcji z art. 90). Wynik: id faktury zakupu → różnica odliczenia ze znakiem
-    (dodatnia: więcej odliczenia, ujemna: mniej). Zakup bez różnicy nie wchodzi. Brak obrotu w roku przy takim
-    zakupie to odmowa, bo proporcji nie da się policzyć. Program nie stosuje ust. 1a (pominięcie korekty przy
-    różnicy do 2 punktów): to wybór podatnika, a pełna korekta zawsze wystarcza."""
+    Obejmuje zakupy niebedące środkami trwałymi (korekta ust. 2) z częściowym odliczeniem oraz wiersze pojazdu
+    (`rejestr_vat_pojazd`). Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 (art. 86a ust. 1 i 3
+    w związku z art. 90), więc porównuje się udział razy proporcję roku zakupu z tym samym udziałem razy proporcją
+    roku zakończonego. Wynik: id faktury zakupu → różnica odliczenia ze znakiem (dodatnia: więcej odliczenia, ujemna:
+    mniej). Zakup bez różnicy nie wchodzi. Brak obrotu w roku przy takim zakupie to odmowa, bo proporcji nie da się
+    policzyć. Program nie stosuje ust. 1a (pominięcie korekty przy różnicy do 2 punktów): to wybór podatnika, a pełna
+    korekta zawsze wystarcza."""
     wiersze = conn.execute(
-        "SELECT r.faktura_zakupu_id, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
-        "AND r.srodek_trwaly = 0 AND r.proporcja_odliczenia IS NOT NULL "
-        "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
+        "SELECT r.faktura_zakupu_id, r.prawo_do_odliczenia, r.proporcja_odliczenia, p.udzial "
+        "FROM rejestr_vat_zakup r LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 "
+        "AND (p.faktura_zakupu_id IS NOT NULL "
+        "OR (r.prawo_do_odliczenia = 'czesciowe' AND r.proporcja_odliczenia IS NOT NULL)) "
         "ORDER BY r.faktura_zakupu_id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
@@ -2072,11 +2075,25 @@ def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decim
         )
     proporcja_roku_zakonczonego = rv_korekty.proporcja_art90(z_prawem, calkowity)
     wynik: dict[int, Decimal] = {}
-    for faktura_id, proporcja_zakupu in wiersze:
+    for faktura_id, prawo, proporcja_zakupu, udzial in wiersze:
         vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1]
-        roznica = _nieodliczony_przy_proporcji(vat, _dec(proporcja_zakupu)) - _nieodliczony_przy_proporcji(
-            vat, proporcja_roku_zakonczonego
-        )
+        if udzial is not None and conn.execute(
+            "SELECT 1 FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?", (faktura_id,)
+        ).fetchone() is not None:
+            # Zmiana wykorzystania zmienia odliczenie pojazdu, a wiersz zakupu niesie odliczenie z chwili wpisu. Korekta
+            # z tego wiersza byłaby liczona od złego stanu, więc program odmawia zamiast ją policzyć.
+            raise NieprawidloweDaneError(
+                f"Pojazd z faktury zakupu #{faktura_id} zmienił wykorzystanie, a korekta roczna art. 91 ust. 1 liczy się "
+                "z odliczenia z chwili wpisu. Program nie zgaduje tej kwoty.",
+                kod="korekty.pojazd_zmiana_w_korekcie_rocznej",
+            )
+        if udzial is None:
+            odliczone = _dec(proporcja_zakupu)
+            docelowe = proporcja_roku_zakonczonego
+        else:
+            odliczone = _udzial_prawa(prawo, proporcja_zakupu)
+            docelowe = _dec(udzial) * proporcja_roku_zakonczonego
+        roznica = _nieodliczony_przy_proporcji(vat, odliczone) - _nieodliczony_przy_proporcji(vat, docelowe)
         if roznica != _ZERO:
             wynik[int(faktura_id)] = roznica
     return wynik

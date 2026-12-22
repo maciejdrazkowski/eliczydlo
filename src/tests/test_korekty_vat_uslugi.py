@@ -2085,6 +2085,49 @@ def test_pojazd_do_15000_zmiana_w_5_miesiacu_liczy_okres_12_miesiecy(conn):
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("670.83")}
 
 
+def test_pojazd_100_proc_przy_spadku_proporcji_wchodzi_do_korekty_rocznej(conn):
+    # Rok 2025: 80 000 zł z prawem i 20 000 zł zwolnione, proporcja 80 % na 2026. Zakup 10.03.2026, pojazd 100 % z
+    # ewidencją odlicza 230 zł x 0,8 = 184 zł. Rok 2026: 60 000 zł z prawem i 40 000 zł zwolnione, proporcja 60 %.
+    # Odliczenie spada z 184 zł do 138 zł, więc K_45 za 2026 to -46 zł. Pojazd był wyjąty z korekty rocznej.
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2025/1", (("23", "80000.00", "18400.00"),), "2025-06-10"),
+        ("FV/2025/2", (("zw", "20000.00", "0.00"),), "2025-07-10"),
+        ("FV/2026/1", (("23", "60000.00", "13800.00"),), "2026-06-10"),
+        ("FV/2026/2", (("zw", "40000.00", "0.00"),), "2026-07-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-46.00")}
+
+
+def test_pojazd_po_zmianie_wykorzystania_nie_dostaje_korekty_rocznej_z_wpisu(conn):
+    # Pojazd 100 % z ewidencją kupiony w 2026 (rok 2025 bez zwolnień, proporcja 100 %), zmiana na 50 % w czerwcu.
+    # Wiersz zakupu niesie odliczenie z chwili wpisu, więc korekta roczna za 2026 liczona z niego byłaby zła: odmowa.
+    oznacz_profil_vat(conn)
+    for numer, pozycje, data in (
+        ("FV/2025/1", (("23", "100000.00", "23000.00"),), "2025-06-10"),
+        ("FV/2026/1", (("23", "100000.00", "23000.00"),), "2026-06-10"),
+    ):
+        rv.zasilanie_sprzedaz(conn, _dodaj_fakture_sprzedazy(conn, numer=numer, pozycje=pozycje, data=data))
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-03-10", przyjecie_ksef="2026-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+        ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.korekty_roczne_zakupu(conn, 2026)
+
+    assert blad.value.kod == "korekty.pojazd_zmiana_w_korekcie_rocznej"
+
+
 def _sprzedaz_2026_proporcja_60(conn):
     # Rok 2026: 60 000 zł netto z prawem (K_19, VAT 13 800 zł) i 40 000 zł zwolnione (K_10): proporcja roku 60 %.
     faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "60000.00", "13800.00"),), data="2026-06-10")
