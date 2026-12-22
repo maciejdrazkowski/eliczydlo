@@ -61,12 +61,14 @@ class EkranWspolnicySpolki(QWidget):
 
         self._lista = QPlainTextEdit()
         self._lista.setReadOnly(True)
+        self._wspolnicy_po_id: dict[int, uslugi_spolka.Wspolnik] = {}
 
         self._nazwa = QLineEdit()
         self._nazwa.setPlaceholderText("Imię i nazwisko albo nazwa wspólnika")
         self._udzial = QLineEdit()
         self._udzial.setPlaceholderText("np. 1/2")
         self._forma = QComboBox()
+        self._forma.addItem("wybierz formę", userData="")
         for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
             self._forma.addItem(forma, userData=forma)
         self._od = QLineEdit()
@@ -77,6 +79,15 @@ class EkranWspolnicySpolki(QWidget):
 
         self._wybor = QComboBox()
         self._wybor.setObjectName("wspolnik_wybor")
+        self._popraw_udzial = QLineEdit()
+        self._popraw_udzial.setPlaceholderText("np. 1/3")
+        self._popraw_forma = QComboBox()
+        self._popraw_forma.addItem("wybierz formę", userData="")
+        for forma in uslugi_spolka.FORMY_OPODATKOWANIA:
+            self._popraw_forma.addItem(forma, userData=forma)
+        self._popraw_od = QLineEdit()
+        self._popraw_od.setObjectName("wspolnik_popraw_od")
+        self._popraw_od.setPlaceholderText("od, RRRR-MM-DD")
         self._do = QLineEdit()
         self._do.setObjectName("wspolnik_do")
         self._do.setPlaceholderText("do, RRRR-MM-DD (puste przy zakończeniu odmawia)")
@@ -105,6 +116,12 @@ class EkranWspolnicySpolki(QWidget):
         poprawka = QHBoxLayout()
         poprawka.addWidget(QLabel("Wspólnik:"))
         poprawka.addWidget(self._wybor)
+        poprawka.addWidget(QLabel("Udział:"))
+        poprawka.addWidget(self._popraw_udzial)
+        poprawka.addWidget(QLabel("Forma:"))
+        poprawka.addWidget(self._popraw_forma)
+        poprawka.addWidget(QLabel("Od:"))
+        poprawka.addWidget(self._popraw_od)
         poprawka.addWidget(QLabel("Do:"))
         poprawka.addWidget(self._do)
         poprawka.addWidget(self._przycisk_popraw)
@@ -130,6 +147,7 @@ class EkranWspolnicySpolki(QWidget):
         self._przycisk_dodaj.clicked.connect(self._dodaj)
         self._przycisk_popraw.clicked.connect(self._popraw)
         self._przycisk_zakoncz.clicked.connect(self._zakoncz)
+        self._wybor.currentIndexChanged.connect(self._wybrano_wspolnika)
         self._przycisk_pokaz.clicked.connect(self.odswiez_zaliczki)
         self._przycisk_policz.clicked.connect(self._policz)
 
@@ -175,9 +193,9 @@ class EkranWspolnicySpolki(QWidget):
             _POL_POPRAW,
             polecenia.popraw_wspolnika_spolki,
             wspolnik_id=wspolnik_id,
-            udzial=self._udzial.text().strip(),
-            forma_opodatkowania=self._forma.currentData(),
-            obowiazuje_od=self._od.text().strip(),
+            udzial=self._popraw_udzial.text().strip(),
+            forma_opodatkowania=self._popraw_forma.currentData(),
+            obowiazuje_od=self._popraw_od.text().strip(),
             opis="Poprawka wpisu wspólnika spółki cywilnej",
         )
 
@@ -226,10 +244,23 @@ class EkranWspolnicySpolki(QWidget):
         elif id_polecenia == _POL_POLICZ:
             self.odswiez_zaliczki()
 
+    def _wybrano_wspolnika(self, _indeks: int) -> None:
+        """Poprawka pokazuje dane wybranego wspólnika, żeby forma i daty nie wróciły po cichu do wartości domyślnych."""
+        w = self._wspolnicy_po_id.get(self._wybor.currentData())
+        if w is None:
+            self._popraw_udzial.clear()
+            self._popraw_forma.setCurrentIndex(0)
+            self._popraw_od.clear()
+            return
+        self._popraw_udzial.setText(_udzial(w))
+        self._popraw_forma.setCurrentIndex(self._popraw_forma.findData(w.forma_opodatkowania))
+        self._popraw_od.setText("" if w.obowiazuje_od is None else w.obowiazuje_od.isoformat())
+
     def _pokaz_wspolnikow(self, wspolnicy: tuple[uslugi_spolka.Wspolnik, ...]) -> None:
+        self._wspolnicy_po_id = {w.id: w for w in wspolnicy}
         self._wybor.clear()
         for w in wspolnicy:
-            self._wybor.addItem(w.nazwa, userData=w.id)
+            self._wybor.addItem(f"{w.nazwa}, nr {w.id}, {_okres(w)}", userData=w.id)
         if not wspolnicy:
             self._lista.setPlainText("Spółka nie ma jeszcze wspólników. Dopisz ich poniżej.")
             return
@@ -262,6 +293,8 @@ class EkranWspolnicySpolki(QWidget):
         self._od.clear()
         self._do.clear()
         self._wybor.clear()
+        self._popraw_udzial.clear()
+        self._popraw_od.clear()
         self._lista.setPlainText("")
         self._zaliczki.setPlainText("")
         self._zaslona.ukryj()

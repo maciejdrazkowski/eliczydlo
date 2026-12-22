@@ -104,10 +104,19 @@ def wspolnicy_na_dzien(wspolnicy: tuple[Wspolnik, ...], dzien: date) -> tuple[Ws
     return tuple(w for w in wspolnicy if _obowiazuje(w, dzien))
 
 
+def _granice(w: Wspolnik) -> tuple[date, ...]:
+    """Dni, od których stan wspólnika się zmienia: początek okresu i dzień po jego końcu."""
+    granice = [] if w.obowiazuje_od is None else [w.obowiazuje_od]
+    if w.obowiazuje_do is not None:
+        granice.append(w.obowiazuje_do + timedelta(days=1))
+    return tuple(granice)
+
+
 def zestaw_na_okres(wspolnicy: tuple[Wspolnik, ...], pierwszy: date, ostatni: date) -> tuple[Wspolnik, ...]:
     """Wspólnicy za okres `pierwszy`..`ostatni` (narastająco od początku roku). Odmawia, gdy któryś wiersz nie ma
-    początku okresu albo gdy granica okresu wypada w środku: wtedy nie wiadomo, jaki udział dotyczy dochodu
-    sprzed zmiany, a przepis tego nie rozstrzyga."""
+    początku okresu albo gdy w okresie obowiązują dwa różne niepuste zestawy (wspólnik, udział): wtedy nie wiadomo,
+    jaki udział dotyczy dochodu sprzed zmiany, a przepis tego nie rozstrzyga. Początek pierwszego zestawu w roku
+    nie jest zmianą, bo przed nim w spółce nie było wspólników ani dochodu do podziału."""
     for w in wspolnicy:
         if w.obowiazuje_od is None:
             raise NieprawidloweDaneError(
@@ -115,17 +124,21 @@ def zestaw_na_okres(wspolnicy: tuple[Wspolnik, ...], pierwszy: date, ostatni: da
                 "jego udział obowiązuje. Uzupełnij go: `spolka wspolnik popraw --od-dnia`.",
                 kod="spolka.wspolnik_bez_okresu",
             )
-        granice = [w.obowiazuje_od]
-        if w.obowiazuje_do is not None:
-            granice.append(w.obowiazuje_do + timedelta(days=1))
-        for granica in granice:
-            if pierwszy < granica <= ostatni:
-                raise NieprawidloweDaneError(
-                    f"Zestaw wspólników zmienia się {granica.isoformat()}, w okresie od {pierwszy.isoformat()} do "
-                    f"{ostatni.isoformat()}. Art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje przed zmianą "
-                    "ani jak podzielić dochód narastający między udziały, więc zaliczki nie są liczone.",
-                    kod="spolka.zmiana_wspolnikow_w_okresie",
-                )
+    punkty = sorted({pierwszy, *(g for w in wspolnicy for g in _granice(w) if pierwszy < g <= ostatni)})
+    pierwszy_zestaw: frozenset[tuple[int, Fraction]] | None = None
+    for punkt in punkty:
+        zestaw = frozenset((w.id, w.udzial) for w in wspolnicy_na_dzien(wspolnicy, punkt))
+        if not zestaw:
+            continue
+        if pierwszy_zestaw is None:
+            pierwszy_zestaw = zestaw
+        elif zestaw != pierwszy_zestaw:
+            raise NieprawidloweDaneError(
+                f"Zestaw wspólników zmienia się {punkt.isoformat()}, w okresie od {pierwszy.isoformat()} do "
+                f"{ostatni.isoformat()}. Art. 8 ust. 1 ustawy o PIT nie mówi, który udział obowiązuje przed zmianą "
+                "ani jak podzielić dochód narastający między udziały, więc zaliczki nie są liczone.",
+                kod="spolka.zmiana_wspolnikow_w_okresie",
+            )
     return wspolnicy_na_dzien(wspolnicy, ostatni)
 
 
@@ -172,6 +185,13 @@ def dodaj_wspolnika(
         )
     _sprawdz_udzial_i_forme(udzial, forma_opodatkowania)
     istniejacy = wczytaj_wspolnikow(conn)
+    bez_okresu = [w.nazwa for w in istniejacy if w.obowiazuje_od is None]
+    if bez_okresu:
+        raise NieprawidloweDaneError(
+            f"Wspólnicy bez wpisanego początku okresu: {', '.join(map(repr, bez_okresu))}. Suma udziałów bez nich "
+            "nie jest pewna, więc nowy wspólnik nie jest dopisywany. Uzupełnij ich: `spolka wspolnik popraw --od-dnia`.",
+            kod="spolka.wspolnik_bez_okresu",
+        )
     aktywni = wspolnicy_na_dzien(istniejacy, obowiazuje_od)
     if suma_udzialow(aktywni) + udzial > Fraction(1):
         raise NieprawidloweDaneError(
@@ -218,16 +238,39 @@ def _wspolnik_po_id(conn: sqlite3.Connection, wspolnik_id: int) -> Wspolnik:
     raise NieprawidloweDaneError(f"Nie ma wspólnika nr {wspolnik_id}.", kod="spolka.wspolnik_nie_ma")
 
 
-def _odmow_zmiany_w_latach(conn: sqlite3.Connection, daty: tuple[date | None, ...]) -> None:
-    """Zmiana udziału albo okresu nie cofa zapisanych zaliczek. Gdy w roku, którego dotyczy, zaliczki już są, odmawia."""
-    for rok in sorted({d.year for d in daty if d is not None}):
-        wiersz = conn.execute(
-            "SELECT 1 FROM zaliczka_wspolnika WHERE substr(miesiac, 1, 4) = ? LIMIT 1", (str(rok),)
-        ).fetchone()
-        if wiersz is not None:
+def _stan_w_dniu(w: Wspolnik | None, dzien: date) -> tuple[Fraction, str] | None:
+    """Udział i forma wspólnika w `dzien` albo None, gdy wtedy nie obowiązuje. Wiersz bez początku okresu
+    powstał przed okresami: zaliczki zapisane za jego lata liczono z nim przez cały rok, więc tu obowiązuje zawsze."""
+    if w is None:
+        return None
+    if w.obowiazuje_od is not None and dzien < w.obowiazuje_od:
+        return None
+    if w.obowiazuje_do is not None and dzien > w.obowiazuje_do:
+        return None
+    return (w.udzial, w.forma_opodatkowania)
+
+
+def _zmienia_rok(stary: Wspolnik | None, nowy: Wspolnik | None, rok: int) -> bool:
+    """Czy zmiana wiersza zmienia udział, formę albo obecność wspólnika w którymkolwiek dniu roku.
+    Stan wspólnika zmienia się tylko w początku albo po końcu okresu, więc wystarczy sprawdzić te dni."""
+    pierwszy = date(rok, 1, 1)
+    ostatni = date(rok, 12, 31)
+    punkty = {pierwszy}
+    for w in (stary, nowy):
+        if w is not None:
+            punkty.update(g for g in _granice(w) if pierwszy < g <= ostatni)
+    return any(_stan_w_dniu(stary, p) != _stan_w_dniu(nowy, p) for p in punkty)
+
+
+def _odmow_zmiany_wiersza(conn: sqlite3.Connection, stary: Wspolnik, nowy: Wspolnik | None) -> None:
+    """Zmiana wiersza nie cofa zapisanych zaliczek. Odmawia, gdy w jakimkolwiek roku z zaliczkami (nie tylko w roku
+    podanej daty) udział, forma albo okres się zmieniają. Lata bez zaliczek i lata, na które zmiana nie działa, przechodzą."""
+    lata = [r[0] for r in conn.execute("SELECT DISTINCT substr(miesiac, 1, 4) FROM zaliczka_wspolnika ORDER BY 1")]
+    for rok in lata:
+        if _zmienia_rok(stary, nowy, int(rok)):
             raise NieprawidloweDaneError(
-                f"Zaliczki wspólników za {rok} rok są już policzone. Zmiana udziału albo okresu w tym roku "
-                "zostawiłaby je z innym udziałem, a program zapisanych zaliczek nie cofa.",
+                f"Zaliczki wspólników za {rok} rok są już policzone, a ta zmiana udziału, formy albo okresu zmieniłaby "
+                "ich podstawę. Program zapisanych zaliczek nie cofa.",
                 kod="spolka.zaliczka_juz_policzona",
             )
 
@@ -242,7 +285,7 @@ def popraw_wspolnika(
     kontekst: Kontekst,
 ) -> Wspolnik:
     """Poprawka wpisu wspólnika: udział, forma i początek okresu. Zapis w dzienniku z wartościami przed i po.
-    Odmawia, gdy w roku, którego dotyczy zmiana, zaliczki są już zapisane."""
+    Odmawia, gdy zmiana zmieniłaby udział, formę albo okres w jakimkolwiek roku z zapisanymi zaliczkami."""
     stary = _wspolnik_po_id(conn, wspolnik_id)
     _sprawdz_udzial_i_forme(udzial, forma_opodatkowania)
     if stary.obowiazuje_do is not None and obowiazuje_od > stary.obowiazuje_do:
@@ -250,21 +293,21 @@ def popraw_wspolnika(
             f"Początek okresu {obowiazuje_od.isoformat()} wypada po końcu {stary.obowiazuje_do.isoformat()}.",
             kod="spolka.okres_zly",
         )
-    _odmow_zmiany_w_latach(conn, (stary.obowiazuje_od, obowiazuje_od, stary.obowiazuje_do))
+    nowy = Wspolnik(
+        id=wspolnik_id,
+        nazwa=stary.nazwa,
+        udzial=udzial,
+        forma_opodatkowania=forma_opodatkowania,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=stary.obowiazuje_do,
+    )
+    _odmow_zmiany_wiersza(conn, stary, nowy)
     licznik, mianownik = udzial.numerator, udzial.denominator
     with transakcja(conn):
         conn.execute(
             "UPDATE wspolnik_spolki SET udzial_licznik = ?, udzial_mianownik = ?, forma_opodatkowania = ?, "
             "obowiazuje_od = ? WHERE id = ?",
             (licznik, mianownik, forma_opodatkowania, obowiazuje_od.isoformat(), wspolnik_id),
-        )
-        nowy = Wspolnik(
-            id=wspolnik_id,
-            nazwa=stary.nazwa,
-            udzial=udzial,
-            forma_opodatkowania=forma_opodatkowania,
-            obowiazuje_od=obowiazuje_od,
-            obowiazuje_do=stary.obowiazuje_do,
         )
         dziennik.zapisz(
             conn,
@@ -285,7 +328,7 @@ def zakoncz_wspolnika(
     kontekst: Kontekst,
 ) -> Wspolnik:
     """Ostatni dzień udziału wspólnika (wyjście ze spółki albo koniec udziału). Odmawia, gdy wiersz nie ma
-    początku okresu, gdy koniec wypada przed początkiem albo gdy w roku końca zaliczki są już zapisane."""
+    początku okresu, gdy koniec wypada przed początkiem albo gdy zmieniłby dzień w roku z zapisanymi zaliczkami."""
     stary = _wspolnik_po_id(conn, wspolnik_id)
     if stary.obowiazuje_od is None:
         raise NieprawidloweDaneError(
@@ -298,19 +341,19 @@ def zakoncz_wspolnika(
             f"Koniec okresu {obowiazuje_do.isoformat()} wypada przed początkiem {stary.obowiazuje_od.isoformat()}.",
             kod="spolka.okres_zly",
         )
-    _odmow_zmiany_w_latach(conn, (stary.obowiazuje_do, obowiazuje_do))
+    nowy = Wspolnik(
+        id=wspolnik_id,
+        nazwa=stary.nazwa,
+        udzial=stary.udzial,
+        forma_opodatkowania=stary.forma_opodatkowania,
+        obowiazuje_od=stary.obowiazuje_od,
+        obowiazuje_do=obowiazuje_do,
+    )
+    _odmow_zmiany_wiersza(conn, stary, nowy)
     with transakcja(conn):
         conn.execute(
             "UPDATE wspolnik_spolki SET obowiazuje_do = ? WHERE id = ?",
             (obowiazuje_do.isoformat(), wspolnik_id),
-        )
-        nowy = Wspolnik(
-            id=wspolnik_id,
-            nazwa=stary.nazwa,
-            udzial=stary.udzial,
-            forma_opodatkowania=stary.forma_opodatkowania,
-            obowiazuje_od=stary.obowiazuje_od,
-            obowiazuje_do=obowiazuje_do,
         )
         dziennik.zapisz(
             conn,

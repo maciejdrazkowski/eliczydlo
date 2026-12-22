@@ -32,10 +32,22 @@ def _okres(wspolnik: uslugi_spolka.Wspolnik) -> str:
     return f"od {od}, do {do}"
 
 
+def _wybrany(lista: tuple[uslugi_spolka.Wspolnik, ...], wybrany: str) -> uslugi_spolka.Wspolnik | None:
+    """Wspólnik, którego dane pokazuje poprawka: wskazany w zapytaniu, a bez wskazania (albo gdy nie ma go na liście) pierwszy."""
+    if not lista:
+        return None
+    if wybrany.strip().isdigit():
+        for w in lista:
+            if w.id == int(wybrany):
+                return w
+    return lista[0]
+
+
 @router.get(EKRAN.sciezka)
-def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
+def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> Response:
     with otworz(request, EKRAN) as kon:
         lista = polecenia.wspolnicy_spolki(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wspólnicy spółki"))
+        pokazany = _wybrany(lista, wybrany)
         zaliczki = (
             polecenia.zaliczki_wspolnikow(
                 kon.cfg, kon.conn, miesiac.strip(), kontekst=kon.kontekst("strona: zaliczki wspólników")
@@ -52,9 +64,20 @@ def wspolnicy_spolki(request: Request, miesiac: str = "") -> Response:
                     "udzial": _udzial(w),
                     "forma": w.forma_opodatkowania,
                     "okres": _okres(w),
+                    "etykieta": f"{w.nazwa}, nr {w.id}, {_okres(w)}",
                 }
                 for w in lista
             ],
+            "poprawka": (
+                {
+                    "id": pokazany.id,
+                    "udzial": _udzial(pokazany),
+                    "forma": pokazany.forma_opodatkowania,
+                    "od": "" if pokazany.obowiazuje_od is None else pokazany.obowiazuje_od.isoformat(),
+                }
+                if pokazany is not None
+                else {"id": 0, "udzial": "", "forma": "", "od": ""}
+            ),
             "zaliczki": [
                 {
                     "nazwa": z.nazwa,

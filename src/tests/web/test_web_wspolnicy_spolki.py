@@ -153,3 +153,18 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
     assert pokaz.status_code == 200
     assert "Zaliczka za miesiąc" in pokaz.text
     assert "Anna Testowa" in pokaz.text and "Jan Testowy" in pokaz.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawienia):
+    # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę zamiast domyślnej wartości.
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="skala").status_code == 200
+
+    odp = klient.get("/wspolnicy-spolki?wybrany=1")
+
+    assert odp.status_code == 200
+    assert 'value="1/2"' in odp.text
+    assert 'value="2027-01-01"' in odp.text
+    assert '<option value="skala" selected>skala</option>' in odp.text
+    assert '<option value="" selected>wybierz formę</option>' in odp.text
+    assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text

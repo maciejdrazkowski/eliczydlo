@@ -27,6 +27,7 @@
     {{ pole("udzial", "Udział jako ułamek L/M, np. 1/2", "", typ="text") }}
     <p class="pole"><label for="forma">Forma opodatkowania</label>
     <select id="forma" name="forma" required>
+      <option value="" selected>wybierz formę</option>
       {% for forma in formy %}
       <option value="{{ forma }}">{{ forma }}</option>
       {% endfor %}
@@ -37,27 +38,38 @@
 <section aria-labelledby="naglowek-poprawka">
   <div class="karta-naglowek"><h2 id="naglowek-poprawka">Popraw albo zakończ wspólnika</h2></div>
   {% if wspolnicy %}
+  <form method="get" action="/wspolnicy-spolki">
+    <input type="hidden" name="miesiac" value="{{ miesiac }}">
+    <p class="pole"><label for="wybrany-wspolnik">Wspólnik do poprawy</label>
+    <select id="wybrany-wspolnik" name="wybrany">
+      {% for wspolnik in wspolnicy %}
+      <option value="{{ wspolnik.id }}"{% if wspolnik.id == poprawka.id %} selected{% endif %}>{{ wspolnik.etykieta }}</option>
+      {% endfor %}
+    </select></p>
+    <p><button type="submit">Pokaż dane wspólnika</button></p>
+  </form>
   {% call formularz("/wspolnicy-spolki/popraw", "wynik-wspolnicy-popraw", token_popraw, "Popraw wpis wspólnika") %}
     <p class="pole"><label for="popraw-wspolnik">Wspólnik</label>
     <select id="popraw-wspolnik" name="wspolnik_id" required>
       {% for wspolnik in wspolnicy %}
-      <option value="{{ wspolnik.id }}">{{ wspolnik.nazwa }}</option>
+      <option value="{{ wspolnik.id }}"{% if wspolnik.id == poprawka.id %} selected{% endif %}>{{ wspolnik.etykieta }}</option>
       {% endfor %}
     </select></p>
-    {{ pole("udzial", "Poprawiony udział jako ułamek L/M, np. 1/3", "", typ="text", prefiks="popraw-") }}
+    {{ pole("udzial", "Poprawiony udział jako ułamek L/M, np. 1/3", poprawka.udzial, typ="text", prefiks="popraw-") }}
     <p class="pole"><label for="popraw-forma">Forma opodatkowania</label>
     <select id="popraw-forma" name="forma" required>
+      <option value=""{% if not poprawka.forma %} selected{% endif %}>wybierz formę</option>
       {% for forma in formy %}
-      <option value="{{ forma }}">{{ forma }}</option>
+      <option value="{{ forma }}"{% if forma == poprawka.forma %} selected{% endif %}>{{ forma }}</option>
       {% endfor %}
     </select></p>
-    {{ pole("obowiazuje_od", "Obowiązuje od, RRRR-MM-DD", "", typ="text", podpowiedz="RRRR-MM-DD", prefiks="popraw-") }}
+    {{ pole("obowiazuje_od", "Obowiązuje od, RRRR-MM-DD", poprawka.od, typ="text", podpowiedz="RRRR-MM-DD", prefiks="popraw-") }}
   {% endcall %}
   {% call formularz("/wspolnicy-spolki/zakoncz", "wynik-wspolnicy-zakoncz", token_zakoncz, "Zakończ udział wspólnika") %}
     <p class="pole"><label for="zakoncz-wspolnik">Wspólnik</label>
     <select id="zakoncz-wspolnik" name="wspolnik_id" required>
       {% for wspolnik in wspolnicy %}
-      <option value="{{ wspolnik.id }}">{{ wspolnik.nazwa }}</option>
+      <option value="{{ wspolnik.id }}">{{ wspolnik.etykieta }}</option>
       {% endfor %}
     </select></p>
     {{ pole("obowiazuje_do", "Ostatni dzień udziału, RRRR-MM-DD", "", typ="text", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}

@@ -47,7 +47,11 @@ def test_wspolnik_bez_okresu_odmawia_liczenia_bez_zapisu(cfg, conn):
         "INSERT INTO wspolnik_spolki (nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania) "
         "VALUES ('Stary wiersz', 1, 2, 'liniowy')"
     )
-    _dodaj(cfg, conn, "Wspólnik B", "1/2")
+    # Drugi wspólnik z datą wstawiony wprost: dopisanie przez usługę odmawia już przy wierszu bez daty.
+    conn.execute(
+        "INSERT INTO wspolnik_spolki (nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania, obowiazuje_od) "
+        "VALUES ('Wspólnik B', 1, 2, 'liniowy', '2027-01-01')"
+    )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         _policz(cfg, conn)
@@ -198,4 +202,133 @@ def test_data_bez_wartosci_i_koniec_przed_poczatkiem_odmawiaja(cfg, conn):
             obowiazuje_do="2027-02-28",
         )
     assert blad.value.kod == "spolka.okres_zly"
+    assert _koniec_udzialu(conn, 1) is None
+
+
+def test_dodaj_odmawia_gdy_wspolnik_nie_ma_daty_i_nic_nie_zapisuje(cfg, conn):
+    conn.execute(
+        "INSERT INTO wspolnik_spolki (nazwa, udzial_licznik, udzial_mianownik, forma_opodatkowania) "
+        "VALUES ('Stary wiersz', 1, 2, 'liniowy')"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dodaj(cfg, conn, "Wspólnik B", "1/2")
+
+    assert blad.value.kod == "spolka.wspolnik_bez_okresu"
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_spolki").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("od", ["2027-01-02", "2027-03-01"])
+def test_pierwszy_zestaw_w_roku_nie_jest_zmiana(cfg, conn, od):
+    # Spółka zakłada się w trakcie roku: przed `od` nie ma wspólników, więc zmiany zestawu nie ma.
+    # Przychód marca 20 000 zł, dochód udziału 10 000 zł, zaliczka 19 % = 1 900 zł każdemu.
+    _przychod(conn, "2027-03", "20000.00")
+    _dodaj(cfg, conn, "Wspólnik A", "1/2", od=od)
+    _dodaj(cfg, conn, "Wspólnik B", "1/2", od=od)
+
+    wynik = _policz(cfg, conn, "2027-03")
+
+    assert [z.zaliczka for z in wynik] == [Decimal("1900.00")] * 2
+
+
+def _spolka_z_zaliczka_bez_dat(cfg, conn) -> None:
+    """Dwóch wspólników po 1/2 z zaliczką za styczeń 2027, a potem wiersze bez daty jak w bazie sprzed okresów.
+    Zaliczki zapisano, gdy wspólnicy obowiązywali cały rok, więc zostają zgodne z pierwszym dniem 2027."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dodaj(cfg, conn, "Wspólnik A", "1/2", od="2025-01-01")
+    _dodaj(cfg, conn, "Wspólnik B", "1/2", od="2025-01-01")
+    _policz(cfg, conn, "2027-01")
+    conn.execute("UPDATE wspolnik_spolki SET obowiazuje_od = NULL")
+
+
+def test_dopisanie_samej_daty_bez_zmiany_udzialu_przechodzi_do_pierwszego_dnia_roku_z_zaliczkami(cfg, conn):
+    _spolka_z_zaliczka_bez_dat(cfg, conn)
+
+    uslugi_spolka.popraw_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("test okresów wspólników"),
+        wspolnik_id=1,
+        udzial="1/2",
+        forma_opodatkowania="liniowy",
+        obowiazuje_od="2027-01-01",
+    )
+
+    assert conn.execute("SELECT obowiazuje_od FROM wspolnik_spolki WHERE id = 1").fetchone()[0] == "2027-01-01"
+
+
+def test_dopisanie_daty_po_poczatku_roku_z_zaliczkami_odmawia(cfg, conn):
+    # Od 1 czerwca 2027 wspólnik miałby udział dopiero po styczniu, a zaliczka za styczeń liczyła się z nim przez cały rok.
+    _spolka_z_zaliczka_bez_dat(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.popraw_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test okresów wspólników"),
+            wspolnik_id=1,
+            udzial="1/2",
+            forma_opodatkowania="liniowy",
+            obowiazuje_od="2027-06-01",
+        )
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    assert conn.execute("SELECT obowiazuje_od FROM wspolnik_spolki WHERE id = 1").fetchone()[0] is None
+
+
+def _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn) -> None:
+    _dodaj(cfg, conn, "Wspólnik A", "1/2", od="2026-01-01")
+    _dodaj(cfg, conn, "Wspólnik B", "1/2", od="2026-01-01")
+    _przychod(conn, "2027-01", "20000.00")
+    _policz(cfg, conn, "2027-01")
+
+
+def test_zmiana_udzialu_wstecz_odmawia_gdy_zaliczki_sa_w_pozniejszym_roku(cfg, conn):
+    # Wiersze od 1.01.2026 bez zaliczek w 2026, zaliczka za styczeń 2027: zmiana od 2026-01-01 dotyka 2027.
+    _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.popraw_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test okresów wspólników"),
+            wspolnik_id=1,
+            udzial="1/4",
+            forma_opodatkowania="liniowy",
+            obowiazuje_od="2026-01-01",
+        )
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    udzial = conn.execute("SELECT udzial_licznik, udzial_mianownik FROM wspolnik_spolki WHERE id = 1").fetchone()
+    assert tuple(udzial) == (1, 2)
+
+
+def test_koniec_w_ostatnim_dniu_roku_z_zaliczkami_przechodzi(cfg, conn):
+    # Koniec 31.12.2027 nie zmienia żadnego dnia 2027 roku, za który zaliczki są policzone.
+    _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
+
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("test okresów wspólników"),
+        wspolnik_id=1,
+        obowiazuje_do="2027-12-31",
+    )
+
+    assert _koniec_udzialu(conn, 1) == "2027-12-31"
+
+
+def test_koniec_w_trakcie_roku_z_zaliczkami_odmawia_nawet_w_pozniejszym_roku(cfg, conn):
+    _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.zakoncz_wspolnika_z_napisu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test okresów wspólników"),
+            wspolnik_id=1,
+            obowiazuje_do="2027-06-30",
+        )
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
     assert _koniec_udzialu(conn, 1) is None

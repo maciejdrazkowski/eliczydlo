@@ -252,3 +252,41 @@ def test_policz_zaliczki_z_ekranu_zapisuje_zaliczke_kazdego_wspolnika(qtbot, pod
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_poprawka_w_oknie_pokazuje_dane_wybranego_wspolnika_i_nie_zgaduje_formy(qtbot, podmioty, pomost_zadan):
+    # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę, a forma dopisania nie ma wartości domyślnej.
+    _jdg, cywilna = podmioty
+    cfg = core_config.wczytaj(sciezka_config=cywilna.plik_config)
+    conn = db.polacz(cywilna.sciezka_bazy)
+    try:
+        uslugi_spolka.dodaj_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("test ekranu"),
+            nazwa="Anna Testowa",
+            udzial=Fraction(1, 2),
+            forma_opodatkowania="skala",
+            obowiazuje_od=date(2027, 1, 1),
+        )
+    finally:
+        conn.close()
+
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranWspolnicySpolki(cfg, watek)
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(qtbot, wspolnicy_modul._POL_WSPOLNICY, timeout=10000):
+            ekran.odswiez_liste()
+        qtbot.waitUntil(lambda: ekran._wybor.count() == 1, timeout=5000)
+        assert ekran._popraw_udzial.text() == "1/2"
+        assert ekran._popraw_forma.currentData() == "skala"
+        assert ekran._popraw_od.text() == "2027-01-01"
+        assert "nr 1" in ekran._wybor.itemText(0)
+        assert ekran._forma.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
