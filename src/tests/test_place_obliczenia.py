@@ -487,3 +487,36 @@ def test_zwolnienie_ponad_wynagrodzenie_i_wplate_ppk_odmowa():
             ppk_przychod=Decimal("75"),
             kup="brak",
         )
+
+
+def test_staly_kup_idzie_od_samej_wplaty_ppk_bez_wynagrodzenia():
+    # Art. 22 ust. 2 pkt 1 i art. 12 ust. 1 ustawy o PIT: wpłata PPK pracodawcy to przychód ze stosunku pracy, więc
+    # KUP 250 zł stosuje się do niej, ograniczony do tego przychodu. Ręcznie: 300 − 250 = 50 zł, zaliczka 12 % × 50 = 6 zł,
+    # netto 0 − 6 = −6 zł. Przy 150 zł: KUP 150 zł, podstawa 0 zł, zaliczka 0 zł, netto 0 zł.
+    trzysta = _wylicz(brutto=Decimal("0"), ppk_przychod=Decimal("300"), pit2=False)
+    assert trzysta.kup_staly == Decimal("250")
+    assert trzysta.podstawa_pit == Decimal("50")
+    assert trzysta.zaliczka == Decimal("6")
+    assert trzysta.netto == Decimal("-6")
+    sto_piecdziesiat = _wylicz(brutto=Decimal("0"), ppk_przychod=Decimal("150"), pit2=False)
+    assert sto_piecdziesiat.kup_staly == Decimal("150")
+    assert sto_piecdziesiat.podstawa_pit == Decimal("0")
+    assert sto_piecdziesiat.zaliczka == Decimal("0")
+    assert sto_piecdziesiat.netto == Decimal("0")
+
+
+def test_kup_brak_nie_odlicza_wplaty_ppk():
+    # Wniosek z art. 32 ust. 6 (KUP brak) działa dalej: bez KUP podstawa to cała wpłata PPK 300 zł, zaliczka 12 % × 300 = 36 zł.
+    w = _wylicz(brutto=Decimal("0"), ppk_przychod=Decimal("300"), kup="brak", pit2=False)
+    assert w.kup_staly == Decimal("0")
+    assert w.podstawa_pit == Decimal("300")
+    assert w.zaliczka == Decimal("36")
+
+
+def test_staly_kup_nie_zmniejsza_zasilku_platnika():
+    # Art. 22 ust. 3b ustawy o PIT: KUP 250 zł nie przekracza opodatkowanego wynagrodzenia 100 zł, więc wynosi 100 zł.
+    # Zasiłek płatnika 500 zł nie jest przychodem ze stosunku pracy, KUP go nie zmniejsza. Ręcznie: składki 9,76 % +
+    # 1,50 % + 2,45 % z 100 zł = 13,71 zł; 100 + 500 − 13,71 − 100 = 486,29 zł → 486 zł. Przy KUP 250 zł wyszłoby 336 zł.
+    w = _wylicz(brutto=Decimal("100"), zasilek_platnika=Decimal("500"), pit2=False)
+    assert w.kup_staly == Decimal("100")
+    assert w.podstawa_pit == Decimal("486")

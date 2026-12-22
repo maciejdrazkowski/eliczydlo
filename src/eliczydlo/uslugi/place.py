@@ -2261,6 +2261,10 @@ def _licz_pozycje(
     kup_bazowe = umowa.kup
     if umowa.kup == "tworca":
         kup_bazowe = "podstawowe" if umowa.rodzaj == "umowa_o_prace" else "procent20"
+    # Art. 31a ust. 7 ustawy o PIT: po ustaniu stosunku prawnego płatnik pomija oświadczenie z art. 32 ust. 7
+    # (KUP podwyższony, 300 zł), więc zostaje KUP podstawowy 250 zł. Wniosek z art. 32 ust. 6 (KUP brak) działa dalej.
+    if przychod_ppk_po_ustaniu and kup_bazowe == "podwyzszone":
+        kup_bazowe = "podstawowe"
 
     pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
     # Narastanie roku ze zatwierdzonych list: przychód według roku wypłaty podaje wołający.
@@ -2489,7 +2493,8 @@ def _licz_pozycje(
         if not potwierdz_naleznosc_ppk:
             raise NieprawidloweDaneError(
                 f"Umowa nr {umowa.id} skończyła się {umowa.obowiazuje_do.isoformat()}, przed miesiącem należności, "
-                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). Zaliczka od tego przychodu "
+                f"a pozycja ma tylko przychód PPK z przekazania ({przychod_ppk} zł). "
+                f"Stały KUP {wynik.kup_staly} zł zostawia podstawę zaliczki {wynik.podstawa_pit} zł, a zaliczka "
                 f"({wynik.zaliczka} zł) nie ma z czego być pobrana, bo wynagrodzenia w tym miesiącu nie ma. "
                 "Pozycja zapisze się tylko z potwierdzeniem: płatnik wpłaci zaliczkę z własnych środków, a "
                 f"{-wynik.netto} zł stanie się należnością od uczestnika, nie wypłatą. Potwierdź: w CLI opcją "
