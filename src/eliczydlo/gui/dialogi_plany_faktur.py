@@ -696,6 +696,15 @@ _POL_SZABLONY_DODAJ = "szablony_cykliczne_dodaj"
 _POL_SZABLONY_ZATRZYMAJ = "szablony_cykliczne_zatrzymaj"
 _POL_SZABLONY_WZNOW = "szablony_cykliczne_wznow"
 _POL_SZABLONY_ZNACZNIKI = "szablony_cykliczne_znaczniki"
+#: Jedna lista dla rejestracji i wyrejestrowania okna szablonów: brak któregoś id przy wyrejestrowaniu
+#: zostawia go zarejestrowanego, a drugie otwarcie okna rzuca ValueError w `RouterBledow.zarejestruj`.
+_POLECENIA_SZABLONOW = (
+    _POL_SZABLONY_LISTA,
+    _POL_SZABLONY_DODAJ,
+    _POL_SZABLONY_ZATRZYMAJ,
+    _POL_SZABLONY_WZNOW,
+    _POL_SZABLONY_ZNACZNIKI,
+)
 
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
@@ -1018,13 +1027,7 @@ class SzablonyCykliczneDialog(QDialog):
         self._zaslona = powloka.NakladkaZajetosci(self)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (
-            _POL_SZABLONY_LISTA,
-            _POL_SZABLONY_DODAJ,
-            _POL_SZABLONY_ZATRZYMAJ,
-            _POL_SZABLONY_WZNOW,
-            _POL_SZABLONY_ZNACZNIKI,
-        ):
+        for id_polecenia in _POLECENIA_SZABLONOW:
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
         # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
@@ -1034,12 +1037,7 @@ class SzablonyCykliczneDialog(QDialog):
 
     def _wyrejestruj_bledy(self) -> None:
         router = self._watek.router_bledow
-        for id_polecenia in (
-            _POL_SZABLONY_LISTA,
-            _POL_SZABLONY_DODAJ,
-            _POL_SZABLONY_ZATRZYMAJ,
-            _POL_SZABLONY_WZNOW,
-        ):
+        for id_polecenia in _POLECENIA_SZABLONOW:
             router.wyrejestruj(id_polecenia)
 
     def odswiez(self) -> None:
