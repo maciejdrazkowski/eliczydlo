@@ -689,10 +689,16 @@ def test_pytanie_o_zasilek_dla_bezrobotnych_tylko_przy_macierzynskim(tmp_path, c
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone() == (0,)
 
 
+def _migracje_od_0101(_katalog, nazwy):
+    # Baza sprzed 0101 to katalog bez wszystkich migracji od 0101 wzwyż. Samo pominięcie 0101 nie wystarcza: 0267
+    # przebudowuje tabelę z kolumną data_porodu, którą dodaje 0101, więc bez niej migracja pada.
+    return [nazwa for nazwa in nazwy if nazwa[:4].isdigit() and int(nazwa[:4]) >= 101]
+
+
 def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
-    # Baza w stanie sprzed 0101: kopia katalogu migracji bez 0101. Wiersz ze starym rodzajem przechodzi na pkt 2b.
+    # Baza w stanie sprzed 0101: kopia katalogu migracji tylko do 0100. Wiersz ze starym rodzajem przechodzi na pkt 2b.
     katalog = tmp_path / "migracje"
-    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=shutil.ignore_patterns("0101_*"))
+    shutil.copytree(db.MIGRACJE_DIR, katalog, ignore=_migracje_od_0101)
     polaczenie = db.polacz(tmp_path / "stara.db")
     try:
         db.migruj(polaczenie, katalog)
