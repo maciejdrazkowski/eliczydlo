@@ -853,8 +853,7 @@ class EkranKontrahenci(QWidget):
                 pozycja.sprzedawca_nip,
                 f"{formatuj_kwote(pozycja.brutto)} {'zł' if pozycja.waluta == 'PLN' else pozycja.waluta}",
                 pozycja.data_wystawienia,
-                platnosc.tytul_przelewu
-                or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+                platnosc.tekst_tytulu,
                 platnosc.komunikat_mpp or "",
                 platnosc.obowiazek_108g.zdanie,
             )
