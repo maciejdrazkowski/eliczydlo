@@ -117,7 +117,9 @@ def _wiersz_reguly(r: Any) -> dict[str, str]:
     return {
         "id": str(r.regula_id),
         "nip": r.sprzedawca_nip,
-        "opis": opis_decyzji(r.kolumna_kosztu, r.prawo_do_odliczenia, r.proporcja, r.srodek_trwaly),
+        "opis": opis_decyzji(
+            r.kolumna_kosztu, r.prawo_do_odliczenia, r.proporcja, r.srodek_trwaly, r.podstawa_czesciowego
+        ),
         "token": operacje.nowy_token(),
     }
 
@@ -125,7 +127,9 @@ def _wiersz_reguly(r: Any) -> dict[str, str]:
 def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
     """Wiersz propozycji reguły do szablonu: sprzedawca, treść decyzji,
     licznik jednakowych decyzji i pola do formularza zapisu reguły."""
-    opis = opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)
+    opis = opis_decyzji(
+        p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego
+    )
     return {
         "nip": p.sprzedawca_nip,
         "nazwa": tekst(p.sprzedawca_nazwa),
@@ -134,6 +138,7 @@ def _wiersz_propozycji_reguly(p: Any) -> dict[str, str]:
         "kolumna": p.kolumna_kosztu,
         "odliczenie": p.prawo_do_odliczenia,
         "proporcja": str(p.proporcja) if p.proporcja is not None else "",
+        "podstawa": p.podstawa_czesciowego or "",
         "srodek_trwaly": "tak" if p.srodek_trwaly else "nie",
         "token_zapisz": operacje.nowy_token(),
         "token_odrzuc": operacje.nowy_token(),
@@ -1093,6 +1098,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
                 "odliczenie": regula.prawo_do_odliczenia,
                 "proporcja": str(regula.proporcja) if regula.proporcja is not None else "",
                 "srodek_trwaly": "tak" if regula.srodek_trwaly else "nie",
+                "podstawa": regula.podstawa_czesciowego or "",
                 "nip": regula.sprzedawca_nip,
             },
             "token_zaksieguj": operacje.nowy_token(),
@@ -1636,6 +1642,7 @@ def dodaj_regule(
     kolumna_kosztu: str = Form(""),
     odliczenie: str = Form(""),
     proporcja: str = Form(""),
+    podstawa_czesciowego: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     """Zapis reguły księgowania (ręcznie albo z propozycji — formularz z
@@ -1648,6 +1655,7 @@ def dodaj_regule(
         raise HTTPException(status_code=400, detail="Wybierz kolumnę kosztu księgi (12–15).")
     prawo = _odliczenie(odliczenie)
     ulamek = _proporcja_reguly(prawo, proporcja)
+    zrodlo = _podstawa(prawo, podstawa_czesciowego)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Reguły księgowania zakupu")
@@ -1661,6 +1669,7 @@ def dodaj_regule(
                 kolumna_kosztu=kolumna,
                 prawo_do_odliczenia=prawo,
                 proporcja=ulamek,
+                podstawa_czesciowego=zrodlo,
                 srodek_trwaly=trwaly,
             )
             return {"tekst": f"Reguła #{regula_id} zapisana — podpowie przy księgowaniu faktur NIP {nip_cyfry}."}

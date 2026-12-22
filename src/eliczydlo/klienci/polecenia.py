@@ -2407,6 +2407,7 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: str | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Mutacja — okno/strona/CLI: `uslugi.kpir.dodaj_regule_zakupu` z
@@ -2421,6 +2422,7 @@ def dodaj_regule_zakupu(
         kolumna_kosztu=kolumna_kosztu,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        podstawa_czesciowego=cast(PodstawaCzesciowego | None, podstawa_czesciowego),
         srodek_trwaly=srodek_trwaly,
     )
 

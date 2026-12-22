@@ -834,11 +834,12 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
-    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
-    `kpir.reguly.wstaw_regule`, przed zapisem."""
+    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia, proporcji i źródła
+    proporcji w `kpir.reguly.wstaw_regule`, przed zapisem."""
     wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -848,6 +849,7 @@ def dodaj_regule_zakupu(
                 kolumna_kosztu=kolumna_kosztu,
                 prawo_do_odliczenia=prawo_do_odliczenia,
                 proporcja=proporcja,
+                podstawa_czesciowego=podstawa_czesciowego,
                 srodek_trwaly=srodek_trwaly,
             )
             dziennik.zapisz(
@@ -860,6 +862,7 @@ def dodaj_regule_zakupu(
                     "kolumna_kosztu": kolumna_kosztu,
                     "prawo_do_odliczenia": prawo_do_odliczenia,
                     "proporcja": str(proporcja) if proporcja is not None else None,
+                    "podstawa_czesciowego": podstawa_czesciowego,
                     "srodek_trwaly": srodek_trwaly,
                 },
             )
@@ -921,6 +924,7 @@ def odrzuc_propozycje_reguly(
                     "proporcja": (
                         str(propozycja.proporcja) if propozycja.proporcja is not None else None
                     ),
+                    "podstawa_czesciowego": propozycja.podstawa_czesciowego,
                     "srodek_trwaly": propozycja.srodek_trwaly,
                     "liczba_decyzji": propozycja.liczba_decyzji,
                 },

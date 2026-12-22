@@ -686,6 +686,7 @@ def _zdanie_reguly_zakupu(regula: RegulaZakupu) -> str:
             regula.prawo_do_odliczenia,
             regula.proporcja,
             regula.srodek_trwaly,
+            regula.podstawa_czesciowego,
         )
         + "."
     )
@@ -721,6 +722,7 @@ def _polecenie_kpir_reguly_zakupu_lista(args: argparse.Namespace) -> int:
                 regula.prawo_do_odliczenia,
                 regula.proporcja,
                 regula.srodek_trwaly,
+                regula.podstawa_czesciowego,
             )
         )
     prog = cfg.prog_reguly_zakupu
@@ -769,6 +771,7 @@ def _polecenie_kpir_reguly_zakupu_zapisz(args: argparse.Namespace) -> int:
             kolumna_kosztu=args.kolumna,
             prawo_do_odliczenia=args.odliczenie,
             proporcja=parsuj_proporcje_ulamek(args.proporcja) if args.proporcja else None,
+            podstawa_czesciowego=args.podstawa_czesciowego,
             srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Zapisano regułę księgowania zakupu id={regula_id} dla NIP {args.nip}.")
@@ -16728,6 +16731,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "proporcja odliczenia jako ułamek 0<p<1 (np. 0.5 dla pojazdu "
             "osobowego używanego częściowo do działalności, art. 86a ustawy "
             "o VAT) — tylko z --odliczenie czesciowe"
+        ),
+    )
+    reguly_zapisz.add_argument(
+        "--podstawa-czesciowego",
+        default=None,
+        choices=PODSTAWY_CZESCIOWEGO,
+        help=(
+            "skąd wzięła się proporcja przy --odliczenie czesciowe (wymagane): art90, szacunek_ust8, "
+            "pojazd_86a albo prewspolczynnik_86_2a; bez wyboru program odmawia, nie zgaduje"
         ),
     )
     reguly_zapisz.add_argument(

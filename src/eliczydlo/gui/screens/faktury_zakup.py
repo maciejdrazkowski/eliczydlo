@@ -595,6 +595,7 @@ class EkranFakturyZakupu(QWidget):
                         regula.prawo_do_odliczenia,
                         regula.proporcja,
                         regula.srodek_trwaly,
+                        regula.podstawa_czesciowego,
                     )
                 ),
             )
@@ -617,6 +618,7 @@ class EkranFakturyZakupu(QWidget):
                         p.prawo_do_odliczenia,
                         p.proporcja,
                         p.srodek_trwaly,
+                        p.podstawa_czesciowego,
                     )
                 ),
             )
@@ -642,6 +644,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=dialog.kolumna_kosztu(),
             prawo_do_odliczenia=dialog.odliczenie(),
             proporcja=proporcja,
+            podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
         )
 
@@ -680,6 +683,7 @@ class EkranFakturyZakupu(QWidget):
             kolumna_kosztu=p.kolumna_kosztu,
             prawo_do_odliczenia=p.prawo_do_odliczenia,
             proporcja=p.proporcja,
+            podstawa_czesciowego=p.podstawa_czesciowego,
             srodek_trwaly=p.srodek_trwaly,
         )
 
@@ -1452,7 +1456,7 @@ class EkranFakturyZakupu(QWidget):
         pytanie.setWindowTitle("Propozycja reguły księgowania zakupu")
         pytanie.setText(
             f"{p.liczba_decyzji} jednakowych decyzji księgowania dla NIP "
-            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly)}).\n\n"
+            f"{p.sprzedawca_nip} ({opis_decyzji(p.kolumna_kosztu, p.prawo_do_odliczenia, p.proporcja, p.srodek_trwaly, p.podstawa_czesciowego)}).\n\n"
             "Zapisać regułę? Podpowie te wartości przy kolejnych fakturach "
             "tego sprzedawcy (i nigdy nie księguje sama)."
         )
@@ -1471,6 +1475,7 @@ class EkranFakturyZakupu(QWidget):
                 kolumna_kosztu=p.kolumna_kosztu,
                 prawo_do_odliczenia=p.prawo_do_odliczenia,
                 proporcja=p.proporcja,
+                podstawa_czesciowego=p.podstawa_czesciowego,
                 srodek_trwaly=p.srodek_trwaly,
             )
         elif pytanie.clickedButton() is przycisk_odrzuc:

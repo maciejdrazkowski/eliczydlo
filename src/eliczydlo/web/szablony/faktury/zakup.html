@@ -180,6 +180,7 @@
                 <input type="hidden" name="kolumna_kosztu" value="{{ p.kolumna }}">
                 <input type="hidden" name="odliczenie" value="{{ p.odliczenie }}">
                 <input type="hidden" name="proporcja" value="{{ p.proporcja }}">
+                <input type="hidden" name="podstawa_czesciowego" value="{{ p.podstawa }}">
                 <input type="hidden" name="srodek_trwaly" value="{{ p.srodek_trwaly }}">
                 <button type="submit">Zapisz regułę</button>
               </form>
@@ -207,6 +208,14 @@
       {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "") }}
       <label for="r_proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
       <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,5">
+      <label for="r_podstawa">Źródło proporcji (tylko dla odliczenia częściowego, wymagane przy nim)</label>
+      <select id="r_podstawa" name="podstawa_czesciowego">
+        <option value="" selected>— wybierz —</option>
+        <option value="art90">art. 90 ust. 4 (proporcja roku poprzedniego)</option>
+        <option value="szacunek_ust8">szacunek z art. 90 ust. 8 (podaje podatnik)</option>
+        <option value="pojazd_86a">pojazd, połowa VAT (art. 86a)</option>
+        <option value="prewspolczynnik_86_2a">prewspółczynnik z art. 86 ust. 2a</option>
+      </select>
       {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}
       <button type="submit">Zapisz regułę</button>
     </form>
