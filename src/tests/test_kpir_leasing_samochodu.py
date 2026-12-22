@@ -70,7 +70,9 @@ def _faktura_leasingu(conn: sqlite3.Connection, netto: str, vat: str = "0.00") -
     return faktura_id
 
 
-def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing, *, odliczenie="brak", proporcja=None):
+def _ksieguj_leasing(
+    conn, cfg, faktura_id: int, leasing, *, odliczenie="brak", proporcja=None, podstawa_czesciowego=None
+):
     return uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg,
         conn,
@@ -80,6 +82,7 @@ def _ksieguj_leasing(conn, cfg, faktura_id: int, leasing, *, odliczenie="brak", 
         kolumna_kosztu="15",
         odliczenie=odliczenie,
         proporcja=proporcja,
+        podstawa_czesciowego=podstawa_czesciowego,
         leasing_samochodu=leasing,
     )
 
@@ -117,7 +120,10 @@ def test_leasing_z_vat_nieodliczonym_w_limicie_przy_odliczeniu_czesciowym(conn: 
     # Poza kosztem 3 345 × 0,25 = 836,25 zł, w KPiR 4 460 − 836,25 = 3 623,75 zł.
     faktura_id = _faktura_leasingu(conn, "4000.00", "920.00")
     leasing = kpir_srodki_trwale.LeasingSamochodu(Decimal("200000"), "b", Decimal("3345"))
-    wynik = _ksieguj_leasing(conn, cfg, faktura_id, leasing, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    wynik = _ksieguj_leasing(
+        conn, cfg, faktura_id, leasing,
+        odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90",
+    )
     assert wynik.koszt_w_kpir == Decimal("3623.75")
     assert _kol15(conn, wynik.wpis_id) == Decimal("3623.75")
 
