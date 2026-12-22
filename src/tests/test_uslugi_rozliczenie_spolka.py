@@ -1121,6 +1121,7 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
         rachunek="0",
         wplacono=Decimal("6000"),
         powod="",
+        kwartalna=False,
     )
 
     assert zobowiazanie.kwota == Decimal("10000")
@@ -1144,6 +1145,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
         rachunek="0",
         wplacono=Decimal("6000"),
         powod="",
+        kwartalna=False,
     )
 
     assert zobowiazanie.kwota == Decimal("8000")
@@ -1374,3 +1376,29 @@ def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna_
         spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-09", wplaty.RODZAJ_ZALICZKA_CIT, "CIT"
     )
     assert tytul == f"CIT 26K03 / NIP {spolka_kwartalna_cit.cfg.firma_nip}"
+
+
+def test_zaliczka_cit_kwartalna_niesie_flage_i_kwote_z_ksiag(spolka_kwartalna_cit) -> None:
+    """W49 uwaga 4: zaliczka CIT na kwartalnych zaliczkach niesie `kwartalna=True`, więc prognoza szacuje ją z końca
+    kwartału. Sprzedaż września 20 000,00 zł netto zadekretowana na gotówkę (VAT 4 600,00 zł). Ręcznie: dochód
+    narastająco 20 000,00 zł, podatek 9 % = 1 800,00 zł, ponad próg 1000 zł. Przed poprawką flaga była `False`."""
+    conn = spolka_kwartalna_cit.conn
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż wrześniowa do ksiąg"),
+        data_operacji=date(2026, 9, 5),
+        data_zaksiegowania=date(2026, 9, 5),
+        opis="FV/2026/9 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("24600.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("4600.00")),
+        ],
+    )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna_cit.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    cit = platnosci.pozycje[0]
+    assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
+    assert cit.kwartalna is True
+    assert cit.kwota == Decimal("1800.00")

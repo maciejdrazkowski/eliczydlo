@@ -163,7 +163,7 @@ class WplataPrognozy:
     #: Kwota z zatwierdzonej listy płac (zaliczka PIT-4, DRA), a nie szacunek: miesiąc
     #: otwarty jej nie podmienia kwotą z zamkniętego miesiąca.
     z_listy_plac: bool = False
-    #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalny: szacunek bierze koniec kwartału.
+    #: Zaliczka PIT albo CIT przy sposobie kwartalnym, VAT kwartalny: szacunek bierze koniec kwartału.
     kwartalna: bool = False
 
 

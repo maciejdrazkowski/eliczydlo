@@ -1565,3 +1565,44 @@ def test_zaliczka_cit_kwartalna_wchodzi_do_okna_przez_platnosci_miesiaca(tmp_pat
 
     wrzesien = [(w.nazwa, w.okno, w.pozostalo) for w in dane.wplaty if w.okres == "2026-09"]
     assert ("Zaliczka CIT", "30", Decimal("1800.00")) in wrzesien
+
+
+def test_zaliczka_cit_kwartalna_szacuje_grudzien_z_konca_kwartalu(tmp_path):
+    """W49 uwaga 4: kwartalna zaliczka CIT szacuje się z ostatniego zamkniętego końca kwartału, a nie z ostatniego
+    zamkniętego miesiąca. Spółka na kwartalnych zaliczkach: sprzedaż września 20 000,00 zł netto (VAT 4 600,00 zł),
+    listopada 1 000,00 zł netto (VAT 230,00 zł). Zamknięte są wrzesień i listopad, otwarty grudzień. Ręcznie: podatek
+    narastająco do 30.09 = 20 000,00 × 9 % = 1 800,00 zł. Listopad nie ma zaliczki CIT, więc bez flagi szacunek
+    grudnia (źródło: listopad) nie znalazłby kwoty i zaliczka wypadłaby z okna 90. Prognoza z 7.12.2026: zaliczka
+    grudnia, termin 20.01.2027, w oknie 90 z szacunkiem 1 800,00 zł ze źródłem wrzesień."""
+    cfg, conn = _zaloz_spolke(tmp_path, czestotliwosc_zaliczek="kwartalna")
+    oznacz_profil_vat(conn)
+    try:
+        faktura_wrzesnia = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/9", data="2026-09-10", netto="20000.00", vat="4600.00", brutto="24600.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_wrzesnia, kontekst=kontekst_testowy("dekretacja września"), termin=date(2026, 10, 10)
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-09", kontekst=kontekst_testowy("domknięcie września")
+        )
+        faktura_listopada = _faktura_sprzedazy_spolki(
+            conn, numer="FV/2026/11", data="2026-11-10", netto="1000.00", vat="230.00", brutto="1230.00"
+        )
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_listopada, kontekst=kontekst_testowy("dekretacja listopada"), termin=date(2026, 12, 10)
+        )
+        uslugi_rozliczenie.domknij_miesiac(
+            cfg, conn, "2026-11", kontekst=kontekst_testowy("domknięcie listopada")
+        )
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    zaliczki_cit = [
+        (w.okres, w.okno, w.pozostalo, w.szacunek, w.okres_zrodla)
+        for w in dane.wplaty
+        if w.nazwa == "Zaliczka CIT"
+    ]
+    assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]

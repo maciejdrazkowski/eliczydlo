@@ -2754,7 +2754,7 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
-    #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalnika: płatne tylko po końcu kwartału. Prognoza
+    #: Zaliczka PIT albo CIT przy sposobie kwartalnym, VAT kwartalnika: płatne tylko po końcu kwartału. Prognoza
     #: szacuje je z ostatniego zamkniętego końca kwartału, a w pozostałych miesiącach nie ma wpłaty.
     kwartalna: bool = False
 
@@ -2920,16 +2920,23 @@ def _nalezna_cit_miesiaca(zaliczka_cit: podatki_cit.Zaliczka, wplacono: Decimal)
     return zaliczka_cit.nalezna_za_miesiac(zaliczka_cit.zaplacono - wplacono)
 
 
+def _zaliczka_cit_kwartalna(conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy zaliczki CIT za `okres` są kwartalne według kartoteki podatkowej (art. 25 ust. 1b ustawy o CIT).
+    `False`, gdy okres obrotowy nie obejmuje `okres`. Wołający pyta o to dopiero przy zaliczce, której kalendarz
+    już wynika z tej samej kartoteki."""
+    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
+    return (
+        okres_obrotowy is not None
+        and uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_obrotowy.id) == "kwartalna"
+    )
+
+
 def tytul_zaliczki_cit(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
     """Tytuł przelewu zaliczki CIT za `okres`: jedno miejsce dla kroku 6 spółki i kodu QR. Kartoteka kwartalna
     składa okres `RRKk` (kwartał kalendarzowy, w którym leży miesiąc, art. 25 ust. 1b ustawy o CIT, tak jak
     `uslugi.cit.miesiace_zaliczek`), miesięczna `RRMMM`. Symbol `CIT` to wykaz mikrorachunku, nie `CIT-8`."""
     rok, miesiac = int(okres[:4]), int(okres[5:7])
-    okres_obrotowy = okres_obrotowy_miesiaca(conn, okres)
-    if (
-        okres_obrotowy is not None
-        and uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_obrotowy.id) == "kwartalna"
-    ):
+    if _zaliczka_cit_kwartalna(conn, okres):
         return podatki_mikrorachunek.tytul_przelewu(
             podatki_mikrorachunek.SYMBOL_ZALICZKA_CIT, rok=rok, kwartal=(miesiac - 1) // 3 + 1, nip=cfg.firma_nip
         )
@@ -2947,6 +2954,7 @@ def _zobowiazanie_cit(
     rachunek: str,
     wplacono: Decimal,
     powod: str,
+    kwartalna: bool,
 ) -> ZobowiazanieDoZaplaty:
     """Zobowiązanie kroku 6 toru CIT — kształt `ZobowiazanieDoZaplaty`
     współdzielony z PIT-em, VAT-em i składką.
@@ -2970,7 +2978,10 @@ def _zobowiazanie_cit(
     wysłania przelewu na zgadniętą kwotę (reguła twarda
     5). `powod` mówi w NAZWIE pozycji, czego brakuje — to jedyne pole
     tego kształtu, które trafia na ekran i do wydruku CLI bez zmiany po
-    stronie okna."""
+    stronie okna.
+
+    `kwartalna` idzie do pozycji (`ZobowiazanieDoZaplaty.kwartalna`): prognoza szacuje zaliczkę kwartalną
+    z końca kwartału, a nie z miesiąca bez zaliczki. Wołający podaje go jawnie, bo bez kartoteki nie wiadomo."""
     if zaliczka_cit is None:
         return ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
@@ -2984,6 +2995,7 @@ def _zobowiazanie_cit(
             zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
             status="nieoplacone",
             zaplacono=wplacono,
+            kwartalna=kwartalna,
         )
     nalezna = _nalezna_cit_miesiaca(zaliczka_cit, wplacono)
     return ZobowiazanieDoZaplaty(
@@ -2999,6 +3011,7 @@ def _zobowiazanie_cit(
         kwota=nalezna,
         zaplacono=wplacono,
         kwota_za_miesiac=zaliczka_cit.naleznosc_za_miesiac,
+        kwartalna=kwartalna,
     )
 
 
@@ -3218,6 +3231,8 @@ def _platnosci_miesiaca_ksiegi(
             rachunek=mikrorachunek,
             wplacono=wplacono_cit,
             powod=powod_kalendarza,
+            # Bez kartoteki nie wiadomo, czy zaliczki są kwartalne; pozycja i tak nie ma kwoty ani terminu.
+            kwartalna=False,
         )
     elif okres in miesiace_zaliczek:
         cit = _zobowiazanie_cit(
@@ -3232,6 +3247,7 @@ def _platnosci_miesiaca_ksiegi(
             rachunek=mikrorachunek,
             wplacono=wplacono_cit,
             powod=powod_zaliczki,
+            kwartalna=_zaliczka_cit_kwartalna(conn, okres),
         )
     else:
         cit = None
