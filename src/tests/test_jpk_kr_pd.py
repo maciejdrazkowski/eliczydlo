@@ -32,6 +32,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
@@ -218,33 +219,32 @@ _ROK = 2026
 _KONTEKST_TESTU = "test JPK_KR_PD"
 
 
-@pytest.fixture
-def spolka_jpk(tmp_path: Path):
-    """Spółka sp_zoo z zamkniętym pierwszym okresem: plan kont, polityka,
-    znaczniki kont. Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
+def _zaloz_spolke_jpk(katalog: Path, *, data_rozpoczecia: date, okres_od: date, okres_do: date, nazwa: str):
+    """Spółka sp_zoo z jednym okresem obrotowym: plan kont, polityka, znaczniki kont.
+    Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
     wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
+        katalog,
         kontekst=kontekst_testowy(_KONTEKST_TESTU),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=date(_ROK, 1, 1),
+        data_rozpoczecia=data_rozpoczecia,
         forma_prawna="sp_zoo",
     )
     uzupelnij_braki_konfiguracji(wynik.plik_config)
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
-    ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(_ROK, 1, 1))
+    ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=okres_od)
     okres_id = ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(_ROK),
-        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
+        conn, kontekst=kontekst, nazwa=nazwa,
+        data_od=okres_od, data_do=okres_do,
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=okres_od)
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
-        obowiazuje_od=date(_ROK, 1, 1),
-        uchwala_data=date(_ROK - 1, 12, 15),
+        obowiazuje_od=okres_od,
+        uchwala_data=date(okres_od.year - 1, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
@@ -270,6 +270,19 @@ def spolka_jpk(tmp_path: Path):
         ("800", "BPBI1"),
     ):
         ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
+    return cfg, conn, okres_id
+
+
+@pytest.fixture
+def spolka_jpk(tmp_path: Path):
+    """Spółka z pierwszym okresem 2026 (1.01 do 31.12). Zwraca (cfg, conn, okres_id)."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(_ROK, 1, 1),
+        okres_od=date(_ROK, 1, 1),
+        okres_do=date(_ROK, 12, 31),
+        nazwa=str(_ROK),
+    )
     yield cfg, conn, okres_id
     conn.close()
 
@@ -826,6 +839,63 @@ def test_jpk_kr_pd_pierwszy_okres_dluzszy_niz_12_miesiecy_konczy_sie_z_koncem_na
             assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
     finally:
         conn.close()
+
+
+def test_okres_skrocony_likwidacja_do_29_09_przechodzi_jpk_kr_pd(tmp_path):
+    """Pierwszy okres 1.07.2026-31.12.2027 (druga połowa roku, 18 miesięcy) skraca otwarcie likwidacji 30.09.2027
+    do 29.09.2027. Koniec wyznacza zamknięcie ksiąg, a nie koniec roku następnego, więc JPK_KR_PD za ten okres
+    powstaje i przechodzi XSD. Ten sam przedział bez likwidacji odmawia w następnym teście."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-31.12.2027",
+    )
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    uslugi_likwidacja.otworz(
+        cfg, conn, kontekst,
+        data_tekst="2027-09-30", podstawa="uchwała nr 2/2027 Zgromadzenia Wspólników", dzis=date(2027, 9, 30),
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2026, 8, 15),
+        data_zaksiegowania=date(2026, 8, 15),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    assert wynik.sciezka_xml.is_file()
+    assert kr_pd.podglad(wynik.xml_bytes).okres_do == "2027-09-29"
+    assert WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes).ok
+    conn.close()
+
+
+def test_okres_1_07_2026_do_29_09_2027_bez_likwidacji_odmawia(tmp_path):
+    """Ten sam przedział bez otwarcia likwidacji: nic nie skraca okresu do 29.09, więc obowiązuje równość z końcem
+    roku następnego (31.12.2027) i JPK_KR_PD odmawia. Okres z bazy jest tu podmieniony na 29.09 i zamknięty."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-31.12.2027",
+    )
+    okres = replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 9, 29), status="zamkniety")
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._sprawdz_okres(conn, okres)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    conn.close()
 
 
 def _dokument_z_nip(conn, nip: str) -> int:
