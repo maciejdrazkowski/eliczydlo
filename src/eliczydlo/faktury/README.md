@@ -61,8 +61,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
-- **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
-  ostrzega przy zapisie raportu; decyzję podejmuje człowiek.
+- **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1, 20 000 zł; w roku rozpoczęcia działalności proporcjonalnie do dni) program tylko
+  sygnalizuje w Skrzynce pracy i przy zapisie raportu; decyzję podejmuje człowiek.
 
 ## Stawki 23 % i 8 % z rejestru
 
