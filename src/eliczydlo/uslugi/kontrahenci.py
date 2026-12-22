@@ -344,6 +344,7 @@ def liczniki_bialej_listy(
         wiersze = conn.execute(
             """
             SELECT
+                f.id, f.waluta, f.brutto,
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
@@ -353,13 +354,17 @@ def liczniki_bialej_listy(
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 0
                 ) AS ma_negatywne
             FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) > ?
-              AND substr(f.data_wystawienia, 1, 7) = ?
+            WHERE substr(f.data_wystawienia, 1, 7) = ?
             """,
-            (float(prog), okres),
+            (okres,),
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
+
+    # Próg w złotych, tak jak w `faktury_wymagajace_sprawdzenia` (waluta obca po kursie VAT).
+    wiersze = [
+        w for w in wiersze if _przekracza_prog(conn, w["id"], w["waluta"], Decimal(w["brutto"]), prog)
+    ]
 
     sprawdzone = sum(1 for w in wiersze if w["ma_pozytywne"])
     ostrzezenie = sum(
