@@ -1236,9 +1236,9 @@ def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit)
 
 
 def test_ryczalt_spolki_w_sierpniu_mowi_o_ryczalcie_a_nie_o_kwartale(spolka_kwartalna_cit) -> None:
-    """Spółka na ryczalećcie od dochodów spółek (art. 28f i nast. ustawy o CIT) nie płaci zaliczek z art. 25,
+    """Spółka na ryczałcie od dochodów spółek (art. 28f i nast. ustawy o CIT) nie płaci zaliczek z art. 25,
     więc zdanie „na zaliczkach kwartalnych płaci je za marzec, czerwiec…” byłoby nieprawdą także w sierpniu.
-    Zamiast niego stoi zdanie o ryczalećcie z art. 28r ust. 1 (roczna deklaracja). Ten sam miesiąc na kwartalnej
+    Zamiast niego stoi zdanie o ryczałcie z art. 28r ust. 1 (roczna deklaracja). Ten sam miesiąc na kwartalnej
     spółce z zaliczkami zostaje przy zdaniu o kwartale.
 
     Ryczałt przez UPDATE kartoteki, jak w teście ulgi na złe długi: ten test pilnuje tylko treści zdań.
