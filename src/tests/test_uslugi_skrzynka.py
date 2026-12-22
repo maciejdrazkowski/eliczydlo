@@ -1192,3 +1192,29 @@ def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracj
     )
     conn.commit()
     assert skrzynka._pozycje_nieudanych(conn) == ()
+
+
+def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: Path, monkeypatch):
+    """Uwierzytelniający wygasa 29.08.2027, poza oknem 30 dni: pozycji nie ma. Offline (KOD II) wygasa
+    1.09.2026, a dziś 29.08.2026: 3 dni, więc pozycja „Wysoki” z terminem 1.09.2026 i poleceniem
+    wniosku offline."""
+    cfg_ksef = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "ksef": {"srodowisko_domyslne": "test"}},
+    )
+    monkeypatch.setattr(
+        skrzynka.uslugi_diagnostyka,
+        "stan_sekretow",
+        lambda _cfg, _srodowisko: SimpleNamespace(
+            certyfikat_wygasa_tekst="2027-08-29",
+            certyfikat_srodowisko="test",
+            offline_wygasa_tekst="2026-09-01",
+        ),
+    )
+
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, DZISIAJ)
+
+    assert pozycja.identyfikator == "certyfikat-ksef-offline:test"
+    assert pozycja.waga == "Wysoki"
+    assert pozycja.termin == date(2026, 9, 1)
+    assert pozycja.naprawa == "python -m eliczydlo ksef certyfikat-wniosek --typ offline"

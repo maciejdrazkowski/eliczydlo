@@ -3395,27 +3395,61 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     except KeyError:
         return ()
     stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
-    if not stan.certyfikat_wygasa_tekst:
-        return ()
-    wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+    pozycje: list[PozycjaSkrzynki] = []
+    if stan.certyfikat_wygasa_tekst:
+        wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+        pozycje.extend(
+            _pozycja_wygasania_certyfikatu(
+                identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+                tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
+                zdanie=(
+                    f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                    f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+                ),
+                wygasa=wygasa,
+                dzisiaj=dzisiaj,
+                naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+            )
+        )
+    if stan.offline_wygasa_tekst:
+        # Certyfikat offline podpisuje KOD II. Sam uwierzytelniający go nie pokrywa, bo to inny plik.
+        wygasa = date.fromisoformat(stan.offline_wygasa_tekst)
+        pozycje.extend(
+            _pozycja_wygasania_certyfikatu(
+                identyfikator=f"certyfikat-ksef-offline:{srodowisko}",
+                tytul=f"Certyfikat offline KSeF ({srodowisko}) wygasa",
+                zdanie=(
+                    f"Certyfikat offline środowiska {srodowisko} (KOD II) wygasa {wygasa.isoformat()}; "
+                    "bez ważnego certyfikatu faktury offline nie dostaną poprawnego KOD II. "
+                    "Wniosek złóż przed tym dniem."
+                ),
+                wygasa=wygasa,
+                dzisiaj=dzisiaj,
+                naprawa="python -m eliczydlo ksef certyfikat-wniosek --typ offline",
+            )
+        )
+    return tuple(pozycje)
+
+
+def _pozycja_wygasania_certyfikatu(
+    *, identyfikator: str, tytul: str, zdanie: str, wygasa: date, dzisiaj: date, naprawa: str
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Pozycja o certyfikacie, który wygasa w oknie `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`; poza oknem brak."""
     dni = (wygasa - dzisiaj).days
     if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
         return ()
     return (
         PozycjaSkrzynki(
-            identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+            identyfikator=identyfikator,
             kategoria="Terminy",
             waga="Wysoki" if dni <= 7 else "Średni",
-            tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
-            zdanie=(
-                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
-                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
-            ),
+            tytul=tytul,
+            zdanie=zdanie,
             termin=wygasa,
             termin_tekst=_termin_tekst(wygasa, dzisiaj),
             zrodlo="KSeF",
             cel_nawigacji="Centrum systemu",
-            naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+            naprawa=naprawa,
         ),
     )
 

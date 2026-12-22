@@ -78,6 +78,9 @@ class StanSekretow:
     #: Komunikat, gdy certyfikat leży w starym, płaskim układzie katalogu sekretów
     #: i trzeba go przenieść do katalogu podmiotu; `None`, gdy nic do przeniesienia.
     przeniesienie_z_ukladu: str | None = None
+    #: Koniec ważności certyfikatu offline (KOD II) w tym samym formacie co `certyfikat_wygasa_tekst`;
+    #: "" gdy pliku nie ma. Skrzynka pilnuje go osobno: wygaśnięcie cicho psuje faktury offline.
+    offline_wygasa_tekst: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,6 +189,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         if certyfikat is None
         else None
     )
+    wazne_do_offline = core_sekrety.wazne_do_offline_ksef(cfg, srodowisko)
     return StanSekretow(
         certyfikat_obecny=certyfikat is not None,
         certyfikat_srodowisko=srodowisko,
@@ -194,6 +198,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
         haslo_p12_format=format_hasla,
         przeniesienie_z_ukladu=przeniesienie,
+        offline_wygasa_tekst="" if wazne_do_offline is None else wazne_do_offline.strftime("%Y-%m-%d"),
     )
 
 
