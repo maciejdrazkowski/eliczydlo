@@ -401,7 +401,7 @@ def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> De
 
 def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
     """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
-    w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    w dzienniku (`dane_przed`). Plik JPK z P_67 za ten okres trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
             "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
