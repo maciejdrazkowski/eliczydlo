@@ -339,3 +339,51 @@ def test_wynik_cudzego_ekranu_nie_ogasza_wystawienia(qtbot, watek_gotowy, zapadk
     assert ekran._komunikat.text() == ""
     assert ekran._przycisk_wystaw.isEnabled() is False
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Zapis ZAL idzie przez `potwierdzone_w_dialogu`. W oknie zdalnym wątek bez tego odmawia (`okno.brak_potwierdzenia`),
+    więc ekran musi przekazać polecenie właśnie tą funkcją i dopiero po zgodzie w dialogu."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")
+    _zgoda_w_dialogu(monkeypatch, zgoda=True)
+
+    def atrapa(cfg, conn, **kwargs):
+        raise FakturyError("atrapa adaptera: wystawienie zatrzymane przed KSeF")
+
+    monkeypatch.setattr(polecenia, "wystaw_zaliczke_z_formularza", atrapa)
+    owiniete: list[tuple[object, object]] = []
+
+    def zawijaj(watek_polecenia, polecenie):
+        owiniete.append((watek_polecenia, polecenie))
+        return polecenie
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", zawijaj)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert owiniete == [(watek, atrapa)]
+
+
+def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """ROZ w księgach spółki: termin płatności z pola trafia do zlecenia, bo adapter bez niego odmawia
+    (`ksiegi.termin_niewskazany`) przed numerem."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    ekran._termin.setText("2026-09-30")
+
+    def atrapa_podgladu(cfg, conn, **kwargs):
+        raise FakturyError("atrapa podglądu: zatrzymane przed oknem potwierdzenia")
+
+    monkeypatch.setattr(polecenia, "podsumuj_zaliczkowa_z_formularza", atrapa_podgladu)
+
+    ekran._wystaw()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert ekran._zlecenie["rodzaj"] == "ROZ"
+    assert ekran._zlecenie["termin"] == "2026-09-30"
