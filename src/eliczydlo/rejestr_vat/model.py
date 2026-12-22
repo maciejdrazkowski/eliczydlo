@@ -949,6 +949,15 @@ def zasilanie_zakup(
         # odmowa. Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
         if faktura["zrodlo"] == "ksef":
+            # Metoda kasowa sprzedawcy (P_16 w XML): odliczenie idzie z zapłaty (art. 86 ust. 10 ustawy o VAT),
+            # a program nie liczy okresu z zapłat dla zakupu, więc nie wpisuje go z prawem do odliczenia.
+            if prawo_do_odliczenia != "brak" and faktury_odtworz.metoda_kasowa_zakupu_z_xml(conn, faktura_zakupu_id):
+                raise VatJpkError(
+                    f"Faktura zakupu {faktura['numer_faktury']} ma w XML metodę kasową sprzedawcy (P_16 = 1). "
+                    "Program nie liczy okresu odliczenia z zapłaty, więc nie wpisuje jej do rejestru z prawem "
+                    "do odliczenia. Odlicz ją ręcznie w okresie zapłaty.",
+                    kod="rejestr_vat.zakup_metoda_kasowa",
+                )
             dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
             wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
             if _miesiace_miedzy(dzien_wplywu, wykonanie) > 3:

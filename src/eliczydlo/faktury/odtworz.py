@@ -98,6 +98,8 @@ _SCIEZKA_ZAPLACONO = "f:Platnosc/f:Zaplacono"
 _SCIEZKA_DATA_ZAPLATY = "f:Platnosc/f:DataZaplaty"
 _SCIEZKA_ZNACZNIK_CZESCIOWEJ = "f:Platnosc/f:ZnacznikZaplatyCzesciowej"
 _SCIEZKA_ZAPLATA_CZESCIOWA = "f:Platnosc/f:ZaplataCzesciowa"
+#: Metoda kasowa sprzedawcy (art. 21 ust. 1 ustawy o VAT): adnotacja P_16 = 1 w FA(3).
+_SCIEZKA_METODA_KASOWA = "f:Adnotacje/f:P_16"
 
 #: Format `Naglowek/DataWytworzeniaFa` — musi zgadzać się dokładnie z
 #: `wytworzenie.strftime` w `faktury.fa3.buduj_fa3`, inaczej
@@ -643,6 +645,21 @@ def zaplaty_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int, brutt
             )
         wynik.append(ZaplataXml(date.fromisoformat(data), Decimal(kwota), False))
     return wynik
+
+
+def metoda_kasowa_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy sprzedawca w XML faktury zakupu zaznaczył metodę kasową (FA(3) `Adnotacje/P_16` = 1).
+    Brak pliku XML to `False`: wtedy program nie ma dowodu, więc nie odmawia. Plik, który jest, a nie czyta
+    się jako FA(3), to `ValueError`."""
+    wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise ValueError(f"Nie ma faktury zakupu #{faktura_zakupu_id}.")
+    if not wiersz[0] or not Path(wiersz[0]).is_file():
+        return False
+    fa = _fa_z_dokumentu(Path(wiersz[0]), f"faktury zakupu #{faktura_zakupu_id}", "metody kasowej")
+    return _tekst_opcjonalny(fa, _SCIEZKA_METODA_KASOWA) == "1"
 
 
 def korygowane_zakupu_z_xml(conn: sqlite3.Connection, faktura_zakupu_id: int) -> list[str | None]:

@@ -386,3 +386,47 @@ def test_zasilanie_sprzedaz_bez_daty_sprzedazy_nadal_dziala(conn):
 
     assert wiersz_id is not None
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 1
+
+
+def _zakup_z_xml_metoda(conn: sqlite3.Connection, tmp_path, p16: str | None) -> int:
+    """Zakup z KSeF, którego XML niesie `Adnotacje/P_16` = `p16` (albo nie niesie adnotacji, gdy `None`)."""
+    from eliczydlo.faktury.odtworz import _NS
+
+    adnotacje = f"<Adnotacje><P_16>{p16}</P_16></Adnotacje>" if p16 is not None else ""
+    xml = tmp_path / "zakup.xml"
+    xml.write_text(f'<Faktura xmlns="{_NS["f"]}"><Fa>{adnotacje}</Fa></Faktura>', encoding="utf-8")
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.commit()
+    return faktura_id
+
+
+def test_zakup_z_metoda_kasowa_w_xml_odmawia_odliczenia(conn, tmp_path):
+    """Sprzedawca na metodzie kasowej (P_16 = 1): odliczenie idzie z zapłaty, a program tego okresu nie liczy,
+    więc zasilenie z prawem 'pelne' odmawia i nie zapisuje wiersza. Bez poprawki zwraca id (test czerwony)."""
+    faktura_id = _zakup_z_xml_metoda(conn, tmp_path, "1")
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert blad.value.kod == "rejestr_vat.zakup_metoda_kasowa"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("p16", ["0", None])
+def test_zakup_bez_metody_kasowej_w_xml_odlicza_pelny_vat(conn, tmp_path, p16):
+    """P_16 = 0 albo brak adnotacji: zwykłe odliczenie. VAT 230,00 zł idzie w całości do K_43 (pozostałe)."""
+    faktura_id = _zakup_z_xml_metoda(conn, tmp_path, p16)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_42"] == "1000.00"
+    assert wiersz["k_43"] == "230.00"
+
+
+def test_zakup_z_metoda_kasowa_przy_braku_prawa_zostaje_bez_kolumn_k(conn, tmp_path):
+    """Przy 'brak' nie ma odliczenia, więc metoda kasowa sprzedawcy nie odmawia: K_40..K_43 puste."""
+    faktura_id = _zakup_z_xml_metoda(conn, tmp_path, "1")
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)).fetchone()
+    assert wiersz["k_42"] is None
+    assert wiersz["k_43"] is None
