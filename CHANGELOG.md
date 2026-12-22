@@ -306,6 +306,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Brak danych w `config.toml` pokazuje się w Skrzynce raz, a nie za każdy niezamknięty miesiąc.
 - Skrzynka spółki: zaliczka CIT za ostatni miesiąc nie znika po samym złożeniu CIT-8, dwa okresy obrotowe zaczynające się w tym samym roku nie dzielą jednego złożenia, a polecenie eksportu CIT-8 podaje rok końca okresu.
 - Okno zdalne: dokończenie księgowania faktury sprzedaży bez GTU i TP dociera do serwera.
+- ZUA, ZZA i ZWUA właściciela: końcówka kodu okresu (5. i 6. znak) inna niż 00 musi zgadzać się ze statusem osoby, a gdy nie, zgłoszenie odmawia przed plikiem i mówi, jaki status wpisać (`place osoba status`). Dawniej status zastępował wpisaną końcówkę bez ostrzeżenia: kod 051002 przy statusie 00 dawał plik z 051000.
 - Okno zbycia składnika mówi, co znaczy wpisana kwota.
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
