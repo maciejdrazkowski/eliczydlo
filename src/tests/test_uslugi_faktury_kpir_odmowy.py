@@ -19,6 +19,7 @@ import pytest
 
 from eliczydlo.bledy import FakturyError, KpirError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
@@ -229,6 +230,17 @@ def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
 
     assert kor.kpir_wpis_id is None
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+    # Korekta dziedziczy FP z korygowanej (art. 109 ust. 3d ustawy o VAT): ani pierwotna, ani korekta
+    # nie zwiększają sprzedaży, więc FK idzie do rejestru jako FP, a nie jako zwykła korekta.
+    assert faktury_odtworz.odtworz_z_bazy(conn, fp.wystawienie.faktura_id).faktura_do_paragonu is True
+    assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
+    conn.row_factory = sqlite3.Row
+    typ = conn.execute(
+        "SELECT typ_dokumentu FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (kor.wystawienie.faktura_id,),
+    ).fetchone()
+    conn.row_factory = None
+    assert typ["typ_dokumentu"] == "FP"
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
 
@@ -913,3 +925,43 @@ def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch,
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
     sciezka_pdf = conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
     assert Path(sciezka_pdf).is_file()
+
+
+def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn, cfg, kontekst):
+    """ZAL z marca pod profilem liniowym, wykonanie 20.04.2026 po przejściu na ryczałt od 1.04.2026. Ręcznie: zaliczka
+    12 300,00 zł brutto przy stawce 23 % to 10 000,00 zł netto. Ryczałt nie prowadzi KPiR, więc wpis przychodu nie
+    powstaje i nie ma go w żadnej księdze: odmowa przed zapisem, a liczba wpisów KPiR zostaje."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        zal = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_zaliczke_calosc,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+            seria="ZAL",
+        )
+    zal_id = zal.wystawienie.faktura_id
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2026, 4, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        metoda_kasowa=False,
+    )
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+    with pytest.raises(FakturyError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, zal_id, data_wykonania=date(2026, 4, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "faktury.forma_ryczalt"
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed

@@ -41,7 +41,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-ustal"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plus"/></svg>Ustal politykę</h2></div>
   <details class="sekcja" open>
     <summary>Nowa polityka od pierwszego dnia roku obrotowego</summary>
-    <p class="przytlumiony">Poprzednia polityka, jeśli jest otwarta, zostaje domknięta dniem poprzedzającym. Każde pole jest wymagane: program nie wpisuje za jednostkę żadnego wyboru ani daty.</p>
+    <p class="przytlumiony">Poprzednia polityka, jeśli jest otwarta, zostaje domknięta dniem poprzedzającym. Polityka od dnia, od którego już jest wpis niezamkniętego okresu, go zastępuje. Każde pole jest wymagane: program nie wpisuje za jednostkę żadnego wyboru ani daty.</p>
     {% call formularz("/ksiegi/polityka/ustal", "wynik-ustal", token_ustal, "Ustal politykę") %}
       {{ pole("obowiazuje_od", "Obowiązuje od (pierwszy dzień roku obrotowego)", typ="date") }}
       {{ pole("uchwala_data", "Data uchwały", typ="date") }}

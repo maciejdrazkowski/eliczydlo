@@ -135,6 +135,7 @@ def test_bez_zrodlo_id_wpis_zostaje_osierocony_i_bramka_odmawia_dalej(cfg, conn,
         opis="Faktura FV/2026/1 (osierocona)",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV/2026/1",
         # brak zrodlo_id — celowo
     )
 

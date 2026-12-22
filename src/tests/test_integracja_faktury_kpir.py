@@ -29,7 +29,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, VatJpkError
 from eliczydlo.core import db
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.config import Konfiguracja
@@ -420,6 +420,65 @@ def test_awaria_po_wysylce_zostawia_fakture_wykrywalna(conn, cfg, monkeypatch):
     assert f.miesiac == "2026-08"
     assert f.miesiac_zamkniety is False
     assert "KPiR" in f.czego_brakuje and "VAT" in f.czego_brakuje
+
+def test_dokonczenie_faktury_bez_zapisanych_oznaczen_odmawia_przed_wpisem_kpir(conn, cfg, monkeypatch, kontekst):
+    """Faktura sprzed migracji 0316 (GTU i TP NULL), bez rejestru VAT i bez wpisu KPiR. Bez podanych oznaczeń
+    dokończenie odmawia kodem `rejestr_vat.gtu_nieznane` PRZED wpisem KPiR: księgi zostają puste, a faktura
+    dalej jest na liście do domknięcia."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = NULL, tp = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert blad.value.kod == "rejestr_vat.gtu_nieznane"
+    assert "--gtu" in str(blad.value) and "--tp" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+    assert [f.faktura_id for f in uslugi_faktury.niezaksiegowane(cfg, conn)] == [faktura_id]
+
+
+def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_rejestr(
+    conn, cfg, monkeypatch, kontekst
+):
+    """Faktura bez zapisanych oznaczeń dostaje podane: GTU_12 i bez TP. Oznaczenia zostają przy fakturze
+    i niesie je rejestr VAT (GTU_12 = 1, TP = 0)."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = NULL, tp = NULL WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(
+        cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset({"12"}), tp=False
+    )
+
+    assert wynik.kpir_wpis_id is not None and wynik.rejestr_vat_id is not None
+    faktura = conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert (faktura["gtu"], faktura["tp"]) == ("12", 0)
+    rejestr = conn.execute(
+        "SELECT gtu_12, tp FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert (rejestr["gtu_12"], rejestr["tp"]) == (1, 0)
+    assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
+
+
+def test_dokonczenie_podane_inne_niz_zapisane_odmawia_bez_zapisu(conn, cfg, monkeypatch, kontekst):
+    """Zapisane przy wystawieniu oznaczenia obowiązują: podany GTU_12 przy zapisanym braku GTU to odmowa
+    kodem `rejestr_vat.oznaczenia_sprzeczne`, zanim cokolwiek trafi do KPiR albo rejestru VAT."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_faktury.dokoncz_ksiegowanie(
+            cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset({"12"}), tp=False
+        )
+
+    assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
+    assert "GTU zapisane brak, podane 12" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+
 
 def test_dokonczenie_ksiegowania_domyka_oba_braki(conn, cfg, monkeypatch, kontekst):
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)

@@ -103,23 +103,70 @@ def kody_gtu(kody: str | Iterable[str]) -> frozenset[str]:
     return wynik
 
 
-def gtu_i_tp_faktury(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[frozenset[str], bool]:
-    """GTU i TP zapisane przy wystawieniu faktury. Dokończenie zasila rejestr właśnie nimi.
+def _napis_gtu(kody: frozenset[str]) -> str:
+    return ",".join(sorted(kody)) or "brak"
 
-    Odmowa, gdy ich nie zapisano (faktura sprzed migracji 0316): wartość domyślna zgadywałaby
-    oznaczenia, które trafiają do JPK_V7M."""
+
+def gtu_i_tp_faktury(
+    conn: sqlite3.Connection,
+    faktura_sprzedazy_id: int,
+    *,
+    gtu: frozenset[str] | None = None,
+    tp: bool | None = None,
+) -> tuple[frozenset[str], bool]:
+    """GTU i TP, którymi dokończenie zasila rejestr VAT. Tylko odczyt: zapis robi `zapisz_gtu_i_tp`.
+
+    `None` znaczy: nie podano. Oznaczenia zapisane przy wystawieniu obowiązują, a podane inne niż
+    zapisane to odmowa: rejestr i JPK_V7M poszłyby z wartościami, których nie ma na fakturze.
+    Faktura bez zapisanych oznaczeń (NULL, wystawiona przed migracją 0316) bierze podane; brak
+    któregokolwiek z dwóch to odmowa, bo program nie zgaduje oznaczeń trafiających do JPK_V7M."""
     wiersz = conn.execute(
         "SELECT numer, gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
     ).fetchone()
     if wiersz is None:
         raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
-    if wiersz[1] is None or wiersz[2] is None:
+    numer = wiersz[0]
+    zapisane_gtu = None if wiersz[1] is None else kody_gtu(wiersz[1])
+    zapisane_tp = None if wiersz[2] is None else bool(wiersz[2])
+
+    gtu_wynik = zapisane_gtu if zapisane_gtu is not None else gtu
+    tp_wynik = zapisane_tp if zapisane_tp is not None else tp
+    if gtu_wynik is None or tp_wynik is None:
+        brakuje: list[str] = []
+        if gtu_wynik is None:
+            brakuje.append("GTU")
+        if tp_wynik is None:
+            brakuje.append("TP")
         raise VatJpkError(
-            f"Faktura {wiersz[0]} nie ma zapisanych GTU i TP: wystawiono ją przed zapisem tych pól. "
-            "Rejestr VAT nie przyjmie jej bez oznaczeń, a program ich nie zgaduje.",
+            f"Faktura {numer} nie ma zapisanych oznaczeń: {' i '.join(brakuje)}. Wystawiono ją przed zapisem "
+            "tych pól, a rejestr VAT nie przyjmie jej bez oznaczeń, których program nie zgaduje. "
+            "Podaj je przy dokończeniu: w wierszu poleceń `--gtu KODY` (`--gtu \"\"` znaczy: bez GTU) "
+            "i `--tp` albo `--no-tp`. Okno i strona pytają o to samo.",
             kod="rejestr_vat.gtu_nieznane",
         )
-    return kody_gtu(wiersz[1]), bool(wiersz[2])
+
+    roznice: list[str] = []
+    if zapisane_gtu is not None and gtu is not None and gtu != zapisane_gtu:
+        roznice.append(f"GTU zapisane {_napis_gtu(zapisane_gtu)}, podane {_napis_gtu(gtu)}")
+    if zapisane_tp is not None and tp is not None and tp != zapisane_tp:
+        roznice.append(f"TP zapisane {'tak' if zapisane_tp else 'nie'}, podane {'tak' if tp else 'nie'}")
+    if roznice:
+        raise VatJpkError(
+            f"Faktura {numer} ma oznaczenia zapisane przy wystawieniu, a podano inne: {'; '.join(roznice)}. "
+            "Obowiązują zapisane, program ich nie zmienia po fakturze. Pomiń opcje albo podaj zapisane wartości.",
+            kod="rejestr_vat.oznaczenia_sprzeczne",
+        )
+    return gtu_wynik, tp_wynik
+
+
+def zapisz_gtu_i_tp(conn: sqlite3.Connection, faktura_sprzedazy_id: int, gtu: frozenset[str], tp: bool) -> None:
+    """Zapis oznaczeń przy fakturze, której ich brakuje. Zapisane wcześniej zostają (COALESCE).
+
+    Wołać w tej samej transakcji co zasilenie rejestru, po `gtu_i_tp_faktury`."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET gtu = COALESCE(gtu, ?), tp = COALESCE(tp, ?) WHERE id = ?",
+        (",".join(sorted(gtu)), 1 if tp else 0, faktura_sprzedazy_id),
+    )
 
 
 def _dec(wartosc: object) -> Decimal:

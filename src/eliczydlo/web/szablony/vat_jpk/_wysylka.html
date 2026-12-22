@@ -1,6 +1,14 @@
-{% from "wspolne/makra.html" import formularz_wgrywania with context %}
+{% from "wspolne/makra.html" import formularz_wgrywania, komunikat with context %}
 {#- Wysyłka JPK_V7M: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. -#}
 <p>Bramka JPK (e-Dokumenty MF): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
+{% if zapisany_plik %}
+<section id="zapisany-plik-v7m">
+  <p>Zapisany plik za {{ okres }}: wygenerowano {{ zapisany_plik.data_wytworzenia }}. Wysyłka pośle ten plik. Gdy jego kwoty nie zgadzają się z bieżącą ewidencją, program odmówi i nic nie wyśle.</p>
+  <ul>{% for kod, wartosc in zapisany_plik.sumy %}<li>{{ kod }}: <strong>{{ wartosc }} zł</strong></li>{% endfor %}</ul>
+</section>
+{% elif odmowa_zapisu %}
+{{ komunikat("uwaga", odmowa_zapisu) }}
+{% endif %}
 <form method="post" action="/vat-jpk/wyslij" hx-post="/vat-jpk/wyslij" hx-target="#zadanie-wysylki" class="nieodwracalne">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_wysylki }}">
@@ -16,14 +24,15 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7M</button>
 </form>
 <div id="zadanie-wysylki" aria-live="polite"></div>
-{#- Próba odrzucona: zamknięcie po sprawdzeniu w e-Urzędzie, z pisemnym potwierdzeniem. -#}
+{#- Próba nierozstrzygnięta: zamknięcie po sprawdzeniu w e-Urzędzie, z pisemnym potwierdzeniem. -#}
 <form method="post" action="/vat-jpk/zamknij-probe" class="nieodwracalne zamknij-probe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_zamknij_probe }}">
   <input type="hidden" name="okres" value="{{ okres }}">
-  <p>Zamknij nierozstrzygniętą próbę wysyłki za {{ okres }} jako odrzuconą tylko wtedy, gdy w e-Urzędzie Skarbowym sprawdzono, że deklaracja NIE jest zarejestrowana.</p>
+  <p>Zamknij nierozstrzygniętą próbę wysyłki za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
+  <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
-  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę jako odrzuconą</button>
+  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>
 {#- Wysyłka przerwana po otwarciu sesji: dopytanie bramki o status zapisuje wynik i UPO albo zostawia próbę otwartą. -#}
 <form method="post" action="/vat-jpk/dopytaj-status" hx-post="/vat-jpk/dopytaj-status" hx-target="#zadanie-wysylki">
