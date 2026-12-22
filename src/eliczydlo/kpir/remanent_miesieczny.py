@@ -3,11 +3,12 @@
 Podatnik, który na koniec miesiąca sporządza remanent, ustala dochód wg art. 24 ust. 2 ustawy o PIT
 (art. 44 ust. 2): różnica między stanem na koniec miesiąca a remanentem początkowym roku wchodzi do
 dochodu narastającego od początku roku, ale tylko wtedy, gdy na koniec tego miesiąca jest spis. Bez spisu
-na koniec miesiąca różnica wynosi zero, więc spis z czerwca nie zostaje w dochodzie lipca.
+na koniec miesiąca różnica wynosi zero, więc spis z czerwca nie zostaje w dochodzie lipca. Wyjątkiem jest
+remanent końcowy roku (tabela `remanent`, typ `koncowy`: spis na dzień likwidacji albo przekształcenia, a dla
+grudnia remanent roczny na 31.12): od jego miesiąca różnica zostaje w dochodzie narastającym do końca roku.
 
-`roznica_narastajaco` podaje tę wartość za miesiąc (dla grudnia remanent roczny na 31.12, tabela
-`remanent`, typ `koncowy`). `korekta_remanentowa_miesiaca` to przyrost tej wartości względem poprzedniego
-miesiąca roku: suma przyrostów od stycznia równa się wartości narastającej, więc zaliczka miesięczna,
+`roznica_narastajaco` podaje tę wartość za miesiąc. `korekta_remanentowa_miesiaca` to przyrost tej wartości
+względem poprzedniego miesiąca roku: suma przyrostów od stycznia równa się wartości narastającej, więc zaliczka miesięczna,
 kwartalna i podstawa składki zdrowotnej (art. 81 ust. 2c pkt 5 ustawy o świadczeniach opieki zdrowotnej)
 liczą ją raz. Ta sama funkcja czyta spółka cywilna (`podatki.wspolnicy.dochod_spolki_narastajaco`).
 Zeznanie roczne czyta remanent roczny wprost (`kpir.zamkniecie_roku.dochod_roczny`).
@@ -29,6 +30,12 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
 
+def _remanent_koncowy(conn: sqlite3.Connection, rok: int) -> tuple[str, Decimal] | None:
+    """Remanent końcowy roku jako `(data RRRR-MM-DD, wartość)` albo `None`, gdy go nie ma."""
+    wiersz = conn.execute("SELECT data, wartosc FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)).fetchone()
+    return None if wiersz is None else (wiersz[0], Decimal(wiersz[1]))
+
+
 def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
     """Stany remanentu na koniec miesiąca roku `rok`, posortowane po miesiącu.
 
@@ -43,9 +50,7 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
             (f"{rok:04d}-%",),
         ).fetchall()
     }
-    koncowy = conn.execute(
-        "SELECT data, wartosc FROM remanent WHERE rok = ? AND typ = 'koncowy'", (rok,)
-    ).fetchone()
+    koncowy = _remanent_koncowy(conn, rok)
     if koncowy is not None:
         miesiac_koncowego = koncowy[0][:7]
         for miesiac in stany:
@@ -56,7 +61,7 @@ def _zapisane_stany(conn: sqlite3.Connection, rok: int) -> dict[str, Decimal]:
                     f"trzeba wycofać: `kpir remanent-miesieczny-wycofaj --miesiac {miesiac} --potwierdzam`.",
                     kod="kpir.remanent_po_koncowym",
                 )
-        stany[miesiac_koncowego] = Decimal(koncowy[1])
+        stany[miesiac_koncowego] = koncowy[1]
     return dict(sorted(stany.items()))
 
 
@@ -65,7 +70,8 @@ def roznica_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     roku do `miesiac` włącznie, RRRR-MM.
 
     Stan na koniec `miesiac` minus remanent początkowy roku, ale tylko wtedy, gdy na koniec `miesiac`
-    jest spis (miesięczny albo roczny na 31.12). Bez spisu na koniec miesiąca wynosi zero: art. 44 ust. 2
+    jest spis miesięczny, albo `miesiac` nie jest wcześniejszy niż miesiąc remanentu końcowego roku: ten
+    remanent niesie swoją różnicę do końca roku. Bez spisu na koniec miesiąca wynosi zero: art. 44 ust. 2
     ustawy o PIT wiąże korektę z tym, że podatnik na koniec miesiąca sporządza remanent. Dodatnia, gdy
     zapas wzrósł; ujemna, gdy spadł. Brak zapisanych stanów w roku daje zero."""
     kpir_model.wymagaj_format_miesiaca(miesiac)
@@ -81,6 +87,9 @@ def roznica_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
             f"(`kpir remanent --rok {rok}`).",
             kod="kpir.remanent_wymagany",
         )
+    koncowy = _remanent_koncowy(conn, rok)
+    if koncowy is not None and miesiac >= koncowy[0][:7]:
+        return koncowy[1] - poczatkowy
     if miesiac not in stany:
         return Decimal("0")
     return stany[miesiac] - poczatkowy

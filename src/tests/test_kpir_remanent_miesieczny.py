@@ -487,3 +487,42 @@ def test_spis_likwidacyjny_przed_pozniejszym_stanem_odmawia_przed_zapisem(conn: 
     assert blad.value.kod == "kpir.remanent_miesieczny_pozniejszy"
     assert "kpir remanent-miesieczny-wycofaj --miesiac 2026-08 --potwierdzam" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
+
+
+def test_spis_koncowy_w_czerwcu_niesie_roznice_do_konca_roku(conn: sqlite3.Connection):
+    """Uwaga N1. Ręcznie: remanent początkowy 50 000 zł, przychód 100 000 zł w czerwcu, spis końcowy (likwidacja)
+    0 zł na 30.06. Różnica 0 − 50 000 = −50 000 zł od czerwca zostaje w dochodzie narastającym do końca roku.
+    Czerwiec: dochód 100 000 − 50 000 = 50 000 zł, zaliczka narastająco 19 % × 50 000 = 9 500 zł, bieżąca 9 500 zł.
+    Lipiec bez przychodu: dochód narastający nadal 50 000 zł, zaliczka 0 zł. Grudzień: 50 000 zł, zaliczka 0 zł."""
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("50000"))
+    _przychod(conn, "2026-06", "100000")
+    _remanent_koncowy(conn, "2026-06-30", "0")
+
+    czerwiec = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-06")
+    assert czerwiec.dochod == Decimal("50000")
+    assert czerwiec.dochod_narastajaco == Decimal("50000")
+    assert czerwiec.zaliczka_narastajaco == Decimal("9500")
+    assert czerwiec.zaliczka_biezaca == Decimal("9500")
+
+    lipiec = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-07")
+    assert lipiec.dochod == Decimal("0")
+    assert lipiec.dochod_narastajaco == Decimal("50000")
+    assert lipiec.zaliczka_biezaca == Decimal("0")
+
+    grudzien = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-12")
+    assert grudzien.dochod_narastajaco == Decimal("50000")
+    assert grudzien.zaliczka_biezaca == Decimal("0")
+
+
+def test_spis_koncowy_w_czerwcu_niesie_roznice_w_dochodzie_spolki(conn: sqlite3.Connection):
+    """Uwaga N1, spółka cywilna. Ręcznie: te same liczby co wyżej. Dochód spółki = przychód 100 000 zł − różnica
+    50 000 zł = 50 000 zł w czerwcu, w lipcu i w grudniu (spis końcowy niesie różnicę do końca roku)."""
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("50000"))
+    _przychod(conn, "2026-06", "100000")
+    _remanent_koncowy(conn, "2026-06-30", "0")
+
+    assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-06") == Decimal("50000")
+    assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-07") == Decimal("50000")
+    assert podatki_wspolnicy.dochod_spolki_narastajaco(conn, "2026-12") == Decimal("50000")

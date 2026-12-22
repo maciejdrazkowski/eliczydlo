@@ -309,7 +309,7 @@ def dochod_podstawy_skladki(
         zaplacone_poprzednio = zaplacone
         # Art. 81 ust. 2c pkt 5 ustawy o świadczeniach: do dochodu miesiąca wchodzi przyrost różnicy remanentowej
         # z art. 24 ust. 2 ustawy o PIT, czyli `korekta_remanentowa_miesiaca`. Sumuje się ona do wartości narastającej
-        # tylko w miesiącach ze spisem (remanent na koniec miesiąca albo roczny na 31.12).
+        # tylko w miesiącach ze spisem (remanent na koniec miesiąca) i od miesiąca remanentu końcowego roku.
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
@@ -830,8 +830,8 @@ def wylicz_narastajaco(
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
         # Art. 44 ust. 2 ustawy o PIT: przyrost różnicy remanentowej liczy się od poprzedniego miesiąca.
-        # Bez spisu na koniec miesiąca różnica narastająca wynosi zero, więc spis z poprzedniego miesiąca
-        # wychodzi z dochodu w tym miesiącu jako ujemny przyrost.
+        # Bez spisu na koniec miesiąca różnica narastająca wynosi zero (chyba że to miesiąc remanentu końcowego
+        # roku albo późniejszy), więc spis z poprzedniego miesiąca wychodzi z dochodu jako ujemny przyrost.
         dochod_miesiac = obliczenia.dochod(
             przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
         ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, miesiac)
