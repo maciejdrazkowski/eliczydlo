@@ -138,6 +138,24 @@ def sprawdz_rachunek_i_zapisz(
     Zapisywana jest także odpowiedź ODMOWNA i nieudane zapytanie —
     historia sprawdzeń ma pokazywać, co program naprawdę wiedział w dniu
     przelewu, a nie tylko przypadki wygodne."""
+    if faktura_zakupu_id is not None:
+        # Potwierdzenie rachunku zdejmuje fakturę z listy do sprawdzenia, więc musi dotyczyć jej sprzedawcy.
+        # Odmowa przed zapytaniem do wykazu: nie ma czego zapisywać ani czego sprawdzać.
+        wiersz = conn.execute(
+            "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma faktury zakupu o id={faktura_zakupu_id}.", kod="kontrahenci.brak_faktury"
+            )
+        sprzedawca_nip = wiersz[0] or ""
+        if _znormalizuj(nip) != _znormalizuj(sprzedawca_nip):
+            raise NieprawidloweDaneError(
+                f"NIP {nip} nie jest sprzedawcą faktury id={faktura_zakupu_id} (sprzedawca NIP "
+                f"{sprzedawca_nip or 'brak'}). Rachunek sprawdza się na NIP z tej faktury.",
+                kod="kontrahenci.nip_nie_z_faktury",
+            )
+
     with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
         wynik = bialalista.sprawdz_rachunek(nip, rachunek, dzien, client=client)
@@ -235,6 +253,7 @@ def faktury_wymagajace_sprawdzenia(
               AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+                       AND w.nip = f.sprzedawca_nip
               )
               -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
               -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
@@ -363,6 +382,7 @@ def liczniki_bialej_listy(
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+                       AND w.nip = f.sprzedawca_nip
                 ) AS ma_pozytywne,
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
