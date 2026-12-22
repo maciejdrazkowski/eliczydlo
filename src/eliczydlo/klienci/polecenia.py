@@ -10731,13 +10731,27 @@ def zapisz_dane_pit36(
 
 
 def zapisz_xml_cit8(
-    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    kontekst: Kontekst,
+    nadpisz: bool = False,
+    oczekiwany_sha256: str | None = None,
 ) -> uslugi_cit8.Cit8Wynik:
     """Zeznanie CIT-8 za `rok` jako plik XML: ta sama funkcja dla okna, strony
     i CLI `cit cit8 eksport --rok`. Plik trafia do `dane/eksport/`, przechodzi
-    walidację XSD przed zapisem. Odmowa wychodzi wyjątkiem domenowym z komunikatem
+    walidację XSD przed zapisem. Istniejący plik za rok zostaje, dopóki `nadpisz`
+    nie jest prawdą. Odmowa wychodzi wyjątkiem domenowym z komunikatem
     pod odbiorcę, bez pliku. Program pliku do urzędu nie wysyła."""
-    return uslugi_cit8.eksport(cfg, conn, kontekst=kontekst, rok=rok)
+    return uslugi_cit8.eksport(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rok=rok,
+        nadpisz=nadpisz,
+        oczekiwany_sha256=oczekiwany_sha256,
+    )
 
 
 def odpowiedz_cit8(

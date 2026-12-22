@@ -795,6 +795,7 @@ def wydruk_roczne(request: Request, okres_id: str = Form(""), token_operacji: st
 def eksport_cit8(
     request: Request,
     rok: str = Form(""),
+    nadpisz: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     rok_zeznania = _rok_cit8(rok)
@@ -807,6 +808,7 @@ def eksport_cit8(
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: plik XML CIT-8 za {rok_zeznania}"),
+                nadpisz=nadpisz == "1",
             )
             # Wydruk i ścieżka wracają w wyniku tokenu, żeby powtórka pokazała ten sam plik, nie drugi zapis.
             return {
@@ -828,8 +830,9 @@ def pobierz_xml_cit8(
     sha256: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Oddaje plik XML CIT-8. Plik powstaje od nowa tą samą funkcją co CLI `cit cit8 xml`; gdy dane
-    zmieniły się od wydruku, który widział właściciel (inny SHA-256), plik nie jest oddawany."""
+    """Oddaje plik XML CIT-8 z tym SHA-256, który właściciel widział na wydruku. Plik odtwarza ta sama
+    funkcja co zapis; `oczekiwany_sha256` każe jej odmówić przed zapisem, gdy dane zmieniły się od wydruku,
+    więc plik zastępowany jest tylko ta samą treścią."""
     rok_zeznania = _rok_cit8(rok)
     if not _SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
@@ -841,11 +844,8 @@ def pobierz_xml_cit8(
                 kon.conn,
                 rok_zeznania,
                 kontekst=kon.kontekst(f"strona: pobranie pliku XML CIT-8 za {rok_zeznania}"),
+                nadpisz=True,
+                oczekiwany_sha256=sha256,
             )
         )
-        if zeznanie.sha256 != sha256:
-            raise HTTPException(
-                status_code=409,
-                detail="Dane zmieniły się od wydruku (inny SHA-256). Plik zapisano na nowo; sprawdź wydruk kontrolny i pobierz go ponownie.",
-            )
         return odpowiedz_plikiem(zeznanie.sciezka, korzenie=dozwolone_korzenie(kon.cfg))

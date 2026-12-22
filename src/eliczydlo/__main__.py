@@ -2832,7 +2832,9 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         if args.cit8_polecenie == "eksport":
-            wynik = polecenia.zapisz_xml_cit8(cfg, conn, args.rok, kontekst=_kontekst(cfg, "cit8 eksport"))
+            wynik = polecenia.zapisz_xml_cit8(
+                cfg, conn, args.rok, kontekst=_kontekst(cfg, "cit8 eksport"), nadpisz=args.nadpisz
+            )
             print(polecenia.wydruk_kontrolny_cit8(wynik))
             return 0
         if args.cit8_polecenie == "odpowiedz":
@@ -17430,6 +17432,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "eksport", help="zapisz XML zeznania CIT-8 (walidacja XSD przed zapisem)"
     )
     cit8_eksport.add_argument("--rok", type=int, required=True)
+    cit8_eksport.add_argument(
+        "--nadpisz", action="store_true", help="zastąp istniejący plik za rok (zapisane w dzienniku zdarzeń)"
+    )
     from eliczydlo.podatki.cit8_odpowiedzi import POLA_WYMAGANE_DO_EKSPORTU
 
     cit8_odp = cit8_sub.add_parser(
