@@ -127,6 +127,10 @@ RODZAJE = (
 #: (krok 6 czeka na każdy rodzaj z toru w okresie), a dopłata ma okres roczny.
 RODZAJE_TORU_PIT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_PIT, RODZAJ_VAT)
 
+#: Tor miesiąca na ryczałcie: zaliczkę płaci `zaliczka_ryczaltu` (PPE, art. 21 ust. 1), a nie
+#: `zaliczka_pit` (PIT-36L). Składka zdrowotna i VAT są te same co w torze PIT.
+RODZAJE_TORU_RYCZALT = (RODZAJ_SKLADKA_ZDROWOTNA, RODZAJ_ZALICZKA_RYCZALTU, RODZAJ_VAT)
+
 #: To samo dla toru CIT. Składki zdrowotnej przedsiębiorcy tu nie ma —
 #: spółka jej nie płaci, płaci ją osoba fizyczna prowadząca działalność.
 RODZAJE_TORU_CIT = (RODZAJ_VAT, RODZAJ_ZALICZKA_CIT)

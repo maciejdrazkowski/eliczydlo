@@ -929,6 +929,41 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
         conn.close()
 
 
+def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
+    # Przychód 10 000 zł z pkt 2b (12 %) i zero składki zdrowotnej: zaliczka 10 000 × 12 % = 1 200 zł
+    # (art. 21 ust. 1 ustawy o zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako
+    # `zaliczka_ryczaltu` (PPE), a nie PIT-36L. Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert pozycja.kwota == Decimal("1200")
+    assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
+
+    def krok_6() -> str:
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        return next(k.status for k in stan.kroki if k.numer == 6)
+
+    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Zakończone"
+
+
 @pytest.mark.parametrize(("forma", "oferowana"), [("ryczalt", True), ("skala", False)])
 def test_wybor_rodzaju_oferuje_zaliczke_ryczaltu_tylko_w_roku_na_ryczalcie(tmp_path, forma, oferowana):
     # Okno i strona biorą listę rodzajów wpłat z `uslugi.podatki.dane_ewidencji_wplat`. W roku na ryczałcie
