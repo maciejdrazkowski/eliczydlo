@@ -1053,6 +1053,30 @@ def _skladka_pit_bez_zaliczki(
     _dopisz_skladke_zdrowotnej(conn, okres, skladka, termin, dzisiaj, pozycje)
 
 
+def _zawieszony_przychod_ryczaltu(
+    conn: sqlite3.Connection,
+    okres: str,
+    miesiace: list[str],
+    obowiazek: str,
+    nie_sprawdzono: list[Nieustalone],
+) -> None:
+    """Zaliczka ryczałtu za `okres` nie idzie w zawieszonych `miesiace` (art. 21 ust. 1d ustawy o ryczałcie), ale przychód
+    tych miesięcy ma wpłatę po wznowieniu (art. 21 ust. 1g). Program tej kwoty nie liczy i nie zgaduje terminu wznowienia,
+    więc przychód z zawieszenia idzie do `nie_sprawdzono` z powodem. Bez przychodu nie ma czego zgłaszać."""
+    przychod = sum((uslugi_ryczalt.przychod_miesiaca(conn, miesiac=m) for m in miesiace), Decimal("0"))
+    if przychod <= 0:
+        return
+    nie_sprawdzono.append(
+        Nieustalone(
+            okres,
+            obowiazek,
+            f"{obowiazek}: za {', '.join(miesiace)} zawieszenie działalności z przychodem {formatuj_kwote(przychod)} zł. "
+            "Program nie liczy zaliczki od przychodu z okresu zawieszenia: art. 21 ust. 1g ustawy o ryczałcie każe ją wpłacić "
+            "po wznowieniu, a termin wznowienia nie jest w programie, więc nie zgaduje go.",
+        )
+    )
+
+
 def _zaleglosci_ryczaltu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1089,11 +1113,19 @@ def _zaleglosci_ryczaltu(
         if kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
             # Wpłata kwartalna przypada na koniec kwartału; miesiące 1 i 2 nie mają wpłaty.
             return
-        if kwartalna and podatki_deklaracja.kwartal_zawieszony(conn, okres):
-            # Art. 21 ust. 1d ustawy o ryczałcie: zaliczki kwartalnej nie ma przy zawieszeniu całego kwartału.
-            return
         termin = terminarz_model.termin_zaliczki_za_okres(okres)
         if termin.data > wczoraj:
+            return
+        if kwartalna and podatki_deklaracja.kwartal_zawieszony(conn, okres):
+            # Art. 21 ust. 1d ustawy o ryczałcie: zaliczki kwartalnej nie ma przy zawieszeniu całego kwartału.
+            rok_kwartalu, miesiac_koncowy = int(okres[:4]), int(okres[5:7])
+            _zawieszony_przychod_ryczaltu(
+                conn,
+                okres,
+                [f"{rok_kwartalu}-{nr:02d}" for nr in range(miesiac_koncowy - 2, miesiac_koncowy + 1)],
+                obowiazek,
+                nie_sprawdzono,
+            )
             return
         if kwartalna:
             # Rozjazd daty końca nie dochodzi aż tutaj: pętla miesięczna pomija taki miesiąc, a powód stoi raz w `nie_sprawdzono`.
@@ -1127,6 +1159,7 @@ def _zaleglosci_ryczaltu(
         else:
             if zawieszony:
                 # Art. 21 ust. 1d ustawy o ryczałcie: za miesiąc zawieszenia w całości zaliczki miesięcznej nie ma.
+                _zawieszony_przychod_ryczaltu(conn, okres, [okres], obowiazek, nie_sprawdzono)
                 return
             naleznosc = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres).zaliczka
             wplacono = _wplacono(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres)
