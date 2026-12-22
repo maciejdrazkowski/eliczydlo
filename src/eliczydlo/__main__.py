@@ -9312,6 +9312,7 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie"),
             rodzaj=args.rodzaj,
@@ -9344,6 +9345,7 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_wysylki = uslugi_rejestr_vat.zapisz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off dodaj"),
             nazwa_nabywcy=args.nabywca,
@@ -9403,6 +9405,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         id_przem, dowod = uslugi_rejestr_vat.rozlicz_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
             call_off_id=args.id,
@@ -9454,6 +9457,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         _id_przem, dowod = uslugi_rejestr_vat.ustanie_call_off(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off ustanie"),
             call_off_id=args.id,

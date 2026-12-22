@@ -11013,6 +11013,7 @@ def zapisz_przemieszczenie(
     wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
     `cfg` stoi pierwszy, bo wątek roboczy okna woła każde zlecenie jako `(cfg, conn, ...)`."""
     return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -11042,6 +11043,7 @@ def zapisz_call_off(
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
     i strona."""
     return uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
         conn,
         kontekst=kontekst,
         nazwa_nabywcy=nazwa_nabywcy,
@@ -11097,7 +11099,7 @@ def ustanie_call_off(
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
     )
 
 
@@ -11113,7 +11115,7 @@ def rozlicz_call_off(
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
 
 
 def _data_oss(napis: str, pole: str) -> date:
