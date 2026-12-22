@@ -1134,8 +1134,13 @@ def test_kwota_przychodu_za_rok_wysylki_jest_w_szablonie_pusta_i_nazwana():
 
 
 def test_aktualizacja_startuje_tylko_jednostki_z_listy_zatrzymanych():
-    """Start po aktualizacji i po powrocie bierze jednostki z linii `ZATRZYMANE` wyniku `instaluj.sh`. Stała lista
-    nazw wystartowałaby to, co przed aktualizacją nie działało (na przykład timer KSeF wyłączony w teście)."""
+    """Start po aktualizacji i po powrocie bierze jednostki z linii, którą `instaluj.sh` drukuje w chwili zatrzymania,
+    a nie z podsumowania na końcu: przy porażce w środku podsumowania nie ma. Wynik jest dopisywany, więc ponowienie
+    nie kasuje listy. Stała lista nazw wystartowałaby to, co przed aktualizacją nie działało."""
     sekcja = _sekcja(INSTRUKCJA, "## Aktualizacja")
-    assert "ZATRZYMANE na czas podmiany:" in sekcja
+    linia = "zatrzymuję na czas podmiany kodu:"
+    assert f'info "{linia}$aktywne"' in (DEPLOY / "instaluj.sh").read_text(encoding="utf-8")
+    assert sekcja.count(f"sed -n 's/^instaluj.sh: {linia}//p' /root/instaluj-aktualizacja.txt") == 2
+    assert "tee -a /root/instaluj-aktualizacja.txt" in sekcja
+    assert "tee /root/instaluj-aktualizacja.txt" not in sekcja
     assert "systemctl start eliczydlo-" not in sekcja

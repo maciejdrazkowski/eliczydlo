@@ -350,9 +350,10 @@ DOMENA=eliczydlo.example.com
 NIP="$(sed -n 's/^nip = "\([0-9]\{10\}\)"$/\1/p' /var/lib/eliczydlo/config.toml)"
 ```
 
-1. Kopia przed zmianą. `backup zrzut` kopiuje bazę, eksporty i załączniki, ale nie `config.toml`, więc config kopiujesz osobno. Zapisujesz też wersję kodu, do której wrócisz w razie potrzeby.
+1. Kopia przed zmianą. `backup zrzut` kopiuje bazę, eksporty i załączniki, ale nie `config.toml`, więc config kopiujesz osobno. Zapisujesz też wersję kodu, do której wrócisz w razie potrzeby, i kasujesz zapisy z poprzedniej aktualizacji. Tego kroku nie powtarzasz w trakcie tej samej aktualizacji.
 
 ```bash
+rm -f /root/instaluj-aktualizacja.txt /root/migracja-aktualizacja.txt
 eliczydlo backup zrzut
 install -o root -g root -m 0600 /var/lib/eliczydlo/config.toml /root/config-przed-aktualizacja.toml
 git -C /usr/local/src/eliczydlo rev-parse HEAD > /root/wersja-przed-aktualizacja.txt
@@ -373,12 +374,12 @@ git -C /usr/local/src/eliczydlo checkout v0.2.0
 
 Gdy masz własną gałąź z wpisem domeny, zamiast `pull` postępuj według sekcji „Własna domena w liście proxy” niżej.
 
-3. Instalacja kodu. `instaluj.sh` buduje nowy program obok działającego i zatrzymuje wszystkie aktywne jednostki `eliczydlo-*`: usługi, timery, gniazda i slice. Wypisuje listę zatrzymanych. Wynik zapisujesz do pliku, z którego w kroku 6 bierzesz listę do startu.
+3. Instalacja kodu. `instaluj.sh` buduje nowy program obok działającego i zatrzymuje wszystkie aktywne jednostki `eliczydlo-*`: usługi, timery, gniazda i slice. Wypisuje listę zatrzymanych. Wynik dopisujesz do pliku, z którego w kroku 7 bierzesz listę do startu. Gdy `instaluj.sh` padnie, usuń przyczynę i powtórz ten sam blok: `tee -a` zachowuje listę jednostek zatrzymanych za pierwszym razem. Przechodzisz dalej dopiero po linii `OK`.
 
 ```bash
 {
 bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
-} | tee /root/instaluj-aktualizacja.txt
+} | tee -a /root/instaluj-aktualizacja.txt
 ```
 
 4. Config przed startem usług. Usługi są już zatrzymane, więc config poprawiasz teraz. Dla każdego punktu sprawdź wartość, a gdy brakuje albo jest stara, ustaw ją:
@@ -403,10 +404,10 @@ Dane autoryzujące JPK to NIP z `[firma]`, imię, nazwisko i data urodzenia z `[
 5. Migracja bazy. Polecenie wypisuje `Zastosowano migracji:` i `Zrzut sprzed migracji: <ścieżka>`. Jeśli wypisało `Baza aktualna`, migracji nie było.
 
 ```bash
-eliczydlo serwis migruj | tee /root/migracja-aktualizacja.txt
+eliczydlo serwis migruj | tee -a /root/migracja-aktualizacja.txt
 ```
 
-6. Status osoby właściciela. Po migracji osoby zapisane wcześniej mają prawo do emerytury lub renty „nie” i stopień niepełnosprawności 0. Gdy kod tytułu ubezpieczenia właściciela kończy się na 00, nic nie robisz. Gdy kończy się inaczej (np. `05 10 02`), program zastępuje końcówkę kodu statusem osoby, więc status trzeba wpisać zgodny z kodem. Pierwsza cyfra końcówki to prawo do emerytury lub renty (0 nie, 1 emerytura, 2 renta), druga to stopień niepełnosprawności (0 do 4). Dla `05 10 02` to `--prawo nie --stopien 2`.
+6. Status osoby właściciela. Po migracji osoby zapisane wcześniej mają prawo do emerytury lub renty „nie” i stopień niepełnosprawności 0. Gdy kod tytułu ubezpieczenia właściciela kończy się na 00, nic nie robisz. Gdy kończy się inaczej (np. `05 10 02`), program porównuje końcówkę ze statusem osoby i przy różnicy odmawia zgłoszenia, więc status trzeba wpisać zgodny z kodem. Pierwsza cyfra końcówki to prawo do emerytury lub renty (0 nie, 1 emerytura, 2 renta), druga to stopień niepełnosprawności (0 do 4). Dla `05 10 02` to `--prawo nie --stopien 2`.
 
 Datę `--od` ustaw na pierwszy dzień miesiąca, którego dotyczy zgłoszenie. PESEL program czyta z wejścia standardowego: po uruchomieniu polecenia wpisz go w jednej linii. Bez tego zgłoszenia ZUA, ZZA i ZWUA odmówią. W oknie służy do tego przycisk „Status osoby…”, na stronie sekcja „Status osoby: emerytura, renta, niepełnosprawność” na ekranie „Osoby i umowy”.
 
@@ -414,10 +415,10 @@ Datę `--od` ustaw na pierwszy dzień miesiąca, którego dotyczy zgłoszenie. P
 eliczydlo place osoba status --prawo nie --stopien 2 --od 2026-07-01
 ```
 
-7. Start tylko tego, co zatrzymano. Lista pochodzi z linii `ZATRZYMANE na czas podmiany:` z kroku 3. Gdy tej linii nie ma, nic nie zatrzymano i nic nie startujesz. Nie włączaj (`enable`) żadnych innych jednostek.
+7. Start tylko tego, co zatrzymano. Lista pochodzi z linii `zatrzymuję na czas podmiany kodu:` z kroku 3. Gdy tej linii nie ma, nic nie zatrzymano i nic nie startujesz. Nie włączaj (`enable`) żadnych innych jednostek.
 
 ```bash
-jednostki="$(sed -n 's/^instaluj.sh: ZATRZYMANE na czas podmiany://p' /root/instaluj-aktualizacja.txt)"
+jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
 [ -z "$jednostki" ] || systemctl start $jednostki
 ```
 
@@ -458,7 +459,7 @@ systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-k
 3. Baza ze zrzutu sprzed migracji. Ścieżkę zrzutu bierzesz z wyjścia `serwis migruj` z kroku 5 ostatniej aktualizacji. Ten krok robisz tylko wtedy, gdy `echo "$zrzut"` pokazuje ścieżkę. Gdy migracji nie było (`Baza aktualna`), pomijasz go i bazy nie ruszasz.
 
 ```bash
-zrzut="$(sed -n 's/^Zrzut sprzed migracji: //p' /root/migracja-aktualizacja.txt)"
+zrzut="$(sed -n '/^Zrzut sprzed migracji: /{s///p;q}' /root/migracja-aktualizacja.txt)"
 rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
 install -o eliczydlo -g eliczydlo -m 0660 "$zrzut" /var/lib/eliczydlo/dane/eliczydlo.db
 stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
@@ -475,7 +476,7 @@ install -o eliczydlo -g eliczydlo -m 0660 /root/config-przed-aktualizacja.toml /
 5. Start tego, co działało przed aktualizacją: lista z kroku 3 ostatniej aktualizacji.
 
 ```bash
-jednostki="$(sed -n 's/^instaluj.sh: ZATRZYMANE na czas podmiany://p' /root/instaluj-aktualizacja.txt)"
+jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
 [ -z "$jednostki" ] || systemctl start $jednostki
 ```
 

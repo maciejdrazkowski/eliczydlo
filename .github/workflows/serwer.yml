@@ -410,6 +410,7 @@ jobs:
         run: |
           # Nowy commit w repozytorium, z którego serwer pobiera kod.
           sudo -u "$(stat -c %U "$ADRES_REPO")" git -C "$ADRES_REPO" -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m "Próba aktualizacji"
+          rm -f /root/instaluj-aktualizacja.txt /root/migracja-aktualizacja.txt
           eliczydlo backup zrzut
           install -o root -g root -m 0600 /var/lib/eliczydlo/config.toml /root/config-przed-aktualizacja.toml
           git -C /usr/local/src/eliczydlo rev-parse HEAD > /root/wersja-przed-aktualizacja.txt
@@ -417,13 +418,16 @@ jobs:
           git -C /usr/local/src/eliczydlo pull --ff-only
           {
           bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
-          } | tee /root/instaluj-aktualizacja.txt
+          } | tee -a /root/instaluj-aktualizacja.txt
           [ "$(readlink /usr/local/lib/eliczydlo/venv)" != "$stary" ]
           grep -q 'ZATRZYMANE na czas podmiany:' /root/instaluj-aktualizacja.txt
           ! systemctl is-active --quiet eliczydlo-web.service || exit 1
+          # Ponowienie, gdy usługi już stoją: lista zatrzymanych z pierwszego razu zostaje w pliku.
+          bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo | tee -a /root/instaluj-aktualizacja.txt
+          grep -q '^instaluj.sh: zatrzymuję na czas podmiany kodu:.*eliczydlo-web.service' /root/instaluj-aktualizacja.txt
           # Krok 4 instrukcji (config) to blok sh, którego test nie wykonuje.
-          eliczydlo serwis migruj | tee /root/migracja-aktualizacja.txt
-          jednostki="$(sed -n 's/^instaluj.sh: ZATRZYMANE na czas podmiany://p' /root/instaluj-aktualizacja.txt)"
+          eliczydlo serwis migruj | tee -a /root/migracja-aktualizacja.txt
+          jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
           [ -z "$jednostki" ] || systemctl start $jednostki
           for i in $(seq 1 30); do [ -S /run/eliczydlo-sock/web.sock ] && break; sleep 1; done
           sed "s/eliczydlo\.kowalski\.example/$DOMENA/" /usr/local/lib/eliczydlo/deploy/caddy/eliczydlo.caddy > /etc/caddy/sites/eliczydlo.caddy
@@ -438,6 +442,7 @@ jobs:
         run: |
           # Próbna aktualizacja z migracją, której poprzednia wersja nie zna (tabela proba_powrotu). Przed nią to samo co
           # przed każdą aktualizacją (docs/INSTALACJA-SERWERA.md, Aktualizacja, krok 1), a powrót jak w tej sekcji.
+          rm -f /root/instaluj-aktualizacja.txt /root/migracja-aktualizacja.txt
           eliczydlo backup zrzut
           install -o root -g root -m 0600 /var/lib/eliczydlo/config.toml /root/config-przed-aktualizacja.toml
           git -C /usr/local/src/eliczydlo rev-parse HEAD > /root/wersja-przed-aktualizacja.txt
@@ -450,15 +455,15 @@ jobs:
           git -C /usr/local/src/eliczydlo pull --ff-only
           {
           bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
-          } | tee /root/instaluj-aktualizacja.txt
-          eliczydlo serwis migruj | tee /root/migracja-aktualizacja.txt
+          } | tee -a /root/instaluj-aktualizacja.txt
+          eliczydlo serwis migruj | tee -a /root/migracja-aktualizacja.txt
           baza=/var/lib/eliczydlo/dane/eliczydlo.db
           tabela() { /usr/local/lib/eliczydlo/venv/bin/python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT COUNT(*) FROM sqlite_master WHERE name = 'proba_powrotu'\").fetchone()[0])" "$1"; }
           [ "$(readlink /usr/local/lib/eliczydlo/venv)" != "$przed_venv" ]
           [ "$(tabela "$baza")" = 1 ]
           # Zrzut sprzed migracji podaje wyjście serwis migruj; przed próbną migracją tabela go jeszcze nie miała.
           grep -q 'Zrzut sprzed migracji' /root/migracja-aktualizacja.txt
-          zrzut="$(sed -n 's/^Zrzut sprzed migracji: //p' /root/migracja-aktualizacja.txt)"
+          zrzut="$(sed -n '/^Zrzut sprzed migracji: /{s///p;q}' /root/migracja-aktualizacja.txt)"
           [ "$(tabela "$zrzut")" = 0 ]
           poprzedni="$(cat /root/wersja-przed-aktualizacja.txt)"
           git -C /usr/local/src/eliczydlo checkout -q "$poprzedni"
@@ -467,14 +472,14 @@ jobs:
           } | tee /root/instaluj-powrot.txt
           [ "$(readlink /usr/local/lib/eliczydlo/venv)" = "$przed_venv" ]
           systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer" "eliczydlo-backup-$NIP.service" "eliczydlo-ksef-pull-$NIP.service" eliczydlo-proxy-most.socket eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
-          zrzut="$(sed -n 's/^Zrzut sprzed migracji: //p' /root/migracja-aktualizacja.txt)"
+          zrzut="$(sed -n '/^Zrzut sprzed migracji: /{s///p;q}' /root/migracja-aktualizacja.txt)"
           rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
           install -o eliczydlo -g eliczydlo -m 0660 "$zrzut" /var/lib/eliczydlo/dane/eliczydlo.db
           stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
           [ "$(stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db)" = 660 ]
           install -o eliczydlo -g eliczydlo -m 0660 /root/config-przed-aktualizacja.toml /var/lib/eliczydlo/config.toml
           [ "$(tabela "$baza")" = 0 ]
-          jednostki="$(sed -n 's/^instaluj.sh: ZATRZYMANE na czas podmiany://p' /root/instaluj-aktualizacja.txt)"
+          jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
           [ -z "$jednostki" ] || systemctl start $jednostki
           # KSeF jest już na produkcji (krok 9): jak w kroku 13 timer pobierania zatrzymujemy, test nie łączy się z KSeF.
           systemctl stop "eliczydlo-ksef-pull-$NIP.timer"
