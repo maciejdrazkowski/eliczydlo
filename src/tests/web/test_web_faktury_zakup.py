@@ -1010,6 +1010,12 @@ def test_dekretacja_zleca_zadanie_i_worker_zapisuje_dekret_jeden_raz_na_token(
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") == 1
     assert liczba(ustawienia, "SELECT count(*) FROM dekret") == 1
     assert "Zadekretowano: dekret" in klient.get(f"/zadania/{TOKEN}").text
+    # Ręcznie: netto 1000,00 zł na koncie kosztu 402, VAT 230,00 zł na 222 (prawo pełne); K_42 i K_43 tak samo.
+    zapisy = wiersze(ustawienia, "SELECT konto_numer, strona, kwota_grosze FROM zapis")
+    assert ("402", "Wn", 100000) in zapisy and ("222", "Wn", 23000) in zapisy, zapisy
+    k_42, k_43 = wiersz(ustawienia, "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_42) == Decimal("1000.00") and Decimal(k_43) == Decimal("230.00")
+    assert wiersz(ustawienia, "SELECT termin FROM rozrachunek") == ("2026-09-04",)
 
 
 @SPOLKA
