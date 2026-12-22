@@ -178,3 +178,18 @@ def test_zmiana_wymiaru_razem_ze_zwolnieniem_dalej_odmawia_z_okresem(conn, tmp_p
         _skoryguj(cfg, conn, umowa_id, wymiar="1/2")
 
     assert kartoteka.pobierz_umowe(conn, umowa_id).zwolnienie_fp is None
+
+
+def test_zmiana_rodzaju_zwolnienia_bez_nowej_daty_odmawia(conn, tmp_path):
+    # Powrót z urlopu 2 czerwca 2026 zmieniony na bezrobotnego do 30 lat bez nowej daty: stara data nie przechodzi
+    # na inne zdarzenie, więc umowa zostaje taka sama.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn)
+    _skoryguj(cfg, conn, umowa_id)
+    przed = kartoteka.pobierz_umowe(conn, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError, match="nowej daty"):
+        _skoryguj(cfg, conn, umowa_id, zwolnienie=("bezrobotny_do_30", ""))
+
+    po = kartoteka.pobierz_umowe(conn, umowa_id)
+    assert (po.zwolnienie_fp, po.zwolnienie_fp_data) == (przed.zwolnienie_fp, przed.zwolnienie_fp_data)

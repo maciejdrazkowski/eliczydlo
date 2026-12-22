@@ -17596,6 +17596,11 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
+        zwolnienie_fp = None if args.zwolnienie_fp == "brak" else args.zwolnienie_fp or (umowa.zwolnienie_fp if ten_sam else None)
+        # Stara data zdarzenia należy do starego rodzaju zwolnienia: przy zmianie rodzaju nie przechodzi dalej, a usługa
+        # bez nowej daty odmawia, zamiast zgadywać.
+        stara_data = umowa.zwolnienie_fp_data.isoformat() if umowa.zwolnienie_fp_data and zwolnienie_fp == umowa.zwolnienie_fp else None
+        zwolnienie_fp_data = None if args.zwolnienie_fp == "brak" else args.zwolnienie_fp_data or stara_data
         wynik = polecenia.skoryguj_umowe_placowa(
             cfg,
             conn,
@@ -17622,13 +17627,8 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             naleznosc_umowy_tekst=args.naleznosc,
             naleznosc_nieokreslona=args.naleznosc_nieokreslona,
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
-            zwolnienie_fp=None
-            if args.zwolnienie_fp == "brak"
-            else args.zwolnienie_fp or (umowa.zwolnienie_fp if ten_sam else None),
-            zwolnienie_fp_data=None
-            if args.zwolnienie_fp == "brak"
-            else args.zwolnienie_fp_data
-            or (umowa.zwolnienie_fp_data.isoformat() if ten_sam and umowa.zwolnienie_fp_data else None),
+            zwolnienie_fp=zwolnienie_fp,
+            zwolnienie_fp_data=zwolnienie_fp_data,
             dobrowolne_chorobowe=bool(
                 tak_nie(
                     args.chorobowe, ten_sam and rodzaj == "umowa_zlecenia" and "chorobowe" in umowa.zakres

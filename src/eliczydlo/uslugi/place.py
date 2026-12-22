@@ -1162,6 +1162,14 @@ def skoryguj_umowe_placowa(
     stara = kartoteka.pobierz_umowe(conn, umowa_id)
     if stara is None:
         raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    if zwolnienie_fp is not None and zwolnienie_fp != stara.zwolnienie_fp and not (zwolnienie_fp_data or "").strip():
+        # Data zdarzenia należy do rodzaju zwolnienia (powrót z urlopu, zawarcie umowy z PUP): przy zmianie rodzaju
+        # starej daty program nie przenosi, bo wskazywałaby inne zdarzenie.
+        raise NieprawidloweDaneError(
+            "Zmiana rodzaju zwolnienia z FP i FGŚP wymaga nowej daty zdarzenia: powrotu z urlopu albo zawarcia "
+            "umowy z PUP, zależnie od rodzaju. Program nie przenosi starej daty na inny rodzaj.",
+            kod="place.zwolnienie_fp",
+        )
     pesel = kartoteka.pesel_osoby(conn, stara.ubezpieczony_id)
     pola = _sprawdz_pola_umowy(
         cfg,
