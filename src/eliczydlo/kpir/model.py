@@ -861,6 +861,8 @@ def zaksieguj_fakture_zakupu(
             ogon_korekty = ", korekta kosztu (art. 22 ust. 7c ustawy o PIT)"
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
+        # Kol. 5 bywa pusta, gdy brak NIP-u (tak jak przy zwrocie RR): walidator i INSERT ją przyjmują.
+        kol5: str | None
         if poza_ksef:
             kol3 = None
             # Numer dostawcy spoza Polski bez własnego prefiksu (same cyfry) dostaje kod kraju dostawcy,
