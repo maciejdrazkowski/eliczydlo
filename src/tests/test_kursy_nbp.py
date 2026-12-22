@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 import json
 from pathlib import Path
+import sqlite3
 
 import httpx
 import pytest
@@ -388,3 +389,40 @@ def test_realne_api_nbp_ustalona_tabela_historyczna():
     assert wynik.data_publikacji == _PONIEDZIALEK
     assert wynik.kurs == Decimal("4.4732")
     assert wynik.kurs_do_wpisania == "4,4732"
+
+
+def test_zapytanie_do_nbp_nie_trzyma_blokady_zapisu(conn, cfg, kontekst, tmp_path):
+    """Pobranie kursu idzie poza transakcją: w czasie zapytania do NBP drugie połączenie
+    do tej samej bazy może otworzyć transakcję zapisu. Przed poprawką `pobierz_kurs_nbp`
+    trzymało `BEGIN IMMEDIATE` przez całe zapytanie i zapis z okna czekał, aż NBP odpowie.
+
+    Ręcznie: EUR z tabeli 232/A/NBP/2026 to kurs 4,4732, w dzienniku ma być ten sam kurs.
+    """
+    bazowy = _transport(_TABELE_PRZYKLADU, [])
+    zablokowane: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        inne = sqlite3.connect(tmp_path / "test.db", timeout=0.1)
+        try:
+            inne.execute("BEGIN IMMEDIATE")
+            inne.execute("ROLLBACK")
+        except sqlite3.OperationalError as blad:
+            zablokowane.append(str(blad))
+        finally:
+            inne.close()
+        return bazowy.handler(request)
+
+    wynik = uslugi_kursy.pobierz_kurs_nbp(
+        cfg,
+        conn,
+        "EUR",
+        _WTOREK,
+        kontekst=kontekst,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    assert zablokowane == []
+    assert wynik.blad is None
+    dane = json.loads(
+        conn.execute("SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'kurs_nbp_pobrano'").fetchone()[0]
+    )
+    assert dane["kurs"] == "4.4732"

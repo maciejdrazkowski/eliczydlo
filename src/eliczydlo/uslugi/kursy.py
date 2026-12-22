@@ -46,27 +46,29 @@ def pobierz_kurs_nbp(
     # `cfg` jest tu dla jednolitej sygnatury usług (jak w
     # `uslugi.kontrahenci.sprawdz_i_zapisz_cache`, która też go nie czyta):
     # sieć do NBP nie potrzebuje configu, baza służy dziennikowi.
-    with operacja(conn, kontekst), transakcja(conn):
+    with operacja(conn, kontekst):
         dzien = na_dzien or date.today()
+        # Sieć przed transakcją: blokada zapisu nie czeka na NBP (jak w `uzupelnij_kurs_zakupu`).
         wynik = nbp.pobierz(waluta, dzien, client=client)
         if wynik.blad is None:
             assert wynik.tabela is not None
             assert wynik.data_publikacji is not None
             assert wynik.kurs is not None
-            dziennik.zapisz(
-                conn,
-                operacja="kurs_nbp_pobrano",
-                encja="kurs_nbp",
-                dane_po={
-                    "waluta": wynik.waluta,
-                    "na_dzien": wynik.na_dzien.isoformat(),
-                    "tabela": wynik.tabela,
-                    "data_publikacji": wynik.data_publikacji.isoformat(),
-                    "kurs": str(wynik.kurs),
-                    "uwaga": "propozycja do zatwierdzenia; sam nie wchodzi do dokumentów",
-                },
-            )
-        return wynik
+            with transakcja(conn):
+                dziennik.zapisz(
+                    conn,
+                    operacja="kurs_nbp_pobrano",
+                    encja="kurs_nbp",
+                    dane_po={
+                        "waluta": wynik.waluta,
+                        "na_dzien": wynik.na_dzien.isoformat(),
+                        "tabela": wynik.tabela,
+                        "data_publikacji": wynik.data_publikacji.isoformat(),
+                        "kurs": str(wynik.kurs),
+                        "uwaga": "propozycja do zatwierdzenia; sam nie wchodzi do dokumentów",
+                    },
+                )
+    return wynik
 
 
 @dataclass(frozen=True)
