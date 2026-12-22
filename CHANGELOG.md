@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Ponowienie wysyłki szkicu, którego próba w KSeF nie zostawiła wyniku: `faktury ponow-wysylke --id N`, przycisk „Ponów wysyłkę…” w oknie i formularz na karcie faktury na stronie. Program wysyła dokładnie tę treść, którą wysłano wtedy, do tego samego środowiska, więc nie powstaje druga faktura o innej treści.
 - Faktura sprzedaży w procedurze OSS z wiersza poleceń: `faktury wystaw --pozycja` przyjmuje po siódmym członie TOWAR trzy końcowe człony `RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO` (wsto, tbe, poza_oss), a `--potwierdzam-przesuniecie-progu-oss` działa tak samo jak w oknie i na stronie. Faktury zaliczkowe, rozliczeniowe i z planu mają tę samą drogę potwierdzenia progu OSS.
 - Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
