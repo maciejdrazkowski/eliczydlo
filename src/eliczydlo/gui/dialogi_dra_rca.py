@@ -43,6 +43,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
+from eliczydlo.gui.uklady import RzadZawijany, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.place import WpisNieobecnosci, WynikWnioskuWyrownania, WynikWplatyPlatnika
@@ -221,7 +222,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_wplaty.setObjectName("dra_rca_wynik_wplaty")
         self._wynik_wplaty.setWordWrap(True)
 
-        uklad_wplaty = QHBoxLayout()
+        uklad_wplaty = RzadZawijany()
         uklad_wplaty.addWidget(QLabel("Data wpłaty:"))
         uklad_wplaty.addWidget(self._pole_data_wplaty)
         uklad_wplaty.addWidget(QLabel("Kwota (zł):"))
@@ -345,6 +346,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._tabela_nieobecnosci.setObjectName("dra_rca_nieobecnosci_tabela")
         self._tabela_nieobecnosci.setHorizontalHeaderLabels(_KOLUMNY_NIEOBECNOSCI)
         zastosuj_wyglad_tabeli(self._tabela_nieobecnosci)
+        # W przewijaniu ekranu tabela bez minimum ściska się do kilku pikseli, gdy okno jest niskie.
+        self._tabela_nieobecnosci.setMinimumHeight(200)
         self._tabela_nieobecnosci.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tabela_nieobecnosci.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self._przycisk_usun_nieobecnosc = QPushButton("Usuń zaznaczoną nieobecność")
@@ -354,7 +357,23 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wynik_nieobecnosci.setObjectName("dra_rca_wynik_nieobecnosci")
         self._wynik_nieobecnosci.setWordWrap(True)
 
-        uklad_zasilku = QHBoxLayout()
+        # Długa pozycja listy nie żąda szerokości całego rzędu: lista trzyma ok. 20 znaków, reszta się skraca.
+        for wybor in (
+            self._zasilek_umowa,
+            self._zasilek_kod,
+            self._zasilek_wariant,
+            self._zasilek_rodzaj,
+            self._zasilek_inni,
+            self._zasilek_dziecko,
+            self._zasilek_przypadek,
+            self._zasilek_bezrobotny,
+            self._zasilek_przyczyna,
+            self._zasilek_nie_wykorzystano,
+            self._zasilek_wyrownanie,
+        ):
+            wybor.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            wybor.setMinimumContentsLength(20)
+        uklad_zasilku = RzadZawijany()
         uklad_zasilku.addWidget(QLabel("Pracownik:"))
         uklad_zasilku.addWidget(self._zasilek_umowa)
         uklad_zasilku.addWidget(QLabel("Należności (RRRR-MM):"))
@@ -416,8 +435,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addWidget(self._wynik_nieobecnosci)
         uklad.addLayout(uklad_zasilku)
         uklad.addWidget(self._wynik_zasilku)
-        uklad_wniosku = QHBoxLayout()
-        uklad_wniosku.addWidget(QLabel("Wniosek o wyrównanie (pracownik i miesiąc z pól zasiłku, bez nowego zasiłku 311):"))
+        uklad_wniosku = RzadZawijany()
+        uklad_wniosku.addWidget(napis_zawijany("Wniosek o wyrównanie (pracownik i miesiąc z pól zasiłku, bez nowego zasiłku 311):"))
         uklad_wniosku.addWidget(self._wniosek_porod)
         uklad_wniosku.addWidget(self._przycisk_wniosku)
         uklad_wniosku.addStretch()
