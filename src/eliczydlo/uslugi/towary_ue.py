@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
@@ -36,6 +36,13 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
     if tekst is None or not tekst.strip():
         return None
     return parsuj_kwote(tekst)
+
+
+def _opcjonalna_proporcja(tekst: str | None) -> Decimal | None:
+    """Proporcja szacunkowa (art. 90 ust. 8) jako ułamek, tak jak `--proporcja`; pusta to brak."""
+    if tekst is None or not tekst.strip():
+        return None
+    return parsuj_proporcje_ulamek(tekst)
 
 
 def _srodek(tekst: str | None) -> bool | None:
@@ -78,6 +85,7 @@ def zapisz_wnt(
     odliczenie: str | None,
     kurs: str | None = None,
     tabela_nbp: str | None = None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
@@ -86,7 +94,10 @@ def zapisz_wnt(
         dostawa = _data("Data dostawy", data_dostawy)
         wystawienie = _data("Data wystawienia", data_wystawienia)
         wybor = prawo_do_odliczenia(
-            conn, odliczenie, obowiazek_wdt(dostawa, wystawienie).year
+            conn,
+            odliczenie,
+            obowiazek_wdt(dostawa, wystawienie).year,
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
         return rv_nabycie.zapisz_wnt(
             conn,
@@ -118,12 +129,18 @@ def zapisz_import(
     kwota: str,
     stawka_vat: str,
     odliczenie: str | None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
         dopuszczenie = _data("Data dopuszczenia", data_dopuszczenia)
-        wybor = prawo_do_odliczenia(conn, odliczenie, dopuszczenie.year)
+        wybor = prawo_do_odliczenia(
+            conn,
+            odliczenie,
+            dopuszczenie.year,
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
+        )
         return rv_nabycie.zapisz_import(
             conn,
             dowod=dowod,
@@ -144,13 +161,17 @@ def ustaw_odliczenie(
     kontekst: Kontekst,
     nabycie_id: int,
     odliczenie: str | None,
+    proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         wybor = prawo_do_odliczenia(
-            conn, odliczenie, rv_nabycie.rok_obowiazku(conn, nabycie_id)
+            conn,
+            odliczenie,
+            rv_nabycie.rok_obowiazku(conn, nabycie_id),
+            proporcja_szacunkowa=_opcjonalna_proporcja(proporcja_szacunkowa),
         )
         rv_nabycie.ustaw_odliczenie(
             conn,

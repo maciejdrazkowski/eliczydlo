@@ -37,8 +37,9 @@ do art. 36-42 i 45) mają tę samą podstawę co 313. Stopy zależą od kodu i w
 Okres macierzyński i opiekuńczy podaje wołający (daty z jego wniosku); program nie wylicza
 urlopów z Kodeksu pracy.
 
-Nieobsługiwane w tym module, więc odmowa z nazwanym powodem: podstawa z art. 37 (niezdolność przed
-pełnym miesiącem ubezpieczenia) oraz z art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami).
+Art. 36 ust. 2 (niezdolność przed pełnymi 12 miesiącami): podstawa to średnia za pełne miesiące kalendarzowe
+ubezpieczenia, a miesiące przed nimi i niepełny pierwszy miesiąc nie wchodzą do średniej. Art. 37 ust. 1 (niezdolność
+przed pierwszym pełnym miesiącem) to odmowa z nazwanym przepisem.
 Uzupełnienie z art. 37 ust. 2 wpisuje płatnik, program go nie wylicza. Przypadków, których program nie liczy, usługa nie wpisuje: odmawia z nazwanym przepisem, zanim
 powstanie kwota (`PRZYPADKI_ART_31`, kod 329 w `KODY_POZA_ZAKRESEM`). Dotyczy to zasiłku ojca przy matce
 nieobjętej ubezpieczeniem (ust. 3h). Ust. 3f, 3g, 4 i 4a liczy `kwota_macierzynskiego` z pól wpisanych przy zasiłku. Podwyższenie do świadczenia rodzicielskiego (art. 31 ust. 3a i 3c) program
@@ -150,6 +151,25 @@ class MiesiacPodstawy:
     uzupelnienie: Decimal | None
 
 
+#: Odmowa art. 37 ust. 1: nie ma pełnego miesiąca ubezpieczenia przed niezdolnością, więc program nie zna podstawy.
+_BRAK_PELNEGO_MIESIACA = (
+    "Niezdolność powstaje przed upływem pierwszego pełnego miesiąca ubezpieczenia (art. 37 ust. 1 ustawy "
+    "zasiłkowej). Podstawę liczy się wtedy z wynagrodzenia za pełny miesiąc, którego program nie wylicza: "
+    "wpisuje ją płatnik. Program odmawia, nie zgaduje."
+)
+
+
+def pelne_miesiace_ubezpieczenia(miesiace: Sequence[str], poczatek: date) -> tuple[str, ...]:
+    """Miesiące (`RRRR-MM`), które wchodzą do podstawy: pełne miesiące kalendarzowe ubezpieczenia (art. 36 ust. 2).
+
+    Miesiąc jest pełny, gdy jego pierwszy dzień nie jest przed `poczatek` (początkiem nieprzerwanego ubezpieczenia).
+    Gdy przed niezdolnością nie ma żadnego pełnego miesiąca, to art. 37 ust. 1: odmowa."""
+    pelne = tuple(m for m in miesiace if date(int(m[:4]), int(m[5:7]), 1) >= poczatek)
+    if not pelne:
+        raise NieprawidloweDaneError(_BRAK_PELNEGO_MIESIACA, kod="place.zasilek")
+    return pelne
+
+
 def podstawa_wymiaru(
     miesiace: Sequence[MiesiacPodstawy],
     *,
@@ -159,16 +179,19 @@ def podstawa_wymiaru(
 ) -> Decimal:
     """Podstawa wymiaru zasiłku chorobowego pracownika (art. 36 ust. 1, art. 38 ust. 1-3, art. 45 ust. 1).
 
-    `miesiace` to po jednym wpisie za każdy z 12 poprzedzających miesięcy. Miesiąc, w którym pracownik
+    `miesiace` to po jednym wpisie za każdy pełny miesiąc ubezpieczenia z 12 poprzedzających (`pelne_miesiace_ubezpieczenia`):
+    12 wpisów to art. 36 ust. 1, mniej to art. 36 ust. 2. Miesiąc, w którym pracownik
     przepracował mniej niż połowę czasu pracy, wypada ze średniej (art. 38 ust. 2 pkt 1). Gdy takich miesięcy nie
     ma, do średniej wchodzą miesiące z odpowiedzią „tak” po uzupełnieniu (pkt 2). Gdy wszystkie 12 są „nie”,
     wchodzą wszystkie po uzupełnieniu (ust. 3). Brak odpowiedzi albo kwoty uzupełnienia, tam gdzie są potrzebne, to odmowa.
     """
     miesiecy = _liczba(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, na_dzien)
-    if len(miesiace) != miesiecy:
+    if not miesiace:
+        raise NieprawidloweDaneError(_BRAK_PELNEGO_MIESIACA, kod="place.zasilek")
+    if len(miesiace) > miesiecy:
         raise NieprawidloweDaneError(
-            f"Podstawa wymaga {miesiecy} pełnych miesięcy wynagrodzenia z zatwierdzonych list, "
-            f"a jest {len(miesiace)}."
+            f"Podstawa liczy się z najwyżej {miesiecy} miesięcy ubezpieczenia z listy, a jest {len(miesiace)}.",
+            kod="place.zasilek",
         )
     for m in miesiace:
         if m.polowa is None:

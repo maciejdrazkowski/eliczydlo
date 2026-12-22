@@ -32,6 +32,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import pcc, pit4r, urzedy
 from eliczydlo.podatki import pit11 as podatki_pit11
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -353,6 +354,51 @@ _ODPOWIEDZI_DYWIDENDY = [
     ("2027-07-15", True),
     ("", True),
 ]
+
+
+def test_dywidenda_w_oknie_pyta_o_rok_konca_roku_obrotowego_i_pokazuje_okres(qtbot, watek, monkeypatch):
+    """Okres 1.07.2026 do 30.06.2027 wpisany jako 2026 (pierwszy rok spółki). Okno pyta o rok, w którym kończy się
+    rok obrotowy, a uchwała 1.07.2027 (dzień po końcu okresu) zapisuje wypłatę i pokazuje, za który okres."""
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY), nazwa="2026/2027",
+            data_od=date(2026, 7, 1), data_do=date(2027, 6, 30),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    etykiety: list[str] = []
+    odpowiedzi = iter(
+        [
+            ("2026", True),
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-07-01", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+
+    def odpowiedz(*a, **k):
+        etykiety.append(a[2])
+        return next(odpowiedzi)
+
+    monkeypatch.setattr(QInputDialog, "getText", odpowiedz)
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert etykiety[0] == "Rok, w którym kończy się rok obrotowy (RRRR):"
+    tekst = ekran._werdykt_wyniku.text()
+    assert "podatek 19 % 1900 zł" in tekst
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in tekst
 
 
 def test_dywidenda_na_ryczalcie_w_oknie_pyta_o_podzial_i_udzial(qtbot, watek, monkeypatch):
@@ -783,11 +829,11 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
 
 
-def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
+def test_pozyczka_dla_wspolnika_pyta_o_oprocentowanie_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    # Kolejno: odpowiedź o podatniku VAT, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
+    # Kolejno: odpowiedź o oprocentowaniu, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
     odpowiedzi = iter(["tak", "Wspólnik Pierwszy", "2027-03-10", "100000"])
     monkeypatch.setattr(
         QInputDialog,
@@ -799,13 +845,35 @@ def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, w
     ekran._pozyczka_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    assert "nie podlega PCC" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("dla_wspolnika", 10000000)]
+
+
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_oprocentowaniu_nic_nie_zapisuje(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_DLA_WSPOLNIKA], True))
+    # Pusta odpowiedź to samo Enter: okno nie ma odpowiedzi domyślnej, więc odmawia przed kolejnymi pytaniami.
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    ekran._pozyczka_wspolnika()
+
+    assert ostrzezenia == ["Popraw pole: wpisz tak albo nie."]
+    assert ekran._zajety is False
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek, monkeypatch):

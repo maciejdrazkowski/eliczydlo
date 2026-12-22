@@ -71,6 +71,8 @@ _RODZAJE_ROCZNE: dict[str, str] = {
     "PIT36": "PIT-36",
     "PIT28": "PIT-28",
     "CIT8": "CIT-8",
+    "CIT8E": "CIT-8E",
+    "PIT8AR": "PIT-8AR",
     "PIT11": "PIT-11",
     "PIT4R": "PIT-4R",
 }
@@ -413,6 +415,14 @@ WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
 #: IFT-2R za okres obrotowy spółki (art. 26 ust. 3 pkt 2 i ust. 3a CIT): złożenie z okresem `RRRR-MM`, czyli miesiącem
 #: końca tego okresu. Rok początku nie wystarcza: dwa okresy zaczynające się w tym samym roku mają różne końce.
 WARUNEK_IFT2R = f"{_KLUCZ_RODZAJU} = 'IFT2R'"
+#: Deklaracja CIT-8E za rok w ryczałcie od dochodów spółek (art. 28r ust. 1 ustawy o CIT), okres roczny.
+WARUNEK_CIT8E = f"{_KLUCZ_RODZAJU} = 'CIT8E'"
+#: Roczna deklaracja PIT-8AR o zryczałtowanym podatku (art. 42 ust. 1a ustawy o PIT), okres roczny.
+WARUNEK_PIT8AR = f"{_KLUCZ_RODZAJU} = 'PIT8AR'"
+#: Roczna informacja PIT-11 o dochodach z umów o pracę (art. 42g ustawy o PIT), okres roczny.
+WARUNEK_PIT11 = f"{_KLUCZ_RODZAJU} = 'PIT11'"
+#: Roczna deklaracja PIT-4R o zaliczkach płatnika (art. 38 ust. 1a ustawy o PIT), okres roczny.
+WARUNEK_PIT4R = f"{_KLUCZ_RODZAJU} = 'PIT4R'"
 #: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
 WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
 #: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
@@ -444,6 +454,17 @@ def data_zlozenia_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) 
     if wiersz is None or wiersz[0] is None:
         return None
     return date.fromisoformat(wiersz[0][:10])
+
+
+def daty_zlozen_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> list[date]:
+    """Daty wszystkich nieodrzuconych złożeń spełniających `warunek` za `okres`, rosnąco. Data w rejestrze to
+    'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', więc bierze się pierwsze dziesięć znaków. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT zlozono FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' ORDER BY zlozono",
+        (okres,),
+    ).fetchall()
+    return [date.fromisoformat(str(w[0])[:10]) for w in wiersze]
 
 
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:

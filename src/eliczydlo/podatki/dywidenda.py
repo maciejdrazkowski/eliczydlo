@@ -59,6 +59,8 @@ def sprawdz_wpis(
     *,
     rodzaj: str,
     rok_obrotowy: int,
+    poczatek_roku: date | None,
+    koniec_roku: date,
     uchwala: date,
     dzien_dywidendy: date | None,
     podstawa_zaliczki_grosze: int | None,
@@ -69,7 +71,9 @@ def sprawdz_wpis(
     """Odmowa, gdy wpis narusza przepis albo brakuje daty, bez której nie ma podatku.
 
     `rok_obrotowy` to rok, za który wypłata, a `zaliczki_roku_grosze` to suma zaliczek wszystkich
-    wspólników za ten rok obrotowy, zapisanych wcześniej.
+    wspólników za ten okres ksiąg, zapisanych wcześniej (usługa sumuje je po okresie, nie po numerze roku).
+    `poczatek_roku` i `koniec_roku` to okres ksiąg wyznaczony przez usługę. `poczatek_roku` jest None, gdy ksiąg
+    za ten rok nie ma: wtedy koniec to 31.12.
     Zwraca dzień wypłaty po sprawdzeniu. Każdy komunikat mówi, co trzeba poprawić. Program nie
     wypełnia brakującej daty wartością domyślną, bo wtedy wypłata i termin wpłaty byłyby zgadnięte."""
     if rodzaj not in RODZAJE:
@@ -91,11 +95,19 @@ def sprawdz_wpis(
         )
 
     if rodzaj == RODZAJ_DYWIDENDA:
-        if uchwala <= date(rok_obrotowy, 12, 31):
+        if uchwala <= koniec_roku:
+            if poczatek_roku is None:
+                okres = (
+                    f"Ksiąg za rok obrotowy {rok_obrotowy} nie ma, więc przyjęto koniec roku {koniec_roku:%d.%m.%Y}."
+                )
+            else:
+                okres = (
+                    f"Okres ksiąg za ten rok trwa od {poczatek_roku:%d.%m.%Y} do {koniec_roku:%d.%m.%Y}."
+                )
             raise NieprawidloweDaneError(
-                f"Dywidenda za rok obrotowy {rok_obrotowy} wymaga uchwały po jego końcu (31.12.{rok_obrotowy}), "
-                f"a uchwała jest z {uchwala.isoformat()}. Uchwała o podziale zysku zapada po zakończeniu roku "
-                "obrotowego (KSH art. 231 § 1 i § 2 pkt 2); za rok, który trwa, wpisz zaliczkę.",
+                f"Dywidenda za rok obrotowy {rok_obrotowy} wymaga uchwały po końcu tego roku, "
+                f"a uchwała jest z {uchwala.isoformat()}. {okres} Uchwała o podziale zysku zapada po "
+                "zakończeniu roku obrotowego (KSH art. 231 § 1 i § 2 pkt 2); za rok, który trwa, wpisz zaliczkę.",
                 kod="dywidenda.uchwala_przed_koncem_roku",
             )
         if dzien_dywidendy is None:
@@ -139,9 +151,19 @@ def sprawdz_wpis(
     polowa = podstawa_zaliczki_grosze // 2
     razem = zaliczki_roku_grosze + kwota_grosze
     if razem * 2 > podstawa_zaliczki_grosze:
+        okres = ""
+        if poczatek_roku is not None and (poczatek_roku, koniec_roku) != (
+            date(rok_obrotowy, 1, 1),
+            date(rok_obrotowy, 12, 31),
+        ):
+            okres = (
+                f" Okres ksiąg za rok obrotowy {rok_obrotowy} trwa od {poczatek_roku:%d.%m.%Y} "
+                f"do {koniec_roku:%d.%m.%Y}."
+            )
         raise NieprawidloweDaneError(
             f"Zaliczki za ten rok obrotowy razem z tą kwotą ({razem / 100:.2f} zł) przekroczyłyby połowę podstawy "
-            f"({polowa / 100:.2f} zł). Najwyżej połowa zysku, łącznie ze wszystkimi wspólnikami (KSH art. 195 § 1).",
+            f"({polowa / 100:.2f} zł). Najwyżej połowa zysku, łącznie ze wszystkimi wspólnikami (KSH art. 195 § 1)."
+            f"{okres}",
             kod="dywidenda.zaliczka_limit",
         )
     return data_wyplaty

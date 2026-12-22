@@ -562,6 +562,36 @@ def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, u
     assert liczba_dziennika(ustawienia, "postepowanie_zakonczone") == 1
 
 
+@pokrywa_mutacje("anuluj_zakonczenie_postepowania")
+def test_anulowanie_zakonczenia_ze_strony_cofa_date_i_zapisuje_slad(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/postepowania-podatkowe/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie"},
+    )
+    klient.post(
+        "/postepowania-podatkowe/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_zakonczenia": "2027-04-30",
+            "decyzja": "tak",
+        },
+    )
+    odp = klient.post(
+        "/postepowania-podatkowe/anuluj-zakonczenie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "powod": "zaznaczona decyzja, a postępowanie umorzono",
+        },
+    )
+    assert odp.status_code == 200 and "Anulowano zakończenie wpisu nr 1. Wpis znów trwa." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe") == [(None, 0)]
+    assert liczba_dziennika(ustawienia, "postepowanie_zakonczenie_anulowane") == 1
+
+
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_bez_odpowiedzi_o_decyzji_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
     klient.post(
@@ -649,6 +679,105 @@ def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
     assert wiersze(ustawienia, "SELECT data_doreczenia_zawiadomienia FROM postepowanie_podatkowe") == [(None,)]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_przyjmuje_urlop_pracownika_w_zawieszeniu(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Drugi formularz zawieszenia na stronie profili ma pole „Urlopy pracowników”, jak okno Skrzynki i CLI.
+    Pracownica na urlopie wychowawczym (art. 22 ust. 2 Prawa przedsiębiorców) nie blokuje zawieszenia JDG.
+    Bez pola ta sama wartość kończyła się odmową z numerem umowy. Umowa z kartoteki to fikcyjna."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+        "urlopy": "1=wychowawczy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert odp.status_code == 200 and "Zapisano zawieszenie" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("zapisz_zawieszenie")
+def test_strona_profili_bez_urlopu_pracownika_odmawia_z_numerem_umowy(klient, csrf_sesji, ustawienia, monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+
+    from eliczydlo.place import kartoteka as place_kartoteka
+
+    umowa = SimpleNamespace(
+        id=1,
+        imie="Anna",
+        nazwisko="Testowa",
+        rodzaj="umowa_o_prace",
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+    )
+    monkeypatch.setattr(place_kartoteka, "lista_umow", lambda _conn: [umowa])
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "od": "2027-02-01",
+        "do": "2027-03-31",
+        "podstawa": "wniosek testowy",
+    }
+    odp = klient.post("/profile-podatkowe/zawieszenie", data=dane)
+    assert "nr 1 Anna Testowa" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == []
+
+
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_strona_profili_wznawia_zawieszenie_dniem_przed_wznowieniem(klient, csrf_sesji, ustawienia):
+    """„Wznów wybrany okres” na stronie profili woła tę samą usługę co CLI `podatki zawieszenie wznow`. Okres
+    1.02-30.06.2027 wznowiony 1.04.2027 kończy się 31.03.2027 (59 dni, ponad minimum 30). Odpowiedź o odmowie
+    z tej samej usługi zostaje w komunikacie, a tu jej nie ma, więc wiersz ma nowy koniec."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    odp = klient.post(
+        "/profile-podatkowe/zawieszenie/wznow",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "zawieszenie_id": str(numer),
+            "data_wznowienia": "2027-04-01",
+        },
+    )
+    assert odp.status_code == 200 and "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
+
+
+@pokrywa_mutacje("wznow_zawieszenie")
+def test_odmowa_wznowienia_zwalnia_token_do_poprawionej_daty(klient, csrf_sesji, ustawienia):
+    """Wznowienie 10.02.2027 skróciłoby zawieszenie od 1.02.2027 do 9 dni (minimum 30), więc jest odmową bez zmiany.
+    Poprawiona data z tym samym tokenem zapisuje koniec, a nie oddaje starej odmowy."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "od": "2027-02-01", "do": "2027-06-30", "podstawa": "wniosek testowy"}
+    assert klient.post("/profile-podatkowe/zawieszenie", data=dane).status_code == 200
+    numer = wiersze(ustawienia, "SELECT id FROM okres_zawieszenia")[0][0]
+    dane = {"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "zawieszenie_id": str(numer)}
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-02-10"})
+    assert "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-06-30")]
+
+    odp = klient.post("/profile-podatkowe/zawieszenie/wznow", data={**dane, "data_wznowienia": "2027-04-01"})
+    assert "Wznowiono działalność" in odp.text
+    assert wiersze(ustawienia, "SELECT od, do FROM okres_zawieszenia") == [("2027-02-01", "2027-03-31")]
 
 
 @pokrywa_mutacje("zapisz_profil_podatkowy")

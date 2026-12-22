@@ -1,9 +1,9 @@
 """Okres zasiłkowy i podstawa kontynuowanej niezdolności idą przez umowy tej samej osoby.
 
 Art. 9 ust. 4 ustawy zasiłkowej (wejście w życie 1.01.2027): niezależnie od liczby tytułów ubezpieczenia chorobowego
-ustala się jeden okres zasiłkowy, więc niezdolności z umowy poprzedniej wchodzą do limitu 182 dni nowej. Przed
-1.01.2027 okres liczy się w ramach jednej umowy. Podstawa nie jest ustalana na nowo, gdy przerwy nie ma (art. 43),
-więc nowa umowa bez przerwy przejmuje podstawę poprzedniej.
+ustala się jeden okres zasiłkowy, więc niezdolności z umowy poprzedniej wchodzą do limitu 182 dni nowej. Program
+liczy okres po osobie także przed tą datą (art. 9 ust. 1-2). Podstawa nie jest ustalana na nowo, gdy przerwy nie ma
+(art. 43), więc nowa umowa bez przerwy przejmuje podstawę poprzedniej.
 
 Dane fikcyjne. Ręcznie: poprzednia umowa do 31.12.2026 ma zasiłek 313 za 11.2026 (30 dni) i 12.2026 (31 dni), razem
 61 dni. Nowa umowa od 1.01.2027: 31 + 28 + 31 + 30 = 120 dni do końca kwietnia, łącznie 181 dni, a maj (31 dni) daje

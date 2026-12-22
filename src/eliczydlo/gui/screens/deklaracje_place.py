@@ -50,7 +50,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.gui.watek_zdalny import PlikZLaptopa
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WpisWspolnika, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
@@ -76,6 +76,8 @@ _POL_WPISY = "deklaracje_place_wyplaty_wspolnikow"
 _ZYSK_SPOZA_RYCZALTU = "(zysk sprzed ryczałtu, bez pomniejszenia)"
 _POL_USUN_WYPLATE = "deklaracje_place_usun_wyplate"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
+_POL_LISTA_POZYCZEK = "deklaracje_place_lista_pozyczek"
+_POL_USUN_POZYCZKE = "deklaracje_place_usun_pozyczke"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
 _POL_LISTA_REZYDENCJI = "deklaracje_place_lista_rezydencji"
 _POL_IFT = "deklaracje_place_zestawienie_ift"
@@ -216,6 +218,10 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_usun_wyplate.clicked.connect(self._usun_wyplate)
         self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
+        self._przycisk_lista_pozyczek = QPushButton("Pożyczki z wspólnikiem: lista…")
+        self._przycisk_lista_pozyczek.clicked.connect(self._lista_pozyczek)
+        self._przycisk_usun_pozyczke = QPushButton("Usuń pożyczkę z wspólnikiem…")
+        self._przycisk_usun_pozyczke.clicked.connect(self._usun_pozyczke)
         self._przycisk_rezydencja = QPushButton("Rezydencja odbiorcy…")
         self._przycisk_rezydencja.clicked.connect(self._rezydencja_odbiorcy)
         self._przycisk_lista_rezydencji = QPushButton("Lista rezydencji…")
@@ -306,6 +312,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
+        pasek_wspolnika.addWidget(self._przycisk_lista_pozyczek)
+        pasek_wspolnika.addWidget(self._przycisk_usun_pozyczke)
         pasek_wspolnika.addWidget(self._przycisk_wyplaty)
         pasek_wspolnika.addWidget(self._przycisk_usun_wyplate)
         pasek_wspolnika.addStretch()
@@ -361,6 +369,8 @@ class EkranDeklaracjePlace(QWidget):
             _POL_WPISY,
             _POL_USUN_WYPLATE,
             _POL_POZYCZKA,
+            _POL_LISTA_POZYCZEK,
+            _POL_USUN_POZYCZKE,
             _POL_REZYDENCJA,
             _POL_IFT,
             _POL_WPISZ_PIT8AR,
@@ -461,6 +471,12 @@ class EkranDeklaracjePlace(QWidget):
             )
         elif id_polecenia == _POL_POZYCZKA:
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_LISTA_POZYCZEK:
+            self._pokaz_liste_pozyczek(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_USUN_POZYCZKE:
+            self._werdykt_wyniku.setText(
+                "Usunięto pożyczkę z wspólnikiem. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
+            )
         elif id_polecenia == _POL_REZYDENCJA:
             self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_LISTA_REZYDENCJI:
@@ -490,12 +506,13 @@ class EkranDeklaracjePlace(QWidget):
     def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
         wpis = self._wpis_dywidendy
         assert wpis is not None, "wynik dywidendy bez wpisu"
+        okres = f" {wynik.okres_opis}" if wynik.okres_opis else ""
         ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
             f"Zapisano wypłatę ({wynik.rodzaj}) za rok obrotowy {wpis['rok_obrotowy']}: "
             f"podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
-            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
+            f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{okres}{ostrzezenia}"
         )
 
     def _pokaz_odsetki(self, wynik: WynikOdsetek) -> None:
@@ -646,6 +663,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
+        self._przycisk_lista_pozyczek.setEnabled(wolne)
+        self._przycisk_usun_pozyczke.setEnabled(wolne)
         self._przycisk_rezydencja.setEnabled(wolne)
         self._przycisk_lista_rezydencji.setEnabled(wolne)
         self._przycisk_ift.setEnabled(wolne)
@@ -867,7 +886,7 @@ class EkranDeklaracjePlace(QWidget):
     def _dywidenda(self) -> None:
         # Rok obrotowy pyta samo okno: karta „Rok podatkowy” służy PIT-4R, PIT-8AR i PIT-11, a dywidendę wypłaca się w innym roku.
         pola = (
-            ("Rok obrotowy, za który zysk (RRRR):", "rok_obrotowy"),
+            ("Rok, w którym kończy się rok obrotowy (RRRR):", "rok_obrotowy"),
             ("Rodzaj (dywidenda albo zaliczka):", "rodzaj"),
             ("Wspólnik:", "wspolnik"),
             ("Dzień uchwały (RRRR-MM-DD):", "uchwala"),
@@ -885,7 +904,8 @@ class EkranDeklaracjePlace(QWidget):
         rok_obrotowy = wpisane["rok_obrotowy"].strip()
         if not (rok_obrotowy.isdigit() and len(rok_obrotowy) == 4):
             QMessageBox.warning(
-                self, "Dywidenda", "Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
+                self, "Dywidenda",
+                "Rok, w którym kończy się rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
             )
             return
         try:
@@ -1082,11 +1102,11 @@ class EkranDeklaracjePlace(QWidget):
         if not ok:
             return
         kierunek = list(KIERUNKI)[opisy.index(wybor)]
-        podatnik_vat: bool | None = None
+        oprocentowana: bool | None = None
         if kierunek == POZYCZKA_DLA_WSPOLNIKA:
-            # Bez domyślnej odpowiedzi: od niej zależy zwolnienie z PCC, a program nie zgaduje.
+            # Bez domyślnej odpowiedzi: od niej zależy, czy pożyczka podlega PCC, a program nie zgaduje.
             odpowiedz, ok = QInputDialog.getText(
-                self, "Pożyczka z wspólnikiem", "Czy spółka udziela pożyczki jako podatnik VAT (tak albo nie):"
+                self, "Pożyczka z wspólnikiem", "Czy pożyczka jest oprocentowana, czyli odpłatna (tak albo nie):"
             )
             if not ok:
                 return
@@ -1094,7 +1114,7 @@ class EkranDeklaracjePlace(QWidget):
             if odpowiedz not in ("tak", "nie"):
                 QMessageBox.warning(self, "Pożyczka z wspólnikiem", "Popraw pole: wpisz tak albo nie.")
                 return
-            podatnik_vat = odpowiedz == "tak"
+            oprocentowana = odpowiedz == "tak"
         pola = (
             ("Wspólnik:", "wspolnik"),
             ("Dzień umowy (RRRR-MM-DD):", "data"),
@@ -1122,7 +1142,52 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             data=data,
             kwota=kwota,
-            podatnik_vat=podatnik_vat,
+            oprocentowana=oprocentowana,
+        )
+
+    def _lista_pozyczek(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_POZYCZEK,
+            polecenia.lista_pozyczek_wspolnika,
+            opis="Lista pożyczek z wspólnikiem",
+        )
+
+    def _pokaz_liste_pozyczek(self, wpisy: tuple) -> None:
+        if not wpisy:
+            QMessageBox.information(self, "Pożyczki z wspólnikiem", "Brak zapisanych pożyczek.")
+            return
+        QMessageBox.information(
+            self,
+            "Pożyczki z wspólnikiem",
+            "\n".join(
+                f"nr {w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+                f"{w.kwota:.2f} zł"
+                for w in wpisy
+            ),
+        )
+
+    def _usun_pozyczke(self) -> None:
+        numer, ok = QInputDialog.getInt(
+            self, "Usunięcie pożyczki", "Numer pożyczki z listy:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        pytanie = QMessageBox.question(
+            self,
+            "Usunięcie pożyczki",
+            f"Usunąć pożyczkę nr {numer}? Wiersz znika z rejestru, a dziennik zachowa jego stan sprzed usunięcia.",
+        )
+        if pytanie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_POZYCZKE,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_pozyczke_wspolnika),
+            opis=f"Usunięcie pożyczki nr {numer}.",
+            wpis_id=numer,
         )
 
     def _rezydencja_odbiorcy(self) -> None:

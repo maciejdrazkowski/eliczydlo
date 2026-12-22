@@ -373,6 +373,48 @@ def test_zlecenie_200_zl_wyplacone_20_11_daje_wiersz_6_24_zl(tmp_path, conn):
     assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2027, 2, 1), date(2027, 1, 31))]
 
 
+def test_powolanie_z_kwota_200_zl_daje_wiersz_6_24_zl(tmp_path, conn):
+    # Art. 13 pkt 7 i art. 30 ust. 1 pkt 5a PIT: powołanie z kwotą 200 zł idzie ryczałtem. Ręcznie: 200 zł × 12 % = 24 zł.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2025-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Jan",
+        nazwisko="Testowy",
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="powolanie",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="225000",
+        kup="podstawowe",
+        zarzad_inny_platnik=False,
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        naleznosc_umowy_tekst="200,00",
+    )
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026", godziny=None)
+
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
+    assert "razem: podatek 24.00 zł" in wydruk
+
+
 def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_path, conn):
     # Wiersz 17: 10 000 zł × 19 % = 1 900 zł (P_212). Wiersz 6: 24 zł. Suma wiersza 36: 1 924 zł.
     cfg = _cfg(tmp_path)
@@ -466,7 +508,7 @@ def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
 
 
 def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
-    # 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
+    # Umowa na 200,01 zł przekracza próg, więc pozycja idzie zwykłą skalą i nie jest przychodem PIT-8AR.
     cfg = _cfg(tmp_path)
     kontekst = kontekst_testowy()
     umowa_id = _zlecenie(cfg, conn, kontekst, naleznosc_umowy_tekst="200,01")
@@ -478,15 +520,32 @@ def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
     assert blad.value.kod == "place.pit8ar"
 
 
+def test_raty_po_200_zl_z_umowy_na_1200_zl_nie_daja_wiersza_6(tmp_path, conn):
+    # Art. 30 ust. 1 pkt 5a PIT: o ryczałcie decyduje kwota należności z umowy (1200 zł), a nie kwota raty. Sześć
+    # zatwierdzonych list po 200 zł nie daje przychodu do wiersza 6, więc PIT-8AR za rok nie ma czego wykazać i odmawia.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst, naleznosc_umowy_tekst="1200,00")
+    for miesiac in range(1, 7):
+        _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty=f"2026-{miesiac + 1:02d}-10",
+                            numer=f"{miesiac}/2026", miesiac=f"2026-{miesiac:02d}")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma czego wykazać") as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar"
+
+
 def test_czy_ryczalt_zlecenia_granica_progu_po_naleznosci_umowy():
     # Próg z art. 30 ust. 1 pkt 5a PIT dotyczy kwoty należności z umowy, nie brutto pozycji (raty).
     # Umowa na 200 zł idzie ryczałtem, umowa na 200,01 zł nie; rata 150 zł z umowy na 200 zł idzie ryczałtem.
     prog = Decimal("200.00")
     assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), Decimal("200.00"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), Decimal("200.01"), prog, pracownik_platnika=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), Decimal("200.01"), prog, pracownik_platnika=False)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), Decimal("200"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200"), Decimal("600"), prog, pracownik_platnika=False)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), Decimal("150"), prog, pracownik_platnika=False)
+    assert obliczenia.czy_ryczalt_zlecenia("powolanie", Decimal("200"), Decimal("200"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), Decimal("150"), prog, pracownik_platnika=False)
     # Brak kwoty z umowy (odpowiedź „nieokreślona”) nie wybiera ryczałtu: warunku nie da się stwierdzić.
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), None, prog, pracownik_platnika=False)

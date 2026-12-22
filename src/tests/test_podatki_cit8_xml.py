@@ -90,6 +90,14 @@ def _wartosc(xml: bytes, nazwa: str) -> str:
     return root.xpath(f"//d:PozycjeSzczegolowe/d:{nazwa}", namespaces=ns)[0].text
 
 
+def _pole_zalacznika(zalacznik, nazwa: str) -> str | None:
+    """Pole sekcji B.2.3 załącznika CIT-8/O: własna przestrzeń nazw, nie ta z formularza głównego.
+    `None`, gdy pola nie ma w zeznaniu."""
+    ns = {"c": wzor_dla_roku(2026).przestrzen_nazw_cit8o}
+    wynik = zalacznik.xpath(f"//c:PozycjeSzczegolowe/c:{nazwa}", namespaces=ns)
+    return wynik[0].text if wynik else None
+
+
 def test_zeznanie_bez_straty_przechodzi_xsd_i_niesie_liczby_z_pozycji():
     xml = _xml(_pozycje_bez_straty())
     assert _wartosc(xml, "P_79") == "40000.00"
@@ -123,6 +131,36 @@ def test_strata_z_lat_ubieglych_dodaje_zalacznik_cit8o_i_odlicza_w_poz_109():
     assert b"Zalacznik_CIT-8_O" in xml
     assert _wartosc(xml, "P_109") == "30000.00"
     assert _wartosc(xml, "P_259") == "1900"
+    # Liczby załącznika: rok 2024, poniesiona 100 000, bez odliczeń wcześniej (poz. 122 pominięta), do odliczenia 30 000.
+    zalacznik = etree.fromstring(xml).xpath("//*[local-name()='Zalacznik_CIT-8_O']")[0]
+    assert _pole_zalacznika(zalacznik, "P_120") == "2024"
+    assert _pole_zalacznika(zalacznik, "P_121") == "100000.00"
+    assert _pole_zalacznika(zalacznik, "P_122") is None
+    assert _pole_zalacznika(zalacznik, "P_123") == "30000.00"
+    assert _pole_zalacznika(zalacznik, "P_140") == "30000.00"
+    assert _pole_zalacznika(zalacznik, "P_159") == "30000.00"
+
+
+def test_zalacznik_cit8o_dwa_rzedy_z_odliczeniem_wczesniejszym():
+    # Strata A: 2024, poniesiona 100 000 zł, odliczona w latach ubiegłych 20 000 zł, teraz 30 000 zł (poz. 120-123).
+    # Strata B: 2023, poniesiona 40 000 zł, bez wcześniejszych odliczeń, teraz 10 000 zł (poz. 124-127; poz. 126 pominięta).
+    # Suma do odliczenia 30 000 + 10 000 = 40 000 zł: poz. 140 i 159.
+    wzor = wzor_dla_roku(2026)
+    rzedy = (
+        cit8o_xml.RzadStraty(2024, D(100000), D(20000), D(30000)),
+        cit8o_xml.RzadStraty(2023, D(40000), D(0), D(10000)),
+    )
+    zalacznik = cit8o_xml.buduj_zalacznik(wzor, okres_od=date(2026, 1, 1), okres_do=date(2026, 12, 31), rzedy=rzedy)
+    assert _pole_zalacznika(zalacznik, "P_120") == "2024"
+    assert _pole_zalacznika(zalacznik, "P_121") == "100000.00"
+    assert _pole_zalacznika(zalacznik, "P_122") == "20000.00"
+    assert _pole_zalacznika(zalacznik, "P_123") == "30000.00"
+    assert _pole_zalacznika(zalacznik, "P_124") == "2023"
+    assert _pole_zalacznika(zalacznik, "P_125") == "40000.00"
+    assert _pole_zalacznika(zalacznik, "P_126") is None
+    assert _pole_zalacznika(zalacznik, "P_127") == "10000.00"
+    assert _pole_zalacznika(zalacznik, "P_140") == "40000.00"
+    assert _pole_zalacznika(zalacznik, "P_159") == "40000.00"
 
 
 def test_kolejnosc_pozycji_jest_kolejnoscia_schematu():

@@ -605,7 +605,9 @@ def _prawo_zakupu(
                 f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
                 f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
                 "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
-                "Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`.",
+                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego` "
+                f"(komenda `korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO`, "
+                "źródło: art90 albo szacunek_ust8).",
                 kod="kpir.prawo_rozni_sie_od_rejestru",
             )
     elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
@@ -1225,6 +1227,23 @@ def _zapisz_obejscie_blokad(
     )
 
 
+def _odmow_gdy_okres_trwa(koniec: date, opis: str) -> None:
+    """Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść do księgi,
+    więc okres zamyka się dopiero po swoim ostatnim dniu."""
+    if _dzis() <= koniec:
+        raise KpirError(
+            f"{opis} trwa do {koniec:%d.%m.%Y} włącznie, więc jeszcze nie można go zamknąć. "
+            "Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść. "
+            "Zamknij po tym dniu.",
+            kod="kpir.okres_nie_minal",
+        )
+
+
+def _koniec_roku_podatkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
+    """31.12 roku, a gdy działalność kończy się w tym roku (koniec z configu albo przekształcenie), najwcześniejszy taki dzień."""
+    return min((d for d in dni_spisow_zakonczenia(cfg, conn) if d.year == rok), default=date(rok, 12, 31))
+
+
 def zamknij_miesiac_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1250,6 +1269,7 @@ def zamknij_miesiac_i_eksportuj(
     stan i furtkę osiągalną tylko wtedy, gdy druga brama zdążyła
     pierwsza. Dlatego jest jedna brama, a furtka i ślad w dzienniku są w niej."""
     wymagaj_ksiege_podatkowej(cfg)
+    kpir_model.wymagaj_format_miesiaca(okres)
     with operacja(conn, kontekst), transakcja(conn):
         obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
             cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
@@ -1707,6 +1727,7 @@ def zamknij_rok_i_eksportuj(
     PO zamknięciu miesiąca przechodziłaby przez zamknięcie roku bez słowa,
     bo miesięcznej bramki nikt już wtedy nie woła."""
     wymagaj_ksiege_podatkowej(cfg)
+    _odmow_gdy_okres_trwa(_koniec_roku_podatkowego(cfg, conn, rok), f"Rok {rok}")
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):

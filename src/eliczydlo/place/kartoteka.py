@@ -118,8 +118,8 @@ class UmowaPlacowa:
     #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
     #: i przy dziele bez odpowiedzi sprzed migracji 0219.
     dzielo_na_rzecz_pracodawcy: bool | None = None
-    #: Kwota należności określona w umowie zlecenia albo dzieła, od której zależy ryczałt 12 % (art. 30 ust. 1
-    #: pkt 5a ustawy o PIT). `None` przy odpowiedzi „nieokreślona” i przy braku odpowiedzi.
+    #: Kwota należności określona w umowie zlecenia, dzieła albo powołania, od której zależy ryczałt 12 % (art. 30
+    #: ust. 1 pkt 5a ustawy o PIT). `None` przy odpowiedzi „nieokreślona” i przy braku odpowiedzi.
     naleznosc_umowy: Decimal | None = None
     #: Odpowiedź „w umowie kwota nie jest określona”. Razem z `naleznosc_umowy` równe `None`: brak odpowiedzi.
     naleznosc_nieokreslona: bool = False
@@ -534,14 +534,18 @@ def ryczalt_wedlug_umowy(
     *,
     umowa_id: int,
     miesiac_naleznosci: str,
-    przychod: Decimal,
+    brutto: Decimal,
 ) -> bool | None:
     """Predykat ryczałtu 12 % (art. 30 ust. 1 pkt 5a) z kwotą należności z UMOWY, nie z pozycji (pozycja może być
-    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu.
+    jedną z rat). Osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu. `brutto` to
+    wynagrodzenie pozycji w gotówce, bez natury; 12 % liczy się od całego przychodu z naturą.
 
-    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z przychodem dodatnim, bez kwoty i bez odpowiedzi
-    „nieokreślona”. Program nie wybiera wtedy stawki za użytkownika; wołający decyduje, czy odmówić (dodanie
-    pozycji) czy uznać zapis pozycji sprzed migracji (zatwierdzenie)."""
+    `None` to brak rozstrzygnięcia: zlecenie albo dzieło z wynagrodzeniem dodatnim, a powołanie z wynagrodzeniem
+    w progu, bez kwoty i bez odpowiedzi „nieokreślona”. Program nie wybiera wtedy stawki za użytkownika; wołający
+    decyduje, czy odmówić (dodanie pozycji) czy uznać zapis pozycji sprzed migracji (zatwierdzenie).
+
+    Wynagrodzenie większe od kwoty z umowy, która mieści się w progu, to odmowa i przy dodaniu, i przy
+    zatwierdzeniu: kwota jest nieaktualna, a od niej zależy ryczałt."""
     wiersz = conn.execute(
         "SELECT rodzaj, ubezpieczony_id, naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa WHERE id = ?",
         (umowa_id,),
@@ -554,15 +558,24 @@ def ryczalt_wedlug_umowy(
     pracownik = ma_umowe_o_prace_w_miesiacu(conn, int(ubezpieczony_id), pierwszy, ostatni)
     naleznosc = None if naleznosc_tekst is None else Decimal(naleznosc_tekst)
     if (
-        rodzaj in ("umowa_zlecenia", "umowa_o_dzielo")
-        and przychod > Decimal("0")
-        and not pracownik
-        and naleznosc is None
+        naleznosc is None
         and not int(nieokreslona)
+        and not pracownik
+        and brutto > Decimal("0")
+        and (rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") or (rodzaj == "powolanie" and brutto <= prog))
     ):
         return None
+    if not pracownik and naleznosc is not None and naleznosc <= prog and brutto > naleznosc:
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie pozycji {brutto} zł przekracza kwotę należności z umowy nr {umowa_id} "
+            f"({naleznosc} zł), a ta kwota mieści się w progu {prog} zł, od którego zależy ryczałt 12 % "
+            "(art. 30 ust. 1 pkt 5a ustawy o PIT). Kwota z umowy jest nieaktualna: program nie wybiera między nią "
+            f"a pozycją. Popraw kwotę należności (`place umowa skoryguj --id {umowa_id} --naleznosc KWOTA`, "
+            "w oknie albo na stronie) i dopiero potem dodaj pozycję; gdy już jest na liście, zatwierdź listę ponownie.",
+            kod="place.naleznosc",
+        )
     return obliczenia.czy_ryczalt_zlecenia(
-        rodzaj, przychod, naleznosc, prog, pracownik_platnika=pracownik
+        rodzaj, brutto, naleznosc, prog, pracownik_platnika=pracownik
     )
 
 
@@ -571,12 +584,12 @@ def pozycja_idzie_ryczaltem(
     *,
     umowa_id: int,
     miesiac_naleznosci: str,
-    przychod: Decimal,
+    brutto: Decimal,
 ) -> bool:
-    """Predykat ryczałtu przy DODANIU pozycji. Zlecenie albo dzieło bez kwoty i bez odpowiedzi „nieokreślona”
-    odmawia z komunikatem: program nie wybiera stawki za użytkownika."""
+    """Predykat ryczałtu przy DODANIU pozycji. Brak rozstrzygnięcia z `ryczalt_wedlug_umowy` (umowa bez kwoty
+    i bez odpowiedzi „nieokreślona”) odmawia z komunikatem: program nie wybiera stawki za użytkownika."""
     wynik = ryczalt_wedlug_umowy(
-        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, przychod=przychod
+        conn, umowa_id=umowa_id, miesiac_naleznosci=miesiac_naleznosci, brutto=brutto
     )
     if wynik is None:
         raise NieprawidloweDaneError(

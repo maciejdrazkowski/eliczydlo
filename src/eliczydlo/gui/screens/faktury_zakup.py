@@ -1166,23 +1166,33 @@ class EkranFakturyZakupu(QWidget):
             polecenia.uzupelnij_kurs_zakupu,
             wiersz.id,
             opis=f"Uzupełnienie kursu faktury zakupu (id {wiersz.id})",
-            kurs=None if z_nbp else dialog.kurs(),
-            tabela=None if z_nbp else dialog.tabela(),
+            kurs=None if z_nbp else dialog.kurs() or None,
+            tabela=None if z_nbp else dialog.tabela() or None,
+            kurs_vat=None if z_nbp else dialog.kurs_vat() or None,
+            tabela_vat=None if z_nbp else dialog.tabela_vat() or None,
             z_nbp=z_nbp,
         )
 
     def _pokaz_wynik_kursu(self, wynik) -> None:
-        zrodlo = (
-            f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
-            if wynik.zrodlo == "nbp"
-            else f"wpisany ręcznie, tabela {wynik.tabela}"
-        )
-        QMessageBox.information(
-            self,
-            "Kurs uzupełniony",
-            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).\n"
+        """Wynik tej samej usługi co CLI: kurs PIT z źródła `zrodlo` (`zapisany` gdy był już w fakturze) i kurs VAT,
+        gdy go zapisano. Kurs VAT z NBP ma dzień publikacji, wpis ręczny nie."""
+        if wynik.zrodlo == "nbp":
+            zrodlo = f"z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}"
+        elif wynik.zrodlo == "zapisany":
+            zrodlo = f"zapisany wcześniej, tabela {wynik.tabela}"
+        else:
+            zrodlo = f"wpisany ręcznie, tabela {wynik.tabela}"
+        linie = [
+            f"Uzupełniono kurs faktury {wynik.numer_faktury}: {wynik.kurs} ({zrodlo}).",
             f"Netto w złotych dla KPiR: {wynik.netto_pln} zł.",
-        )
+        ]
+        if wynik.kurs_vat is not None:
+            if wynik.data_publikacji_vat is not None:
+                zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
+            else:
+                zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
+            linie.append(f"Kurs VAT (art. 31a ustawy o VAT): {wynik.kurs_vat} ({zrodlo_vat}).")
+        QMessageBox.information(self, "Kurs uzupełniony", "\n".join(linie))
 
     def _zaksieguj(self) -> None:
         wiersz = self._zaznaczony_wiersz()
@@ -1259,6 +1269,7 @@ class EkranFakturyZakupu(QWidget):
                 odliczenie=dialog.odliczenie(),
                 rodzaj_zmiany=dialog.rodzaj_zmiany(),
                 vat_zaksiegowany=dialog.vat_zaksiegowany(),
+                proporcja_szacunkowa=dialog.proporcja_szacunkowa(),
             ),
             opis=f"Prawo do odliczenia importu, faktura {wiersz.numer_faktury}",
         )

@@ -839,8 +839,11 @@ def zaleglosci(
         for okres, termin in terminarz_model.wystapienia(
             start, wczoraj, terminarz_model.REGULA_DRA
         ):
-            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa.
+            zawieszony = podatki_profil.zawieszony_caly_okres(
+                conn, *place_kartoteka.granice_miesiaca(okres)
+            )
+            if zawieszony and not place_kartoteka.czy_platnik_skladek(conn, okres):
+                # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik bez zgłoszonych osób nie składa DRA.
                 continue
             if not zlozono_warunkiem(conn, WARUNEK_DRA, okres):
                 pozycje.append(
@@ -853,6 +856,10 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
+            if zawieszony:
+                # Płatnik z osobą zgłoszoną (np. na urlopie) składa DRA za ten miesiąc, ale składek za siebie
+                # w zawieszeniu nie płaci, więc zdrowotna i zaliczka PIT za ten miesiąc nie wchodzą do zaległości.
+                continue
             koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, okres)
             kwartal_pit = (
                 uslugi_podatki.pit_kwartal_po_zakonczeniu(cfg, conn, okres)

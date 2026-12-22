@@ -52,6 +52,7 @@ from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
     Strona,
+    nr_w_dzienniku_sql,
     z_groszy,
 )
 from eliczydlo.ksiegi.plan_kont import Konto
@@ -72,7 +73,8 @@ class WierszKsiegi:
     ze znakiem (Wn dodatnie, Ma ujemne)."""
 
     dekret_id: int
-    numer_dekretu: int
+    #: Ciągły numer w dzienniku okresu; `None` dla bilansu otwarcia.
+    numer_dekretu: int | None
     data_operacji: date
     data_zaksiegowania: date
     opis_dekretu: str
@@ -275,7 +277,7 @@ def ksiega_konta(
         f"""
         SELECT
             d.id                     AS dekret_id,
-            d.numer                  AS numer_dekretu,
+            {nr_w_dzienniku_sql('d')} AS numer_dekretu,
             d.data_operacji          AS data_operacji,
             d.data_zaksiegowania     AS data_zaksiegowania,
             d.opis                   AS opis_dekretu,
@@ -314,7 +316,7 @@ def ksiega_konta(
         wiersze.append(
             WierszKsiegi(
                 dekret_id=int(w["dekret_id"]),
-                numer_dekretu=int(w["numer_dekretu"]),
+                numer_dekretu=None if w["numer_dekretu"] is None else int(w["numer_dekretu"]),
                 data_operacji=date.fromisoformat(str(w["data_operacji"])),
                 data_zaksiegowania=date.fromisoformat(str(w["data_zaksiegowania"])),
                 opis_dekretu=str(w["opis_dekretu"]),
