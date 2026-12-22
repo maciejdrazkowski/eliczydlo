@@ -737,3 +737,29 @@ def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
     qtbot.addWidget(ekran)
     assert not ekran._przycisk_reprezentacja.isHidden()
     assert not ekran._przycisk_cofnij_reprezentacje.isHidden()
+
+
+def test_wycofanie_dostawy_zwalnia_ekran_i_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Po udanym wycofaniu dostawy z art. 17 ekran jest odblokowany, pokazuje komunikat z usługi i przeładowuje
+    listę. Przed poprawką polecenie nie było w `_POLECENIA_ZAJMUJACE` ani w `_wynik_gotowy`, więc zasłona
+    „Wczytywanie danych…” zostawała do restartu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda _rodzic, tytul, tresc: komunikaty.append((tytul, tresc))
+    )
+    odswiezenia: list[bool] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: odswiezenia.append(True))
+    tresc = "Wycofano dostawę z faktury DE-0001: wiersze rejestru VAT za 2026-10 oznaczone, storno kosztu w KPiR w 2026-11."
+    ekran._ustaw_zajety(True)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17):
+        ekran._kontekst.wyslij(watek, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17, lambda: tresc, opis="wycofanie testowe")
+
+    qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
+    assert ekran._zaslona.isHidden()
+    assert komunikaty == [("Wycofanie dostawy z art. 17", tresc)]
+    assert odswiezenia == [True]

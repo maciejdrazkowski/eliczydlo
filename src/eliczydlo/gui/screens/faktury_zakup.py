@@ -128,6 +128,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_ANULUJ_PRZEMIESZCZENIE,
     _POL_DOWOD_PRZEMIESZCZENIA,
     _POL_STAWKA_PRZEMIESZCZENIA,
+    _POL_WYCOFAJ_DOSTAWE_ART17,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -900,6 +901,11 @@ class EkranFakturyZakupu(QWidget):
         ):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
+        elif id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wycofanie dostawy z art. 17", str(wynik))
+            # Lista musi pokazać wiersz po wycofaniu, a nie stan sprzed niego.
+            self.odswiez()
         elif id_polecenia in (_POL_ZAMKNIJ_WYLACZENIE, _POL_USTANIE_WYLACZENIA, _POL_OTWARTE_WYLACZENIA):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Wyłączenia z art. 13 ust. 4", str(wynik))
