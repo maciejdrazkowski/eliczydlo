@@ -29,7 +29,7 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -46,6 +46,9 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import PodgladZaliczki, Sumy
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
+
+if TYPE_CHECKING:
+    from decimal import Decimal
 
 
 class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
