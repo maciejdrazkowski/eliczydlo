@@ -162,9 +162,6 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_odnotuj.setObjectName("dra_rca_odnotuj")
         self._przycisk_odnotuj.setEnabled(False)
         self._wynik_odnotowania = QLabel()
-        self._przycisk_ujeto = QPushButton("Oznacz wynagrodzenie jako ujęte ręcznie")
-        self._przycisk_ujeto.setObjectName("dra_ujeto_recznie_przycisk")
-        self._wynik_ujeto = QLabel()
         self._wynik_odnotowania.setObjectName("dra_rca_wynik_odnotowania")
         self._wynik_odnotowania.setWordWrap(True)
 
@@ -175,9 +172,18 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_odnotowania.addWidget(self._pole_zlozono)
         uklad_odnotowania.addWidget(self._pole_identyfikator)
         uklad_odnotowania.addWidget(self._przycisk_odnotuj)
-        uklad_odnotowania.addWidget(self._przycisk_ujeto)
-        uklad_odnotowania.addWidget(self._wynik_ujeto)
         uklad_odnotowania.addStretch()
+
+        # Ujęcie ręczne nie zależy od pliku w tej sesji: wynagrodzenie z wcześniejszej sesji czeka w Skrzynce,
+        # a pasek odnotowania ukrywa się bez pliku, więc przycisk stoi poza nim.
+        self._przycisk_ujeto = QPushButton("Oznacz wynagrodzenie jako ujęte ręcznie")
+        self._przycisk_ujeto.setObjectName("dra_ujeto_recznie_przycisk")
+        self._wynik_ujeto = QLabel()
+        self._wynik_ujeto.setWordWrap(True)
+        uklad_ujeto = QHBoxLayout()
+        uklad_ujeto.addWidget(self._przycisk_ujeto)
+        uklad_ujeto.addWidget(self._wynik_ujeto)
+        uklad_ujeto.addStretch()
 
         # --- wpłata składek płatnika ---
         self._pole_data_wplaty = QLineEdit(date.today().isoformat())
@@ -370,6 +376,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addLayout(uklad_okresu)
         uklad.addWidget(self._wymog)
         uklad.addLayout(uklad_pliku)
+        uklad.addLayout(uklad_ujeto)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
@@ -413,6 +420,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wymog.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._wynik_odnotowania.clear()
+        self._wynik_ujeto.clear()
+        self._przycisk_ujeto.setEnabled(True)
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
         self._wynik_nieobecnosci.clear()
