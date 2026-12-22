@@ -1243,11 +1243,18 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
     Faktura bez daty wystawienia nie należy do żadnego okresu, więc też blokuje: zamknięcie nie może
     jej po cichu pominąć.
     """
+    # Sprzedaż wchodzi do ksiąg pod datą sprzedaży (dekret datuje się nią, `zadekretuj_fakture_sprzedazy`),
+    # więc okres pilnuje obu dat: wystawienia i sprzedaży. Sama data wystawienia przepuściłaby sprzedaż
+    # z 31.12 wystawioną 5.01, która zostałaby poza zamkniętym rokiem.
     niezaksiegowane = [
         f
         for f in uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
         if f.brak_kpir
-        and (f.data_wystawienia is None or okres.data_od <= f.data_wystawienia <= okres.data_do)
+        and (
+            f.data_wystawienia is None
+            or okres.data_od <= f.data_wystawienia <= okres.data_do
+            or (f.data_sprzedazy is not None and okres.data_od <= f.data_sprzedazy <= okres.data_do)
+        )
     ]
     if niezaksiegowane:
         numery = ", ".join(f.numer for f in niezaksiegowane)
@@ -1258,12 +1265,13 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
             kod="ksiegi.okres_faktury_niezaksiegowane",
         )
 
+    # Zakup wybiera się po dniu operacji, tym samym co dekret, a nie po wystawieniu: faktura wystawiona
+    # po końcu roku za usługę wykonaną w roku zamykanym zostałaby poza kontrolą. Stąd rok po `data_do`.
     zakupy = [
         z
-        for rok in range(okres.data_od.year, okres.data_do.year + 1)
+        for rok in range(okres.data_od.year, okres.data_do.year + 2)
         for z in ksef_widok.faktury_zakupu_roku(conn, rok)
-        if z.mozna_zaksiegowac
-        and okres.data_od.isoformat() <= z.data_wystawienia <= okres.data_do.isoformat()
+        if z.mozna_zaksiegowac and okres.data_od <= z.data_operacji <= okres.data_do
     ]
     if zakupy:
         numery = ", ".join(z.numer_faktury for z in zakupy)
