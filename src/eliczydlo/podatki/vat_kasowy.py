@@ -468,15 +468,18 @@ def _wymagaj_braku_zaplaty_nierozpoznanej_korekty(conn: sqlite3.Connection, kore
     zapłacono fakturę kasowego zakupu tego samego dostawcy, ta zapłata może należeć do korekty, więc program odmawia
     zamiast po cichu odliczyć pełny VAT bez zmniejszenia. Bez takiej zapłaty okres przechodzi bez zmian."""
     dostawca = conn.execute(
-        "SELECT sprzedawca_nip FROM faktura_zakupu WHERE id = ?", (korekta["faktura_zakupu_id"],)
+        "SELECT sprzedawca_nip, data_wystawienia FROM faktura_zakupu WHERE id = ?", (korekta["faktura_zakupu_id"],)
     ).fetchone()
     if dostawca is None or dostawca[0] is None:
         return
+    # Korekta koryguje tylko faktury wystawione wcześniej (albo tego samego dnia), więc faktura wystawiona po
+    # korekcie nie jest kandydatem na jej zapłatę, nawet gdy jest tego samego dostawcy.
     kandydaci = conn.execute(
         "SELECT f.id, f.numer_faktury, f.brutto FROM faktura_zakupu f "
         "JOIN rejestr_vat_zakup z ON z.faktura_zakupu_id = f.id "
-        "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' AND f.sprzedawca_nip = ? AND f.id != ?",
-        (dostawca[0], korekta["faktura_zakupu_id"]),
+        "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' AND f.sprzedawca_nip = ? AND f.id != ? "
+        "AND f.data_wystawienia <= ?",
+        (dostawca[0], korekta["faktura_zakupu_id"], dostawca[1]),
     ).fetchall()
     for id_, numer, brutto in kandydaci:
         if Decimal(str(brutto)) <= 0:
@@ -485,8 +488,9 @@ def _wymagaj_braku_zaplaty_nierozpoznanej_korekty(conn: sqlite3.Connection, kore
             raise NieprawidloweDaneError(
                 f"Korekta zakupu {korekta['dowod_zakupu']} nie wskazuje faktury pierwotnej, więc program nie wie, "
                 f"której należności dotyczy. W {okres} zapłacono fakturę {numer} tego dostawcy na metodzie kasowej, "
-                "a ta zapłata może należeć do korekty. Wpisz fakturę korygowaną (NrKSeFFaKorygowanej) w korekcie, "
-                "zanim rozliczysz ten okres.",
+                "a ta zapłata może należeć do korekty. Jeśli faktury pierwotnej nie ma w bazie, pobierz ją z KSeF "
+                "poleceniem `ksef pull`. Korekta, która nie wskazuje żadnej faktury w KSeF, nie zostanie rozstrzygnięta "
+                "przez program, więc ten okres nie przejdzie.",
                 kod="podatki.vat_kasowy_korekta_bez_faktury",
             )
 

@@ -446,3 +446,29 @@ def test_korekta_bez_faktury_pierwotnej_odmawia_w_okresie_zaplaty_tego_dostawcy(
     with pytest.raises(NieprawidloweDaneError) as blad_lipca:
         vat_kasowy.zakupy_okresu(conn, "2027-07")
     assert blad_lipca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+
+
+def test_faktura_wystawiona_po_korekcie_nie_zatrzymuje_jpk_w_okresie_jej_zaplaty(conn, tmp_path):
+    # Korekta czerwcowa 15.06 bez wskazania faktury pierwotnej. Faktura tego dostawcy wystawiona 20.06, czyli po korekcie,
+    # zapłacona 10.07 na metodzie kasowej. Korekty nie może korygować faktury, która jeszcze nie istniała, więc ta zapłata
+    # nie należy do korekty. Przed poprawką lipiec odmawiał przez tę zapłatę. Teraz przechodzi, a jej zapłata wchodzi
+    # do lipca jako jedna pozycja. Faktura sprzed korekty w tym samym układzie nadal odmawia (test wyżej).
+    korekta = _faktura(
+        conn, nr="C073-30", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-30.xml", None),
+    )
+    _zakup_kasowy(conn, korekta)
+    po_korekcie = _faktura(
+        conn, nr="C073-31", data="2027-06-20", netto="1000.00", vat="230.00",
+        data_nadania="2027-06-20T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (po_korekcie,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, po_korekcie)
+
+    assert len(_kwoty_okresu(conn, "2027-07")) == 1
