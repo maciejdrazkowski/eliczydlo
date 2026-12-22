@@ -11,7 +11,7 @@ from __future__ import annotations
 import calendar
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -39,6 +39,7 @@ from eliczydlo.kontrahenci.bialalista import (
     WynikRachunku,
     WynikWeryfikacji,
     komunikat_kosztu,
+    koniec_terminu_zaw,
 )
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -942,36 +943,37 @@ def _na_zlote(kwota: Decimal, kurs: Decimal | None) -> Decimal:
 
 
 def _objety_zawiadomieniem_pierwszym(
-    conn: sqlite3.Connection, nip: str, rachunek: str, data_zaplaty: date
+    conn: sqlite3.Connection, nip: str, rachunek: str, zlecenie: date | None
 ) -> bool:
     """Czy ZAW-NR złożony w terminie przy PIERWSZEJ zapłacie na `rachunek` obejmuje zapłatę
-    z `data_zaplaty` (art. 117ba § 3 pkt 2 OP). Pierwsza zapłata to najwcześniejsza zapłata
-    z wyciągu na ten rachunek za faktury tego sprzedawcy. Zapłaty nie przypięte do faktury nie
-    mają NIP-u, więc nie są tu widoczne. Wtedy pierwsza zapłata bywa późniejsza niż prawdziwa i ocena może
+    o zleceniu `zlecenie` (art. 117ba § 3 pkt 2 OP). Pierwsza zapłata to zapłata o najwcześniejszym zleceniu
+    przelewu z wyciągu na ten rachunek za faktury tego sprzedawcy. Zapłaty bez daty zlecenia nie są tu brane pod
+    uwagę, bo bez niej nie wiadomo, która była pierwsza. Zapłaty nie przypięte do faktury nie mają NIP-u,
+    więc też nie są tu widoczne. Wtedy pierwsza zapłata bywa późniejsza niż prawdziwa i ocena może
     wypaść łagodniej. To ograniczenie, które idzie do raportu, a nie zgadywanie.
     Wymaga, żeby wiersz wyciągu znał rachunek i jego NIP przez fakturę (`row_factory` = `sqlite3.Row`)."""
-    if not rachunek:
+    if not rachunek or zlecenie is None:
         return False
-    pierwsza = min(
-        (
-            date.fromisoformat(w["data_waluty"])
-            for w in conn.execute(
-                "SELECT w.data_waluty, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja w "
-                "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE f.sprzedawca_nip = ?",
-                (nip,),
-            ).fetchall()
-            if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
-        ),
-        default=None,
-    )
-    if pierwsza is None or data_zaplaty < pierwsza:
+    pierwsze = [
+        date.fromisoformat(w["data_zlecenia"])
+        for w in conn.execute(
+            "SELECT w.data_zlecenia, w.kwota, w.kontrahent_rachunek FROM wyciag_pozycja w "
+            "JOIN faktura_zakupu f ON f.id = w.faktura_zakupu_id WHERE f.sprzedawca_nip = ? "
+            "AND w.data_zlecenia IS NOT NULL",
+            (nip,),
+        ).fetchall()
+        if Decimal(w["kwota"]) < 0 and _znormalizuj(w["kontrahent_rachunek"] or "") == rachunek
+    ]
+    if not pierwsze:
         return False
-    dni = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, pierwsza))
+    pierwsza = min(pierwsze)
+    if zlecenie < pierwsza:
+        return False
     return (
         conn.execute(
             "SELECT 1 FROM zawiadomienie_zaw_nr WHERE nip = ? AND rachunek_znormalizowany = ? "
             "AND data_zlozenia BETWEEN ? AND ? LIMIT 1",
-            (nip, rachunek, pierwsza.isoformat(), (pierwsza + timedelta(days=dni)).isoformat()),
+            (nip, rachunek, pierwsza.isoformat(), koniec_terminu_zaw(pierwsza).isoformat()),
         ).fetchone()
         is not None
     )
@@ -989,8 +991,8 @@ def komunikat_kosztu_faktury(
     na dzień zlecenia przelewu (`wyciag_pozycja.data_zlecenia`, dowód z `weryfikacja_rachunku`). Bez daty zlecenia
     zapłata nie jest oceniana: wpada do `bez_daty`, bo program nie zgaduje daty z waluty (art. 22p ust. 2i pkt 2 PIT).
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
-    złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni. Rachunek spoza wykazu ma skutek tylko przy
-    czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
+    złożenia po dacie zlecenia przelewu; `komunikat_kosztu` sprawdza termin 7 dni od zlecenia, przesunięty na
+    dzień roboczy. Rachunek spoza wykazu ma skutek tylko przy czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
 
     Faktura w walucie obcej przelicza się na złote kursem NBP z faktury (`kurs_nbp`), także
     próg i kwoty z wyciągu; program nie zapisuje kursu z dnia zapłaty, więc przelicza jednym kursem."""
@@ -1034,12 +1036,12 @@ def komunikat_kosztu_faktury(
                     ).fetchone()
                     is not None
                 )
-            if rachunek:
+            if rachunek and data_zlecenia is not None:
                 najwczesniejsze = conn.execute(
                     "SELECT MIN(data_zlozenia) AS d FROM zawiadomienie_zaw_nr "
                     "WHERE nip = ? AND rachunek_znormalizowany = ? "
                     "AND data_zlozenia >= ?",
-                    (nip, rachunek, w["data_waluty"]),
+                    (nip, rachunek, w["data_zlecenia"]),
                 ).fetchone()["d"]
                 if najwczesniejsze is not None:
                     zaw_nr = date.fromisoformat(najwczesniejsze)
@@ -1051,14 +1053,14 @@ def komunikat_kosztu_faktury(
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
                     objety_zawiadomieniem_pierwszej_zaplaty=_objety_zawiadomieniem_pierwszym(
-                        conn, nip, rachunek, date.fromisoformat(w["data_waluty"])
+                        conn, nip, rachunek, data_zlecenia
                     ),
                     dostawca_czynny=(
                         False
                         if rozlicza_nabywca
                         else None if data_zlecenia is None else _dostawca_czynny(conn, nip, data_zlecenia)
                     ),
-                    rachunek_ustalony=data_zlecenia is not None,
+                    zlecenie=data_zlecenia,
                 )
             )
         for g in conn.execute(

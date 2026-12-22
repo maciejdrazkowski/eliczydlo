@@ -410,3 +410,69 @@ def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     assert lista[zaplacona].zaplacona and lista[zaplacona].tytul_przelewu is None
     assert "zapłacona" in (lista[zaplacona].komunikat_mpp or "")
     assert not lista[czeka].zaplacona and lista[czeka].przelew_zbiorczy is None
+
+
+def test_zaw_nr_liczy_sie_od_zlecenia_przelewu_a_nie_od_daty_waluty(conn):
+    """Faktura 15.12.2026 na 20 000 zł, zlecenie przelewu 15.12, waluta 16.12, ZAW-NR 23.12 (8 dni od zlecenia).
+    Termin 7 dni biegnie od zlecenia, więc do 22.12 i ZAW-NR 23.12 go nie obejmuje: koszt wypada w 12.2026
+    (waluta 16.12 też jest w 12.2026). Przed poprawką termin liczył się od waluty i koszt się przywracał."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/31")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h31", data_zlecenia="2026-12-15"
+    )
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 12, 23),
+        kontekst=kontekst_testowy("zaw-nr test"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+def test_zaw_nr_zlozony_w_dniu_zlecenia_przed_waluta_obejmuje_zaplate(conn):
+    """Faktura 15.12.2026 na 20 000 zł, zlecenie 15.12, waluta 16.12, ZAW-NR 15.12. Zawiadomienie złożone w dniu
+    zlecenia, przed walutą, mieści się w terminie 7 dni od zlecenia: koszt zostaje. Przed poprawką zapytanie
+    szukało ZAW-NR dopiero od daty waluty i koszt wypadał."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/32")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h32", data_zlecenia="2026-12-15"
+    )
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 12, 15),
+        kontekst=kontekst_testowy("zaw-nr test"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_w_pierwszym_dniu_roboczym_po_terminie_z_zlecenia_w_piatek_obejmuje_zaplate(conn):
+    """Faktura 15.12.2026 na 20 000 zł, zlecenie 18.12 (piątek), waluta 18.12, ZAW-NR 28.12. Siódmy dzień to 25.12
+    (święto), a 26-27.12 to weekend i święto, więc ostatni dzień terminu to poniedziałek 28.12: koszt zostaje.
+    Przed poprawką termin liczył 10 dni od waluty i koszt wypadał."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-15", "FZ/33")
+    _zasiej_status_vat(conn, "2026-12-18")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-18", _RACHUNEK_SPOZA, "h33")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 12, 28),
+        kontekst=kontekst_testowy("zaw-nr test"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()

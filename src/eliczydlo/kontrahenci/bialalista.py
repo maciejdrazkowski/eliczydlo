@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
 _BASE_URL_RACHUNEK = "https://wykazpodatnikowvat.mf.gov.pl/api/check/nip"
@@ -279,7 +280,7 @@ class Platnosc:
     #: przelewu (pozytywne sprawdzenie tego dnia). Bez takiego sprawdzenia
     #: rachunek traktujemy jak spoza wykazu: brak wiedzy nie jest zgodą.
     w_wykazie: bool = False
-    #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po zapłacie,
+    #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po dacie zlecenia przelewu,
     #: `None` gdy nie ma zawiadomienia.
     zaw_nr: date | None = None
     #: Czy dostawca był w dniu zapłaty czynnym podatnikiem VAT. Tylko wtedy rachunek spoza wykazu ma skutek
@@ -294,10 +295,10 @@ class Platnosc:
     #: więc obejmuje też tę zapłatę (art. 117ba § 3 pkt 2 OP, art. 22p ust. 4 pkt 1 PIT). Liczy to wołający,
     #: bo pierwsza zapłata może leżeć poza tą fakturą.
     objety_zawiadomieniem_pierwszej_zaplaty: bool = False
-    #: `False`: nieznana data zlecenia przelewu (`wyciag_pozycja.data_zlecenia`). Rachunek i status VAT dostawcy
-    #: ocenia się na tę datę (art. 22p ust. 2i pkt 2 PIT), więc bez niej zapłata trafia do `bez_daty`, a program nie
-    #: zgaduje tego z daty waluty.
-    rachunek_ustalony: bool = True
+    #: Data zlecenia przelewu (`wyciag_pozycja.data_zlecenia`). Od niej biegnie 7-dniowy termin ZAW-NR (art. 117ba
+    #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 2i pkt 2 PIT).
+    #: `None`: nieznana, więc zapłata trafia do `bez_daty`; program nie zgaduje tej daty z daty waluty.
+    zlecenie: date | None = None
 
 
 @dataclass(frozen=True)
@@ -314,6 +315,14 @@ class KomunikatKosztu:
     #: Zapłaty na rachunek spoza wykazu bez daty zlecenia przelewu: nie wiadomo, czy są wyłączeniem, czy
     #: ostrzeżeniem. (rok, miesiąc, kwota).
     bez_daty: tuple[tuple[int, int, Decimal], ...] = ()
+
+
+def koniec_terminu_zaw(zlecenie: date) -> date:
+    """Ostatni dzień terminu ZAW-NR liczonego od zlecenia przelewu: 7 dni kalendarzowych, bez dnia zlecenia
+    (art. 117ba § 3 pkt 2 OP, art. 12 § 1 OP). Gdy wypada w sobotę, niedzielę albo święto, to następny dzień
+    roboczy (art. 12 § 5 OP)."""
+    dni = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, zlecenie))
+    return przesun_na_dzien_roboczy(zlecenie + timedelta(days=dni))
 
 
 def komunikat_kosztu(
@@ -368,20 +377,20 @@ def komunikat_kosztu(
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
             continue
-        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
-        zaw_nr_w_terminie = p.objety_zawiadomieniem_pierwszej_zaplaty or (
-            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
-        )
         if p.w_wykazie or p.zaplata_mpp:
             continue
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
             continue
-        if not p.rachunek_ustalony:
+        if p.zlecenie is None:
             bez_daty_zlecenia[(p.data.year, p.data.month)] = (
                 bez_daty_zlecenia.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
             )
             continue
+        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.zlecenie))
+        zaw_nr_w_terminie = p.objety_zawiadomieniem_pierwszej_zaplaty or (
+            p.zaw_nr is not None and p.zlecenie <= p.zaw_nr <= koniec_terminu_zaw(p.zlecenie)
+        )
         if not zaw_nr_w_terminie:
             warunek = (
                 ""
