@@ -58,7 +58,7 @@ odpowiedzią.
 Storno czerwone zeruje saldo konta rozrachunkowego, ale samo z siebie
 nie zamyka rozrachunku otwartego przez dekret pierwotny — a wtedy
 `rozrachunki.zgodnosc_z_ksiega` pokazuje różnicę: rozrachunek otwarty
-na kwotę, której na koncie już nie ma. Dlatego `stornuj_dokument`
+na kwotę, której na koncie już nie ma. Dlatego `stornuj_dekret`
 domyka rozrachunki zapisem storna. Jest to rozliczenie w pełni
 prawidłowe: kwota ujemna po tej samej stronie ma przeciwny wkład, czego
 pilnuje `trg_rozliczenie_konto_i_kierunek` (migracja 0034).
@@ -88,6 +88,8 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest
     # rozdrabnianie nazw: konto kosztowe faktury zakupu wskazuje
@@ -725,13 +727,16 @@ def stornuj_dekret(
 ) -> int:
     """Storno czerwone dekretu razem z tym, co na nim wisi. Zwraca id dekretu storna.
 
-    Wszystko w jednej transakcji. Ta funkcja jest jedyną drogą storna z klientów
-    (`uslugi.ksiegi.stornuj_dekret`), więc obejmuje też dekrety bez `dokument_id`:
-    wpłatę z wyciągu i listę płac.
+    Wszystko w jednej transakcji. Jedna droga dla polecenia `ksiegi dekret storno`
+    (CLI, okno, strona przez `uslugi.ksiegi.stornuj_dekret`), dla `stornuj_dokument`
+    i dla `stornuj_pomocniczy`, więc klienty nie rozjeżdżają się w tym, co zostaje
+    w rozrachunkach. Obejmuje też dekrety bez `dokument_id`: wpłatę z wyciągu i
+    listę płac.
 
     1. Rozliczenia dotyczące dekretu są cofane: te, których zapisem jest ten dekret
        (wpłata zdjęła dług z cudzego rozrachunku), i te, których rozrachunkiem jest
-       ten dekret. Wpłata wraca do nierozliczonych, a pozycja wyciągu do dopasowania.
+       ten dekret (faktura opłacona w części albo w całości, ROZ z rozliczoną
+       zaliczką). Wpłata wraca do nierozliczonych, a pozycja wyciągu do dopasowania.
        Rozliczenie to tylko powiązanie, więc cofnięcie nie rusza zapisów.
     2. Storno czerwone zdejmuje kwoty z kont (`dziennik.stornuj_czerwonym`).
     3. Rozrachunki otwarte tym dekretem domykają się zapisem storna na pełną kwotę.

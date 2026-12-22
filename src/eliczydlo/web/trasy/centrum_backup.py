@@ -107,7 +107,14 @@ def utworz_kopie(request: Request, token_operacji: str = Form("")) -> Response:
         return linie
 
     return uruchom(
-        request, EKRAN, operacja="backup_kopia", tytul="Kopia zapasowa", token=token_operacji, wykonaj=wykonaj, odswiez=EKRAN.sciezka
+        request,
+        EKRAN,
+        operacja="backup_kopia",
+        tytul="Kopia zapasowa",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 

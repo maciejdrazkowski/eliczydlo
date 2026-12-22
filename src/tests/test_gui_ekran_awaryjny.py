@@ -15,7 +15,8 @@ from datetime import date
 import pytest
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny, _rozpoznaj_przyczyne
+from eliczydlo.core.db import ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW
+from eliczydlo.gui.ekran_awaryjny import _KROKI_ODTWORZENIA, EkranAwaryjny, _rozpoznaj_przyczyne
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -120,6 +121,12 @@ def test_ekran_awaryjny_pokazuje_kroki_odtworzenia(qtbot, tmp_path):
         if czytaj is not None and "dane/eksport" in czytaj():
             znaleziono_kroki = True
     assert znaleziono_kroki
+
+
+def test_krok_piaty_podaje_furtke_ktora_odmowa_bazy_kaze_ustawic():
+    """`db.zapewnij_baze_nie_zniknela` odmawia nowej pustej bazy przy śladach
+    w eksporcie. Krok 5 nie może obiecywać pustej bazy bez tej zmiennej."""
+    assert ZMIENNA_ZALOZ_NOWA_BAZE_MIMO_SLADOW in _KROKI_ODTWORZENIA
 
 
 def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():

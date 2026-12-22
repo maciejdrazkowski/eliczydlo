@@ -78,7 +78,7 @@ def test_bez_kartoteki_nie_liczy_tylko_komunikat(klient, konto, zegar, ustawieni
 
 @SPOLKA
 def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     kontekst = _kontekst(ustawienia)
     profil = polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
@@ -87,6 +87,10 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert odp.status_code == 200
     for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
         assert html.escape(napis) in odp.text
+    # Bez wybranego okresu strona nie czyta ewidencji sama: prosi o wybór, a nie pokazuje okresu ostatniego.
+    assert "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic" in odp.text
+    odp = klient.get(f"/cit?okres_id={okres_id}")
+    assert odp.status_code == 200
     historia = polecenia.pobierz_historie_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     assert len(historia) == 1
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text

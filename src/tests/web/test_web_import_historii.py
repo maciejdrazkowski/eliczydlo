@@ -102,8 +102,17 @@ def test_podglad_odmowa_nieczytelnego_pliku_jest_w_tabeli(klient, csrf_sesji, us
     assert odp.status_code == 200, odp.text
     assert "1 nowych, 0 duplikatów, 1 odmów" in odp.text
     assert "ODMOWA" in odp.text
-    assert "Zatwierdzenie odmówi część plików" in odp.text
+    assert "Zatwierdzenie odmówi całą partię" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM faktura_import") == 0
+
+
+def test_podglad_bez_odmow_nie_pokazuje_ostrzezenia_o_odmowie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Czysta partia: 0 odmów, więc ostrzeżenie o odmowie zatwierdzenia nie może się pojawić.
+    odp = _wgraj(klient, csrf_sesji, [("a.xml", faktura_xml("FV/2025/1")), ("b.xml", faktura_xml("FV/2025/2"))])
+
+    assert odp.status_code == 200, odp.text
+    assert "Wynik podglądu: 2 nowych, 0 duplikatów, 0 odmów" in odp.text
+    assert "odmówi całą partię" not in odp.text
 
 
 def test_podglad_dwoch_plikow_o_tej_samej_nazwie_to_400(klient, csrf_sesji, ustawienia, baza_ksiegowa):

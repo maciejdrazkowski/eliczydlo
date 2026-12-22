@@ -108,9 +108,11 @@ def test_zla_forma_opodatkowania_odrzucona_przez_usluge(klient, konto, csrf_sesj
 
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
-    przełącznik segmentowy formularza kartotek ma więc `required`."""
+    przełącznik segmentowy formularza kartotek ma więc `required`. Pusta kartoteka nie ma zapisanej
+    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem."""
     radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
     assert radia and all(" required" in r for r in radia)
+    assert not any(" checked" in r for r in radia)
 
 
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):

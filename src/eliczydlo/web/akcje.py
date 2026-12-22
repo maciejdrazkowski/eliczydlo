@@ -55,8 +55,13 @@ def uzupelnij(pola: dict[str, str]) -> None:
 
 def koniec_miesiaca_okna(miesiac_do: str, trwa: str) -> str | None:
     """Ostatni miesiąc okna podstawy z etatu; zaznaczone „okno trwa” to `None`.
-    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca."""
+    Pusty miesiąc bez zaznaczenia to odmowa, nie okno bez końca. Miesiąc wpisany przy zaznaczonym
+    „okno trwa” to też odmowa: inaczej miesiąc byłby po cichu zgubiony."""
     if trwa:
+        if miesiac_do.strip():
+            raise ValueError(
+                "Wpisano miesiąc końca, a zaznaczono „Okno trwa (bez końca)”. Odznacz jedno z dwóch."
+            )
         return None
     if not miesiac_do.strip():
         raise ValueError("Podaj miesiąc końca albo zaznacz „Okno trwa (bez końca)”.")
@@ -99,7 +104,10 @@ def uruchom(
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
     `odswiez_sam` (po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
-    `odmowa_zwalnia_token` tylko dla trasy, której odmowa nic nie zapisuje (zob. `operacje.jednorazowo`)."""
+    Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
+    jest nowym zapisem, a nie powtórką pierwszego. `odmowa_zwalnia_token` tylko dla trasy, której odmowa nic
+    nie zapisuje (zob. `operacje.jednorazowo`): zwalnia token po odmowie, żeby poprawione dane mogły przejść
+    bez przeładowania."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:

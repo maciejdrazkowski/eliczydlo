@@ -162,6 +162,16 @@ __all__ = [
 ]
 
 
+#: Najdłuższy okres obrotowy, jaki przyjmuje program: 12 pełnych miesięcy roku plus 11. Ustawa o rachunkowości
+#: (art. 3 ust. 1 pkt 9) nie podaje górnej granicy, a dłuższy okres bywa literówką w dacie (np. 2028 zamiast 2026).
+_NAJDLUZEJ_OKRES_MIESIECY = 23
+
+
+def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
+    """Liczba miesięcy kalendarzowych objętych okresem; częściowy miesiąc liczy się jako pełny."""
+    return (data_do.year - data_od.year) * 12 + data_do.month - data_od.month + 1
+
+
 def otworz_okres_obrotowy(
     conn: sqlite3.Connection,
     *,
@@ -172,9 +182,17 @@ def otworz_okres_obrotowy(
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
 
-    Okres dłuższy niż dwanaście miesięcy jest DOPUSZCZALNY — pierwszy
-    okres spółki rozpoczętej w drugiej połowie roku kalendarzowego wolno
-    połączyć z rokiem następnym."""
+    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres 13–23
+    miesięcy przechodzi: pierwszy okres spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem
+    następnym. Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza, sprawdza tylko długość."""
+    miesiace = _miesiace_kalendarzowe(data_od, data_do)
+    if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, "
+            f"a program przyjmuje najwyżej {_NAJDLUZEJ_OKRES_MIESIECY}. Sprawdź daty: literówka w roku to częsta "
+            "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
+            kod="ksiegi.okres_za_dlugi",
+        )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
             conn, nazwa=nazwa, data_od=data_od, data_do=data_do
@@ -339,9 +357,12 @@ def stornuj_dekret(
 
     Nazwa funkcji nie mówi „czerwonym", bo nie ma z czym tego mylić:
     storna czarnego nie ma jako ścieżki ani tutaj, ani w
-    `ksiegi.dziennik`. Ta sama droga obejmuje to, co wisi na dekrecie:
-    domknięcie rozrachunków, cofnięcie rozliczeń i odpięcie listy płac
-    (`ksiegi.dekretacja.stornuj_dekret`)."""
+    `ksiegi.dziennik`.
+
+    Storno zdejmuje też to, co wisi na dekrecie (domknięcie otwartych rozrachunków,
+    cofnięcie rozliczeń, odpięcie listy płac), tą samą drogą co storno dokumentu
+    (`ksiegi.dekretacja.stornuj_dekret`), więc CLI, okno i strona dają ten sam
+    stan ksiąg."""
     with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,
@@ -1626,7 +1647,7 @@ def pola_podpisu(conn: sqlite3.Connection, *, okres_id: int) -> dict[str, str]:
         "badanie_firma": wiersz[3] or "",
         "badanie_umowa_dzien": wiersz[4] or "",
         "zarzad": "" if wiersz[5] is None else ("jednoosobowy" if wiersz[5] else "wieloosobowy"),
-        "czlonkowie_tekst": "\n".join(f"{c.nazwisko}: {c.oswiadczenie}" for c in _czlonkowie_zarzadu(conn, okres_id)),
+        "czlonkowie_tekst": "\n".join(f"{c[0]}: {c[1]}" for c in _czlonkowie_zarzadu(conn, okres_id)),
     }
 
 

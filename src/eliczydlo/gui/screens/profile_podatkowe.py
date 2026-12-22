@@ -212,11 +212,14 @@ class _ProfilDialog(QDialog):
         self._obowiazuje_od = QDateEdit(QDate.currentDate())
         self._obowiazuje_od.setCalendarPopup(True)
 
+        # Bez domyślnego wyboru: program nie zgaduje formy opodatkowania ani statusu VAT.
         self._forma = QComboBox()
         _wypelnij_combo(self._forma, _formy_opodatkowania(date.today()))
+        self._forma.setCurrentIndex(-1)
 
         self._status_vat = QComboBox()
         _wypelnij_combo(self._status_vat, _STATUSY_VAT)
+        self._status_vat.setCurrentIndex(-1)
 
         self._czestotliwosc_jpk = QComboBox()
         _wypelnij_combo(self._czestotliwosc_jpk, _CZESTOTLIWOSCI_JPK)
@@ -306,6 +309,10 @@ class _ProfilDialog(QDialog):
             brakujace.append("nazwa urzędu")
         if not self._adres_urzedu.text().strip():
             brakujace.append("adres urzędu")
+        if self._forma.currentIndex() < 0:
+            brakujace.append("forma opodatkowania")
+        if self._status_vat.currentIndex() < 0:
+            brakujace.append("status VAT")
         if self._czestotliwosc_jpk.currentData() == "kwartalna" and self._metoda_kasowa.currentData() is None:
             brakujace.append("metoda kasowa (art. 21, przy kwartalnym JPK)")
         if brakujace:

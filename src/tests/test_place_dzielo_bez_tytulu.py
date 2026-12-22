@@ -245,6 +245,8 @@ def test_zatwierdzenie_odmawia_gdy_wykonawca_wskaze_pracodawce_po_pozycji(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=True,
+        pit2_platnikow=1,
+        wniosek_31c=False,
     )
     with pytest.raises(NieprawidloweDaneError, match="stosunek pracy") as blad:
         _zatwierdz(cfg, conn, lista)
@@ -280,6 +282,8 @@ def test_dzielo_sprzed_migracji_bez_odpowiedzi_odmawia_liste_z_poleceniem(jdg, r
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        pit2_platnikow=1,
+        wniosek_31c=False,
     )
     _zatwierdz(cfg, conn, lista)
     assert uslugi_place.odczytaj_liste_plac(conn, lista).status == "zatwierdzona"

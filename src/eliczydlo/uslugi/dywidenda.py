@@ -417,8 +417,8 @@ def zapisz_odsetki_wspolnika(
     data_wyplaty: date | None,
 ) -> WynikOdsetek:
     """Wpis odsetek, które spółka wypłaca wspólnikowi od jego pożyczki: 19 % przy wypłacie
-    (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., i bez daty wypłaty,
-    bo od niej liczy się termin wpłaty."""
+    (PIT art. 30a ust. 1 pkt 1). Odmowa, gdy podmiot nie jest spółką z o.o., gdy odbiorca jest osobą prawną
+    (jego odsetki idą z CIT, nie z PIT) i bez daty wypłaty, bo od niej liczy się termin wpłaty."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
@@ -430,12 +430,20 @@ def zapisz_odsetki_wspolnika(
             kod="dywidenda.brak_daty_wyplaty",
         )
 
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None and rezydencja.osoba == "prawna":
+        raise NieprawidloweDaneError(
+            "Odsetki od pożyczki wspólnika będącego osobą prawną nie podlegają stawce 19 % z PIT: ta stawka "
+            "dotyczy osób fizycznych (art. 30a ust. 1 pkt 1 PIT). Dla odbiorcy zagranicznego ustawowa stawka to "
+            "20 % z CIT (art. 21 ust. 1 pkt 1 CIT), a stawkę z umowy ustala człowiek. Program tego nie liczy: "
+            "rozlicz odsetki poza programem.",
+            kod="dywidenda.odsetki_osoba_prawna",
+        )
     stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, data_wyplaty)
     wiersz = pit8ar.wiersz_pit8ar_grosze(przychod=kwota, stawka=stawka)
     termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
     termin_8ar = _termin_pit8ar(data_wyplaty.year)
     ostrzezenia: tuple[str, ...] = ()
-    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
     if rezydencja is not None:
         tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, data_wyplaty)
         if tekst is not None:

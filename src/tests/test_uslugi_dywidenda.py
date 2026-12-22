@@ -22,6 +22,7 @@ from eliczydlo.core import db
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
@@ -236,6 +237,61 @@ def test_odsetki_od_pozyczki_wspolnika_19_procent_przy_wyplacie(spolka):
     wiersze = _wiersze(conn, "odsetki_wspolnika")
     assert len(wiersze) == 1
     assert wiersze[0]["pit_grosze"] == 95000
+
+
+def test_odsetki_osoby_prawnej_odmawiaja_przed_zapisem(spolka):
+    # Odsetki 100 000 zł od pożyczki dla wspólnika będącego spółką z DE. Stawka 19 % dałaby 19 000 zł, ale odbiorca
+    # płaci 20 % z CIT (art. 21 ust. 1 pkt 1 CIT): 100 000 × 20 % = 20 000 zł. Program tej kwoty nie liczy, więc odmawia
+    # przed zapisem i wiersz nie powstaje.
+    cfg, conn = spolka
+    uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+        odbiorca="Wspólnik Pierwszy",
+        osoba="prawna",
+        kraj="DE",
+        cert_data=date(2027, 1, 1),
+        cert_wazny_do=date(2027, 12, 31),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_odsetki_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("odsetki wspólnika", nip=NIP_TESTOWY_SPOLKA),
+            wspolnik="Wspólnik Pierwszy",
+            kwota=Decimal("100000"),
+            data_wyplaty=date(2027, 3, 10),
+        )
+
+    assert blad.value.kod == "dywidenda.odsetki_osoba_prawna"
+    assert _wiersze(conn, "odsetki_wspolnika") == []
+
+
+def test_odsetki_osoby_fizycznej_nierezydenta_nadal_19_procent(spolka):
+    # Ręcznie: 100 000 zł × 19 % = 19 000 zł. Osoba fizyczna z DE płaci PIT 19 % (art. 30a ust. 1 pkt 1 PIT).
+    cfg, conn = spolka
+    uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("rezydencja", nip=NIP_TESTOWY_SPOLKA),
+        odbiorca="Wspólnik Pierwszy",
+        osoba="fizyczna",
+        kraj="DE",
+    )
+
+    wynik = uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("odsetki wspólnika", nip=NIP_TESTOWY_SPOLKA),
+        wspolnik="Wspólnik Pierwszy",
+        kwota=Decimal("100000"),
+        data_wyplaty=date(2027, 3, 10),
+    )
+
+    assert wynik.pit == Decimal("19000")
+    assert _wiersze(conn, "odsetki_wspolnika")[0]["pit_grosze"] == 1900000
 
 
 def test_jdg_odmawia_odsetek_od_pozyczki_wspolnika(jdg):

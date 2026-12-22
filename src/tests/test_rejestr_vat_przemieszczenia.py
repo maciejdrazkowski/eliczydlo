@@ -102,6 +102,13 @@ def _liczba(conn, tabela: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
 
 
+@pytest.fixture(autouse=True)
+def _dzis_2028(monkeypatch):
+    """Terminy w testach wypadają w 2028 r., a rozliczenie z datą późniejszą niż dziś jest odmową.
+    Dzisiaj ustawiam na 1.06.2028, żeby wynik nie zależał od zegara maszyny. Test przyszłej daty nadpisuje to."""
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 6, 1))
+
+
 # --- WDT z art. 13 ust. 3 -----------------------------------------------------------
 
 
@@ -367,6 +374,24 @@ def test_powrot_po_terminie_jest_odmowa(cfg_i_baza):
     with pytest.raises(NieprawidloweDaneError, match="Powrót towaru musi być w terminie"):
         uslugi_rejestr_vat.powrot_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, data="2028-01-11")
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta is False
+
+
+def test_rozliczenie_z_przyszla_data_jest_odmowa(cfg_i_baza, monkeypatch):
+    """Wysyłka 10.01.2027 ma termin 10.01.2028, WDT z art. 13 ust. 3 dnia 11.01.2028. Rozliczenie wpisane
+    w marcu 2027 z datą 11.01.2028 zapisałoby WDT z przyszłości i zamknęłoby wysyłkę. Odmowa; gdy dzień
+    nadejdzie, to samo rozliczenie przechodzi."""
+    cfg, conn = cfg_i_baza
+    id_wysylki = _wysylka(conn)  # 15 000 zł, termin 10.01.2028
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 3, 15))
+    with pytest.raises(NieprawidloweDaneError, match="w przyszłości"):
+        uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
+    assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta is False
+
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2028, 1, 11))
+    uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=_kontekst(), call_off_id=id_wysylki, na_dzien="2028-01-11")
+    # WDT 15 000 zł dnia 11.01.2028, obowiązek 15.02.2028, więc JPK za luty.
+    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("15000.00")
 
 
 def test_czesciowy_powrot_zostawia_reszte_wysylki_otwarta(cfg_i_baza):
