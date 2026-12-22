@@ -13802,6 +13802,7 @@ def _polecenie_place_umowa_zwolnienie(args: argparse.Namespace) -> int:
             data_tekst=args.data,
             rok_od_tekst=args.rok_od,
             dzieci_tekst=args.dzieci,
+            skasuj=args.skasuj,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21143,7 +21144,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_zakoncz.add_argument("--do", required=True, metavar="RRRR-MM-DD")
     place_umowa_zwolnienie = place_umowa_sub.add_parser(
         "zwolnienie",
-        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; bez --rodzaj kasuje je",
+        help="zwolnienie z art. 21 ust. 1 pkt 152–154 z oświadczenia pracownika; z --skasuj kasuje je",
     )
     place_umowa_zwolnienie.add_argument("--id", type=int, required=True, help="numer z `place umowa lista`")
     place_umowa_zwolnienie.add_argument(
@@ -21159,6 +21160,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_zwolnienie.add_argument(
         "--dzieci", default=None, metavar="LICZBA", help="pkt 153: liczba dzieci w roku, co najmniej 4",
+    )
+    place_umowa_zwolnienie.add_argument(
+        "--skasuj", action="store_true", help="kasuje zwolnienie z umowy; bez innych danych i bez --rodzaj",
     )
     place_umowa_skoryguj = place_umowa_sub.add_parser(
         "skoryguj",

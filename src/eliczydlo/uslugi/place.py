@@ -1266,9 +1266,11 @@ def ustaw_zwolnienie_art21(
     data_tekst: str | None = None,
     rok_od_tekst: str | None = None,
     dzieci_tekst: str | None = None,
+    skasuj: bool = False,
 ) -> None:
     """Zwolnienie z art. 21 ust. 1 pkt 152–154 w umowie, na podstawie oświadczenia pracownika
-    (art. 31a ust. 1 ustawy o PIT). `rodzaj` None kasuje zwolnienie. Pkt 152: `rok_od_tekst` to
+    (art. 31a ust. 1 ustawy o PIT). Kasowanie to `rodzaj` None z `skasuj` i bez danych; bez `skasuj`
+    brak rodzaju to odmowa, a nie cichy skutek. Pkt 152: `rok_od_tekst` to
     pierwszy z czterech lat (rok przeniesienia miejsca zamieszkania albo rok następny). Pkt 153:
     `dzieci_tekst` to liczba dzieci, co najmniej czworo. Pkt 154 nie ma dodatkowych danych: wiek
     bierze program z PESEL, a podleganie ubezpieczeniu emerytalnemu z zakresu umowy.
@@ -1279,8 +1281,28 @@ def ustaw_zwolnienie_art21(
     przed = (umowa.zwolnienie_art21, umowa.zwolnienie_data, umowa.zwolnienie_rok_od, umowa.zwolnienie_dzieci)
     dane: tuple[str | None, date | None, int | None, int | None]
     if rodzaj is None:
+        if not skasuj:
+            raise NieprawidloweDaneError(
+                "Brak rodzaju zwolnienia. Kasowanie wymaga jawnej flagi `--skasuj`, a bez niej program nic nie kasuje.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if data_tekst or rok_od_tekst or dzieci_tekst:
+            raise NieprawidloweDaneError(
+                "Kasowanie zwolnienia nie przyjmuje daty, roku ani liczby dzieci: podaj same `--skasuj`.",
+                kod="place.zwolnienie_kasowanie",
+            )
+        if umowa.zwolnienie_art21 is None:
+            raise NieprawidloweDaneError(
+                f"Umowa nr {umowa_id} nie ma zwolnienia z art. 21 ust. 1 pkt 152–154, nie ma czego kasować.",
+                kod="place.zwolnienie_kasowanie",
+            )
         dane = (None, None, None, None)
     else:
+        if skasuj:
+            raise NieprawidloweDaneError(
+                "Podano rodzaj zwolnienia i `--skasuj` naraz: albo zapisujesz zwolnienie, albo je kasujesz.",
+                kod="place.zwolnienie_kasowanie",
+            )
         if rodzaj not in kartoteka.ZWOLNIENIA_ART21:
             raise NieprawidloweDaneError(
                 f"Zwolnienie „{rodzaj}” nie jest znane. Dopuszczalne: "
