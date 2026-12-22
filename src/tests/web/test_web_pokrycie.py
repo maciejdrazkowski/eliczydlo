@@ -294,12 +294,16 @@ def test_testy_pokrycia_wskazuja_znane_funkcje():
 def test_testy_pokrycia_sprawdzaja_skutek():
     """Test zagląda do bazy, dziennika, kolejki albo pliku (a nie tylko do kodu
     odpowiedzi). Kryterium: `_dowodzi_skutku` na węźle testu z AST."""
-    for funkcja, testy in pokrycie_mutacji().items():
-        for nazwa, wezel in testy:
-            assert _dowodzi_skutku(wezel), (
-                f"{nazwa} (@pokrywa_mutacje({funkcja!r})) nie sprawdza skutku: asercja nie czyta "
-                "bazy, dziennika, kolejki ani pliku"
-            )
+    bez_skutku = sorted(
+        f"{nazwa} (@pokrywa_mutacje({funkcja!r}))"
+        for funkcja, testy in pokrycie_mutacji().items()
+        for nazwa, wezel in testy
+        if not _dowodzi_skutku(wezel)
+    )
+    assert not bez_skutku, (
+        "testy nie sprawdzają skutku, bo ich asercje nie czytają bazy, dziennika, kolejki ani pliku:\n"
+        + "\n".join(bez_skutku)
+    )
 
 
 def _funkcja_z_zrodla(zrodlo: str) -> ast.FunctionDef:

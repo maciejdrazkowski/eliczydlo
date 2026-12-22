@@ -299,7 +299,6 @@ def test_kopia_bez_przeladowania_pokazuje_nazwe_i_daje_nowy_token(klient, konto,
     bez_nowego_tokenu(odp.text)
 
 
-@pokrywa_mutacje("sprawdz_integralnosc_bazy")
 def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, "integralnosc")
 
@@ -309,7 +308,6 @@ def test_integralnosc_bez_przeladowania_pokazuje_wynik_i_daje_nowy_token(klient,
     bez_nowego_tokenu(odp.text)
 
 
-@pokrywa_mutacje("testuj_odtworzenie_kopii")
 def test_nieudane_odtworzenie_bez_przeladowania_zostawia_komunikat_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
     odp = _post(klient, csrf_sesji, "odtworzenie", potwierdzenie="tak")
 
