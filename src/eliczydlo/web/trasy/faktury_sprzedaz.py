@@ -904,7 +904,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "miejsce_wystawienia": "",
         "data_wystawienia": dzis,
         "data_sprzedazy": dzis,
-        "tryb_vat": TRYBY_VAT[0],
+        # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
+        "tryb_vat": "",
         "usluga_budowlana": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
