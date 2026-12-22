@@ -214,6 +214,7 @@ def _zapisz(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     srodek_trwaly: bool | None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
@@ -236,8 +237,9 @@ def _zapisz(
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
-                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
+                    udzial_pojazdu
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -247,6 +249,7 @@ def _zapisz(
                     prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
                     str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                     _bool_na_kolumne(srodek_trwaly),
+                    str(udzial_pojazdu) if udzial_pojazdu is not None else None,
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -345,6 +348,7 @@ def zapisz_wnt(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        udzial_pojazdu=udzial_pojazdu,
     )
 
 
@@ -359,6 +363,7 @@ def zapisz_import(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -383,6 +388,7 @@ def zapisz_import(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        udzial_pojazdu=udzial_pojazdu,
     )
 
 
@@ -403,14 +409,15 @@ def ustaw_odliczenie(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
     zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
-            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly, "
+            "udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
             (nabycie_id,),
         ).fetchone()
         if wiersz is None:
@@ -422,9 +429,16 @@ def ustaw_odliczenie(
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ? "
-            "WHERE id = ?",
-            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, _bool_na_kolumne(nowy_srodek), nabycie_id),
+            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
+            "udzial_pojazdu = ? WHERE id = ?",
+            (
+                prawo_do_odliczenia,
+                nowa_proporcja,
+                nowy_vat,
+                _bool_na_kolumne(nowy_srodek),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
+                nabycie_id,
+            ),
         )
         core_dziennik.zapisz(
             conn,
@@ -436,11 +450,13 @@ def ustaw_odliczenie(
                 "proporcja_odliczenia": wiersz[2],
                 "vat_do_odliczenia_pln": wiersz[3],
                 "srodek_trwaly": przed_srodek,
+                "udzial_pojazdu": wiersz[5],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
+                "udzial_pojazdu": None if udzial_pojazdu is None else str(udzial_pojazdu),
                 "vat_do_odliczenia_pln": nowy_vat,
             },
         )

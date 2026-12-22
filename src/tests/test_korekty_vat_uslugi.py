@@ -939,7 +939,7 @@ def test_korekta_roczna_art91_ust1_idzie_do_k45_w_styczniu(conn):
     oznacz_profil_vat(conn)
     faktura = _zakup_90_proc_i_sprzedaz_roku_50_proc(conn)
 
-    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-92.00")}
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-92.00")}
     _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
     assert [w.kwoty for w in zakup_styczen] == [{"k_45": Decimal("-92.00")}]
     _, zakup_luty = korekty_vat.wiersze_okresu(conn, "2027-02")
@@ -2025,6 +2025,7 @@ def test_wybor_pojazd_50_w_formularzu_idzie_z_rejestru(conn, monkeypatch):
     assert prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027) == (
         "czesciowe",
         Decimal("0.24"),
+        Decimal("0.3"),
     )
 
 
@@ -2033,6 +2034,91 @@ def test_wybor_pojazd_50_bez_proporcji_odmawia(conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
         prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027)
     assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
+
+
+def _sprzedaz_roku(conn, rok, *, netto, vat, zwolnione="0.00"):
+    """Sprzedaż roku `rok` do obrotu: opodatkowana 23 % (netto `netto`, VAT `vat`) i zwolniona `zwolnione` (K_10)."""
+    rv.zasilanie_sprzedaz(
+        conn, _dodaj_fakture_sprzedazy(conn, numer=f"FV/{rok}/1", pozycje=(("23", netto, vat),), data=f"{rok}-06-10")
+    )
+    if Decimal(zwolnione) != 0:
+        rv.zasilanie_sprzedaz(
+            conn,
+            _dodaj_fakture_sprzedazy(
+                conn, numer=f"FV/{rok}/2", pozycje=(("zw", zwolnione, "0.00"),), data=f"{rok}-07-10"
+            ),
+        )
+
+
+def _zakup_pojazd_50(conn, *, proporcja_wstepna):
+    """Zakup 2026 z importu usług, VAT 2 300 zł, z wyborem pojazd-50. Zapisana proporcja to udział 50 % razy proporcja
+    wstępna (jak w `prawo_odliczenia`), a udział trafia do wiersza. Zwykłe zasilanie zakupu, potem udział jak przy
+    imporcie."""
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal(proporcja_wstepna))
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = '0.5' WHERE faktura_zakupu_id = ?", (faktura,))
+    return faktura
+
+
+def test_pojazd_50_60_na_60_nie_daje_korekty_rocznej(conn):
+    # Wstępna 60 %, roku 60 %: odliczone 0,5 × 0,6 × 2 300 = 690 zł w obu. Korekta 0. Bez udziału program
+    # porównywał 0,3 (zapisane) z 0,6 (rok): nieodliczony 1 610 − 920 = +690 zł, czyli podwójne odliczenie.
+    _sprzedaz_roku(conn, 2026, netto="60000.00", vat="13800.00", zwolnione="40000.00")
+    _zakup_pojazd_50(conn, proporcja_wstepna="0.3")
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
+
+
+def test_pojazd_50_100_na_100_nie_daje_korekty_rocznej(conn):
+    # Wstępna 100 %, roku 100 %: odliczone 0,5 × 2 300 = 1 150 zł w obu. Korekta 0. Stary kod dał +1 150 zł
+    # (1 150 − 0, bo proporcja 100 % kasowała cały VAT jako pełny).
+    _sprzedaz_roku(conn, 2026, netto="100000.00", vat="23000.00")
+    _zakup_pojazd_50(conn, proporcja_wstepna="0.5")
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {}
+
+
+def test_pojazd_50_60_na_80_daje_plus_230(conn):
+    # Wstępna 60 %: odliczone 0,5 × 0,6 × 2 300 = 690 zł. Roku 80 %: 0,5 × 0,8 × 2 300 = 920 zł. Korekta +230 zł.
+    _sprzedaz_roku(conn, 2026, netto="80000.00", vat="18400.00", zwolnione="20000.00")
+    faktura = _zakup_pojazd_50(conn, proporcja_wstepna="0.3")
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("230.00")}
+
+
+def test_paliwo_pojazd_80_na_50_daje_minus_3450(conn):
+    # Wydatek na pojazd (paliwo), VAT 23 000 zł, udział 50 %. Proporcja wstępna 80 % z roku 2025: odliczone
+    # 0,5 × 0,8 × 23 000 = 9 200 zł. Proporcja roku 50 %: 0,5 × 0,5 × 23 000 = 5 750 zł. Korekta 5 750 − 9 200 = −3 450 zł.
+    _sprzedaz_roku(conn, 2025, netto="80000.00", vat="18400.00", zwolnione="20000.00")
+    _sprzedaz_roku(conn, 2026, netto="50000.00", vat="11500.00", zwolnione="50000.00")
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2026-01-20", przyjecie_ksef="2026-01-20"
+    )
+    _wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00002",
+        rodzaj_wiersza="wydatek",
+        udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+    assert korekty_vat.korekty_roczne(conn, 2026).zakup == {faktura: Decimal("-3450.00")}
+
+
+def test_wiersz_bez_zapisanego_udzialu_nie_dostaje_kwoty_tylko_wyjasnienie(conn):
+    # Wiersz z częściowym prawem zapisany przed udziałem pojazdu: nie wiadomo, czy to pojazd-50, więc korekty nie liczy.
+    # Pozycja trafia do wyjaśnień przy korekcie stycznia, a nie do kwoty K_45.
+    oznacz_profil_vat(conn)
+    _sprzedaz_roku(conn, 2026, netto="50000.00", vat="11500.00", zwolnione="50000.00")
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    conn.execute("UPDATE rejestr_vat_zakup SET udzial_pojazdu = 'nieznany' WHERE faktura_zakupu_id = ?", (faktura,))
+    wynik = korekty_vat.korekty_roczne(conn, 2026)
+    assert wynik.zakup == {}
+    assert [(n.strona, n.wiersz_id) for n in wynik.nieznane] == [("zakup", faktura)]
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
+    assert [(p.rodzaj, p.strona, p.faktura_id) for p in pozycje] == [("udzial_nieznany", "zakup", faktura)]
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-02") == ()
 
 
 def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):

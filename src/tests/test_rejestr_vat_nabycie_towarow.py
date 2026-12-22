@@ -28,6 +28,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.rejestr_vat import nabycie
+from eliczydlo.uslugi import korekty_vat
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
@@ -835,6 +836,30 @@ def _wnt_pln(conn, *, odliczenie: str | None, proporcja: Decimal | None = None, 
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
     )
+
+
+def test_korekta_roczna_wnt_pojazd_50_70_na_100_daje_plus_3450(cfg_i_baza, monkeypatch):
+    # WNT 100 000 zł, VAT 23 000 zł, pojazd-50 z proporcją wstępną 70 %: odliczone 0,5 × 0,7 × 23 000 = 8 050 zł.
+    # Proporcja roku 100 %: odliczone 0,5 × 23 000 = 11 500 zł. Korekta roczna art. 91 ust. 1: +3 450 zł.
+    _cfg, conn = cfg_i_baza
+    monkeypatch.setattr(korekty_vat, "_obroty_roku", lambda _conn, _rok: (Decimal("100000"), Decimal("100000")))
+    wynik = nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-SAMOCHOD/2026/2",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="PLN",
+        kwota=Decimal("100000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.35"),
+        srodek_trwaly=False,
+        udzial_pojazdu=Decimal("0.5"),
+    )
+    assert korekty_vat.korekty_roczne(conn, 2026).nabycie == {wynik.id: Decimal("3450")}
 
 
 def test_wnt_pojazd_50_proc_srodek_daje_k41_polowe_vat(cfg_i_baza):
