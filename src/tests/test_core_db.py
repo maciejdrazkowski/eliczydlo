@@ -249,6 +249,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0244_vat_rr_koszt_przy_wystawieniu",
         "0245_oss",
         "0253_pit36_ulgi_zaliczki",
+        "0278_faktura_import_nabywca_bez_nip",
         "0280_roznica_kursowa_zaplaty_czesciowe",
         "0282_czynnosc_pozyczka_wspolnika",
     ]

@@ -26,6 +26,7 @@ from eliczydlo.faktury.model import prefiks_vat_ue
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import vat_kasowy
+from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
@@ -757,7 +758,7 @@ def zbierz(
     # warunek na rodzaj co w `uslugi.zaleglosci`. Okres bez złożenia to złożenie
     # pierwotne (1).
     zlozone = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE (kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') "
+        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
         "AND okres = ? AND status = 'przyjete' LIMIT 1",
         (okres,),
     ).fetchone()
@@ -887,7 +888,7 @@ def zbierz_kwartal(
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie
     # osobno).
     zlozone = conn.execute(
-        "SELECT 1 FROM v_zlozenie WHERE (kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') "
+        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) "
         "AND okres = ? AND status = 'przyjete' LIMIT 1",
         (okres,),
     ).fetchone()

@@ -28,7 +28,7 @@ from datetime import date
 
 import httpx
 import pytest
-from PySide6.QtWidgets import QDialog, QLabel, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -668,6 +668,54 @@ def test_potwierdzenie_wysylki_pokazuje_p54_zamiast_p62_przy_zwrocie(
         assert len(teksty) == 1
         assert "Zwrot nadwyżki (P_54): 270,00 zł" in teksty[0]
         assert "P_62" not in teksty[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_statusu_z_okna_woła_te_sama_usluge_co_cli(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Przycisk „Zmień status” woła `polecenia.zmien_status_zlozenia` (ta sama usługa co
+    `zlozenia status`): wpis zostaje, a w bazie zmienia się tylko status."""
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    def przygotuj(conn):
+        uslugi_zlozenia.odnotuj(
+            conn,
+            kontekst=kontekst_testowy("test ekranu"),
+            kanal="zus_dra",
+            rodzaj="ZUS DRA",
+            okres=OKRES,
+            identyfikator="01 08-2026",
+            kwota="432.54",
+            zlozono="2026-09-01 11:03",
+            status="przyjete",
+        )
+        conn.commit()
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=przygotuj)
+    try:
+        ekran = EkranWysylkiMiesiaca(cfg, watek, _stan_aplikacji())
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_zlozen.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_zlozen.selectRow(0)
+        monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("odrzucone", True))
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+        monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+
+        ekran._zmien_status_zlozenia()
+
+        def status_w_bazie() -> str:
+            polaczenie = sqlite3.connect(sciezka_bazy)
+            try:
+                return polaczenie.execute("SELECT status FROM zlozenie").fetchone()[0]
+            finally:
+                polaczenie.close()
+
+        qtbot.waitUntil(lambda: status_w_bazie() == "odrzucone", timeout=5000)
     finally:
         watek.zatrzymaj()
         watek.wait()

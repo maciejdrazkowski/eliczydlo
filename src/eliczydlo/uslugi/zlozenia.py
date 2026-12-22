@@ -37,6 +37,7 @@ __all__ = [
     "czy_zlozono_bezokresowo_od",
     "lista",
     "odnotuj",
+    "zmien_status",
     "zestawienie",
 ]
 
@@ -142,6 +143,24 @@ def odnotuj(
                 encja_id=id_wpisu,
             )
             return id_wpisu
+
+
+def zmien_status(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, id_wpisu: int, status: str
+) -> None:
+    """Zmienia stan odnotowanego złożenia (np. `odrzucone` po decyzji urzędu).
+
+    Ta sama funkcja wołana z CLI; zmiana i wpis w dzienniku idą w jednej transakcji."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            model.zmien_status(conn, id_wpisu=id_wpisu, status=status)
+            dziennik.zapisz(
+                conn,
+                "zlozenie_status_zmieniony",
+                "zlozenie",
+                dane_po={"id": id_wpisu, "status": status},
+                encja_id=id_wpisu,
+            )
 
 
 def lista(

@@ -5316,6 +5316,27 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_zlozenia_status(args: argparse.Namespace) -> int:
+    """`zlozenia status --id N --status S` — zmiana stanu wpisu; ta sama usługa co okno i strona."""
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_zlozenia.zmien_status(
+            conn,
+            kontekst=_kontekst(cfg, f"zlozenia status #{args.id}"),
+            id_wpisu=args.id,
+            status=args.status,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"BŁĄD: {blad}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Złożenie #{args.id}: status ustawiony na {args.status}.")
+    return 0
+
+
 def _polecenie_zlozenia_lista(args: argparse.Namespace) -> int:
     """`zlozenia lista` — wpisy ręczne, bez torów JPK i KSeF."""
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -6147,6 +6168,9 @@ def _polecenie_dokumenty_dodaj(args: argparse.Namespace) -> int:
         print(f"ODMOWA: {e}")
         return 1
     except FileNotFoundError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:
@@ -18206,6 +18230,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zlozenia_zestawienie_parser.add_argument(
         "--okres", default=None, metavar="YYYY-MM|YYYY"
     )
+    zlozenia_status_parser = zlozenia_sub.add_parser(
+        "status",
+        help="zmień stan odnotowanego złożenia, np. odrzucone po decyzji urzędu",
+    )
+    zlozenia_status_parser.add_argument("--id", type=int, required=True)
+    zlozenia_status_parser.add_argument(
+        "--status", required=True, choices=["wyslane", "przyjete", "odrzucone"]
+    )
 
     wyposazenie_parser = subparsers.add_parser(
         "wyposazenie",
@@ -20255,6 +20287,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_zlozenia_lista(args)
         if getattr(args, "zlozenia_polecenie", None) == "zestawienie":
             return _polecenie_zlozenia_zestawienie(args)
+        if getattr(args, "zlozenia_polecenie", None) == "status":
+            return _polecenie_zlozenia_status(args)
 
     if args.polecenie == "zus":
         if getattr(args, "zus_polecenie", None) == "dra-kedu":

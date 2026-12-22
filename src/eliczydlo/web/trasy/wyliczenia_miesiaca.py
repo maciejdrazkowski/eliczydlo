@@ -81,7 +81,7 @@ def wyliczenia(request: Request) -> Response:
                 if dane is None:
                     kontekst["odmowa"] = odmowa_wyliczen
                 else:
-                    wiersze_ksiegi = polecenia.pobierz_wiersze_ksiegi(
+                    wiersze_ksiegi = polecenia.pobierz_zrodla_wyliczen(
                         kon.cfg, kon.conn, int(okres[:4]), kontekst=kontekst_polecenia
                     )
                     kontekst.update(

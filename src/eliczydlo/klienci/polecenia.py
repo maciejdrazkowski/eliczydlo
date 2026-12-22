@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-DZIEWIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
+DZIESIĘĆ wyjątków, nazwanych i POLICZONYCH (— nagłówek
 mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
 „DRUGI wyjątek").
 
@@ -30,6 +30,9 @@ mówił „DWA", a rozgałęzień było cztery, i dwie funkcje nazywały się
    więc okno, strona i CLI idą tą samą drogą.
 9. `koryguj_fakture` — korekta FV, ZAL albo ROZ: tor wybiera `prowadzi_ksiegi_handlowe`
    (KPiR wpisem, spółka storno dekretów i nowym dekretem). Okno, strona i CLI idą tą samą drogą.
+10. `pobierz_zrodla_wyliczen` — źródła kroku 4 Wyliczeń (okno i strona): spółka z księgami
+   handlowymi dostaje pustą krotkę, JDG wpisy KPiR. Wyliczenie kwot się udało, więc ekran nie
+   może tu dostać odmowy KPiR, której spółka i tak nie ma; odmowa zostaje w `pobierz_wiersze_ksiegi`.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -37,7 +40,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi siedmioma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi dziesięcioma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -332,6 +335,21 @@ def pobierz_stan_ksiegi(
 def pobierz_wiersze_ksiegi(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> tuple[WierszKpir, ...]:
+    # Spółka prowadzi księgi handlowe: KPiR dla niej nie istnieje, więc odmowa ta sama co w CLI.
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
+    return wiersze_roku(conn, rok)
+
+
+def pobierz_zrodla_wyliczen(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
+) -> tuple[WierszKpir, ...]:
+    """Wpisy księgi, z których ekran Wyliczeń (strona i okno) bierze „źródła” kroku 4.
+
+    Spółka z księgami handlowymi nie ma KPiR, więc nie ma też źródeł: pusta krotka, bez odmowy.
+    Ekran Wyliczeń nie może dostać odmowy KPiR, bo wyliczenie kwot się już udało. Odmowa dla
+    odczytu wierszy zostaje w `pobierz_wiersze_ksiegi` (MCP i okno księgi)."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return ()
     return wiersze_roku(conn, rok)
 
 
@@ -6568,6 +6586,22 @@ def odnotuj_zlozenie(
         sciezka_potwierdzenia=sciezka_potwierdzenia,
         uwagi=uwagi,
     )
+
+
+def zmien_status_zlozenia(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    id_wpisu: int,
+    status: str,
+    kontekst: Kontekst,
+) -> None:
+    """Zmiana stanu odnotowanego złożenia (np. `odrzucone` po decyzji urzędu).
+
+    Ta sama funkcja co `zlozenia status` w wierszu poleceń: wpis zostaje w rejestrze,
+    a zmiana idzie do dziennika zdarzeń w tej samej transakcji."""
+    del cfg
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst, id_wpisu=id_wpisu, status=status)
 
 
 def pobierz_platnosci_miesiaca(

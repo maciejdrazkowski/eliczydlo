@@ -70,6 +70,8 @@ class FakturaZImportu:
     termin_platnosci: date | None
     liczba_pozycji: int
     plik_sha256: str
+    #: Identyfikator nabywcy bez NIP-u ("UE ...", "ID ...", "BRAK"); `None` przy NIP-ie.
+    nabywca_identyfikator: str | None = None
 
 
 def _tekst(rodzic: etree._Element, sciezka: str) -> str:
@@ -112,7 +114,20 @@ def _suma_pola(fa: etree._Element, przedrostek: str) -> Decimal:
     return suma
 
 
-def _podmiot2(root: etree._Element) -> tuple[str | None, str, str | None]:
+def _identyfikator_nabywcy(dane_id: etree._Element) -> str:
+    """Identyfikator nabywcy bez NIP-u, zgodnie z xsd:choice TPodmiot2 (dokładnie jeden wariant)."""
+    kod_ue = _tekst_opcjonalny(dane_id, "f:KodUE")
+    nr_vat_ue = _tekst_opcjonalny(dane_id, "f:NrVatUE")
+    if kod_ue is not None and nr_vat_ue is not None:
+        return f"UE {kod_ue} {nr_vat_ue}"
+    nr_id = _tekst_opcjonalny(dane_id, "f:NrID")
+    if nr_id is not None:
+        kod_kraju = _tekst_opcjonalny(dane_id, "f:KodKraju") or "-"
+        return f"ID {kod_kraju} {nr_id}"
+    return "BRAK"
+
+
+def _podmiot2(root: etree._Element) -> tuple[str | None, str | None, str, str | None]:
     podmiot = root.find("f:Podmiot2", _NS)
     if podmiot is None:
         raise _odmow("XML FA(3): brakuje elementu Podmiot2.")
@@ -121,8 +136,9 @@ def _podmiot2(root: etree._Element) -> tuple[str | None, str, str | None]:
         raise _odmow("XML FA(3): brakuje elementu Podmiot2/DaneIdentyfikacyjne.")
     nazwa = _tekst(dane_id, "f:Nazwa")
     nip = _tekst_opcjonalny(dane_id, "f:NIP")
+    identyfikator = None if nip is not None else _identyfikator_nabywcy(dane_id)
     adres = _tekst_opcjonalny(podmiot, "f:Adres/f:AdresL1")
-    return nip, nazwa, adres
+    return nip, identyfikator, nazwa, adres
 
 
 def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
@@ -176,7 +192,7 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
         )
 
     sprzedawca_nip = _tekst(root.find("f:Podmiot1", _NS), "f:DaneIdentyfikacyjne/f:NIP")
-    nabywca_nip, nabywca_nazwa, nabywca_adres = _podmiot2(root)
+    nabywca_nip, nabywca_identyfikator, nabywca_nazwa, nabywca_adres = _podmiot2(root)
 
     netto = _suma_pola(fa, "P_13_")
     vat = _suma_pola(fa, "P_14_")
@@ -203,4 +219,5 @@ def czytaj_fa3(zawartosc: bytes, *, sciezka_xsd: Path) -> FakturaZImportu:
         termin_platnosci=_data(termin, "Termin płatności") if termin is not None else None,
         liczba_pozycji=len(fa.findall("f:FaWiersz", _NS)),
         plik_sha256=hashlib.sha256(zawartosc).hexdigest(),
+        nabywca_identyfikator=nabywca_identyfikator,
     )

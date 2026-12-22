@@ -5,12 +5,19 @@ wpisane w teście), oba tory księgowe, tor obcy w menu bez zmian.
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from eliczydlo.web.formaty import WALUTA, kwota_do_przelewu, kwota_lub_tekst
 from eliczydlo.web.trasy.platnosci_miesiaca import ETYKIETY_STATUSU
-from tests.conftest import zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo, zasiej_zbieg_tytulow
+from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, uruchom_cli, zasiej_przychod
 
 
@@ -45,6 +52,51 @@ def test_wyliczenia_zgodne_z_adapterem_i_cli(klient, csrf_sesji, ustawienia, pod
     for zdanie in dane.nie_dotyczy:
         assert zdanie in tekst
     assert dane.wersja_regul in tekst
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wyliczenia_spolki_z_okresem_i_kartoteka_cit_nie_odmawiaja_kpir(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Spółka z o.o. z okresem obrotowym i kartoteką CIT: Wyliczenia idą bez KPiR.
+
+    Przed poprawką adapter źródeł odmawiał spółce odmową KPiR, a strona kończyła się 503 zamiast kart CIT.
+    Krok 4 musi być „Zakończone”, żeby ścieżka z odczytem źródeł w ogóle poszła."""
+    cfg = ustawienia.cfg
+    zasiej_ksiegi(baza_ksiegowa, cfg.firma_nip)
+    okres_id = int(baza_ksiegowa.execute("SELECT id FROM okres_obrotowy ORDER BY id DESC LIMIT 1").fetchone()[0])
+    uslugi_cit.ustal_profil(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("kartoteka CIT wyliczen"),
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="uchwała wspólników 2026-01-02",
+    )
+    potwierdz_stawke_cit_testowo(baza_ksiegowa, okres_id)
+    uslugi_ksiegi.zaksieguj_dekret(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy("przychod wrzesniowy"),
+        data_operacji=date(2026, 9, 15),
+        data_zaksiegowania=date(2026, 9, 15),
+        opis="Sprzedaż testowa wrzesień",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    stan = polecenia.pobierz_stan_rozliczenia_miesiaca(cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    assert stan.kroki[3].status == "Zakończone"
+    assert polecenia.pobierz_zrodla_wyliczen(cfg, baza_ksiegowa, 2026, kontekst=kontekst()) == ()
+
+    odp = klient.get(f"/wyliczenia?okres={OKRES}")
+    assert odp.status_code == 200
+    tekst = tekst_strony(odp)
+    dane = polecenia.pobierz_wyliczenia_miesiaca(cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
+    assert dane.pozycje
+    for pozycja in dane.pozycje:
+        assert pozycja.nazwa in tekst
+    assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
 
 
 def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia, baza_ksiegowa):

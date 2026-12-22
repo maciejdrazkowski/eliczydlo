@@ -29,6 +29,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import korekty as rv_korekty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia.model import WARUNEK_JPK
 
 _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
@@ -386,7 +387,7 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     """Dzień, w którym JPK_V7 za `okres` został przyjęty przez urząd albo odnotowany jako
     złożony. Brak takiego złożenia to None: termin wtedy zostaje 25. dniem."""
     wiersz = conn.execute(
-        "SELECT zlozono FROM v_zlozenie WHERE (kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') "
+        f"SELECT zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
         "AND okres = ? AND status = 'przyjete' ORDER BY zlozono LIMIT 1",
         (okres,),
     ).fetchone()

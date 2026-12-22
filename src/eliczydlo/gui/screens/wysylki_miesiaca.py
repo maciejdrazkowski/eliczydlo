@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -82,6 +83,7 @@ _POL_DANE_KWARTAL = "wysylki_dane_kwartal"
 _POL_WYSLIJ = "wysylki_wyslij"
 _POL_ZLOZENIA = "wysylki_zlozenia"
 _POL_ODNOTUJ = "wysylki_odnotuj_zlozenie"
+_POL_ZMIEN_STATUS = "wysylki_zmien_status_zlozenia"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Przejdź do")
 _KOLUMNY_ZLOZEN = (
@@ -356,9 +358,12 @@ class EkranWysylkiMiesiaca(QWidget):
 
         self._przycisk_odnotuj = QPushButton("Odnotuj złożenie…")
         self._przycisk_odnotuj.clicked.connect(self._odnotuj_zlozenie)
+        self._przycisk_status = QPushButton("Zmień status…")
+        self._przycisk_status.clicked.connect(self._zmien_status_zlozenia)
 
         pasek_zlozen = QHBoxLayout()
         pasek_zlozen.addWidget(self._przycisk_odnotuj)
+        pasek_zlozen.addWidget(self._przycisk_status)
         pasek_zlozen.addStretch()
 
         grupa_zlozen = QGroupBox("Złożone poza programem (ZUS, e-Deklaracje, CEIDG)")
@@ -438,6 +443,7 @@ class EkranWysylkiMiesiaca(QWidget):
             _POL_WYSLIJ,
             _POL_ZLOZENIA,
             _POL_ODNOTUJ,
+            _POL_ZMIEN_STATUS,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -531,6 +537,14 @@ class EkranWysylkiMiesiaca(QWidget):
                 "Odnotowano",
                 "Złożenie zapisane w rejestrze. Wpis mówi, że dokument "
                 "złożył człowiek — program tego kanału nie wysyła.",
+            )
+            self._pokaz()
+        elif id_polecenia == _POL_ZMIEN_STATUS:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Zmieniono status",
+                "Status złożenia zapisany w rejestrze. Zmiana jest w dzienniku zdarzeń.",
             )
             self._pokaz()
         elif id_polecenia == _POL_WYSLIJ:
@@ -735,6 +749,7 @@ class EkranWysylkiMiesiaca(QWidget):
         # już poszedł do urzędu i rejestr ma to przyjąć niezależnie od
         # tego, co blokuje JPK.
         self._przycisk_odnotuj.setEnabled(not zajety)
+        self._przycisk_status.setEnabled(not zajety)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -768,6 +783,46 @@ class EkranWysylkiMiesiaca(QWidget):
                 f"({dane['kanal']}) z {dane['zlozono']}"
             ),
             **dane,
+        )
+
+    def _zmien_status_zlozenia(self) -> None:
+        indeksy = self._tabela_zlozen.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._zlozenia):
+            QMessageBox.warning(
+                self,
+                "Brak zaznaczenia",
+                "Zaznacz złożenie w tabeli, którego status chcesz zmienić.",
+            )
+            return
+        wpis = self._zlozenia[indeksy[0].row()]
+        statusy = list(STATUSY)
+        nowy, wybrano = QInputDialog.getItem(
+            self,
+            "Zmień status złożenia",
+            f"Nowy status złożenia #{wpis.id} ({wpis.rodzaj}):",
+            statusy,
+            statusy.index(wpis.status) if wpis.status in statusy else 0,
+            False,
+        )
+        if not wybrano or nowy == wpis.status:
+            return
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zmień status złożenia",
+            f"Zmienić status złożenia #{wpis.id} ({wpis.rodzaj}) z {wpis.status} na {nowy}? "
+            "Wpis zostaje w rejestrze, a zmiana idzie do dziennika zdarzeń.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZMIEN_STATUS,
+            polecenia.zmien_status_zlozenia,
+            id_wpisu=wpis.id,
+            status=nowy,
+            opis=f"Zmiana statusu złożenia #{wpis.id} na {nowy}",
         )
 
     def _wyslij(self) -> None:

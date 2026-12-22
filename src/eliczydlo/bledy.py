@@ -127,7 +127,8 @@ class FakturaOdrzuconaError(FakturyError):
             f"{powod or 'bez podanego powodu'}. "
             "Faktura NIE istnieje w KSeF i nie została zaksięgowana. Popraw "
             "dane i wystaw fakturę zastępczą — numer odrzuconej nie wraca "
-            "do puli (`faktury zastap`).",
+            f"do puli. Zastępczą wystawia się poleceniem `faktury wystaw ... "
+            f"--zastepuje {numer}`.",
             faktura_id=faktura_id,
             numer=numer,
             powod=powod,

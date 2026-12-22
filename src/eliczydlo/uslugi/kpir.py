@@ -109,7 +109,10 @@ def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     o_forme_prawna`, który czyta TEKST tych plików i czerwieni się od
     samego napisu `rodzaj_ksiegi`. Wołającym jest punkt wejścia —
     dyspozytor `__main__.py` — bo to on wie, które polecenie należy do
-    którego toru, a moduł domenowy nie ma prawa tego wiedzieć.
+    którego toru, a moduł domenowy nie ma prawa tego wiedzieć. Jedyny
+    wyjątek to odczyt wierszy KPiR (`klienci.polecenia.pobierz_wiersze_ksiegi`,
+    MCP i okno księgi): serwer MCP nie może importować usług (reguła 21),
+    więc odmowa dla spółki idzie przez adapter, a nie pustą listę.
 
     Odmowa pada PRZED otwarciem bazy (patrz `__main__._brama_rodzaju_
     ksiegi`), więc podmiot na księgach handlowych nie dostaje ani
