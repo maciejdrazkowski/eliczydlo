@@ -67,7 +67,7 @@ DOKŁADNIE ten sam plik XML, który powstał przy `faktury wystaw --tryb offline
 budowania faktury — treść offline nie może się zmienić między wystawieniem a dosłaniem), aktualizuje
 status/numer KSeF/UPO. Termin dosyłki offline24 (następny dzień roboczy po dniu wystawienia,
 art. 106nda ust. 2) liczy `dosylka.termin_dosylki_offline24` — korzysta z niego skrzynka pracy
-(źródło „Dosyłki offline"), która pokazuje faktury niedosłane po tym terminie. Operuje
+(źródło „Dosyłki offline24”). Skrzynka pokazuje fakturę niedosłaną od razu po wystawieniu, z terminem, a po terminie jako „po terminie”. Operuje
 bezpośrednio na SQL `faktura_sprzedazy`, tak jak `pull.py` operuje na `faktura_zakupu` — bez
 importu modułu `faktury`.
 
