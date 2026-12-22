@@ -1379,6 +1379,18 @@ def zaksieguj_zakup_i_eksportuj(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
                 )
+                # Bez wpisu KPiR jedynym śladem jest dziennik: kto i kiedy zmienił VAT naliczony okresu.
+                dziennik.zapisz(
+                    conn,
+                    operacja="ksiegowanie_faktury_zakupu_tylko_vat",
+                    encja="faktura_zakupu",
+                    encja_id=faktura_zakupu_id,
+                    dane_po={
+                        "miesiac": miesiac,
+                        "rejestr_vat_id": rv_id,
+                        "powod": "oryginal nie byl kosztem w KPiR, wpisu KPiR nie ma",
+                    },
+                )
             else:
                 odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
                     cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego

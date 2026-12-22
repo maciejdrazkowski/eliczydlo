@@ -293,6 +293,9 @@ def test_oryginal_nie_byl_kosztem_daje_sam_vat(conn_uslugi, cfg, kontekst, tmp_p
     (plik,) = [p for p in wynik.eksport if p.name == "rejestr-vat-zakup-2027.csv"]
     assert "FV/KOR-REPR" in plik.read_text(encoding="utf-8-sig")
     assert conn_uslugi.execute("SELECT status_ksiegowania FROM faktura_zakupu WHERE id = ?", (korekta,)).fetchone()[0] == "zaksiegowana"
+    # Bez wpisu KPiR dziennik jest jedynym śladem zmiany VAT naliczonego w okresie.
+    operacje = [w["operacja"] for w in dziennik.wpisy_encji(conn_uslugi, encja="faktura_zakupu", encja_id=korekta)]
+    assert "ksiegowanie_faktury_zakupu_tylko_vat" in operacje
 
 
 def test_korekta_tylko_vat_oryginal_pominiety_bez_wiersza_odmawia(conn_uslugi, cfg, kontekst, tmp_path):
