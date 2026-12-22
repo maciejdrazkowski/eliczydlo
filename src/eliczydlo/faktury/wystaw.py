@@ -530,6 +530,27 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
     return True
 
 
+def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> None:
+    """Szkic przypisany do planu w `wystawiana` należy do tego planu. Inne wystawienie podjęłoby go
+    z nową treścią (`wystaw` wznawia pierwszy niedokończony szkic roku i serii), a KSeF dostałby tę
+    fakturę pod numerem planu, którego treść już nie pasuje. Odmowa stoi przed każdym zapisem;
+    drogą naprawczą jest wznowienie planu."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None:
+        return
+    plan = conn.execute(
+        "SELECT id FROM plan_faktury WHERE faktura_id = ? AND status = 'wystawiana'", (szkic.id,)
+    ).fetchone()
+    if plan is None:
+        return
+    raise FakturyError(
+        f"Szkic {szkic.numer} należy do planu nr {plan[0]}, który jest w wystawianiu. "
+        "Inne wystawienie przejęłoby ten szkic i zmieniło jego treść, a KSeF dostałby ją pod numerem planu. "
+        f"Wznów plan: `faktury plan wznow --id {plan[0]}` (pyta KSeF, nie wysyła ponownie).",
+        kod="faktury.szkic_planu",
+    )
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -599,6 +620,7 @@ def wystaw(
         raise FakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
+    _sprawdz_szkic_nie_nalezy_do_planu(conn, rok, seria)
     sprawdz_przed_numerem(
         cfg,
         conn,

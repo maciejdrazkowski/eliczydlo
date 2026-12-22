@@ -1801,17 +1801,18 @@ def wznow_plan_faktury(
                 # przyczyny — jak w torze KPiR niżej (reguła 6: wynik, nie wyjątek).
                 if odmowa.kod != "ksiegi.okres_zamkniety":
                     raise
+                # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
+                wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
                     faktura_id,
                     numer,
-                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale "
-                    "dekretacji nie da się zrobić w zamkniętym okresie obrotowym. "
-                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. "
-                    "Zadekretuj poleceniem `faktury dokoncz-ksiegowanie --faktura "
-                    f"{faktura_id} --termin RRRR-MM-DD` w okresie bieżącym, a potem "
-                    "wznów plan.",
+                    f"Faktura {numer} {wyslanie}, ale dekretacji nie da się zrobić:\n"
+                    f"{odmowa}\n"
+                    "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. Dekret i wiersz rejestru VAT "
+                    "dostają datę sprzedaży, więc `faktury dokoncz-ksiegowanie` (także z `--termin`) "
+                    "w tym samym zamkniętym okresie odmówi. Program nie przenosi operacji do innego okresu.",
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
