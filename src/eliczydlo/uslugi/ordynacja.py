@@ -325,9 +325,9 @@ def zapisz_doreczenie_interpretacji(
     Data zapisuje się raz, bo od niej liczy się ochrona z art. 14k i 14m."""
     with operacja(conn, kontekst), transakcja(conn):
         _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
-        zlozenie_s, wydanie_s, dor_s, zamkniecie_s = _wiersz(
+        zlozenie_s, wydanie_s, dor_s, zamkniecie_s, zmiana_s = _wiersz(
             conn, "interpretacja_indywidualna", wpis_id,
-            "data_zlozenia, data_wydania, data_doreczenia, zamkniecie", "interpretacji indywidualnej",
+            "data_zlozenia, data_wydania, data_doreczenia, zamkniecie, data_zmiany", "interpretacji indywidualnej",
         )
         if zamkniecie_s is not None:
             raise NieprawidloweDaneError(
@@ -349,6 +349,14 @@ def zapisz_doreczenie_interpretacji(
             raise NieprawidloweDaneError(
                 f"Doręczenie {doreczenie.isoformat()} jest przed wydaniem {wydanie_s}.",
                 kod="ordynacja.doreczenie_przed_wydaniem",
+            )
+        # Zmiana wpisana przed doręczeniem (milcząca) nie może mieć doręczenia po sobie: CHECK
+        # `data_zmiany >= data_doreczenia` w migracji 0242. Odmowa zamiast błędu bazy.
+        if zmiana_s is not None and doreczenie > date.fromisoformat(zmiana_s):
+            raise NieprawidloweDaneError(
+                f"Doręczenie {doreczenie.isoformat()} jest po zmianie interpretacji {zmiana_s}, więc nie wchodzi "
+                "do wpisu. Doręczona zmiana wymaga daty zmiany nie wcześniejszej niż doręczenie.",
+                kod="ordynacja.doreczenie_po_zmianie",
             )
         conn.execute(
             "UPDATE interpretacja_indywidualna SET data_doreczenia = ? WHERE id = ?",
@@ -466,6 +474,12 @@ def zapisz_zmiane_interpretacji(
             None if dor_s is None else date.fromisoformat(dor_s),
         )
         zmiana = _data(data_zmiany, "Data zmiany")
+        if wydanie_s is not None and zmiana < date.fromisoformat(wydanie_s):
+            raise NieprawidloweDaneError(
+                f"Zmiana {zmiana.isoformat()} jest przed wydaniem interpretacji {wydanie_s}. Zmiana dotyczy wydanej "
+                "interpretacji, więc jej data nie może być wcześniejsza.",
+                kod="ordynacja.zmiana_przed_wydaniem",
+            )
         if dor_s is not None:
             if zmiana < date.fromisoformat(dor_s):
                 raise NieprawidloweDaneError(
@@ -917,6 +931,11 @@ def zapisz_mdr_stosowanie(
         try:
             kwota = Decimal(korzysc.strip().replace(",", "."))
         except InvalidOperation:
+            raise NieprawidloweDaneError(
+                f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
+            )
+        # `Decimal` przyjmuje NaN i Infinity bez wyjątku; takiej kwoty nie wolno zapisać w rejestrze.
+        if not kwota.is_finite():
             raise NieprawidloweDaneError(
                 f"„{korzysc}” nie jest kwotą w złotych, wpisz np. 1500,00.", kod="ordynacja.zla_kwota"
             )
