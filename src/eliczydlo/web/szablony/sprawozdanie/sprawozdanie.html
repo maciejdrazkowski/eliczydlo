@@ -27,7 +27,7 @@
 <section aria-labelledby="naglowek-zatrudnienie">
   <div class="karta-naglowek"><h2 id="naglowek-zatrudnienie">Zatrudnienie w etatach</h2></div>
   <p class="przytlumiony">Liczone z kartoteki płac, gdy są umowy o pracę w okresie. Bez nich wpisz oświadczenie kierownika.</p>
-  <form method="post" action="/sprawozdanie/zatrudnienie">
+  <form method="post" action="/sprawozdanie/zatrudnienie"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zatrudnienia }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
@@ -42,7 +42,7 @@
 </section>
 <section aria-labelledby="naglowek-podpis">
   <div class="karta-naglowek"><h2 id="naglowek-podpis">Podpis, sprawozdanie z działalności i badanie</h2></div>
-  <form method="post" action="/sprawozdanie/podpis">
+  <form method="post" action="/sprawozdanie/podpis"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_podpisu }}">
     <input type="hidden" name="kurs_eur" value="{{ kurs_eur }}">
     <input type="hidden" name="okres_id" value="{{ okres_id }}">
