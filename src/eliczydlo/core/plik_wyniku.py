@@ -132,3 +132,31 @@ def ponow_oczekujace(conn: sqlite3.Connection) -> tuple[list[Path], list[PlikWyn
             continue
         zapisane.append(sciezka)
     return zapisane, bledy
+
+
+def zalegly_zapis(conn: sqlite3.Connection, sciezka: Path) -> bool:
+    """Czy pod `sciezka` czeka zapis, którego bajty nie trafiły na dysk (`plik_oczekujacy`).
+
+    Plik na dysku jest wtedy starszy od wpisu dziennika, więc nie wolno go wysyłać ani uznać za aktualny."""
+    return conn.execute("SELECT 1 FROM plik_oczekujacy WHERE sciezka = ? LIMIT 1", (str(sciezka),)).fetchone() is not None
+
+
+class ZapisPoWysylce:
+    """Zapis UPO po wysyłce do KSeF: `with ZapisPoWysylce() as zapis, transakcja(conn):`.
+
+    Wysyłka już się dokonała (numer KSeF jest zajęty), więc błąd zapisu pliku nie może przerwać
+    księgowania ani wyjść jako wyjątek. Zostaje w `blad`, a plik czeka w `plik_oczekujacy` na
+    `eliczydlo plik ponow`. Wyjątek przychodzi dopiero po commicie zewnętrznego bloku transakcji, więc
+    kontekst łapie go na zewnątrz `transakcja`."""
+
+    def __init__(self) -> None:
+        self.blad: PlikWynikuError | None = None
+
+    def __enter__(self) -> ZapisPoWysylce:
+        return self
+
+    def __exit__(self, typ: object, wartosc: BaseException | None, slad: object) -> bool:
+        if isinstance(wartosc, PlikWynikuError):
+            self.blad = wartosc
+            return True
+        return False
