@@ -205,7 +205,7 @@ class EkranFakturyZaliczkowej(QWidget):
             self._watek,
             _POL_WYKONANIE,
             polecenia.zaksieguj_wykonanie_zaliczki,
-            zaliczka_id=faktura_id,
+            zaliczki_ids=(faktura_id,),
             data_wykonania=dzien,
             opis="Przychód z zaliczki w dniu wykonania zamówienia.",
         )

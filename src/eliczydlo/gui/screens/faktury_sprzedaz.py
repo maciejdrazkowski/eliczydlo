@@ -57,6 +57,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.faktury import zastrzezenie_po_wysylce
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.wezwania import opis_wyniku
 
@@ -407,9 +408,17 @@ class EkranFakturySprzedazy(QWidget):
             self._selekcja_zmieniona()
         if id_polecenia == _POL_DOKONCZ:
             self.odswiez()
-            odmowa = getattr(wynik, "odmowa_kpir", None)
-            if odmowa:
-                QMessageBox.warning(self, "Wpisu w KPiR nie ma", odmowa)
+            # Zapis po zatwierdzeniu bywa niepełny (KPiR, eksport, PDF). Każdy powód idzie do okna, nie tylko KPiR.
+            powody = [
+                tekst
+                for tekst in (
+                    zastrzezenie_po_wysylce(wynik),
+                    getattr(getattr(wynik, "wizualizacja", None), "powod_odmowy", None),
+                )
+                if tekst
+            ]
+            if powody:
+                QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()

@@ -581,6 +581,8 @@ class WynikDokonczeniaDekretacji:
     dekret_id: int | None
     rejestr_vat_id: int | None
     wizualizacja: uslugi_faktury.OdswiezenieWizualizacji = uslugi_faktury.OdswiezenieWizualizacji()
+    #: Zdanie, gdy eksport po zatwierdzonym dekrecie nie przeszedł (`uslugi.faktury.nie_dokonczono_po_wysylce`).
+    nie_dokonczono: str | None = None
 
 
 def dokoncz_dekretacje(
@@ -684,14 +686,33 @@ def dokoncz_dekretacje(
                 encja_id=faktura.faktura_id,
             )
 
-        eksportuj_po_zmianie(cfg, conn, faktura.rok)
-        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(cfg, conn, faktura_id)
+        # Zapis dekretu jest zatwierdzony: błąd eksportu wraca jako `nie_dokonczono` i idzie do dziennika,
+        # żeby kolejne `dokoncz-ksiegowanie` miało co domknąć (jak w `uslugi.faktury`).
+        nie_dokonczono: str | None = None
+        try:
+            eksportuj_po_zmianie(cfg, conn, faktura.rok)
+        except Exception as blad_eksportu:
+            numer, nr_ksef = conn.execute(
+                "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            ).fetchone()
+            nie_dokonczono = uslugi_faktury.nie_dokonczono_po_wysylce(
+                conn,
+                faktura_id=faktura_id,
+                numer=str(numer),
+                nr_ksef=nr_ksef,
+                slad="faktura_dokonczenie_dekretacji",
+                blad=blad_eksportu,
+            )
+        wizualizacja = uslugi_faktury.odswiez_pdf_po_zatwierdzeniu(
+            cfg, conn, faktura_id, slad="faktura_dokonczenie_dekretacji"
+        )
 
     return WynikDokonczeniaDekretacji(
         faktura=faktura,
         dekret_id=dekret_id,
         rejestr_vat_id=rejestr_vat_id,
         wizualizacja=wizualizacja,
+        nie_dokonczono=nie_dokonczono,
     )
 
 
@@ -1666,9 +1687,9 @@ def _sprawdz_nowy_okres_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, 
         return
     ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
     miesiac = f"{data_sprzedazy:%Y-%m}"
-    if rv_model.jpk_zlozony_od(conn, miesiac):
+    if rv_model.okres_zamkniety_jpk(conn, miesiac):
         raise KsiegiError(
-            f"Złożony JPK obejmuje {miesiac}, a zastępcza z datą sprzedaży w tym okresie zmieniłaby złożony plik. "
+            f"JPK za {miesiac} jest złożony albo wysłany bez znanego wyniku, a zastępcza z datą sprzedaży w tym okresie zmieniłaby ten plik. "
             "Program nie koryguje złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )
@@ -1716,12 +1737,18 @@ def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) 
                 "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
                 kod="ksiegi.zastepcza_w_zamknietym_okresie",
             ) from zamkniety
-    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
-    if wyslany is not None:
-        okres, status = wyslany
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
+
+
+def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Wiersz rejestru VAT odrzuconej nie zejdzie, gdy JPK za jego okres (albo za późniejszy, który go niesie)
+    jest złożony albo wysłany bez wyniku. Ta sama reguła co w `uslugi.faktury` (JDG)."""
+    okres = rv_model.okres_wiersza_zamkniety_jpk(conn, odrzucona_id)
+    if okres is not None:
         raise KsiegiError(
-            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
-            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
+            f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
+            "znanego wyniku, a zdjęcie ujecia odrzuconej faktury zmieniłoby ten okres. Program nie koryguje "
+            "złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )
 
@@ -1747,6 +1774,7 @@ def _zdejmij_ujecie_jednej(
     i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
     po odmowie `_sprawdz_zdjecie_ujecia_odrzuconej`. Odrzucona online nie ma dekretu ani wiersza:
     wtedy nic się nie dzieje."""
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
     dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
     glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
     if glowny is not None:

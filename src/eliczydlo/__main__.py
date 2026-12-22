@@ -6873,7 +6873,7 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
         wynik = polecenia.zaksieguj_wykonanie_zaliczki(
             cfg,
             conn,
-            args.zaliczka,
+            tuple(args.zaliczka),
             data_wykonania=data_wykonania,
             kontekst=_kontekst(cfg, "faktury wykonanie zaliczki"),
         )
@@ -6883,8 +6883,9 @@ def _polecenie_faktury_wykonanie_zaliczki(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    print(f"Przychód z zaliczki {wynik.numer} zaksięgowany w dniu {data_wykonania.isoformat()}.")
-    print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}, netto {wynik.netto} zł")
+    print(f"Przychód z zaliczek zaksięgowany w dniu {data_wykonania.isoformat()}, razem {wynik.netto} zł netto.")
+    for zaliczka in wynik.zaliczki:
+        print(f"  {zaliczka.numer}: wpis w KPiR id={zaliczka.kpir_wpis_id}, netto {zaliczka.netto} zł")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
     return 0
@@ -6951,11 +6952,16 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
         if wynik.rejestr_vat_id is not None:
             print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
         _wypisz_wizualizacje(wynik.wizualizacja)
+        if wynik.nie_dokonczono is not None:
+            print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
+            return 1
         return 0
 
     if wynik.odmowa_kpir is not None:
         print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
         print(f"  ODMOWA KPiR: {wynik.odmowa_kpir}")
+    elif wynik.nie_dokonczono is not None:
+        print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte po wysyłce.")
     else:
         print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
     if wynik.kpir_wpis_id is not None:
@@ -6963,9 +6969,11 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     if wynik.rejestr_vat_id is not None:
         print(f"  rejestr VAT sprzedaży: id={wynik.rejestr_vat_id}")
     _wypisz_wizualizacje(wynik.wizualizacja)
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO: {wynik.nie_dokonczono}")
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
-    return 1 if wynik.odmowa_kpir is not None else 0
+    return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
 def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
@@ -20036,7 +20044,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="przychód z zaliczki, która pokryła całe zamówienie: netto wpada do KPiR w dniu wykonania",
     )
     wykonanie_zaliczki_parser.add_argument(
-        "--zaliczka", type=int, required=True, metavar="ID", help="id zaliczki ZAL z listy `faktury niezaksiegowane`"
+        "--zaliczka",
+        type=int,
+        nargs="+",
+        required=True,
+        metavar="ID",
+        help="id zaliczek ZAL z listy `faktury niezaksiegowane`; zestaw zaliczek jednego zamówienia podajesz razem",
     )
     wykonanie_zaliczki_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD", help="dzień wykonania usługi (dzień przychodu w KPiR)"

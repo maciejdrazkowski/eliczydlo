@@ -76,12 +76,13 @@ def wykonanie(
             wynik = polecenia.zaksieguj_wykonanie_zaliczki(
                 kon.cfg,
                 kon.conn,
-                numer,
+                (numer,),
                 data_wykonania=dzien,
                 kontekst=kon.kontekst(f"strona: wykonanie zamówienia z zaliczki (id {numer})"),
             )
+            numery = ", ".join(w.numer for w in wynik.zaliczki)
             return {
-                "tekst": f"Przychód z zaliczki {wynik.numer} zapisany w KPiR w dniu {dzien.isoformat()}: "
+                "tekst": f"Przychód z zaliczki {numery} zapisany w KPiR w dniu {dzien.isoformat()}: "
                 f"{wynik.netto} zł netto."
             }
 
