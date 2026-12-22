@@ -272,6 +272,50 @@ def limit_dni_chorobowego(data_urodzenia: date, rok: int, *, zwykly: int, po_50:
     return zwykly
 
 
+#: Art. 8 ust. 1 ustawy zasiłkowej: zasiłek chorobowy przysługuje najwyżej przez 182 dni, a przy niezdolności
+#: w trakcie ciąży (i przy gruźlicy, której program nie zna) przez 270 dni.
+LIMIT_DNI_CHOROBOWEGO = 182
+LIMIT_DNI_CHOROBOWEGO_CIAZA = 270
+#: Art. 9 ust. 2 ustawy zasiłkowej: poprzednia niezdolność wchodzi do okresu zasiłkowego, gdy przerwa po niej nie
+#: przekracza 60 dni.
+PRZERWA_OKRESU_ZASILKOWEGO_DNI = 60
+
+
+def sprawdz_okres_zasilkowy(
+    wczesniej: Sequence[tuple[date, date, str | None]],
+    okres_od: date,
+    okres_do: date,
+    przyczyna_100: str | None,
+) -> None:
+    """Art. 8 ust. 1 i art. 9 ust. 1-2 ustawy zasiłkowej: nowy zasiłek chorobowy nie może przekroczyć limitu
+    okresu zasiłkowego. Do okresu wchodzą wcześniejsze niezdolności połączone przerwą do 60 dni, liczone dzień
+    po dniu. Przy niezdolności w trakcie ciąży wchodzą tylko te, które łączą się bez przerwy, bo okresy przed
+    przerwą krótszą niż 60 dni nie wchodzą, gdy po przerwie niezdolność jest w ciąży. Każda wcześniejsza
+    niezdolność z ciążą podnosi limit do 270 dni. `wczesniej` to (od, do, przyczyna) niezdolności tej osoby;
+    przyczyna `None` to niezdolność bez ciąży. Zakres nakładający się na nowy zasiłek nie jest liczony drugi raz."""
+    ciaza = przyczyna_100 == "ciaza"
+    przerwa_max = 0 if ciaza else PRZERWA_OKRESU_ZASILKOWEGO_DNI
+    wczesniej_dni = 0
+    poczatek = okres_od
+    for od, do, przyczyna in sorted(wczesniej, key=lambda w: w[1], reverse=True):
+        if do >= poczatek:
+            continue
+        if (poczatek - do).days - 1 > przerwa_max:
+            break
+        wczesniej_dni += (do - od).days + 1
+        poczatek = od
+        ciaza = ciaza or przyczyna == "ciaza"
+    limit = LIMIT_DNI_CHOROBOWEGO_CIAZA if ciaza else LIMIT_DNI_CHOROBOWEGO
+    nowe = (okres_do - okres_od).days + 1
+    if wczesniej_dni + nowe > limit:
+        raise NieprawidloweDaneError(
+            f"Okres zasiłkowy miałby {wczesniej_dni + nowe} dni zasiłku chorobowego: {wczesniej_dni} z wcześniejszych "
+            f"niezdolności i {nowe} z tego zasiłku, a przysługuje najwyżej {limit} dni (art. 8 ust. 1 i art. 9 ust. 1-2 "
+            "ustawy zasiłkowej). Zasiłek nie zostaje zapisany.",
+            kod="place.okres_zasilkowy",
+        )
+
+
 def wynagrodzenie_platnika_od_zasilkow(kwota_zasilkow: Decimal, *, na_dzien: date) -> Decimal:
     """DRA V.02: wynagrodzenie płatnika od kwoty zasiłków chorobowych (313), do których płatnik
     dopisał wynagrodzenie. § 1 rozporządzenia z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005): 0,1 %
