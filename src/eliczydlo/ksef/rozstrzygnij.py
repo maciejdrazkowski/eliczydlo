@@ -919,6 +919,21 @@ def zamknij_szkic_nie_do_ponowienia(
     )
 
 
+def szkic_zamkniety_po_probie(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura `odrzucona` dostała status po `zamknij_szkic_nie_do_ponowienia`, a nie od KSeF.
+
+    Rozróżnia po zapisanym fakcie: wpis `faktura_szkic_zamkniety` tej faktury. Treść powodu nie decyduje, bo
+    oba przypadki mają status `odrzucona`, a powód zamknięcia to zdanie programu, nie odpowiedź urzędu."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'faktura_szkic_zamkniety' "
+            "AND encja = 'faktura_sprzedazy' AND encja_id = ? LIMIT 1",
+            (faktura_id,),
+        ).fetchone()
+        is not None
+    )
+
+
 def przyjmij_nr_ksef_z_sesji(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -2028,7 +2028,8 @@ def wznow_plan_faktury(
        faktury, więc decyduje jej status poniżej: `robocza` wraca do `czeka`, a `offline`
        domyka księgi jak każda wystawiona offline;
     3. faktura `robocza` bez otwartej próby: nie wyszła, plan wraca do `czeka`;
-    4. faktura `odrzucona`: KSeF odmówił, plan dostaje `odrzucona`;
+    4. faktura `odrzucona`: KSeF odmówił albo szkic zamknięto po próbie (`faktury zamknij-szkic`, wpis
+       `faktura_szkic_zamkniety`); plan dostaje `odrzucona`, a komunikat mówi, które z tych dwóch było;
     5. faktura `wyslana` bez numeru: pytamy sesję; numer domyka księgi, brak numeru odmawia;
     6. `przyjeta`, `wyslana` z numerem i `offline`: dokańczamy księgi (jeśli brakuje),
        bez wysyłki, i plan dostaje `wystawiona`."""
@@ -2126,7 +2127,22 @@ def wznow_plan_faktury(
             "do `czeka`; wystawienie weźmie ten sam numer.",
         )
     if status == "odrzucona":
+        zamknieto_szkic = ksef_rozstrzygnij.szkic_zamkniety_po_probie(conn, faktura_id)
         uslugi_kartoteka.oznacz_odrzucona(conn, plan_id, kontekst=kontekst)
+        if zamknieto_szkic:
+            # Szkic zamknięty poleceniem `faktury zamknij-szkic` nie był odrzucony przez KSeF: próba nie doszła,
+            # a program zamknął szkic po sprawdzeniu w KSeF. Plan dostaje ten sam stan co po odrzuceniu przez KSeF,
+            # bo szkic z próbą wysyłki nie wraca do `czeka` (`cofnij_plan_do_czeka`), stan `odrzucona` nie ma wyjścia.
+            return WynikWznowienia(
+                plan_id,
+                "odrzucona",
+                faktura_id,
+                numer,
+                f"Szkic {numer} zamknięto po próbie wysyłki, która nie doszła do KSeF (`faktury zamknij-szkic`). "
+                f"Plan nr {plan_id} oznaczono `odrzucona` i nie wraca do `czeka`, więc ten plan nie wystawi drugiej "
+                f"faktury. Ponowne wystawienie tej sprzedaży: `python -m eliczydlo faktury wystaw ... --zastepuje "
+                f"{numer}` z danymi zastępczej, z nowym numerem.",
+            )
         return WynikWznowienia(
             plan_id,
             "odrzucona",
