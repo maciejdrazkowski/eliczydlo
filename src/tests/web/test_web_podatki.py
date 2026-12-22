@@ -10,6 +10,7 @@ pole `zaliczka_biezaca` podmienione na `zaliczka_narastajaco` → czerwony
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -478,3 +479,52 @@ def test_zapis_doplaty_pokazuje_tytul_przelewu_wg_formy(klient, csrf_sesji, usta
     )
     assert dobra.status_code == 200
     assert f"Tytuł przelewu dopłaty za 2026: PIT-36L 26R / NIP {ustawienia.cfg.firma_nip}." in dobra.text
+
+
+def _nowy_token_z_odpowiedzi(tekst: str, id_pola: str) -> str:
+    """Token, który odpowiedź niesie przez `hx-swap-oob` na miejsce ukrytego pola `token_operacji`."""
+    znaleziony = re.search(rf'id="{id_pola}" name="token_operacji" value="([^"]+)" hx-swap-oob="true"', tekst)
+    assert znaleziony is not None, "odpowiedź nie niesie nowego tokenu"
+    return znaleziony.group(1)
+
+
+def test_poprawiony_formularz_wplaty_po_odmowie_zapisuje_sie_nowym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa domeny (kwota "abc") zamyka token tylko dla tej odpowiedzi. Odpowiedź niesie nowy token, więc
+    poprawiony formularz zapisuje wpłatę, a nie wraca stara odmowa. Oczekiwane: jeden wiersz, 100,50 zł."""
+    odmowa = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, kwota_wplaty="abc"))
+    assert "nie jest poprawną kwotą" in odmowa.text
+    nowy = _nowy_token_z_odpowiedzi(odmowa.text, "tok-wplata")
+    assert nowy != TOKEN
+
+    poprawiona = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, token_operacji=nowy))
+
+    assert poprawiona.status_code == 200
+    assert "nie jest poprawną kwotą" not in poprawiona.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+
+
+def test_druga_wplata_z_tego_formularza_po_sukcesie_jest_nowym_zapisem(klient, csrf_sesji, baza_ksiegowa):
+    """Po udanym zapisie odpowiedź niesie nowy token: druga wpłata z tego formularza (inny rodzaj, data i kwota)
+    to drugi wiersz, a nie powtórka pierwszego wyniku. Oczekiwane: dwa wiersze, składka 100,50 zł i zaliczka 50,00 zł."""
+    pierwsza = klient.post("/podatki/wplata", data=_wplata(csrf_sesji, rodzaj="skladka_zdrowotna"))
+    assert pierwsza.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(1,)]
+    nowy = _nowy_token_z_odpowiedzi(pierwsza.text, "tok-wplata")
+
+    druga = klient.post(
+        "/podatki/wplata",
+        data=_wplata(csrf_sesji, token_operacji=nowy, rodzaj="zaliczka_pit", data_wplaty="2026-10-20", kwota_wplaty="50,00"),
+    )
+
+    assert druga.status_code == 200
+    assert "To wynik wcześniejszego wysłania" not in druga.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(2,)]
+
+
+def test_rodzaj_wplaty_nie_jest_zaznaczony_z_gory(klient, csrf_sesji):
+    """Program nie zgaduje rodzaju wpłaty: żadna opcja formularza nie jest zaznaczona z góry (pierwsza
+    opcja to składka zdrowotna, więc zaznaczona domyślnie zapisałaby ją bez pytania)."""
+    tekst = klient.get("/podatki").text
+
+    assert 'name="rodzaj" value=' in tekst
+    assert re.search(r'name="rodzaj"[^>]*\schecked', tekst) is None

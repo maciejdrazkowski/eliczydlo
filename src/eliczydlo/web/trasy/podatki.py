@@ -485,7 +485,7 @@ def zapisz_wplate(
             return {"tekst": f"{wynik.zdanie} Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "podatki_wplata", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan)
+    return odpowiedz_wyniku(request, "Ewidencja wpłat", wynik, stan, odnow_token="tok-wplata")
 
 
 @router.post("/podatki/wplata/okres")
@@ -1090,7 +1090,9 @@ def zapisz_okres_wspolnika_strona(
             return {"tekst": f"Zapisano wpis wspólnika do KRS (okres nr {id_nowy})."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_okres", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(
+        request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odnow_token="tok-wspolnik-okres"
+    )
 
 
 @router.post("/podatki/wspolnik/zamknij")
@@ -1112,7 +1114,9 @@ def zamknij_okres_wspolnika_strona(
             return {"tekst": f"Zapisano wykreślenie wspólnika z KRS (okres nr {id_okresu})."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_zamknij", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(
+        request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odnow_token="tok-wspolnik-zamknij"
+    )
 
 
 @router.post("/podatki/wspolnik/tytul")
@@ -1134,7 +1138,9 @@ def ustaw_tytul_skladek_wspolnika_strona(
             return {"tekst": f"Zapisano tytuł składek w okresie wspólnika nr {id_okresu}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_tytul", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(
+        request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odnow_token="tok-wspolnik-tytul"
+    )
 
 
 @router.post("/podatki/wspolnik/chorobowa")
@@ -1156,7 +1162,9 @@ def ustaw_chorobowa_wspolnika_strona(
             return {"tekst": f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {id_okresu}."}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+    return odpowiedz_wyniku(
+        request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan, odnow_token="tok-wspolnik-chorobowa"
+    )
 
 
 @router.post("/podatki/wspolnik/skladka")
