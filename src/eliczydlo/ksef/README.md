@@ -53,8 +53,8 @@ Numer seryjny to numer X.509 certyfikatu offline w hex, wielkimi literami.
 Certyfikat offline czyta się z `ksef-offline-{środowisko}.p12` w katalogu sekretów, bez hasła
 (tak zapisuje go `ksef certyfikat-wniosek --typ offline`). Brak pliku nie blokuje wystawienia,
 ale faktura offline bez numeru KSeF nie dostaje PDF-u (`faktury.wizualizacja.pdf_bez_kodu_ii`).
-Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje, a przyczynę
-pokazuje odświeżenie PDF-u przed dosyłką.
+Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje. Przed dosyłką nie da się o ten PDF poprosić
+Po `ksef dosylka` PDF powstaje, gdy plik certyfikatu da się wczytać; gdy nie, dosyłka pokaże przyczynę. Po naprawie pliku użyj `faktury dokoncz-ksiegowanie --faktura ID`.
 
 ## Dosyłka faktur offline24
 
