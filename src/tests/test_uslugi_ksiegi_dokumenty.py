@@ -1557,6 +1557,40 @@ def test_wznowienie_szkicu_z_innym_wskazaniem_odmawia(
     assert _zastepuje_w_bazie(conn, druga_id) == pierwsza_id
 
 
+def test_zastepcza_spolki_z_inna_data_po_potwierdzeniu_przenosi_dekret(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Zastępcza spółki z datą 2027-04-02 po potwierdzeniu: storno F1 w marcu (2027-03-10), dekret F2 w kwietniu.
+    Saldo 700 to 1000,00 zł, a dekret zastępczej ma datę operacji 2027-04-02.
+
+    MUTACJA-DOWOD: bez `potwierdzono_zmiane_daty` w `wystaw_zadekretuj_i_zasil_rejestr` wywołanie kończy się odmową."""
+    from dataclasses import replace
+
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    odrzucona = _wystaw_offline_fv(cfg, conn, numer="FV/2027/1")
+    odrzucona_id = odrzucona.wystawienie.faktura_id
+    _odrzuc_w_bazie(conn, odrzucona_id)
+
+    zastepcza = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg, conn,
+        lambda numer: replace(_zbuduj_dane(numer), data_wystawienia=date(2027, 4, 2), data_sprzedazy=date(2027, 4, 2)),
+        kontekst=kontekst_testowy("wystawienie FV/2027/2"),
+        rok=2027, nabywca_nip=_NIP_ODBIORCY, termin=_TERMIN,
+        tryb="offline", offline_przypadek="niedostepnosc",
+        zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
+    )
+
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+    data_dekretu = conn.execute(
+        "SELECT data_operacji FROM dekret WHERE id = ?", (zastepcza.dekret_id,)
+    ).fetchone()[0]
+    assert str(data_dekretu)[:10] == "2027-04-02"
+
+
 def test_zastepcza_spolki_odmawia_przed_numerem_gdy_okres_odrzuconej_zamkniety(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

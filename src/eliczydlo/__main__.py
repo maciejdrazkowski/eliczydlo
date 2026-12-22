@@ -3635,6 +3635,7 @@ def _wystaw_fakture_w_ksiegach(
             offline_przypadek=args.awaria,
             srodowisko=args.srodowisko,
             zastepuje_fakture_id=zastepowana_id,
+            potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
             gtu=gtu,
             tp=args.tp,
         )
@@ -3832,6 +3833,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "faktury wystaw"),
             rok=args.rok,
             zastepuje_fakture_id=zastepowana_id,
+            potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
             nabywca_nip=args.nip,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
@@ -16355,6 +16357,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "numer faktury ODRZUCONEJ przez KSeF, w miejsce której powstaje ta. "
             "Numer odrzuconej nie wraca do puli — zastępcza dostaje kolejny"
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--potwierdzam-zmiane-daty-sprzedazy",
+        action="store_true",
+        help=(
+            "zastępcza z inną datą sprzedaży niż odrzucona, gdy odrzucona jest ujęta w księgach: "
+            "sprzedaż przechodzi do innego okresu, a program sprawdza zamknięte okresy i wysłany JPK dla obu miesięcy"
         ),
     )
     wystaw_parser.add_argument(

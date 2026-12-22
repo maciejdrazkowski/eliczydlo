@@ -733,6 +733,25 @@ def _ostrzezenie_zapisu_przychodu(dane: DaneFaktury, kpir_wpis_id: int | None) -
     )
 
 
+def _sprawdz_nowy_miesiac_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sprzedazy: date) -> None:
+    """Zmiana daty sprzedaży zastępczej przenosi sprzedaż do miesiąca `data_sprzedazy`: jego KPiR musi być
+    otwarty, a JPK_V7M za ten miesiąc jeszcze niewysłany. Sprawdzane PRZED numerem (reguła 8)."""
+    data_odrzuconej = conn.execute(
+        "SELECT data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
+    ).fetchone()[0]
+    if str(data_odrzuconej) == data_sprzedazy.isoformat():
+        return
+    miesiac = f"{data_sprzedazy:%Y-%m}"
+    kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
+    wyslany = rv_model.jpk_wyslany_za_miesiac(conn, miesiac)
+    if wyslany is not None:
+        raise FakturyError(
+            f"JPK_V7M za {miesiac} jest już wysłany (status {wyslany!r}), a zastępcza z datą sprzedaży "
+            "w tym okresie zmieniłaby wysłany JPK. Program nie koryguje wysłanego JPK_V7M.",
+            kod="faktury.zastepcza_po_wyslanym_jpk",
+        )
+
+
 def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Odmowa PRZED rezerwacją numeru zastępczej, gdy ujęcia odrzuconej (albo którejś z faktur,
     które zastąpiła) nie da się zdjąć: miesiąc jej wpisu KPiR jest zamknięty albo JPK_V7M za okres
@@ -842,6 +861,7 @@ def wystaw_i_zaksieguj(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     seria: Seria = "FV",
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
@@ -867,6 +887,8 @@ def wystaw_i_zaksieguj(
         zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
         if zastepuje_fakture_id is not None:
             _sprawdz_zastapienie_przed_numerem(conn, zastepuje_fakture_id)
+            if potwierdzono_zmiane_daty:
+                _sprawdz_nowy_miesiac_zastepczej(conn, zastepuje_fakture_id, zbuduj_dane("PROBA").data_sprzedazy)
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -878,6 +900,7 @@ def wystaw_i_zaksieguj(
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
             zaliczki_ids=zaliczki_ids,
             http=http,

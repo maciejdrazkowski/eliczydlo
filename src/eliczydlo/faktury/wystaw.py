@@ -220,10 +220,34 @@ def lancuch_odrzuconych(conn: sqlite3.Connection, odrzucona_id: int) -> list[int
     return wynik
 
 
-def sprawdz_date_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sprzedazy: date) -> None:
-    """Zastępcza księguje sprzedaż w okresie sprzedaży odrzuconej: storno zdejmujące jej ujęcie wpada
-    w jej miesiąc, a nowe ujęcie zastępczej w miesiąc `data_sprzedazy`. Inna data to inna sprzedaż, a
-    program nie zgaduje, która jest właściwa, więc odmawia PRZED rezerwacją numeru."""
+def _lancuch_ma_ujecie(conn: sqlite3.Connection, odrzucona_id: int) -> bool:
+    """Czy odrzucona albo któraś z faktur, które zastąpiła, jest ujęta: wpis KPiR, wiersz rejestru VAT
+    albo czynny dekret. Bez ujęcia zmiana daty sprzedaży nie przenosi żadnej sprzedaży między okresami."""
+    for id_faktury in lancuch_odrzuconych(conn, odrzucona_id):
+        ujeta = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?) "
+            "OR EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?) "
+            "OR EXISTS(SELECT 1 FROM dokument AS dok JOIN dekret AS d ON d.dokument_id = dok.id "
+            "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
+            "AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))",
+            (id_faktury, id_faktury, id_faktury),
+        ).fetchone()[0]
+        if ujeta:
+            return True
+    return False
+
+
+def sprawdz_date_zastepczej(
+    conn: sqlite3.Connection,
+    odrzucona_id: int,
+    data_sprzedazy: date,
+    *,
+    potwierdzono_zmiane_daty: bool,
+) -> None:
+    """Zastępcza z inną datą sprzedaży niż odrzucona. Gdy łańcuch ma ujęcie, storno wpada w miesiąc
+    odrzuconej, a nowe ujęcie w miesiąc `data_sprzedazy`, czyli sprzedaż przechodzi między okresami. Taka
+    zmiana wymaga jawnego potwierdzenia (`potwierdzono_zmiane_daty`), a bez niego odmowa idzie PRZED
+    rezerwacją numeru. Bez ujęcia w łańcuchu zmiana daty nie przesuwa żadnego okresu i nie wymaga potwierdzenia."""
     wiersz = conn.execute(
         "SELECT numer, data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
     ).fetchone()
@@ -235,12 +259,17 @@ def sprawdz_date_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sp
             kod="faktury.zastepcza_inna_data_sprzedazy",
         )
     if dzien_odrzuconej != data_sprzedazy.isoformat():
+        if not _lancuch_ma_ujecie(conn, odrzucona_id):
+            return
+        if potwierdzono_zmiane_daty:
+            return
         raise FakturyError(
             f"Data sprzedaży zastępczej ({data_sprzedazy.isoformat()}) różni się od daty sprzedaży "
-            f"faktury odrzuconej {numer} ({dzien_odrzuconej}). Zastępcza księguje sprzedaż w okresie "
-            "odrzuconej, a zdjęcie jej ujęcia nie przenosi sprzedaży między okresami.\n"
-            f"CO ZROBIĆ: wystaw zastępczą z datą sprzedaży {dzien_odrzuconej} (w CLI: --data-sprzedazy "
-            f"{dzien_odrzuconej}).",
+            f"faktury odrzuconej {numer} ({dzien_odrzuconej}), a odrzucona jest ujęta w księgach. Zastępcza "
+            "przeniosłaby sprzedaż do innego okresu, więc wymaga jawnego potwierdzenia.\n"
+            f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
+            f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
+            "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy).",
             kod="faktury.zastepcza_inna_data_sprzedazy",
         )
 
@@ -436,6 +465,7 @@ def wystaw(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     seria: numeracja.Seria = "FV",
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
@@ -535,7 +565,10 @@ def wystaw(
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     if zastepuje_fakture_id is not None:
-        sprawdz_date_zastepczej(conn, zastepuje_fakture_id, probe.data_sprzedazy)
+        sprawdz_date_zastepczej(
+            conn, zastepuje_fakture_id, probe.data_sprzedazy,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+        )
     metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(

@@ -1139,6 +1139,25 @@ def _zadekretuj_fakture(
     return dekret, (rozliczenie.dekret_id,)
 
 
+def _sprawdz_nowy_okres_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sprzedazy: date) -> None:
+    """Zmiana daty sprzedaży zastępczej przenosi dekret do okresu `data_sprzedazy`: ten okres musi być otwarty,
+    a JPK_V7M za jego miesiąc jeszcze niewysłany. Sprawdzane PRZED numerem, bo dekret powstaje już po wysyłce."""
+    data_odrzuconej = conn.execute(
+        "SELECT data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
+    ).fetchone()[0]
+    if str(data_odrzuconej) == data_sprzedazy.isoformat():
+        return
+    ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
+    miesiac = f"{data_sprzedazy:%Y-%m}"
+    wyslany = rv_model.jpk_wyslany_za_miesiac(conn, miesiac)
+    if wyslany is not None:
+        raise KsiegiError(
+            f"JPK_V7M za {miesiac} jest już wysłany (status {wyslany!r}), a zastępcza z datą sprzedaży "
+            "w tym okresie zmieniłaby wysłany JPK. Program nie koryguje wysłanego JPK_V7M.",
+            kod="ksiegi.zastepcza_po_wyslanym_jpk",
+        )
+
+
 def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Odmowa PRZED rezerwacją numeru zastępczej dla odrzuconej i całego łańcucha jej poprzedników
     (`faktury_wystaw.lancuch_odrzuconych`): każdy z nich ma mieć ujęcie, którego nie wolno odkładać."""
@@ -1252,6 +1271,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     konta: Mapping[str, str] | None = None,
@@ -1303,6 +1323,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
         zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
         if zastepuje_fakture_id is not None:
             _sprawdz_zdjecie_ujecia_odrzuconej(conn, zastepuje_fakture_id)
+            if potwierdzono_zmiane_daty:
+                _sprawdz_nowy_okres_zastepczej(conn, zastepuje_fakture_id, zbuduj_dane("PROBA").data_sprzedazy)
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -1314,6 +1336,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             srodowisko=srodowisko,
             potwierdzono_9a=False,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
             zaliczki_ids=zaliczki_ids,
             http=http,

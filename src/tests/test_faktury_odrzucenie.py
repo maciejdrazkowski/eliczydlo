@@ -545,6 +545,63 @@ def test_zastepcza_z_inna_data_sprzedazy_odmawia_przed_numerem(conn, cfg, monkey
     assert "2026-08-25" in str(blad.value), "odmowa ma podać datę, którą trzeba wpisać"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
 
+def _zbuduj_dane_wrzesniowe_jdg(numer: str) -> DaneFaktury:
+    from dataclasses import replace
+
+    return replace(_zbuduj_dane(numer), data_wystawienia=date(2026, 9, 2), data_sprzedazy=date(2026, 9, 2))
+
+
+def test_zastepcza_z_inna_data_po_potwierdzeniu_przenosi_sprzedaz_miedzy_miesiacami(conn, cfg, monkeypatch):
+    """Sprzedaż 25.08.2026, odrzucona offline i ujęta w sierpniu (100,00 zł netto). Zastępcza z datą 2.09.2026
+    po jawnym potwierdzeniu: storno zdejmuje 100,00 zł w sierpniu, zastępcza dodaje 100,00 zł we wrześniu.
+
+    MUTACJA-DOWOD: bez `potwierdzono_zmiane_daty` wywołanie kończy się odmową (jak w teście wyżej)."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
+    )
+
+    miesiace: dict[int, Decimal] = {}
+    for miesiac, kol9 in conn.execute(
+        "SELECT miesiac, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall():
+        miesiace[int(miesiac)] = miesiace.get(int(miesiac), Decimal("0")) + Decimal(str(kol9))
+    assert miesiace == {8: Decimal("0"), 9: Decimal("100.00")}
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+
+def test_zastepcza_z_inna_data_bez_ujecia_nie_wymaga_potwierdzenia(conn, cfg, monkeypatch):
+    """Odrzucona online nie była ujmowana (ani KPiR, ani rejestr, ani dekret), więc zmiana daty nie przenosi
+    żadnej sprzedaży między okresami i zastępcza przechodzi bez potwierdzenia.
+
+    MUTACJA-DOWOD: z warunkiem „bez ujęcia” wymaganym zawsze odmowa wróci i test padnie."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    odrzucona_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (odrzucona_id,))
+    conn.commit()
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    assert zastepcza.wystawienie.faktura_id != odrzucona_id
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+
 def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
     """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
     więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
