@@ -703,16 +703,31 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
 def test_fp_dla_nabywcy_z_zagranicznym_identyfikatorem_przechodzi_do_podsumowania(
     klient, csrf_sesji, ustawienia, forma_prawna
 ):
-    """Art. 106b ust. 5 ustawy o VAT: paragon niesie numer nabywcy (tu identyfikator spoza UE, `nr_id`), więc faktura
-    do paragonu przechodzi do podsumowania. Przed poprawką podsumowanie odmawiało z 400 przed zadaniem."""
+    """Nabywca z identyfikatorem spoza UE (`nr_id`) z FP przechodzi przy stawce 23 %, którą raport kasy niesie.
+    Domyślne `zw` z `_formularz` z FP to odmowa (raport kasy zw nie niesie), więc ten test ustawia 23 %."""
     dane = _formularz(
         csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
-        faktura_do_paragonu="tak",
+        faktura_do_paragonu="tak", tryb_vat="vat", poz_stawka_vat=["23", "23"],
     )
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
 
     assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@JDG
+def test_fp_z_wdt_dla_nabywcy_z_vat_ue_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Raport kasy nie niesie 0 WDT: FP z tą stawką odmawia podsumowanie (400), a kolejka pozostaje pusta."""
+    dane = _formularz(
+        csrf_sesji, tryb_vat="vat", poz_stawka_vat=["0 WDT", "zw"], nabywca_kod_kraju="DE",
+        nabywca_rodzaj_id="vat_ue", vat_ue_posrednik="nie", nabywca_nip="123456789",
+        faktura_do_paragonu="tak",
+    )
+
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 400 and "raport kasy nie niesie takiej sprzedaży" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 

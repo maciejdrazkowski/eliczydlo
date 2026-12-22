@@ -130,6 +130,16 @@ def _dane_korekty(
         raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
 
 
+def _sprawdz_zbuduj(zbuduj_dane: Callable[[str], DaneFaktury]) -> Callable[[str], DaneFaktury]:
+    """Próbna budowa treści PRZED rezerwacją numeru: odmowa `DaneFaktury` (np. FP ze stawką spoza
+    raportu kasy) wraca jako `FakturyError`, a nie jako wyjątek z wnętrza `wystaw`."""
+    try:
+        zbuduj_dane("PROBA")
+    except ValueError as blad:
+        raise FakturyError(str(blad), kod="faktury.korekta_niedozwolona") from blad
+    return zbuduj_dane
+
+
 def przygotuj_korekte_zaliczki(
     korygowana: DaneFaktury,
     *,
@@ -209,7 +219,7 @@ def przygotuj_korekte_zaliczki(
             korekta=korekta,
         )
 
-    return zbuduj_dane
+    return _sprawdz_zbuduj(zbuduj_dane)
 
 
 def przygotuj_korekte(
@@ -286,7 +296,7 @@ def przygotuj_korekte(
             korekta=korekta,
         )
 
-    return zbuduj_dane
+    return _sprawdz_zbuduj(zbuduj_dane)
 
 
 def stan_po_korekcie(

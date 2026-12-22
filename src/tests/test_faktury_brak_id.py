@@ -6,6 +6,8 @@ Reguły sprawdzane obserwowalnym skutkiem:
 - faktura do paragonu (FP) jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE (art. 106b ust. 5
   ustawy o VAT: paragon niesie numer nabywcy), a także dla konsumenta (`brak_id`); FP nie jest odmawiana wg rodzaju
   identyfikatora, bo program nie sprawdza paragonu, tylko przyjmuje oznaczenie FP;
+- FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %); inna stawka to odmowa przed numerem, bo jej kwota
+  nie trafiłaby do deklaracji;
 - formularz zamienia pusty NIP przy `brak_id` na pusty napis, a NIP przy `brak_id`
   i brak NIP przy `nip` to odmowa, nie wartość domyślna."""
 
@@ -33,18 +35,18 @@ _WYTWORZENIE = date(2026, 8, 25)
 _SPRZEDAWCA = Podmiot(nip="1122003017", nazwa="Jan Kowalski", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa")
 
 
-def _pozycja() -> PozycjaFaktury:
+def _pozycja(stawka: str = "23") -> PozycjaFaktury:
     return PozycjaFaktury(
         nazwa="Usługa",
         ilosc=Decimal("1"),
         jm="szt",
         cena_netto=Decimal("100.00"),
-        stawka_vat="23",
+        stawka_vat=stawka,
     )
 
 
 def _dane(nabywca: Podmiot, **nadpisania: Any) -> DaneFaktury:
-    return DaneFaktury(
+    domyslne: dict[str, Any] = dict(
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -53,8 +55,8 @@ def _dane(nabywca: Podmiot, **nadpisania: Any) -> DaneFaktury:
         nabywca=nabywca,
         tryb_vat="vat",
         pozycje=(_pozycja(),),
-        **nadpisania,
     )
+    return DaneFaktury(**(domyslne | nadpisania))
 
 
 _BEZ_ID = Podmiot(nip="", nazwa="Anna Nowak", adres_l1="ul. Lipowa 2", adres_l2="00-002 Kraków", rodzaj_id="brak_id")
@@ -221,3 +223,64 @@ def test_formularz_fp_jako_napis_to_odmowa():
             _pozycje(),
             rok_rozpoczecia_dzialalnosci=2026,
         )
+
+
+_NABYWCA_PL = Podmiot(nip="1111111111", nazwa="Anna Nowak", adres_l1="ul. X 1", adres_l2="00-000 X")
+
+
+@pytest.mark.parametrize(
+    ("stawka", "nabywca", "nadpisania"),
+    [
+        (
+            "0 WDT",
+            Podmiot(nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"),
+            {},
+        ),
+        (
+            "np II",
+            Podmiot(nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"),
+            {},
+        ),
+        (
+            "0 EX",
+            Podmiot(nip="123456789", nazwa="Muster Inc", adres_l1="Main St 1", adres_l2="New York", kod_kraju="US", rodzaj_id="nr_id"),
+            {},
+        ),
+        (
+            "np I",
+            Podmiot(nip="123456789", nazwa="Muster Inc", adres_l1="Main St 1", adres_l2="New York", kod_kraju="US", rodzaj_id="nr_id"),
+            {"nabywca_rozlicza_podatek": True},
+        ),
+        ("0", _NABYWCA_PL, {}),
+        ("zw", _NABYWCA_PL, {"tryb_vat": "zwolniony_113"}),
+    ],
+)
+def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabywca, nadpisania):
+    """Raport kasy przyjmuje tylko 23, 8 i 5 %. Wiersz FP nie wchodzi do sum deklaracji, więc stawka spoza raportu
+    zgubiłaby kwotę. Odmowa dotyczy każdego nabywcy, nie tylko konsumenta czy VAT UE."""
+    with pytest.raises(ValueError, match="raport kasy nie niesie takiej sprzedaży"):
+        _dane(nabywca, faktura_do_paragonu=True, pozycje=(_pozycja(stawka),), **nadpisania)
+
+
+def test_formularz_fp_z_wdt_to_odmowa_przed_numerem():
+    pola = _pola(
+        nabywca_rodzaj_id="vat_ue", nabywca_nip="123456789", nabywca_kod_kraju="DE",
+        faktura_do_paragonu=True, vat_ue_posrednik="nie",
+    )
+    pozycje = pozycje_z_wierszy(
+        (WierszPozycji(nazwa="Towar", ilosc="1", jm="szt", cena_netto="1000", stawka_vat="0 WDT"),)
+    )
+
+    # Odmowa pada już w `przygotuj_dane_faktury`, więc nie powstaje funkcja, która dostałaby numer.
+    with pytest.raises(BladFormularzaFakturyError, match="raport kasy nie niesie takiej sprzedaży"):
+        przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=2026)
+
+
+def test_formularz_fp_dla_nabywcy_spoza_ue_z_identyfikatorem_przechodzi():
+    zbuduj = przygotuj_dane_faktury(
+        _pola(nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US", faktura_do_paragonu=True),
+        _pozycje(),
+        rok_rozpoczecia_dzialalnosci=2026,
+    )
+
+    assert zbuduj("FV/2026/2").faktura_do_paragonu is True

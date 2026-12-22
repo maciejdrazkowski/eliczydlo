@@ -52,6 +52,17 @@ def _rejestrator(zapytania: list[str]):
     return obsluga
 
 
+def _zbuduj_fp(numer: str) -> DaneFaktury:
+    """Faktura do paragonu w stawce 23 %: raport kasy niesie tylko 23, 8 i 5 %, więc FP ze `zw` to odmowa."""
+    baza = _zbuduj_dane(numer)
+    return replace(
+        baza,
+        faktura_do_paragonu=True,
+        tryb_vat="vat",
+        pozycje=tuple(replace(p, stawka_vat="23") for p in baza.pozycje),
+    )
+
+
 def _na_daty(sprzedaz: date, wystawienie: date):
     def zbuduj(numer: str) -> DaneFaktury:
         return replace(_zbuduj_dane(numer), data_sprzedazy=sprzedaz, data_wystawienia=wystawienie)
@@ -175,7 +186,7 @@ def test_korekta_zaliczki_nie_trafia_na_liste_niezaksiegowanych(conn, cfg, konte
 def test_faktura_do_paragonu_nie_idzie_do_kpir_ani_na_liste(conn, cfg, kontekst):
     """FP 1234,56 zł netto: przychód jest już w raporcie kasy (§ 12 ust. 3 rozporządzenia o KPiR),
     więc zero wpisów KPiR, wiersz rejestru VAT jest, a lista braków pusta."""
-    zbuduj = lambda numer: replace(_zbuduj_dane(numer), faktura_do_paragonu=True)  # noqa: E731
+    zbuduj = _zbuduj_fp
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
@@ -202,7 +213,7 @@ def test_faktura_do_paragonu_nie_idzie_do_kpir_ani_na_liste(conn, cfg, kontekst)
 
 
 def test_korekta_faktury_do_paragonu_tez_bez_kpir(conn, cfg, kontekst):
-    zbuduj = lambda numer: replace(_zbuduj_dane(numer), faktura_do_paragonu=True)  # noqa: E731
+    zbuduj = _zbuduj_fp
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
         fp = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,

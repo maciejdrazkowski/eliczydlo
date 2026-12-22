@@ -62,6 +62,9 @@ RodzajKorygowanej = Literal["VAT", "ZAL", "ROZ"]
 #: więc są jedynymi dopuszczonymi w fakturze w walucie obcej.
 STAWKI_ZAGRANICZNE: tuple[str, ...] = ("0 WDT", "0 EX", "np I", "np II")
 STAWKI_DOPUSZCZONE = ("23", "8", "5", "0", "zw", *STAWKI_ZAGRANICZNE)
+#: Stawki, które niesie raport kasy RO (`rejestr_vat.raport_kasy`). Faktura do paragonu z inną stawką
+#: nie ma w raporcie swojej sprzedaży, a jej wiersz nie wchodzi do sum deklaracji, więc kwota by zginęła.
+STAWKI_RAPORTU_KASY: tuple[str, ...] = ("23", "8", "5")
 
 #: Stawki, których procent czyta się z rejestru reguł na dzień (art. 146ef ust. 1
 #: ustawy o VAT): kod stawki -> klucz rejestru. Stawki bez klucza nie mają wartości
@@ -751,7 +754,8 @@ class DaneFaktury:
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
     #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
-    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza.
+    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza. Stawka tylko z
+    #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %); inna to odmowa w `_sprawdz_fakture_do_paragonu`.
     faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:
@@ -768,6 +772,7 @@ class DaneFaktury:
             )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
+        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -1058,6 +1063,19 @@ class DaneFaktury:
                 "Stawka np II (art. 100 ust. 1 pkt 4 ustawy o VAT) dotyczy usług na rzecz "
                 "podatnika z numerem VAT UE z innego państwa członkowskiego. Dla pozostałych "
                 "nabywców zagranicznych właściwa jest np I."
+            )
+
+    def _sprawdz_fakture_do_paragonu(self) -> None:
+        # Wiersz FP nie wchodzi do sum deklaracji (`jpk.dane`), a kwotę niesie tylko raport kasy,
+        # który przyjmuje `STAWKI_RAPORTU_KASY`. Inna stawka zgubiłaby sprzedaż w obu miejscach.
+        if not self.faktura_do_paragonu:
+            return
+        zle = sorted({p.stawka_vat for p in self.pozycje} - set(STAWKI_RAPORTU_KASY))
+        if zle:
+            raise ValueError(
+                f"Faktura do paragonu ze stawką {', '.join(zle)}: raport kasy nie niesie takiej sprzedaży "
+                f"(przyjmuje stawki {', '.join(STAWKI_RAPORTU_KASY)} %), więc jej kwota nie trafi do deklaracji "
+                "JPK_V7M. Odznacz fakturę do paragonu (FP) i wystaw zwykłą fakturę."
             )
 
     def _netto_w_zlotych(self, kurs: KursNbp | None) -> dict[str, Decimal]:
