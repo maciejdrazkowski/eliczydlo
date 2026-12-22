@@ -2185,3 +2185,19 @@ def test_ustanie_wylaczenia_zapisuje_wdt_z_obowiazkiem_i_drugie_ustanie_odmawia(
     )
     assert drugie.status_code == 400, drugie.text
     assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_przemieszczenie") == 2
+
+
+@JDG
+def test_podwojne_wyslanie_tych_samych_danych_zapisuje_raz(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Podwójne kliknięcie: ten sam formularz z tym samym tokenem i tymi samymi danymi. Drugie wysłanie to powtórka
+    wyniku pierwszego, nie drugi wpis. Ręcznie: jedna faktura 100,00 EUR, koszt 431,00 zł, jeden wiersz."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+
+    pierwszy = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+    drugi = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
