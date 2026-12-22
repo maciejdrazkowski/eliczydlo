@@ -65,4 +65,5 @@ def test_odrzucone_potwierdzenie_nie_emituje_sygnalu(qtbot, monkeypatch):
 def test_przycisk_korekty_jest_na_pasku(qtbot):
     ekran = _ekran(qtbot)
     assert ekran._przycisk_korekta_vat.text().startswith("Korekta VAT po utracie zwolnienia")
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc" in ekran._przycisk_korekta_vat.toolTip()
     assert ekran._przycisk_korekta_vat.isEnabled() is True

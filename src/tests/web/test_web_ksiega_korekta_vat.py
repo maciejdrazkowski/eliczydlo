@@ -22,6 +22,7 @@ def test_korekta_vat_bez_utraty_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustaw
     strona = klient.get("/ksiega?rok=2026")
     assert strona.status_code == 200
     assert "Korekta VAT po utracie zwolnienia" in strona.text
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc" in strona.text
 
     odp = klient.post(
         "/ksiega/korekta-vat",
