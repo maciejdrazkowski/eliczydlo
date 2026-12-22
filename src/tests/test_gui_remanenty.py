@@ -312,12 +312,17 @@ def test_stan5_blad_po_udanym_pokazie_nie_zostawia_widoku_sprzed_bledu(
     pierwszego, udanego biegu nie mogą zostać na ekranie — właściciel nie
     ma jak poznać, że „45000,00 zł" jest sprzed błędu.
 
+    Zlecenie idzie tu bez `_pokaz` (ten czyści stan przed wysłaniem), więc
+    stan sprzed błędu zdejmuje tylko `_blad`. Zasłona jest pokazana jak w
+    `_pokaz`, żeby było widać, czy `_blad` ją zdejmuje.
+
     MUTACJA-DOWOD: usunięcie z `_blad` czyszczenia stanu (linie
     `self._dane = None`, `setRowCount(0)`, oba `_tekst_kafla("", 0)`)
-    zostawia widoczne 45000,00 zł i jeden wiersz tabeli — asercje niżej
-    sprawdzają OBIE rzeczy naraz: że stanu sprzed błędu nie ma i że na
-    jego miejscu stoi zdanie nazywające błąd (samo wyczyszczenie
-    czytałoby się jak stan 3, czyli „brak remanentu")."""
+    zostawia widoczne 45000,00 zł i jeden wiersz tabeli. Usunięcie
+    `self._ustaw_zajety(False)` z `_blad` zostawia zasłonę i wyłączone
+    „Pokaż". Asercje niżej sprawdzają OBIE rzeczy naraz: że stanu sprzed
+    błędu nie ma i że na jego miejscu stoi zdanie nazywające błąd (samo
+    wyczyszczenie czytałoby się jak stan 3, czyli „brak remanentu")."""
     cfg, watek, _ = _uruchom_watek(
         qtbot,
         pomost_zadan,
@@ -337,7 +342,10 @@ def test_stan5_blad_po_udanym_pokazie_nie_zostawia_widoku_sprzed_bledu(
 
         monkeypatch.setattr(polecenia, "pobierz_remanenty_roku", _wybuchnij)
 
-        ekran._pokaz()
+        ekran._ustaw_zajety(True)
+        ekran._kontekst.wyslij(
+            ekran._watek, ekran_remanenty._POL_LISTA, polecenia.pobierz_remanenty_roku, ekran._rok()
+        )
         qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
 
         assert ekran._dane is None
@@ -351,6 +359,7 @@ def test_stan5_blad_po_udanym_pokazie_nie_zostawia_widoku_sprzed_bledu(
         assert ekran._panel_informacje.text() == ekran_remanenty._ZACHETA_PANELU
         assert not ekran._przycisk_nowy_poczatkowy.isEnabled()
         assert not ekran._przycisk_eksportuj.isEnabled()
+        assert ekran._przycisk_pokaz.isEnabled(), "Po błędzie „Pokaż” ma być znów dostępny, zasłona zdjęta."
     finally:
         watek.zatrzymaj()
         watek.wait()
