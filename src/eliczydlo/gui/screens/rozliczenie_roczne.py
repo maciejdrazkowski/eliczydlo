@@ -54,7 +54,7 @@ wyłącznie z «Zamknięć», które jako jedyne mają dziś ten dialog. Jeżeli
 z dwóch, dialog trzeba wyciągnąć ze `screens/zamkniecia.py` do wspólnego
 modułu (jedna implementacja, dwa wejścia).
 
-## Załącznik dodany tym ekranem wraca na listę roku
+## Załącznik roczny: data dokumentu z ekranu
 
 Ekran pyta o datę dokumentu, a `polecenia.zarejestruj_zalacznik_roczny` kopiuje
 plik do katalogu roku i rejestruje go z tą `data_dokumentu`. Data spoza roku
@@ -130,11 +130,11 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
-    QInputDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -856,15 +856,22 @@ class EkranRozliczenieRoczne(QWidget):
         if not sciezka:
             return
         # Data dokumentu wyznacza rok, w którym załącznik trafia na listę. Program jej nie zgaduje:
-        # pyta, a anulowanie albo pusta odpowiedź to brak zapisu.
+        # pyta, anulowanie to brak zapisu, a pusta odpowiedź to komunikat „Uzupełnij” bez zapisu.
         data, ok = QInputDialog.getText(
             self,
             f"Data dokumentu załącznika rocznego {dane.rok}",
             f"Data dokumentu (RRRR-MM-DD, w roku {dane.rok}):",
         )
-        if not ok or not data.strip():
+        if not ok:
             return
         data = data.strip()
+        if not data:
+            QMessageBox.warning(
+                self,
+                f"Załącznik roczny {dane.rok}",
+                f"Uzupełnij: data dokumentu RRRR-MM-DD, w roku {dane.rok}. Bez niej załącznik nie trafi do listy roku.",
+            )
+            return
         # Bez potwierdzenia: rejestracja pliku
         # jest odwracalna w tym sensie, że niczego nie zmienia w księdze,
         # a właściciel właśnie wskazał ten plik w oknie wyboru — drugie

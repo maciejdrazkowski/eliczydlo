@@ -134,6 +134,7 @@ def test_dokument_wchodzi_do_jpk_jako_wew_bez_ksef(cfg, conn):
 
 def test_prezent_15_zl_poza_ewidencja_daje_zero(cfg, conn):
     wynik = _zapisz(
+        cfg,
         conn,
         rodzaj="prezent",
         wartosc="15,00",

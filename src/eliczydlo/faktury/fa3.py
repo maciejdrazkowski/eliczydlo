@@ -243,7 +243,13 @@ def buduj_fa3(dane: DaneFaktury, data_wytworzenia: datetime | date | None = None
     _el(fa, "P_1", dane.data_wystawienia.isoformat())
     _el(fa, "P_1M", dane.miejsce_wystawienia)
     _el(fa, "P_2", dane.numer)
-    if dane.data_sprzedazy != dane.data_wystawienia:
+    if dane.okres_od is not None and dane.okres_do is not None:
+        # Okres rozliczeniowy (art. 106i ust. 8) podany przez wystawiającego, bez wyprowadzania z daty sprzedaży.
+        # Zastępuje `P_6`: schemat FA(3) nie łączy `OkresFa/P_6_Od` z `P_6`, więc P_6 nie idzie.
+        okres = etree.SubElement(fa, "OkresFa")
+        _el(okres, "P_6_Od", dane.okres_od.isoformat())
+        _el(okres, "P_6_Do", dane.okres_do.isoformat())
+    elif dane.data_sprzedazy != dane.data_wystawienia:
         _el(fa, "P_6", dane.data_sprzedazy.isoformat())
 
     # Grupy P_13_x/P_14_x to w schemie FA(3) `xsd:sequence` o STAŁEJ

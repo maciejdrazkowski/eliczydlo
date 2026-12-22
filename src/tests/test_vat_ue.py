@@ -844,3 +844,14 @@ def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza
     assert len(zapisane) == 1
     skrot_w_wierszu = conn.execute("SELECT sha256 FROM vat_ue_informacja").fetchone()[0]
     assert hashlib.sha256(zapisane[0].read_bytes()).hexdigest() == skrot_w_wierszu
+
+
+def test_odrzucona_w_dosylce_wdt_nie_wchodzi_do_informacji_vat_ue(cfg_i_baza):
+    # WDT 1000 zł z dowodem wywozu w okresie 2026-09. KSeF odrzuca fakturę w dosyłce, więc status to 'odrzucona',
+    # a wiersz rejestru zostaje do zastępczej. Ręcznie: informacja za wrzesień nie może wykazać 1000 zł.
+    _cfg, conn = cfg_i_baza
+    faktura_id = _faktura(conn, 9, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}

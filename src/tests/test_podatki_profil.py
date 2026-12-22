@@ -90,7 +90,7 @@ def test_zaplanuj_zmiane_domyka_poprzedni_dniem_wczesniejszym(tmp_path, conn):
 
     nowy_id = profil.zaplanuj_zmiane(
         conn,
-        obowiazuje_od=date(2026, 7, 1),
+        obowiazuje_od=date(2027, 1, 1),
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -103,9 +103,27 @@ def test_zaplanuj_zmiane_domyka_poprzedni_dniem_wczesniejszym(tmp_path, conn):
     assert len(wszystkie) == 2
     stary = next(p for p in wszystkie if p.id != nowy_id)
     nowy = next(p for p in wszystkie if p.id == nowy_id)
-    assert stary.obowiazuje_do == date(2026, 6, 30)
+    assert stary.obowiazuje_do == date(2026, 12, 31)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
+
+
+@pytest.mark.parametrize(("poprzednia", "nowa"), [("liniowy", "skala"), ("skala", "liniowy")])
+def test_zaplanuj_zmiane_miedzy_liniowym_a_skala_w_srodku_roku_odmawia(tmp_path, conn, poprzednia, nowa):
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, forma_opodatkowania=poprzednia)
+
+    with pytest.raises(NieprawidloweDaneError, match="tylko od 1 stycznia"):
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania=nowa,
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="US",
+            adres_urzedu="X",
+        )
+    assert [p.forma_opodatkowania for p in profil.lista(conn)] == [poprzednia]
 
 
 def test_zaplanuj_zmiane_bez_odpowiedzi_zostawia_sposob_wplat_i_posrednika(conn):
@@ -167,15 +185,17 @@ def test_popraw_zmienia_forme_w_miejscu_bez_nowego_wiersza(conn):
     assert profil.obowiazujacy(conn, date(2026, 6, 1)).forma_opodatkowania == "skala"
 
 
-def test_popraw_odmawia_gdy_za_miesiac_okresu_zlozono_jpk(conn):
+def test_popraw_samej_formy_nie_blokuje_zlozonego_jpk(conn):
+    # Forma liniowy i skala nie wchodzi do JPK_V7 (art. 9a PIT), więc złożony JPK za marzec nie blokuje zmiany formy.
     pid = _zapisz(conn, forma_opodatkowania="liniowy")
     zlozenia_model.zapisz(
         conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
     )
 
-    with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
-        profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
-    assert profil.lista(conn)[0].forma_opodatkowania == "liniowy"
+    przed, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
+
+    assert (przed.forma_opodatkowania, po.forma_opodatkowania) == ("liniowy", "skala")
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "skala", "1435")]
 
 
 def test_popraw_nie_liczy_odrzuconego_ani_zlozenia_sprzed_profilu(conn):
@@ -404,3 +424,477 @@ def test_popraw_nie_zmienia_zapisanej_metody_kasowej(conn):
 
     _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **kwartalny)
     assert po.metoda_kasowa is True
+
+
+# --- zmiana formy, jedna forma w roku i powrót na miesięczne (uwagi 4, 6 i 8) ---
+
+#: Dane zmiany takie jak w `_zapisz` (domyślne), żeby zmiana dotyczyła tylko tego, co jawnie podano.
+_ZMIANA = dict(
+    status_vat="czynny",
+    czestotliwosc_jpk="miesieczna",
+    kod_urzedu_skarbowego="1435",
+    nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+    adres_urzedu="ul. Marszałkowska 100/102",
+)
+
+
+def _wiersze(conn) -> list[tuple]:
+    """Stan tabeli profili: id, początek, koniec, forma i kod urzędu. Asercje idą po wierszach w bazie."""
+    return [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT id, obowiazuje_od, obowiazuje_do, forma_opodatkowania, kod_urzedu_skarbowego "
+            "FROM profil_podatkowy ORDER BY obowiazuje_od"
+        ).fetchall()
+    ]
+
+
+def test_popraw_zmiany_urzedu_z_zlozonym_jpk_odmawia_bez_zapisu(conn):
+    # Urząd wchodzi do JPK, więc zmiana urzędu razem z formą za okres ze złożonym JPK jest odmową. Wiersz zostaje.
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
+        profil.popraw(
+            conn, profil_id=pid, forma_opodatkowania="skala", **{**_KOREKTA, "kod_urzedu_skarbowego": "2213"}
+        )
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_zaplanuj_od_stycznia_dzieli_profil_i_zmienia_forme_calego_roku(conn):
+    # Profil z poprzedniego roku (do 28.02) oddaje 1.01 swój ogon nowemu profilowi, a profil od 1.03 dostaje formę
+    # skali z zachowaniem swojego urzędu i dat. Ręcznie: rok 2026 ma dwa profile skali, rok 2025 zostaje liniowy.
+    z = _zapisz(conn, obowiazuje_od=date(2025, 11, 1), obowiazuje_do=date(2026, 2, 28))
+    p2 = _zapisz(
+        conn, obowiazuje_od=date(2026, 3, 1), kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Kraków", adres_urzedu="ul. Testowa 1",
+    )
+
+    nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert _wiersze(conn) == [
+        (z, "2025-11-01", "2025-12-31", "liniowy", "1435"),
+        (nowy, "2026-01-01", "2026-02-28", "skala", "1435"),
+        (p2, "2026-03-01", None, "skala", "2213"),
+    ]
+
+
+def test_zaplanuj_od_stycznia_odmawia_gdy_zeznanie_roczne_zlozone_bez_zapisu(conn):
+    z = _zapisz(conn, obowiazuje_od=date(2025, 11, 1), obowiazuje_do=date(2026, 2, 28))
+    p2 = _zapisz(conn, obowiazuje_od=date(2026, 3, 1), kod_urzedu_skarbowego="2213")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2027-04-30", status="przyjete", okres="2026"
+    )
+
+    with pytest.raises(PodatkiError, match="PIT-36L za 2026"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+    assert _wiersze(conn) == [
+        (z, "2025-11-01", "2026-02-28", "liniowy", "1435"),
+        (p2, "2026-03-01", None, "liniowy", "2213"),
+    ]
+
+
+def test_zaplanuj_od_stycznia_przed_profilem_roku_dzieli_rok(conn):
+    # Brak profilu obejmującego 1.01: nowy profil kończy się dniem przed profilem od 1.03, a ten dostaje skalę.
+    p1 = _zapisz(conn, obowiazuje_od=date(2026, 3, 1))
+
+    nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert _wiersze(conn) == [
+        (nowy, "2026-01-01", "2026-02-28", "skala", "1435"),
+        (p1, "2026-03-01", None, "skala", "1435"),
+    ]
+
+
+def test_zaplanuj_od_stycznia_naprawia_rok_z_mieszana_forma(conn):
+    # Trzy profile roku 2026: liniowy, ryczałt, liniowy. Korekta jednego profilu nie da jednej formy, więc odmawia,
+    # a zaplanowana zmiana od 1 stycznia (z danymi pierwszego profilu) zmienia formę całego roku.
+    p1 = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
+    p2 = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), obowiazuje_do=date(2026, 7, 31), forma_opodatkowania="ryczalt")
+    p3 = _zapisz(conn, obowiazuje_od=date(2026, 8, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="dwie formy PIT"):
+        profil.popraw(conn, profil_id=p3, forma_opodatkowania="skala", **_KOREKTA)
+    assert [w[3] for w in _wiersze(conn)] == ["liniowy", "ryczalt", "liniowy"]
+
+    nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert nowy == p1
+    assert _wiersze(conn) == [
+        (p1, "2026-01-01", "2026-06-30", "skala", "1435"),
+        (p2, "2026-07-01", "2026-07-31", "ryczalt", "1435"),
+        (p3, "2026-08-01", None, "skala", "1435"),
+    ]
+
+
+def test_zaplanuj_skale_obok_liniowego_w_tym_samym_roku_odmawia_bez_zapisu(conn):
+    liniowy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
+    ryczalt = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="ryczalt")
+
+    with pytest.raises(NieprawidloweDaneError, match="dwie formy PIT") as blad:
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 8, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert "--od 2026-01-01 --forma-opodatkowania skala" in str(blad.value)
+    assert _wiersze(conn) == [
+        (liniowy, "2026-01-01", "2026-06-30", "liniowy", "1435"),
+        (ryczalt, "2026-07-01", None, "ryczalt", "1435"),
+    ]
+
+
+def test_popraw_powrotu_na_miesieczne_przed_4_kwartalami_odmawia_bez_zapisu(conn):
+    # Seria kwartalna zaczyna się 1.07.2025 (dwa kwartały do 31.12.2025), więc art. 99 ust. 4 ustawy o VAT kończy
+    # cztery kwartały 30.06.2026. Profil od 1.01.2026 wraca na miesięczne najwcześniej 1.07.2026.
+    pierwszy = _zapisz(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2026-07-01"):
+        profil.popraw(
+            conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"}
+        )
+    assert _wiersze(conn) == [
+        (pierwszy, "2025-07-01", "2025-12-31", "liniowy", "1435"),
+        (pid, "2026-01-01", None, "liniowy", "1435"),
+    ]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna", "kwartalna"]
+
+
+def test_popraw_pierwszego_profilu_kwartalnego_na_miesieczny_przechodzi(conn):
+    # Pierwszy profil nie ma kwartalnego przed sobą i nie ma złożonego JPK_V7K, więc nie ma czterech kwartałów do
+    # odczekania.
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    _, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"}
+    )
+
+    assert (po.id, po.czestotliwosc_jpk) == (pid, "miesieczna")
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_popraw_pierwszego_profilu_kwartalnego_po_zlozonym_jpk_v7k_odmawia_bez_zapisu(conn):
+    # Za kwartał tego profilu złożono JPK_V7K, więc powrót na miesięczne wymaga czterech kwartałów nawet bez serii.
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2027-01-01"):
+        profil.popraw(
+            conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"}
+        )
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
+
+
+def test_popraw_powrotu_z_podstawa_obowiazkowa_nie_czeka_na_4_kwartaly(conn):
+    # Ta sama seria co wyżej: przejście z progu załącznika nr 15 (art. 99 ust. 3c) wchodzi bez względu na liczbę kwartałów.
+    _zapisz(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    _, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania="liniowy", podstawa_przejscia="prog_zal15",
+        **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"},
+    )
+
+    assert (po.id, po.czestotliwosc_jpk) == (pid, "miesieczna")
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
+
+
+def test_zaplanuj_od_stycznia_koryguje_pierwszy_profil_kwartalny_na_miesieczny(conn):
+    # Profil od 1.01 bez wcześniejszej serii jest pierwszym profilem: zmiana od tego dnia poprawia go w miejscu.
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    nowy_id = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+
+    assert nowy_id == pid
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna"]
+
+
+def test_zaplanuj_od_stycznia_powrot_przed_4_kwartalami_odmawia_bez_zapisu(conn):
+    _zapisz(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2026-07-01"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna", "kwartalna"]
+
+
+def test_zaplanuj_od_stycznia_powrot_z_podstawa_obowiazkowa_przechodzi(conn):
+    _zapisz(
+        conn, obowiazuje_od=date(2025, 7, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    nowy_id = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", podstawa_przejscia="import_33a", **_ZMIANA
+    )
+
+    assert nowy_id == pid
+    assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna", "kwartalna"]
+
+
+def test_obowiazkowe_przejscie_od_lipca_przy_v7k_za_lipiec_przechodzi_z_ostrzezeniem(conn):
+    # JPK_V7K za lipiec złożono przed przejściem od 1.07 z podstawą progu załącznika nr 15. Art. 99 ust. 3c pkt 1
+    # rozlicza lipiec miesięcznie, więc zmiana przechodzi, a wynik ostrzega, że za ten kwartał trzeba złożyć JPK_V7M.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2026-08-25", status="przyjete", okres="2026-07"
+    )
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy", podstawa_przejscia="prog_zal15", **_ZMIANA
+    )
+
+    assert _wiersze(conn) == [
+        (pierwszy, "2026-01-01", "2026-06-30", "liniowy", "1435"),
+        (nowy, "2026-07-01", None, "liniowy", "1435"),
+    ]
+    (ostrzezenie,) = profil.ostrzezenia_przejscia_v7k(conn, dzien=date(2026, 7, 1), podstawa="prog_zal15")
+    assert "JPK_V7M" in ostrzezenie and "2026-07" in ostrzezenie
+    assert profil.ostrzezenia_przejscia_v7k(conn, dzien=date(2026, 7, 1), podstawa="dobrowolny") == ()
+
+
+def test_obowiazkowe_przejscie_od_lipca_bez_podstawy_odmawia_przy_v7k_za_lipiec(conn):
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2026-08-25", status="przyjete", okres="2026-07"
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2027-01-01"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+    assert _wiersze(conn) == [(pierwszy, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_zaplanuj_zmiane_bierze_nip_metode_i_wylaczenia_z_poprzedniego_profilu(conn):
+    # Brak wartości znaczy „bez zmian”: nowy profil dziedziczy NIP, metodę kasową i odpowiedź o wyłączeniach.
+    _zapisz(
+        conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=True,
+        nip_urzedu="1234567890", wylaczenia_art113=("akcyza",),
+    )
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy", **{**_ZMIANA, "czestotliwosc_jpk": "kwartalna"}
+    )
+
+    nowy_profil = next(p for p in profil.lista(conn) if p.id == nowy)
+    assert (nowy_profil.nip_urzedu, nowy_profil.wylaczenia_art113, nowy_profil.metoda_kasowa) == (
+        "1234567890", ("akcyza",), True,
+    )
+
+
+def test_zaplanuj_od_stycznia_zmiana_samej_formy_przy_zlozonym_jpk_zachowuje_nip(conn):
+    # Forma nie wchodzi do JPK_V7. Dziedziczony NIP nie zmienia danych urzędu w pliku, więc złożony JPK nie blokuje.
+    pid = _zapisz(conn, nip_urzedu="1234567890")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    nowy = profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert nowy == pid
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "skala", "1435")]
+    assert profil.lista(conn)[0].nip_urzedu == "1234567890"
+
+
+def test_zaplanuj_zmiane_wyczyszczenia_kasuja_nip_i_wylaczenia_tylko_flaga(conn):
+    pid = _zapisz(conn, nip_urzedu="1234567890", wylaczenia_art113=("akcyza",))
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy",
+        wyczysc_nip=True, wyczysc_wylaczenia_art113=True, **_ZMIANA,
+    )
+
+    nowy_profil = next(p for p in profil.lista(conn) if p.id == nowy)
+    assert (nowy_profil.nip_urzedu, nowy_profil.wylaczenia_art113) == (None, None)
+    stary = next(p for p in profil.lista(conn) if p.id == pid)
+    assert (stary.obowiazuje_do, stary.nip_urzedu) == (date(2026, 6, 30), "1234567890")
+
+
+def test_zaplanuj_zmiane_nip_albo_wylaczenia_razem_z_flaga_odmawia_bez_zapisu(conn):
+    pid = _zapisz(conn, nip_urzedu="1234567890", wylaczenia_art113=("akcyza",))
+
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz jedno"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy",
+            nip_urzedu="9999999999", wyczysc_nip=True, **_ZMIANA,
+        )
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz jedno"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="liniowy",
+            wylaczenia_art113=("budynki",), wyczysc_wylaczenia_art113=True, **_ZMIANA,
+        )
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_zaplanuj_od_stycznia_zmieniony_profil_siegajacy_do_2027_z_inna_forma_odmawia(conn):
+    # Zmieniany profil 2026 sięga do 30.06.2027, a od 1.07.2027 jest profil liniowy. Zmiana na skalę dotyka roku 2027,
+    # który miałby dwie formy, więc odmowa bez zapisu.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2027, 6, 30))
+    drugi = _zapisz(conn, obowiazuje_od=date(2027, 7, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="Rok 2027 miałby dwie formy PIT"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="skala", **_ZMIANA)
+
+    assert _wiersze(conn) == [
+        (pierwszy, "2026-01-01", "2027-06-30", "liniowy", "1435"),
+        (drugi, "2027-07-01", None, "liniowy", "1435"),
+    ]
+
+
+def test_zaplanuj_od_stycznia_na_ryczalt_obok_innego_profilu_roku_odmawia_z_lista(conn):
+    # Od 1.01 forma obejmuje cały rok. Profil z drugiej połowy roku ma inną formę, więc odmowa go wymienia i nic nie
+    # zapisuje.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
+    drugi = _zapisz(conn, obowiazuje_od=date(2026, 7, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="Do zmiany w tym roku") as blad:
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="ryczalt", **_ZMIANA)
+
+    assert f"profil nr {drugi} od 2026-07-01 bez końca" in str(blad.value)
+    assert _wiersze(conn) == [
+        (pierwszy, "2026-01-01", "2026-06-30", "liniowy", "1435"),
+        (drugi, "2026-07-01", None, "liniowy", "1435"),
+    ]
+
+
+def test_zaplanuj_od_stycznia_z_ryczaltu_przy_drugim_ryczalcie_roku_odmawia_bez_zapisu(conn):
+    # Z ryczałtu na liniowy od 1.01: drugi profil roku też jest ryczałtem, więc rok wyszedłby z dwiema formami.
+    pierwszy = _zapisz(
+        conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), forma_opodatkowania="ryczalt",
+    )
+    drugi = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="ryczalt")
+
+    with pytest.raises(NieprawidloweDaneError, match="Do zmiany w tym roku") as blad:
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+
+    assert f"profil nr {drugi} od 2026-07-01" in str(blad.value)
+    assert [(w[0], w[3]) for w in _wiersze(conn)] == [(pierwszy, "ryczalt"), (drugi, "ryczalt")]
+
+
+def test_popraw_ryczaltu_na_liniowy_przy_zlozonym_jpk_przechodzi_i_dopasowuje_wplaty(conn):
+    # JPK nie wchodzi do formy, więc korekta przechodzi. Sposób wpłat ryczałtu wraca do miesięcznego, bo nie ma ryczałtu.
+    pid = _zapisz(conn, forma_opodatkowania="ryczalt", wplaty_ryczaltu="kwartalna")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **_KOREKTA)
+
+    assert (po.forma_opodatkowania, po.wplaty_ryczaltu, po.zaliczki_sposob) == ("liniowy", "miesieczna", None)
+    assert _wiersze(conn) == [(pid, "2026-01-01", None, "liniowy", "1435")]
+
+
+def test_popraw_ryczaltu_na_liniowy_przy_zlozonym_zeznaniu_pit_odmawia_bez_zapisu(conn):
+    pid = _zapisz(conn, forma_opodatkowania="ryczalt", wplaty_ryczaltu="kwartalna")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="PIT-36L", zlozono="2027-04-30", status="przyjete", okres="2026")
+
+    with pytest.raises(PodatkiError, match="PIT-36L za 2026"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **_KOREKTA)
+
+    assert [(p.forma_opodatkowania, p.wplaty_ryczaltu) for p in profil.lista(conn)] == [("ryczalt", "kwartalna")]
+
+
+def test_popraw_liniowego_na_ryczalt_przy_zlozonym_jpk_zeruje_zaliczki_pit(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy", zaliczki_sposob="kwartalne")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03")
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="ryczalt", **_KOREKTA)
+
+    assert (po.forma_opodatkowania, po.zaliczki_sposob) == ("ryczalt", None)
+
+
+def test_zmiana_samego_urzedu_przy_starej_mieszanej_formie_roku_przechodzi(conn):
+    # Rok 2026 jest już mieszany (liniowy do 30.06, skala od 1.07). Zmienia się tylko urząd od 1.08, forma zostaje,
+    # więc kontrola jednej formy roku nie wchodzi.
+    liniowy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30))
+    skala = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="skala")
+
+    nowy = profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 8, 1), forma_opodatkowania="skala",
+        **{**_ZMIANA, "kod_urzedu_skarbowego": "2213", "nazwa_urzedu": "US Kraków", "adres_urzedu": "ul. Testowa 1"},
+    )
+
+    assert _wiersze(conn) == [
+        (liniowy, "2026-01-01", "2026-06-30", "liniowy", "1435"),
+        (skala, "2026-07-01", "2026-07-31", "skala", "1435"),
+        (nowy, "2026-08-01", None, "skala", "2213"),
+    ]
+
+
+def test_popraw_formy_dzialalnosci_rozpoczetej_w_roku_nie_podaje_daty_sprzed_rozpoczecia(conn):
+    # Działalność od 15.04.2026: dla niej rok 2026 zaczyna się 15.04, więc odmowa nie może wskazywać 1.01.
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 4, 15), obowiazuje_do=date(2026, 7, 31))
+    drugi = _zapisz(conn, obowiazuje_od=date(2026, 8, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="zaczyna się od rozpoczęcia działalności") as blad:
+        profil.popraw(
+            conn, profil_id=pierwszy, forma_opodatkowania="skala", od_dzialalnosci=date(2026, 4, 15), **_KOREKTA
+        )
+
+    assert "2026-04-15" in str(blad.value)
+    assert "2026-01-01" not in str(blad.value)
+    assert _wiersze(conn) == [
+        (pierwszy, "2026-04-15", "2026-07-31", "liniowy", "1435"),
+        (drugi, "2026-08-01", None, "liniowy", "1435"),
+    ]
+
+
+def test_popraw_powrotu_po_4_kwartalach_przechodzi(conn):
+    _zapisz(
+        conn, obowiazuje_od=date(2025, 1, 1), obowiazuje_do=date(2025, 12, 31),
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+    )
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+
+    _, po = profil.popraw(
+        conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"}
+    )
+
+    assert po.czestotliwosc_jpk == "miesieczna"
+
+
+def test_seria_kwartalna_przerywa_sie_na_profilu_bez_statusu_czynny(conn):
+    # Zwolniony okres w 2026 przerywa serię kwartalną: kwartalna od 1.07.2026 ma 4 kwartały dopiero od 1.07.2027,
+    # a nie od 1.01.2026 (wtedy kwartały z 2025 zaliczyłyby się wstecz).
+    p0 = _zapisz(conn, obowiazuje_od=date(2025, 1, 1), obowiazuje_do=date(2025, 12, 31),
+                 czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    p1 = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30),
+                 status_vat="zwolniony", czestotliwosc_jpk="kwartalna", wylaczenia_art113=())
+    p2 = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    stan = [
+        (p0, "2025-01-01", "2025-12-31", "liniowy", "1435"),
+        (p1, "2026-01-01", "2026-06-30", "liniowy", "1435"),
+        (p2, "2026-07-01", None, "liniowy", "1435"),
+    ]
+
+    with pytest.raises(NieprawidloweDaneError, match="najwcześniej od 2027-07-01"):
+        profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+    assert _wiersze(conn) == stan
+
+    profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2027, 7, 1), forma_opodatkowania="liniowy", **_ZMIANA)
+    assert [w[2] for w in _wiersze(conn)][-1] is None
+
+
+def test_zaplanuj_zmiane_w_srodku_roku_odmawia_gdy_ogon_zlozony_bez_zapisu(conn):
+    # Nowy profil od 1.03.2027 przejmuje ogon otwartego profilu. JPK za marzec 2027 jest już złożony, więc odmowa,
+    # a otwarty profil zostaje bez zmian.
+    otwarty = _zapisz(conn, obowiazuje_od=date(2026, 1, 1))
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2027-04-25", status="przyjete", okres="2027-03"
+    )
+
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2027-03"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2027, 3, 1), forma_opodatkowania="liniowy",
+            **{**_ZMIANA, "kod_urzedu_skarbowego": "2213"},
+        )
+    assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]

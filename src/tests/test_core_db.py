@@ -291,6 +291,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0302_punkt_zwolnienia_i_status_z_data",
         "0304_pojazd_podstawy_konstrukcja_odprzedaz",
         "0305_korekta_pit36",
+        "0308_faktura_sprzedazy_wywoz_i_okres",
         "0309_srodek_wydatki_nabycia",
         "0310_zly_dlug_czesci_wplat",
         "0313_chorobowa_wspolnika",
@@ -298,6 +299,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0318_srodek_rodzaj_stawki",
         "0319_data_zlecenia_przelewu",
         "0321_jpk_nadwyzka_otwarcia",
+        "0323_wyciag_pozycja_przypisanie_zakup",
         "0325_numer_dowodu_dekretu",
         "0326_ryczalt_ewidencja_kontrahent",
         "0329_faktura_import_klucz_z_data",
@@ -330,6 +332,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0402_znacznik_podmiotu_nadwyzka_chorobowa",
         "0403_wyrownanie_macierzynskiego_miesiac",
         "0404_pozycja_ryczalt_zlecenia",
+        "0405_rodzaj_zalacznika_15",
         "0406_chorobowa_wspolnika_zmiana",
         "0407_korekty_vat_podstawa_i_zaplata_ulgi",
         "0410_ryczalt_korekta_zdjecie_z_wiersza",
@@ -356,6 +359,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0452_udzial_pojazdu_nabycia",
         "0468_dowod_wywozu_i_wycofanie_dostawy_art17",
         "0471_status_roku_poprzedniego",
+        "0472_srodek_nabycia_korekty",
         "0480_vat_spolki_czestotliwosc_jpk",
     ]
     assert druga_runda == []  # nic nowego do zastosowania

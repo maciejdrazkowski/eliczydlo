@@ -722,6 +722,9 @@ def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ust
         rodzaj="ROZ",
         zaliczki=numer,
         usluga_okresowa="tak",
+        usluga_art19a_ust3_4="tak",
+        okres_od="2026-09-01",
+        okres_do="2026-09-30",
     )
 
     bez_daty = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
@@ -735,4 +738,5 @@ def test_roz_okresowa_na_stronie_niesie_flage_do_zadania(klient, csrf_sesji, ust
     assert odp.status_code == 200, odp.text
     (parametry,) = [json.loads(w[0]) for w in wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")]
     assert parametry["pola"]["usluga_okresowa"] is True
+    assert parametry["pola"]["usluga_art19a_ust3_4"] is True
     assert parametry["pola"]["data_sprzedazy"] == "2026-09-30"

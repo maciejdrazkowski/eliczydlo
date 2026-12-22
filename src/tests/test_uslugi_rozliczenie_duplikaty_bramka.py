@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 
 OKRES = "2026-08"
 
@@ -88,6 +90,9 @@ def _dwa_zaksiegowane_dokumenty(
     miękki sygnał duplikatu, o który w tym pliku chodzi."""
     identyfikatory: list[int] = []
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn, nr_ksef=f"9999999999-2026080{i}-ABCDEF123456-E{i}", data=data
+        )
         kursor = conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -96,7 +101,7 @@ def _dwa_zaksiegowane_dokumenty(
             VALUES ('faktura_zakupu', 'FZ/2026/0700', '4444444444', ?, ?, ?,
                     'recznie', 'faktura_zakupu', ?)
             """,
-            (data, f"hash-bramka-dup-{i}", f"bramka-dup{i}.pdf", i),
+            (data, f"hash-bramka-dup-{i}", f"bramka-dup{i}.pdf", faktura_id),
         )
         identyfikatory.append(int(kursor.lastrowid or 0))
     conn.commit()
@@ -145,3 +150,117 @@ def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
     rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)  # cicho — bez wyjątku
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
     assert [] == [p for p in _krok(stan, 1).problemy if p.kod == "duplikat_dokumentu"]
+
+
+def _wstaw_dokument(
+    conn: sqlite3.Connection, *, nazwa: str, numer: str, nip: str, encja_id: int | None
+) -> int:
+    """Faktura zakupu z 2026-08-15. `encja_id` ustawione = już w księdze, `None` = leży bez wpisu."""
+    kursor = conn.execute(
+        """
+        INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                              data_dokumentu, hash_sha256, sciezka, zrodlo,
+                              encja_typ, encja_id)
+        VALUES ('faktura_zakupu', ?, ?, '2026-08-15', ?, ?, 'recznie', ?, ?)
+        """,
+        (
+            numer,
+            nip,
+            f"hash-{nazwa}",
+            nazwa,
+            None if encja_id is None else "faktura_zakupu",
+            encja_id,
+        ),
+    )
+    conn.commit()
+    return int(kursor.lastrowid or 0)
+
+
+def test_kopia_zaksiegowanej_faktury_nie_blokuje_zamkniecia(conn):
+    """C103#7: „To duplikat” na parze (faktura już w księdze, jej kopia z maila bez wpisu) zdejmuje blokadę
+    kopii. Przed poprawką bramka zgłasza kopię jako `dokument_niepowiazany` (blokada nieobchodzalna), mimo że
+    werdykt `duplikat` już stoi, bo krok 1 nie czytał rozstrzygnięcia. Po poprawce kopia nie ma problemu."""
+    zaksiegowana = _wstaw_dokument(
+        conn, nazwa="faktura.xml", numer="FZ/2026/0701", nip="5555555555", encja_id=1
+    )
+    kopia = _wstaw_dokument(
+        conn, nazwa="faktura.pdf", numer="FZ/2026/0701", nip="5555555555", encja_id=None
+    )
+    uslugi_dokumenty.oznacz_duplikat(
+        conn, zaksiegowana, kopia, kontekst=kontekst_testowy()
+    )
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+
+    assert [] == [p for p in _krok(stan, 1).problemy if p.kod == "dokument_niepowiazany"]
+
+
+def test_werdykt_miedzy_dwiema_niezaksiegowanymi_kopiami_nie_zdejmuje_blokad(conn):
+    """Granica reguły: `duplikat` zdejmuje kopię tylko wobec dokumentu już w księdze. Gdy obie kopie leżą
+    bez wpisu, werdykt niczego nie zmienia: obie zgłaszane są jako `dokument_niepowiazany`, czyli 2 blokady."""
+    a = _wstaw_dokument(conn, nazwa="a.pdf", numer="FZ/2026/0702", nip="5555555555", encja_id=None)
+    b = _wstaw_dokument(conn, nazwa="b.xml", numer="FZ/2026/0702", nip="5555555555", encja_id=None)
+    uslugi_dokumenty.oznacz_duplikat(conn, a, b, kontekst=kontekst_testowy())
+
+    stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
+
+    assert len([p for p in _krok(stan, 1).problemy if p.kod == "dokument_niepowiazany"]) == 2
+
+
+def _dwie_zaksiegowane_z_kwota(conn: sqlite3.Connection, *, kwota: str) -> tuple[int, int]:
+    """Dwie faktury zakupu o jednym numerze i kontrahencie, OBIE już w księdze, z kwotą brutto `kwota`.
+    Kwota z dokumentu, nie z wyliczenia: 1000,00 zł netto + 230,00 zł VAT = 1230,00 zł brutto."""
+    identyfikatory: list[int] = []
+    for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn,
+            nr_ksef=f"9999999999-2026080{i}-ABCDEF123456-F{i}",
+            data="2026-08-15",
+            netto=str(Decimal(kwota) - Decimal("230.00")),
+        )
+        kursor = conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                                  data_dokumentu, kwota_brutto, hash_sha256,
+                                  sciezka, zrodlo, encja_typ, encja_id)
+            VALUES ('faktura_zakupu', 'FZ/2026/0800', '6666666666', '2026-08-15', ?,
+                    ?, ?, 'recznie', 'faktura_zakupu', ?)
+            """,
+            (kwota, f"hash-podwojny-{i}", f"podwojny{i}.pdf", faktura_id),
+        )
+        identyfikatory.append(int(kursor.lastrowid or 0))
+    conn.commit()
+    return identyfikatory[0], identyfikatory[1]
+
+
+def test_werdykt_duplikat_dwoch_zaksiegowanych_nie_zdejmuje_blokady(conn):
+    """R156#1: werdykt `duplikat` nie cofa podwójnego wpisu. Dwie faktury po 1230,00 zł brutto (1000,00 zł
+    netto + 230,00 zł VAT), obie już w księdze: koszt jest policzony dwa razy. Przed poprawką
+    `nierozstrzygniete_duplikaty_okresu` odfiltrowywało parę przy każdym werdykcie, więc bramka przepuszczała
+    miesiąc bez ostrzeżenia. Po poprawce para zostaje, a blokada opisuje podwojony koszt 1230,00 zł."""
+    pierwszy, drugi = _dwie_zaksiegowane_z_kwota(conn, kwota="1230.00")
+    uslugi_dokumenty.oznacz_duplikat(
+        conn, pierwszy, drugi, kontekst=kontekst_testowy()
+    )
+
+    with pytest.raises(rozliczenie.RozliczenieError):
+        rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
+    (problem,) = [
+        p
+        for p in rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy
+        if p.kod == "duplikat_dokumentu"
+    ]
+    assert problem.blokuje_zamkniecie is True
+    assert "koszt jest podwojony (kwota brutto 1230,00 zł)" in problem.opis
+    assert "wystornowany" in problem.opis
+
+
+def test_werdykt_nie_duplikat_dwoch_zaksiegowanych_zdejmuje_blokade(conn):
+    """Granica poprawki: `nie_duplikat` nadal zdejmuje parę także wobec dwóch wpisów w księdze (świadome
+    odrzucenie fałszywego tropu). Gdyby poprawka zabrała również tę gałąź, miesiąc nie dałby się zamknąć."""
+    pierwszy, drugi = _dwie_zaksiegowane_z_kwota(conn, kwota="1230.00")
+    uslugi_dokumenty.oznacz_nie_duplikat(
+        conn, pierwszy, drugi, kontekst=kontekst_testowy()
+    )
+
+    rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)

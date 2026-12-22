@@ -1267,16 +1267,17 @@ def _sprawdz_nowy_miesiac_zastepczej(conn: sqlite3.Connection, odrzucona_id: int
         )
 
 
-def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int, *, kod: str) -> None:
     """Wiersz rejestru VAT odrzuconej faktury nie zejdzie, gdy JPK za jego okres (albo za późniejszy, który go
-    niesie) jest złożony albo wysłany bez wyniku. Ta sama reguła przed numerem i przy zdejmowaniu ujęcia."""
+    niesie) jest złożony albo wysłany bez wyniku. Ta sama reguła przed numerem, przy zdejmowaniu ujęcia i przy
+    dosyłce."""
     okres = rv_model.okres_wiersza_zamkniety_jpk(conn, odrzucona_id)
     if okres is not None:
         raise FakturyError(
             f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
             "znanego wyniku, a zdjęcie ujęcia odrzuconej faktury zmieniłoby ten okres. Wymagałoby to korekty "
             "złożonego JPK, której program nie robi.",
-            kod="faktury.zastepcza_po_wyslanym_jpk",
+            kod=kod,
         )
 
 
@@ -1296,7 +1297,7 @@ def _sprawdz_zastapienie_przed_numerem(conn: sqlite3.Connection, odrzucona_id: i
                     "CO ZROBIĆ: nie wystawiaj zastępczej, dopóki miesiąc jest zamknięty, albo uzgodnij z biurem sposób ujęcia.",
                     kod="faktury.zastepcza_w_zamknietym_miesiacu",
                 )
-        _sprawdz_jpk_wiersza_odrzuconej(conn, id_odrzuconej)
+        _sprawdz_jpk_wiersza_odrzuconej(conn, id_odrzuconej, kod="faktury.zastepcza_po_wyslanym_jpk")
 
 
 def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zastepcza_id: int) -> None:
@@ -1329,12 +1330,12 @@ def _wycofaj_ujecie_odrzuconej(cfg: Konfiguracja, conn: sqlite3.Connection, zast
 
 
 def _zdejmij_ujecie(
-    cfg: Konfiguracja, conn: sqlite3.Connection, odrzucona: sqlite3.Row, numer_zastepczej: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, odrzucona: sqlite3.Row, numer_zastepczej: str | None
 ) -> None:
     """Zdejmuje ujęcie jednej odrzuconej faktury (KPiR w jej miesiącu i wiersz rejestru VAT).
 
     Odmowa JPK pada przed zapisem, a wołający (dokończenie też) wykonuje tę funkcję w transakcji, którą wycofa się w całości."""
-    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona["id"])
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona["id"], kod="faktury.zastepcza_po_wyslanym_jpk")
     wpisy = conn.execute(
         "SELECT rok, miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
         "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id",
@@ -1354,7 +1355,11 @@ def _zdejmij_ujecie(
                     kraj_kontrahenta=odrzucona["nabywca_kod_kraju"],
                     nip_kontrahenta=odrzucona["nabywca_nip"],
                     nazwa_kontrahenta=odrzucona["nabywca_nazwa"],
-                    opis=f"Storno {odrzucona['numer']} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+                    opis=(
+                        f"Storno {odrzucona['numer']} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})"
+                        if numer_zastepczej is not None
+                        else f"Storno {odrzucona['numer']} (odrzucona przez KSeF przy dosyłce)"
+                    ),
                     kwota_netto=-kol9,
                     kol10_pozostale_przychody=-kol10,
                     nip_pracodawcow=cfg.nip_pracodawcow,
@@ -1370,6 +1375,21 @@ def _zdejmij_ujecie(
                     kod="faktury.w_zamknietym_miesiacu",
                 ) from zamkniety
     rv_model.wycofaj_sprzedaz(conn, odrzucona["id"])
+
+
+def wycofaj_ujecie_odrzuconej_dosylki(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zdejmuje ujęcie faktury offline, którą KSeF odrzucił przy dosyłce: ujemny wpis KPiR w jej miesiącu i
+    usunięcie wiersza rejestru VAT. Wołane w osobnej transakcji po zapisie odrzucenia (`ksef.dosylka`), a odmowa
+    (wysłany JPK_V7M) pada przed pierwszym zapisem. Idempotentne, bo saldo wpisów KPiR wychodzi zero i wiersz
+    rejestru już nie istnieje."""
+    _sprawdz_jpk_wiersza_odrzuconej(conn, faktura_id, kod="faktury.odrzucona_po_wyslanym_jpk")
+    conn.row_factory = sqlite3.Row
+    odrzucona = conn.execute(
+        "SELECT id, numer, nabywca_kod_kraju, nabywca_nip, nabywca_nazwa, potwierdzono_9a "
+        "FROM faktura_sprzedazy WHERE id = ?",
+        (faktura_id,),
+    ).fetchone()
+    _zdejmij_ujecie(cfg, conn, odrzucona, numer_zastepczej=None)
 
 
 def _wymagaj_nie_ryczalt(conn: sqlite3.Connection, dzien: date) -> None:
@@ -2517,6 +2537,75 @@ def _pozycje_zamowienia(pozycje: tuple[PozycjaFaktury, ...]) -> PozycjeZamowieni
     """Pozycje zamówienia do porównania zestawu zaliczek: nazwa, ilość, jednostka, cena netto, stawka VAT i
     załącznik 15. Kolejność odpada, bo o zamówieniu decyduje zestaw pozycji, a nie kolejność na wydruku."""
     return tuple(sorted((p.nazwa, p.ilosc, p.jm, p.cena_netto, p.stawka_vat, p.zalacznik_15) for p in pozycje))
+
+
+#: Rodzaj pozycji z załącznika nr 15 na wystawionej fakturze: napis z CLI, okna i strony -> wartość kolumny.
+_RODZAJE_ZAL15 = {"towar": 1, "usluga": 0}
+#: Statusy faktury wystawionej, jak w rejestrze sprzedaży i w bramce JPK_V7K.
+_STATUSY_WYSTAWIONE_ZAL15 = ("wyslana", "przyjeta", "offline")
+
+
+def _napis_rodzaju_zal15(wartosc: int | None) -> str | None:
+    if wartosc is None:
+        return None
+    return "towar" if wartosc == 1 else "usluga"
+
+
+def ustaw_rodzaj_zal15(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_id: int,
+    lp: int,
+    rodzaj: str,
+) -> None:
+    """Oznacza pozycję wystawionej faktury z załącznika nr 15 jako towar albo usługę. Próg JPK_V7K (art. 99 ust. 3a
+    pkt 2 ustawy o VAT) liczy się tylko z towarów, więc bez tego oznaczenia bramka odmawia kwartalnej deklaracji.
+    Jedna droga dla CLI, okna i strony.
+
+    Odmowa, gdy rodzaj jest spoza towar/usluga, pozycja nie jest z załącznika nr 15 albo faktura nie jest wystawiona.
+    Zmienia tylko `towar_zal15`: XML faktury zostaje bez zmian. Poprzednia i nowa wartość idą do dziennika zdarzeń."""
+    if rodzaj not in _RODZAJE_ZAL15:
+        raise NieprawidloweDaneError(
+            f"Rodzaj pozycji z załącznika nr 15 to towar albo usluga, otrzymano {rodzaj!r}.",
+            kod="faktury.zal15_rodzaj",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT f.numer, f.status, p.zalacznik_15, p.towar_zal15, p.id "
+            "FROM pozycja_faktury_sprzedazy AS p JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+            "WHERE p.faktura_id = ? AND p.lp = ?",
+            (faktura_id, lp),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Faktura id={faktura_id} nie ma pozycji nr {lp}.", kod="faktury.pozycja_brak"
+            )
+        numer, status, zalacznik_15, przed, pozycja_id = wiersz
+        if status not in _STATUSY_WYSTAWIONE_ZAL15:
+            raise FakturyError(
+                f"Faktura {numer} ma status {status!r}: rodzaj pozycji z załącznika nr 15 oznacza się tylko na "
+                "fakturze wystawionej (wysłanej, przyjętej albo offline).",
+                kod="faktury.zal15_nie_wystawiona",
+            )
+        if not zalacznik_15:
+            raise FakturyError(
+                f"Pozycja {lp} faktury {numer} nie jest z załącznika nr 15: rodzaj towar albo usługa dotyczy "
+                "tylko takiej pozycji.",
+                kod="faktury.zal15_bez_zalacznika",
+            )
+        conn.execute(
+            "UPDATE pozycja_faktury_sprzedazy SET towar_zal15 = ? WHERE id = ?",
+            (_RODZAJE_ZAL15[rodzaj], pozycja_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_rodzaj_zal15",
+            encja="faktura_sprzedazy",
+            dane_przed={"lp": lp, "towar_zal15": _napis_rodzaju_zal15(przed)},
+            dane_po={"lp": lp, "towar_zal15": rodzaj},
+            encja_id=faktura_id,
+        )
 
 
 def zaksieguj_wykonanie_zaliczki(

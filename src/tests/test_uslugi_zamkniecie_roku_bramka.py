@@ -46,6 +46,7 @@ from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import oznacz_podmiot
+from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 
 ROK = 2026
 
@@ -124,7 +125,12 @@ def _otwarta_proba_ksef(conn: sqlite3.Connection, data_wystawienia: str | None) 
         return ksef_proba.otworz_probe(conn, faktura_id, "FV/2026/9", "test")
 
 def _dwa_zaksiegowane_dokumenty(conn: sqlite3.Connection, *, data: str) -> None:
+    """Dwa dokumenty o tym samym numerze, z fakturami zaksiegowanymi prawdziwym wpisem KPiR (zapis, nie samo
+    powiazanie): dopiero wtedy para to podwojony koszt."""
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn, nr_ksef=f"9999999999-{data[:4]}0{i}01-ABCDEF123456-R{i}", data=data
+        )
         conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -133,7 +139,7 @@ def _dwa_zaksiegowane_dokumenty(conn: sqlite3.Connection, *, data: str) -> None:
             VALUES ('faktura_zakupu', 'F/1', '1112223344', ?, ?, ?, 'recznie',
                     'faktura_zakupu', ?)
             """,
-            (data, f"hash-rok-{i}", f"plik{i}.pdf", i),
+            (data, f"hash-rok-{i}", f"plik{i}.pdf", faktura_id),
         )
     conn.commit()
 

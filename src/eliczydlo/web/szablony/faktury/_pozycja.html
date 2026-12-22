@@ -35,6 +35,14 @@
       <label><input type="radio" name="zal15_{{ w.id }}" value="tak"{% if w.zalacznik_15 == "tak" %} checked{% endif %}><span>Tak</span></label>
     </div>
   </fieldset>
+  <fieldset class="pole wybor-segmenty pole-towar">
+    <legend>Rodzaj pozycji z załącznika 15 (dla kwartalnego JPK_V7K)</legend>
+    <div class="segmenty-radio">
+      <label><input type="radio" name="towar_{{ w.id }}" value=""{% if w.towar_zal15 == "" %} checked{% endif %}><span>Nie podano</span></label>
+      <label><input type="radio" name="towar_{{ w.id }}" value="towar"{% if w.towar_zal15 == "towar" %} checked{% endif %}><span>Towar</span></label>
+      <label><input type="radio" name="towar_{{ w.id }}" value="usluga"{% if w.towar_zal15 == "usluga" %} checked{% endif %}><span>Usługa</span></label>
+    </div>
+  </fieldset>
   <fieldset class="pole pole-oss">
     <legend>Procedura OSS (sprzedaż do konsumenta z UE)</legend>
     <label for="oss-rodzaj-{{ w.id }}">Rodzaj sprzedaży</label>

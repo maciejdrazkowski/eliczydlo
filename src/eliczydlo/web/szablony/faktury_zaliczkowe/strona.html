@@ -49,7 +49,10 @@
       <input type="text" id="gv_nazwa" name="gv_nazwa"></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_art19a_5pkt4" value="tak"> Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_art19a_ust3_4" value="tak"> Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami (tylko ROZ)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_okresowa" value="tak"> Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży (koniec okresu)</label></p>
+    <p class="pole"><label for="okres_od">Okres od (RRRR-MM-DD, tylko ROZ z usługą z art. 19a ust. 3 i 4 albo ust. 5 pkt 4)</label><input type="text" id="okres_od" name="okres_od" autocomplete="off"></p>
+    <p class="pole"><label for="okres_do">Okres do (RRRR-MM-DD, równy dacie sprzedaży)</label><input type="text" id="okres_do" name="okres_do" autocomplete="off"></p>
     {{ pole("gtu", "Kody GTU po przecinku, np. 12 (puste: bez GTU)", wymagane=False) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="tp" value="tak"> Podmiot powiązany (oznaczenie TP)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_9a" value="tak"> Potwierdzam art. 9a ust. 3 ustawy o PIT: zakres usług nie pokrywa się z obowiązkami pracowniczymi (wymagane, gdy nabywca jest na liście pracodawców)</label></p>
@@ -61,7 +64,7 @@
     {{ pole("data_otrzymania", "Data otrzymania zapłaty (wymagana dla ZAL)", typ="date", wymagane=False) }}
     <h3>Zaliczki do rozliczenia (tylko dla ROZ)</h3>
     {{ pole("zaliczki", "Numery faktur zaliczkowych po przecinku, np. ZAL/2026/1", wymagane=False) }}
-    {{ pole("termin", "Termin płatności ROZ (w spółce zawsze, przy art. 19a także w JDG)", typ="date", wymagane=False) }}
+    {{ pole("termin", "Termin płatności ROZ (w spółce zawsze, przy art. 19a ust. 5 pkt 4 także w JDG)", typ="date", wymagane=False) }}
     <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>WYSLIJ {{ srodowisko|upper }} NIP-NABYWCY</code> (NIP nabywcy bez myślników i spacji)</label>
     <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Wystaw i wyślij do KSeF</button>

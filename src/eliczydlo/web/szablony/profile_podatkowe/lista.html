@@ -20,6 +20,7 @@
   {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
+  {% if zmiana %}{{ wybor("podstawa_przejscia", "Podstawa przejścia (powrót z kwartalnych na miesięczne, art. 99 ust. 3c–5 ustawy o VAT)", podstawy_przejscia, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— nie podano —") }}{% endif %}
   {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
   {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
   {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
@@ -27,7 +28,8 @@
   {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
   <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
   <input type="text" id="{{ prefiks }}wylaczenia_art113" name="wylaczenia_art113" placeholder="brak albo kody po przecinku" autocomplete="off" data-przy-statusie="zwolniony"></p>
-  {% if korekta %}
+  {#- Wyczyszczenie to osobny, jawny wybór: samo puste pole zostawia wartość zapisaną (albo z zastępowanego profilu). -#}
+  {% if zmiana %}
   <p class="pole"><label><input type="checkbox" name="wyczysc_nip" value="tak"> Wyczyść NIP urzędu</label></p>
   <p class="pole"><label><input type="checkbox" name="wyczysc_wylaczenia_art113" value="tak"> Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13</label></p>
   {% endif %}

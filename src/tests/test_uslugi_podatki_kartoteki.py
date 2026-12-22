@@ -158,7 +158,7 @@ def test_zaplanuj_zmiane_profilu_domyka_poprzedni(tmp_path, conn, kontekst):
         cfg,
         conn,
         kontekst=kontekst,
-        obowiazuje_od_tekst="2026-07-01",
+        obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -168,11 +168,11 @@ def test_zaplanuj_zmiane_profilu_domyka_poprzedni(tmp_path, conn, kontekst):
     )
 
     dane_przed = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 3, 1))
-    dane_po = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 8, 1))
+    dane_po = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2027, 1, 1))
 
     assert len(dane_przed.profile) == 2
     assert dane_przed.profile[0].forma_opodatkowania in ("liniowy", "skala")
-    # Marzec należy jeszcze do profilu liniowego (zamknięcie 30.06).
+    # Marzec należy jeszcze do profilu liniowego (zamknięcie 31.12.2026).
     biezacy_przed = next(p for p in dane_przed.profile if p.biezacy)
     assert biezacy_przed.forma_opodatkowania == "liniowy"
     biezacy_po = next(p for p in dane_po.profile if p.biezacy)
@@ -472,7 +472,7 @@ def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tm
         cfg,
         conn,
         kontekst=kontekst,
-        obowiazuje_od_tekst="2026-09-01",
+        obowiazuje_od_tekst="2027-01-01",
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
