@@ -3887,12 +3887,9 @@ def _brama_rozliczenia_rocznego(
             "cofającej zamknięcie roku. Poprawka po zamknięciu wymaga storna, "
             "nie ponownego przygotowania rozliczenia."
         )
-    if dzis <= date(rok, 12, 31):
-        return (
-            f"Rok {rok} jeszcze trwa (dziś {dzis.isoformat()}). Rozliczenie "
-            "roczne przygotowuje się po jego zakończeniu — wcześniej byłoby "
-            "liczbą wyglądającą na wynik, a nim niebędącą."
-        )
+    powod = uslugi_kpir.powod_trwania_roku(cfg, rok, dzis)
+    if powod:
+        return powod
     if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
         return (
             f"Dostępne po zaksięgowaniu wszystkich dokumentów za grudzień {rok} "

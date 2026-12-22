@@ -1500,6 +1500,31 @@ class WynikZamknieciaRokuIEksportu:
     eksport: list[Path]
 
 
+def _dzis() -> date:
+    """Dzisiejsza data bramy roku. Osobna funkcja, żeby testy ustawiały zegar tak jak `ksiegi._dzis`."""
+    return date.today()
+
+
+def powod_trwania_roku(cfg: Konfiguracja, rok: int, dzis: date | None = None) -> str:
+    """Zdanie z powodem, że rok `rok` jeszcze trwa, albo pusty napis, gdy zamknięcie roku wolno.
+
+    Rok zamyka się po 31.12, chyba że działalność zakończyła się w tym samym roku: wtedy remanent
+    końcowy jest na dzień zakończenia i rok może się zamknąć od razu. Ten sam predykat czyta strona i
+    okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
+    a `zamknij_rok_i_eksportuj` odmawia nim przed pieczęcią, więc żaden klient nie zgaduje."""
+    dzien = dzis if dzis is not None else _dzis()
+    if dzien > date(rok, 12, 31):
+        return ""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and koniec.year == rok and koniec <= dzien:
+        return ""
+    return (
+        f"Rok {rok} jeszcze trwa (dziś {dzien.isoformat()}). Rozliczenie roczne i zamknięcie roku "
+        "przygotowuje się po jego zakończeniu — wcześniej byłoby liczbą wyglądającą na wynik, a nim "
+        "niebędącą. Wyjątek to działalność zakończona w tym roku."
+    )
+
+
 def zamknij_rok_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> WynikZamknieciaRokuIEksportu:
@@ -1523,6 +1548,9 @@ def zamknij_rok_i_eksportuj(
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
+        powod = powod_trwania_roku(cfg, rok)
+        if powod:
+            raise KpirError(powod, kod="kpir.rok_trwa")
         with transakcja(conn):
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
             wynik = kpir_zamkniecie_roku.zamknij_rok(conn, rok)

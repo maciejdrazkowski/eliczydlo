@@ -476,6 +476,16 @@ def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
 
 @pytest.fixture(autouse=True)
+def _zamkniecie_roku_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bramka roku (`uslugi.kpir.powod_trwania_roku`) odmawia zamknięcia roku przed 31.12, więc testy zamykające
+    lata, które dla zegara CI jeszcze trwają, dostałyby odmowę. Zegar stoi po końcu roku. Odmowę przed końcem roku
+    sprawdzają `test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla` i `test_zamkniecie_roku_w_trakcie_roku_odmawia`."""
+    from eliczydlo.uslugi import kpir
+
+    monkeypatch.setattr(kpir, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Rejestr podmiotow wskazany na katalog tymczasowy w KAZDYM tescie.
 

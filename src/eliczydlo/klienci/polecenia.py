@@ -7960,7 +7960,7 @@ class GotowoscRoku:
     powod_niekompletnosci: str
     #: Komunikat odmowy roku (`rozliczenie.rok_niegotowy`) — puste, gdy nie ma nierozstrzygniętych
     #: blokad w żadnym zamkniętym miesiącu. Sprawdzane TYLKO, gdy rok jest
-    #: już kompletny (ta sama kolejność co `zamknij_rok_i_eksportuj`).
+    #: już kompletny i nie trwa (ta sama kolejność co `zamknij_rok_i_eksportuj`).
     powod_niegotowosci: str
     mozna_zamknac: bool
 
@@ -8005,8 +8005,8 @@ def pobierz_gotowosc_roku(
         except KpirError as blad:
             powod_niekompletnosci = str(blad)
 
-    powod_niegotowosci = ""
-    if not zamkniety and not powod_niekompletnosci:
+    powod_niegotowosci = "" if zamkniety else uslugi_kpir.powod_trwania_roku(cfg, rok)
+    if not zamkniety and not powod_niekompletnosci and not powod_niegotowosci:
         try:
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
         except RozliczenieError as blad:

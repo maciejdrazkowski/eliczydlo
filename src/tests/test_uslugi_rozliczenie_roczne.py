@@ -31,6 +31,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.podatki import skladka_roczna, wplaty
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
@@ -51,7 +52,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
+def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1), data_zakonczenia: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": data_rozpoczecia}
+    if data_zakonczenia is not None:
+        dzialalnosc["data_zakonczenia"] = data_zakonczenia
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
@@ -59,7 +63,7 @@ def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
-            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
@@ -619,3 +623,43 @@ def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
 
     assert pozycja.nazwa == "PIT-36"
     assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod
+
+
+def test_kafle_przychodow_kosztow_i_dochodu_maja_wlasne_kwoty(tmp_path, conn):
+    """R171#4: przychód i koszt o różnych kwotach. Ręcznie: przychód netto 250,00 zł (kol. 9, luty, profil bez VAT),
+    koszt 100,00 zł (zakup w styczniu z `_rok_z_wpisami`), remanenty po 0 zł, więc dochód 250,00 − 100,00 = 150,00 zł.
+    Zamiana kafli Przychody i Koszty, dochód liczony od złego pola albo kafel z innym rokiem dają inne napisy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac=f"{ROK}-02",
+        data_zdarzenia=date(ROK, 2, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Usługa",
+        kwota_netto=Decimal("250.00"),
+        nip_pracodawcow=[],
+    )
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    assert dane.przychody == "250,00 zł"
+    assert dane.koszty == "100,00 zł"
+    assert dane.dochod == "150,00 zł"
+
+
+def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path):
+    """R204#2: rok zamyka się po 31.12, ale działalność zakończona 30.06.2026 zamyka go wcześniej (remanent końcowy
+    jest na dzień zakończenia). Ręcznie: 01.07.2026 po zakończeniu rok nie trwa; 29.06.2026 przed zakończeniem trwa;
+    bez daty zakończenia 01.07.2026 trwa; 01.01.2027 po końcu roku nie trwa."""
+    zakonczona = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    bez_zakonczenia = _cfg(tmp_path)
+    assert uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 7, 1)) == ""
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 6, 29))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK + 1, 1, 1)) == ""

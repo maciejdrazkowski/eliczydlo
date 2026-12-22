@@ -32,6 +32,7 @@ from eliczydlo.kpir import zamkniecie_roku
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.web import ekrany
 from eliczydlo.web.ekrany import LIMIT_ZALACZNIK_ROCZNY
 from tests.conftest import kontekst_testowy, zasiej_zbieg_tytulow
@@ -158,6 +159,21 @@ def test_przygotowanie_rozliczenia_zamyka_rok_po_pisemnym_potwierdzeniu(
     assert wiersz is not None and wiersz[0] in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
     assert list(ustawienia.cfg.sciezka("eksport").glob("*")), "eksport audytowy w dane/eksport"
+
+
+def test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """R204#2: 22.12.2026 rok z remanentem końcowym na 31.12 i zamkniętymi miesiącami nie może się zamknąć przed
+    swoim końcem. POST odmawia komunikatem „jeszcze trwa” i nie zostawia wiersza w `zamkniecie_roku`. Zegar ustawia test,
+    bo fixture w conftest stawia go po końcu roku."""
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(ROK, 12, 22))
+    rok_gotowy_do_zamkniecia(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/rozliczenie-roczne/zamknij", data={**_dane(csrf), "potwierdzenie": f"ZAMKNIJ ROK {ROK}"})
+    assert odp.status_code == 200, odp.text
+    assert "jeszcze trwa" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_roku") == 0
 
 
 @pokrywa_mutacje("zarejestruj_zalacznik_roczny_z_bajtow")
