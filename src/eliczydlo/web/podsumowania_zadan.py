@@ -445,9 +445,11 @@ def _ksef_ponow_wysylke(wynik: Any) -> list[str]:
     if not isinstance(wynik, dict):
         return []
     linie = [
-        f"Faktura {tekst(wynik.get('numer'))}: wysłano zapisaną treść bez zmian, status "
-        f"{tekst(wynik.get('status'))}, numer KSeF: {tekst(wynik.get('nr_ksef')) or '(brak)'}.",
-        "Księgowanie domknij: `faktury dokoncz-ksiegowanie` (JDG: wpis KPiR, spółka: dekret, z --termin).",
+        f"Faktura {tekst(wynik.get('numer'))}: wysłano zapisaną treść bez zmian do środowiska "
+        f"{tekst(wynik.get('srodowisko'))}, status {tekst(wynik.get('status'))}, numer KSeF: "
+        f"{tekst(wynik.get('nr_ksef')) or '(brak)'}.",
+        f"Księgowanie domknij: `faktury dokoncz-ksiegowanie --faktura {tekst(wynik.get('faktura_id'))}` "
+        "(JDG: wpis KPiR; spółka: dekret, dopisz `--termin RRRR-MM-DD`).",
     ]
     if wynik.get("ostrzezenie_pliku_upo"):
         linie.append(f"UWAGA: UPO nie zapisano do pliku: {tekst(wynik.get('ostrzezenie_pliku_upo'))}")
