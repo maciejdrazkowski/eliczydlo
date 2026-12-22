@@ -1024,3 +1024,34 @@ def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):
     for zakazane in ("INSERT INTO wyciag_pozycja", "UPDATE wyciag_pozycja",
                      "DELETE FROM wyciag_pozycja"):
         assert zakazane not in tresc, zakazane
+
+
+def test_wiekowanie_i_kotwica_na_dzien_przed_wplata_z_kwietnia(conn: sqlite3.Connection):
+    """Faktura 1230,00 z 01.03 (termin 15.03), wpłata 1230,00 z 10.04 zdejmuje ją.
+    Na 31.03 wpłata jeszcze nie weszła do ksiąg: rozrachunek jest otwarty w całości,
+    saldo konta 200 = 1230,00, a wiekowanie wrzuca 1230,00 do przedziału 1–30 dni
+    (31.03 minus 15.03 = 16 dni po terminie). Bez odcięcia rozliczeń po dacie
+    `na_dzien` kwota byłaby zamknięta i wiekowanie zgłosiłoby pustą należność."""
+    rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, brutto="1230.00", netto="1000.00", vat="230.00"), termin=_TERMIN)
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid,
+        zapis_id=_wplata(conn, kwota="1230.00", data=date(2027, 4, 10)),
+    )
+
+    wynik = rozr.zgodnosc_z_ksiega(
+        conn, na_dzien=date(2027, 3, 31), konto_syntetyczne="200"
+    )
+    wynik.sprawdz()
+    assert wynik.saldo_ksiegi == Decimal("1230.00")
+    assert wynik.suma_rozrachunkow == Decimal("1230.00")
+
+    wiek = rozr.wiekowanie(conn, na_dzien=date(2027, 3, 31), rodzaj="naleznosc")
+    kwoty = {p.etykieta: p.kwota for p in wiek.przedzialy}
+    assert kwoty["1–30 dni"] == Decimal("1230.00")
+    assert wiek.po_terminie == Decimal("1230.00")
+    assert wiek.razem == Decimal("1230.00")
+
+    # Po dacie wpłaty rozrachunek jest zamknięty i nie wchodzi do wiekowania.
+    wiek_po = rozr.wiekowanie(conn, na_dzien=date(2027, 4, 30), rodzaj="naleznosc")
+    assert wiek_po.razem == Decimal("0")
