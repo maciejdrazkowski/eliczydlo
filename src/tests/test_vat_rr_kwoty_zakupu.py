@@ -11,7 +11,7 @@ Trzy stany:
 - korekta rozliczona zwrotem 10.05.2027: wiersz wystawienia zostaje 10 000 zł i 700 zł, a wiersz VATRRK w maju niesie
   −9 000 zł i −630 zł. Suma daje 1 000 zł i 70 zł, czyli stan bieżący, bez podwójnego liczenia i bez pominięcia.
 
-Brutto należne to zawsze stan bieżący po korektach (bank, prognoza, próg), niezależnie od tego, czy zwrot rozliczono.
+Brutto należne (`brutto_nalezne_zakupu`, próg) to zawsze stan bieżący po korektach, niezależnie od tego, czy zwrot rozliczono. Bank i prognoza czytają kwotę wiersza (`kwota_wiersza_zakupu`): wiersz wystawienia z kwotą z chwili zapłaty, a rozliczona różnica osobno w VATRRK.
 
 Zakup 500,00 zł netto, VAT 115,00 zł z marca 2026, dopisany do P_48 sierpnia 2026 po decyzji z art. 91 ust. 7d
 ustawy o VAT. Korekta zbiorcza K_45 idzie w okresie dopisania.
@@ -117,6 +117,7 @@ def _rozlicz_zwrot(cfg, conn, korekta_id: int) -> None:
         tytul_przelewu=None,
         dokument_zaplaty=None,
         dzisiaj=date(2027, 6, 1),
+        dokument_ma_numer_korekty=False,
     )
 
 
@@ -201,9 +202,9 @@ def test_korekta_przed_zaplata_wchodzi_do_wiersza_wystawienia_raz(cfg, conn):
 
 
 def test_brutto_nalezne_po_korekcie_po_zaplacie_to_stan_biezacy_i_nie_zmienia_sie_po_rozliczeniu(cfg, conn):
-    """Bank, prognoza i próg czytają brutto należne (`brutto_nalezne_zakupu`): po korekcie po zapłacie to stan
-    bieżący 1 070 zł, także przed rozliczeniem zwrotu. Rozliczenie przenosi różnicę VAT do VATRRK, ale brutto
-    należne się nie zmienia, więc różnica nie wchodzi w nie drugi raz. Wiersz `faktura_zakupu.brutto` zostaje z
+    """Próg czyta brutto należne (`brutto_nalezne_zakupu`): po korekcie po zapłacie to stan bieżący 1 070 zł, także
+    przed rozliczeniem zwrotu. Rozliczenie przenosi różnicę VAT do VATRRK, ale brutto należne się nie zmienia. Bank i
+    prognoza nie czytają tej funkcji, tylko `kwota_wiersza_zakupu`, więc różnica nie wchodzi w nie drugi raz. Wiersz `faktura_zakupu.brutto` zostaje z
     wystawienia (10 700 zł), ale nikt go nie czyta."""
     rr = _rr_zaplacona(cfg, conn)
     korekta = _korekta_po_zaplacie(cfg, conn, rr)
