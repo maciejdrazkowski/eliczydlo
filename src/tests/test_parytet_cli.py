@@ -113,6 +113,19 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "dla MCP `kpir_wiersze` i okna księgi. CLI odmawia tą samą bramą w podpoleceniach KPiR "
         "(`_brama_ksiege_kpir`), a nie przez ten adapter."
     ),
+    ("eliczydlo.uslugi.kpir", "dni_spisow_zakonczenia"): (
+        "odczyt dni spisu zakończenia (koniec działalności z configu i wpis przekształcenia), tylko do blokady "
+        "przycisku remanentu na 31.12 w oknie i na stronie. CLI `kpir remanent-koncowy` odmawia tego samego dnia "
+        "przed zapisem: `zapisz_remanent_koncowy` dostaje te same dni i odmawia z ich powodem"
+    ),
+    ("eliczydlo.kpir.zamkniecie_roku", "odmowa_remanentu_koncowego_na_31_12"): (
+        "czysta funkcja: zdanie odmowy remanentu końcowego na 31.12 dla blokady przycisku; nic nie czyta ani nie zapisuje. "
+        "CLI `kpir remanent-koncowy` dostaje tę samą odmowę z `zapisz_remanent_koncowy` (ValueError przed zapisem)"
+    ),
+    ("eliczydlo.uslugi.jpk_kr_pd", "sciezka_zapisanego"): (
+        "ścieżka pliku JPK_KR_PD zapisanego za okres: tylko odczyt, bez dziennika. CLI `jpk kr-pd podglad` czyta "
+        "ten sam plik przez `podglad_zapisanego`, a okno i strona pobierają go stąd"
+    ),
     ("eliczydlo.uslugi.cit", "kurs_roku_art38ae"): (
         "odczyt zapisanego kursu NBP roku na karcie „Kurs NBP do progu art. 38ae” (okno i strona); "
         "czysty odczyt dziennika okresu, a zapis kursu idzie przez `cit art38ae kurs`."

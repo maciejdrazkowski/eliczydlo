@@ -225,10 +225,11 @@ def test_wiele_wyciagow_w_jednym_pliku_rozdzielonych_myslnikiem():
 def test_ekstrakcja_iban_kontrahenta_z_opisu():
     z_ibanem = PRZYKLAD_PROSTY.replace(
         "Zaplata za FV/2026/1 od Kontrahent Sp. z o.o.",
-        "Zaplata za FV/2026/1, rachunek PL61109010140000071219812874",
+        "Zaplata za FV/2026/1, rachunek PL27114020040000300201355387",
     )
     pozycje = mt940.parsuj(z_ibanem, "test.sta")
-    assert pozycje[0].kontrahent_rachunek == "PL61109010140000071219812874"
+    # Rachunek z pola :25: (PL61...) to własny i jest wykluczany; kontrahent to inny numer.
+    assert pozycje[0].kontrahent_rachunek == "PL27114020040000300201355387"
 
 
 def test_tag_ns_jest_realnie_ignorowany_nie_wchlaniany_w_poprzednie_pole():
@@ -377,3 +378,44 @@ def test_waluta_salda_zamkniecia_inna_niz_otwarcia_odmawia_z_numerem_linii():
 def test_waluta_salda_trafia_do_wyciagu():
     wyciag = mt940.parsuj_wyciagi(_wyciag(_WLASNY), "test.sta")[0]
     assert wyciag.waluta == "PLN"
+
+
+def test_linie_86_sklejane_bez_znaku_odtwarzaja_numer_faktury():
+    # Bank złamał :86: po "FV/20"; sklejone bez znaku daje "FV/2026/1", a nie "FV/20 26/1".
+    pozycja = mt940.parsuj(_wyciag(_WLASNY, "Zaplata FV/20\n26/1"), "test.sta")[0]
+    assert pozycja.opis == "Zaplata FV/2026/1"
+
+
+def test_pole_86_po_62f_to_informacja_o_wyciagu_nie_pozycja():
+    # Saldo: 10000,00 + 1230,00 = 11230,00. Końcowe :86: po :62F: nie dowiązuje się do żadnej pozycji.
+    tekst = (
+        ":20:STMT0001\n"
+        f":25:{_WLASNY}\n"
+        ":60F:C260901PLN10000,00\n"
+        ":61:2609020902C1230,00NTRFFV20261//12345\n"
+        ":86:Zaplata FV/2026/1\n"
+        ":62F:C260902PLN11230,00\n"
+        ":86:Wyciag miesieczny\n"
+        "-\n"
+    )
+    pozycje = mt940.parsuj(tekst, "test.sta")
+    assert len(pozycje) == 1
+    assert pozycje[0].opis == "Zaplata FV/2026/1"
+
+
+def test_druga_linia_61_jest_opisem_dodatkowym_a_wzorzec_bierze_pierwsza():
+    # :61: z podpolem 9 w drugiej linii. Kwota 1230,00 z pierwszej linii; saldo 10000,00 + 1230,00 = 11230,00.
+    tekst = (
+        ":20:STMT0001\n"
+        f":25:{_WLASNY}\n"
+        ":60F:C260901PLN10000,00\n"
+        ":61:2609020902C1230,00NTRFFV//1\n"
+        "/OCMT/EUR150,50/\n"
+        ":86:Zaplata FV/2026/1\n"
+        ":62F:C260902PLN11230,00\n"
+        "-\n"
+    )
+    pozycja = mt940.parsuj(tekst, "test.sta")[0]
+    assert pozycja.kwota == Decimal("1230.00")
+    assert pozycja.nr_referencyjny_banku == "FV"
+    assert pozycja.opis == "/OCMT/EUR150,50/ Zaplata FV/2026/1"

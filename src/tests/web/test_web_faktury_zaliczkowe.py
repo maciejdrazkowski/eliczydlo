@@ -172,6 +172,20 @@ def test_brak_stawki_pozycji_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
     assert json.loads(zadania[0][0])["pozycje"][0]["stawka_vat"] == ""
 
 
+def test_nip_z_myslnikami_w_polu_jest_zgodny_z_fraza_bez_myslnikow(klient, csrf_sesji, ustawienia, forma_prawna):
+    """C249#4: etykieta każe pisać NIP bez myślników. Fraza budowana z pola z myślnikami nie zgadzała się z
+    tym, co człowiek wpisze, więc zlecenie było odrzucane. Po normalizacji frazy wpisany NIP bez myślników wystarcza."""
+    srodowisko = _srodowisko_na_stronie(klient.get("/faktury-zaliczkowe").text)
+    dane = _formularz_zal(
+        csrf_sesji, nabywca_nip="111-111-11-11", potwierdzenie=f"WYSLIJ {srodowisko} 1111111111"
+    )
+
+    odp = klient.post("/faktury-zaliczkowe/wystaw", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert len(wiersze(ustawienia, "SELECT id FROM kolejka_zadan")) == 1
+
+
 def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
     """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
     wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)

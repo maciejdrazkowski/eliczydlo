@@ -880,6 +880,29 @@ def test_dialog_ulgi_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monk
     assert dialog.result() == QDialog.DialogCode.Accepted
 
 
+def test_dialog_podstawy_z_etatu_nie_gubi_miesiaca_konca_przy_zaznaczonym_trwa(qtbot, monkeypatch):
+    """Wpisany miesiąc końca przy zaznaczonym „Okno trwa” był po cichu pomijany (dialog zwracał `None`).
+    Teraz OK odmawia z komunikatem i dialog nie zamyka się na oknie bez końca."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: ostrzezenia.append(a[2]))
+    dialog = PodstawaEtatuDialog("Anna Testowa", parent=None)
+    qtbot.addWidget(dialog)
+    dialog._miesiac_od.setText("2027-01")
+    dialog._kwota.setText("4950,00")
+    dialog._trwa.setChecked(False)
+    dialog._miesiac_do.setText("2027-03")
+    dialog._trwa.setChecked(True)
+
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert "Odznacz jedno z dwóch" in ostrzezenia[0]
+
+    dialog._trwa.setChecked(False)
+    dialog._sprobuj_zaakceptowac()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.miesiac_do() == "2027-03"
+
+
 def test_dialog_okresu_nie_przyjmuje_dzisiejszej_daty_konca_bez_wyboru(qtbot, monkeypatch):
     """Zatwierdzenie okresu bez ruszania dat nie zapisuje okresu jednodniowego od dziś do dziś:
     dialog pyta o datę końca albo o „bez daty końca”."""

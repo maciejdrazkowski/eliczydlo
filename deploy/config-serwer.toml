@@ -10,8 +10,10 @@
 # config.toml laptopa: inne ścieżki, inne źródło sekretów i harmonogramu, migracja tylko przez
 # `eliczydlo serwis migruj`. Sekcje [firma], [podatnik], [dzialalnosc], [zus], [ksef*], [podatki], [jpk*] i
 # [[backup.cele]] są przepisane z config.toml laptopa bez zmian wartości (reguła 5: program ich nie zgaduje),
-# z wyjątkiem 6 pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.data_urodzenia, podatnik.email,
-# podatnik.adres_zamieszkania, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego. Te zostają puste, bo plik
+# z wyjątkiem pól oznaczonych niżej `DO UZUPEŁNIENIA`: firma.adres, podatnik.imie, podatnik.nazwisko,
+# podatnik.data_urodzenia, podatnik.email, podatnik.adres_zamieszkania, dzialalnosc.data_rozpoczecia,
+# dzialalnosc.status_vat, jpk.kwota_przychodu_2024 i jpk.kod_urzedu_skarbowego; faktura.logo i znak_wodny są
+# nieobowiązkowe. Te zostają puste, bo plik
 # wdrożeniowy w repo nie nosi tych danych; uzupełnia się je na serwerze, w configu powstałym z tego wzoru
 # (docs/INSTALACJA-SERWERA.md). Zgodność z laptopem pole po polu oraz pusty stan i znacznik przy tych 6 polach
 # pilnuje src/tests/test_deploy.py, więc zmiana w jednym pliku czerwieni test do czasu zmiany w drugim.
@@ -39,19 +41,22 @@ kolory = ["#1F4E79", "#2E86C1"]       # gradient paska i pola „Do zapłaty”
 kontakt = ["tel. 500 100 200", "kontakt@kowalski.example", "www.kowalski.example"]
 
 [podatnik]
-imie = "Jan"
-nazwisko = "Kowalski"
-# DO UZUPEŁNIENIA przy wdrożeniu — dane osobowe do JPK_V7M.
+# DO UZUPEŁNIENIA przy wdrożeniu — imię i nazwisko podatnika do JPK_V7M oraz dane osobowe do JPK_V7M.
+# Pusty wpis to odmowa programu, nie domyślna wartość.
+imie = ""
+nazwisko = ""
 data_urodzenia = ""  # format YYYY-MM-DD
 email = ""
 # DO UZUPEŁNIENIA przy wdrożeniu — adres zamieszkania do zeznania PIT-36L (urząd skarbowy).
 adres_zamieszkania = ""
 
 [dzialalnosc]
-data_rozpoczecia = 2026-07-14
+# DO UZUPEŁNIENIA przy wdrożeniu — data rozpoczęcia działalności z CEIDG albo KRS (RRRR-MM-DD): wyznacza remanent i okresy ZUS.
+data_rozpoczecia = ""
 # Gdy true, program odmawia wystawiania faktury, bo nie zna ostatniego numeru z poprzedniego programu (patrz src/eliczydlo/faktury/README.md).
 pierwsza_sprzedaz_wystawiona = false
-status_vat = "czynny"  # "niezarejestrowany" | "czynny"
+# DO UZUPEŁNIENIA przy wdrożeniu — status VAT NA DZIŁ: "czynny" dopiero po przyjęciu VAT-R.
+status_vat = ""  # "niezarejestrowany" | "czynny"
 
 [sciezki]
 # Względem /var/lib/eliczydlo. Bez klucza `xsd`: program bierze schemy spakowane w kole

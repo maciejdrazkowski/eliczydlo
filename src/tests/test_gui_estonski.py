@@ -239,7 +239,9 @@ def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2028)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2028)
+            ekran.odswiez_stan()
         ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
             ekran._przycisk_status.click()
@@ -350,7 +352,9 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2027)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2027)
+            ekran.odswiez_stan()
         ekran._imie.setText("Jan")
         ekran._nazwisko.setText("Kowalski")
         ekran._data_wypelnienia.setText("2028-01-10")
