@@ -96,7 +96,7 @@ from typing import Literal
 from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu, obowiazek_mpp
-from eliczydlo.bledy import BankError, KpirError, NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import BankError, KonfiguracjaError, KpirError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kontrahenci.bialalista import ZDANIE_SKUTKU_SPOZA_WYKAZU
@@ -463,8 +463,16 @@ def _pozycje_rozliczenia_wstecz(
     if jawny:
         return tuple(pozycje)
     miesiac = okres
+    try:
+        miesiac_startowy: str | None = cfg.data_rozpoczecia.strftime("%Y-%m")
+    except KonfiguracjaError:
+        # Brak daty startu to braki konfiguracji, już wypisane w pozycjach; wtedy cofanie idzie jak dotąd.
+        miesiac_startowy = None
     for _ in range(_MIESIECY_WSTECZ_ROZLICZENIA):
         miesiac = _poprzedni_okres(miesiac)
+        if miesiac_startowy is not None and miesiac < miesiac_startowy:
+            # Przed startem działalności nie ma zobowiązań ani profilu do sprawdzenia, więc nie ma czego blokować.
+            break
         if uslugi_zamkniecie.czy_miesiac_zamkniety(cfg, conn, miesiac):
             continue
         pozycje.extend(
