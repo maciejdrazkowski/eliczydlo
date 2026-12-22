@@ -7431,7 +7431,7 @@ def _polecenie_harmonogram_pokaz(args: argparse.Namespace) -> int:
     print()
     print("Potem uruchom OBA zadania raz ręcznie i sprawdź `harmonogram sprawdz`.")
     print("Samo zarejestrowanie zadania niczego nie dowodzi.")
-    if not args.backup_bez_wysylki:
+    if system != harmonogram.SYSTEM_SYSTEMD and not args.backup_bez_wysylki:
         print()
         print(
             "Zadanie backupu ma `--wyslij`. Zanim je zarejestrujesz, sprawdź, "

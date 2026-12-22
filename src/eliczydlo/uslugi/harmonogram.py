@@ -26,6 +26,7 @@ from __future__ import annotations
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import backup as core_backup
 
+import json
 import subprocess
 import sys
 from collections.abc import Callable
@@ -231,11 +232,15 @@ class StanAutomatu:
 
         Backup CELOWO tu nie wchodzi: to pole czyta
         `ostrzezenie_dla_pulpitu` i ekran Diagnostyki jako odpowiedź o
-        KSeF. Stan backupu ma własne `backup_w_porzadku`."""
+        KSeF. Stan backupu ma własne `backup_w_porzadku`.
+
+        Timer zainstalowany, ale nie włączony, nie pobierze faktur po restarcie,
+        więc `False` go dyskwalifikuje. `None` (nie pytano systemu) tego nie zmienia."""
         return (
             self.dni_bez_pobrania is not None
             and self.dni_bez_pobrania <= PROG_MILCZENIA_DNI
             and not self.przerwany
+            and self.zadanie_wlaczone is not False
         )
 
     @property
@@ -245,12 +250,14 @@ class StanAutomatu:
         Tak samo jak przy pullu rozstrzyga DZIENNIK, nie obecność zadania
         w Harmonogramie: zadanie, które codziennie kończy się błędem,
         wygląda na liście dokładnie tak samo jak działające. Zrzut, którego nie udało się wysłać do
-        ustawionego celu, zostaje na tym samym dysku co baza, więc też nie jest sprawną kopią."""
+        ustawionego celu, zostaje na tym samym dysku co baza, więc też nie jest sprawną kopią.
+        Zadanie zainstalowane, ale nie włączone, też nie wykona kopii sam, więc `False` go dyskwalifikuje."""
         return (
             not self.wysylka_kopii_nieudana
             and not self.wysylka_kopii_zalegla
             and self.dni_bez_backupu is not None
             and self.dni_bez_backupu <= PROG_MILCZENIA_BACKUPU_DNI
+            and self.zadanie_backupu_wlaczone is not False
         )
 
     @property
@@ -260,7 +267,7 @@ class StanAutomatu:
         Diagnostyki i `harmonogram sprawdz`."""
         linie: list[str] = []
         if self.zadanie_backupu_w_systemie is True and self.zadanie_backupu_wlaczone is False:
-            linie.append(_niewlaczony(self.nazwa_zadania_backupu))
+            linie.append(_niewlaczony(self.nazwa_zadania_backupu, "kopii zapasowej"))
         elif self.zadanie_backupu_w_systemie is True:
             linie.append(
                 f"Zadanie {self.nazwa_zadania_backupu}: zarejestrowane w systemie."
@@ -311,7 +318,7 @@ class StanAutomatu:
                 "Zarejestruj zadanie backupu poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        else:
+        elif self.zadanie_backupu_wlaczone is not False:
             linie.append(
                 "Zadanie backupu istnieje, ale kopia się nie robi. To NIE jest "
                 "to samo — zadanie może codziennie kończyć się błędem (np. "
@@ -324,7 +331,7 @@ class StanAutomatu:
     def komunikat(self) -> str:
         linie: list[str] = []
         if self.zadanie_w_systemie is True and self.zadanie_wlaczone is False:
-            linie.append(_niewlaczony(self.nazwa_zadania))
+            linie.append(_niewlaczony(self.nazwa_zadania, "pobrania"))
         elif self.zadanie_w_systemie is True:
             linie.append(f"Zadanie {self.nazwa_zadania}: zarejestrowane w systemie.")
         elif self.zadanie_w_systemie is False:
@@ -368,7 +375,7 @@ class StanAutomatu:
                 "Zarejestruj zadanie poleceniem z `harmonogram pokaz`, "
                 "a potem uruchom je raz ręcznie."
             )
-        elif not self.przerwany:
+        elif not self.przerwany and self.zadanie_wlaczone is not False:
             linie.append(
                 "Zadanie istnieje, ale faktury się nie pobierają. To NIE "
                 "jest to samo — zadanie może codziennie kończyć się "
@@ -378,11 +385,14 @@ class StanAutomatu:
         return "\n".join(linie)
 
 
-def _niewlaczony(nazwa: str) -> str:
-    """Timer jest w systemie, ale nie włączony: bez `enable` nie odpali się po restarcie."""
+def _niewlaczony(nazwa: str, czego: str) -> str:
+    """Timer jest w systemie, ale nie włączony: bez `enable` nie odpali się po restarcie.
+
+    `czego` nazywa to, co timer ma robić (pobieranie albo kopia), bo ten sam komunikat
+    idzie dla obu timerów."""
     return (
         f"Zadanie {nazwa}: zainstalowane, ale NIE WŁĄCZONE — timer nie uruchomi "
-        f"pobrania sam. Włącz: systemctl enable --now {nazwa}.timer"
+        f"{czego} sam. Włącz: systemctl enable --now {nazwa}.timer"
     )
 
 
@@ -629,6 +639,39 @@ def wysylka_kopii_wymagana(cfg: Konfiguracja) -> bool:
     return any(cel.aktywny for cel in core_backup.cele_backupu(cfg))
 
 
+def _pole_dziennika(tekst: str | None, klucz: str) -> str | None:
+    """Tekst `klucz` z `dane_po` wpisu dziennika, albo `None`, gdy go nie ma lub ma zły kształt."""
+    dane = json.loads(tekst) if tekst else None
+    wartosc = dane.get(klucz) if isinstance(dane, dict) else None
+    return wartosc if isinstance(wartosc, str) else None
+
+
+def _nazwa_ostatniego_zrzutu(conn: sqlite3.Connection) -> str | None:
+    """Plik najnowszego zrzutu z `backup_zrzut` (`dane_po.plik`). Wpisy bez nazwy pliku są pomijane."""
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id DESC",
+        (OPERACJA_ZRZUTU,),
+    ).fetchall()
+    for (tekst,) in wiersze:
+        plik = _pole_dziennika(tekst, "plik")
+        if plik is not None:
+            return plik
+    return None
+
+
+def _nazwy_wyslanych_zrzutow(conn: sqlite3.Connection) -> set[str]:
+    """Nazwy zrzutów z wpisów `backup_wyslij` (`dane_po.zrzut`). Wpisy bez nazwy są pomijane."""
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ?", ("backup_wyslij",)
+    ).fetchall()
+    nazwy: set[str] = set()
+    for (tekst,) in wiersze:
+        zrzut = _pole_dziennika(tekst, "zrzut")
+        if zrzut is not None:
+            nazwy.add(zrzut)
+    return nazwy
+
+
 def stan_automatu(
     conn: sqlite3.Connection,
     *,
@@ -679,12 +722,14 @@ def stan_automatu(
     ostatnia_wysylka = _ostatnie(conn, "backup_wyslij")
     nieudana_wysylka = _ostatnie(conn, "backup_wyslij.nieudana")
 
-    # Wysyłka po najnowszym zrzucie ma być późniejsza. Zrzut zapisywany jest przed
-    # wysyłką, więc przy udanej wysyłce `backup_wyslij` ma większy znacznik.
+    # Zaległość po NAZWIE najnowszego zrzutu, nie po czasie: wysyłka STARSZEGO zrzutu,
+    # zrobiona po nowszym, nie wysyła nowszego. Wpis bez nazwy pliku (starszy format)
+    # nie wchodzi do porównania.
+    ostatni_zrzut = _nazwa_ostatniego_zrzutu(conn)
     zalegla = (
         wysylka_wymagana
-        and ostatni_backup is not None
-        and (ostatnia_wysylka is None or ostatnia_wysylka < ostatni_backup)
+        and ostatni_zrzut is not None
+        and ostatni_zrzut not in _nazwy_wyslanych_zrzutow(conn)
     )
     dni = None if ostatni_koniec is None else (teraz - ostatni_koniec).days
     dni_backupu = None if ostatni_backup is None else (teraz - ostatni_backup).days
@@ -888,7 +933,10 @@ def _blok_systemd(nazwa: str) -> str:
         f"# Jednostki {nazwa}.service i {nazwa}.timer tworzy deploy/instaluj.sh z deploy/systemd/\n"
         "# (utwardzone: sieć tylko przez proxy, IPAddressDeny, poświadczenia). Zamiennika nie\n"
         "# wypisujemy: nadpisałby te jednostki bez utwardzenia.\n"
-        "# Godzinę i środowisko ustawia deploy; --godzina i --srodowisko przy systemd nie działają.\n"
+        "# Ta wskazówka dotyczy SERWERA: instaluj.sh to instalator serwera. Na stanowisku z Linuksem\n"
+        "# automat nie jest obsługiwany, więc jednostki i timer zakładasz i włączasz ręcznie.\n"
+        "# Godzinę i środowisko ustawia deploy; --godzina, --srodowisko, --godzina-backup i\n"
+        "# --backup-bez-wysylki przy systemd nie działają.\n"
         "# Gdy `harmonogram sprawdz` pisze, że zadania nie ma, uruchom deploy/instaluj.sh\n"
         "# (po założeniu configu podmiotu). Potem włącz timer:\n"
         f"systemctl daemon-reload && systemctl enable --now {nazwa}.timer"

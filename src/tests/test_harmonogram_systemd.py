@@ -181,8 +181,8 @@ def test_zrzut_bez_udanej_wysylki_do_celu_nie_jest_kopia_poza_dyskiem(conn: sqli
     """Cel poza komputerem jest aktywny, a zrzut z 21.12.2026 03:00 UTC nie ma po sobie
     `backup_wyslij`, więc leży tylko na tym dysku. Dni bez kopii: 1 (teraz 22.12 05:00)."""
     conn.execute(
-        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
-        ("2026-12-21T03:00:00+00:00", "backup_zrzut"),
+        "INSERT INTO dziennik_zdarzen (ts, operacja, dane_po) VALUES (?, ?, ?)",
+        ("2026-12-21T03:00:00+00:00", "backup_zrzut", '{"plik": "zrzut-21.db"}'),
     )
 
     stan = harmonogram.stan_automatu(
@@ -203,12 +203,16 @@ def test_zrzut_bez_udanej_wysylki_do_celu_nie_jest_kopia_poza_dyskiem(conn: sqli
 
 def test_zrzut_po_udanej_wysylce_to_kopia_poza_dyskiem(conn: sqlite3.Connection) -> None:
     conn.execute(
-        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
-        ("2026-12-21T03:00:00+00:00", "backup_zrzut"),
+        "INSERT INTO dziennik_zdarzen (ts, operacja, dane_po) VALUES (?, ?, ?)",
+        ("2026-12-21T03:00:00+00:00", "backup_zrzut", '{"plik": "zrzut-21.db"}'),
     )
     conn.execute(
-        "INSERT INTO dziennik_zdarzen (ts, operacja) VALUES (?, ?)",
-        ("2026-12-21T03:00:05+00:00", "backup_wyslij"),
+        "INSERT INTO dziennik_zdarzen (ts, operacja, dane_po) VALUES (?, ?, ?)",
+        (
+            "2026-12-21T03:00:05+00:00",
+            "backup_wyslij",
+            '{"zrzut": "zrzut-21.db", "wyslane_do": ["gdrive-crypt"]}',
+        ),
     )
 
     stan = harmonogram.stan_automatu(
@@ -298,7 +302,8 @@ def test_porazka_bez_kodu_nie_udaje_sukcesu(monkeypatch: pytest.MonkeyPatch) -> 
         _AtrapaSystemctl(
             _wyjscie(
                 {"LoadState": "loaded", "LastTriggerUSec": "Wed 2026-09-30 07:00:01 CEST"},
-                {"Result": "timeout", "ExecMainStatus": "0"},
+                {"Result": "timeout", "ExecMainStatus": "0",
+                 "ExecMainStartTimestamp": "Wed 2026-09-30 07:00:02 CEST"},
             )
         ),
     )
@@ -407,6 +412,9 @@ def test_cli_pokaz_systemd_drukuje_unity(
     assert f"systemctl enable --now eliczydlo-backup-{NIP_TESTOWY}.timer" in wyjscie
     assert "PowerShell" not in wyjscie
     assert "Register-ScheduledTask" not in wyjscie
+    assert "SERWERA" in wyjscie
+    assert "Na stanowisku z Linuksem" in wyjscie
+    assert "rclone listremotes" not in wyjscie
 
 
 def test_cli_pokaz_bez_klucza_odmawia(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -457,3 +465,74 @@ def test_cli_sprawdz_przy_systemd_pyta_systemctl_nie_schtasks(
         f"eliczydlo-backup-{NIP_TESTOWY}",
     ]
     assert "timerach systemd" in wyjscie
+
+
+def _wpis_dziennika(conn: sqlite3.Connection, ts: str, operacja: str, dane_po: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, dane_po) VALUES (?, ?, ?)",
+        (ts, operacja, dane_po),
+    )
+
+
+def _stan_zrzutow(conn: sqlite3.Connection) -> harmonogram.StanAutomatu:
+    return harmonogram.stan_automatu(
+        conn,
+        teraz=datetime(2026, 12, 22, 5, 0, tzinfo=UTC),
+        nazwa_zadania_podmiotu="eliczydlo-ksef-pull-1",
+        zapytaj_szczegoly=lambda _n: harmonogram.WynikZadaniaSystemu(
+            istnieje=True, system=harmonogram.SYSTEM_SYSTEMD
+        ),
+        wysylka_wymagana=True,
+    )
+
+
+def test_wysylka_starszego_zrzutu_nie_gasi_zaleglosci_nowszego(conn: sqlite3.Connection) -> None:
+    """Regresja: sprawdzanie po czasie uznało, że nowszy zrzut jest wysłany, bo wysyłka
+    STAREGO zrzutu zrobiona później miała późniejszy znacznik. Liczy się nazwa pliku."""
+    _wpis_dziennika(conn, "2026-12-21T03:00:00+00:00", "backup_zrzut", '{"plik": "stary.db"}')
+    _wpis_dziennika(
+        conn,
+        "2026-12-21T03:00:05+00:00",
+        "backup_wyslij",
+        '{"zrzut": "stary.db", "wyslane_do": ["gdrive-crypt"]}',
+    )
+    _wpis_dziennika(conn, "2026-12-22T03:00:00+00:00", "backup_zrzut", '{"plik": "nowy.db"}')
+    _wpis_dziennika(
+        conn,
+        "2026-12-22T04:00:00+00:00",
+        "backup_wyslij",
+        '{"zrzut": "stary.db", "wyslane_do": ["gdrive-crypt"]}',
+    )
+
+    stan = _stan_zrzutow(conn)
+
+    assert stan.wysylka_kopii_zalegla is True
+    assert stan.backup_w_porzadku is False
+
+
+def test_wpis_bez_nazwy_pliku_nie_wywraca_zaleglosci(conn: sqlite3.Connection) -> None:
+    """Wpisy ze starego formatu (bez `plik` i bez `zrzut`) są pomijane: ani nie gaszą
+    zaległości nowszego zrzutu, ani nie tworzą fałszywej."""
+    _wpis_dziennika(conn, "2026-12-21T02:00:00+00:00", "backup_zrzut")
+    _wpis_dziennika(conn, "2026-12-21T03:00:05+00:00", "backup_wyslij")
+    _wpis_dziennika(conn, "2026-12-21T04:00:00+00:00", "backup_zrzut", '{"plik": "nowy.db"}')
+    _wpis_dziennika(
+        conn,
+        "2026-12-21T04:00:05+00:00",
+        "backup_wyslij",
+        '{"zrzut": "nowy.db", "wyslane_do": ["gdrive-crypt"]}',
+    )
+
+    stan = _stan_zrzutow(conn)
+
+    assert stan.wysylka_kopii_zalegla is False
+    assert stan.backup_w_porzadku is True
+
+
+def test_wskazowka_systemd_mowi_ze_dotyczy_serwera_i_ktorych_flag_nie_ma(tmp_path: Path) -> None:
+    tekst = harmonogram.polecenie_rejestracji_backupu(_cfg(tmp_path, "systemd"))
+
+    assert "SERWERA" in tekst
+    assert "Na stanowisku z Linuksem" in tekst
+    assert "--godzina-backup" in tekst
+    assert "--backup-bez-wysylki" in tekst

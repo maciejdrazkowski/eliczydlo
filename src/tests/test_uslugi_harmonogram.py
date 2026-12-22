@@ -330,6 +330,42 @@ def test_cisza_backupu_nie_udaje_ciszy_pulla(conn):
     assert "NIGDY" in stan.komunikat_backupu
 
 
+def test_wylaczony_timer_pobrania_nie_jest_porzadkiem(conn):
+    """Timer zainstalowany, ale nie włączony, po restarcie nie pobierze faktur, więc świeży
+    pull to jeszcze nie porządek. `None` (nie pytano systemu) tej oceny nie zmienia."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(hours=2))
+    wylaczony = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=False
+    )
+
+    stan = _stan_obu(conn, szczegoly={_ZADANIE_TESTOWE: wylaczony})
+
+    assert stan.w_porzadku is False
+    assert "NIE WŁĄCZONE" in stan.komunikat
+    assert "Automat działa" not in stan.komunikat
+    assert "nie pobierają" not in stan.komunikat
+
+    nieznany = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=None
+    )
+    assert _stan_obu(conn, szczegoly={_ZADANIE_TESTOWE: nieznany}).w_porzadku is True
+
+
+def test_wylaczony_timer_kopii_nie_jest_porzadkiem_i_nazywa_kopie(conn):
+    _zdarzenie_backupu(conn, _TERAZ - timedelta(hours=6))
+    wylaczony = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=False
+    )
+
+    stan = _stan_obu(conn, szczegoly={_ZADANIE_BACKUPU_TESTOWE: wylaczony})
+
+    assert stan.backup_w_porzadku is False
+    assert "Kopia zapasowa powstaje" not in stan.komunikat_backupu
+    assert "kopii zapasowej sam" in stan.komunikat_backupu
+    assert "pobrania" not in stan.komunikat_backupu
+
+
 def test_cisza_pulla_nie_udaje_ciszy_backupu(conn):
     """Odwrotnie: świeży backup i milczący pull. Gdyby oba stany dzieliły
     pola, `ostrzezenie_dla_pulpitu` przestałoby ostrzegać o KSeF."""
