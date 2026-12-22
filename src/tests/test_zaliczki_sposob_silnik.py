@@ -279,28 +279,6 @@ def test_sposob_zaliczek_w_miesiacu_startu_idzie_z_profilu_od_dnia_startu(conn):
     assert wynik.zaliczka_biezaca == Decimal("5700")
 
 
-def test_kwartalne_w_roku_startu_bez_odpowiedzi_nie_daje_zaliczki(conn):
-    # Art. 22k ust. 11 przez art. 44 ust. 3h: bez odpowiedzi o wcześniejszej działalności program nie liczy
-    # kwartalnej zaliczki w roku startu. Przychód 10 000 zł w styczniu jest tylko tłem, odmowa idzie przed wyliczeniem.
-    _profil(conn, zaliczki_sposob="kwartalne")
-    _remanent(conn)
-    _przychod(conn, "2026-01", "10000")
-    with pytest.raises(PodatkiError) as blad:
-        deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-03", rok=2026, od_dzialalnosci=date(2026, 1, 1))
-    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
-
-
-def test_kwartalne_w_roku_startu_z_wczesniejsza_dzialalnoscia_nie_daje_zaliczki(conn):
-    # Podatnik prowadził działalność w dwóch latach przed startem i nie jest małym podatnikiem: odmowa, bo
-    # przychód roku 2025 (0 zł w tym teście) nie daje mu prawa do kwartalnych. Odmowa przed wyliczeniem.
-    _profil(conn, zaliczki_sposob="kwartalne", wczesniejsza_dzialalnosc=True)
-    _remanent(conn)
-    _przychod(conn, "2026-01", "10000")
-    with pytest.raises(PodatkiError) as blad:
-        deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-03", rok=2026, od_dzialalnosci=date(2026, 1, 1))
-    assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
-
-
 def test_kwartalne_w_roku_startu_bez_wczesniejszej_dzialalnosci_liczy_zaliczke(conn):
     # Nowy przedsiębiorca z odpowiedzią „nie”: zaliczka za marzec z kwartału. Dochód 30 000 zł za I kwartał,
     # liniowo 19 % × 30 000 zł = 5 700 zł, płatne za marzec (koniec kwartału). Styczeń i luty to zero.
