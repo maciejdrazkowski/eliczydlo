@@ -168,6 +168,10 @@ __all__ = [
 #: (art. 3 ust. 1 pkt 9) nie podaje górnej granicy, a dłuższy okres bywa literówką w dacie (np. 2028 zamiast 2026).
 _NAJDLUZEJ_OKRES_MIESIECY = 23
 
+#: Okres dłuższy niż 12 miesięcy przechodzi tylko z podstawą wpisaną przez człowieka. Program nie sprawdza sam
+#: warunków z art. 3 ust. 1 pkt 9 UoR, więc bez podstawy nie zakłada takiego okresu.
+_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY = 12
+
 
 def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
     """Liczba miesięcy kalendarzowych objętych okresem; częściowy miesiąc liczy się jako pełny."""
@@ -181,12 +185,15 @@ def otworz_okres_obrotowy(
     nazwa: str,
     data_od: date,
     data_do: date,
+    podstawa: str | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
 
-    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres 13–23
-    miesięcy przechodzi: pierwszy okres spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem
-    następnym. Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza, sprawdza tylko długość."""
+    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
+    12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”): pierwszy okres
+    spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
+    obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
+    do dziennika zdarzeń jako deklaracja człowieka."""
     miesiace = _miesiace_kalendarzowe(data_od, data_do)
     if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
         raise NieprawidloweDaneError(
@@ -195,9 +202,18 @@ def otworz_okres_obrotowy(
             "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
             kod="ksiegi.okres_za_dlugi",
         )
+    podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not podstawa_tekst:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, czyli "
+            f"więcej niż {_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY}. Art. 3 ust. 1 pkt 9 UoR dopuszcza taki okres "
+            "tylko przy warunkach, których program nie sprawdzi sam. Podaj podstawę (--podstawa-dluzszego-okresu, "
+            "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
+            kod="ksiegi.okres_dlugi_bez_podstawy",
+        )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
-            conn, nazwa=nazwa, data_od=data_od, data_do=data_do
+            conn, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa_tekst or None
         )
 
 

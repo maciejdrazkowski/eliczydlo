@@ -959,6 +959,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     tryb: TrybWystawienia = "online",
+    offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Faktura zaliczkowa (ZAL) albo rozliczeniowa (ROZ) w podmiocie prowadzącym KPiR
@@ -1013,6 +1014,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            offline_przypadek=offline_przypadek,
             http=http,
         )
     return uslugi_faktury.wystaw_i_zaksieguj(
@@ -1029,6 +1031,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
         zastepuje_fakture_id=zastepuje_fakture_id,
+        offline_przypadek=offline_przypadek,
         http=http,
     )
 
@@ -1392,6 +1395,7 @@ def wystaw_fakture_z_planu(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
+    offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
     data_sprzedazy_nadpisana: date | None = None,
     http: httpx.Client | None = None,
@@ -1539,6 +1543,7 @@ def wystaw_fakture_z_planu(
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
             tryb=tryb,
+            offline_przypadek=offline_przypadek,
             termin=termin,
             gtu=kody_gtu,
             tp=plan.tp,
@@ -9792,12 +9797,13 @@ def otworz_okres_obrotowy(
     data_do: date,
     *,
     kontekst: Kontekst,
+    podstawa: str | None = None,
 ) -> int:
     """„Otwórz okres obrotowy” (okno, strona, CLI): ta sama funkcja co `ksiegi okres otworz`,
     `uslugi.ksiegi.otworz_okres_obrotowy`. Zwraca identyfikator nowego okresu; odmowa jest
     wyjątkiem bez zapisu."""
     return uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do
+        conn, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa
     )
 
 

@@ -1095,13 +1095,14 @@ def _polecenie_ksiegi_okres_otworz(args: argparse.Namespace) -> int:
         nazwa=args.nazwa,
         data_od=date.fromisoformat(args.od),
         data_do=date.fromisoformat(args.do),
+        podstawa=args.podstawa_dluzszego_okresu,
     )
     dni = (date.fromisoformat(args.do) - date.fromisoformat(args.od)).days + 1
     print(f"Okres obrotowy „{args.nazwa}” (id {okres_id}) otwarty: {args.od} — {args.do} ({dni} dni).")
-    if dni > 366:
+    if args.podstawa_dluzszego_okresu is not None:
         print(
-            "  Okres dłuższy niż rok: dopuszczalny tylko jako pierwszy okres spółki z drugiej połowy roku "
-            "albo po zmianie roku obrotowego (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza."
+            f"  Podstawa zapisana w dzienniku: {args.podstawa_dluzszego_okresu.strip()}. "
+            "Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza."
         )
     conn.close()
     return 0
@@ -4543,6 +4544,10 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
     parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    parser.add_argument(
+        "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
+        help="przypadek offline, jak w `faktury wystaw --awaria`; bez tej opcji tryb offline to offline24",
+    )
     parser.add_argument("--srodowisko", choices=["test", "prod"], default=None, help="środowisko KSeF")
     parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -4652,6 +4657,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             gtu=kody_gtu,
             tp=args.tp,
             tryb=args.tryb,
+            offline_przypadek=args.awaria,
         )
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -13277,6 +13283,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
             potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
+            offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
         )
@@ -16313,10 +16320,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="YYYY-MM-DD",
         help=(
-            "ostatni dzień okresu, WŁĄCZNIE. Okres dłuższy niż dwanaście "
-            "miesięcy jest dopuszczalny — pierwszy rok obrotowy spółki "
-            "rozpoczętej w drugiej połowie roku kalendarzowego wolno połączyć "
-            "z rokiem następnym."
+            "ostatni dzień okresu, WŁĄCZNIE. Okres dłuższy niż dwanaście miesięcy wymaga "
+            "--podstawa-dluzszego-okresu (program nie sprawdza warunków z art. 3 ust. 1 pkt 9 UoR)."
+        ),
+    )
+    ksiegi_okres_otworz.add_argument(
+        "--podstawa-dluzszego-okresu", default=None, metavar="TEKST",
+        help=(
+            "wymagane, gdy okres ma więcej niż 12 miesięcy: opis podstawy, np. "
+            "„pierwszy okres spółki od 1.07.2026”. Trafia do dziennika zdarzeń"
         ),
     )
 
@@ -18779,6 +18791,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
     )
     wystaw_z_planu_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    wystaw_z_planu_parser.add_argument(
+        "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
+        help="przypadek offline, jak w `faktury wystaw --awaria`; bez tej opcji tryb offline to offline24",
+    )
     wystaw_z_planu_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-srodowisko",
