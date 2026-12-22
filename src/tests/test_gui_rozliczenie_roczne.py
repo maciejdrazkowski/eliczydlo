@@ -841,6 +841,101 @@ def _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path):
     ekran._tabela_strat.selectRow(0)
     return cfg, watek, sciezka_bazy, ekran
 
+def _lata_strat_w_bazie(sciezka_bazy) -> list[int]:
+    return _z_dysku(
+        sciezka_bazy,
+        lambda c: [
+            int(w[0])
+            for w in c.execute("SELECT rok_powstania FROM strata_z_lat ORDER BY rok_powstania")
+        ],
+    )
+
+
+def test_dodanie_straty_zapisuje_wiersz_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dodanie straty z formularza zapisuje wiersz `strata_z_lat`. Dialog jest
+    tylko formularzem tekstowym, więc jego wartości podstawiam wprost; test
+    sprawdza zapis w bazie, a nie układ pól.
+
+    MUTACJA-DOWOD: usunięcie `self._kontekst.wyslij` z `_dodaj_strate` — nic nie
+    trafia do bazy, a czekanie na `_POL_STRATY_ZAPIS` kończy się `TimeoutError`.
+    Oczekiwane lata: 2025 (strata z fixture) i 2024 (dodana), więc dwa wiersze.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+        monkeypatch.setattr(
+            ekran_modul._FormularzStratyDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+        monkeypatch.setattr(
+            ekran_modul._FormularzStratyDialog,
+            "wartosci",
+            lambda self: {
+                "rok": "2024",
+                "kwota": "30000",
+                "odliczono_przed": "0",
+                "uwagi": "",
+            },
+        )
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_dodaj_strate.click()
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2024, 2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowane_usuniecie_straty_zostawia_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Anulowane potwierdzenie usunięcia zostawia stratę w bazie.
+
+    MUTACJA-DOWOD: usunięcie `if not potwierdz_nieodwracalne(...): return` w
+    `_usun_strate` — strata 100 000 zł znika mimo odmowy użytkownika.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        monkeypatch.setattr(
+            ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: False
+        )
+        ekran._przycisk_usun_strate.click()
+        qtbot.wait(100)
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przyjete_usuniecie_straty_usuwa_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Przyjęte potwierdzenie usuwa stratę bez odliczeń.
+
+    MUTACJA-DOWOD: zastąpienie `potwierdzone_w_dialogu(self._watek, polecenia.usun_strate)`
+    pustym wywołaniem `_kontekst.wyslij` bez funkcji usuwającej — wiersz zostaje.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        monkeypatch.setattr(
+            ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: True
+        )
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_usun_strate.click()
+        assert _lata_strat_w_bazie(sciezka_bazy) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odliczenie_ponad_polowe_odmowa_w_oknie_nie_zapisuje(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
