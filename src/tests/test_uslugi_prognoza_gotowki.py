@@ -632,9 +632,9 @@ def _faktura_sprzedazy_spolki(
         INSERT INTO faktura_sprzedazy (
             numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
             sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
-            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml, gtu, tp
         ) VALUES (?, 2026, ?, ?, ?, ?, ?, 'Gmina Testowa', 'vat',
-                  ?, ?, ?, 'przyjeta', 'online', ?)
+                  ?, ?, ?, 'przyjeta', 'online', ?, '', 0)
         """,
         (
             numer,
