@@ -263,7 +263,8 @@ class _PowiazDialog(QDialog):
     Najpierw rodzaj encji (bez wartości z góry), potem jedna encja z listy: numer, kontrahent,
     data i kwota z jej własnej tabeli. Id nie wpisuje się z ręki, więc literówka nie wiąże cicho
     innego wiersza. Nic nie jest zaznaczone na start, a „Powiąż…” działa dopiero po zaznaczeniu.
-    Przed zapisem pytanie, bo tego powiązania w oknie nie cofa się. Listę ładuje okno przez
+    Przed zapisem pytanie. Błędne powiązanie zdejmuje się potem w sekcji „Powiązane” przyciskiem „Odwiąż…”.
+    Listę ładuje okno przez
     `zadaj_liste(encja_typ, rodzaj_dokumentu)`, a wynik wraca przez `ustaw_encje`."""
 
     def __init__(
@@ -379,7 +380,8 @@ class _PowiazDialog(QDialog):
             "Powiązać dokument?",
             f"{_opis_dokumentu(self._dokument)} zostanie powiązany z encją "
             f"{self.encja_typ()} #{wybrana.encja_id} ({wybrana.numer}, {wybrana.kontrahent}, "
-            f"{wybrana.data}). W tym oknie nie ma cofnięcia tego powiązania.",
+            f"{wybrana.data}). Błędne powiązanie zdejmie się potem w sekcji „Powiązane” przyciskiem „Odwiąż…”, "
+            "o ile zapis w księgach nie stoi na tym dokumencie.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             self,
         )
