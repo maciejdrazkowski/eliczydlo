@@ -387,7 +387,7 @@ def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     monkeypatch.setattr(ekran_zakonczenia._DialogSpisu, "spis_pusty", lambda self: False)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
 
-    with pomost_zadan.czekaj_na(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
+    with pomost_zadan.czekaj_na_blad(qtbot, ekran_zakonczenia._POL_ZAPISZ_SPIS):
         ekran._zakonczenie._zapisz_spis()
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)
     assert "spis_nieliczbowa" in getattr(odmowy[0], "kod", "")
