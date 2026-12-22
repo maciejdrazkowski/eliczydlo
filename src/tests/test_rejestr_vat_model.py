@@ -93,6 +93,18 @@ def _dodaj_fakture_zakupu(
     conn.commit()
     return db.wymagany_lastrowid(cur)
 
+def zasiej_obrot_roku_poprzedniego(conn: sqlite3.Connection, rok: int) -> None:
+    """Sprzedaż opodatkowana 100 000 zł netto z datą w roku `rok - 1`, zapisana w rejestrze. Proporcja art. 90
+    roku `rok` wynosi wtedy 100 %. Gdy rejestr ma już sprzedaż za `rok - 1`, nic nie dokłada."""
+    if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is not None:
+        return
+    # Numer w formacie FV/RRRR/NR (schemat: UNIQUE (seria, rok, nr_w_roku)); NR 900 jest poza numerami,
+    # które testy nadają ręcznie (1-3), więc nie zderza się z żadną fakturą testu.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn, numer=f"FV/{rok - 1}/900", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, sprzedaz)
+
 # --- sprzedaż ---
 
 def test_zasilanie_sprzedaz_jedna_stawka(conn):

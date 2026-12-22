@@ -29,7 +29,7 @@ from eliczydlo.uslugi import korekty_vat
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
-from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu, zasiej_obrot_roku_poprzedniego
 from tests.test_korekty_vat_uslugi import _wejscie_pojazdu
 
 
@@ -40,16 +40,6 @@ def zamknij_watek():
     for watek in watki:
         watek.zatrzymaj()
         watek.wait()
-
-
-def _obrot_roku_poprzedniego(conn) -> None:
-    """Sprzedaż 2026 za 100 000 zł netto: proporcja art. 90 za 2027 to 100 % (ust. 3 i 4). Bez obrotu proporcja jest
-    szacunkowa (ust. 8), a usługa pojazdu odmawia, więc testy zapisu pojazdu go zasiewają."""
-    sprzedaz = _dodaj_fakture_sprzedazy(
-        conn, numer="FV/2025/900", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
-    )
-    rv.zasilanie_sprzedaz(conn, sprzedaz)
-    conn.commit()
 
 
 def _podmiot(tmp_path: Path):
@@ -77,7 +67,7 @@ def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomos
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
-        _obrot_roku_poprzedniego(conn)
+        zasiej_obrot_roku_poprzedniego(conn, 2027)
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )
@@ -420,7 +410,7 @@ def test_pojazd_z_panelu_z_przebiegiem_przewozem_i_srodkiem_zapisuje_kolumny(
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
-        _obrot_roku_poprzedniego(conn)
+        zasiej_obrot_roku_poprzedniego(conn, 2027)
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )

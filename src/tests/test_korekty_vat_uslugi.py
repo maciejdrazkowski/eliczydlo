@@ -24,7 +24,11 @@ from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import (
+    _dodaj_fakture_sprzedazy,
+    _dodaj_fakture_zakupu,
+    zasiej_obrot_roku_poprzedniego,
+)
 
 
 @pytest.fixture
@@ -43,11 +47,7 @@ def _wejscie_pojazdu(conn, **kwargs):
     faktura = kwargs["faktura_zakupu_id"]
     if conn.execute("SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura,)).fetchone() is not None:
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura)[:4])
-        if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is None:
-            sprzedaz = _dodaj_fakture_sprzedazy(
-                conn, numer=f"FV/{rok - 1}/900", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
-            )
-            rv.zasilanie_sprzedaz(conn, sprzedaz)
+        zasiej_obrot_roku_poprzedniego(conn, rok)
     korekty_vat.wejscie_pojazdu(conn, **kwargs)
 
 
