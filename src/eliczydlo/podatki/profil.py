@@ -458,7 +458,8 @@ def _sprawdz_zaliczki_uproszczone(
     """Zaliczki uproszczone (art. 44 ust. 6c pkt 2 ustawy o PIT) obowiązują przez cały rok podatkowy. Zmiana
     sposobu na uproszczony albo z niego jest więc możliwa tylko wtedy, gdy wszystkie nieryczałtowe profile
     obejmujące te same lata mają ten sam sposób. Taką samą regułę liczy `zaplanuj_zmiane` (wobec profilu,
-    który domyka) i `popraw` (wobec sąsiadów w tych latach). Ryczałt zaliczek tego rodzaju nie ma, więc go pomija.
+    który domyka). Korekta (`popraw`) jej nie egzekwuje: zapisuje stan z ostrzeżeniem (`sprzeczne_z_profilem`),
+    bo zapisana korekta nie zmienia sąsiadów. Ryczałt zaliczek tego rodzaju nie ma, więc go pomija.
 
     Wywołujący woła funkcję po zapisie zmian w bazie, a `wykluczony_id` to profil, który jest zmieniany, i nie jest
     sam sobie sąsiadem. Odmowa przerywa transakcję wywołującego, więc bez zapisu."""
@@ -466,24 +467,85 @@ def _sprawdz_zaliczki_uproszczone(
         return
     if sposob_przed == sposob_po or "uproszczone" not in (sposob_przed, sposob_po):
         return
-    rok_od = date(od.year, 1, 1).isoformat()
-    koniec_lat = "9999-12-31" if do is None else date(do.year, 12, 31).isoformat()
-    sasiedzi = conn.execute(
-        "SELECT id, obowiazuje_od, zaliczki_sposob FROM profil_podatkowy "
-        "WHERE id != ? AND forma_opodatkowania != 'ryczalt' AND obowiazuje_od <= ? "
-        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ?",
-        (wykluczony_id, koniec_lat, rok_od),
-    ).fetchall()
-    for sasiad in sasiedzi:
-        sposob_sasiada = sasiad[2] or "miesieczne"
+    for sasiad in _nieryczaltowe_w_latach(conn, od=od, do=do, wykluczony_id=wykluczony_id):
+        sposob_sasiada = sasiad.zaliczki_sposob or "miesieczne"
         if sposob_sasiada != sposob_po:
             raise NieprawidloweDaneError(
                 "Uproszczona forma wpłacania zaliczek obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 "
-                f"ustawy o PIT). Profil od {sasiad[1]} ma w tym roku sposób „{sposob_sasiada}”, a zmiana na "
+                f"ustawy o PIT). Profil od {sasiad.obowiazuje_od.isoformat()} ma w tym roku sposób „{sposob_sasiada}”, a zmiana na "
                 f"„{sposob_po}” jest możliwa od 1 stycznia i tylko wtedy, gdy wszystkie profile nieryczałtowe "
                 "w tym roku mają ten sam sposób. Bez zmiany zostaw pole puste.",
                 kod="podatki.profil",
             )
+
+
+def _nieryczaltowe_w_latach(
+    conn: sqlite3.Connection, *, od: date, do: date | None, wykluczony_id: int
+) -> tuple[ProfilPodatkowy, ...]:
+    """Profile nieryczałtowe, których lata obejmują lata od `od` do `do` (całe lata: od 1 stycznia do 31 grudnia),
+    bez `wykluczony_id`. Ryczałt zaliczek tego rodzaju nie ma, więc go pomija. Posortowane po początku."""
+    rok_od = date(od.year, 1, 1).isoformat()
+    koniec_lat = "9999-12-31" if do is None else date(do.year, 12, 31).isoformat()
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT * FROM profil_podatkowy WHERE id != ? AND forma_opodatkowania != 'ryczalt' "
+        "AND obowiazuje_od <= ? AND COALESCE(obowiazuje_do, '9999-12-31') >= ? ORDER BY obowiazuje_od",
+        (wykluczony_id, koniec_lat, rok_od),
+    ).fetchall()
+    return tuple(_z_wiersza(w) for w in wiersze)
+
+
+def _sprzeczny_sposob(sposob: str, sposob_sasiada: str) -> bool:
+    """Różne sposoby zaliczek, z których jeden to uproszczone: taki układ w jednym roku jest niedozwolony."""
+    return sposob != sposob_sasiada and "uproszczone" in (sposob, sposob_sasiada)
+
+
+def opis_profilu(profil: ProfilPodatkowy) -> str:
+    """Id, daty i sposób profilu w zdaniu ostrzeżenia albo odmowy. Brak sposobu to miesięczne, jak w programie."""
+    koniec = "bez końca" if profil.obowiazuje_do is None else f"do {profil.obowiazuje_do.isoformat()}"
+    return (
+        f"profil nr {profil.id} od {profil.obowiazuje_od.isoformat()} {koniec}, "
+        f"sposób „{profil.zaliczki_sposob or 'miesieczne'}”"
+    )
+
+
+def sprzeczne_z_profilem(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> tuple[ProfilPodatkowy, ...]:
+    """Nieryczałtowe profile z tych samych lat co `profil`, których sposób zaliczek jest sprzeczny z jego sposobem
+    (`_sprzeczny_sposob`). Korekta zapisuje taki stan z ostrzeżeniem, a nie odmawia. Ryczałt nie ma zaliczek tego
+    rodzaju, więc dla profilu ryczałtowego nic nie zwraca."""
+    if profil.forma_opodatkowania == "ryczalt":
+        return ()
+    sposob = profil.zaliczki_sposob or "miesieczne"
+    return tuple(
+        sasiad
+        for sasiad in _nieryczaltowe_w_latach(
+            conn, od=profil.obowiazuje_od, do=profil.obowiazuje_do, wykluczony_id=profil.id
+        )
+        if _sprzeczny_sposob(sposob, sasiad.zaliczki_sposob or "miesieczne")
+    )
+
+
+def sprzeczne_sposoby_zaliczek_roku(conn: sqlite3.Connection, rok: int) -> tuple[ProfilPodatkowy, ...]:
+    """Nieryczałtowe profile roku `rok`, gdy mają różne sposoby zaliczek i jednym z nich jest uproszczone. Uproszczona
+    forma obowiązuje przez cały rok, więc taki rok nie ma jednego sposobu. Pusta krotka, gdy rok jest zgodny."""
+    profile = _nieryczaltowe_w_latach(conn, od=date(rok, 1, 1), do=date(rok, 12, 31), wykluczony_id=0)
+    sposoby = {p.zaliczki_sposob or "miesieczne" for p in profile}
+    return profile if len(sposoby) > 1 and "uproszczone" in sposoby else ()
+
+
+def wymagaj_zgodnego_sposobu_zaliczek(conn: sqlite3.Connection, rok: int) -> None:
+    """Zaliczki i PIT-36L za `rok` z niezgodnymi sposobami nie są liczone, także poza miesiącem, w którym zgodność
+    się psuje. Odmowa mówi, które profile trzeba poprawić."""
+    sprzeczne = sprzeczne_sposoby_zaliczek_roku(conn, rok)
+    if sprzeczne:
+        raise PodatkiError(
+            f"Profile roku {rok} mają różne sposoby wpłacania zaliczek, a uproszczona forma obowiązuje przez cały "
+            "rok podatkowy (art. 44 ust. 6c pkt 2 ustawy o PIT): "
+            + "; ".join(opis_profilu(p) for p in sprzeczne)
+            + ". Dopóki sposób nie będzie jednakowy, program nie liczy zaliczek ani PIT-36L za ten rok. "
+            "Popraw profile poleceniem `podatki profil popraw`.",
+            kod="podatki.profil.sposob_zaliczek_sprzeczny",
+        )
 
 
 def zaplanuj_zmiane(
@@ -665,7 +727,10 @@ def popraw(
     miesięczny JPK przy odpowiedzi „tak” jest odmową.
 
     Odmawia, gdy za okres profilu jest już złożony plik zawierający te dane (`zlozony_okres_profilu`):
-    złożony plik zostaje, a jego liczb program nie przelicza po cichu."""
+    złożony plik zostaje, a jego liczb program nie przelicza po cichu.
+
+    Zgodność sposobu zaliczek uproszczonych z pozostałymi profilami roku nie odmawia korekty: zapisany stan i tak
+    może się z nimi rozjechać, więc wołający pyta `sprzeczne_z_profilem` i ostrzega."""
     with transakcja(conn):
         przed = _wczytaj(conn, profil_id)
         zlozony = zlozony_okres_profilu(conn, przed)
@@ -722,16 +787,6 @@ def popraw(
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
             metoda_kasowa=nowa_metoda,
-            wykluczony_id=profil_id,
-        )
-        _sprawdz_zaliczki_uproszczone(
-            conn,
-            forma_przed=przed.forma_opodatkowania,
-            forma_po=forma_opodatkowania,
-            sposob_przed=przed.zaliczki_sposob or "miesieczne",
-            sposob_po=zaliczki or "miesieczne",
-            od=przed.obowiazuje_od,
-            do=przed.obowiazuje_do,
             wykluczony_id=profil_id,
         )
         conn.execute(

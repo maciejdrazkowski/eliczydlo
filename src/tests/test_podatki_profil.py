@@ -271,19 +271,52 @@ def test_zmiana_sposobu_zaliczek_uproszczonych_od_stycznia_przechodzi(conn):
     assert nowy.zaliczki_sposob == "kwartalne"
 
 
-def test_popraw_na_uproszczone_w_srodku_roku_odmawia_gdy_sasiad_ma_inny_sposob(conn):
-    """`popraw` ma ten sam zakaz co `zaplanuj_zmiane`. Profil od 1 lipca jest na miesięcznych, a poprzedni
-    profil tego roku też, więc korekta na uproszczone rozdzieliłaby rok na dwa sposoby i jest odmową bez zapisu.
-    Przed poprawką korekta przechodziła, a odmowa przychodziła dopiero w zaliczkach i w PIT-36L."""
-    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="miesieczne")
+def test_popraw_na_uproszczone_zapisuje_z_ostrzezeniem_gdy_sasiad_ma_inny_sposob(conn):
+    """Korekta na uproszczone obok sasiada na miesięcznych nie jest odmową: zapis przechodzi, a `sprzeczne_z_profilem`
+    wymienia sasiada, żeby ostrzec. Rok z takimi profilami nie ma zaliczek ani PIT-36L (`sprzeczne_sposoby_zaliczek_roku`).
+    Przed poprawką `popraw` odmawiał, więc ten test na starym kodzie pada."""
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="miesieczne")
     pid = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), zaliczki_sposob="miesieczne")
 
-    with pytest.raises(NieprawidloweDaneError, match="cały rok podatkowy"):
-        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="uproszczone", **_KOREKTA)
-    assert [(p.obowiazuje_od, p.zaliczki_sposob) for p in profil.lista(conn)] == [
-        (date(2026, 7, 1), "miesieczne"),
-        (date(2026, 1, 1), "miesieczne"),
-    ]
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="uproszczone", **_KOREKTA)
+
+    assert po.zaliczki_sposob == "uproszczone"
+    assert [s.id for s in profil.sprzeczne_z_profilem(conn, po)] == [pierwszy]
+    assert [s.id for s in profil.sprzeczne_sposoby_zaliczek_roku(conn, 2026)] == [pierwszy, pid]
+
+
+def test_dwa_profile_roku_z_uproszczonym_poprawiane_po_kolei_ostrzegaja_tylko_pierwsza_korekta(conn):
+    """Oba profile roku 2026 mają ten sam błędny sposób „uproszczone”. Przed poprawką każda korekta jednego z nich
+    była odmową z powodu drugiego, więc błędu nie dawało się poprawić. Teraz pierwsza korekta przechodzi z ostrzeżeniem
+    (drugi profil się różni), druga już nie (pierwszy jest zgodny), a rok jest spójny."""
+    pierwszy = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="uproszczone")
+    drugi = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), zaliczki_sposob="uproszczone")
+
+    _, po_pierwszy = profil.popraw(
+        conn, profil_id=pierwszy, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne", **_KOREKTA
+    )
+    assert [s.id for s in profil.sprzeczne_z_profilem(conn, po_pierwszy)] == [drugi]
+    assert profil.sprzeczne_sposoby_zaliczek_roku(conn, 2026) != ()
+
+    _, po_drugi = profil.popraw(
+        conn, profil_id=drugi, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne", **_KOREKTA
+    )
+    assert profil.sprzeczne_z_profilem(conn, po_drugi) == ()
+    assert profil.sprzeczne_sposoby_zaliczek_roku(conn, 2026) == ()
+    assert [p.zaliczki_sposob for p in profil.lista(conn)] == ["miesieczne", "miesieczne"]
+
+
+def test_korekta_z_ryczaltu_na_liniowy_obok_uproszczone_ostrzega(conn):
+    """Przed poprawką korekta pomijała kontrolę, gdy forma PRZED korektą była ryczałtem, więc profil z ryczałtu
+    przechodził na liniowy obok „uproszczone” bez ostrzeżenia. Teraz sprawdza sposób po korekcie z sasiadami nieryczałtowymi."""
+    uproszczony = _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="uproszczone")
+    ryczaltowy = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), forma_opodatkowania="ryczalt")
+
+    _, po = profil.popraw(
+        conn, profil_id=ryczaltowy, forma_opodatkowania="liniowy", zaliczki_sposob="miesieczne", **_KOREKTA
+    )
+
+    assert [s.id for s in profil.sprzeczne_z_profilem(conn, po)] == [uproszczony]
 
 
 def test_popraw_na_uproszczone_zgodne_z_sasiadem_tego_roku_przechodzi(conn):
@@ -301,11 +334,9 @@ def test_popraw_na_uproszczone_zgodne_z_sasiadem_tego_roku_przechodzi(conn):
 
 def test_popraw_bez_nip_i_wylaczen_zostawia_zapisane(conn):
     """Przed poprawką `popraw` traktował brak NIP i brak wyłączeń jak wyczyszczenie i kasował je po cichu."""
-    pid = _zapisz(conn, status_vat="zwolniony", nip_urzedu="1234567890", wylaczenia_art113=("akcyza",))
+    pid = _zapisz(conn, status_vat="czynny", nip_urzedu="1234567890", wylaczenia_art113=("akcyza",))
 
-    _, po = profil.popraw(
-        conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "status_vat": "zwolniony"}
-    )
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **_KOREKTA)
 
     assert (po.nip_urzedu, po.wylaczenia_art113) == ("1234567890", ("akcyza",))
 
@@ -330,7 +361,7 @@ def test_popraw_nip_i_jego_wyczyszczenie_razem_odmawia_bez_zapisu(conn):
 
 def test_popraw_wyczyszczenie_wylaczen_przy_zwolnieniu_odmawia_bez_zapisu(conn):
     """Zwolniony musi mieć odpowiedź o wyłączenia (art. 113 ust. 13), więc jej wyczyszczenie to odmowa."""
-    pid = _zapisz(conn, status_vat="zwolniony", wylaczenia_art113=("akcyza",))
+    pid = _zapisz(conn, status_vat="zwolniony", wylaczenia_art113=())
 
     with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi"):
         profil.popraw(
@@ -340,7 +371,7 @@ def test_popraw_wyczyszczenie_wylaczen_przy_zwolnieniu_odmawia_bez_zapisu(conn):
             wyczysc_wylaczenia_art113=True,
             **{**_KOREKTA, "status_vat": "zwolniony"},
         )
-    assert profil.lista(conn)[0].wylaczenia_art113 == ("akcyza",)
+    assert profil.lista(conn)[0].wylaczenia_art113 == ()
 
 
 # --- metoda kasowa przyjmowana w korekcie tylko wtedy, gdy zapisanej brak ---

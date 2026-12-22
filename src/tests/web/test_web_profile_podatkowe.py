@@ -780,6 +780,33 @@ def test_ostrzezenie_z_poprawienia_nie_przeladowuje_strony(klient, konto, csrf_s
 
 
 @pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_na_inny_sposob_niz_sasiad_pokazuje_ostrzezenie_i_znika_po_poprawieniu_drugiego(klient, konto, csrf_sesji, ustawienia):
+    """Dwa profile roku 2026 na „uproszczone”: korekta drugiego na miesięczne przechodzi z ostrzeżeniem, które nazywa
+    pierwszy profil, a korekta pierwszego już nie ma ostrzeżenia. Przed poprawką korekta drugiego była odmową."""
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", zaliczki_sposob="uproszczone")
+    _post(
+        klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(),
+        obowiazuje_od="2026-07-01", zaliczki_sposob="uproszczone",
+    )
+    pierwszy, drugi = [r[0] for r in wiersze(ustawienia, "SELECT id FROM profil_podatkowy ORDER BY obowiazuje_od")]
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(drugi), zaliczki_sposob="miesieczne",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert "profil nr 1 od 2026-01-01 do 2026-06-30" in odp.text
+    assert "program odmówi zaliczek i PIT-36L za ten rok" in odp.text
+
+    odp = _post(
+        klient, csrf_sesji, "/profile-podatkowe/popraw", token=operacje.nowy_token(),
+        profil_id=str(pierwszy), zaliczki_sposob="miesieczne",
+    )
+    assert "Poprawiono profil nr" in odp.text
+    assert "program odmówi" not in odp.text
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
 def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(klient, konto, csrf_sesji, ustawienia):
     """Na stronie wybór profilu pokazuje zapisane NIP i metodę kasową, pusta metoda w korekcie
     zostawia zapisaną odpowiedź, a NIP znika dopiero po zaznaczeniu „Wyczyść NIP urzędu”."""

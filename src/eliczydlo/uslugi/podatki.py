@@ -2361,6 +2361,19 @@ def _ostrzezenie_dra_po_zmianie_formy(miesiace: tuple[str, ...]) -> str:
     )
 
 
+def _ostrzezenie_zaliczki_uproszczone(sprzeczne: tuple[podatki_profil.ProfilPodatkowy, ...]) -> str:
+    """Korekta zapisała sposób zaliczek, który nie zgadza się z innymi profilami tego roku. Uproszczona forma
+    obowiązuje przez cały rok, więc program nie zmienia tych profili sam, a do ich poprawienia odmawia zaliczek
+    i PIT-36L za ten rok."""
+    return (
+        "Zapisany sposób zaliczek nie zgadza się z innymi profilami tego roku, a uproszczona forma obowiązuje "
+        "przez cały rok podatkowy (art. 44 ust. 6c pkt 2 ustawy o PIT): "
+        + "; ".join(podatki_profil.opis_profilu(p) for p in sprzeczne)
+        + ". Do czasu poprawienia tych profili program odmówi zaliczek i PIT-36L za ten rok. "
+        "Program nie zmienia ich sam."
+    )
+
+
 def popraw_profil(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2419,9 +2432,12 @@ def popraw_profil(
             if przed.forma_opodatkowania != po.forma_opodatkowania
             else ()
         )
+        sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
     ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
+    if sprzeczne:
+        ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
     return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
 
 
