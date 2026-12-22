@@ -824,7 +824,7 @@ def test_zakonczenie_w_trakcie_roku_chce_spisu_z_dnia_zakonczenia_nie_remanentu_
     remanent = _pozycja(dane, uslugi_podatki.POZYCJA_REMANENT_KONCOWY)
     assert remanent.status == uslugi_podatki.STATUS_WYMAGA_UZUPELNIENIA
     assert remanent.powod == (
-        "Nie dodano spisu z natury na dzień zakończenia działalności 30.06.2026 (`dzialalnosc spis`)."
+        "Nie dodano spisu z natury na dzień zakończenia działalności 30.06.2026 (`dzialalnosc spis` albo, przy przekształceniu, `przeksztalcenie spis`)."
     )
     brakujace = [e.opis for e in dane.brakujace if e.tytul == uslugi_podatki.POZYCJA_REMANENT_KONCOWY]
     assert brakujace == [remanent.powod]

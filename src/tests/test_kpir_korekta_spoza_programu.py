@@ -23,6 +23,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 ZERO = Decimal("0")
 _NAMESPACE = "http://crd.gov.pl/wzor/2025/06/25/13775/"
@@ -339,6 +340,7 @@ def test_korekta_tylko_vat_bierze_prawo_z_oryginalu(conn_uslugi, cfg, kontekst, 
     oryginal = _wstaw_fakture(
         conn_uslugi, nr_ksef="ZAK-REP-V", netto="1000.00", vat="230.00",
         data_wystawienia="2026-12-10", data_przyjecia_ksef="2026-12-10T09:00:00+00:00", reprezentacja=1,
+        sciezka_xml=plik_xml_zakupu(conn_uslugi, "zakup-zak-rep-v"),
     )
     rv_model.zasilanie_zakup(conn_uslugi, oryginal, prawo_do_odliczenia="pelne")
     korekta = _wstaw_fakture(

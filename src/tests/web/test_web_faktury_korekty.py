@@ -214,6 +214,9 @@ def test_zlecenie_korekty_dociera_do_koryguj_fakture_z_pelnymi_danymi(
         "termin_platnosci": oczekiwany_termin,
         "srodowisko": "test",
         "http": None,
+        # Formularz bez wyboru przyczyny i bez daty przyczyny zleca oba pola jako puste: worker przekazuje je dalej.
+        "przyczyna_od_wystawienia": None,
+        "data_przyczyny": None,
     }
 
 

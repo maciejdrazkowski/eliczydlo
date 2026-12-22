@@ -525,7 +525,8 @@ def test_stawka_krajowa_po_odmowie_poprawiona_faktura_z_tym_samym_tokenem_zapisu
     csrf = zaloguj(klient, zegar)
     faktura_id = _wdt(baza_ksiegowa, 1)
     token = "token-vat-ue-stawka-po-odmowie-0123"
-    dane = {"csrf": csrf, "token_operacji": token, "stawka": "8"}
+    # Scena `_wdt` ma pozycję netto (cena_netto 1000,00 zł), więc cena to „netto”; bez niej program nic nie zapisuje.
+    dane = {"csrf": csrf, "token_operacji": token, "stawka": "8", "cena": "netto"}
 
     odmowa = klient.post("/vat-ue/stawka-krajowa", data={**dane, "faktura_id": ""})
     assert "Podaj numer id faktury sprzedaży" in odmowa.text

@@ -402,10 +402,11 @@ def _zakup_bez_dekretu(conn: sqlite3.Connection, *, numer: str, wystawienie: str
              data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
              waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
              sprzedawca_nip, sprzedawca_nazwa)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', 'x.xml', 'ok',
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', ?, 'ok',
                 'niezaksiegowana', '9999999999', 'Dostawca Testowy')
         """,
-        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie),
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie,
+         plik_xml_zakupu(conn, f"zakup-{numer.replace('/', '_')}")),
     )
     conn.commit()
 
@@ -635,10 +636,11 @@ def _zakup_w_walucie(
 
 def _dowod_zakupu(conn: sqlite3.Connection, *, numer: str, faktura_id: int) -> int:
     """Dowód faktury zakupu w rejestrze dokumentów, jak po pobraniu z KSeF. Bez niego dekret odmawia."""
+    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0]
     cur = conn.execute(
         "INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id) "
-        "VALUES ('faktura_zakupu', ?, 'zakup.xml', 'ksef', 'faktura_zakupu', ?)",
-        (numer, faktura_id),
+        "VALUES ('faktura_zakupu', ?, ?, 'ksef', 'faktura_zakupu', ?)",
+        (numer, sciezka, faktura_id),
     )
     conn.commit()
     return int(cur.lastrowid or 0)
