@@ -291,6 +291,9 @@ te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.m
   w rejestrze VAT (miesiąc, w którym import wykazano). K_42/K_43 idą z wiersza sprzedaży importu.
 - Brak daty wykonania, kursu VAT dla waluty obcej albo odpowiedzi o zwolnieniu (od 2027) to odmowa z podaniem daty, dla której trzeba kursu.
 - Zapłata przed wykonaniem jest traktowana jak zapłata całej faktury: program nie dzieli faktury na zaliczkę i resztę.
+- Miejsce świadczenia: program nie rozpoznaje go sam. Bez potwierdzenia, że usługa ma miejsce świadczenia w Polsce (art. 28b ust. 1; `--potwierdzam-art-28b`, pole w oknie i na stronie), import to odmowa. Usługi o innym miejscu świadczenia, np. związane z nieruchomością jak hotel za granicą, nie wchodzą do rejestru.
+- Zwolnienie u usługodawcy (art. 43 ust. 1, 113a) wyłącza import dopiero od 1.01.2027 (art. 17 ust. 1k w brzmieniu DU/2026/1270, art. 9 tej ustawy). Przed tą datą wybór „zwolniona” to odmowa, bo import usług nadal obowiązuje.
+- Usługodawca bez numeru VAT UE: w polu numeru wpisz `BRAK`, tak jak w JPK. Wiersz idzie wtedy do K_27/K_28 (nie jest podatnikiem VAT UE), a `NrDostawcy` w JPK to BRAK. Program nie zgaduje, czy to podatnik: BRAK to wybór człowieka, bez niego z UE jest odmowa.
 - Nieobsługiwane: import usług budowlanych, dla których obowiązek powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a). Program nie ma tu znacznika, więc taką fakturę trzeba sprawdzić ręcznie.
 
 ### Dokument wewnętrzny — nieodpłatne przekazanie i świadczenie bez faktury
@@ -404,6 +407,8 @@ Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął gr
 a 0290 dopuszcza w niej flagę 2.
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
+
+Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).
 
 Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): zakup zapisany w czasie metody kasowej dostaje `kasowa = 1` (migracja 0239), a jego kwoty są kwotami całej faktury. Odliczenie idzie w okresie zapłaty, więc JPK nie bierze tego wiersza z okresu wpływu, tylko części z zapłat (`podatki.vat_kasowy.zakupy_okresu`) z oznaczeniem MK. Zakup w walucie obcej na metodzie kasowej odmawia wpisu, bo kursu zapłaty program nie zna. Korekta zakupu z ujemnym brutto zmniejsza odliczenie w tej części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie: zakup 1230 zł z korektą -123 zł i zapłatą 1107 zł nie ma czego zmniejszać, a przy zapłacie 1230 zł zmniejszenie to cała korekta, w okresie korekty albo późniejszej zapłaty. Pierwotna (numery KSeF z każdego `DaneFaKorygowanej` w XML korekty) bez metody kasowej liczy się jak zapłacona. Korekta zbiorcza odmawia JPK tylko wtedy, gdy zapłacono część należności i wynik zależy od podziału kwoty, którego XML nie podaje.

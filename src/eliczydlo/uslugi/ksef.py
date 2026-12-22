@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from eliczydlo.bledy import KsefError, NieprawidloweDaneError
+from eliczydlo.bledy import KsefError, NieprawidloweDaneError, nazwa_bledu
 
 from eliczydlo.core import dziennik, podmiot
 from eliczydlo.core.config import Konfiguracja
@@ -63,6 +63,8 @@ class UzupelnienieKolumny3:
     kolumna_juz_wypelniona: str | None = None
     uzupelniono_teraz: bool = False
     eksport: list[Path] = field(default_factory=list)
+    #: Błąd domknięcia (zapis kolumny 3, eksport) jako tekst; `None`, gdy domknięcie się udało.
+    blad: str | None = None
 
 
 def _uzupelnij_kolumne3(
@@ -100,6 +102,29 @@ def _uzupelnij_kolumne3(
     )
 
 
+def _domknij_po_numerze_ksef(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_id: int,
+    numer: str,
+    nr_ksef: str | None,
+) -> tuple[UzupelnienieKolumny3, OdswiezenieWizualizacji]:
+    """Domyka księgę (kolumnę 3 KPiR i eksport) oraz PDF faktury, która ma numer KSeF.
+
+    Błąd wraca w `blad`, nie wyjątkiem: wyjątek przerywałby partię i zostawiał faktury przyjęte przez
+    KSeF bez wyniku w pamięci wołającego. Nieudane domknięcie ponawia się przy następnym biegu
+    (`_nadrob_kolumne3_przyjetych`) albo przy wznowieniu planu."""
+    try:
+        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, numer=numer, nr_ksef=nr_ksef)
+        wizualizacja = (
+            odswiez_wizualizacje(cfg, conn, faktura_id) if nr_ksef else OdswiezenieWizualizacji()
+        )
+    except Exception as blad:
+        return UzupelnienieKolumny3(blad=f"{nazwa_bledu(blad)}: {blad}"), OdswiezenieWizualizacji()
+    return kpir, wizualizacja
+
+
 @dataclass(frozen=True)
 class WynikDosylkiPozycji:
     dosylka: ksef_dosylka.WynikDosylkiFaktury
@@ -119,6 +144,69 @@ class WynikDosylkiPozycji:
     #: wystawiona offline dostała wizualizację BEZ numeru — dopóki jej się
     #: nie odtworzy, na dysku leży dokument zaprzeczający księdze.
     wizualizacja: OdswiezenieWizualizacji = OdswiezenieWizualizacji()
+    #: Błąd domknięcia księgi albo PDF-u po przyjęciu numeru KSeF; `None`, gdy się udało.
+    blad_domkniecia: str | None = None
+    #: `True` dla faktury przyjętej przez KSeF wcześniej, którą ten bieg nadrabiał, a nie dosyła.
+    nadrobienie: bool = False
+
+
+def _nadrob_kolumne3_przyjetych(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+) -> list[WynikDosylkiPozycji]:
+    """Domyka księgę faktur sprzedaży przyjętych przez KSeF, którym kolumna 3 KPiR została pusta.
+
+    Dosyłka bierze tylko status 'offline', a domknięcie księgi idzie zaraz po zapisie wyniku
+    (`po_fakturze`). Proces przerwany między tymi krokami zostawia fakturę 'przyjeta' z numerem KSeF
+    bez numeru w KPiR, PDF i JPK_PKPIR, i żadna późniejsza dosyłka by tego nie nadrobiła. Ten krok
+    odpala się przy każdym biegu dosyłki i jest idempotentny (`_uzupelnij_kolumne3`)."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        """
+        SELECT f.id, f.numer, f.nr_ksef
+          FROM faktura_sprzedazy AS f
+         WHERE f.status = 'przyjeta' AND f.nr_ksef IS NOT NULL
+           AND EXISTS (
+               SELECT 1 FROM kpir_wpis AS k
+                WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND k.zrodlo_id = f.id
+                  AND k.kol3_nr_ksef IS NULL)
+         ORDER BY f.id
+        """
+    ).fetchall()
+    bledy: list[WynikDosylkiPozycji] = []
+    for wiersz in wiersze:
+        kpir, _ = _domknij_po_numerze_ksef(
+            cfg, conn, faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+        )
+        if kpir.blad is not None:
+            bledy.append(
+                WynikDosylkiPozycji(
+                    dosylka=ksef_dosylka.WynikDosylkiFaktury(
+                        faktura_id=wiersz["id"],
+                        numer=wiersz["numer"],
+                        nr_ksef=wiersz["nr_ksef"],
+                        status="przyjeta",
+                    ),
+                    kpir_wpis_id=None,
+                    brak_wpisu_kpir=False,
+                    kolumna_juz_wypelniona=None,
+                    uzupelniono_teraz=False,
+                    eksport=[],
+                    blad_domkniecia=kpir.blad,
+                    nadrobienie=True,
+                )
+            )
+    return bledy
+
+
+class DosylkaPrzerwanaError(KsefError):
+    """Partia dosyłki przerwana wyjątkiem. `pozycje` to faktury, które przed przerwaniem dostały wynik
+    i domknięcie księgi; są już zapisane w bazie, więc wołający je wypisuje, zanim poda przyczynę."""
+
+    def __init__(self, pozycje: list[WynikDosylkiPozycji], przyczyna: Exception) -> None:
+        super().__init__(
+            f"Dosyłka przerwana: {nazwa_bledu(przyczyna)}: {przyczyna}", kod="ksef.dosylka_przerwana"
+        )
+        self.pozycje = pozycje
 
 
 def dosylka_i_eksportuj(
@@ -132,17 +220,15 @@ def dosylka_i_eksportuj(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
 
-        pozycje: list[WynikDosylkiPozycji] = []
+        # Faktury przyjęte wcześniej, którym księga nie została domknięta, nadrabiamy na starcie; ich błędy
+        # idą w wyniku razem z dosyłką, a nie jako wyjątek przed pierwszą wysyłką.
+        pozycje: list[WynikDosylkiPozycji] = _nadrob_kolumne3_przyjetych(cfg, conn)
 
         def po_fakturze(wynik: ksef_dosylka.WynikDosylkiFaktury) -> None:
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
-            kpir = _uzupelnij_kolumne3(
-                cfg,
-                conn,
-                faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
-                nr_ksef=wynik.nr_ksef,
+            kpir, wizualizacja = _domknij_po_numerze_ksef(
+                cfg, conn, faktura_id=wynik.faktura_id, numer=wynik.numer, nr_ksef=wynik.nr_ksef
             )
             pozycje.append(
                 WynikDosylkiPozycji(
@@ -152,17 +238,19 @@ def dosylka_i_eksportuj(
                     kolumna_juz_wypelniona=kpir.kolumna_juz_wypelniona,
                     uzupelniono_teraz=kpir.uzupelniono_teraz,
                     eksport=kpir.eksport,
-                    wizualizacja=(
-                        odswiez_wizualizacje(cfg, conn, wynik.faktura_id)
-                        if wynik.nr_ksef
-                        else OdswiezenieWizualizacji()
-                    ),
+                    wizualizacja=wizualizacja,
+                    blad_domkniecia=kpir.blad,
                 )
             )
 
-        wyniki = ksef_dosylka.dosylka(
-            cfg, conn, srodowisko=srodowisko, http=http, po_fakturze=po_fakturze
-        )
+        try:
+            wyniki = ksef_dosylka.dosylka(
+                cfg, conn, srodowisko=srodowisko, http=http, po_fakturze=po_fakturze
+            )
+        except Exception as blad:
+            # Wyjątek z warstwy HTTP zatrzymuje partię (stan wysyłki nieznany), ale faktury już
+            # domknięte są w bazie i wracają w wyjątku, żeby wołający miał co wypisać.
+            raise DosylkaPrzerwanaError(pozycje, blad) from blad
         # Faktury pominięte w partii (środowisko nie pasuje albo nie jest zapisane) nie dochodzą do
         # `po_fakturze`, a wołający ma je zobaczyć z powodem: dostają pozycję bez kolumny 3 i eksportu.
         for wynik in wyniki:
@@ -245,6 +333,30 @@ def uzupelnij_nr_ksef_z_sesji(
     podał (stan bez zmian)."""
     with operacja(conn, kontekst):
         return ksef_rozstrzygnij.przyjmij_nr_ksef_z_sesji(cfg, conn, faktura_id, http=http)
+
+
+def domknij_ksiegi_po_numerze(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+) -> UzupelnienieKolumny3:
+    """Domyka kolumnę 3 KPiR i PDF faktury, która już ma numer KSeF (np. z sesji po wznowieniu planu).
+
+    Wpis KPiR zwykle już istnieje, więc `dokoncz_ksiegowanie` go nie uzupełni. Idempotentne: pełna kolumna 3
+    wraca jako `kolumna_juz_wypelniona`, a faktura bez numeru daje pusty wynik. Błąd wraca w `blad`."""
+    with operacja(conn, kontekst):
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        ).fetchone()
+        if wiersz is None:
+            return UzupelnienieKolumny3()
+        kpir, _ = _domknij_po_numerze_ksef(
+            cfg, conn, faktura_id=faktura_id, numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+        )
+        return kpir
 
 
 def rozstrzygnij_probe_recznie(
@@ -487,17 +599,6 @@ def zadeklaruj_przypadek_offline(
         )
 
 
-def _ujeta_w_ksiegach(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura zakupu ma czynny dekret. Dekretacja nie zmienia `status_ksiegowania`, który
-    należy do KPiR, więc w spółce sam status niczego nie mówi."""
-    return any(
-        ksiegi_dekretacja.dekret_dokumentu(conn, int(w[0])) is not None
-        for w in conn.execute(
-            "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
-        ).fetchall()
-    )
-
-
 def _faktura_zakupu_do_pominiecia(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int
 ) -> sqlite3.Row:
@@ -579,11 +680,20 @@ def pomin_fakture_zakupu(
                     "zaksięgowana — jest elementem KPiR i pominięcie jej teraz "
                     "nie usunęłoby wpisu z księgi. Wycofanie z księgi to storno, "
                     "osobna decyzja i osobna droga.", kod="ksef.pominiecie_faktury_zakupu")
-            if _ujeta_w_ksiegach(conn, faktura_id):
+            if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id):
                 raise KsefError(
                     f"Faktura {faktura['numer_faktury']} (id={faktura_id}) ma czynny dekret w księgach, "
                     "więc nie można jej oznaczyć jako pominiętej. Najpierw wystornuj dekret.",
                     kod="ksef.pominiecie_faktury_zakupu")
+            # Storno dekretu zostawia wiersz rejestru VAT (JPK mógł już pójść), więc brak czynnego
+            # dekretu nie znaczy, że faktura jest poza rejestrem. Pominięcie go nie usunie.
+            if conn.execute(
+                "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+            ).fetchone() is not None:
+                raise KsefError(
+                    f"Faktura {faktura['numer_faktury']} (id={faktura_id}) ma wiersz w rejestrze VAT zakupu, "
+                    "który po stornie dekretu zostaje. Pominięcie nie usunie go z JPK, więc najpierw "
+                    "zadekretuj fakturę ponownie.", kod="ksef.pominiecie_faktury_zakupu")
 
             # Stan SPRZED decyzji, odczytany PRZED upsertem. Drugie
             # `ksef pomin` tej samej faktury NADPISUJE powód, a wpis

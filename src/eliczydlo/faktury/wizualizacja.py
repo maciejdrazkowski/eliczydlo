@@ -649,13 +649,18 @@ class _Uklad:
         c.line(_LEWY, y - 2.2 * mm, _LEWY + szer, y - 2.2 * mm)
         y -= 7 * mm
         wiersze: list[tuple[str, str]] = []
-        # Zaliczka potwierdza zapłatę, która już wpłynęła: bez formy, terminu i rachunku do przelewu.
+        # Zaliczka potwierdza zapłatę, która już wpłynęła, a faktura do paragonu wystawiana jest za sprzedaż zapłaconą
+        # przy kasie: bez formy, terminu i rachunku do przelewu.
         otrzymana = d.zaliczka is not None and d.korekta is None
+        zaplacona_paragonem = d.faktura_do_paragonu and d.korekta is None
+        zaplacona = otrzymana or zaplacona_paragonem
         if otrzymana:
             wiersze.append(("Zapłata", "otrzymana"))
+        elif zaplacona_paragonem:
+            wiersze.append(("Zapłata", "paragonem"))
         elif d.rachunek_iban:
             wiersze.append(("Forma płatności", "przelew"))
-        if d.termin_platnosci is not None and not otrzymana:
+        if d.termin_platnosci is not None and not zaplacona:
             termin = _data(d.termin_platnosci)
             dni = (d.termin_platnosci - d.data_wystawienia).days
             if dni > 0:
@@ -676,20 +681,20 @@ class _Uklad:
         # NIGDY "nie było" — PDF musi to powiedzieć wprost, nie zostawić
         # pustej linijki i nie dopisać rachunku, którego zapisany wiersz nie
         # ma (przedruk starej faktury nie ma prawa wiedzieć więcej niż ona).
-        if not otrzymana:
+        if not zaplacona:
             c.setFont(_ZWYKLA, 8.5)
             c.setFillColor(_SZARY)
             c.drawString(_LEWY, y, "Numer rachunku")
             y -= 5.2 * mm
             c.setFillColor(_ATRAMENT)
-        if d.rachunek_iban and not otrzymana:
+        if d.rachunek_iban and not zaplacona:
             c.setFont(_POGRUBIONA, 10.5)
             c.drawString(_LEWY, y, _rachunek(d.rachunek_iban))
             y -= 4.4 * mm
             if d.rachunek_bank:
                 c.setFillColor(_SZARY)
                 y = self._akapit(c, _LEWY, y, d.rachunek_bank, _ZWYKLA, 8.5, szer, 4 * mm)
-        elif not otrzymana:
+        elif not zaplacona:
             y = self._akapit(
                 c, _LEWY, y, "nie zapisano (faktura sprzed wprowadzenia tego pola)",
                 _ZWYKLA, 9, szer, 4.2 * mm,
@@ -808,7 +813,10 @@ class _Uklad:
         # Korekta: kwota to RÓŻNICA (P_15 korekty) — dodatnia to dopłata
         # nabywcy, ujemna to zwrot. Na kafelku stoi wartość bezwzględna z
         # nazwą kierunku, żeby „-369,00 do zapłaty” nie wymagało tłumaczenia.
-        etykieta_kwoty, kwota = "DO ZAPŁATY" if d.zaliczka is None else "OTRZYMANA ZAPŁATA", d.brutto
+        etykieta_kwoty = "OTRZYMANA ZAPŁATA" if d.zaliczka is not None else "DO ZAPŁATY"
+        if d.faktura_do_paragonu:
+            etykieta_kwoty = "ZAPŁACONO"
+        kwota = d.brutto
         if d.korekta is not None:
             etykieta_kwoty = "DO ZWROTU" if d.brutto < 0 else "DO DOPŁATY"
             kwota = abs(d.brutto)
