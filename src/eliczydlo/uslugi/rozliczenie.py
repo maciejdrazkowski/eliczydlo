@@ -3051,6 +3051,9 @@ def _z_platnikiem(
         razem=razem,
         zarejestrowano=zarejestrowano,
         pozostalo=pozostalo,
+        # Dopisek o wpłacie sprzed poprawki (nadpłata PIT-4 przy nieopłaconym PIT-8AR) idzie do informacji pod tabelą,
+        # bo okno i strona pokazują tam zdania bez statusu. Pole `uwaga` pozycji żaden ekran nie czyta.
+        informacje=(*bazowe.informacje, *(p.uwaga for p in platnik if p.uwaga)),
     )
 
 

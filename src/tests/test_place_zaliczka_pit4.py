@@ -686,6 +686,33 @@ def test_nadplata_pit4_przy_zaleglosci_pit8ar_wyjasnia_wplate_sprzed_poprawki(sp
     assert _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR).uwaga == ""
 
 
+def test_nadplata_pit4_jest_w_informacjach_platnosci_miesiaca(spolka):
+    # Okno i strona pokazują płatności miesiąca przez `informacje` (pod tabelą), a pole `uwaga` pozycji żaden ekran
+    # nie czyta. Bez wpisu w `informacje` właściciel z nieopłaconym PIT-8AR nie widzi, że 315 zł poszło pod PIT-4.
+    cfg, conn = spolka
+    _lista_z_pracownikiem_i_ryczaltem(cfg, conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2027, 1, 15),
+        okres="2026-12",
+        kwota=Decimal("315"),
+    )
+    wyjasnienia = [z for z in _krok6(cfg, conn, date(2027, 1, 21)).informacje if z.startswith("Na PIT-4 za 2026-12")]
+    assert len(wyjasnienia) == 1
+    assert "wpłacono 315" in wyjasnienia[0]
+    assert "nadpłata 24" in wyjasnienia[0]
+
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=date(2027, 1, 21),
+        okres="2026-12",
+        kwota=_RYCZALT_PODATEK,
+    )
+    assert not [z for z in _krok6(cfg, conn, date(2027, 1, 21)).informacje if z.startswith("Na PIT-4")]
+
+
 def test_bez_nadplaty_pit4_zaleglosc_pit8ar_nie_ma_wyjasnienia(spolka):
     cfg, conn = spolka
     _lista_z_pracownikiem_i_ryczaltem(cfg, conn)
