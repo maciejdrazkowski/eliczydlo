@@ -108,6 +108,21 @@ def _waliduj_dane_jpk_st(
         raise ValueError(f"Nieznany sposób nabycia {sposob_nabycia!r}. Dozwolone: {opis}.")
 
 
+def kst_nieamortyzowany(kst: str) -> bool:
+    """Budynki i lokale mieszkalne (KŚT 11x, 122) nie podlegają amortyzacji (art. 22c pkt 2
+    ustawy o PIT). Program nie przyjmuje ich do ewidencji i nie liczy dla nich odpisu, nawet
+    przy jawnie podanej stawce."""
+    return kst_slownik.symbol_wykazu(kst).startswith(("11", "122"))
+
+
+def _komunikat_nieamortyzowany(kst: str) -> str:
+    return (
+        f"KŚT {kst} to budynek albo lokal mieszkalny. Taki składnik nie podlega amortyzacji "
+        "(art. 22c pkt 2 ustawy o podatku dochodowym), więc nie przyjmuje się go do ewidencji "
+        "i nie liczy się dla niego odpisu. Koszt ujmij zgodnie z przepisami, a nie jako odpis."
+    )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -154,6 +169,8 @@ def przyjmij_srodek_trwaly(
     ale nigdy kosztem zmyślenia daty w deklaracji."""
     if wartosc_poczatkowa <= 0:
         raise ValueError("Wartość początkowa musi być dodatnia.")
+    if kst_nieamortyzowany(kst):
+        raise KpirError(_komunikat_nieamortyzowany(kst), kod="kpir.kst_nieamortyzowany")
     _waliduj_dane_jpk_st(rodzaj_skladnika, sposob_nabycia)
     if metoda not in METODY_AMORTYZACJI:
         raise ValueError(
@@ -616,6 +633,8 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
         ).fetchone()
         if srodek is None:
             raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
+        if kst_nieamortyzowany(srodek["kst"]):
+            raise KpirError(_komunikat_nieamortyzowany(srodek["kst"]), kod="kpir.kst_nieamortyzowany")
 
         pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
         if podatki_profil.odpis_zawieszony(conn, pierwszy_dzien):

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
@@ -215,3 +216,51 @@ def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+
+
+# Budynki i lokale mieszkalne nie podlegają amortyzacji (art. 22c pkt 2 ustawy o PIT), więc
+# program ich nie przyjmuje, nawet z jawnie podaną stawką, i nie liczy dla nich odpisu.
+# Ręcznie: 500 000 zł * 2,5 % = 12 500,00 zł rocznie, czyli 1 041,67 zł miesięcznie, to koszt,
+# którego program wcześniej nie odmawiał (przed poprawką test przyjmował środek).
+@pytest.mark.parametrize("kst", ["110", "122"])
+def test_budynek_lub_lokal_mieszkalny_nie_przyjmuje_sie_do_ewidencji(conn: sqlite3.Connection, kst: str):
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            nazwa="Mieszkanie wynajmowane",
+            kst=kst,
+            data_przyjecia=date(2026, 7, 15),
+            wartosc_poczatkowa=Decimal("500000"),
+            stawka_amortyzacji_roczna=Decimal("0.025"),
+        )
+    assert blad.value.kod == "kpir.kst_nieamortyzowany"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_lokal_niemieszkalny_nadal_przyjmuje_sie_z_podana_stawka(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Lokal biurowy",
+        kst="121",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    assert srodek_id > 0
+
+
+def test_odpis_dla_zapisanego_budynku_mieszkalnego_jest_odmowa(conn: sqlite3.Connection):
+    # Rekord sprzed poprawki: środek przyjęty pod KŚT 491, potem symbol zmieniony na 110.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Dom",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek_id,))
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    assert blad.value.kod == "kpir.kst_nieamortyzowany"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
