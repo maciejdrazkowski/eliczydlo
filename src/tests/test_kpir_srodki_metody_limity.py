@@ -548,7 +548,7 @@ def test_degresywna_przyjecie_w_grudniu_2025_liczy_sie_od_roku_2026(conn: sqlite
     assert sum((p.kwota for p in rok_2026), Decimal("0")) == Decimal("28000.00")
 
 
-# --- zawieszenie (art. 22c pkt 5) ---
+# --- zawieszenie (art. 22c pkt 5) i wykaz na dzień zakończenia (art. 24 ust. 3a) ---
 
 
 def test_zawieszenie_przesuwa_rate_na_nastepny_miesiac(conn: sqlite3.Connection):
@@ -569,6 +569,36 @@ def test_zawieszenie_przesuwa_rate_na_nastepny_miesiac(conn: sqlite3.Connection)
     assert len(plan) == 60
     assert miesiace[-1] == "2031-03"
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("12000")
+
+
+def test_wykaz_pomija_zbyte_i_podaje_date_nabycia(conn: sqlite3.Connection):
+    zbyty = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Samochód sprzedany", "491", date(2026, 1, 5), Decimal("8000"), Decimal("0.20"),
+        data_nabycia=date(2025, 11, 28),
+    )
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = '2027-03-15', przyczyna_zbycia = 'S' WHERE id = ?",
+        (zbyty,),
+    )
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Komputer", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20"),
+        data_nabycia=date(2025, 11, 28),
+    )
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2027, 9, 30))
+
+    assert [(w.nazwa, w.data_nabycia) for w in wykaz] == [("Komputer", date(2025, 11, 28))]
+
+
+def test_wykaz_odmawia_bez_daty_nabycia(conn: sqlite3.Connection):
+    # Data przyjęcia do ewidencji nie jest datą nabycia, więc wykaz nie może jej podać w jej miejsce.
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Stary sprzęt", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20")
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert blad.value.kod == "kpir.wykaz_brak_daty_nabycia"
+    assert "'Stary sprzęt'" in str(blad.value)
 
 
 # --- metoda jednorazowa (art. 22k ust. 7 i 12): limit 50 000 euro w złotych po kursie NBP ---

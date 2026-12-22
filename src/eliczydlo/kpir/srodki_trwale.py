@@ -1514,10 +1514,12 @@ class WierszWykazu:
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
     przyjęte do tego dnia i nie zbyte przed nim ani w tym dniu, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
-    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia.
+    Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie nabycia.
 
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
-    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost."""
+    przed tym dniem. Koszt poszedł w koszty, więc odpisów nie ma, a metoda to napis wprost.
+
+    Składnik ewidencji bez daty nabycia odmawia całym wykazem (`kpir.wykaz_brak_daty_nabycia`)."""
     odpisy: dict[int, Decimal] = {}
     koszty: dict[int, Decimal] = {}
     for srodek_id, kwota, koszt in conn.execute(
@@ -1527,20 +1529,31 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
     ).fetchall():
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
         koszty[srodek_id] = koszty.get(srodek_id, Decimal("0")) + Decimal(koszt)
-    # (data przyjęcia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie przyjęcia.
+    # (data nabycia, nazwa, wartość, metoda, suma odpisów, koszty podatkowe); sortowanie po dacie nabycia.
     pozycje: list[tuple[str, str, Decimal, str, Decimal, Decimal]] = []
-    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik sprzed migracji 0022 jej nie ma,
-    # a wtedy zostaje dzień przyjęcia, jedyna data, którą program zna.
-    for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, COALESCE(data_nabycia, data_przyjecia), wartosc_poczatkowa, metoda_amortyzacji "
+    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik bez niej (np. sprzed migracji
+    # 0022) nie wchodzi do wykazu: data przyjęcia to nie data nabycia, więc program nie zgaduje.
+    bez_daty: list[str] = []
+    for srodek_id, nazwa, data_nabycia, wartosc, metoda in conn.execute(
+        "SELECT id, nazwa, data_nabycia, wartosc_poczatkowa, metoda_amortyzacji "
         "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
+        if data_nabycia is None:
+            bez_daty.append(nazwa)
+            continue
         pozycje.append(
             (
-                data_przyjecia, nazwa, Decimal(wartosc), metoda,
+                data_nabycia, nazwa, Decimal(wartosc), metoda,
                 odpisy.get(srodek_id, Decimal("0")), koszty.get(srodek_id, Decimal("0")),
             )
+        )
+    if bez_daty:
+        raise KpirError(
+            "Wykaz nie może podać daty nabycia dla składników: "
+            f"{', '.join(repr(n) for n in bez_daty)}. Podaj ją poleceniem `srodki-trwale uzupelnij --data-nabycia` "
+            "(art. 24 ust. 3a ustawy o PIT wymaga daty nabycia, a nie daty przyjęcia do ewidencji).",
+            kod="kpir.wykaz_brak_daty_nabycia",
         )
     for nazwa, data_przyjecia, cena in conn.execute(
         "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "

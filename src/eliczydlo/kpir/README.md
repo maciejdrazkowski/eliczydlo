@@ -147,7 +147,8 @@ Skutki w KPiR:
   albo `oba`; podatek od spisu (P_33) to VAT ze wszystkich pozycji ze stawką. Gdy działalność kończy się
   31.12, spis tego dnia to spis zakończenia.
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
-  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG.
+  (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
+  nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 
