@@ -883,6 +883,29 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
 
 
+def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, monkeypatch):
+    # Import z 09.2026 zapisany z "pojazd-50" przy proporcji roku 100 %: K_43 liczy 50 % VAT, czyli proporcja 0,5. Ponowny
+    # wybór "proporcja-art90" przy proporcji 40 % nie zmienia prawa ("czesciowe" w obu), ale zmienia odliczenie w
+    # zamkniętym okresie: 2 300 × 0,4 = 920 zł zamiast 1 150 zł. Bez rodzaju zmiany program ma odmówić, jak przy zmianie prawa.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.4")))
+
+    with pytest.raises(NieprawidloweDaneError):
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="proporcja-art90",
+        )
+    proporcja = conn.execute(
+        "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0]
+    assert proporcja == "0.5"
+
+
 def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
     # Zapis w tej gałęzi: "brak" daje koszt 12 300 zł (netto i cały VAT). Zmiana na "pełne" zdejmuje 2 300 zł,
     # a powrót na "brak" dopisuje je z powrotem. Druga zmiana czyta VAT po pierwszej korekcie, nie zapis sprzed niej.

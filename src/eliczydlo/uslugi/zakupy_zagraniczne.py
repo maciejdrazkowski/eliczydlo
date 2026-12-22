@@ -335,6 +335,11 @@ def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodza
         )
 
 
+def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
+    """Czy zapisana w bazie proporcja (tekst) różni się od nowej. Brak proporcji to `None` po obu stronach."""
+    return (None if zapisana is None else Decimal(zapisana)) != nowa
+
+
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -447,11 +452,15 @@ def ustaw_odliczenie(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         prawo, proporcja, udzial = prawo_odliczenia.prawo_do_odliczenia(conn, odliczenie, rok)
-        zapisane = conn.execute(
-            "SELECT prawo_do_odliczenia_importu FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-        ).fetchone()[0]
+        zapisane_prawo, zapisana_proporcja = conn.execute(
+            "SELECT prawo_do_odliczenia_importu, proporcja_odliczenia_importu FROM faktura_zakupu WHERE id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
         biezacy = okres_miesieczny(date.today())
-        if zapisane is not None and zapisane != prawo and okres_importu != biezacy:
+        # Ta sama kategoria przy innej proporcji (pojazd-50 z 50 % na 40 %) też zmienia K_43 w zamkniętym okresie,
+        # więc pilnuje ją ten sam warunek co zmiana prawa.
+        zmiana = zapisane_prawo != prawo or _proporcja_inna(zapisana_proporcja, proporcja)
+        if zapisane_prawo is not None and zmiana and okres_importu != biezacy:
             _rozstrzygnij_zmiane_w_innym_okresie(okres_importu, biezacy, rodzaj_zmiany)
         _korekta_kosztu_po_zmianie(
             conn,
