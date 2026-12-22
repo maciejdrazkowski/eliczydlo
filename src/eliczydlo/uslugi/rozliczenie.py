@@ -532,9 +532,6 @@ def _dekrety_miesiaca(
     ]
 
 
-_RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})
-
-
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -579,7 +576,7 @@ def _problemy_dokumenty(
     problemy: list[Problem] = []
 
     for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn):
-        if dokument.rodzaj not in _RODZAJE_WYMAGAJACE_KSIEGOWANIA:
+        if dokument.rodzaj not in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA:
             continue
         if not _nalezy_do_okresu(dokument.data_dokumentu, okres):
             continue

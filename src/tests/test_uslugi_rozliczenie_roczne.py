@@ -510,3 +510,17 @@ def test_rozmiar_zalacznika_pusty_gdy_pliku_nie_ma_na_dysku(tmp_path, conn):
 
     assert len(dane.zalaczniki) == 1
     assert dane.zalaczniki[0].rozmiar == ""
+
+
+def test_zalacznik_roczny_bez_daty_nie_jest_brakiem_kompletnosci(tmp_path, conn):
+    """Zestawienie dorzucone przyciskiem „Dodaj załącznik” ma rodzaj `inny`, brak daty i brak wpisu w księdze.
+    Nie jest dokumentem leżącym bez zaksięgowania, więc pozycja „Kompletność dokumentów” nie może wisieć na
+    „Wymaga uzupełnienia” z tego powodu. Przed poprawką lista liczyła go jako 1 (cały rejestr)."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _zarejestruj(conn, _plik(tmp_path, "zestawienie.pdf", b"Z" * 50), data_dokumentu=None)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert "dokumenty leżące" not in kompletnosc.powod

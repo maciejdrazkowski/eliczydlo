@@ -628,6 +628,11 @@ def ustaw_date(
         )
 
 
+#: Rodzaje, które bez wpisu w księdze są brakiem zamknięcia miesiąca i roku. Zestawienie, wyciąg
+#: i UPO są dowodami w rejestrze; księga ich nie zapisuje, więc nie mogą być brakiem.
+RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})
+
+
 def lezace_bez_ksiegowania(conn: sqlite3.Connection) -> list[Dokument]:
     """Dokumenty zarejestrowane, ale nigdzie niezaksięgowane.
 

@@ -3579,7 +3579,13 @@ def _pozycja_kompletnosc_dokumentow(
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    dokumenty_lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+    # Ten sam warunek co krok 1 zamknięcia miesiąca: załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze
+    # z definicji, więc nie jest brakiem; liczą się tylko dokumenty, które księga powinna była przyjąć.
+    dokumenty_lezace = [
+        dokument
+        for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+        if dokument.rodzaj in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA
+    ]
 
     braki: list[str] = []
     if otwarte:
