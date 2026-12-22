@@ -2158,3 +2158,87 @@ def test_zmiana_faktury_nie_bedacej_srodkiem_trwalym_to_odmowa(conn):
 
     assert blad.value.kod == "korekty.nie_srodek_trwaly"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def _faktura_do_ulgi(conn, monkeypatch, *, data="2026-01-29", pozycje=(("23", "1000.00", "230.00"),),
+                      brutto="1230.00", status_nabywcy="Czynny"):
+    # Faktura sprzedaży bez zapłat, termin 2.02.2026 z XML (stub), nabywca NIP. Stawka 23 % daje podatek do
+    # skorygowania, stawka 0 % nie daje.
+    faktura = _dodaj_fakture_sprzedazy(conn, data=data, pozycje=pozycje)
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = ?, "
+        "weryfikacja_bialej_listy = ? WHERE id = ?",
+        (brutto, '{"status_vat": "' + status_nabywcy + '"}', faktura),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    return faktura
+
+
+def test_ulga_za_stara_faktura_po_31_12_roku_wystawienia_plus_3_to_odmowa(conn, monkeypatch):
+    # Faktura z 29.01.2026: 3 lata od końca roku wystawienia kończą się 31.12.2029 (art. 89a ust. 2 pkt 5).
+    # Od 1.01.2030 ulga nie przysługuje: odmowa bez wpisu.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2030, 1, 1), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.za_stara_faktura"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_ulga_w_dniu_31_12_roku_wystawienia_plus_3_jeszcze_przysluguje(conn, monkeypatch):
+    # 31.12.2029 to ostatni dzień z ulgą (dzisiaj > 31.12 roku +3 to odmowa). Okres JPK wynika z terminu: 2026-05.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+
+    okres = korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2029, 12, 31), kontekst=kontekst_testowy()
+    )
+
+    assert okres == "2026-05"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 1
+
+
+def test_ulga_wobec_nabywcy_nieczynnego_to_odmowa(conn, monkeypatch):
+    # Ulga wobec nabywcy spoza wykazu wymaga orzeczenia albo wpisu do rejestru długów (art. 89a ust. 2a).
+    faktura = _faktura_do_ulgi(conn, monkeypatch, status_nabywcy="Niezarejestrowany")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.nabywca_nieczynny"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_ulga_zastosowana_drugi_raz_to_odmowa_bez_drugiego_wpisu(conn, monkeypatch):
+    # Pierwsze zastosowanie zapisuje jeden wiersz (stawka 23 %). Drugie trafia w ten sam klucz i odmawia.
+    faktura = _faktura_do_ulgi(conn, monkeypatch)
+    korekty_vat.zastosuj_ulge_zle_dlugi(
+        conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.ulga_juz_zastosowana"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 1
+
+
+def test_ulga_na_fakturze_bez_podatku_naleznego_to_odmowa(conn, monkeypatch):
+    # Sprzedaż 0 % (brutto 1 000 zł) nie ma podatku należnego, więc ulga nie ma czego zmniejszyć. Odmowa bez wpisu.
+    faktura = _faktura_do_ulgi(conn, monkeypatch, pozycje=(("0", "1000.00", "0.00"),), brutto="1000.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.brak_podatku_naleznego"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
