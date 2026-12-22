@@ -744,6 +744,7 @@ def _zeznanie_obejmujace_wplate(
     elif rodzaj == wplaty.RODZAJ_ZALICZKA_CIT:
         # Zaliczka za miesiąc graniczny idzie do roku okresu, który właściciel wskazał; bez
         # wskazania pierwszy dzień miesiąca, jak dla każdego miesiąca w jednym okresie.
+        okres_obrotowy: ksiegi_model.OkresObrotowy | None
         if okres_obrotowy_id is not None:
             okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_obrotowy_id)
         else:
