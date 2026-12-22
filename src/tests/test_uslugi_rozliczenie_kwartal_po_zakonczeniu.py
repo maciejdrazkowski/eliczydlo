@@ -138,7 +138,7 @@ def test_skrzynka_pokazuje_zaliczke_za_kwartal_po_koncu_jako_termin_i_zaleglosc_
     cfg = _cfg(tmp_path)
 
     terminy, _brak, _odmowa = uslugi_skrzynka._wplaty_pit_i_ryczaltu(cfg, conn, date(2027, 3, 1))
-    zalegle = uslugi_skrzynka._pozycje_zaleglosci(cfg, conn, date(2027, 4, 21))
+    zalegle = uslugi_skrzynka._pozycje_zaleglosci(cfg, conn, date(2027, 4, 21), z_kopii=False)
 
     assert [(t.data, t.opis) for t in terminy] == [(date(2027, 4, 20), "Zaliczka PIT-36L za I kwartał 2027")]
     assert [p.identyfikator for p in zalegle if p.identyfikator.startswith("zalegle:Zaliczka PIT")] == [
