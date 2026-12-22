@@ -408,3 +408,28 @@ def test_faktura_w_euro_bez_kursu_zostaje_na_liscie_sprawdzenia(conn, tmp_path):
     lista = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000"))
 
     assert [f.faktura_zakupu_id for f in lista] == [faktura]
+
+
+def test_komunikat_kosztu_w_euro_liczy_prog_w_zlotych(conn, tmp_path):
+    # Netto 4 000,00 EUR, VAT 920,00 EUR, brutto 4 920,00 EUR, kurs 4,2000 (ręcznie): brutto 4 920 × 4,2 = 20 664,00 zł,
+    # ponad próg 15 000 zł. Komunikat kosztu nie może porównać 4 920 EUR z progiem w złotych (R018#5).
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E6", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+
+    assert "nie przekracza" not in komunikat.tekst
+    assert komunikat.tekst.startswith("Faktura wystawiona przed 1.01.2027")
+
+
+def test_komunikat_kosztu_w_euro_bez_kursu_zglasza_brak(conn, tmp_path):
+    # Bez kursu VAT nie wiadomo, czy 4 920 EUR przekracza 15 000 zł: komunikat zgłasza brak, bez wyłączenia.
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ/E7", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
+    )
+
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+
+    assert komunikat.tekst.startswith("Nie ustalono kosztu")
+    assert komunikat.wylaczenia == ()

@@ -10,3 +10,8 @@ ALTER TABLE rejestr_vat_pojazd ADD COLUMN konstrukcja_wyklucza_prywatne INTEGER 
     CHECK (konstrukcja_wyklucza_prywatne IN (0, 1));
 ALTER TABLE rejestr_vat_pojazd ADD COLUMN odprzedaz_najem_bez_ewidencji INTEGER NOT NULL DEFAULT 0
     CHECK (odprzedaz_najem_bez_ewidencji IN (0, 1));
+
+-- Runda 5 (C098#8): skrót SHA-256 pliku, który bramka przyjęła. Usługa wysyłki odmawia drugiej wysyłki
+-- tego samego pliku na tym samym środowisku. Wiersze sprzed migracji mają NULL (skrótu nie ma skąd wziąć).
+ALTER TABLE jpk_v7m_wysylka ADD COLUMN skrot_pliku TEXT;
+ALTER TABLE jpk_v7k_wysylka ADD COLUMN skrot_pliku TEXT;

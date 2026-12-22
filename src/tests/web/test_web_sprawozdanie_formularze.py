@@ -6,6 +6,8 @@ wprost; zarząd wieloosobowy ma dwóch pozostałych członków, jeden z odmową.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from datetime import date
@@ -214,8 +216,10 @@ def test_teksty_bez_wskazanego_okresu_odmawiaja_i_nie_zapisuja(
 @pokrywa_mutacje("eksportuj_sprawozdanie_xml")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_xml_bez_podpisu_odmawia_zamiast_zapisu_pliku(
-    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna
+    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna, monkeypatch
 ):
+    # Rok 2027 kończy się 31.12.2027: zegar po dniu bilansowym, żeby odmowa dotyczyła podpisu.
+    monkeypatch.setattr("eliczydlo.uslugi.ksiegi._dzis", lambda: date(2028, 1, 10))
     # Podpis jest sprawdzany przed tekstami, więc bez podpisu odmowa mówi o podpisie.
     odp = klient.post(
         "/sprawozdanie/xml",
@@ -297,3 +301,18 @@ def test_teksty_i_strona_dotycza_wybranego_okresu_po_otwarciu_nastepnego_roku(
     )
     assert "Teksty e-Sprawozdania zapisany." in odp.text
     assert _wiersze(spolka_z_okresem, "SELECT rok FROM sprawozdanie_teksty") == [(koniec.year,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_kazdy_formularz_post_strony_ma_csrf_z_sesji(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    """Straż CSRF odrzuca POST bez pola `csrf` (403). Zwykły formularz bez `hx-post` nie dostaje nagłówka
+    z `hx-headers`, więc pole musi stać w samym formularzu. Test sprawdza wyrenderowany HTML, nie dane
+    dopisane ręcznie w teście."""
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    formularze = re.findall(r'<form method="post"[^>]*>(.*?)</form>', strona.text, flags=re.S)
+    # Zatrudnienie, podpis i teksty zawsze; przyciski pobrania (eksport, dokumentacja, XML) dochodzą,
+    # gdy sprawozdanie nie odmawia.
+    assert len(formularze) >= 3
+    for formularz in formularze:
+        assert f'<input type="hidden" name="csrf" value="{csrf_sesji}">' in formularz
