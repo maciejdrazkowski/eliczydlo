@@ -409,8 +409,10 @@ def okres_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
     obowiązku (`data_obowiazku_vat`, budowlana z wystawienia). Korekta FK idzie za okresem korygowanej. Bramka
     JPK bierze okres stąd, a nie z daty sprzedaży, bo tylko ta reguła daje miesiąc, w którym rejestr wpisał sprzedaż.
     """
-    conn.row_factory = sqlite3.Row
-    faktura = conn.execute(
+    # Wiersz z kursora, nie z połączenia: `okres_sprzedazy` działa w bramce JPK i nie zmienia `row_factory` wywołującego.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    faktura = kursor.execute(
         "SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
     ).fetchone()
     if faktura is None:
