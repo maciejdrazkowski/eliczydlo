@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -29,6 +28,7 @@ from PySide6.QtWidgets import QMessageBox
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy, potwierdz_nieodwracalne
 from eliczydlo.gui.powloka import naglowek_ekranu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
@@ -88,7 +88,7 @@ class EkranFakturyKorekty(QWidget):
         self._komunikat = QLabel("")
         self._komunikat.setWordWrap(True)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(formularz)
         uklad.addWidget(self._przycisk_koryguj)

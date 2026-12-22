@@ -128,6 +128,7 @@ from eliczydlo.gui.powloka import (
     naglowek_ekranu,
     zastosuj_wyglad_tabeli,
 )
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dokumenty import (
@@ -717,7 +718,7 @@ class EkranDokumenty(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
-        uklad = QVBoxLayout(self)
+        uklad = uklad_przewijany(self)
         uklad.addWidget(self._naglowek)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._panel_teki)
