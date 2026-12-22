@@ -163,11 +163,15 @@ def usun_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kon
 
 
 def _sprawdz_miesiac(miesiac: str) -> None:
-    if len(miesiac) != 7 or miesiac[4] != "-" or not miesiac.replace("-", "").isdigit():
+    """Miesiąc RRRR-MM z miesiącem 01–12. Sprawdza go `date`, bo `calendar.monthrange` dla miesiąca 13 rzuca
+    ValueError, który nie jest odmową z komunikatem."""
+    try:
+        date.fromisoformat(f"{miesiac}-01")
+    except ValueError as blad:
         raise NieprawidloweDaneError(
-            f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01.",
+            f"Miesiąc {miesiac!r} w formacie RRRR-MM z miesiącem 01–12, np. 2027-01.",
             kod="spolka.miesiac_zly_format",
-        )
+        ) from blad
 
 
 def zapisz_skladki_z_napisu(
