@@ -222,7 +222,7 @@ def wystaw_fakture(
     jednostka: str,
     ilosc: str,
     cena: str,
-    zwiazane_z_dostawa: bool,
+    zwiazane_z_dostawa: bool | None,
 ) -> WynikRR:
     """Wystawia fakturę VAT RR poza KSeF, zapisuje ją w serii RR i wpisuje koszt netto do KPiR
     w miesiącu wystawienia (art. 22 ust. 6b PIT). Zwrot i rejestr VAT rozstrzyga zapłata.
@@ -233,6 +233,12 @@ def wystaw_fakture(
     gdzie wejść). Klasa lub jakość produktu jest obowiązkowa (art. 116 ust. 2 pkt 6 ustawy o VAT);
     bez niej program odmawia, nie wpisuje domyślnej."""
     wymagaj_ksiege_podatkowej(cfg)
+    if zwiazane_z_dostawa is None:
+        raise NieprawidloweDaneError(
+            "Wybierz, czy nabycie jest związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1 ustawy o VAT). "
+            "Program nie zgaduje, bo od tego zależy odliczenie zwrotu.",
+            kod="rr.zwiazane_brak_wyboru",
+        )
     _wymagaj_vat_czynnego(cfg, conn, data_wystawienia)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:

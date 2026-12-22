@@ -537,3 +537,11 @@ def test_zaplata_przez_nie_czynnego_nabywce_idzie_bez_odliczenia(cfg, tmp_path, 
     assert "art. 88 ust. 4" in zaplata.powod
     assert zaplata.zwrot_w_kpir == Decimal("700.00")
     assert conn.execute("SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup").fetchone() == ("brak", None)
+
+
+def test_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia(cfg, conn):
+    # Bez wyboru tak albo nie program nie wie, czy zwrot wejdzie do odliczenia: odmowa przed numerem, bez wiersza.
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy nabycie"):
+        _wystaw(cfg, conn, rolnik_id, zwiazane_z_dostawa=None)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0

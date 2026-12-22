@@ -12506,7 +12506,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     jednostka=args.jednostka,
                     ilosc=args.ilosc,
                     cena=args.cena,
-                    zwiazane_z_dostawa=not args.nabycie_niezwiazane_z_dostawa,
+                    zwiazane_z_dostawa=args.zwiazane_z_dostawa == "tak",
                     kontekst=_kontekst(cfg, f"rr: wystawienie faktury, rolnik {args.rolnik}"),
                 )
                 print(
@@ -22252,9 +22252,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rr_wystaw.add_argument("--ilosc", required=True, help="ilość, np. 10 albo 10,5")
     rr_wystaw.add_argument("--cena", required=True, help="cena jednostkowa netto bez zwrotu, np. 1000,00")
     rr_wystaw.add_argument(
-        "--nabycie-niezwiazane-z-dostawa",
-        action="store_true",
-        help="nabycie niezwiązane z dostawą opodatkowaną: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
+        "--zwiazane-z-dostawa",
+        required=True,
+        choices=("tak", "nie"),
+        help="czy nabycie jest związane z dostawą opodatkowaną; nie: zwrot nie wchodzi do odliczenia (art. 116 ust. 6 pkt 1)",
     )
     rr_zaplac = rr_sub.add_parser(
         "zaplac", help="zapłata faktury VAT RR: rejestr VAT zakupu i ocena prawa do zwrotu (zwrot bez prawa idzie w KPiR)"

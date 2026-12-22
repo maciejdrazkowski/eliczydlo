@@ -12083,7 +12083,7 @@ def wystaw_fakture_rr(
     jednostka: str,
     ilosc: str,
     cena: str,
-    zwiazane_z_dostawa: bool,
+    zwiazane_z_dostawa: bool | None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikRR:
     """Faktura VAT RR (art. 116 ustawy o VAT): wystawienie poza KSeF i koszt netto w KPiR z dnia wystawienia.

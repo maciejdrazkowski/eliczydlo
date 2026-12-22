@@ -113,3 +113,18 @@ def test_wystaw_rr_wymaga_rolnika_i_obu_dat(qtbot):
     assert okno._ok.isEnabled()
     assert okno.parametry()["data_nabycia"] == date(2026, 4, 15)
     assert okno.parametry()["data_wystawienia"] == date(2026, 4, 16)
+
+
+def test_wystaw_rr_nie_ma_domyslnej_jednostki_ani_zwiazku_z_dostawa(qtbot):
+    # Jednostka „t” i zaznaczone „związane” były wartościami startowymi: faktura szłaby z nimi do urzędu.
+    okno = WystawRRDialog([WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True)])
+    qtbot.addWidget(okno)
+
+    okno._rolnik.setCurrentIndex(0)
+    okno._data_nabycia.setDate(QDate(2026, 4, 15))
+    okno._data_wystawienia.setDate(QDate(2026, 4, 16))
+
+    assert okno.parametry()["jednostka"] == ""
+    assert okno.parametry()["zwiazane_z_dostawa"] is None
+    okno._zwiazane.setCurrentIndex(1)
+    assert okno.parametry()["zwiazane_z_dostawa"] is False
