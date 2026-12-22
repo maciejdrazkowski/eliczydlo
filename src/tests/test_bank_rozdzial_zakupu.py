@@ -167,6 +167,32 @@ def test_rozdzial_odmawia_fakture_z_brutto_niedodatnim(conn):
     assert _liczba_przydzialow(conn) == 0
 
 
+def test_rozdzielonej_zaplaty_nie_rozstrzyga_sie_drugi_raz(conn):
+    # Pozycja rozdzielona ma FK NULL, więc bez tej odmowy automat i ręczne przypisanie przyjęłyby ją ponownie.
+    faktura_1 = _faktura_zakupu(conn, nr="K-1", brutto="1000.00")
+    faktura_2 = _faktura_zakupu(conn, nr="K-2", brutto="230.00")
+    pozycja = _wydatek(conn, kwota="-1230.00")
+    dop.rozdziel_zaplate_zakupu(
+        conn, pozycja, przydzialy=[(faktura_1, Decimal("1000.00")), (faktura_2, Decimal("230.00"))]
+    )
+
+    with pytest.raises(BankError) as przypisanie:
+        dop.zatwierdz_dopasowanie(conn, pozycja, faktura_id=faktura_1, typ="zakup")
+    assert przypisanie.value.kod == "bank.rozdzial_juz_rozdzielona"
+
+    with pytest.raises(BankError) as brak:
+        dop.oznacz_bez_dopasowania(conn, pozycja)
+    assert brak.value.kod == "bank.rozdzial_juz_rozdzielona"
+
+    with pytest.raises(BankError) as ponownie:
+        dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=[(faktura_1, Decimal("1230.00"))])
+    assert ponownie.value.kod == "bank.rozdzial_juz_rozdzielona"
+
+    assert _liczba_przydzialow(conn) == 2
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania").fetchone()[0] == 0
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja,)).fetchone()[0] is None
+
+
 def test_rozdzial_odmawia_kwoty_z_ulamkiem_grosza_i_niedodatniej(conn):
     # 1000,005 zl da w groszach 100000,5: int() obcinaloby ulamek po cichu. Suma przydzialow (1230,000) zgadza sie
     # z wydatkiem, wiec odmowe daje dopiero walidacja kwot. Przydzial 0,00 zl tez jest odmowa, zanim pada suma.

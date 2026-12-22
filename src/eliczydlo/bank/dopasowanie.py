@@ -982,7 +982,7 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
     pozycja musi istnieć I musi być NADAL do przejrzenia
     — ani FK ustawione (już dopasowana), ani wcześniejszy wpis w
     `wyciag_pozycja_bez_dopasowania` (już rozstrzygnięta jako „brak
-    dopasowania"). Podwójne rozstrzygnięcie tej samej pozycji jest
+    dopasowania"), ani rozdział na faktury zakupu (`wyciag_pozycja_przypisanie_zakup`). Podwójne rozstrzygnięcie tej samej pozycji jest
     błędem programisty/UI (przycisk powinien zniknąć z listy po
     pierwszym rozstrzygnięciu — patrz `_wiersze_nierozliczone`), nie
     czymś, co ma się cicho powieść po raz drugi."""
@@ -996,6 +996,15 @@ def _pobierz_pozycje_do_rozstrzygniecia(conn: sqlite3.Connection, pozycja_id: in
         raise BankError(
             f"Pozycja wyciągu id={pozycja_id} jest już dopasowana do faktury — nie jest do przejrzenia.",
             kod="bank.pozycja_juz_rozstrzygnieta",
+        )
+    rozdzielona = conn.execute(
+        "SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()
+    if rozdzielona is not None:
+        raise BankError(
+            f"Zapłata id={pozycja_id} jest już rozdzielona na faktury zakupu. Najpierw cofnij rozdział, "
+            "a dopiero potem rozstrzygaj pozycję.",
+            kod="bank.rozdzial_juz_rozdzielona",
         )
     juz_bez_dopasowania = conn.execute(
         "SELECT 1 FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
@@ -1434,13 +1443,6 @@ def rozdziel_zaplate_zakupu(
             )
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
-        if conn.execute(
-            "SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
-        ).fetchone() is not None:
-            raise BankError(
-                f"Zapłata id={pozycja_id} jest już rozdzielona. Najpierw cofnij rozdział.",
-                kod="bank.rozdzial_juz_rozdzielona",
-            )
         kwota = -_dec(pozycja["kwota"])
         if kwota <= 0:
             raise BankError(
