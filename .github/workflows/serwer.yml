@@ -122,6 +122,14 @@ jobs:
           sed -i "s/eliczydlo\.kowalski\.example/$DOMENA/g" /var/lib/eliczydlo/config.toml
           # Zamiast edytora.
           sed -i "s/^nip = \"1122003017\"$/nip = \"$NIP\"/" /var/lib/eliczydlo/config.toml
+          # Wzór zostawia te pola puste, a pulpit bez daty rozpoczęcia odmawia (503). Dane fikcyjne.
+          sed -i -e 's/^imie = ""$/imie = "Jan"/' -e 's/^nazwisko = ""$/nazwisko = "Kowalski"/' \
+            -e 's/^data_rozpoczecia = ""$/data_rozpoczecia = 2026-07-14/' \
+            -e 's/^status_vat = ""/status_vat = "czynny"/' /var/lib/eliczydlo/config.toml
+          grep -qx 'imie = "Jan"' /var/lib/eliczydlo/config.toml
+          grep -qx 'nazwisko = "Kowalski"' /var/lib/eliczydlo/config.toml
+          grep -qx 'data_rozpoczecia = 2026-07-14' /var/lib/eliczydlo/config.toml
+          grep -q '^status_vat = "czynny"' /var/lib/eliczydlo/config.toml
           grep -qx "nip = \"$NIP\"" /var/lib/eliczydlo/config.toml
           grep -qx "rp_id = \"$DOMENA\"" /var/lib/eliczydlo/config.toml
           grep -qx "origin = \"https://$DOMENA\"" /var/lib/eliczydlo/config.toml
