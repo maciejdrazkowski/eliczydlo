@@ -176,6 +176,52 @@ def test_migracja_0092_dopisuje_konto_201_do_istniejacego_planu(
     assert po_drugim == po_pierwszym
 
 
+_SCIEZKA_0434 = (
+    Path(__file__).resolve().parents[1] / "eliczydlo" / "core" / "migrations" / "0434_konta_kredytow_i_kapitalow_rezerwowych.sql"
+)
+
+
+def test_migracja_0434_dopisuje_konta_138_i_802_do_planu_bez_nich(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Plan zasiany przed wzorcowym dopisaniem 138 i 802 nie ma ich. Migracja dopisuje oba konta
+    z planu wzorcowego (138: zespół 1, Ma; 802: zespół 8, Ma), nie rusza innych wierszy i drugi przebieg nic nie dokłada."""
+    _cfg, conn = spolka
+    conn.execute("DELETE FROM konto WHERE numer IN ('138', '802')")
+    przed = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+    po_pierwszym = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+    po_drugim = conn.execute("SELECT numer, nazwa, typ_salda, obowiazuje_od FROM konto ORDER BY numer").fetchall()
+
+    assert [tuple(w) for w in po_pierwszym if w[0] in ("138", "802")] == [
+        ("138", "Kredyty i pożyczki krótkoterminowe", "Ma", str(_START)),
+        ("802", "Pozostałe kapitały rezerwowe", "Ma", str(_START)),
+    ]
+    assert [tuple(w) for w in po_pierwszym if w[0] not in ("138", "802")] == [tuple(w) for w in przed]
+    assert po_drugim == po_pierwszym
+
+
+def test_migracja_0434_pomija_konto_138_dodane_recznie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Konto 138 dodane ręcznie przed migracją zostaje z własną nazwą i typem salda. Migracja nie
+    tworzy drugiego wiersza ani nie nadpisuje go: dopisuje tylko brakujące 802."""
+    _cfg, conn = spolka
+    conn.execute("DELETE FROM konto WHERE numer IN ('138', '802')")
+    ksiegi_plan_kont.dodaj_konto(
+        conn, numer="138", nazwa="Kredyt reczny", rodzaj="bilansowe", typ_salda="Ma", obowiazuje_od=_START
+    )
+    przed = conn.execute("SELECT numer, nazwa, typ_salda FROM konto WHERE numer = '138'").fetchall()
+
+    conn.executescript(_SCIEZKA_0434.read_text(encoding="utf-8"))
+
+    assert conn.execute("SELECT numer, nazwa, typ_salda FROM konto WHERE numer = '138'").fetchall() == przed
+    assert conn.execute("SELECT COUNT(*) FROM konto WHERE numer = '138'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM konto WHERE numer = '802'").fetchone()[0] == 1
+
+
 def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

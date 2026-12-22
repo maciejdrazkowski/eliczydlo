@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.
+- Plany kont, które powstały przed wzorcem, dostają konta 138 Kredyty i pożyczki krótkoterminowe oraz 802 Pozostałe kapitały rezerwowe. Konta już obecne w planie zostają bez zmian.
 - Zaległości CIT: zaliczka dzieli się na transze z terminem każdego miesiąca, a odsetki liczą się od terminu każdej transzy, nie od pierwszego zaległego miesiąca. Wpłaty zdejmują najstarsze transze. Odnotowanie CIT-8 nie zdejmuje zaległości: odsetki liczą się do złożenia CIT-8, a bez złożenia do końca jego terminu.
 - Zaległości PIT: po złożonym zeznaniu z niższym podatkiem niż suma zaliczek (np. po IKZE) lista żąda najwyżej podatku z zeznania, a zapłacone zeznanie zamyka zaległość. Gdy program nie zna podatku z zeznania, mówi o tym.
 - Zaległości PIT: spóźniona wpłata zaliczki zdejmuje najstarszą transzę, a nowy miesiąc ma własny termin i własne odsetki.
