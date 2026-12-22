@@ -1286,40 +1286,59 @@ def test_ogloszenie_likwidacji_wola_usluge(qtbot, monkeypatch, watek_gotowy):
 
 
 def test_otwarcie_likwidacji_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, watek_gotowy):
-    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana."""
+    """Odmowa w oknie potwierdzenia zostawia księgi: usługa nie jest wołana, a okno nie wchodzi w stan
+    zajęty. `_zajety` ustawia się SYNCHRONICZNIE przed zleceniem do wątku bazy, więc asercja zaraz po kliku
+    łapie usunięcie warunku odpowiedzi (bez niego `_zajety` jest True od razu). Liczymy też pytanie: jedno,
+    z tytułem „Otwarcie likwidacji”."""
     from PySide6.QtWidgets import QMessageBox
 
     cfg, watek, _ = watek_gotowy
     wywolania: list[object] = []
+    pytania: list[tuple[object, ...]] = []
+
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.No
+
     monkeypatch.setattr(polecenia, "otworz_likwidacje", lambda *_a, **_k: wywolania.append(1))
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
     ekran = _ekran(qtbot, cfg, watek)
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
+
+    assert len(pytania) == 1
+    assert pytania[0][1] == "Otwarcie likwidacji"
+    assert not ekran._zajety
     assert wywolania == []
 
 
 def test_otwarcie_likwidacji_wola_usluge_po_potwierdzeniu(qtbot, monkeypatch, watek_gotowy):
     """„Otwórz likwidację” po potwierdzeniu przekazuje datę i podstawę do tej samej
-    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`)."""
+    funkcji co CLI i strona (`klienci.polecenia.otworz_likwidacje`). Pytanie pada dokładnie raz."""
     from PySide6.QtCore import QDate
     from PySide6.QtWidgets import QMessageBox
 
     cfg, watek, _ = watek_gotowy
     wywolania: list[tuple[object, ...]] = []
+    pytania: list[tuple[object, ...]] = []
 
     def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa):
         wywolania.append((data_tekst, podstawa))
         return None
 
+    def pytaj(*argumenty: object, **_k: object) -> QMessageBox.StandardButton:
+        pytania.append(argumenty)
+        return QMessageBox.StandardButton.Yes
+
     monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "question", pytaj)
     ekran = _ekran(qtbot, cfg, watek)
     ekran._likwidacja_data.setDate(QDate(2027, 9, 30))
     ekran._likwidacja_podstawa.setText("uchwała 1/2027")
     qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
     ekran._przycisk_likwidacja.click()
     qtbot.waitUntil(lambda: wywolania == [("2027-09-30", "uchwała 1/2027")], timeout=5000)
+    assert len(pytania) == 1
 
 
 def test_zawieszenie_wola_usluge_z_datami_i_podstawa(qtbot, monkeypatch, watek_gotowy):
