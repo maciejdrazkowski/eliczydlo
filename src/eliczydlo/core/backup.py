@@ -216,11 +216,10 @@ def _rclone_uruchom(cfg: Konfiguracja, argumenty: list[str]) -> subprocess.Compl
 
 
 def _blad_rclone(kod: int, komunikat: str) -> BackupError:
-    """Wybiera KLASĘ wyjątku po kodzie wyjścia rclone — treść komunikatu
-    zostaje ta sama, żeby zmiana była czysto typowa i nie ruszała ani
-    jednego zdania, które właściciel już zna z ekranu."""
+    """Wybiera kod powodu po kodzie wyjścia rclone; treść komunikatu zostaje ta sama.
+    Kod 5 to awaria przejściowa, więc dostaje `backup.cel_niedostepny` jak timeout."""
     if kod == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
-        return BackupError(komunikat)
+        return BackupError(komunikat, kod="backup.cel_niedostepny")
     return BackupError(komunikat)
 
 

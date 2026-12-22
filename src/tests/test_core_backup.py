@@ -416,8 +416,10 @@ def test_kod_5_przy_copy_to_awaria_przejsciowa(cfg, tmp_path, monkeypatch):
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="copy"))
 
-    with pytest.raises(BackupError):
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
+    # Kod 5 w copy to awaria przejściowa: ekran pokazuje „cel nieosiągalny”, nie zwykły błąd.
+    assert exc.value.kod == "backup.cel_niedostepny"
 
 
 def test_kod_trwalego_bledu_przy_copy_zostaje_zwyklym_backup_error(cfg, tmp_path, monkeypatch):
