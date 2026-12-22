@@ -173,10 +173,13 @@ def _odejmij(a: tuple[date, date | None], b: tuple[date, date | None]) -> list[t
     return wynik
 
 
-def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date | None]) -> list[str]:
-    """Okresy DRA płatnika, w których leżą listy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
+def _okresy_dra_z_listami(
+    conn: sqlite3.Connection, przedzial: tuple[date, date | None], umowa_id: int
+) -> list[str]:
+    """Okresy DRA płatnika, w których leżą listy tej umowy nachodzące przedział. Plik DRA za `RRRR-MM` niesie listy
     wypłacone w tym miesiącu, a ich należność jest zwykle z miesiąca poprzedniego. Sam miesiąc należności nie
-    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać."""
+    jest więc okresem DRA: III.B p3 osoby leży w pliku miesiąca wypłaty, więc to jego trzeba odczytać.
+    Listę liczy się tylko wtedy, gdy ma pozycję tej umowy: osoba z innej listy nie jest w tym pliku przez tę umowę."""
     okresy_dra = {
         z.okres
         for z in uslugi_zlozenia.lista(conn, kanal=KANAL_DRA)
@@ -188,6 +191,8 @@ def _okresy_dra_z_listami(conn: sqlite3.Connection, przedzial: tuple[date, date 
             continue
         wyplata = lista.data_wyplaty.strftime("%Y-%m")
         if wyplata not in okresy_dra:
+            continue
+        if not any(pozycja.umowa_id == umowa_id for pozycja in pozycje_listy_plac(conn, lista.id)):
             continue
         pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
         if _nachodzi(*przedzial, pierwszy, ostatni):
@@ -685,11 +690,12 @@ def _sprawdz_wymiar_w_zlozonej_dra(
     przedzial: tuple[date, date | None],
     pesel: str,
     kod: str | None,
+    umowa_id: int,
 ) -> None:
     """Uzupełnienie wymiaru NULL na 1/1 przechodzi, gdy każda złożona DRA za okres tej umowy wykazuje dla
     osoby III.B p3 1/1. Brak p3 tej osoby, inny wymiar albo brak złożonego pliku to odmowa: wymiar DRA
     zmienia się tylko korektą w ePłatniku, a program jej nie robi (korekta DRA jest poza zakresem)."""
-    for okres in _okresy_dra_z_listami(conn, przedzial):
+    for okres in _okresy_dra_z_listami(conn, przedzial, umowa_id):
         wymiary = _wymiary_osoby_w_zlozonej_dra(cfg, conn, okres, pesel=pesel, kod=kod)
         wykazane = [w for w in wymiary if w is not None]
         if not wykazane or len(wykazane) != len(wymiary):
@@ -940,6 +946,7 @@ def skoryguj_umowe_placowa(
             przedzial=(stara.obowiazuje_od, stara.obowiazuje_do),
             pesel=pesel,
             kod=pola.kod,
+            umowa_id=stara.id,
         )
     else:
         _sprawdz_dra(
