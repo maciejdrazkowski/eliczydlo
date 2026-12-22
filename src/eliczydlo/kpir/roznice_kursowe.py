@@ -542,7 +542,13 @@ def wiersze_do_poprawy(conn: sqlite3.Connection) -> tuple[WierszDoPoprawy, ...]:
     return tuple(wynik)
 
 
-def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_waluty: Decimal) -> tuple[str, ...] | None:
+def popraw_kwote_waluty(
+    conn: sqlite3.Connection,
+    *,
+    roznica_id: int,
+    kwota_waluty: Decimal,
+    bramka_daty: Callable[[date], None] | None = None,
+) -> tuple[str, ...] | None:
     """Ustawia część faktury w jej walucie, jaką pokrywa zapłata z rachunku w złotych, i przelicza
     różnicę tego wiersza. Program nie zgaduje kwoty: podaje ją człowiek.
 
@@ -620,10 +626,15 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
             # Storno i identyczny wpis dawałyby tylko zbędne wiersze KPiR i dziennika.
             return None
 
-        if kpir_wpis_id is not None:
-            _storno_wpisu_roznicy(conn, kpir_wpis_id)
         # Ta sama reguła co przy `zaksieguj_pare`: bez wpisu przy reprezentacji, pominięciu i środku zapłaconym przed przyjęciem.
         bez_wpisu_kpir = not faktura.koszt_w_kpir or _srodek_przed_przyjeciem(typ, faktura, data)
+        # Bramka końca działalności stoi przed nowym wpisem, tak jak w `zaksieguj_pare`: po cofnięciu daty zakończenia
+        # poprawka nie może dopisać wpisu z datą zapłaty po końcu. Odmowa idzie przed storno, więc nic się nie zapisuje.
+        if not bez_wpisu_kpir and roznica != 0 and bramka_daty is not None:
+            bramka_daty(data)
+
+        if kpir_wpis_id is not None:
+            _storno_wpisu_roznicy(conn, kpir_wpis_id)
         nowy_wpis_id = (
             None if bez_wpisu_kpir else _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data, roznica=roznica)
         )

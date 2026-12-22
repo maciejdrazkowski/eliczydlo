@@ -574,10 +574,17 @@ def popraw_kwote_roznicy(
     KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
     Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
+    from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
-        ostrzezenia = roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty)
+        ostrzezenia = roznice_kursowe.popraw_kwote_waluty(
+            conn,
+            roznica_id=roznica_id,
+            kwota_waluty=kwota_waluty,
+            # Ta sama bramka końca działalności co przy zapisie różnicy (`zatwierdz_dopasowanie`).
+            bramka_daty=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
+        )
         if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         rok = int(

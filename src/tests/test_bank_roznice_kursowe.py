@@ -1590,6 +1590,28 @@ def test_poprawka_kwoty_za_srodek_niesie_ostrzezenie_z_nowa_kwota(conn, tmp_path
     assert _kpir(conn) == []
 
 
+def test_poprawka_kwoty_po_zakonczeniu_dzialalnosci_odmawia_przed_zapisem(conn, tmp_path):
+    """Zapłata 10.07.2026 za 180,00 EUR (netto_pln 775,80 zł) jest zaksięgowana, zanim ustawiono koniec działalności,
+    z różnicą 783,00 - 775,80 = 7,20 zł w KPiR. Koniec ustawiony na 30.06 i poprawka na 150,00 EUR: nowy wpis z datą
+    10.07 wypada po końcu, więc `kpir.po_zakonczeniu` odmawia przed storno. Wiersz i KPiR zostają takie same."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-07-10", opis="Zaplata DA-0001")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+    roznice_przed = _roznice(conn)
+    kpir_przed = _kpir(conn)
+    assert len(kpir_przed) == 1
+
+    cfg = _cfg_jdg(tmp_path, zakonczenie=date(2026, 6, 30), rozpoczecie=date(2026, 1, 1))
+    with pytest.raises(KpirError) as blad:
+        uslugi_bank.popraw_kwote_roznicy(
+            cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("150.00"), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert _roznice(conn) == roznice_przed
+    assert _kpir(conn) == kpir_przed
+
+
 def test_pominiecie_faktury_z_roznica_kursowa_odmawia_przed_zapisem(conn, tmp_path):
     """Faktura 180,00 EUR zapłacona 10.10 za 783,00 zł ma wpis różnicy 7,20 zł w KPiR (kol. 15). Pominięcie i jego
     cofnięcie odmawiają kodem `ksef.pominiecie_z_roznica_kursowa` przed zapisem: nie ma wiersza pominiecie_faktury_zakupu
