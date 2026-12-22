@@ -945,16 +945,13 @@ def _zapisz_zaplate_bez_rachunku(
     kwota = _kwota_zaplaty(kwota_tekst)
     with operacja(conn, kontekst):
         with transakcja(conn):
-            if (
-                conn.execute(
-                    "SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-                ).fetchone()
-                is None
-            ):
+            wiersz = conn.execute("SELECT waluta FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+            if wiersz is None:
                 raise NieprawidloweDaneError(
                     f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
                     kod="zaplata.brak_faktury",
                 )
+            waluta = str(wiersz[0])
             # Gotówka wpisana drugi raz nie może zrobić z zakupu nadpłaty: metoda kasowa jej nie wylicza,
             # więc taki wpis zablokowałby JPK bez drogi wyjścia. Brutto liczy się w złotych jak przy progu MPP.
             try:
@@ -962,10 +959,19 @@ def _zapisz_zaplate_bez_rachunku(
             except BankError as blad:
                 raise NieprawidloweDaneError(str(blad), kod=blad.kod) from blad
             zaplacone = sum((kwota_z for _, kwota_z in zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0"))
-            if zaplacone + kwota > brutto_pln:
+            # Faktura w walucie: brutto w złotych idzie po kursie VAT (art. 31a ustawy o VAT), a zapłata w złotych po
+            # kursie dnia zapłaty, którego program nie zna. Suma może więc rozjechać się z brutto przed pełnym
+            # pokryciem, więc odmowa dopiero, gdy faktura już jest opłacona. W złotych odmowa od przekroczenia brutto.
+            if waluta == "PLN":
+                nadplata = zaplacone + kwota > brutto_pln
+                opis_brutta = f"przekroczyłaby brutto {brutto_pln} zł"
+            else:
+                nadplata = zaplacone >= brutto_pln
+                opis_brutta = f"dopłaca do faktury już opłaconej (brutto po kursie VAT {brutto_pln} zł)"
+            if nadplata:
                 raise NieprawidloweDaneError(
                     f"Zapłaty za fakturę id={faktura_zakupu_id} wynoszą już {zaplacone} zł, a ta kwota {kwota} zł "
-                    f"przekroczyłaby brutto {brutto_pln} zł. Program nie wpisuje nadpłaty; sprawdź wpisane zapłaty.",
+                    f"{opis_brutta}. Program nie wpisuje nadpłaty; sprawdź wpisane zapłaty.",
                     kod="zaplata.nadplata",
                 )
             cursor = conn.execute(

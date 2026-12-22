@@ -259,6 +259,30 @@ def test_zaplata_bez_rachunku_odmawia_nadplaty(conn):
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 2
 
 
+def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(conn):
+    """Faktura 5 000 EUR, kurs VAT 4,30 (dzień wystawienia, bez wykonania i zapłaty), brutto w złotych 21 500 zł.
+    Gotówka 21 750 zł (kurs dnia zapłaty 4,35) przechodzi, bo faktura jeszcze nie jest pokryta. Po niej 100 zł to
+    odmowa: faktura jest już opłacona. Przed poprawką 21 750 zł było odmową od limitu po kursie VAT."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        (faktura_id,),
+    )
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21750,00", kontekst=kontekst
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty") as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="100,00", kontekst=kontekst
+        )
+    assert blad.value.kod == "zaplata.nadplata"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
 def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
     """Napis z przecinkiem i spacją tysięcy (zapis z okna) daje tę samą kwotę
     co `1234.56`; zwrot to kwota zapisana w bazie."""
