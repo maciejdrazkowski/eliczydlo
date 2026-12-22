@@ -478,6 +478,24 @@ def _odmow_chorobowej_przy_etacie(
         )
 
 
+def _zbieg_bez_skladek_spolecznych(
+    conn: sqlite3.Connection, wlasciciel: int, miesiac: str, *, kod_tytulu: str, wakacje: bool
+) -> SkladkiSpoleczne:
+    """Zbieg z etatem przy zakresie bez emerytalnej i rentowej, tak jak w gałęzi standardowej. Etat od minimum
+    wyłącza E i R z działalności (art. 9 ust. 1 i 1a u.s.u.s.), więc składki preferencyjne i Małego ZUS Plus
+    nie liczą się od podstawy ulgowej: zostaje zdrowotna, a składki społeczne są zerem. Etat ma potwierdzać zbieg
+    (`_wymagaj_zbiegu_w_miesiacu`). Wakacje składkowe wymagają pełnych składek (art. 18d), więc przy zbiegu odmowa."""
+    if wakacje:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} zakres okresu ma tylko zdrowotną, czyli zbieg z etatem (art. 9 ust. 1 i 1a "
+            "u.s.u.s.), a zwolnienie z art. 17a (wakacje składkowe) wymaga pełnych składek z działalności "
+            "(art. 18d). Program nie liczy wakacji przy zbiegu.",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+    _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
+    return _zlote_bez_skladki(kod_tytulu)
+
+
 def _ulga_nadajaca(
     conn: sqlite3.Connection, okres_id: int, rodzaj: str, poczatek: date, koniec: date
 ) -> podatki_ubezpieczenie.UlgaSkladkowa | None:
@@ -1499,6 +1517,10 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
         # Art. 9 ust. 1-1a i art. 11 ust. 2 nie zależą od ulgi: preferencyjna podstawa nie zwalnia z tej odmowy.
         if "chorobowe" in okres.zakres_skladek:
             _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
+        if "emerytalne" not in okres.zakres_skladek:
+            return _zbieg_bez_skladek_spolecznych(
+                conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
+            )
         if wakacje:
             # Art. 18d: za miesiąc wakacji podstawą jest najniższa podstawa preferencyjna z art. 18a,
             # czyli 30 % minimalnego wynagrodzenia, a nie zadeklarowana.
@@ -1552,6 +1574,10 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
         _zakres_jeden_w_miesiacu(okresy, miesiac)
         if "chorobowe" in okres.zakres_skladek:
             _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
+        if "emerytalne" not in okres.zakres_skladek:
+            return _zbieg_bez_skladek_spolecznych(
+                conn, wlasciciel, miesiac, kod_tytulu=okres.kod_tytulu, wakacje=wakacje
+            )
         _odmowa_niepelnego_miesiaca(okres, poczatek, miesiac, dni_podlegania, dni_miesiaca)
         # Widełki art. 18c ust. 2 wiążą podstawę zadeklarowaną: poniżej 30% minimalnego
         # z 1 stycznia roku przyjmuje się 30%, powyżej 60% prognozy 60%. To granice
