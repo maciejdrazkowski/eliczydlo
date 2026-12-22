@@ -292,6 +292,12 @@ def test_minimum_za_czesc_miesiaca_pomniejsza_sie_o_dni_choroby_z_listy(tmp_path
     _stopa(cfg, conn, kontekst)
     # Nieobecności wchodzą tylko na listę z „wystepuja”; domyślne „brak” odmawia.
     lista_id = _lista(cfg, conn, kontekst, nieobecnosci="wystepuja")
+    # Ewidencja czasu pracy przed chorobą (art. 149 § 1 KP). Ręcznie: od 15.11 do końca miesiąca 88 godzin (16–30.11,
+    # 11 dni roboczych po 8), choroba 16–20.11 to pięć dni roboczych, czyli 40 godzin: przepracowane 48,00, wymiar 160,00.
+    uslugi_place.zapisz_ewidencje_czasu_pracy_listy(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        godziny_przepracowane_tekst="48,00", godziny_wymiaru_tekst="160,00",
+    )
     uslugi_place.dodaj_nieobecnosc_listy_plac(
         cfg,
         conn,
