@@ -58,6 +58,8 @@ Każdy przyrost wymagalnej kwoty ma termin swojego miesiąca i od tego terminu l
 zdejmują najstarsze transze.
 Pozycja istnieje, gdy jakiś miesiąc przekroczył próg i została kwota do zapłaty. Jej okres i termin to
 pierwszy miesiąc roku, w którym próg przekroczono: stabilny identyfikator w Skrzynce.
+Zeznanie złożone przed 15 lutego uznaje się za złożone 15 lutego (art. 45 ust. 1 ustawy o PIT), więc do tego dnia
+zaliczki liczą się tak, jakby zeznania nie było.
 Po złożeniu zeznania (art. 53a OP) są dwie osobne pozycje: odsetki od zaliczek niezapłaconych w terminie, liczone do dnia
 złożenia (kwota 0, transze z terminami), oraz należność z zeznania (podatek roczny z pliku złożonego zeznania albo z
 wyliczenia rocznego, minus wpłaty zaliczek, zaliczki płatników i małżonka (art. 45 ust. 4 pkt 1 ustawy o PIT) i dopłatę) z terminem
@@ -1489,7 +1491,10 @@ def zaleglosci(
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
             # Nazwa wg miesiąca z przekroczonym progiem; bez niego wg grudnia roku (tylko do nazwy odsetek).
             obowiazek = _nazwa_zaliczki(conn, pierwszy[0] if pierwszy is not None else f"{rok_zaliczek}-12", start)
-            if zlozono_zeznanie is None:
+            # Art. 45 ust. 1 ustawy o PIT: zeznanie złożone przed 15 lutego uznaje się za złożone 15 lutego. Do tego dnia
+            # niezapłacona zaliczka (także za grudzień, art. 44 ust. 6) jest zaległością w pełnej kwocie, jak bez zeznania.
+            poczatek_terminu_zeznania = date(rok_zaliczek + 1, 2, 15)
+            if zlozono_zeznanie is None or dzisiaj < poczatek_terminu_zeznania:
                 if pierwszy is None:
                     # Bez przekroczonego progu nie ma zaliczki do wpłaty: należność liczy się dopiero po złożeniu zeznania.
                     continue
@@ -1515,8 +1520,12 @@ def zaleglosci(
                 ) + brak_pliku_zeznania
                 termin_tekst = termin_pozycji.data.strftime("%d.%m.%Y")
                 # Bez złożonego zeznania program nie zna podatku rocznego, więc odsetek od niego nie liczy: tylko od zaliczki.
-                zdanie_bez_zeznania = (
-                    f" Bez złożonego zeznania odsetki od tej zaliczki liczą się najwyżej do {termin_zeznania_roku:%d.%m.%Y}, "
+                zdanie_o_zeznaniu = (
+                    f" Zeznanie złożone {zlozono_zeznanie:%d.%m.%Y} uznaje się za złożone "
+                    f"{poczatek_terminu_zeznania:%d.%m.%Y} (art. 45 ust. 1 ustawy o PIT), więc do tego dnia nie zwalnia "
+                    "z wpłaty zaliczki."
+                    if zlozono_zeznanie is not None
+                    else f" Bez złożonego zeznania odsetki od tej zaliczki liczą się najwyżej do {termin_zeznania_roku:%d.%m.%Y}, "
                     "czyli ostatniego dnia terminu zeznania (art. 53a § 1 OP). Odsetek od podatku rocznego od 1.05 "
                     "program nie liczy: bez złożonego zeznania nie zna jego kwoty."
                 )
@@ -1541,7 +1550,7 @@ def zaleglosci(
                         odsetki_do=odsetki_do,
                         zdanie=(
                             f"{opis}; do dziś brakuje {formatuj_kwote(principal)} zł, termin minął "
-                            f"{pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}{zdanie_bez_zeznania}"
+                            f"{pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}{zdanie_o_zeznaniu}"
                         ),
                     )
                 )
@@ -1552,7 +1561,7 @@ def zaleglosci(
             zeznanie = zlozono_zeznanie
             # Art. 45 ust. 1 ustawy o PIT: zeznanie złożone przed 15 lutego uznaje się za złożone 15 lutego, więc odsetki liczą się
             # od tej daty, nie od wcześniejszego dnia. Termin zeznania tnie je z góry (art. 53a § 1 OP).
-            odsetki_do_zeznania = min(max(zeznanie, date(rok_zaliczek + 1, 2, 15)), termin_zeznania_roku)
+            odsetki_do_zeznania = min(max(zeznanie, poczatek_terminu_zeznania), termin_zeznania_roku)
             niezaplacone_w_zeznaniu = _zdejmij_najstarsze(
                 tuple(przyrosty), _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", odsetki_do_zeznania)
             )
