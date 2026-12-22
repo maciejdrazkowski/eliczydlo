@@ -929,6 +929,19 @@ def zadekretuj_fakture_zakupu(
             "--potwierdzam-srodowisko`) — dokument ze środowiska "
             "testowego nie stanie się prawdziwy przez zadekretowanie.", kod="faktury.faktura_testowa"
         )
+    # Decyzja „nie księguję” (`ksef pomin`) wyklucza dekret: dekret i wiersz rejestru VAT wprowadziłyby
+    # fakturę do ksiąg i do JPK mimo tej decyzji. Odmowa przed zapisem, także przy jej zdjęciu z dekretu.
+    pominieta = conn.execute(
+        "SELECT powod FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone()
+    if pominieta is not None:
+        raise FakturyError(
+            f"Faktura zakupu id={faktura_id} jest pominięta (powód: {pominieta[0]!r}), więc nie wchodzi do ksiąg. "
+            "Dekret NIE POWSTAŁ.\n"
+            "CO ZROBIĆ: jeśli ma być zaksięgowana, cofnij decyzję poleceniem "
+            f"`ksef cofnij-pominiecie --faktura-id {faktura_id}`, a potem zadekretuj ją ponownie.",
+            kod="ksef.pominiecie_faktury_zakupu",
+        )
     # Dekret zapisuje kwoty w złotych (art. 21 ust. 3 ustawy o rachunkowości). Faktura
     # w walucie obcej przelicza się jednym kursem z `_kurs_zakupu_w_walucie`. Ten sam
     # przelicznik idzie do rejestru VAT, bo dekret i rejestr zapisują jedną kwotę podatku.
