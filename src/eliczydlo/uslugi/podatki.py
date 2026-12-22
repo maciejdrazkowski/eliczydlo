@@ -2504,7 +2504,7 @@ def popraw_profil(
             else ()
         )
         sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
-    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
@@ -2925,13 +2925,17 @@ def ustaw_tytul_skladek_wspolnika(
     *,
     kontekst: Kontekst,
     tytul_skladek_tekst: str,
+    dzis: date | None = None,
 ) -> int:
     """`podatki wspolnik-okres --tytul-skladek`, okno i strona: wybór tytułu składek przy zbiegu JDG i wspólnictwa
-    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają."""
+    w najnowszym okresie wspólnika. Bez wyboru DRA i składki miesiąca w zbiegu odmawiają.
+    Zmiana obowiązuje od bieżącego miesiąca (`dzis`, domyślnie dziś), miesiące już liczone zostają przy swoim tytule."""
     uslugi_kpir.wymagaj_kpir(cfg)
     tytul_skladek = tytul_skladek_tekst.strip()
     with operacja(conn, kontekst), transakcja(conn):
-        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=tytul_skladek)
+        id_okresu = podatki_wspolnik.ustaw_tytul_skladek(
+            conn, tytul_skladek=tytul_skladek, dzis=dzis or date.today()
+        )
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_tytul_skladek",
@@ -3120,6 +3124,67 @@ def zamknij_okres_wspolnika(
             dane_po={"obowiazuje_do": obowiazuje_do.isoformat()},
         )
         return id_okresu
+
+
+def popraw_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """`podatki wspolnik-popraw`, okno i strona: poprawa dat okresu wspólnika po błędnym wpisie. Odmawia, gdy za ten
+    okres przygotowano ZUA/ZZA/ZWUA albo złożono DRA (`podatki_wspolnik.popraw_okres`). Pusta data wykreślenia to okres trwający."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    obowiazuje_od = _parsuj_date_pola(
+        obowiazuje_od_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wpis do KRS"
+    )
+    obowiazuje_do = (
+        _parsuj_date_pola(obowiazuje_do_tekst, blad=NieprawidloweDaneError, nazwa_pola="Wykreślenie z KRS")
+        if obowiazuje_do_tekst.strip()
+        else None
+    )
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.popraw_okres(
+            conn, okres_id=okres_id, obowiazuje_od=obowiazuje_od, obowiazuje_do=obowiazuje_do
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_poprawiony",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={
+                "obowiazuje_od": obowiazuje_od.isoformat(),
+                "obowiazuje_do": obowiazuje_do.isoformat() if obowiazuje_do is not None else None,
+            },
+        )
+        return id_okresu
+
+
+def usun_okres_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
+) -> int:
+    """`podatki wspolnik-usun`, okno i strona: usunięcie okresu wpisanego przez pomyłkę. Te same odmowy co poprawka."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        id_okresu = podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+        dziennik.zapisz(
+            conn,
+            operacja="okres_wspolnika_usuniety",
+            encja="okres_wspolnika",
+            encja_id=id_okresu,
+            dane_po={"okres_id": id_okresu},
+        )
+        return id_okresu
+
+
+def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[podatki_wspolnik.OkresWspolnika, ...]:
+    """`podatki wspolnik-okresy`, okno i strona: okresy wspólnika właściciela z numerami, najnowszy pierwszy.
+    Numer z tej listy idzie do poprawki i usunięcia okresu. Czysty odczyt."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    return podatki_wspolnik.okresy(conn)
 
 
 def skladka_zdrowotna_wspolnika(
@@ -5191,7 +5256,7 @@ def _rozliczenie_z_napisow(
     stan_tekst = stan_cywilny.strip()
     if stan_tekst and stan_tekst not in pit36_xml.STANY_CYWILNE:
         raise NieprawidloweDaneError(
-            "Stan cywilny: malzenstwo_caly_rok albo inny.",
+            "Stan cywilny: malzenstwo_caly_rok, slub_w_trakcie_roku albo inny.",
             kod="podatki.pit36_stan_cywilny",
         )
     stan = stan_tekst or zapisany_stan

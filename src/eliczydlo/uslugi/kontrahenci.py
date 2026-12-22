@@ -201,6 +201,22 @@ def sprawdz_rachunek_i_zapisz(
         return wynik
 
 
+# Faktury zakupu, których rachunek podlega sprawdzeniu w białej liście VAT: polski NIP z dziesięcioma cyframi
+# i nie VAT RR. Lista do sprawdzenia i liczniki kafla biorą ten sam zbiór, więc warunek stoi w jednym miejscu.
+# Zagraniczny dostawca bez polskiego NIP nie ma czego sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
+# Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym: art. 117ba § 1 ordynacji
+# podatkowej odpowiada tylko za dostawcę VAT czynnego, a jej tytuł przelewu jest w vat_rr.
+_ZBIOR_DO_BIALEJ_LISTY_SQL = """
+    f.sprzedawca_nip IS NOT NULL
+    AND length(f.sprzedawca_nip) = 10
+    AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
+    AND NOT EXISTS (
+          SELECT 1 FROM faktura_rr AS r
+           WHERE r.faktura_zakupu_wystawienia_id = f.id
+    )
+"""
+
+
 def _przekracza_prog(
     conn: sqlite3.Connection, faktura_zakupu_id: int, waluta: str, brutto: Decimal, prog: Decimal
 ) -> bool:
@@ -243,27 +259,16 @@ def faktury_wymagajace_sprawdzenia(
     conn.row_factory = sqlite3.Row
     try:
         wiersze = conn.execute(
-            """
+            f"""
             SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa,
                    f.brutto, f.waluta, f.data_wystawienia,
                    CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
-            WHERE f.sprzedawca_nip IS NOT NULL
-              -- Lista dotyczy polskiego rachunku w wykazie MF: zagraniczny dostawca bez NIP nie ma czego
-              -- sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
-              AND length(f.sprzedawca_nip) = 10
-              AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
+            WHERE {_ZBIOR_DO_BIALEJ_LISTY_SQL}
               AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
                        AND w.nip = f.sprzedawca_nip
-              )
-              -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
-              -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
-              -- sprawdzenie rachunku białej listy jej nie dotyczy (jej tytuł przelewu jest w vat_rr).
-              AND NOT EXISTS (
-                    SELECT 1 FROM faktura_rr AS r
-                     WHERE r.faktura_zakupu_wystawienia_id = f.id
               )
             ORDER BY f.data_wystawienia, f.id
             """
@@ -379,7 +384,7 @@ def liczniki_bialej_listy(
     conn.row_factory = sqlite3.Row
     try:
         wiersze = conn.execute(
-            """
+            f"""
             SELECT
                 f.id, f.waluta, f.brutto,
                 EXISTS (
@@ -392,7 +397,7 @@ def liczniki_bialej_listy(
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 0
                 ) AS ma_negatywne
             FROM faktura_zakupu AS f
-            WHERE substr(f.data_wystawienia, 1, 7) = ?
+            WHERE substr(f.data_wystawienia, 1, 7) = ? AND {_ZBIOR_DO_BIALEJ_LISTY_SQL}
             """,
             (okres,),
         ).fetchall()
@@ -1393,23 +1398,52 @@ class PlatnoscDoZaplaty:
     #: Zapłaty z wyciągu i bez rachunku pokrywają brutto. Faktura zostaje na liście, bo po zapłacie wpisuje się
     #: ZAW-NR i czyta skutek w kosztach, ale tytułu przelewu już nie ma i do zbiorczego nie wchodzi.
     zaplacona: bool = False
+    #: Powód, dla którego nie wiadomo, ile z faktury zapłacono (zapłata bez kwoty w walucie faktury). `None`,
+    #: gdy wiadomo. Wtedy tytuł przelewu i komunikat MPP się nie podaje, bo można by zapłacić całość drugi raz.
+    nieustalona: str | None = None
+
+
+_KODY_ZAPLATY_BEZ_KWOTY = ("kontrahent.zaplata_bez_kwoty_w_walucie", "kontrahent.zaplata_gotowkowa_w_walucie")
 
 
 def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
-    """Suma zapłat faktury zakupu: obciążenia z wyciągu i zapłaty bez rachunku. Suma w Pythonie na `Decimal`."""
-    kwoty = [
-        -Decimal(w[0])
-        for w in conn.execute(
-            "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchall()
-    ]
-    kwoty += [
-        Decimal(w[0])
-        for w in conn.execute(
-            "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchall()
-    ]
-    return sum(kwoty, Decimal(0))
+    """Suma zapłat faktury zakupu w walucie faktury, tak jak jej brutto. Zapłata z wyciągu wchodzi, gdy rachunek ma
+    walutę faktury, albo gdy przy tej pozycji jest wiersz różnicy kursowej z kwotą w walucie faktury. Zapłata
+    gotówkowa jest w złotych, więc wchodzi tylko przy fakturze w PLN. Reszta to `BankError`: program nie przelicza
+    kwot kursem na oko, więc nie wie, ile z faktury zapłacono, i nie oznacza jej jako zapłaconej."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    waluta_faktury = conn.execute(
+        "SELECT waluta FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+    ).fetchone()[0]
+    suma = Decimal(0)
+    for pozycja_id, kwota, rachunek, kwota_waluty in conn.execute(
+        "SELECT p.id, p.kwota, p.rachunek_wlasny, r.kwota_waluty FROM wyciag_pozycja AS p "
+        "LEFT JOIN roznica_kursowa AS r ON r.pozycja_id = p.id WHERE p.faktura_zakupu_id = ? ORDER BY p.id",
+        (faktura_zakupu_id,),
+    ).fetchall():
+        if kwota_waluty is not None:
+            suma += Decimal(kwota_waluty)
+            continue
+        waluta_rachunku = bank_dopasowanie.waluta_wyciagu(conn, rachunek or "")
+        if waluta_rachunku != waluta_faktury:
+            raise BankError(
+                f"Zapłata z pozycji wyciągu {pozycja_id} jest z rachunku w walucie "
+                f"{waluta_rachunku or 'nieznanej'}, a faktura w {waluta_faktury}, i nie ma wiersza różnicy "
+                "kursowej z kwotą w walucie faktury.",
+                kod="kontrahent.zaplata_bez_kwoty_w_walucie",
+            )
+        suma += -Decimal(kwota)
+    for (kwota,) in conn.execute(
+        "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchall():
+        if waluta_faktury != "PLN":
+            raise BankError(
+                f"Zapłata gotówkowa jest w złotych, a faktura w {waluta_faktury}: kwota w walucie faktury nieznana.",
+                kod="kontrahent.zaplata_gotowkowa_w_walucie",
+            )
+        suma += Decimal(kwota)
+    return suma
 
 
 def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
@@ -1426,10 +1460,17 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     for faktura in faktury_wymagajace_sprawdzenia(conn):
         if faktura.faktura_zakupu_id in pominiete:
             continue
-        zaplacona = _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
+        try:
+            zaplacona = _zaplacono(conn, faktura.faktura_zakupu_id) >= faktura.brutto
+            nieustalona: str | None = None
+        except BankError as blad:
+            if blad.kod not in _KODY_ZAPLATY_BEZ_KWOTY:
+                raise
+            zaplacona = False
+            nieustalona = str(blad)
         tytul = (
             None
-            if faktura.nr_ksef is None or zaplacona
+            if faktura.nr_ksef is None or zaplacona or nieustalona is not None
             else bank_dopasowanie.tytul_przelewu_za_fakture_zakupu(faktura.nr_ksef, faktura.numer_faktury)
         )
         obowiazek = bank_dopasowanie.obowiazek_108g(
@@ -1438,18 +1479,23 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             nr_ksef=faktura.nr_ksef,
             data_platnosci=data_platnosci,
         )
-        try:
-            mpp: str | None = (
-                "Faktura jest już zapłacona: nie rób drugiego przelewu."
-                if zaplacona
-                else bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
+        mpp: str | None
+        if nieustalona is not None:
+            mpp = (
+                f"Nie ustalono, czy faktura jest zapłacona: {nieustalona}. "
+                "Tytułu przelewu i komunikatu MPP nie podaje się, dopóki to nie jest jasne."
             )
-        except BankError as blad:
-            mpp = f"komunikat MPP nie powstaje: {blad}"
+        elif zaplacona:
+            mpp = "Faktura jest już zapłacona: nie rób drugiego przelewu."
+        else:
+            try:
+                mpp = bank_przelew_mpp.komunikat_mpp_dla_faktury(conn, faktura.faktura_zakupu_id, data_platnosci)
+            except BankError as blad:
+                mpp = f"komunikat MPP nie powstaje: {blad}"
         pozycje.append(
             PlatnoscDoZaplaty(
                 faktura=faktura, tytul_przelewu=tytul, komunikat_mpp=mpp, obowiazek_108g=obowiazek,
-                zaplacona=zaplacona,
+                zaplacona=zaplacona, nieustalona=nieustalona,
             )
         )
     return tuple(_z_przelewami_zbiorczymi(conn, pozycje))
@@ -1467,7 +1513,7 @@ def _z_przelewami_zbiorczymi(
     numery_po_dostawcy: dict[str, list[str]] = {}
     for pozycja in pozycje:
         f = pozycja.faktura
-        if f.nr_ksef is not None and not pozycja.zaplacona:
+        if f.nr_ksef is not None and not pozycja.zaplacona and pozycja.nieustalona is None:
             numery_po_dostawcy.setdefault(f.sprzedawca_nip, []).append(f.nr_ksef)
     zbiorcze = {
         nip: bank_przelew_zbiorczy.tytul_za_faktury(conn, numery)
@@ -1477,7 +1523,11 @@ def _z_przelewami_zbiorczymi(
     return [
         replace(
             pozycja,
-            przelew_zbiorczy=None if pozycja.zaplacona else zbiorcze.get(pozycja.faktura.sprzedawca_nip),
+            przelew_zbiorczy=(
+                None
+                if pozycja.zaplacona or pozycja.nieustalona is not None
+                else zbiorcze.get(pozycja.faktura.sprzedawca_nip)
+            ),
         )
         for pozycja in pozycje
     ]

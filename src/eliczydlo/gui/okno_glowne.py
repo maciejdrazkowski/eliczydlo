@@ -450,6 +450,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
@@ -482,14 +483,17 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
-#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG. DRA i RCA płatnika
+#: spółka ma na Płacach (`dra_rca_platnika`), a panel na Podatkach zostaje dla JDG.
 _CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 

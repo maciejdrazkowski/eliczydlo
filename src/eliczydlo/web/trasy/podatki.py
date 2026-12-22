@@ -410,6 +410,18 @@ def _strona(
         "token_wspolnik_zamknij": operacje.nowy_token(),
         "token_wspolnik_tytul": operacje.nowy_token(),
         "token_wspolnik_chorobowa": operacje.nowy_token(),
+        "token_wspolnik_popraw": operacje.nowy_token(),
+        "token_wspolnik_usun": operacje.nowy_token(),
+        "wspolnik_okresy": [
+            {
+                "id": o.id,
+                "od": o.obowiazuje_od.isoformat(),
+                "do": o.obowiazuje_do.isoformat() if o.obowiazuje_do is not None else "bez końca",
+            }
+            for o in polecenia.lista_okresow_wspolnika(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("Podatki: okresy wspólnika")
+            )
+        ],
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
         "tokeny_wydrukow": {
@@ -1163,6 +1175,52 @@ def ustaw_chorobowa_wspolnika_strona(
             return {"tekst": komunikat}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_chorobowa", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/popraw")
+def popraw_okres_wspolnika_strona(
+    request: Request,
+    okres_id: int = Form(...),
+    obowiazuje_od: str = Form(""),
+    obowiazuje_do: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.popraw_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: poprawa okresu wspólnika"),
+                okres_id=okres_id,
+                obowiazuje_od_tekst=obowiazuje_od.strip(),
+                obowiazuje_do_tekst=obowiazuje_do.strip(),
+            )
+            return {"tekst": f"Poprawiono okres wspólnika nr {id_okresu}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_popraw", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
+
+
+@router.post("/podatki/wspolnik/usun")
+def usun_okres_wspolnika_strona(
+    request: Request,
+    okres_id: int = Form(...),
+    token_operacji: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            id_okresu = polecenia.usun_okres_wspolnika(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst("strona: usunięcie okresu wspólnika"),
+                okres_id=okres_id,
+            )
+            return {"tekst": f"Usunięto okres wspólnika nr {id_okresu}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "wspolnik_usun", token_operacji, wykonaj)
     return odpowiedz_wyniku(request, "Wspólnik jednoosobowej spółki z o.o.", wynik, stan)
 
 
