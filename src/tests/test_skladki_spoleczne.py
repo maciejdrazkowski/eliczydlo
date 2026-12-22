@@ -1377,6 +1377,24 @@ def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
     assert wierszy == 0
 
 
+def test_pelny_zus_pierwszy_miesiac_z_wyzsza_podstawa_przyjmuje_kwote_reczna(tmp_path: Path):
+    """C064#12: pełny ZUS od 13.07.2026 z podstawą 6 000,00 zł, wyższą niż najniższa 5 652,00 zł.
+    Program nie ma reguły proporcji dla takiej podstawy za część miesiąca, więc odmawia jako
+    `OdmowaPierwszegoMiesiaca`, którą zastępuje kwota ręczna (zaliczka PIT i karta składki zdrowotnej).
+    Dni: 19 z 31 (13-31.07). Przed poprawką odmowa była zwykłym `PodatkiError`, którego kwota ręczna nie odblokowywała."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="6000.00")
+
+    with pytest.raises(skladki_spoleczne.OdmowaPierwszegoMiesiaca):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07")
+
+    skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
+    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07")
+    conn.close()
+    assert odliczenie.reczna is True
+    assert odliczenie.odliczenie_pit == Decimal("1234.56")
+
+
 def test_reczna_suma_poprawka_nadpisuje_wpis(tmp_path: Path):
     """Drugi zapis za ten sam miesiąc nadpisuje kwotę, nie dokłada wiersza. Kwota
     trafia do bazy napisem z dwoma miejscami (konwencja kwot programu, nie REAL)."""

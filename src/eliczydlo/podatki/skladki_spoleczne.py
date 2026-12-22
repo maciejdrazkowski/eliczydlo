@@ -296,7 +296,8 @@ def _okresy_w_miesiacu(
 
 
 class OdmowaPierwszegoMiesiaca(PodatkiError):
-    """Odmowa za Mały ZUS Plus w miesiącu, w którym okres zaczyna się w trakcie.
+    """Odmowa za pierwszy niepełny miesiąc okresu, którego program nie wylicza: Mały ZUS Plus,
+    a także pełny ZUS i składki preferencyjne z podstawą wyższą niż najniższa (art. 18 ust. 9 u.s.u.s.).
 
     Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za
     ten miesiąc (`odliczenie_miesiaca`). Niesie miesiąc i kod tytułu, żeby
@@ -348,6 +349,7 @@ def _podstawa_za_miesiac_startu(
     zadeklarowana: Decimal,
     najnizsza: Decimal,
     miesiac: str,
+    kod_tytulu: str,
 ) -> Decimal:
     """Podstawa za miesiąc, w którym okres zaczyna się w trakcie (art. 18 ust. 9 u.s.u.s.):
     najniższa podstawa dzielona przez dni miesiąca i mnożona przez dni podlegania,
@@ -359,14 +361,17 @@ def _podstawa_za_miesiac_startu(
     if dni_podlegania == dni_miesiaca:
         return zadeklarowana
     if zadeklarowana != najnizsza:
-        raise PodatkiError(
+        raise OdmowaPierwszegoMiesiaca(
             f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
             f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
             f"wyższą niż najniższa "
             f"{najnizsza} zł. Program nie ma reguły dla pierwszego miesiąca z taką podstawą "
             "(art. 18 ust. 8a i 9 u.s.u.s.), więc składkę za ten miesiąc rozlicz w e-Płatniku "
-            "albo w PUE ZUS.",
+            "albo w PUE ZUS. Kwotę składek za ten miesiąc można wpisać ręcznie (CLI `podatki skladka-reczna`, "
+            "okno, strona): odblokuje ona zaliczkę PIT i kartę składki zdrowotnej.",
             kod="podatki.zakres_skladek_nieobslugiwany",
+            miesiac=miesiac,
+            kod_tytulu=kod_tytulu,
         )
     return _grosz(najnizsza * Decimal(dni_podlegania) / Decimal(dni_miesiaca))
 
@@ -1227,6 +1232,7 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
             zadeklarowana=podstawa_zadeklarowana,
             najnizsza=dolna_granica,
             miesiac=miesiac,
+            kod_tytulu=okres.kod_tytulu,
         )
         chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
         wynik = _kwoty_od_zadeklarowanej(
@@ -1508,6 +1514,7 @@ def _kwoty_preferencyjne(
         zadeklarowana=podstawa,
         najnizsza=dolna_granica,
         miesiac=miesiac,
+        kod_tytulu=okres.kod_tytulu,
     )
     chorobowe_oplacana = "chorobowe" in okres.zakres_skladek
     return _kwoty_od_zadeklarowanej(
