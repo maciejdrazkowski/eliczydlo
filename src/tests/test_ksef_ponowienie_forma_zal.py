@@ -136,7 +136,9 @@ def _zal_z_zamknieta_proba(cfg, conn) -> int:
 
 
 def _wystaw_fv_spolki(cfg, conn) -> int:
-    """Zwykła FV spółki wystawiona w 2027 (bez zaliczki). Zwraca id faktury."""
+    """Zwykła FV spółki wystawiona w 2027 (bez zaliczki). Zwraca id faktury.
+
+    Atrapa zrywa tylko pierwszą wysyłkę, a tę zużyła zaliczka, więc FV przechodzi."""
     def _dane_fv(numer: str) -> DaneFaktury:
         return DaneFaktury(
             numer=numer,
@@ -151,13 +153,9 @@ def _wystaw_fv_spolki(cfg, conn) -> int:
             pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
         )
 
-    with pytest.raises(_ProcesZabityWTrakcieZadania):
-        faktury_wystaw.wystaw(cfg, conn, _dane_fv, rok=2027, nabywca_nip=_NIP_ODBIORCY, tryb="online", srodowisko="test")
-    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
-    ksef_rozstrzygnij.rozstrzygnij_recznie(
-        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
-    )
-    return int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+    return faktury_wystaw.wystaw(
+        cfg, conn, _dane_fv, rok=2027, nabywca_nip=_NIP_ODBIORCY, tryb="online", srodowisko="test"
+    ).faktura_id
 
 
 def _liczba(conn, zapytanie: str, *parametry) -> int:
@@ -359,7 +357,6 @@ def test_lista_spolki_oznacza_zal_wymagajacy_formy_a_fv_nie(spolka, wysylki):
     """Wiersz listy niesie flagę formy z usługi: ZAL w spółce tak, fakturę FV nie."""
     cfg, conn = spolka
     zal_id = _zal_z_zamknieta_proba(cfg, conn)
-    # FV w tej samej spółce: wystawiona bez próby, więc zostaje w liście i bez flagi formy.
     fv_id = _wystaw_fv_spolki(cfg, conn)
     wiersze = {w.id: w for w in ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach(cfg, conn, 2027)}
     assert wiersze[zal_id].forma_zaplaty_wymagana is True
