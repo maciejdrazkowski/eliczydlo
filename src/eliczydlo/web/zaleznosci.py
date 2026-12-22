@@ -17,11 +17,14 @@ podany przez klienta nie ma żadnego znaczenia.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, Request
+from starlette.datastructures import FormData
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core.config import Konfiguracja
@@ -128,18 +131,47 @@ def straz_sesji(request: Request) -> None:
     request.state.sesja = sesja
 
 
+#: Pola formularza spoza skrótu danych: `token_operacji` jest kluczem operacji, a `csrf` zmienia się z sesją.
+_POLA_SPOZA_SKROTU = frozenset({sesje.POLE_CSRF, "token_operacji"})
+
+
+async def _skrot_danych(request: Request, formularz: FormData) -> str:
+    """SHA-256 danych POST: ścieżka żądania i pola w kolejności (nazwa i wartość, z powtórzeniami).
+    Plik wchodzi nazwą i skrótem treści, a po czytaniu wraca na początek, żeby trasa mogła go odczytać.
+    Ten sam skrót to te same dane wysłane na ten sam adres."""
+    pozycje: list[list[str]] = []
+    for nazwa, wartosc in formularz.multi_items():
+        if nazwa in _POLA_SPOZA_SKROTU:
+            continue
+        if isinstance(wartosc, str):
+            pozycje.append(["pole", nazwa, wartosc])
+            continue
+        skrot_pliku = hashlib.sha256()
+        while blok := await wartosc.read(65536):
+            skrot_pliku.update(blok)
+        await wartosc.seek(0)
+        pozycje.append(["plik", nazwa, wartosc.filename or "", skrot_pliku.hexdigest()])
+    zapis = json.dumps([request.url.path, pozycje], ensure_ascii=False)
+    return hashlib.sha256(zapis.encode("utf-8")).hexdigest()
+
+
 async def straz_csrf(request: Request) -> None:
     """Każde żądanie zmieniające stan (POST i inne poza GET/HEAD/OPTIONS)
     niesie token CSRF w polu `csrf` albo nagłówku `X-CSRF-Token`.
 
     Trasy zalogowane porównują go z tokenem sesji; strony logowania (przed
     sesją) — z podpisanym ciasteczkiem `__Host-csrf`. Brak albo niezgodność
-    to 403, zanim trasa cokolwiek zrobi."""
+    to 403, zanim trasa cokolwiek zrobi.
+
+    Po sprawdzeniu zostawia w `request.state.skrot_danych` skrót danych formularza
+    (`_skrot_danych`). Trasy są synchroniczne, więc czytanie formularza dzieje się tu, a nie w trasie.
+    Dla GET/HEAD/OPTIONS skrót jest pusty."""
     if request.method in _METODY_BEZPIECZNE:
+        request.state.skrot_danych = ""
         return
+    formularz = await request.form()
     podany = request.headers.get(sesje.NAGLOWEK_CSRF)
     if podany is None:
-        formularz = await request.form()
         wartosc = formularz.get(sesje.POLE_CSRF)
         podany = wartosc if isinstance(wartosc, str) else None
     if not podany:
@@ -156,3 +188,4 @@ async def straz_csrf(request: Request) -> None:
         poprawny = sesje.csrf_formularza_zgodny(podany, sesja.csrf, sesja.entity_id)
     if not poprawny:
         raise HTTPException(status_code=403, detail="Zły token CSRF.")
+    request.state.skrot_danych = await _skrot_danych(request, formularz)

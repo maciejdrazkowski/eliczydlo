@@ -92,7 +92,7 @@ def test_dialog_ekwiwalentu_podpowiada_skladniki_i_miesiace_podstawy(qtbot):
     qtbot.addWidget(dialog)
     assert dialog._podstawa.placeholderText() == "np. 6000,00"
     tekst = dialog._podpowiedz.text()
-    assert "stałe składniki z miesiąca nabycia prawa" in tekst
+    assert "stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy)" in tekst
     assert "średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16)" in tekst
     assert "średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17)" in tekst
     assert "Nie wpisuj sumy wypłat z kilku miesięcy" in tekst

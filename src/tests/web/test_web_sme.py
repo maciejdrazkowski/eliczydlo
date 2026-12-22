@@ -190,6 +190,7 @@ def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwa
 
 
 def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Formularz SME z `data-nowy-token` (wydruk oddaje plik) dostaje nowy token po wysłaniu w `ui.js`.
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     strona = klient.get(ADRES)
     assert strona.status_code == 200

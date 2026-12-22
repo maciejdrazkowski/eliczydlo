@@ -136,7 +136,7 @@ def test_odpis_kpir_zostawia_wpis_w_kolumnie_15_i_dziennik(klient, konto, zegar,
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
     assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
     # i druga próba tego samego miesiąca z nowym tokenem: odmowa, bez drugiego odpisu.
-    assert "nie została wykonana drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
+    assert "nic nie zapisano drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
     nowy = klient.post("/srodki-trwale/odpis", data={**dane, "token_operacji": TOKEN + "x"})
     assert nowy.status_code == 409
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1

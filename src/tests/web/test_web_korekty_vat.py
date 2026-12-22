@@ -294,9 +294,8 @@ def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesj
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
 
-def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klient, csrf_sesji, baza_ksiegowa):
-    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje i formularz ma nowy token operacji.
-    Bez tego drugie wysłanie z tym samym tokenem i innymi danymi dostałoby wynik pierwszego zapisu."""
+def test_zapis_korekty_przeladowuje_widok(klient, csrf_sesji, baza_ksiegowa):
+    """Po udanym zapisie odpowiedź niesie HX-Refresh: strona się przeładowuje. Formularz zostaje przy tym samym tokenie."""
     zasiej_obrot_roku_poprzedniego(baza_ksiegowa, 2027)
     faktura = _dodaj_fakture_zakupu(
         baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"

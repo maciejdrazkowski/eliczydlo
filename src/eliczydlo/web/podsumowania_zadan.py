@@ -64,6 +64,10 @@ def _kontrahent_gus_sprawdz(wynik: dict[str, Any]) -> list[str]:
             f"REGON: {tekst(wynik.get('regon'))}",
             f"Adres: {tekst(wynik.get('adres'))}",
         ]
+    if wynik.get("zakonczona_dnia"):
+        linie.append(
+            f"DZIAŁALNOŚĆ ZAKOŃCZONA {tekst(wynik.get('zakonczona_dnia'))}: nic nie zapisano do cache kontrahentów."
+        )
     # Dane testowe nie trafiają do cache; użytkownik ma to przeczytać, nie domyślać się.
     if wynik.get("srodowisko") == "test":
         linie.append("DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów.")
