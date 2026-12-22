@@ -60,6 +60,7 @@ def zapisz(
     podatek: str = Form(""),
     dokument: str = Form(""),
     raty: str = Form(""),
+    korekta: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_liczba = _rok(rok)
@@ -71,6 +72,7 @@ def zapisz(
             dokument.strip(),
             raty,
             kontekst=kon.kontekst(f"strona: podatek lokalny {podatek.strip()} za {rok_liczba}"),
+            korekta=korekta == "1",
         )
         return Wynik(
             (

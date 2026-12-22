@@ -49,6 +49,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
@@ -629,7 +630,8 @@ class EkranDeklaracjePlace(QWidget):
             polecenia.odnotuj_pit4r,
             opis=f"Odnotowanie złożenia PIT-4R za {rok} r.",
             rok=rok,
-            plik=Path(sciezka),
+            # Serwer nie widzi dysku laptopa: w trybie zdalnym idą bajty pliku, jak w dialogu DRA i RCA.
+            plik=PlikZLaptopa(Path(sciezka)) if self._watek.tryb_zdalny else Path(sciezka),
             zlozono=zlozono.strip(),
         )
 

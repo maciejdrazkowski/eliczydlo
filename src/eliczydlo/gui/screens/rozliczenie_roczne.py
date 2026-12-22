@@ -29,8 +29,9 @@ ich nie liczy, a brak kwoty to napis z powodem.
   poradnik ZUS). `podatki.skladka_roczna` liczy oba i wprost odmawia
   rozstrzygnięcia — ten ekran pyta ją wyłącznie o to, CZY rozliczenie
   da się policzyć, i pokazuje odmowę razem z powodem.
-* **Nie decyduje o zwrocie nadpłaty składki** — zwrot wymaga wniosku
-  RZS-R, którego program nie składa.
+* **Nie decyduje o zwrocie nadpłaty składki** — zwrot za lata do 2026
+  wymaga wniosku RZS-R, którego program nie składa; za 2027 r. i późniejsze
+  ZUS zwraca z urzędu (art. 81 ust. 2m).
 
 ## DECYZJA PROJEKTOWA: skąd wpisuje się remanent końcowy
 

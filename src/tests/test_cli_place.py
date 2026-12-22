@@ -642,7 +642,8 @@ def test_zwolnienie_art21_152_154_przez_cli_zapisuje_i_kasuje(repo, monkeypatch,
         "--data", "2026-01-05", "--dzieci", "3",
     ) == 1
     assert "co najmniej 4" in capsys.readouterr().out
-    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 0
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id)) == 1
+    assert _uruchom(repo, "place", "umowa", "zwolnienie", "--id", str(umowa_id), "--skasuj") == 0
     assert _zapytaj(repo, "SELECT COUNT(*) FROM umowa_zwolnienie_art21")[0][0] == 0
 
 

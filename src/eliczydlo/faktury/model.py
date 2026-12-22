@@ -422,13 +422,6 @@ class ZaliczkaRozliczana:
     zaliczka: DaneZaliczki
 
 
-def _rozbij_brutto(stawka: str, brutto: Decimal, na_dzien: date) -> tuple[Decimal, Decimal, Decimal]:
-    """Netto i VAT kwoty brutto jednej stawki: netto = brutto / (1 + S), VAT = brutto − netto."""
-    procent = procent_stawki(stawka, na_dzien)
-    netto = _zaokr(brutto / (Decimal("1") + procent))
-    return netto, brutto - netto, brutto
-
-
 _ZERO3: tuple[Decimal, Decimal, Decimal] = (Decimal("0.00"),) * 3
 
 
@@ -449,16 +442,15 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
 def podsumuj_rozliczenie(
     pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
 ) -> Sumy:
-    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3): kwota pozostała do zapłaty, czyli
-    brutto CAŁEGO zamówienia minus brutto zaliczek, rozdzielona na stawki PROPORCJĄ brutto
-    zamówienia według stawek. Tak liczy MF w przykładzie 14 broszury FA(3): P_13_x i P_14_x
-    wynikają z proporcji, w jakiej brutto zamówienia według stawki pozostaje w brutto
-    zamówienia, w odniesieniu do kwoty pozostałej do zapłaty. Odjęcie zaliczki stawka po
-    stawce dałoby inne kwoty, gdy zaliczka i zamówienie mają różne stawki. Ostatnia stawka
-    (wg kodu) dostaje resztę po zaokrągleniu, więc suma zgadza się co do grosza."""
+    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT). Suma wartości
+    zamówienia pomniejsza się o wartość otrzymanych części zapłaty, a kwota podatku o sumę
+    kwot podatku wykazanego w fakturach zaliczkowych. Ustawa mówi o sumach, ale każda zaliczka
+    ma jedną stawkę S_P, więc odejmuje się ją w tej stawce: netto zaliczki od netto stawki
+    zamówienia, VAT zaliczki od VAT tej samej stawki. Dzięki temu suma VAT ROZ i zaliczek daje
+    VAT zamówienia co do grosza, a każda stawka zamówienia niesie własny podatek. Program nie
+    przesuwa kwoty między stawkami: zaliczka większa niż zamówienie w swojej stawce to odmowa."""
     zamowienie = podsumuj_pozycje(pozycje, na_dzien)
-    brutto_zamowienia = zamowienie.brutto
-    pozostalo = brutto_zamowienia - sum(
+    pozostalo = zamowienie.brutto - sum(
         (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
     )
     if pozostalo <= 0:
@@ -466,15 +458,27 @@ def podsumuj_rozliczenie(
             "Po odjęciu zaliczek nic nie zostaje do zapłaty. Faktura rozliczeniowa "
             "wymaga części, która jeszcze nie została zapłacona."
         )
-    stawki = sorted(zamowienie.per_stawka)
+    zaliczki_per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
+    for z in zaliczki:
+        netto, vat, brutto = zaliczki_per_stawka.get(z.zaliczka.stawka, _ZERO3)
+        zaliczki_per_stawka[z.zaliczka.stawka] = (
+            netto + z.zaliczka.netto,
+            vat + z.zaliczka.kwota_podatku,
+            brutto + z.zaliczka.kwota_zaplaty,
+        )
     per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
-    rozdzielone = Decimal("0.00")
-    for stawka in stawki[:-1]:
-        brutto = _zaokr(pozostalo * zamowienie.per_stawka[stawka][2] / brutto_zamowienia)
-        rozdzielone += brutto
-        per_stawka[stawka] = _rozbij_brutto(stawka, brutto, na_dzien)
-    ostatnia = stawki[-1]
-    per_stawka[ostatnia] = _rozbij_brutto(ostatnia, pozostalo - rozdzielone, na_dzien)
+    for stawka in sorted(set(zamowienie.per_stawka) | set(zaliczki_per_stawka)):
+        netto_zam, vat_zam, brutto_zam = zamowienie.per_stawka.get(stawka, _ZERO3)
+        netto_zal, vat_zal, brutto_zal = zaliczki_per_stawka.get(stawka, _ZERO3)
+        if netto_zam - netto_zal < 0 or vat_zam - vat_zal < 0:
+            raise ValueError(
+                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce. Faktura "
+                "rozliczeniowa nie może mieć ujemnej kwoty netto ani VAT w stawce: wybierz zaliczki "
+                "z tej stawki, które mieszczą się w zamówieniu."
+            )
+        wynik = (netto_zam - netto_zal, vat_zam - vat_zal, brutto_zam - brutto_zal)
+        if any(wynik):
+            per_stawka[stawka] = wynik
     return _sumy_z_stawek(per_stawka)
 
 
