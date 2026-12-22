@@ -3,14 +3,15 @@
 Import wyciągów bankowych (MT940/CSV), dopasowanie płatności do faktur
 i raport rozrachunków — planu (`plan-program-ksiegowy.md`).
 
-## Ograniczenie krytyczne: `bank` nigdy nie pisze do KPIR
+## Ograniczenie krytyczne: `bank` pisze do KPIR tylko w dwóch przypadkach
 
 Wyciąg bankowy **nie jest dowodem księgowym** — księguje się fakturę,
 nie przelew. Ten moduł:
 
-- nie importuje `eliczydlo.kpir` w żadnym trybie zapisu (sekcja 3
-  planu: `bank` zależy od `core`, `faktury` **wyłącznie do odczytu** —
-  nigdy od `kpir`);
+- do KPIR pisze tylko w dwóch przypadkach: różnica kursowa przy przypisaniu pozycji do faktury w walucie obcej
+  (art. 24c PIT, `kpir.roznice_kursowe`; w księgach handlowych różnicę rozlicza domknięcie rozrachunków) oraz
+  składki płatnika DRA w kolumnie 15 przy zatwierdzeniu przelewu ZUS (w JDG, gdy wpłaty pokrywają należne;
+  spółka dostaje dekret). Tych kwot nie wpisuj ręcznie drugi raz. `faktury` tylko do odczytu;
 - nigdy nie modyfikuje wierszy `faktura_sprzedazy`/`faktura_zakupu` —
   zero `UPDATE`/`ALTER` na tych tabelach w tym module. "Faktura
   opłacona" jest zawsze WYPROWADZONE przez `JOIN` z
@@ -19,8 +20,8 @@ nie przelew. Ten moduł:
   na fakturze. `bank.rozrachunki` liczy "nieopłacone" właśnie w ten
   sposób.
 
-Poza własną `wyciag_pozycja` (migracja `0007_bank_wyciagi.sql`) moduł od
-zadania pisze też do `rachunek_bankowy` (migracja `0026`, przez
+Poza własną `wyciag_pozycja` (migracja `0007_bank_wyciagi.sql`) moduł pisze też do `bank_wyciag`,
+`bank_regula`, `bank_propozycja_decyzja`, `bank_propozycja_wplata` i do `rachunek_bankowy` (migracja `0026`, przez
 `rachunki.py`) — to kartoteka rachunków, nie dowód księgowy, więc
 ograniczenie wyżej (żadnego zapisu do KPIR, żadnej mutacji faktur) jej
 nie dotyczy w inny sposób niż reszty modułu.
@@ -29,7 +30,7 @@ nie dotyczy w inny sposób niż reszty modułu.
 
 | Plik | Odpowiada za |
 |---|---|
-| `model.py` | `PozycjaWyciagu` (wspólny model niezależny od formatu), klucz idempotencji, `importuj()` (jedyne miejsce dotykające SQLite w imporcie) |
+| `model.py` | `PozycjaWyciagu` (wspólny model niezależny od formatu), klucz idempotencji, `importuj()` i `zapisz_wyciagi()` (zapis pozycji i wyciągów do SQLite) |
 | `mt940.py` | Parser MT940 — samodzielny, nie owija biblioteki `mt-940` (uzasadnienie w docstringu modułu) |
 | `csv_import.py` | Parser CSV z parametryzowalnym mapowaniem kolumn (`ProfilCSV`) |
 | `dopasowanie.py` | Dopasowanie pozycji wyciągu do faktur — program proponuje, nie rozstrzyga; od 1.01.2027 r. kontrola tytułu przelewu (art. 108g: numer KSeF, gdy nabywca i dostawca są czynni na dzień płatności, status dostawcy z `status_vat_dostawcy_na_dzien`; jeden przelew za kilka faktur; art. 105a przy P_18A = 1) |
@@ -37,7 +38,7 @@ nie dotyczy w inny sposób niż reszty modułu.
 | `przelew_zbiorczy.py` | Tytuł przelewu za kilka faktur jednego dostawcy (art. 108g ust. 1 ustawy o VAT): identyfikator zbiorczy z KSeF tylko wtedy, gdy obejmuje dokładnie te faktury; inaczej numery KSeF i wskazanie polecenia `ksef pull` albo `ksef identyfikator-zbiorczy` (generuje identyfikator z KSeF). Faktury od różnych dostawców to odmowa |
 | `eksport.py` | `dane/eksport/wyciagi-{rok}.csv`, deterministyczny, wzorowany na `rejestr_vat/eksport.py` |
 | `rozrachunki.py` | Raport: nieopłacone faktury + wpłaty bez faktury |
-| `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); czysty odczyt |
+| `reguly.py` | Propozycje wpisów dla pozycji bez faktury (mikrorachunek, rachunek ZUS, reguły tytułów); odczyt propozycji, zapis reguł tytułów i decyzji o propozycjach |
 | `salda.py` | Rozjazdy łańcucha sald wyciągów (`RozjazdSalda`); czysty odczyt, rozstrzygnięcie w `uslugi.bank` |
 | `rachunki.py` | Kartoteka `rachunek_bankowy` (migracja 0026): walidacja IBAN (suma kontrolna ISO 7064 MOD 97-10) i surowy zapis/przełączanie rachunku domyślnego — warstwa usług nad nim: `uslugi.bank.dodaj_rachunek`/`ustaw_rachunek_domyslny` |
 
