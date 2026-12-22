@@ -471,7 +471,8 @@ def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomos
     zamknij_watek.append(watek)
     panel = ekran.panel_dra_rca
     qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
-    panel._pole_okres.setText(OKRES)
+    # Zasiłek z ZUS należy do DRA za miesiąc choroby, więc panel stoi na listopadzie.
+    panel._pole_okres.setText("2026-11")
     panel._zasilek_umowa.setCurrentIndex(1)
     panel._zasilek_miesiac.setText("2026-11")
     panel._zasilek_od.setText("2026-11-02")
