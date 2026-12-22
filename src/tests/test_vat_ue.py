@@ -339,6 +339,42 @@ def test_xml_vat_uek_przechodzi_xsd_i_niesie_byl_jest(cfg_i_baza):
     assert wynik.sciezka_xml.name == "VAT-UEK_2026-09_02.xml"
 
 
+def test_vat_uek_w_czasie_kontroli_odmawia_i_nie_zapisuje_pliku(cfg_i_baza):
+    """Kontrola VAT za 09.2026 trwa na dzień generowania (05.10.2026). Korekta informacji VAT-UE
+    w tym czasie jest bezskuteczna (art. 81b § 1 pkt 1 i § 2 OP), więc program nie buduje
+    VAT-UEK i nie zapisuje wiersza informacji. Bez blokady wygenerowałby ją bez błędu.
+    """
+    from eliczydlo.bledy import PodatkiError
+    from eliczydlo.uslugi import postepowania as uslugi_postepowania
+
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_pierwotny = uslugi_vat_ue.generuj(
+        cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+    )
+    uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_pierwotny.sha256, zlozono="2026-10-10"
+    )
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    uslugi_postepowania.dodaj(
+        conn,
+        kontekst_testowy(),
+        rodzaj="kontrola",
+        organ="US Warszawa-Mokotów",
+        podatek="VAT",
+        okres_od=_OKRES,
+        okres_do=_OKRES,
+        data_wszczecia="2026-09-20",
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_vat_ue.generuj(
+            cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO
+        )
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert conn.execute("SELECT COUNT(*) FROM vat_ue_informacja WHERE rodzaj = 'VAT-UEK'").fetchone()[0] == 0
+
+
 def test_zmiany_bez_roznicy_nie_wchodza(cfg_i_baza):
     _cfg, _conn = cfg_i_baza
     byly = {("WDT", "DE", "123456789", 1): 3500}
