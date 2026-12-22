@@ -5542,8 +5542,7 @@ def _zaplac_skladki_jdg(
                 cfg, conn, kontekst=kontekst, data=data, okres=okres, kwota=kwota, uwagi=uwagi, plik=plik
             )
         return WynikWplatyPlatnika(
-            wplata_id, None, f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres "
-            "już jest w KPiR, drugi wpis nie powstaje."
+            wplata_id, None, _komunikat_wplaty_przy_zaksiegowanej_kol15(conn, listy, okres, kwota)
         )
 
     do_terminu = _zaplacono_do_terminu(wplaty, termin) + (
@@ -5663,6 +5662,45 @@ def _zaplac_skladki_jdg(
             "ustawy o PIT."
         )
     return WynikWplatyPlatnika(wplata_id, kpir_id, komunikat)
+
+
+def _zaksiegowana_kol15_dra(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Suma kol. 15 już zaksięgowana za składki płatnika DRA `okres`: wpisy z numerem dowodu „DRA <okres>”,
+    po jednym na miesiąc (`kpir.model.zaksieguj_skladki_platnika_listy`). Wpisy DRA bez składek mają kol. 15 równe 0."""
+    return sum(
+        (
+            Decimal(str(kol15))
+            for (kol15,) in conn.execute(
+                "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE numer_dowodu = ?", (f"DRA {okres}",)
+            )
+        ),
+        Decimal("0"),
+    )
+
+
+def _komunikat_wplaty_przy_zaksiegowanej_kol15(
+    conn: sqlite3.Connection, listy: list[ListaPlac], okres: str, kwota: Decimal
+) -> str:
+    """Kol. 15 za DRA już stoi w KPiR, więc wpłata nie dopisuje drugiego wpisu. Składki z list zatwierdzonych
+    później nie wchodzą wtedy do KPiR: komunikat podaje sumę zaksięgowaną, sumę z list i różnicę, żeby nie zgubić kosztu."""
+    zaksiegowano = _zaksiegowana_kol15_dra(conn, okres)
+    skladki = _skladki_platnika_listy(conn, listy)
+    poczatek = (
+        f"Wpłata {kwota} zł za DRA {okres} zapisana. Kol. 15 za ten okres już jest w KPiR "
+        f"({formatuj_kwote(zaksiegowano)} zł)"
+    )
+    if skladki == zaksiegowano:
+        return poczatek + ", drugi wpis nie powstaje, a zgadza się z zatwierdzonymi listami."
+    if skladki > zaksiegowano:
+        return (
+            poczatek + f", a składki z zatwierdzonych list tego DRA wynoszą {formatuj_kwote(skladki)} zł. "
+            f"Różnica {formatuj_kwote(skladki - zaksiegowano)} zł nie jest w KPiR: program jej nie dopisuje, "
+            "trzeba ją ująć w kol. 15 ręcznie."
+        )
+    return (
+        poczatek + f", a składki z zatwierdzonych list tego DRA wynoszą {formatuj_kwote(skladki)} zł. "
+        f"KPiR ma o {formatuj_kwote(zaksiegowano - skladki)} zł więcej niż listy: sprawdź wpis kol. 15."
+    )
 
 
 def _sprawdz_warunki_nkup_dra(

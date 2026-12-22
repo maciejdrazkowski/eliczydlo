@@ -1441,3 +1441,43 @@ def test_spolka_wynagrodzenie_wyplacone_po_terminie_daje_nkup_i_koszt_w_dniu_wyp
         ("2026-11-30", "nkup", 600000),
         ("2026-12-18", "koszt_podatkowy_spoza_ksiag", 600000),
     ]
+
+
+def test_jdg_druga_lista_zatwierdzona_po_wplacie_nazywa_roznice_kol15(jdg_z_pracownica_5000):
+    """C178#12: kol. 15 za DRA 2026-12 stoi z pierwszej listy: 5000 zł brutto, składki płatnika 20,48 % = 1024,00 zł.
+    Druga lista za ten sam miesiąc (inna osoba, 6000 zł brutto, 20,48 % = 1228,80 zł) zatwierdzona po wpłacie. Dopłata
+    nie dopisuje wpisu (drugi wpis za ten sam DRA to już odrębna decyzja), ale komunikat nazywa obie sumy i różnicę:
+    składki z list 1024,00 + 1228,80 = 2252,80 zł, w KPiR 1024,00 zł, różnica 1228,80 zł. Przed poprawką komunikat
+    nie podawał kwot, więc koszt drugiej listy ginął bez śladu."""
+    cfg, conn = jdg_z_pracownica_5000
+    kontekst = kontekst_testowy("druga lista")
+    kwota = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=date(2027, 1, 20)).do_zaplaty
+    pierwsza = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=str(kwota))
+    assert pierwsza.kpir_wpis_id is not None
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+    druga = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026 (druga)",
+    )
+    umowa_druga = _umowa(cfg, conn, kontekst, imie="Piotr", nazwisko="Testowy", pesel="85020212343")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=druga,
+        umowa_id=umowa_druga,
+        brutto_tekst="6000.00",
+        godziny_tekst=_godziny_zlecenia(conn, umowa_druga, "6000.00"),
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=druga)
+
+    doplata = _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst="1,00")
+    assert doplata.kpir_wpis_id is None
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "w KPiR (1024,00 zł)" in doplata.komunikat
+    assert "wynoszą 2252,80 zł" in doplata.komunikat
+    assert "Różnica 1228,80 zł nie jest w KPiR" in doplata.komunikat
