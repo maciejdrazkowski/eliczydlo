@@ -38,6 +38,7 @@
   <ul>{% for zdanie in zakonczenie.konsekwencje %}<li>{{ zdanie }}</li>{% endfor %}</ul>
   {% if zakonczenie.wykaz_dotyczy %}
   <h3>Wykaz składników majątku (art. 24 ust. 3a ustawy o PIT)</h3>
+  {% if zakonczenie.blad %}{{ komunikat("blad", zakonczenie.blad) }}{% endif %}
   {% if zakonczenie.wymaga_kwoty_wspolnikom %}
   <form method="get" action="/remanenty">
     <p class="pole"><label for="wyplacone-wspolnikom">Środki pieniężne wypłacone wspólnikom na dzień zakończenia, w zł (program ich nie zna)</label>

@@ -102,11 +102,16 @@ def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any, wyplacone_wspolnikom:
     Czyta wyłącznie gotowe odczyty `polecenia`; zapis idzie osobnymi trasami."""
     stan = polecenia.pobierz_stan_zakonczenia(kon.cfg, kon.conn, kontekst=kontekst)
     odczyt = None
+    blad: str | None = None
     kwota_podana = bool(wyplacone_wspolnikom.strip())
     if stan.data_zakonczenia is not None and stan.wykaz_dotyczy and (kwota_podana or not stan.wymaga_kwoty_wspolnikom):
-        odczyt = polecenia.pobierz_wykaz_zakonczenia(
-            kon.cfg, kon.conn, kontekst=kontekst, wyplacone_wspolnikom=wyplacone_wspolnikom
-        )
+        try:
+            odczyt = polecenia.pobierz_wykaz_zakonczenia(
+                kon.cfg, kon.conn, kontekst=kontekst, wyplacone_wspolnikom=wyplacone_wspolnikom
+            )
+        except NieprawidloweDaneError as odmowa:
+            # Zła kwota albo kwota tam, gdzie jej nie ma (JDG): odmowa z treścią przy formularzu, nie błąd strony.
+            blad = str(odmowa)
     wykaz = odczyt.skladniki if odczyt is not None else ()
     return {
         "data": stan.data_zakonczenia.isoformat() if stan.data_zakonczenia is not None else "",
@@ -114,6 +119,7 @@ def _widok_zakonczenia(kon: KontekstEkranu, kontekst: Any, wyplacone_wspolnikom:
         "wykaz_dotyczy": stan.wykaz_dotyczy,
         "wymaga_kwoty_wspolnikom": stan.wymaga_kwoty_wspolnikom,
         "wyplacone_wspolnikom_pole": wyplacone_wspolnikom,
+        "blad": blad,
         "wykaz_gotowy": odczyt is not None,
         "wyplacone_wspolnikom": odczyt.wyplacone_wspolnikom_zl if odczyt is not None else None,
         "kolumny_wykazu": _KOLUMNY_WYKAZU,
@@ -267,7 +273,7 @@ def remanenty(request: Request) -> Response:
             liczba_wierszy=_liczba_wierszy(request.query_params.get("wiersze")),
             wyplacone_wspolnikom=request.query_params.get("wyplacone", ""),
         )
-        return _strona(request, kon, "remanenty/strona.html", widok)
+        return _strona(request, kon, "remanenty/strona.html", widok, status=400 if widok["zakonczenie"]["blad"] else 200)
 
 
 @router.post("/remanenty/eksport")

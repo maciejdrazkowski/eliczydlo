@@ -214,3 +214,38 @@ def test_spolka_cywilna_spis_zakonczenia_zapisuje_remanent_przez_strone(
     data, wartosc = _remanent_koncowy(baza_ksiegowa)
     assert data == KONIEC
     assert Decimal(wartosc) == Decimal("1300")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pytest.mark.parametrize(
+    ("zla_kwota", "odmowa"),
+    [
+        ("abc", "nie jest poprawną kwotą"),
+        ("1.250", "można czytać na dwa sposoby"),
+        ("-5", "nie mogą być ujemne"),
+    ],
+)
+def test_spolka_cywilna_zla_kwota_wspolnikom_to_400_z_odmowa_i_wpisana_wartoscia(
+    klient, konto, zegar, ustawienia, zla_kwota, odmowa
+):
+    """Błędna kwota w zapytaniu to 400 z treścią odmowy przy formularzu, a wpisany tekst wraca w polu.
+    Wykaz się nie pokazuje, bo bez poprawnej kwoty program go nie policzy."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty", params={"wyplacone": zla_kwota})
+
+    assert odp.status_code == 400, odp.text
+    assert odmowa in odp.text
+    assert f'name="wyplacone" value="{zla_kwota}"' in odp.text
+    assert "Brak składników majątku na dzień zakończenia." not in odp.text
+
+
+def test_jdg_kwota_wspolnikom_to_400_z_odmowa(klient, konto, zegar, ustawienia):
+    """JDG nie ma wspólników: kwota w zapytaniu to odmowa z treścią, a nie błąd strony."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty", params={"wyplacone": "5"})
+
+    assert odp.status_code == 400, odp.text
+    assert "dotyczy tylko spółki cywilnej" in odp.text
+    assert "Brak składników majątku na dzień zakończenia." not in odp.text
