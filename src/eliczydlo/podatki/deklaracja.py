@@ -549,6 +549,13 @@ def _przychod_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     )
 
 
+def dochod_po_stracie(dochod_narastajaco: Decimal, odliczenie_roku: Decimal) -> Decimal:
+    """Dochód narastająco po odliczeniu straty z lat ubiegłych za rok (art. 9 ust. 3 i art. 26 ust. 1 ustawy o PIT).
+    Odliczenie nie wyprowadza podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
+    Od tej kwoty liczy się zaliczka skali i próg skali (art. 27 ust. 1), więc silnik i kontrola biorą ją stąd."""
+    return dochod_narastajaco - min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
+
+
 def wylicz_narastajaco(
     conn: sqlite3.Connection,
     miesiac_startowy: str,
@@ -813,10 +820,7 @@ def wylicz_narastajaco(
             forma=forma,
         )
 
-        # Nie więcej niż dochód narastająco do tego miesiąca: odliczenie nie wyprowadza
-        # podstawy poniżej zera, a rok z przekroczeniem dochodu odmawia zeznanie roczne.
-        odliczenie_narastajaco = min(odliczenie_roku, max(dochod_narastajaco, Decimal("0")))
-        dochod_do_zaliczki = dochod_narastajaco - odliczenie_narastajaco
+        dochod_do_zaliczki = dochod_po_stracie(dochod_narastajaco, odliczenie_roku)
         # Wzór zaliczki zależy od formy: liniowy odlicza składkę
         # zdrowotną zapłaconą w granicach rocznego limitu (art. 30c ust. 2
         # ustawy o PIT), skala nie odlicza jej wcale (Polski Ład, od 2022)

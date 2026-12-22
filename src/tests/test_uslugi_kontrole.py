@@ -538,6 +538,33 @@ def test_prog_skali_przy_kwartalnych_zaliczkach_bierze_date_startu(conn_skala: s
     assert prog.dochod_narastajaco == Decimal("130000.00")
 
 
+def test_prog_skali_liczy_od_podstawy_po_odliczeniu_straty(conn_skala: sqlite3.Connection):
+    """Dochód 2026 przed stratą: 130 000 zł. Strata z 2024 r. 100 000 zł, odliczona w 2026 r. 50 000 zł (50 % straty,
+    art. 9 ust. 3 pkt 1 ustawy o PIT). Ręcznie: podstawa 130 000 − 50 000 = 80 000 zł, czyli 40 000 zł poniżej progu
+    120 000 zł, więc przekroczenia nie ma. Bez odliczenia próg przekroczyłby się w czerwcu, bo 130 000 zł > 120 000 zł."""
+    from eliczydlo.podatki import straty as podatki_straty
+
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="130000.00")
+    strata_id = podatki_straty.wstaw_strate(
+        conn_skala,
+        rok_powstania=2024,
+        kwota=Decimal("100000.00"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0.00"),
+        uwagi=None,
+    )
+    podatki_straty.wstaw_odliczenie(
+        conn_skala, strata_id=strata_id, rok=2026, kwota=Decimal("50000.00"), jednorazowe=False
+    )
+
+    prog = kontrole.prog_skali(conn_skala, dzisiaj=date(2026, 12, 20), miesiac_startowy="2026-01")
+
+    assert prog is not None
+    assert prog.dochod_narastajaco == Decimal("80000.00")
+    assert prog.pozostalo == Decimal("40000.00")
+    assert prog.miesiac_przekroczenia is None
+
+
 def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
     _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="96000.00")
 

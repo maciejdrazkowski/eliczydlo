@@ -36,6 +36,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import straty as podatki_straty
 from eliczydlo.podatki import rejestr_regul
 
 __all__ = [
@@ -232,6 +233,7 @@ class ProgSkali:
     decyzja właściciela, nie wyliczenie przepisu)."""
 
     miesiac: str
+    #: Podstawa skali: dochód narastająco po odliczeniu straty z lat ubiegłych (`deklaracja.dochod_po_stracie`).
     dochod_narastajaco: Decimal
     #: Próg z rejestru reguł (`PIT_SKALA_PROG`) na `na_dzien` — nigdy
     #: literał.
@@ -326,8 +328,12 @@ def prog_skali(
         # zgadywania — pozycji nie ma.
         return None
     prog = rejestr_regul.wartosc(rejestr_regul.PIT_SKALA_PROG, dzisiaj)
+    # Próg skali dotyczy podstawy po odliczeniu straty (art. 9 ust. 3, art. 26 ust. 1 i art. 27 ust. 1 ustawy o PIT),
+    # tak jak zaliczka w `deklaracja.wylicz_narastajaco`. Dochód przed stratą przekroczyłby próg za wcześnie.
+    odliczenie_roku = podatki_straty.suma_odliczen_roku(conn, dzisiaj.year)
+    podstawa = podatki_deklaracja.dochod_po_stracie(wynik.dochod_narastajaco, odliczenie_roku)
     miesiac_przekroczenia: str | None = None
-    if wynik.dochod_narastajaco > prog:
+    if podstawa > prog:
         # Próg jest roczny, więc przegląd zaczyna się od stycznia roku docelowego. Start z
         # rozpoczęcia działalności sprzed lat dawałby miesiące bez kartoteki z tamtego roku.
         start = podatki_deklaracja.start_w_roku_docelowym(miesiac_startowy, miesiac_docelowy)
@@ -335,12 +341,12 @@ def prog_skali(
             czesciowy = podatki_deklaracja.wylicz_narastajaco(
                 conn, start, m, rok=dzisiaj.year, od_dzialalnosci=od_dzialalnosci
             )
-            if czesciowy.dochod_narastajaco > prog:
+            if podatki_deklaracja.dochod_po_stracie(czesciowy.dochod_narastajaco, odliczenie_roku) > prog:
                 miesiac_przekroczenia = m
                 break
     return ProgSkali(
         miesiac=miesiac_docelowy,
-        dochod_narastajaco=wynik.dochod_narastajaco,
+        dochod_narastajaco=podstawa,
         prog=prog,
         miesiac_przekroczenia=miesiac_przekroczenia,
     )

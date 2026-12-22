@@ -5589,7 +5589,7 @@ def _pozycje_progu_skali(
     if stan == "brak":
         return ()
     kwoty = (
-        f"Dochód narastająco {prog.dochod_narastajaco} zł, próg skali "
+        f"Podstawa skali (dochód narastająco po odliczeniu straty) {prog.dochod_narastajaco} zł, próg skali "
         f"{prog.prog} zł (art. 27 ust. 1 ustawy o PIT, wartość z rejestru "
         f"reguł): do progu zostało {prog.pozostalo} zł. Progi powiadomienia "
         "(80 i 95 procent) to decyzja programu, nie przepis."
