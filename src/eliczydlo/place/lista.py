@@ -12,6 +12,7 @@ wołających czyta to samo połączenie jako krotki.
 
 from __future__ import annotations
 
+import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -470,7 +471,7 @@ def dochod_pit_narastajaco_osoby(conn: sqlite3.Connection, ubezpieczony_id: int,
     w roku wypłaty, tylko z umów o pracę. Od niego zależy, która część zaliczki wchodzi w 32 % (art. 32 ust. 2
     ustawy o PIT). Zlecenie, dzieło i powołanie idą art. 41 ust. 1 po 12 % bez tego progu, więc do sumy nie wchodzą.
     Pozycje list roboczych się nie liczą, jak w `narastajaco_osoby`."""
-    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id)
+    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, wyplaty_od=date(rok, 1, 1), wyplaty_do=date(rok, 12, 31))
     wiersze = conn.execute(
         "SELECT p.podstawa_pit "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -529,7 +530,13 @@ def sumy_miesiaca_osoby(
     """Sumy pozycji osoby z wypłatami w `miesiac` (RRRR-MM) z list zatwierdzonych i z listy `lista_id`.
     Ten sam klucz miesiąca co DRA (`_listy_dra`): miesiąc wypłaty. `rodzaj` to tytuł nowej pozycji, dla którego
     liczy się stały KUP."""
-    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id)
+    pierwszy = date.fromisoformat(f"{miesiac}-01")
+    odmow_bez_rodzaju(
+        conn,
+        ubezpieczony_id=ubezpieczony_id,
+        wyplaty_od=pierwszy,
+        wyplaty_do=pierwszy.replace(day=calendar.monthrange(pierwszy.year, pierwszy.month)[1]),
+    )
     wiersze = conn.execute(
         "SELECT p.podstawa_spoeczna, p.fp_fs, p.kup_staly, p.pomniejszenie_pit2, p.kup, p.kup_autorski, "
         "p.rodzaj_umowy, u.kup, u.pit2 "
@@ -567,7 +574,7 @@ def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *
     więc do limitu wchodzi tylko część autorska: kolumna `kup_autorski`, a nie `kup`, która zawiera oba.
     Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z zlecenia
     (pkt 148 lit. b) też nie, a ich część autorska już jest w `kup_autorski`."""
-    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id)
+    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, wyplaty_od=date(rok, 1, 1), wyplaty_do=date(rok, 12, 31))
     wiersze = conn.execute(
         "SELECT p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, p.rodzaj_umowy "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
@@ -608,7 +615,9 @@ def umowa_ma_pozycje_w_miesiacu(conn: sqlite3.Connection, umowa_id: int, miesiac
 
 def zatwierdzone_miesiace_pracownika_od(conn: sqlite3.Connection, ubezpieczony_id: int, od_miesiaca: str) -> list[str]:
     """Miesiące należności zatwierdzonych list od `od_miesiaca` (RRRR-MM) włącznie, na których ta osoba ma pozycję
-    z umowy o pracę. Znacznik FEP wpisany wstecz na te miesiące nie wejdzie do zatwierdzonej listy."""
+    z umowy o pracę. Znacznik FEP wpisany wstecz na te miesiące nie wejdzie do zatwierdzonej listy. Pozycja bez rodzaju w tym
+    okresie to odmowa: nie wiadomo, czy jest z umowy o pracę, a program tego nie zgaduje."""
+    odmow_bez_rodzaju(conn, ubezpieczony_id=ubezpieczony_id, naleznosci_od=od_miesiaca)
     return [
         wiersz[0]
         for wiersz in conn.execute(
@@ -689,6 +698,7 @@ def odmow_bez_rodzaju(
     ubezpieczony_id: int | None = None,
     wyplaty_od: date | None = None,
     wyplaty_do: date | None = None,
+    naleznosci_od: str | None = None,
 ) -> None:
     """Odmowa, gdy pozycja ZATWIERDZONEJ listy nie ma rodzaju umowy (pozycja sprzed migracji 0343, po zmianie rodzaju
     na karcie). Sumy i deklaracje nie wyprowadzają go z karty, więc nie pominą takiej pozycji po cichu: odmawiają
@@ -701,6 +711,9 @@ def odmow_bez_rodzaju(
     if wyplaty_od is not None and wyplaty_do is not None:
         sql += " AND l.data_wyplaty BETWEEN ? AND ?"
         parametry += (wyplaty_od.isoformat(), wyplaty_do.isoformat())
+    if naleznosci_od is not None:
+        sql += " AND l.miesiac_naleznosci >= ?"
+        parametry += (naleznosci_od,)
     wiersze = conn.execute(sql + " ORDER BY p.id", parametry).fetchall()
     if wiersze:
         wykaz = ", ".join(f"nr {pozycja} (lista za {miesiac})" for pozycja, miesiac in wiersze)

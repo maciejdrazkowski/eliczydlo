@@ -494,7 +494,9 @@ def test_migracja_0343_uzupelnia_tylko_umowy_bez_zmiany_rodzaju(jdg, rejestr_202
     migracja = (_Path(db.__file__).parent / "migrations" / "0343_pozycja_rodzaj_umowy_152_154.sql").read_text(
         encoding="utf-8"
     )
-    uzupelnienie = migracja[migracja.index("UPDATE pozycja_listy_plac"):migracja.index("COMMIT;")]
+    # Migracja ma wiele instrukcji; `conn.execute` przyjmuje jedną, więc wycinek to sam UPDATE, do pierwszego `;`.
+    poczatek = migracja.index("UPDATE pozycja_listy_plac")
+    uzupelnienie = migracja[poczatek:migracja.index(";", poczatek) + 1]
     conn.execute(uzupelnienie)
 
     assert conn.execute(
@@ -519,3 +521,47 @@ def test_odmowa_bez_rodzaju_w_okresie_nie_dotyczy_wyplat_z_innego_roku(jdg, reje
     uslugi_place.lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=date(2028, 1, 1), wyplaty_do=date(2028, 12, 31))
     with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
         uslugi_place.lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=date(2027, 1, 1), wyplaty_do=date(2027, 12, 31))
+
+
+def _ubezpieczony(conn, umowa_id: int) -> int:
+    return conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0]
+
+
+def test_pozycja_bez_rodzaju_blokuje_tylko_swoj_miesiac_i_rok(jdg, rejestr_2027):
+    """Uwaga 10. Pozycja zatwierdzonej listy z wypłaty 10.03.2026 bez rodzaju blokuje sumy marca 2026 i rok 2026,
+    ale nie blokuje kwietnia 2026 ani roku 2027. Ręcznie: lista za luty 2026, brutto 9000 zł, po skasowaniu rodzaju
+    zostaje ta jedna pozycja; lista za marzec 2027 ma rodzaj i nie jest blokowana."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    lista_2026 = _lista(cfg, conn, miesiac="2026-02", data_wyplaty="2026-03-10", numer="2/2026")
+    _pozycja(cfg, conn, lista_id=lista_2026, umowa_id=umowa, brutto="9000")
+    _zatwierdz(cfg, conn, lista_2026, date(2026, 3, 10))
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(3, 4), "9000")
+    osoba = _ubezpieczony(conn, umowa)
+    lista_plac = uslugi_place.lista_plac
+
+    assert lista_plac.obciazenie_limitu_kup_roku(conn, osoba, rok=2027) == Decimal("0")
+    lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2026-04", rodzaj="umowa_o_prace", lista_id=0)
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
+        lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2026-03", rodzaj="umowa_o_prace", lista_id=0)
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
+        lista_plac.dochod_pit_narastajaco_osoby(conn, osoba, rok=2026)
+
+
+def test_znacznik_fep_wstecz_odmawia_przy_pozycji_bez_rodzaju_w_okresie(jdg, rejestr_2027):
+    """Uwaga 23. Pozycja bez rodzaju za marzec 2027 blokuje wpis FEP od lutego 2027, bo nie wiadomo, czy to umowa
+    o pracę. Od kwietnia 2027 nie ma takiej pozycji w okresie. Gdy rodzaj jest wpisany, lista marca jest na liście FEP."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(3, 4), "9000")
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    osoba = _ubezpieczony(conn, umowa)
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
+        uslugi_place.lista_plac.zatwierdzone_miesiace_pracownika_od(conn, osoba, "2027-02")
+    assert uslugi_place.lista_plac.zatwierdzone_miesiace_pracownika_od(conn, osoba, "2027-04") == []
+
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = 'umowa_o_prace'")
+    assert uslugi_place.lista_plac.zatwierdzone_miesiace_pracownika_od(conn, osoba, "2027-02") == ["2027-03"]
