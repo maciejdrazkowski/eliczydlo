@@ -5815,9 +5815,12 @@ def _polecenie_kurs_nbp(
     args: argparse.Namespace, client: httpx.Client | None = None
 ) -> int:
     """`kurs nbp {WALUTA} [--data]` — kurs średni NBP tabeli A z ostatniego
-    dnia roboczego poprzedzającego podany dzień (art. 31a ust. 1 ustawy o
-    VAT; ten sam kurs dla kosztu w KPiR — art. 11a ust. 2 ustawy o PIT),
-    z numerem tabeli i datą publikacji. Wartość jest PROPOZYCJĄ:
+    dnia roboczego poprzedzającego podany dzień, z numerem tabeli i datą
+    publikacji. Dzień podaje człowiek zależnie od celu: dla VAT dzień
+    powstania obowiązku podatkowego (art. 31a ust. 1 ustawy o VAT), dla
+    kosztu w KPiR dzień wystawienia faktury (art. 11a ust. 2 i art. 22 ust.
+    6b ustawy o PIT). Kurs VAT i kurs KPiR mogą się różnić, więc każdy
+    pobiera się osobno. Wartość jest PROPOZYCJĄ:
     program niczego nie wpisuje do faktur, kurs i tabelę przepisuje
     człowiek (`kpir zaksieguj zakup-zagraniczny --kurs --tabela`, formularz
     okna albo strony) i sam zatwierdza zapis. Kod wyjścia 1 to odmowa
@@ -20337,18 +20340,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nbp_parser = kurs_sub.add_parser(
         "nbp",
         help="kurs tabeli A z ostatniego dnia roboczego poprzedzającego podany dzień "
-        "(art. 31a ust. 1 ustawy o VAT; ten sam kurs dla kosztu w KPiR — "
-        "art. 11a ust. 2 ustawy o PIT); propozycja do zatwierdzenia, niczego nie wpisuje",
+        "(dla VAT: art. 31a ust. 1 ustawy o VAT; dla kosztu w KPiR: art. 11a ust. 2 ustawy o PIT); "
+        "propozycja do zatwierdzenia, niczego nie wpisuje",
     )
     nbp_parser.add_argument("waluta", help="kod waluty ISO, np. EUR")
     nbp_parser.add_argument(
         "--data",
         default=None,
         metavar="YYYY-MM-DD",
-        help="dzień powstania obowiązku podatkowego (import usług: dzień zapłaty = "
-        "dzień wystawienia faktury, art. 31a ust. 1 ustawy o VAT; faktura wystawiona "
-        "przed obowiązkiem: dzień wystawienia, art. 31a ust. 2); domyślnie dziś — "
-        "tylko dla bieżącego kursu",
+        help="dla VAT: dzień powstania obowiązku podatkowego (przy imporcie usług wcześniejszy "
+        "z dnia wykonania i dnia zapłaty; faktura wystawiona przed obowiązkiem: dzień wystawienia, "
+        "art. 31a ust. 2 ustawy o VAT); dla kosztu w KPiR: dzień wystawienia faktury (art. 22 ust. 6b "
+        "ustawy o PIT); domyślnie dziś — tylko dla bieżącego kursu",
     )
 
     gus_parser = kontrahenci_sub.add_parser(
