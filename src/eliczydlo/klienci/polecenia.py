@@ -6321,6 +6321,7 @@ def ujmij_zly_dlug(
         kontekst=kontekst,
         rozrachunek_id=rozrachunek_id,
         na_dzien=date.today(),
+        dzisiaj=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
         koszt_tekst=koszt_tekst,
     )
