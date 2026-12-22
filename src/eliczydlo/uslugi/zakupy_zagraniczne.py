@@ -343,7 +343,7 @@ def _proporcja_inna(zapisana: str | None, nowa: Decimal | None) -> bool:
 def _korekta_kosztu_po_zmianie(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
-    prawo: str,
+    prawo: str | None,
     proporcja: Decimal | None,
     *,
     miesiac: str,
