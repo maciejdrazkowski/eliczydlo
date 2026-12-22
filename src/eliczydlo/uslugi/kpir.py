@@ -988,7 +988,8 @@ def _limit_kosztu_zakupu(
             kod="kpir.ograniczenie_korekta_nieobslugiwana",
         )
     pierwotna = _samochod_pierwotnej(conn, faktura_zakupu_id)
-    if pierwotna is not None and pierwotna[1] is not None:
+    rodzaj_pierwotnej = None if pierwotna is None else pierwotna[1]
+    if pierwotna is not None and rodzaj_pierwotnej is not None:
         # Pierwotna ma zapisany rodzaj: jedyny limit to jej, więc wybór przy korekcie zostałby drugim.
         if samochod is not None:
             raise NieprawidloweDaneError(
@@ -996,7 +997,8 @@ def _limit_kosztu_zakupu(
                 "korekcie.",
                 kod="kpir.samochod_korekta_z_pierwotnej",
             )
-        miesiac_pierwotny, rodzaj, wartosc = pierwotna
+        miesiac_pierwotny, _, wartosc = pierwotna
+        rodzaj = rodzaj_pierwotnej
         if rodzaj == "leasing":
             raise NieprawidloweDaneError(
                 "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
