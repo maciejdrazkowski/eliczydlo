@@ -585,7 +585,13 @@ def test_prognoza_spolki_nie_niesie_skladki_zdrowotnej_wlasciciela(tmp_path):
     assert dane.okno_30.wydatki == Decimal("0")
 
 
-def _zaloz_spolke(tmp_path, czestotliwosc_zaliczek: str = "miesieczna"):
+def _zaloz_spolke(
+    tmp_path,
+    czestotliwosc_zaliczek: str = "miesieczna",
+    *,
+    start: date = _START_SPOLKI,
+    koniec: date = _KONIEC_SPOLKI,
+):
     """Spółka z o.o. założona procedurą startu, jak fixture `spolka` w
     `test_uslugi_rozliczenie_spolka.py`: okres obrotowy 2026, zasiany zestaw
     kont i kartoteka CIT podatnika „mały” z zaliczkami `czestotliwosc_zaliczek`
@@ -596,7 +602,7 @@ def _zaloz_spolke(tmp_path, czestotliwosc_zaliczek: str = "miesieczna"):
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa Spółka",
-        data_rozpoczecia=_START_SPOLKI,
+        data_rozpoczecia=start,
         forma_prawna="sp_zoo",
     )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
@@ -606,15 +612,15 @@ def _zaloz_spolke(tmp_path, czestotliwosc_zaliczek: str = "miesieczna"):
         conn,
         kontekst=kontekst,
         nazwa="2026",
-        data_od=_START_SPOLKI,
-        data_do=_KONIEC_SPOLKI,
+        data_od=start,
+        data_do=koniec,
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=_START_SPOLKI)
-    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START_SPOLKI)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
     uslugi_cit.ustal_profil(
         conn,
         kontekst=kontekst,
-        obowiazuje_od=_START_SPOLKI,
+        obowiazuje_od=start,
         status_podatnika="maly",
         czestotliwosc_zaliczek=czestotliwosc_zaliczek,
         podstawa="przychód poniżej limitu dla podatnika mały",
@@ -1606,6 +1612,43 @@ def test_zaliczka_cit_kwartalna_szacuje_grudzien_z_konca_kwartalu(tmp_path):
         if w.nazwa == "Zaliczka CIT"
     ]
     assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]
+
+
+def test_zaliczka_cit_za_ostatni_niepelny_kwartal_roku_do_30_04_jest_w_prognozie(tmp_path, monkeypatch):
+    """W49 uwaga 9: rok obrotowy 1.05.2025 do 30.04.2026 na kwartalnych zaliczkach CIT. Kalendarz zaliczek
+    (`miesiace_zaliczek`) ma czerwiec, wrzesień, grudzień, marzec i kwiecień: kwiecień jest ostatnim, niepełnym
+    kwartałem, a nie końcem kwartału kalendarzowego. Sprzedaż kwietnia 20 000,00 zł netto (VAT 4 600,00 zł), kwiecień
+    zamknięty. Ręcznie: podatek narastająco do 30.04 = 20 000,00 zł × 9 % = 1 800,00 zł, wpłat zero, więc zaliczka
+    1 800,00 zł, termin 20.05.2026. Prognoza z 10.05.2026 ma ją w oknie 30 z kwotą 1 800,00 zł. Przed poprawką filtr
+    kwartału kalendarzowego wycinał pozycję kwietniową, więc w prognozie jej nie było."""
+    cfg, conn = _zaloz_spolke(
+        tmp_path, czestotliwosc_zaliczek="kwartalna", start=date(2025, 5, 1), koniec=date(2026, 4, 30)
+    )
+    oznacz_profil_vat(conn)
+    try:
+        _sprzedaz_zadekretowana(
+            cfg,
+            conn,
+            numer="FV/2026/4",
+            data="2026-04-10",
+            netto="20000.00",
+            vat="4600.00",
+            brutto="24600.00",
+            termin=date(2026, 5, 10),
+        )
+        monkeypatch.setattr(
+            uslugi_prognoza, "_zamknietosc_okresu", lambda cfg_, conn_, okres: okres == "2026-04"
+        )
+        wplaty_prognozy, _bez_kwoty, _powody = uslugi_prognoza._wplaty_prognozy(cfg, conn, date(2026, 5, 10))
+    finally:
+        conn.close()
+
+    kwietniowe = [
+        (w.okres, w.okno, w.kwota, w.szacunek)
+        for w in wplaty_prognozy
+        if w.nazwa == "Zaliczka CIT"
+    ]
+    assert kwietniowe == [("2026-04", "30", Decimal("1800.00"), False)]
 
 
 def _sprzedaz_zadekretowana(cfg, conn, *, numer: str, data: str, netto: str, vat: str, brutto: str, termin: date):

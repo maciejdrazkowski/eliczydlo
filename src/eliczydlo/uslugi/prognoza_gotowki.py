@@ -78,6 +78,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
@@ -527,8 +528,14 @@ def _wplaty_miesiaca(
     bez_kwoty: list[PozycjaBezKwoty] = []
     for pozycja in platnosci.pozycje:
         # Zaliczka kwartalna płatna jest tylko po końcu kwartału: w pozostałych miesiącach nie ma wpłaty,
-        # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku.
-        if pozycja.kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
+        # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku. CIT jest wyjątkiem: jego pozycja istnieje
+        # tylko w miesiącach kalendarza zaliczek, a ostatni, niepełny kwartał roku obrotowego (np. kwiecień przy
+        # roku do 30.04) jest płatny poza końcem kwartału kalendarzowego.
+        if (
+            pozycja.kwartalna
+            and pozycja.rodzaj != podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and not zaliczki_sposob.koniec_kwartalu(okres)
+        ):
             continue
         if tryb == "szacunek":
             # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` może nieść też zaległość z
