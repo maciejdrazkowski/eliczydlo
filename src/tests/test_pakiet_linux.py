@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -25,9 +26,10 @@ INSTALUJ = KATALOG / "instaluj.sh"
 ODINSTALUJ = KATALOG / "odinstaluj.sh"
 TEST_INSTALATORA = KATALOG / "test_instalatora.sh"
 WSPOLNE = KATALOG / "wspolne.sh"
+PACZKA = KATALOG / "paczka.sh"
 WORKFLOW = REPO / ".github" / "workflows" / "instalator-linux.yml"
 TESTS_YML = REPO / ".github" / "workflows" / "tests.yml"
-SKRYPTY = (INSTALUJ, ODINSTALUJ, TEST_INSTALATORA, WSPOLNE)
+SKRYPTY = (INSTALUJ, ODINSTALUJ, TEST_INSTALATORA, WSPOLNE, PACZKA)
 
 BASH = shutil.which("bash")
 GIT = shutil.which("git")
@@ -119,15 +121,15 @@ def _repo_z_checkoutem(tmp_path: Path) -> Path:
     return repo
 
 
-def _path_bez_pythona(tmp_path: Path) -> Path:
-    """Katalog z dowiązaniami do wszystkiego z /usr/bin i /bin oprócz python3.14 i uv."""
+def _path_bez_pythona(tmp_path: Path, pomijane: frozenset[str] = frozenset({"python3.14", "uv", "uvx"})) -> Path:
+    """Katalog z dowiązaniami do wszystkiego z /usr/bin i /bin oprócz `pomijane` (domyślnie python3.14 i uv)."""
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     for katalog in (Path("/usr/bin"), Path("/bin")):
         if not katalog.is_dir():
             continue
         for wpis in katalog.iterdir():
-            if wpis.name in {"python3.14", "uv", "uvx"} or (bin_ / wpis.name).exists():
+            if wpis.name in pomijane or (bin_ / wpis.name).exists():
                 continue
             (bin_ / wpis.name).symlink_to(wpis)
     return bin_
@@ -153,6 +155,7 @@ def test_instaluj_odmawia_bez_python314_i_uv_bez_zapisu(tmp_path: Path) -> None:
     assert not (dom / ".local").exists(), "odmowa ma nastąpić przed jakimkolwiek zapisem w katalogu domowym"
 
 
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root przechodzi odmowę wcześniej")
 def test_instaluj_odmawia_z_niezatwierdzonymi_zmianami(tmp_path: Path) -> None:
     dom = tmp_path / "dom"
     dom.mkdir()
@@ -169,6 +172,109 @@ def test_instaluj_odmawia_z_niezatwierdzonymi_zmianami(tmp_path: Path) -> None:
 
     assert wynik.returncode != 0
     assert "niezatwierdzone zmiany" in wynik.stderr
+    assert not (dom / ".local").exists()
+
+
+# --------------------------------------------------------------------------
+# Paczka wydania: instalacja bez git, SHA z pliku WERSJA
+# --------------------------------------------------------------------------
+
+
+def _repo_paczki(tmp_path: Path) -> Path:
+    """Repozytorium git z plikami, z których `paczka.sh` buduje archiwum."""
+    repo = tmp_path / "repo"
+    _plik(repo / "src" / "pyproject.toml", '[project]\nname = "eliczydlo"\nversion = "9.9.9"\n')
+    _plik(repo / "src" / "packaging" / "linux" / "wspolne.sh", WSPOLNE.read_text(encoding="utf-8"))
+    _plik(repo / "docs" / "logo.svg", "<svg/>\n")
+    tozsamosc = {
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@invalid.example",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@invalid.example",
+    }
+    srodowisko = dict(os.environ, **tozsamosc)
+    subprocess.run([GIT, "init", "-q", str(repo)], env=srodowisko, check=True)
+    subprocess.run([GIT, "-C", str(repo), "add", "-A"], env=srodowisko, check=True)
+    subprocess.run([GIT, "-C", str(repo), "commit", "-q", "-m", "początek"], env=srodowisko, check=True)
+    return repo
+
+
+def _paczka_bez_git(tmp_path: Path, wersja: str = "0123456789abcdef0123456789abcdef01234567\n") -> Path:
+    """Katalog jak po rozpakowaniu paczki: źródła i WERSJA, bez .git."""
+    paczka = tmp_path / "paczka"
+    _plik(paczka / "src" / "pyproject.toml", '[project]\nname = "eliczydlo"\n')
+    _plik(paczka / "src" / "packaging" / "linux" / "wspolne.sh", WSPOLNE.read_text(encoding="utf-8"))
+    _plik(paczka / "WERSJA", wersja)
+    return paczka
+
+
+def test_paczka_ma_zrodla_commita_wersje_i_sume(tmp_path: Path) -> None:
+    repo = _repo_paczki(tmp_path)
+    sha = subprocess.run(
+        [GIT, "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    wyjscie = tmp_path / "wyjscie"
+
+    wynik = subprocess.run(
+        [BASH, str(PACZKA), str(wyjscie), str(repo)], capture_output=True, text=True, check=False
+    )
+
+    assert wynik.returncode == 0, wynik.stderr
+    suma = subprocess.run(
+        ["sha256sum", "-c", "eliczydlo-9.9.9-linux.tar.gz.sha256"],
+        cwd=wyjscie,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert suma.returncode == 0, suma.stdout + suma.stderr
+    rozpakowane = tmp_path / "rozpakowane"
+    with tarfile.open(wyjscie / "eliczydlo-9.9.9-linux.tar.gz") as archiwum:
+        archiwum.extractall(rozpakowane, filter="data")
+    katalog = rozpakowane / "eliczydlo-9.9.9"
+    assert (katalog / "WERSJA").read_text(encoding="utf-8") == sha + "\n"
+    assert (katalog / "src" / "packaging" / "linux" / "wspolne.sh").is_file()
+    assert (katalog / "docs" / "logo.svg").is_file()
+    assert not (katalog / ".git").exists()
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root przechodzi odmowę wcześniej")
+def test_instaluj_z_paczki_nie_wymaga_git_i_odmawia_bez_pythona(tmp_path: Path) -> None:
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    paczka = _paczka_bez_git(tmp_path)
+    bin_ = _path_bez_pythona(tmp_path, frozenset({"python3.14", "uv", "uvx", "git"}))
+
+    wynik = subprocess.run(
+        [BASH, str(INSTALUJ), str(paczka)],
+        env=_srodowisko(dom, PATH=str(bin_)),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert wynik.returncode != 0
+    assert "brak python3.14 w PATH i brak uv" in wynik.stderr
+    assert "brak git" not in wynik.stderr
+    assert not (dom / ".local").exists()
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root przechodzi odmowę wcześniej")
+def test_instaluj_z_paczki_odmawia_gdy_wersja_nie_ma_sha(tmp_path: Path) -> None:
+    dom = tmp_path / "dom"
+    dom.mkdir()
+    paczka = _paczka_bez_git(tmp_path, wersja="nie-sha\n")
+
+    wynik = subprocess.run(
+        [BASH, str(INSTALUJ), str(paczka)],
+        env=_srodowisko(dom),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert wynik.returncode != 0
+    assert "nie zawiera SHA commita" in wynik.stderr
     assert not (dom / ".local").exists()
 
 
@@ -262,7 +368,7 @@ def test_workflow_ma_reczne_uruchomienie_i_czysty_ubuntu_2404() -> None:
 def test_workflow_wola_kroki_testu_w_kolejnosci() -> None:
     tekst = WORKFLOW.read_text(encoding="utf-8")
     wywolania = re.findall(r"test_instalatora\.sh ([\w-]+)", tekst)
-    assert wywolania == ["instaluj", "bez-pulpitu", "dymny", "nawierzch", "odinstaluj"]
+    assert wywolania == ["instaluj", "bez-pulpitu", "dymny", "nawierzch", "odinstaluj", "paczka"]
 
 
 def test_workflow_instalatora_linux_jest_na_liscie_filtra_tests_yml() -> None:

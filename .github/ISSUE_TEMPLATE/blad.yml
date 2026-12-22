@@ -19,7 +19,7 @@ body:
     attributes:
       label: Wersja programu
       description: Okno "O programie" albo wynik `python -m eliczydlo --version`.
-      placeholder: "0.1.0"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: dropdown

@@ -257,8 +257,8 @@ Zrzuty pokazują fikcyjne firmy (jednoosobową działalność „Jan Kowalski”
 Dwie gotowe drogi dla użytkownika:
 
 - **Windows:** instalator `.exe`, bez Pythona i bez uprawnień administratora: [`docs/INSTALACJA-WINDOWS.md`](docs/INSTALACJA-WINDOWS.md).
-- **Linux (Ubuntu, Kubuntu):** skrypt `src/packaging/linux/instaluj.sh` dla bieżącego użytkownika, bez roota, z Pythonem 3.14: [`docs/INSTALACJA-LINUX.md`](docs/INSTALACJA-LINUX.md).
-- **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy.
+- **Linux (Ubuntu, Kubuntu):** paczka `eliczydlo-<wersja>-linux.tar.gz` z wydania (bez git) albo skrypt `src/packaging/linux/instaluj.sh` ze źródeł, dla bieżącego użytkownika, bez roota, z Pythonem 3.14: [`docs/INSTALACJA-LINUX.md`](docs/INSTALACJA-LINUX.md).
+- **Własny serwer:** strona w przeglądarce na serwerze z Linuksem (systemd, Caddy, kopie zapasowe, pobieranie z KSeF według harmonogramu), od czystej maszyny do odinstalowania: [`docs/INSTALACJA-SERWERA.md`](docs/INSTALACJA-SERWERA.md). Potrzebny jest serwer z dostępem root, hosting współdzielony nie wystarczy. Instalacja konkretnego wydania idzie z tagu `v<wersja>` (`git checkout v<wersja>`), tak samo jak okno z tego wydania.
 - **Okno na Windows z księgą na serwerze:** obie drogi naraz. Serwer daje oknu dostęp przez ssh kluczem, który uruchamia wyłącznie `eliczydlo zdalnie` (punkt 10 instrukcji serwera), a okno dostaje w configu sekcję `[zdalny]` (sekcja „Praca z księgą na serwerze” instrukcji Windows). Okno czyta kopię księgi pobraną z serwera, każdy zapis zleca serwerowi, wysyłkę do urzędu dopiero po potwierdzeniu, a bez sieci pracuje tylko do odczytu.
 
 Instrukcje sprawdza GitHub Actions na czystych maszynach (`instalator-windows.yml`, `instalator-linux.yml`, `serwer.yml`).

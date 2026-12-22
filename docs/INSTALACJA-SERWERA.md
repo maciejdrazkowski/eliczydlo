@@ -42,6 +42,8 @@ curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin U
 
 ## 2. Kod programu
 
+Ta instrukcja zakłada `main`. Konkretne wydanie, na przykład `v0.2.0` (ta sama kompilacja co okno z tego wydania), instalujesz inaczej: najpierw uruchom tylko pierwszą linię poniższego bloku (`git clone`), potem `git -C /usr/local/src/eliczydlo checkout v0.2.0`, a dopiero na końcu drugą linię (`instaluj.sh`). Drugiej linii nie uruchamiaj przed checkoutem, bo zainstalowałaby `main`.
+
 ```bash
 git clone "$ADRES_REPO" /usr/local/src/eliczydlo
 bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
@@ -52,6 +54,8 @@ katalogi, losowe klucze usług w `/etc/eliczydlo/creds` (szyfrowane kluczem host
 Pythona 3.14 (gdy system go nie ma, pobiera go uv do `/usr/local/lib/eliczydlo/python`), program
 w osobnym środowisku w `/usr/local/lib/eliczydlo`, jednostki systemd i polecenie `eliczydlo`. Niczego nie
 włącza ani nie uruchamia. Można go uruchamiać wielokrotnie.
+
+SHA commita tagu podaje opis wydania na GitHubie. Serwer i okno z jednego wydania mają tę samą kompilację programu.
 
 ## 3. Config podmiotu
 
@@ -335,6 +339,8 @@ po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
 
+Z wydania 0.1.0 zacznij od kopii w starym programie, zanim przestawisz checkout: `eliczydlo backup zrzut` (polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma).
+
 `instaluj.sh` buduje nową wersję obok działającej i zatrzymuje usługi tylko na czas przełączenia;
 wypisuje, które zatrzymał. Po migracji bazy uruchom je ponownie:
 
@@ -343,6 +349,13 @@ git -C /usr/local/src/eliczydlo pull --ff-only
 bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
 eliczydlo serwis migruj
 systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+```
+
+Aktualizacja do konkretnego wydania zamiast `main` idzie przez tag: `git fetch --tags`, potem `git checkout v0.2.0` zamiast `git pull --ff-only`, a dalej jak wyżej (`instaluj.sh`, `serwis migruj`, start). Na tagu `git pull` nie działa, bo checkout jest odłączony od gałęzi, więc następne wydanie zawsze ściągasz przez `fetch --tags` i `checkout <tag>`:
+
+```sh
+git -C /usr/local/src/eliczydlo fetch --tags
+git -C /usr/local/src/eliczydlo checkout v0.2.0
 ```
 
 Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to

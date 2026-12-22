@@ -9,6 +9,7 @@
 #   nawierzch   instalacja innego commita na wierzch: config i baza zostają, zmienna ustawiona przez
 #               użytkownika nie jest nadpisana, dowiązanie venv wskazuje nowy commit
 #   odinstaluj  odinstalowanie: program znika, config i dane zostają
+#   paczka      paczka.sh z tego commita, rozpakowana w osobnym domu bez git: instalacja z SHA z pliku WERSJA
 #
 #   ZMIENNA_CONFIG=<nazwa> bash src/packaging/linux/test_instalatora.sh <krok>
 #
@@ -18,7 +19,7 @@ set -euo pipefail
 KATALOG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$KATALOG/../../.." && pwd)"
 : "${ZMIENNA_CONFIG:?brak ZMIENNA_CONFIG (nazwa zmiennej configu z kodu)}"
-KROK="${1:?użycie: test_instalatora.sh instaluj|bez-pulpitu|dymny|nawierzch|odinstaluj}"
+KROK="${1:?użycie: test_instalatora.sh instaluj|bez-pulpitu|dymny|nawierzch|odinstaluj|paczka}"
 SEKUNDY_OKNA=12
 NIP_TESTOWY=1234563218
 TMP="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-instalatora-linux"
@@ -264,6 +265,37 @@ krok_nawierzch() {
 	echo "nawierzch dla $sha2: OK"
 }
 
+# Paczka wydania: archiwum z paczka.sh rozpakowane do katalogu bez git i zainstalowane we własnym domu, żeby
+# program z paczki nie zależał od stanu runnera (pulpit, venv z kroku instaluj, pliki w prawdziwym domu).
+krok_paczka() {
+	local sha paczka rozpakowana dom
+	sha="$(git -C "$REPO" rev-parse HEAD)"
+	paczka="$TMP/paczka"
+	rm -rf "$paczka"
+	mkdir -p "$paczka"
+	uruchom_z_dziennikiem "$DZIENNIKI/paczka-zbudowanie.log" bash "$REPO/src/packaging/linux/paczka.sh" "$paczka" "$REPO"
+	nazwa_paczki="$(cd "$paczka" && ls eliczydlo-*-linux.tar.gz)"
+	wymagaj "paczka ma nazwę eliczydlo-<wersja>-linux.tar.gz i sumę SHA-256" test -f "$paczka/$nazwa_paczki.sha256"
+	(cd "$paczka" && sha256sum -c --quiet "$nazwa_paczki.sha256")
+	rozpakowana="$TMP/rozpakowana"
+	rm -rf "$rozpakowana"
+	mkdir -p "$rozpakowana"
+	tar -xzf "$paczka/$nazwa_paczki" -C "$rozpakowana"
+	katalog="$(ls -d "$rozpakowana"/eliczydlo-*)"
+	wymagaj "w paczce nie ma .git" test ! -e "$katalog/.git"
+	wymagaj "WERSJA w paczce to SHA z checkoutu" test "$(cat "$katalog/WERSJA")" = "$sha"
+	dom="$TMP/dom-paczki"
+	rm -rf "$dom"
+	mkdir -p "$dom"
+	# Pamięć podręczna pip zostaje w prawdziwym domu (jak w bez-pulpitu), żeby venv nie ściągał wszystkiego od nowa.
+	uruchom_z_dziennikiem "$DZIENNIKI/paczka-$sha.log" env HOME="$dom" XDG_CONFIG_HOME="$dom/.config" \
+		XDG_DATA_HOME="$dom/.local/share" XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}" \
+		bash "$katalog/src/packaging/linux/instaluj.sh" "$katalog"
+	wymagaj "instalator z paczki kończy się OK z SHA i nazwą venv" zawiera "$DZIENNIKI/paczka-$sha.log" "instaluj.sh: OK: $sha, venv -> venv-${sha:0:12}"
+	wymagaj "polecenie eliczydlo z paczki działa" env HOME="$dom" XDG_CONFIG_HOME="$dom/.config" "$dom/.local/bin/eliczydlo" --help >/dev/null
+	echo "paczka dla $sha: OK"
+}
+
 krok_odinstaluj() {
 	local pulpit
 	pulpit="$(katalog_pulpitu)"
@@ -286,5 +318,6 @@ case "$KROK" in
 	dymny) krok_dymny ;;
 	nawierzch) krok_nawierzch ;;
 	odinstaluj) krok_odinstaluj ;;
+	paczka) krok_paczka ;;
 	*) echo "nieznany krok: $KROK" >&2; exit 2 ;;
 esac

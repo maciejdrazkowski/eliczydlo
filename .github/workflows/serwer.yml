@@ -16,11 +16,16 @@
 #   - certyfikat KSeF to samopodpisany plik bez znaczenia dla KSeF; test nie łączy się z KSeF;
 #   - klucz okna powstaje na runnerze (bez hasła) zamiast na komputerze z Windows, a klientem ssh jest
 #     ta sama maszyna (localhost).
+#
+# Tag `v<wersja>` po zielonym teście zakłada wydanie GitHub z opisem z CHANGELOG (jeśli go jeszcze nie ma).
+# Serwer nie ma osobnego archiwum: instaluje się z checkoutu tagu (`git checkout v<wersja>`), więc kod serwera
+# i okna z tego wydania to ten sam commit. Commit podaje stopka opisu wydania.
 name: Instalacja serwera
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - .github/workflows/serwer.yml
       - docs/INSTALACJA-SERWERA.md
@@ -89,6 +94,10 @@ jobs:
         run: |
           # Checkout runnera należy do innego użytkownika niż root.
           git config --system --add safe.directory "$ADRES_REPO"
+          # Na tagu checkout runnera jest odłączony od gałęzi, a krok 13 robi `pull --ff-only` na klonie. `switch -C`
+          # tworzy main na commicie z GITHUB_SHA; na pushu do main to ten sam commit, więc nic się nie zmienia.
+          # Gałąź tworzy właściciel checkoutu, bo jako on krok 13 dopisuje commit do dziennika tej gałęzi.
+          sudo -u "$(stat -c %U "$ADRES_REPO")" git -C "$ADRES_REPO" switch -C main
           git clone "$ADRES_REPO" /usr/local/src/eliczydlo
           [ "$(git -C /usr/local/src/eliczydlo rev-parse HEAD)" = "$GITHUB_SHA" ]
           {
@@ -451,3 +460,28 @@ jobs:
             journalctl -u "$u" --no-pager -n 100 || true
             echo "::endgroup::"
           done
+
+  # Osobne zadanie z prawem zapisu do wydania: sama instalacja biegnie bez niego. Po zielonym teście tagu wydanie
+  # zostaje założone z opisem z CHANGELOG, jeśli jeszcze go nie ma (wyścig z innymi workflow tagu: dolacz_do_wydania.sh).
+  wydanie:
+    name: wydanie GitHub po teście instalacji serwera
+    needs: instalacja
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Pobranie repozytorium (CHANGELOG i skrypty wydania)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Opis wydania z CHANGELOG
+        run: python3 src/scripts/notka_wydania.py --tag "$GITHUB_REF_NAME" --sha "$GITHUB_SHA" > "$RUNNER_TEMP/notka.md"
+
+      - name: Wydanie GitHub z opisem
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash src/scripts/dolacz_do_wydania.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/notka.md"

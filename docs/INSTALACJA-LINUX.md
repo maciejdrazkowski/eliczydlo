@@ -6,7 +6,7 @@ Instalator jest skryptem `src/packaging/linux/instaluj.sh`, odpowiednikiem insta
 
 ## Wymagania
 
-- `git`.
+- `git`, tylko przy instalacji z checkoutu (sekcja „Ze źródeł”). Paczka wydania go nie potrzebuje.
 - Python 3.14: systemowy `python3.14` z pakietem `python3.14-venv` (jeśli `python3.14 -m venv` zgłasza brak `ensurepip`, dołóż ten pakiet), albo [uv](https://docs.astral.sh/uv/). Przy uv skrypt sam pobierze Python 3.14. Bez obu skrypt kończy się odmową z opisem, co zainstalować.
 - Biblioteki Qt, bez których okno nie startuje (na Kubuntu i Ubuntu z KDE większość już jest):
 
@@ -19,6 +19,20 @@ sudo apt install git libegl1 libgl1 libxkbcommon0 libx11-6 libfontconfig1 libfre
 - `ssh` (pakiet `openssh-client`), tylko do pracy z księgą na serwerze.
 
 ## Skąd wziąć program
+
+### Z wydania (paczka, bez git)
+
+Każde wydanie na zakładce [Releases](https://github.com/maciejdrazkowski/eliczydlo/releases) ma paczkę `eliczydlo-<wersja>-linux.tar.gz` i jej sumę `eliczydlo-<wersja>-linux.tar.gz.sha256`. Sprawdź sumę, rozpakuj paczkę i uruchom instalator z rozpakowanego katalogu:
+
+```bash
+sha256sum -c eliczydlo-0.2.0-linux.tar.gz.sha256
+tar -xzf eliczydlo-0.2.0-linux.tar.gz
+bash eliczydlo-0.2.0/src/packaging/linux/instaluj.sh
+```
+
+Paczka zawiera źródła tego wydania i plik `WERSJA` z SHA commita, z którego została zbudowana. Okno i serwer z tego samego wydania (tag `v0.2.0`) dają tę samą kompilację. Program instaluje się z tego commita, tak samo jak z checkoutu.
+
+### Ze źródeł (checkout)
 
 Instalator instaluje dokładnie ten commit, który jest w checkoucie. Okno i serwer muszą mieć tę samą kompilację, więc zestaw wersję zgodną z serwerem:
 
@@ -33,7 +47,7 @@ Skrypt odmawia, gdy checkout ma niezatwierdzone zmiany w plikach śledzonych: in
 
 ## Co robi skrypt
 
-Skrypt uruchamia się z katalogu checkoutu (domyślnie z tego, w którym leży), bez argumentów. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, venv -> venv-<sha12>`.
+Skrypt uruchamia się z katalogu checkoutu albo paczki (domyślnie z tego, w którym leży), bez argumentów. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, venv -> venv-<sha12>`.
 
 1. Buduje koło programu z commita w katalogu tymczasowym i instaluje je w osobnym środowisku Pythona, z zależnościami z `src/requirements-gui.lock`. Środowisko nazywa się `venv-<sha12>` i leży w `~/.local/lib/eliczydlo/`.
 2. Sprawdza, że program się importuje (także okno, z bibliotekami Qt). Dopiero wtedy przełącza dowiązanie `~/.local/lib/eliczydlo/venv` na nowe środowisko. Poprzednie zostaje, żeby dało się cofnąć wymianę; starsze usuwa.
@@ -44,6 +58,8 @@ Skrypt uruchamia się z katalogu checkoutu (domyślnie z tego, w którym leży),
 Config i dane leżą poza programem, w `~/.local/share/eliczydlo`: `config.toml`, baza w `dane/`, logi w `dane/logi/`. Program leży w `~/.local/lib/eliczydlo`. Ten podział jest celowy: `podmiot zaloz` wymaga pustego katalogu, a w katalogu podmiotu nie może leżeć program.
 
 Ponowne uruchomienie skryptu na nowszym commicie podmienia program. Config i dane zostają bez zmian. Gdy commit się nie zmienił, skrypt nie buduje środowiska od nowa.
+
+Przed instalacją 0.2.0 nad 0.1.0 zrób kopię w starym programie, zanim uruchomisz skrypt: `eliczydlo backup zrzut`. Polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma.
 
 ## Pierwsze uruchomienie
 
@@ -147,8 +163,10 @@ Najpierw na serwerze (punkt 10 `INSTALACJA-SERWERA.md`, „Wycofanie dostępu”
 bash ~/eliczydlo-zrodla/src/packaging/linux/odinstaluj.sh
 ```
 
+Z rozpakowanej paczki wydania skrypt jest w `eliczydlo-<wersja>/src/packaging/linux/odinstaluj.sh`.
+
 Skrypt usuwa `~/.local/lib/eliczydlo` (program), polecenia `~/.local/bin/eliczydlo` i `~/.local/bin/eliczydlo-okno`, skrót w menu i na pulpicie, ikonę oraz `~/.config/environment.d/eliczydlo.conf`. Zostaje `~/.local/share/eliczydlo` (config, baza, logi), więc ponowna instalacja zastaje działającą księgę. Kto chce usunąć dane, robi to ręcznie, najlepiej po zrobieniu kopii (`eliczydlo backup zrzut`).
 
 ## Samodzielna kontrola
 
-Ten sam cykl (instalacja, test dymny, instalacja na wierzch innego commita, odinstalowanie) biegnie w `.github/workflows/instalator-linux.yml` na czystym `ubuntu-24.04`. Kroki są w `src/packaging/linux/test_instalatora.sh`.
+Ten sam cykl (instalacja, test dymny, instalacja na wierzch innego commita, odinstalowanie) oraz instalacja z paczki wydania biegnie w `.github/workflows/instalator-linux.yml` na czystym `ubuntu-24.04`. Kroki są w `src/packaging/linux/test_instalatora.sh`, paczka w `src/packaging/linux/paczka.sh`.
