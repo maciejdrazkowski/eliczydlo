@@ -75,6 +75,7 @@ from eliczydlo.zus import kedu_platnika
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place.pfron import WplataPfron as WplataPfron
 from eliczydlo.place import zfss as place_zfss
+from eliczydlo.place import ekwiwalent as place_ekwiwalent
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
@@ -2097,10 +2098,19 @@ def _licz_pozycje(
             kod="place.nieobecnosci",
         )
     stawki = obliczenia.Stawki.z_rejestru(pierwszy)
-    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do dni przepracowanych;
-    # za pełny miesiąc to całe minimum. Podstawę FP porównuje się z tym samym progiem.
+    # Minimalne wynagrodzenie za część miesiąca jest proporcjonalne do godzin wymiaru z dat zatrudnienia
+    # (§ 12 ust. 2 rozporządzenia z 29.05.1996), a nie do dni kalendarzowych; za pełny miesiąc to całe minimum.
+    # Podstawę FP porównuje się z tym samym progiem.
+    godziny_okresu = None
+    if dni_przepracowane is not None:
+        godziny_okresu = place_ekwiwalent.godziny_wymiaru_w_okresie(
+            max(pierwszy, umowa.obowiazuje_od),
+            ostatni if umowa.obowiazuje_do is None else min(ostatni, umowa.obowiazuje_do),
+        )
     minimum = obliczenia.minimalne_za_okres(
-        stawki.minimalne_wynagrodzenie, dni_przepracowane, ostatni.day
+        stawki.minimalne_wynagrodzenie,
+        godziny_okresu=godziny_okresu,
+        godziny_miesiaca=place_ekwiwalent.godziny_wymiaru_w_okresie(pierwszy, ostatni),
     )
     # Próg FP porównuje podstawę „w przeliczeniu na okres miesiąca” (art. 259 ust. 1 ustawy o rynku pracy
     # i służbach zatrudnienia). Za każdy dzień choroby wynagrodzenie miesięczne maleje o 1/30, więc próg też:
