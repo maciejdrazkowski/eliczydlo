@@ -65,6 +65,7 @@ def _zbuduj_baze(
     status_vat: str = "czynny",
     czestotliwosc: str = "miesieczna",
     obowiazuje_od: date = date(2025, 1, 1),
+    wplaty_ryczaltu: str = "miesieczna",
 ):
     """Baza z podmiotem i profilem podatkowym od 1.01.2025. Domyślny profil to ryczałt
     płatnika JPK_V7M, więc obowiązek JPK_EWP za 2026 r. jest spełniony."""
@@ -82,6 +83,7 @@ def _zbuduj_baze(
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu=wplaty_ryczaltu,
     )
     return cfg, conn
 
@@ -1059,6 +1061,27 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
         kwota=Decimal("1200"),
     )
     assert krok_6() == "Zakończone"
+
+
+def test_zarejestrowano_liczy_wplate_zaliczki_ryczaltu(baza):
+    # Ryczałt miesięczny, przychód 10 000 zł pkt 2b (12 %) w marcu 2026: zaliczka 1 200 zł (art. 21 ust. 1).
+    # Wpłata 1 200 zł jako zaliczka ryczałtu (PPE) ma być w „Zarejestrowano” i w zapłaconym pozycji.
+    # Dawniej suma czytała wpłaty PIT-36L, więc zostawało 0,00 zł.
+    from eliczydlo.uslugi import rozliczenie
+
+    cfg, conn = baza
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1200"),
+    )
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 21))
+    pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
+    assert pozycja.zaplacono == Decimal("1200")
+    assert platnosci.zarejestrowano == Decimal("1200")
 
 
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):

@@ -3984,10 +3984,14 @@ def _platnosci_miesiaca_jdg(
     termin_pit_zus = _termin_kolejnego_miesiaca(rok, miesiac, 20).isoformat()
     termin_vat = _termin_kolejnego_miesiaca(rok, miesiac, 25).isoformat()
 
-    wplacono_pit = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(
-        okres, Decimal("0")
-    )
-    if _forma_ryczalt_okresu(cfg, conn, okres):
+    ryczalt = _forma_ryczalt_okresu(cfg, conn, okres)
+    # Wpłaty ryczałtu są rodzaju PPE, nie PIT-36L: suma musi czytać ten rodzaj, inaczej zapłacona
+    # zaliczka nie trafia do „Zarejestrowano”.
+    wplacono_pit = wplaty.sumy_po_okresach(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU if ryczalt else wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
+    ).get(okres, Decimal("0"))
+    pit: ZobowiazanieDoZaplaty | None
+    if ryczalt:
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
@@ -4075,8 +4079,11 @@ def _platnosci_miesiaca_jdg(
     razem: Decimal | None = None
     pozostalo: Decimal | None = None
     kwota_vat = vat.kwota if vat is not None else Decimal("0")
+    # Sumy czytają kwotę PIT-u z jego pozycji (PIT-36L albo zaliczka ryczałtu), a nie z wyniku PIT-36L,
+    # którego ryczałt nie ma.
+    pit_kwota: Decimal | None = pit.kwota if pit is not None else Decimal("0")
     if (
-        wynik is None
+        pit_kwota is None
         or skladka_kwota is None
         or kwota_vat is None
         or kwota_zus is None
@@ -4085,9 +4092,9 @@ def _platnosci_miesiaca_jdg(
         razem_tekst = _KWOTA_NIEZNANA
         pozostalo_tekst = _KWOTA_NIEZNANA
     else:
-        razem = wynik.zaliczka_do_zaplaty + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
+        razem = pit_kwota + skladka_kwota + kwota_vat + kwota_zus + kwota_spolecznie
         pozostalo = (
-            max(wynik.zaliczka_do_zaplaty - wplacono_pit, Decimal("0"))
+            max(pit_kwota - wplacono_pit, Decimal("0"))
             + max(skladka_kwota - wplacono_skladka, Decimal("0"))
             + max(kwota_vat - wplacono_vat, Decimal("0"))
             + max(kwota_zus - wplacono_zus, Decimal("0"))
