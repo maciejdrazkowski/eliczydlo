@@ -396,10 +396,10 @@ def komunikat_kosztu(
             warunek = (
                 ""
                 if p.dostawca_czynny
-                else "Jeżeli dostawca był tego dnia czynnym podatnikiem VAT (sprawdź go w wykazie na ten dzień): "
+                else "Jeżeli dostawca był czynnym podatnikiem VAT w dniu zlecenia przelewu (sprawdź go w wykazie na ten dzień): "
             )
             ostrzezenia.append(
-                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
+                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł ze zlecenia z {p.zlecenie.isoformat()} na "
                 f"rachunek spoza wykazu MF bez ZAW-NR w ciągu {dni_zaw} dni od zlecenia "
                 "przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
@@ -444,7 +444,7 @@ def komunikat_kosztu(
     for rok, miesiac, kwota in do_ustalenia:
         linie.append(
             f"Nie ustalono, czy zmniejszyć koszty w miesiącu {miesiac:02d}.{rok} o {formatuj_kwote(kwota)} zł: "
-            "program nie zna statusu VAT dostawcy z dnia zapłaty. Sprawdź dostawcę w wykazie na ten dzień. "
+            "program nie zna statusu VAT dostawcy z dnia zlecenia przelewu. Sprawdź dostawcę w wykazie na ten dzień. "
             "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
             "art. 15d ust. 1 pkt 2 ustawy o CIT)."
         )

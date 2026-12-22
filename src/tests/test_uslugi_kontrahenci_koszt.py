@@ -598,6 +598,23 @@ def test_zaw_nr_zlozony_w_dniu_zlecenia_przed_waluta_obejmuje_zaplate(conn):
     assert wynik.ostrzezenia == ()
 
 
+def test_komunikaty_o_statusie_vat_i_wykazie_podaja_dzien_zlecenia_a_nie_waluty(conn):
+    """Faktura 10.12.2026 na 20 000 zł, zlecenie 15.12.2026, waluta 16.12.2026, bez wpisu statusu VAT ani wykazu.
+    Status VAT i wykaz ocenia się na dzień zlecenia, więc komunikat ma wskazywać 15.12.2026 (ostrzeżenie i „Nie ustalono”),
+    a nie datę waluty 16.12.2026, której program nie ocenia."""
+    faktura_id = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/70")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h70", data_zlecenia="2026-12-15"
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.nieustalone == ((2026, 12, Decimal("20000.00")),)
+    assert "z dnia zlecenia przelewu" in wynik.tekst
+    assert "ze zlecenia z 2026-12-15" in wynik.tekst
+    assert "2026-12-16" not in wynik.tekst
+
+
 def test_zaw_nr_w_pierwszym_dniu_roboczym_po_terminie_z_zlecenia_w_piatek_obejmuje_zaplate(conn):
     """Faktura 15.12.2026 na 20 000 zł, zlecenie 18.12 (piątek), waluta 18.12, ZAW-NR 28.12. Siódmy dzień to 25.12
     (święto), a 26-27.12 to weekend i święto, więc ostatni dzień terminu to poniedziałek 28.12: koszt zostaje.
