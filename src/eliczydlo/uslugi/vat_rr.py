@@ -92,6 +92,10 @@ class WierszRR:
     powod_odliczenia: str | None
     #: Tytuł przelewu, który spełnia art. 116 ust. 6 pkt 3, podpowiadany dla faktur jeszcze nieopłaconych.
     tytul_przelewu_podpowiedz: str | None
+    #: `faktura` albo `korekta` (Faktura VAT RR KOREKTA).
+    rodzaj: str
+    #: Numer faktury korygowanej; `None` dla faktury pierwotnej.
+    numer_korygowanej: str | None
 
 
 @dataclass(frozen=True)
@@ -472,6 +476,31 @@ def _zaksieguj_netto(
     return fz_id, ksiegowanie
 
 
+@dataclass(frozen=True)
+class StanRR:
+    """Wartości faktury obowiązujące po korektach: ilość, cena, netto, zwrot i brutto."""
+
+    netto: Decimal
+    zwrot: Decimal
+    brutto: Decimal
+
+
+def _stan_biezacy(conn: sqlite3.Connection, faktura_rr_id: int) -> StanRR:
+    """Stan bieżący faktury RR. Faktura pierwotna nie zmienia się po korekcie (wydruk pokazuje wystawienie),
+    więc wartości po korektach są w ostatniej korekcie (najwyższe id z `korygowana_id`). Bez korekty to sama
+    faktura. Zapłata, kolejna korekta, cofnięcie zapłaty i lista biorą stąd, a nie z wiersza faktury."""
+    netto, zwrot, brutto = conn.execute(
+        "SELECT wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr "
+        "WHERE id = COALESCE((SELECT MAX(id) FROM faktura_rr WHERE korygowana_id = ?), ?)",
+        (faktura_rr_id, faktura_rr_id),
+    ).fetchone()
+    return StanRR(
+        netto=Decimal(str(netto)),
+        zwrot=Decimal(str(zwrot)),
+        brutto=Decimal(str(brutto)),
+    )
+
+
 def zaplac_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -518,8 +547,8 @@ def zaplac_fakture(
         rachunek_zaplaty = None
     dokument_czysty = dokument_zaplaty.strip() if dokument_zaplaty is not None and dokument_zaplaty.strip() else None
     wiersz = conn.execute(
-        "SELECT rolnik_id, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, wartosc_netto, "
-        "kwota_zwrotu, wartosc_brutto, faktura_zakupu_id, faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?",
+        "SELECT rolnik_id, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, "
+        "faktura_zakupu_id, faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?",
         (faktura_rr_id,),
     ).fetchone()
     if wiersz is None:
@@ -535,9 +564,6 @@ def zaplac_fakture(
         data_nabycia_txt,
         data_wystawienia_txt,
         zwiazane,
-        netto_txt,
-        zwrot_txt,
-        brutto_txt,
         zaksiegowana,
         zakup_wystawienia_id,
     ) = tuple(wiersz)
@@ -566,9 +592,8 @@ def zaplac_fakture(
         tytul_wskazuje_fakture=tytul_wskazuje,
         dokument_zaplaty_podany=dokument_czysty is not None,
     )
-    netto = Decimal(netto_txt)
-    zwrot = Decimal(zwrot_txt)
-    brutto = Decimal(brutto_txt)
+    stan = _stan_biezacy(conn, faktura_rr_id)
+    netto, zwrot, brutto = stan.netto, stan.zwrot, stan.brutto
     miesiac = data_zaplaty.strftime("%Y-%m")
     miesiac_wystawienia = data_wystawienia.strftime("%Y-%m")
     if not decyzja.ma_prawo:
@@ -716,7 +741,7 @@ def cofnij_zaplate(
     wymagaj_ksiege_podatkowej(cfg)
     wiersz = conn.execute(
         "SELECT numer, data_wystawienia, data_zaplaty, forma_zaplaty, faktura_zakupu_id, ma_prawo_odliczenia, "
-        "kwota_zwrotu, wartosc_brutto, rolnik_id, rachunek_zaplaty, dokument_zaplaty "
+        "rolnik_id, rachunek_zaplaty, dokument_zaplaty "
         "FROM faktura_rr WHERE id = ?",
         (faktura_rr_id,),
     ).fetchone()
@@ -729,8 +754,6 @@ def cofnij_zaplate(
         forma,
         fz_id,
         ma_prawo,
-        zwrot_txt,
-        brutto_txt,
         rolnik_id,
         rachunek,
         dokument,
@@ -754,8 +777,9 @@ def cofnij_zaplate(
         )
     data_wystawienia = date.fromisoformat(str(data_wystawienia_txt))
     data_zaplaty = date.fromisoformat(str(data_zaplaty_txt))
-    zwrot = Decimal(str(zwrot_txt))
-    brutto = Decimal(str(brutto_txt))
+    stan = _stan_biezacy(conn, faktura_rr_id)
+    zwrot = stan.zwrot
+    brutto = stan.brutto
     # `ma_prawo_odliczenia = 0` znaczy, że zwrot wszedł w koszt KPiR w miesiącu wystawienia.
     storno = ma_prawo == 0
     rolnik = _rolnik(conn, int(rolnik_id))
@@ -895,7 +919,7 @@ def skoryguj_fakture(
         )
     wiersz = conn.execute(
         "SELECT rodzaj, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, produkt, klasa_jakosc, jednostka, "
-        "stawka_zwrotu, wartosc_netto, kwota_zwrotu, rolnik_id, faktura_zakupu_wystawienia_id, faktura_zakupu_id, "
+        "stawka_zwrotu, rolnik_id, faktura_zakupu_wystawienia_id, faktura_zakupu_id, "
         "ma_prawo_odliczenia, forma_zaplaty FROM faktura_rr WHERE id = ?",
         (faktura_rr_id,),
     ).fetchone()
@@ -911,8 +935,6 @@ def skoryguj_fakture(
         klasa,
         jednostka,
         stawka_txt,
-        netto_txt,
-        zwrot_txt,
         rolnik_id,
         fz_wystawienia_id,
         fz_zaplaty_id,
@@ -933,8 +955,9 @@ def skoryguj_fakture(
         )
     ilosc_dec = _dziesietna(ilosc, "ilość")
     cena_dec = _dziesietna(cena, "cena jednostkowa")
-    netto_przed = Decimal(str(netto_txt))
-    zwrot_przed = Decimal(str(zwrot_txt))
+    stan = _stan_biezacy(conn, faktura_rr_id)
+    netto_przed = stan.netto
+    zwrot_przed = stan.zwrot
     stawka = Decimal(str(stawka_txt))
     netto_po = (ilosc_dec * cena_dec).quantize(dom.GROSZ, rounding=ROUND_HALF_UP)
     if netto_po == netto_przed:
@@ -1067,11 +1090,6 @@ def skoryguj_fakture(
                 ).lastrowid
                 or 0
             )
-        conn.execute(
-            "UPDATE faktura_rr SET ilosc = ?, cena_jednostkowa = ?, wartosc_netto = ?, kwota_zwrotu = ?, "
-            "wartosc_brutto = ? WHERE id = ?",
-            (str(ilosc_dec), str(cena_dec), str(netto_po), str(zwrot_po), str(netto_po + zwrot_po), faktura_rr_id),
-        )
         cursor = conn.execute(
             """
             INSERT INTO faktura_rr (
@@ -1153,23 +1171,30 @@ def _identyfikator_dostawcy(rolnik: tuple[object, ...]) -> str:
 
 
 def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
-    """Faktury RR, najnowsze pierwsze. Bez `rok` wszystkie lata."""
+    """Faktury i korekty RR, najnowsze pierwsze. Bez `rok` wszystkie lata. Faktura pierwotna pokazuje wartości
+    po korektach (`_stan_biezacy`), a korekta swoje wartości i numer faktury korygowanej."""
     sql = (
         "SELECT f.id, f.numer, r.nazwa, f.data_nabycia, f.data_wystawienia, f.wartosc_netto, "
         "f.kwota_zwrotu, f.wartosc_brutto, f.data_zaplaty, f.forma_zaplaty, f.ma_prawo_odliczenia, "
-        "f.powod_odliczenia FROM faktura_rr f JOIN rolnik_ryczaltowy r ON r.id = f.rolnik_id"
+        "f.powod_odliczenia, f.rodzaj, k.numer FROM faktura_rr f JOIN rolnik_ryczaltowy r ON r.id = f.rolnik_id "
+        "LEFT JOIN faktura_rr k ON k.id = f.korygowana_id"
     )
     parametry: tuple[object, ...] = ()
-    sql += " WHERE f.rodzaj = 'faktura'"
     if rok is not None:
-        sql += " AND f.rok = ?"
+        sql += " WHERE f.rok = ?"
         parametry = (rok,)
     sql += " ORDER BY f.data_wystawienia DESC, f.id DESC"
     wiersze = []
     for w in conn.execute(sql, parametry).fetchall():
         prawo = w[10]
         numer = str(w[1])
+        rodzaj = str(w[12])
         wystawiona = date.fromisoformat(str(w[4]))
+        if rodzaj == "faktura":
+            stan = _stan_biezacy(conn, int(w[0]))
+            netto, zwrot, brutto = str(stan.netto), str(stan.zwrot), str(stan.brutto)
+        else:
+            netto, zwrot, brutto = str(w[5]), str(w[6]), str(w[7])
         wiersze.append(
             WierszRR(
                 id=int(w[0]),
@@ -1177,16 +1202,18 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
                 rolnik_nazwa=str(w[2]),
                 data_nabycia=str(w[3]),
                 data_wystawienia=str(w[4]),
-                wartosc_netto=str(w[5]),
-                kwota_zwrotu=str(w[6]),
-                wartosc_brutto=str(w[7]),
+                wartosc_netto=netto,
+                kwota_zwrotu=zwrot,
+                wartosc_brutto=brutto,
                 data_zaplaty=None if w[8] is None else str(w[8]),
                 forma_zaplaty=None if w[9] is None else str(w[9]),
                 ma_prawo_odliczenia=None if prawo is None else bool(prawo),
                 powod_odliczenia=None if w[11] is None else str(w[11]),
                 tytul_przelewu_podpowiedz=(
-                    None if w[8] is not None else dom.tytul_podpowiedz(numer, wystawiona)
+                    None if rodzaj == "korekta" or w[8] is not None else dom.tytul_podpowiedz(numer, wystawiona)
                 ),
+                rodzaj=rodzaj,
+                numer_korygowanej=None if w[13] is None else str(w[13]),
             )
         )
     return wiersze

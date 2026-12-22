@@ -931,3 +931,56 @@ def test_cofnij_zaplate_po_korekcie_wystawionej_po_zaplacie_odmawia(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="po zapłacie"):
         vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
     assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "7000.00", "490.00", 1, "RR/2027/0001")]
+
+
+def test_faktura_pierwotna_po_korekcie_zostaje_z_wystawienia_a_lista_i_wydruk_maja_stan_biezacy(cfg, conn, monkeypatch):
+    # Ręcznie: 1 szt. po 7000 zł, zwrot 490 zł, brutto 7490 zł. Korekta ceny do 700 zł: netto 700 zł, zwrot 49 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    korekta = _skoryguj(cfg, conn, wynik.id, cena="700")
+
+    # Wiersz faktury pierwotnej zostaje z wystawienia; nowe wartości niesie tylko wiersz korekty.
+    assert conn.execute(
+        "SELECT ilosc, cena_jednostkowa, wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr WHERE id = ?",
+        (wynik.id,),
+    ).fetchone() == ("1", "7000", "7000.00", "490.00", "7490.00")
+    assert conn.execute(
+        "SELECT ilosc, cena_jednostkowa, wartosc_netto, kwota_zwrotu, wartosc_brutto FROM faktura_rr WHERE id = ?",
+        (korekta.id,),
+    ).fetchone() == ("1", "700", "700.00", "49.00", "749.00")
+
+    # Wydruk pierwotnej: wartości z wystawienia, bez różnicy z korekty.
+    dane: list[rr_pdf.DaneRR] = []
+    monkeypatch.setattr(rr_pdf, "zbuduj_pdf", lambda d, sciezka: dane.append(d) or sciezka)
+    vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
+    assert (dane[0].tytul, dane[0].cena_jednostkowa, dane[0].wartosc_netto, dane[0].kwota_zwrotu) == (
+        "Faktura VAT RR", "7000", "7000.00", "490.00",
+    )
+    assert dane[0].wartosc_brutto == "7490.00"
+
+    # Lista: faktura pokazuje stan po korekcie, korekta swoje wartości i numer faktury korygowanej.
+    wiersze = {w.numer: w for w in vat_rr.lista(conn)}
+    assert (wiersze["RR/2027/0001"].rodzaj, wiersze["RR/2027/0001"].wartosc_netto) == ("faktura", "700.00")
+    assert wiersze["RR/2027/0001"].wartosc_brutto == "749.00"
+    assert wiersze["RR/2027/0001"].numer_korygowanej is None
+    assert (wiersze["RR/2027/0002"].rodzaj, wiersze["RR/2027/0002"].numer_korygowanej) == ("korekta", "RR/2027/0001")
+    assert wiersze["RR/2027/0002"].wartosc_netto == "700.00"
+
+
+def test_druga_korekta_liczy_roznice_od_pierwszej(cfg, conn):
+    # Ręcznie: 7000 zł → 700 zł (netto −6300 zł, zwrot −441 zł, KPiR kwiecień −6300 zł) → 1400 zł (netto +700 zł,
+    # zwrot +49 zł, KPiR kwiecień +700 zł). Oczywista omyłka, więc obie w kwietniu. KPiR: 7000 − 6300 + 700 = 1400 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    pierwsza = _skoryguj(cfg, conn, wynik.id, cena="700")
+    druga = _skoryguj(cfg, conn, wynik.id, cena="1400")
+
+    assert pierwsza.netto_po == Decimal("700.00")
+    assert (druga.netto_przed, druga.zwrot_przed) == (Decimal("700.00"), Decimal("49.00"))
+    assert (druga.netto_po, druga.zwrot_po) == (Decimal("1400.00"), Decimal("98.00"))
+    assert _kpir_koszt(conn, "2027-04") == Decimal("1400.00")
+
+    # Zapłata po dwóch korektach bierze stan z drugiej: K_42 1400,00 i K_43 98,00.
+    _zaplac(cfg, conn, wynik.id)
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "1400.00", "98.00", 1, "RR/2027/0001")]
+    assert _kpir_koszt(conn, "2027-04") == Decimal("1400.00")
