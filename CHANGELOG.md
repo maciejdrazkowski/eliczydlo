@@ -12,6 +12,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Stawka krajowa WDT albo eksportu z niepotwierdzoną stawką: podpowiedź `rejestr-vat stawka-krajowa` zostawia stawki pozycji. Gdy pozycje mają różne stawki, podaje `--pozycja ID=STAWKA` dla każdej z nich, a `--stawka` tylko przy jednej wspólnej stawce. Komunikat mówi, że stawkę wpisano bez pytania o cenę netto albo brutto, a nie że przeniesiono ją z jednej stawki faktury na kilka pozycji.
+- Zbiorcza nota korygująca dostawcy z UE może obniżyć kilka nabyć z tą samą stawką: wpis do drugiego nabycia nie odmawia jako duplikatu. Ta sama nota dwa razy do tego samego nabycia dalej odmawia. Migracja 0481 rozdziela indeks unikalny nabyć i korekt.
+- Dowód wywozu wpisany na fakturze korygującej: okno przed wycofaniem pokazuje netto po korekcie, a nie sumę wierszy przed i po korekcie.
+- Proporcja art. 90 dla korekty nabycia z UE liczy się z roku nabycia pierwotnego, a nie z roku noty korygującej.
+- Kontrola importu z art. 33a w JPK_V7K nie odmawia kwartału z powodu korekty importu, która nie jest importem.
+- Wycofanie nabycia z UE nazywa tylko te pliki, w których wpis naprawdę jest: JPK za okres wpisu (także wysłany bez wyniku) i VAT-UE za okres informacji, tylko dla WNT. Wycofanie korekty nabycia nie wymienia pliku za miesiąc nabycia pierwotnego, jeśli korekta wchodzi do innego pliku.
+- Wycofanie jednego z dwóch dowodów wywozu nie zapowiada korekty, gdy drugi dowód w tym samym okresie trzyma wykazanie bez zmian.
+- Korekta WDT bez dowodu w terminie, która zmniejsza dostawę, jest opisana w VAT-UE jako zmniejszenie, a nie zwiększenie.
 - Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
 - Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
