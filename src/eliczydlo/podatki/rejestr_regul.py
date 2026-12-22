@@ -634,8 +634,9 @@ ZUS_UDZIAL_RENTOWY_PLATNIKA = "zus_udzial_rentowy_platnika"
 #: w jednej kwocie). Dwa klucze, bo stawki pochodzą z dwóch osobnych
 #: artykułów ustawy budżetowej i mogą się zmienić jedna bez drugiej;
 #: sumę liczy `podatki.skladki_spoleczne._skladka_fp_fs`. Stawki są
-#: roczne: brak reguły na dany rok = brak ustawy budżetowej = odmowa
-#: liczenia.
+#: roczne: brak reguły na dany rok = brak ustawy budżetowej = kwota FP
+#: nieznana (`fp_fs` None). Odmowa pada przy jej użyciu, czyli w DRA i kwocie
+#: do zapłaty, a nie przy odliczeniu do PIT.
 FP_STAWKA = "fp_stawka"
 FS_STAWKA = "fs_stawka"
 #: Składka na Fundusz Gwarantowanych Świadczeń Pracowniczych (art. 29 ust. 2

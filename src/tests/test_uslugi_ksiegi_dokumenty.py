@@ -3370,18 +3370,23 @@ def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
 
 
-def test_storno_rozliczonej_zaliczki_odmawia(
+def _status_dekretu(conn: sqlite3.Connection, dekret_id: int) -> str:
+    return str(conn.execute("SELECT status FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0])
+
+
+def test_storno_zaliczki_i_jej_rozliczenia_odmawia_ze_wskazaniem_faktury_koncowej(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """C195#11: storno zaliczki, jej rozliczenia albo faktury końcowej zdjąłoby dekret bez cofnięcia rozliczenia.
-    Każde z trzech storn odmawia kodem ksiegi.zaliczka_storno_odmowa i nic nie zapisuje.
-    Bez poprawki storno przechodzi, więc test jest czerwony."""
+    """C195#11: storno dekretu zaliczki rozliczonej albo dekretu rozliczenia odmawia przed zapisem kodem
+    ksiegi.zaliczka_storno_odmowa i wskazuje storno faktury końcowej, które cofa rozliczenie w jednej transakcji.
+    Nic nie zapisuje: zostają trzy dekrety i zaliczka rozliczona. Bez wskazania storno zaliczki zdjąłoby dekret bez
+    cofnięcia rozliczenia, a użytkownik nie wiedziałby, co zrobić."""
     cfg, conn = spolka
-    _zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
     rozliczenie_id = conn.execute(
-        "SELECT dekret_rozliczenia_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (_zal_id,)
+        "SELECT dekret_rozliczenia_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
     ).fetchone()[0]
-    for dekret_id in (wynik_zal.dekret_id, rozliczenie_id, wynik_fv.dekret_id):
+    for dekret_id in (wynik_zal.dekret_id, rozliczenie_id):
         with pytest.raises(KsiegiError) as blad:
             uslugi_ksiegi.stornuj_dekret(
                 conn,
@@ -3391,7 +3396,87 @@ def test_storno_rozliczonej_zaliczki_odmawia(
                 opis="test storna zaliczki",
             )
         assert blad.value.kod == "ksiegi.zaliczka_storno_odmowa"
+        assert f"faktury końcowej {wynik_fv.dekret_id}" in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 3
+    assert conn.execute(
+        "SELECT rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0] is not None
+
+
+def test_storno_faktury_koncowej_zwalnia_zaliczke_i_pozwala_zadekretowac_ponownie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: storno dekretu faktury końcowej cofa rozliczenie zaliczki i stornuje dekrety rozliczeń w jednej
+    transakcji. Zaliczka wraca do otwartych (trzy kolumny zerowe), a faktura końcowa daje się zadekretować ponownie
+    z tą samą zaliczką. Kwoty jak w helperze: zaliczka 3000,00 + 690,00, końcowa 7000,00 + 1610,00. Bez poprawki
+    storno odmawia, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    rozliczenie_id = conn.execute(
+        "SELECT dekret_rozliczenia_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0]
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno faktury końcowej"),
+        dekret_id=wynik_fv.dekret_id,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Storno faktury końcowej",
+    )
+
+    po_stornie = conn.execute(
+        "SELECT rozliczona_przez_faktura_id, dekret_faktury_koncowej_id, dekret_rozliczenia_id "
+        "FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
+        (zal_id,),
+    ).fetchone()
+    assert tuple(po_stornie) == (None, None, None)
+    assert _status_dekretu(conn, rozliczenie_id) == "stornowany"
+    assert _status_dekretu(conn, wynik_fv.dekret_id) == "stornowany"
+    assert _status_dekretu(conn, wynik_zal.dekret_id) == "zatwierdzony"
+
+    ponownie = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ponowne zadekretowanie faktury końcowej"),
+        faktura_id=fv_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        zaliczki=(zal_id,),
+        termin=_TERMIN,
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        podstawa_czesciowego=None,
+    )
+    assert ponownie.dekret_id != wynik_fv.dekret_id
+    assert conn.execute(
+        "SELECT rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0] == fv_id
+
+
+def test_zaliczka_po_cofnieciu_rozliczenia_stornuje_sie_zwykla_droga(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: po stornie faktury końcowej zaliczka nie ma rozliczenia, więc jej dekret stornuje się jak każdy inny.
+    Bez poprawki pierwsze storno odmawia, bo faktura jest rozliczona, więc test jest czerwony."""
+    cfg, conn = spolka
+    _zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno faktury końcowej"),
+        dekret_id=wynik_fv.dekret_id,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Storno faktury końcowej",
+    )
+
+    uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno zaliczki"),
+        dekret_id=wynik_zal.dekret_id,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="Storno zaliczki",
+    )
+    assert _status_dekretu(conn, wynik_zal.dekret_id) == "stornowany"
 
 
 def test_storno_zywa_droga_domyka_rozrachunek_dostawcy(

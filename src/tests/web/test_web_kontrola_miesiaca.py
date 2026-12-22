@@ -65,7 +65,7 @@ def test_zakonczenie_kontroli_zostawia_wpis_w_dzienniku_i_jest_jednorazowe(
     drugi = klient.post("/kontrola/zakoncz", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "oznaczona jako zakończona" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersz = baza_ksiegowa.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona' ORDER BY id DESC LIMIT 1"
     ).fetchone()

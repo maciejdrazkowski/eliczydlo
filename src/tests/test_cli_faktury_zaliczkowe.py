@@ -121,7 +121,7 @@ def test_zaliczka_z_potwierdzeniem_9a_na_spolce_odmawia_przed_numerem(spolka, ca
     kod = main([
         "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
         "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
-        "--potwierdz-9a",
+        "--forma-zaplaty", "rachunek", "--potwierdz-9a",
     ])
     assert kod == 1
     assert "Potwierdzenie art. 9a ust. 3 ustawy o PIT dotyczy JDG" in capsys.readouterr().out

@@ -24,7 +24,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from eliczydlo.gui import dialogi
 
@@ -93,3 +93,23 @@ def test_statyczne_qmessagebox_nie_wisza_druga_dziura_zapadki(qapp, zapadka_okie
     # `.exec` (instancje) i statyczne to rozdzielone listy — statyczne
     # wywołania nie mieszają się do historii okien błędu domenowego.
     assert len(zapadka_okien_bledu) == 0
+
+
+def test_qinputdialog_i_qdialog_exec_nie_wisza_i_odmawiaja(qapp, zapadka_okien_bledu):
+    """Pytanie o treść (`QInputDialog.getText`, np. rozstrzygnięcie rozjazdu sald) i zwykły `QDialog.exec`
+    (np. potwierdzenie nieodwracalne) mają odmowę zamiast zagnieżdżonej pętli zdarzeń. Bez łatki ten
+    test wisi w biegu bezekranowym, więc czerwony jest przez zawis, nie przez asercję. Odmowa: `("", False)`,
+    `(0, False)` i `Rejected`; każde wywołanie trafia do `statyczne` z tytułem okna."""
+    tekst, zatwierdzono = QInputDialog.getText(None, "Uzasadnienie", "Podaj uzasadnienie")
+    assert (tekst, zatwierdzono) == ("", False)
+
+    liczba, ok = QInputDialog.getInt(None, "Rok", "Rok podatkowy:", 2026, 2000, 2100)
+    assert (liczba, ok) == (0, False)
+
+    okno = QDialog(None)
+    assert okno.exec() == QDialog.DialogCode.Rejected
+
+    metody = [w.metoda for w in zapadka_okien_bledu.statyczne]
+    assert metody == ["QInputDialog.getText", "QInputDialog.getInt", "QDialog.exec"]
+    assert zapadka_okien_bledu.statyczne[0].tytul == "Uzasadnienie"
+    assert zapadka_okien_bledu.statyczne[0].tekst == "Podaj uzasadnienie"

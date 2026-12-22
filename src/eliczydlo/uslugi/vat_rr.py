@@ -1253,7 +1253,7 @@ def rozlicz_korekte(
                 dane_po={"numer": str(numer_korekty), "rodzaj": "znosza_sie", "grupa": grupa_ids,
                          "data_przeplywu": data_przeplywu.isoformat()},
             )
-            eksport = eksportuj_po_zmianie(cfg, conn, data_przeplywu.year)
+            eksport_roku = eksportuj_po_zmianie(cfg, conn, data_przeplywu.year)
         return WynikRozliczeniaKorektyRR(
             korekta_id=korekta_id,
             numer=str(numer_korekty),
@@ -1264,7 +1264,7 @@ def rozlicz_korekte(
             okres_vat=data_przeplywu.strftime("%Y-%m"),
             rejestr_zakup_id=None,
             kpir_wpis_id=None,
-            eksport=eksport,
+            eksport=eksport_roku,
         )
     rolnik = _rolnik(conn, int(rolnik_id))
     zwrot_wzrasta = zmiana > 0

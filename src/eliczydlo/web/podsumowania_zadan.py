@@ -64,6 +64,10 @@ def _kontrahent_gus_sprawdz(wynik: dict[str, Any]) -> list[str]:
             f"REGON: {tekst(wynik.get('regon'))}",
             f"Adres: {tekst(wynik.get('adres'))}",
         ]
+    if wynik.get("zakonczona_dnia"):
+        linie.append(
+            f"DZIAŁALNOŚĆ ZAKOŃCZONA {tekst(wynik.get('zakonczona_dnia'))}: nic nie zapisano do cache kontrahentów."
+        )
     # Dane testowe nie trafiają do cache; użytkownik ma to przeczytać, nie domyślać się.
     if wynik.get("srodowisko") == "test":
         linie.append("DANE TESTOWE GUS: nic nie zapisano do cache kontrahentów.")
@@ -288,12 +292,27 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _faktura_sprzedazy_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
+    return [
+        f"Uzupełniono kurs KPiR faktury sprzedaży {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} "
+        f"(z NBP, tabela {tekst(wynik.get('tabela'))} z dnia {tekst(wynik.get('data_publikacji'))}).",
+        f"Netto w złotych dla KPiR: {tekst(wynik.get('netto_pln_kpir'))} zł.",
+        "Wpis do KPiR dopisuje „Dokończ księgowanie” w szczegółach faktury.",
+    ]
+
+
 def _faktura_zakup_zadekretuj(wynik: dict[str, Any]) -> list[str]:
     linie = [f"Zadekretowano: dekret {tekst(wynik.get('dekret_id'))}."]
-    if wynik.get("rejestr_vat_id") is not None:
-        linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
-    else:
-        linie.append("Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl).")
+    kurs = wynik.get("kurs")
+    if kurs is not None:
+        # Ten sam zapis co CLI: waluta, kurs z przecinkiem, tabela, dzień kursu i skąd jest kurs.
+        zrodlo = "z faktury" if kurs.get("zrodlo") == "faktura" else "z NBP dla dnia operacji"
+        linie.append(
+            f"Kurs {tekst(kurs.get('waluta'))} {tekst(kurs.get('kurs')).replace('.', ',')} "
+            f"(tabela {tekst(kurs.get('tabela'))}, dzień kursu {tekst(kurs.get('data_kursu'))}, {zrodlo})."
+        )
+    # Dekretacja zakupu zawsze zasila rejestr VAT: odmowa sprzedawcy testowego wraca wcześniej, jako odmowa.
+    linie.append(f"Zasilono rejestr VAT (zakup): id={tekst(wynik.get('rejestr_vat_id'))}.")
     return linie
 
 
@@ -403,6 +422,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
+    "faktura_sprzedazy_kurs_uzupelnij": _faktura_sprzedazy_kurs_uzupelnij,
     "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,

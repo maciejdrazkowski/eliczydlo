@@ -1495,6 +1495,7 @@ class EkranFakturyZakupu(QWidget):
         dialog = ZakupZagranicznyDialog(self._cfg, self._watek, parent=self)
         if dialog.exec() != ZakupZagranicznyDialog.DialogCode.Accepted:
             return
+        # Pusta data zapłaty bez „niezapłacona” odmawia w `accept()` dialogu, więc tu parametry są kompletne.
         parametry = dialog.parametry()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -2071,11 +2072,12 @@ class EkranFakturyZakupu(QWidget):
 
     def _pokaz_wynik_zadekretowania(self, wynik) -> None:
         tresc = f"Zadekretowano: dekret {wynik.dekret_id}."
-        if wynik.rejestr_vat_id is not None:
-            tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
-        else:
+        # Ten sam zapis co CLI i strona: kurs z tabelą i dniem, a rejestr VAT zakupu zawsze zasilony.
+        if wynik.kurs is not None:
+            zrodlo = "z faktury" if wynik.kurs.zrodlo == "faktura" else "z NBP dla dnia operacji"
             tresc += (
-                "\nRejestr VAT NIE zasilony — sprzedawca testowy "
-                "(api-test.ksef.mf.gov.pl)."
+                f"\nKurs {wynik.kurs.waluta} {str(wynik.kurs.kurs).replace('.', ',')} "
+                f"(tabela {wynik.kurs.tabela}, dzień kursu {wynik.kurs.data_kursu.isoformat()}, {zrodlo})."
             )
+        tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
         QMessageBox.information(self, "Zadekretowano", tresc)

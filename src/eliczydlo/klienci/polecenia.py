@@ -2624,6 +2624,25 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
+def zaplata_zakupu_zagranicznego(data_zaplaty: str, *, niezaplacona: bool) -> str:
+    """Data zapłaty faktury spoza KSeF z formularza albo "" przy jawnym znaczniku „niezapłacona”.
+
+    Pusta data bez znacznika i data razem ze znacznikiem to odmowa: od tego wyboru zależy dzień obowiązku
+    VAT (art. 19a ust. 1 i 8 ustawy o VAT), a program nie zgaduje. Zapis faktury i kurs VAT ze strony idą
+    tą samą kontrolą."""
+    zaplata = data_zaplaty.strip()
+    if zaplata and niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj albo datę zapłaty, albo „niezapłacona”, nie oba naraz.", kod="rejestr_vat.zakup_poza_ksef"
+        )
+    if not zaplata and not niezaplacona:
+        raise NieprawidloweDaneError(
+            "Podaj datę zapłaty albo zaznacz, że faktura jest niezapłacona (obowiązek VAT zależy od tej decyzji).",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return "" if niezaplacona else zaplata
+
+
 def uzupelnij_adres_dostawcy_zakupu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
 ) -> None:
@@ -3065,6 +3084,23 @@ def uzupelnij_kurs_zakupu(
         tabela_vat_reczna=tabela_vat,
         z_nbp=z_nbp,
         client=client,
+    )
+
+
+def uzupelnij_kurs_sprzedazy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    kontekst: Kontekst,
+    z_nbp: bool = False,
+    client: "httpx.Client | None" = None,
+) -> uslugi_kursy.WynikUzupelnieniaKursuSprzedazy:
+    """Kurs KPiR faktury sprzedaży w walucie wystawionej bez niego (usługa okresowa przed końcem okresu).
+    CLI `kurs uzupelnij --sprzedaz`, okno i strona (kolejka `faktura_sprzedazy_kurs_uzupelnij`) wołają tę
+    samą funkcję."""
+    return uslugi_kursy.uzupelnij_kurs_sprzedazy(
+        cfg, conn, faktura_id, kontekst=kontekst, z_nbp=z_nbp, client=client
     )
 
 
@@ -6524,7 +6560,7 @@ def ustaw_walute_rachunku(
     kontekst: Kontekst,
 ) -> None:
     """Waluta rachunku własnego, który jej nie ma (wyciąg CSV jej nie podaje). Okno, strona
-    i `bank rachunek ustaw-walute` wołają tę samą usługę; znanej waluty usługa nie zmienia."""
+    i `bank rachunek ustaw-walute` wołają tę samą usługę; znaną walutę usługa zmienia tylko przy rachunku bez pozycji i wyciągu."""
     del cfg
     uslugi_bank.ustaw_walute_rachunku(conn, rachunek_id, waluta, kontekst=kontekst)
 
@@ -8174,6 +8210,18 @@ def pobierz_propozycje_bankowe(
     return uslugi_bank.propozycje_wpisow(cfg, conn, okres=okres)
 
 
+def pobierz_pominiete_propozycje_bankowe(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str | None = None,
+    *,
+    kontekst: Kontekst,
+) -> tuple[bank_reguly.PominietaPozycja, ...]:
+    """Czysty odczyt pozycji, których propozycji nie ma przez rachunek bez złotych, z powodem
+    (`uslugi.bank.pominiete_propozycje_wpisow`)."""
+    return uslugi_bank.pominiete_propozycje_wpisow(cfg, conn, okres=okres)
+
+
 def pobierz_decyzje_propozycji_bankowe(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -8911,7 +8959,7 @@ def zapisz_remanent_poczatkowy(
 def pobierz_stan_zakonczenia(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> uslugi_zakonczenie.StanZakonczenia:
-    return uslugi_zakonczenie.stan_zakonczenia(cfg)
+    return uslugi_zakonczenie.stan_zakonczenia(cfg, conn)
 
 
 def zapisz_zakonczenie_dzialalnosci(
@@ -8938,9 +8986,20 @@ def zapisz_spis_zakonczenia(
 
 
 def pobierz_wykaz_zakonczenia(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
-) -> tuple[kpir_srodki_trwale.WierszWykazu, ...]:
-    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn)
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wyplacone_wspolnikom: str | None = None,
+) -> uslugi_zakonczenie.WykazZakonczenia:
+    """Kwota wypłaconych wspólnikom przychodzi tekstem z pola okna, strony albo CLI i jest zamieniana
+    tu, tak jak kwoty w pozostałych adapterach. Pusty tekst to brak kwoty."""
+    kwota = (
+        parsuj_kwote(wyplacone_wspolnikom)
+        if wyplacone_wspolnikom is not None and wyplacone_wspolnikom.strip()
+        else None
+    )
+    return uslugi_zakonczenie.wykaz_skladnikow(cfg, conn, wyplacone_wspolnikom=kwota)
 
 
 def pobierz_stan_przeksztalcenia(
@@ -9195,7 +9254,7 @@ def pobierz_remanenty_roku(
         blokada_koncowy=blokada_koncowy,
         brak_eksportu=brak_eksportu,
         miesieczne=tuple(
-            (miesiac, formatuj_kwote(Decimal(wartosc)))
+            (miesiac, formatuj_kwote(wartosc))
             for miesiac, wartosc in uslugi_kpir.zapisane_remanenty_miesieczne(conn, rok)
         ),
     )
@@ -13539,14 +13598,47 @@ def zapisz_zwolnienie_sme(
     panstwa_tekst: str,
     od_tekst: str,
     kontekst: Kontekst,
+    uprzednie_tekst: str = "",
 ) -> uslugi_sme.Zwolnienie:
-    """Zapisuje numer EX, państwa (kody po przecinku) i dzień obowiązywania (art. 113b ust. 4 pkt 1).
-    Okno, strona i CLI przekazują napisy; dzieli je i czyta ten adapter. Zwraca zapisany wpis, już znormalizowany."""
+    """Zapisuje numer EX, państwa (kody po przecinku), dzień obowiązywania (art. 113b ust. 4 pkt 1) i dzień uprzedniego
+    powiadomienia (ust. 16), jeśli podany. Okno, strona i CLI przekazują napisy; dzieli je i czyta ten adapter. Zwraca
+    zapisany wpis, już znormalizowany."""
     return uslugi_sme.zapisz_zwolnienie(
         conn,
         numer_ex=numer_ex,
         panstwa=[kod for kod in panstwa_tekst.split(",") if kod.strip()],
         od=_data_sme(od_tekst, "od"),
+        uprzednie_powiadomienie=None if not uprzednie_tekst.strip() else _data_sme(uprzednie_tekst, "uprzednie powiadomienie"),
+        kontekst=kontekst,
+    )
+
+
+def ustaw_uprzednie_powiadomienie_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_tekst: str,
+    kontekst: Kontekst,
+) -> uslugi_sme.Zwolnienie:
+    """Zapisuje dzień uprzedniego powiadomienia (art. 113b ust. 16) w bieżącym numerze EX. Dla starego profilu bez daty."""
+    return uslugi_sme.ustaw_uprzednie_powiadomienie(
+        conn, data=_data_sme(data_tekst, "uprzednie powiadomienie"), kontekst=kontekst
+    )
+
+
+def dezaktywuj_numer_ex_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    dzien_tekst: str,
+    podstawa: str,
+    kontekst: Kontekst,
+) -> uslugi_sme.Zwolnienie:
+    """Dezaktywacja numeru EX z dniem postanowienia naczelnika (art. 113b ust. 12). Okno, strona i CLI przekazują napisy."""
+    return uslugi_sme.dezaktywuj_numer_ex(
+        conn,
+        dzien=_data_sme(dzien_tekst, "dzień postanowienia"),
+        podstawa=podstawa,
         kontekst=kontekst,
     )
 
@@ -13611,6 +13703,31 @@ def zapisz_kurs_waluty_sme(
         dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
         kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
         zrodlo=zrodlo,
+        kontekst=kontekst,
+    )
+
+
+def popraw_kurs_euro_sme(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    dzien_kursu_tekst: str,
+    kurs_tekst: str,
+    zrodlo: str,
+    powod: str,
+    kontekst: Kontekst,
+) -> tuple[str, ...]:
+    """Koryguje błędnie wpisany kurs euro EBC roku `rok` z podanym powodem (trafia do dziennika). Zwraca numery
+    sprzedaży w złotych tego roku, które mogły dostać numer ze zwolnieniem przy starym kursie: CLI, okno i strona
+    ostrzegają o nich tak samo jak przy kursie waluty."""
+    return uslugi_sme.popraw_kurs_euro(
+        conn,
+        rok=rok,
+        dzien_kursu=_data_sme(dzien_kursu_tekst, "dzień kursu"),
+        kurs=uslugi_sme.kurs_z_tekstu(kurs_tekst),
+        zrodlo=zrodlo,
+        powod=powod,
         kontekst=kontekst,
     )
 

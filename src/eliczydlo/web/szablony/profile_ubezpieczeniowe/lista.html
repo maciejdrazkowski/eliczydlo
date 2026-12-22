@@ -158,6 +158,8 @@
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
     {% endcall %}
   </details>
+  {% endif %}
+  {% if ulgi_do_usuniecia %}
   <details class="sekcja">
     <summary>Usuń błędnie zapisaną ulgę</summary>
     <p class="przytlumiony">Usuwa wpis ulgi składkowej, np. drugi miesiąc wakacji składkowych w roku. Numer ulgi jest na liście poniżej.</p>
