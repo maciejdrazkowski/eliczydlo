@@ -971,9 +971,10 @@ def test_wynik_bez_kodowania_to_odmowa_z_informacja_ze_operacja_poszla(repo: Pat
 
 
 def test_kwota_wiersza_43_nie_trafia_do_logu_stderr_ani_dziennika(
-    repo: Path, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+    repo: Path, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import logging
+    import threading
 
     xml = repo / "biezace" / "2026" / "deklaracje"
     xml.mkdir(parents=True)
@@ -986,7 +987,7 @@ def test_kwota_wiersza_43_nie_trafia_do_logu_stderr_ani_dziennika(
             argumenty=(plik,),
             nazwane={"kwota_przychodu": KWOTA_POUFNA},
         )
-    # adapter został naprawdę wywołany (odmowa domenowa e-Deklaracji, nie odmowa wykonawcy)
+    # adapter został naprawdę wywołany; w tym procesie odmowa bierze się z blokady sieci z conftest, nie z e-Deklaracji
     assert naglowek["ok"] is False and naglowek["kod"] == KOD_WYJATEK
     zrzut = capfd.readouterr()
     assert KWOTA_POUFNA not in caplog.text
@@ -998,25 +999,55 @@ def test_kwota_wiersza_43_nie_trafia_do_logu_stderr_ani_dziennika(
         conn.close()
     assert KWOTA_POUFNA not in dziennik
 
-    wynik = _proces(
-        repo,
-        "zdalnie",
-        zadanie=kodek.do_json(
-            {
-                "op": "wykonaj",
-                "podmiot": NIP_TESTOWY,
-                "nazwa": "wyslij_zeznanie_testowo_edeklaracje",
-                "argumenty": [plik],
-                "nazwane": {"kwota_przychodu": KWOTA_POUFNA},
-                "command_id": str(uuid.uuid4()),
-                "wersja_kopii": _znacznik(repo),
-                "powod": "test",
-                "potwierdzenie": False,
-                **_zgodnosc(),
-            }
-        ).encode(),
-    )
-    assert KWOTA_POUFNA.encode() not in wynik.stderr
+    # Proces potomny nie ma blokady z conftest, więc jego HTTPS idzie przez proxy na lokalnym gnieździe.
+    # Proxy odrzuca CONNECT: test dowodzi, że adapter doszedł do sieci, a nic realnie nie wyszło do bramki MF.
+    gniazdo = socket.create_server(("127.0.0.1", 0))
+    gniazdo.settimeout(60)
+    odebrane: list[bytes] = []
+
+    def proxy_odrzuca() -> None:
+        try:
+            polaczenie, _ = gniazdo.accept()
+        except OSError:
+            return
+        with polaczenie:
+            odebrane.append(polaczenie.recv(65536))
+            polaczenie.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+
+    watek = threading.Thread(target=proxy_odrzuca, daemon=True)
+    watek.start()
+    adres_proxy = f"http://127.0.0.1:{gniazdo.getsockname()[1]}"
+    for nazwa in ("HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(nazwa, adres_proxy)
+    for nazwa in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(nazwa, raising=False)
+    try:
+        wynik = _proces(
+            repo,
+            "zdalnie",
+            zadanie=kodek.do_json(
+                {
+                    "op": "wykonaj",
+                    "podmiot": NIP_TESTOWY,
+                    "nazwa": "wyslij_zeznanie_testowo_edeklaracje",
+                    "argumenty": [plik],
+                    "nazwane": {"kwota_przychodu": KWOTA_POUFNA},
+                    "command_id": str(uuid.uuid4()),
+                    "wersja_kopii": _znacznik(repo),
+                    "powod": "test",
+                    "potwierdzenie": False,
+                    **_zgodnosc(),
+                }
+            ).encode(),
+        )
+    finally:
+        gniazdo.close()
+        watek.join(timeout=60)
+    assert wynik.returncode == 0, wynik.stderr
+    naglowek_procesu, _ = _naglowek_i_bajty(wynik.stdout)
+    assert naglowek_procesu["ok"] is False and naglowek_procesu["kod"] == KOD_WYJATEK
+    assert odebrane and b"CONNECT test-bramka.edeklaracje.gov.pl:443" in odebrane[0]
+    assert KWOTA_POUFNA.encode() not in wynik.stdout + wynik.stderr
 
 
 # --- config bez sekretów -------------------------------------------------------
