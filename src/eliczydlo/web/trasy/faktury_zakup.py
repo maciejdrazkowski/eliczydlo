@@ -245,6 +245,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_powrot": operacje.nowy_token(),
             "token_call_off_ustanie": operacje.nowy_token(),
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
+            "token_dowod_przemieszczenia": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -695,6 +696,40 @@ def anuluj_przemieszczenie(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/dowod")
+def dowod_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    data_otrzymania: str = Form(""),
+    dokument: str = Form(""),
+) -> Response:
+    """Dowód wywozu do WDT z przemieszczenia po numerze WEW: ta sama funkcja co `rejestr-vat przemieszczenie-dowod`
+    i okno. Bez dowodu JPK i VAT-UE za okres WDT nie wychodzą."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+
+        def wykonaj() -> dict[str, Any]:
+            try:
+                data = date.fromisoformat(data_otrzymania.strip())
+            except ValueError:
+                raise NieprawidloweDaneError(
+                    "Podaj datę otrzymania dowodu w postaci RRRR-MM-DD.", kod="rejestr_vat.przemieszczenie"
+                ) from None
+            zapisany = polecenia.zapisz_dowod_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dowód wywozu przemieszczenia {numer}"),
+                dowod=numer,
+                data_otrzymania=data,
+                dokument=dokument,
+            )
+            return {"wynik": f"Zapisano dowód wywozu do {zapisany}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "zapisz_dowod_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
 
 
 @router.get("/faktury-zakup/wylaczenia-otwarte")

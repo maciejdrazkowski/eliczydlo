@@ -118,6 +118,11 @@ def _wysylka(cfg, conn, **kwargs):
     return uslugi_rejestr_vat.zapisz_call_off(cfg, conn, kontekst=_kontekst(), **(domyslne | kwargs))
 
 
+def _dowod(conn, numer: str = "WEW/2027/0001", data: date = date(2027, 5, 10)) -> str:
+    """Dowód wywozu do WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Bez niego JPK i VAT-UE za okres WDT nie wychodzą."""
+    return rv_przemieszczenia.zapisz_dowod_wywozu(conn, dowod=numer, data_otrzymania=data, dokument="CMR 2027/05/0042")
+
+
 def _liczba(conn, tabela: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
 
@@ -142,6 +147,10 @@ def test_wdt_20000_zl_idzie_do_k21_w_jpk_i_do_vat_ue_grupa1(cfg_i_baza):
     assert wynik.podatek == Decimal("0")
     assert wynik.kwoty == {"k_21": Decimal("20000.00")}
     # Bez faktury obowiązek przypada 15. dnia następnego miesiąca (art. 20 ust. 1): WDT z 15.03 wpada w kwiecień.
+    # Bez dowodu wywozu WDT nie wykazuje się jako 0 %: JPK za okres odmawia (art. 42 ust. 1 pkt 2 ustawy o VAT).
+    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
+        dane.zbierz(conn, "2027-04")
+    _dowod(conn)
     jpk = dane.zbierz(conn, "2027-04")
     assert jpk.k_21 == Decimal("20000.00")
     assert [(w.dowod_sprzedazy, w.typ_dokumentu, dict(w.kwoty)) for w in jpk.sprzedaz] == [
@@ -1030,9 +1039,50 @@ def test_rozliczenie_call_off_sprawdza_status_na_dzien_konwersji(tmp_path):
 # wysyłka 15 000,00 zł, termin 10.01.2028, WDT 11.01.2028 (okres 2028-02); powrót 4 000,00 zł z 15.08.2027.
 
 
+def test_wdt_bez_dowodu_wywozu_blokuje_jpk_i_vat_ue_tylko_za_swoj_okres(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)  # WEW/2027/0001, 20 000 zł, obowiązek 15.04.2027, okres 2027-04
+    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
+        dane.zbierz(conn, "2027-04")
+    with pytest.raises(NieprawidloweDaneError, match="WEW/2027/0001 nie ma dowodu wywozu"):
+        vat_dane.zbierz(conn, "2027-04")
+    # Okres bez tej WDT nie jest blokowany.
+    assert dane.zbierz(conn, "2027-05").k_21 == Decimal("0")
+
+
+def test_dowod_wywozu_otwiera_okres_i_zapisuje_sie_w_wierszu(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    assert rv_przemieszczenia.zapisz_dowod_wywozu(
+        conn, dowod="WEW/2027/0001", data_otrzymania=date(2027, 5, 10), dokument="CMR 2027/05/0042"
+    ) == "WEW/2027/0001"
+    assert conn.execute(
+        "SELECT dowod_wywozu_data, dowod_wywozu_dokument FROM rejestr_vat_przemieszczenie"
+    ).fetchone() == ("2027-05-10", "CMR 2027/05/0042")
+    assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
+
+
+def test_dowod_wywozu_odmawia_nieistniejacego_drugiego_pustego_i_anulowanego(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _wdt(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma przemieszczenia WEW/2027/0009"):
+        _dowod(conn, "WEW/2027/0009")
+    with pytest.raises(NieprawidloweDaneError, match="Podaj dokument"):
+        rv_przemieszczenia.zapisz_dowod_wywozu(
+            conn, dowod="WEW/2027/0001", data_otrzymania=date(2027, 5, 10), dokument="   "
+        )
+    _dowod(conn)
+    with pytest.raises(NieprawidloweDaneError, match="jest już wpisany z dnia 2027-05-10"):
+        _dowod(conn)
+    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    with pytest.raises(NieprawidloweDaneError, match="jest anulowane"):
+        _dowod(conn)
+
+
 def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)  # WEW/2027/0001, 20 000 zł
+    _dowod(conn)
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
     numer = uslugi_rejestr_vat.anuluj_przemieszczenie(
@@ -1050,6 +1100,8 @@ def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
     _wdt(cfg, conn)  # to samo polecenie dwa razy: 20 000 + 20 000 = 40 000 zł
+    _dowod(conn, "WEW/2027/0001")
+    _dowod(conn, "WEW/2027/0002")
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("40000.00")
 
     uslugi_rejestr_vat.anuluj_przemieszczenie(
@@ -1062,6 +1114,7 @@ def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza
 def test_anulowanie_bez_powodu_i_drugi_raz_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
+    _dowod(conn)
     with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
         uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
@@ -1203,6 +1256,7 @@ def test_ustanie_wylaczenia_to_wdt_z_obowiazkiem_w_dniu_ustania(cfg_i_baza):
         ("wylaczenie", "2027-02", "art. 13 ust. 4 pkt 6", None, None),
         ("wdt", "2027-03", "art. 13 ust. 5", 1, "5000.00"),
     ]
+    _dowod(conn, "WEW/2027/0002")
     assert dane.zbierz(conn, "2027-03").k_21 == Decimal("5000.00")
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("0")
     assert uslugi_rejestr_vat.otwarte_wylaczenia(conn) == "Brak otwartych wyłączeń z art. 13 ust. 4."

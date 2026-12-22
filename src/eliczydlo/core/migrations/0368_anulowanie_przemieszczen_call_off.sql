@@ -119,4 +119,11 @@ BEGIN
      WHERE rowid = NEW.rowid;
 END;
 
+-- Dowód wywozu do WDT z przemieszczenia (art. 42 ust. 1 pkt 2 i ust. 14 ustawy o VAT). Wpisuje się po fakcie, a bez
+-- niego JPK i VAT-UE za okres WDT nie wychodzą. NULL dla wszystkich rodzajów poza WDT i dla WDT bez dowodu.
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN dowod_wywozu_data TEXT
+    CHECK (dowod_wywozu_data IS NULL OR length(dowod_wywozu_data) = 10);
+ALTER TABLE rejestr_vat_przemieszczenie ADD COLUMN dowod_wywozu_dokument TEXT
+    CHECK (dowod_wywozu_dokument IS NULL OR length(trim(dowod_wywozu_dokument)) > 0);
+
 COMMIT;

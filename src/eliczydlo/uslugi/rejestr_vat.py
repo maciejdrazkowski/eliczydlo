@@ -640,6 +640,20 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowo
     return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
 
 
+def zapisz_dowod_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_otrzymania: date, dokument: str
+) -> str:
+    """Wpisuje dowód wywozu do WDT z przemieszczenia po numerze `WEW/RRRR/NNNN` (art. 42 ust. 14 ustawy o VAT).
+    Bez dowodu JPK i VAT-UE za okres WDT nie wychodzą. Ta sama funkcja co `rejestr-vat przemieszczenie-dowod`,
+    okno i strona. Zwraca numer WEW."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            numer = rv_przemieszczenia.zapisz_dowod_wywozu(
+                conn, dowod=dowod, data_otrzymania=data_otrzymania, dokument=dokument
+            )
+    return numer
+
+
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
     """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
     Ta sama funkcja co `rejestr-vat call-off anuluj`."""

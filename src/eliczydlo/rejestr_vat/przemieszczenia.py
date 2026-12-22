@@ -829,6 +829,12 @@ def zaleglosci(conn: sqlite3.Connection, okres: str) -> tuple[WierszCallOff, ...
 
 
 def sprawdz_zaleglosci(conn: sqlite3.Connection, okres: str) -> None:
+    """Bramka JPK i VAT-UE za `okres`: otwarte wysyłki call-off i WDT z przemieszczenia bez dowodu wywozu."""
+    _sprawdz_call_off(conn, okres)
+    _sprawdz_dowody_wywozu(conn, okres)
+
+
+def _sprawdz_call_off(conn: sqlite3.Connection, okres: str) -> None:
     zalegle = zaleglosci(conn, okres)
     if not zalegle:
         return
@@ -840,6 +846,54 @@ def sprawdz_zaleglosci(conn: sqlite3.Connection, okres: str) -> None:
         f"Za {okres} nie można złożyć JPK ani VAT-UE: {opis}. Zamknij wysyłkę: `rejestr-vat call-off powrot`, "
         "`rejestr-vat call-off ustanie` albo `rejestr-vat call-off rozlicz --id N` (po terminie).",
         kod="rejestr_vat.call_off_zaleglosc",
+    )
+
+
+def zapisz_dowod_wywozu(conn: sqlite3.Connection, *, dowod: str, data_otrzymania: date, dokument: str) -> str:
+    """Wpisuje dowód wywozu do WDT z przemieszczenia po numerze WEW (art. 42 ust. 1 pkt 2 i ust. 14 ustawy o VAT).
+    Dowód przyjmuje się też po terminie deklaracji: wtedy poprawia się okres obowiązku (art. 42 ust. 12a).
+    Wpis anulowany i inne rodzaje niż WDT nie mają dowodu wywozu. Zwraca numer WEW."""
+    numer = dowod.strip()
+    wiersz = conn.execute(
+        "SELECT rodzaj, anulowany_powod, dowod_wywozu_data FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?",
+        (numer,),
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Nie ma przemieszczenia {numer}.")
+    rodzaj, anulowany, wpisany = wiersz
+    if anulowany is not None:
+        raise _odmowa(f"Przemieszczenie {numer} jest anulowane, do anulowanego wpisu dowodu nie wpisuje się.")
+    if rodzaj != "wdt":
+        raise _odmowa(f"Dowód wywozu dotyczy WDT z art. 13 ust. 3, a {numer} to {rodzaj}. Ten rodzaj go nie wymaga.")
+    if wpisany is not None:
+        raise _odmowa(f"Dowód wywozu do {numer} jest już wpisany z dnia {wpisany}.")
+    tekst = dokument.strip()
+    if not tekst:
+        raise _odmowa("Podaj dokument dowodu wywozu, np. numer CMR, MRN albo potwierdzenie.")
+    conn.execute(
+        "UPDATE rejestr_vat_przemieszczenie SET dowod_wywozu_data = ?, dowod_wywozu_dokument = ? WHERE dowod_sprzedazy = ?",
+        (data_otrzymania.isoformat(), tekst, numer),
+    )
+    return numer
+
+
+def _sprawdz_dowody_wywozu(conn: sqlite3.Connection, okres: str) -> None:
+    """Za `okres` nie wychodzą JPK ani VAT-UE, dopóki WDT z przemieszczenia tego okresu nie ma dowodu wywozu.
+    Bez dowodu program nie wykaże 0 % (art. 42 ust. 1 pkt 2), a stawki krajowej dla przemieszczeń nie ma."""
+    bez_dowodu = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_przemieszczenie "
+        "WHERE rodzaj = 'wdt' AND okres = ? AND anulowany_powod IS NULL AND dowod_wywozu_data IS NULL ORDER BY id",
+        (okres,),
+    ).fetchall()
+    if not bez_dowodu:
+        return
+    numery = ", ".join(r[0] for r in bez_dowodu)
+    raise NieprawidloweDaneError(
+        f"Za {okres} nie można złożyć JPK ani VAT-UE: WDT {numery} nie ma dowodu wywozu. Bez dowodu nie wykazuje się "
+        "stawki 0 % (art. 42 ust. 1 pkt 2 ustawy o VAT). Wpisz dowód: `rejestr-vat przemieszczenie-dowod --numer N "
+        "--data-otrzymania RRRR-MM-DD --dokument TEKST`. Gdy dowodu nie będzie, `rejestr-vat przemieszczenie-anuluj` "
+        "zdejmuje wpis z JPK i VAT-UE. Stawki krajowej dla przemieszczeń program nie wykazuje.",
+        kod="rejestr_vat.przemieszczenie_dowod_wywozu",
     )
 
 

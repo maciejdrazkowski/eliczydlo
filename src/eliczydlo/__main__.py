@@ -9556,6 +9556,40 @@ def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> i
     return 0
 
 
+def _polecenie_rejestr_vat_przemieszczenie_dowod(args: argparse.Namespace) -> int:
+    """`rejestr-vat przemieszczenie-dowod`: dowód wywozu do WDT z przemieszczenia po numerze WEW.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.zapisz_dowod_przemieszczenia`)."""
+    from datetime import date
+
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    try:
+        data = date.fromisoformat(args.data_otrzymania)
+    except ValueError:
+        print("BŁĄD: Podaj datę otrzymania dowodu w postaci RRRR-MM-DD.")
+        return 1
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        numer = polecenia.zapisz_dowod_przemieszczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie-dowod"),
+            dowod=args.dowod,
+            data_otrzymania=data,
+            dokument=args.dokument,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Zapisano dowód wywozu do {numer}: {args.dokument.strip()}, otrzymany {data.isoformat()}.")
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat przemieszczenie`: własny towar przemieszczony do/z innego państwa UE bez faktury.
     Ta sama funkcja co okno i strona (`uslugi.rejestr_vat.zapisz_przemieszczenie`)."""
@@ -20931,6 +20965,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="numer przemieszczenia z komunikatu `rejestr-vat przemieszczenie`, np. WEW/2027/0001",
     )
     przemieszczenie_anuluj_parser.add_argument("--powod", required=True, help="dlaczego przemieszczenie jest błędne")
+    przemieszczenie_dowod_parser = rejestr_vat_sub.add_parser(
+        "przemieszczenie-dowod",
+        help="dowód wywozu do WDT z przemieszczenia: bez niego JPK i VAT-UE za okres WDT nie wychodzą",
+    )
+    przemieszczenie_dowod_parser.add_argument(
+        "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",
+        help="numer WDT z komunikatu `rejestr-vat przemieszczenie`, np. WEW/2027/0001",
+    )
+    przemieszczenie_dowod_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
+    przemieszczenie_dowod_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -24289,6 +24333,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
             return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
+        if args.rejestr_vat_polecenie == "przemieszczenie-dowod":
+            return _polecenie_rejestr_vat_przemieszczenie_dowod(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":
