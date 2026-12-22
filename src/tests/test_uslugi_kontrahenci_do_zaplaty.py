@@ -116,6 +116,8 @@ def test_faktura_bez_nip_nie_ma_obowiazku_sprawdzenia_rachunku(conn):
     # Import usług bez NIP sprzedawcy: 20 000 zł jest powyżej progu, ale rachunku nie ma czego sprawdzić w wykazie MF.
     # Lista zostaje bez obowiązku sprawdzenia, a oznaczenie mówi, dlaczego.
     _faktura_spoza_ksef(conn, numer="FV OBOWIAZEK", brutto="20000.00")
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = NULL WHERE numer_faktury = 'FV OBOWIAZEK'")
+    conn.commit()
 
     assert uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn) == []
     pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
@@ -150,6 +152,7 @@ def test_data_zaplaty_na_fakturze_bez_nip_znaczy_zaplate(conn):
     # tak samo poniżej i powyżej progu: nie ma przelewu do zrobienia i nie ma czego orzekać.
     _faktura_spoza_ksef(conn, numer="FV ZAPL-MALA", brutto="2000.00")
     _faktura_spoza_ksef(conn, numer="FV ZAPL-DUZA", brutto="20000.00")
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = NULL WHERE numer_faktury LIKE 'FV ZAPL-%'")
     conn.execute("UPDATE faktura_zakupu SET data_zaplaty = '2026-12-01' WHERE numer_faktury LIKE 'FV ZAPL-%'")
     conn.commit()
 
