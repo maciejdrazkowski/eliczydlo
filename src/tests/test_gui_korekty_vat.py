@@ -78,6 +78,8 @@ def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomos
     panel._pojazd_faktura.setText(str(faktura))
     panel._pojazd_numer.setText("WA00001")
     panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(50))
+    # Rodzaj wiersza nie ma wartości startowej (program nie zgaduje nabycia od wydatku), więc test go wybiera.
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
     panel._przycisk_pojazd.click()
     qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
 
