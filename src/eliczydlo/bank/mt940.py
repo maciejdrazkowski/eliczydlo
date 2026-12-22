@@ -72,6 +72,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
@@ -127,6 +128,35 @@ def _dekoduj(zawartosc: bytes | str) -> str:
 def _data_iso(rrmmdd: str) -> str:
     rr, mm, dd = rrmmdd[0:2], rrmmdd[2:4], rrmmdd[4:6]
     return f"{2000 + int(rr):04d}-{mm}-{dd}"
+
+
+def _data_dnia(rrmmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data waluty z pola :61: (RRMMDD). Dzień, którego nie ma w kalendarzu (30.02), to błąd pliku."""
+    try:
+        return date(2000 + int(rrmmdd[0:2]), int(rrmmdd[2:4]), int(rrmmdd[4:6]))
+    except ValueError as exc:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data {rrmmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        ) from exc
+
+
+def _data_ksiegowania(data_waluty: date, mmdd: str, nr_linii: int, tresc_linii: str) -> date:
+    """Data księgowania z pola :61: to MMDD bez roku. Rok bierze się z daty waluty: spośród
+    roku poprzedniego, bieżącego i następnego wybiera ten, przy którym data leży najbliżej
+    waluty. Dzięki temu księgowanie 31.12 przy walucie 02.01 wypada w poprzednim roku."""
+    kandydaci: list[date] = []
+    for rok in (data_waluty.year - 1, data_waluty.year, data_waluty.year + 1):
+        try:
+            kandydaci.append(date(rok, int(mmdd[0:2]), int(mmdd[2:4])))
+        except ValueError:
+            continue
+    if not kandydaci:
+        raise NieprawidloweDaneError(
+            f"Nieistniejąca data księgowania {mmdd!r} w linii {nr_linii}: {tresc_linii!r}",
+            kod="bank.mt940_parsing",
+        )
+    return min(kandydaci, key=lambda dzien: abs(dzien - data_waluty))
 
 
 def _kwota(tekst: str) -> Decimal:
@@ -301,18 +331,19 @@ class _ParserMT940:
         kwota = znak * _kwota(m.group("kwota"))
         self._saldo_biezace = self._saldo_biezace + kwota
 
-        rok_miesiac_dzien = m.group("data_waluty")
+        data_waluty = _data_dnia(m.group("data_waluty"), nr_linii, tresc_linii)
         data_ksiegowania = None
         if m.group("data_ksiegowania"):
-            # pole 2 (61:) to MMDD, ten sam rok co data waluty — SWIFT nie
-            # przewiduje osobnego roku dla daty księgowania.
-            data_ksiegowania = _data_iso(rok_miesiac_dzien[0:2] + m.group("data_ksiegowania"))
+            # SWIFT nie przewiduje roku dla daty księgowania (MMDD), więc rok wynika z daty waluty.
+            data_ksiegowania = _data_ksiegowania(
+                data_waluty, m.group("data_ksiegowania"), nr_linii, tresc_linii
+            ).isoformat()
 
         referencja = (m.group("referencja") or "").strip() or None
         self._pozycje.append(
             PozycjaWyciagu(
                 rachunek_wlasny=self._rachunek,
-                data_waluty=_data_iso(rok_miesiac_dzien),
+                data_waluty=data_waluty.isoformat(),
                 data_ksiegowania=data_ksiegowania,
                 kwota=kwota,
                 saldo_po=self._saldo_biezace,
