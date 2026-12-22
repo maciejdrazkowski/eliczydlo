@@ -943,6 +943,40 @@ def test_wpis_przeksztalcenia_1_stycznia_nastepnego_roku_nie_liczy_stycznia(tmp_
     assert r.roznica == Decimal("-432.54")
 
 
+@pytest.mark.parametrize(
+    ("wpis", "data_zakonczenia"), [(date(2027, 7, 1), None), (None, date(2027, 6, 30))]
+)
+def test_koniec_dzialalnosci_w_nastepnym_roku_nie_blokuje_rozliczenia(tmp_path, wpis, data_zakonczenia):
+    """Działalność kończy się 30.06.2027 (z wpisu albo z configu), a rozliczany jest cały rok 2026 z remanentem 31.12.
+    To nie jest rozjazd dat. Ręcznie: luty 2026 – styczeń 2027 to 12 × 432,54 = 5 190,48 zł składek, minimum
+    roczne 12 × 432,54 = 5 190,48 zł, różnica 0."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+    if wpis is not None:
+        _wpis_przeksztalcenia(conn, wpis)
+    try:
+        r = skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-01",
+            dzis=PO_KONCU_OKRESU,
+            data_zakonczenia=data_zakonczenia,
+        )
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 12
+    assert r.suma_skladek_naleznych == Decimal("5190.48")
+    assert r.skladka_roczna == Decimal("5190.48")
+    assert r.roznica == Decimal("0")
+
+
 def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):
     """Rozbieżność w wydruku cytuje oba przepisy: art. 81 ust. 2b (rok kalendarzowy) i art. 79a ust. 1 pkt 2
     (rok składkowy). Ani jeden nie jest „poradnikiem”.

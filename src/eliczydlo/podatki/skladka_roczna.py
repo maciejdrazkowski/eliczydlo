@@ -558,7 +558,9 @@ def _zgodnosc_konca_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: d
     """Koniec działalności w roku dochodu jest jeden. Źródła: remanent końcowy (PIT, odliczenie składek społecznych,
     a z wpisem przekształcenia dzień wpisu minus 1), wpis przekształcenia i `data_zakonczenia` z configu. Gdy się
     różnią, rozliczenie liczy składki do innego miesiąca niż odliczenie, więc program odmawia i podaje obie daty.
-    Bez wpisu i bez configu koniec to 31.12; remanent przed 31.12 bez daty końca to odmowa, a nie zgadywanie."""
+    Bez wpisu i bez configu koniec to 31.12; remanent przed 31.12 bez daty końca to odmowa, a nie zgadywanie.
+    Koniec w późniejszym roku nie skraca roku dochodu, więc dla niego też liczy się grudzień. Porównuje się
+    miesiące, bo miesiącami liczą się składki i odliczenie."""
     try:
         koniec_remanentu = zamkniecie_roku.ostatni_dzien_jdg(conn, rok)
         koniec_zrodla = zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
@@ -575,7 +577,7 @@ def _zgodnosc_konca_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: d
             "w config.toml.",
             kod="podatki.rozliczenie_niemozliwe",
         )
-    if koniec_zrodla == koniec_remanentu:
+    if min(koniec_zrodla, date(rok, 12, 31)).strftime("%Y-%m") == koniec_remanentu.strftime("%Y-%m"):
         return
     zrodlo = "w configu" if data_zakonczenia is not None else "z wpisu przekształcenia"
     raise PodatkiError(
