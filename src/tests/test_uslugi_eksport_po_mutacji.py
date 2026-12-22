@@ -240,6 +240,7 @@ def test_zaksieguj_przychod_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_pat
         opis="Test przychodu",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
         kontekst=kontekst,
     )
 
@@ -264,6 +265,7 @@ def test_zamknij_miesiac_i_eksportuj_zmienia_plik_eksportu(cfg, conn, tmp_path, 
         opis="Test przychodu",
         kwota_netto=Decimal("1000.00"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
         kontekst=kontekst,
     )
 

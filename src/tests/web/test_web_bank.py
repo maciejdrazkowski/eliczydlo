@@ -488,6 +488,8 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
 def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from eliczydlo.podatki import wplaty
 
+    # Program nie przelicza kwot, więc zatwierdzenie odmawia przelewu z rachunku nie w PLN. Rachunek PL0 jest w PLN.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -663,6 +665,16 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
 
 
+@pokrywa_mutacje("dodaj_regule_bankowa")
+def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
+    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
+    pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
+    assert pierwsza.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
+
+
 @pokrywa_mutacje("usun_regule_bankowa")
 def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Nieznane id reguły odmawia bez zapisu. Gdy reguła o tym id powstanie, ten sam token ją usuwa."""
@@ -690,6 +702,7 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
     wpłaty za pusty okres i nie zgaduje."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -722,6 +735,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     from eliczydlo.podatki import wplaty
 
     bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-314.96"),
@@ -763,6 +777,7 @@ def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient,
     a cofnięcie usuwa wpłatę utworzoną przez zatwierdzenie i zwraca pozycję do propozycji."""
     from eliczydlo.podatki import wplaty
 
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),

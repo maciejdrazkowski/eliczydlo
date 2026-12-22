@@ -62,6 +62,9 @@ class WierszFaktury:
     #: `uslugi.faktury.wiersze_roku_z_brakami`, czyli warstwa,
     #: której wolno sklejać oba obszary.
     braki_ksiegowania: str = ""
+    #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
+    #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
+    oznaczenia_brak: bool = False
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -85,6 +88,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             status_opis=_opis_statusu(w["status"]),
             nr_ksef=w["nr_ksef"],
             sciezka_pdf=w["sciezka_pdf"],
+            oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
         )
         for w in wiersze
     )
@@ -143,6 +147,15 @@ class SzkicDoWznowienia:
     usluga_budowlana: bool
     vat_ue_posrednik: bool
     faktura_do_paragonu: bool
+    #: Pola niżej to `None` także dla szkicu sprzed migracji 0336, który ich nie zapisywał.
+    miejsce_wystawienia: str | None
+    #: ISO `RRRR-MM-DD`.
+    termin_platnosci: str | None
+    #: „tak” albo „nie”, zapisane z formularza.
+    nabywca_rozlicza_podatek: str | None
+    vat_ue_ostatni: str | None
+    zwolnienie_sme_kraj: str | None
+    tryb_wystawienia: str | None
 
 
 def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia | None:
@@ -157,8 +170,9 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
         "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, data_wystawienia, data_sprzedazy, waluta, "
-        "nabywca_kod_kraju, "
-        "nabywca_rodzaj_id, usluga_budowlana, vat_ue_posrednik, faktura_do_paragonu "
+        "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, vat_ue_posrednik, faktura_do_paragonu, "
+        "miejsce_wystawienia, termin_platnosci, nabywca_rozlicza_podatek, vat_ue_ostatni, "
+        "zwolnienie_sme_kraj, tryb_wystawienia "
         "FROM faktura_sprzedazy WHERE id = ?",
         (szkic.id,),
     ).fetchone()
@@ -207,4 +221,10 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
         vat_ue_posrednik=bool(naglowek["vat_ue_posrednik"]),
         faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
+        miejsce_wystawienia=naglowek["miejsce_wystawienia"],
+        termin_platnosci=naglowek["termin_platnosci"],
+        nabywca_rozlicza_podatek=naglowek["nabywca_rozlicza_podatek"],
+        vat_ue_ostatni=naglowek["vat_ue_ostatni"],
+        zwolnienie_sme_kraj=naglowek["zwolnienie_sme_kraj"],
+        tryb_wystawienia=naglowek["tryb_wystawienia"],
     )

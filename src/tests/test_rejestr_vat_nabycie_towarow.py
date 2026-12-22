@@ -10,6 +10,8 @@ sprawdza), NIP testowy z conftest.
 
 from __future__ import annotations
 
+import json
+
 import shutil
 from datetime import date, datetime
 from decimal import Decimal
@@ -17,7 +19,7 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, VatUeError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -528,6 +530,19 @@ def test_stawka_podana_dwa_razy_albo_wcale_odmawia(cfg_i_baza):
             conn, faktura_sprzedazy_id=faktura, stawka_vat="23", stawki_pozycji={poz[0]: "23"}
         )
     assert oba.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
+    assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+
+def test_brak_stawki_krajowej_mowi_co_wpisac_i_nic_nie_zapisuje(cfg_i_baza):
+    # Pusty wybór w oknie i na stronie przechodzi do usługi bez stawki. Komunikat ma mówić, czego brakuje,
+    # a nie to, że podano dwa wejścia naraz.
+    _cfg, conn = cfg_i_baza
+    faktura = _wdt_wrzesien(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura)
+    assert blad.value.kod == "rejestr_vat.stawka_krajowa_wejscie"
+    assert "Brak stawki krajowej" in str(blad.value)
+    assert "nie oba naraz" not in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
@@ -1062,6 +1077,32 @@ def test_usluga_np_ii_z_wdt_bez_dowodu_zostaje_w_vat_ue(cfg_i_baza):
     }
 
 
+def test_wnt_z_numerem_dluzszym_niz_12_znakow_odmawia_zapisu(cfg_i_baza):
+    # DE z trzema nadmiarowymi cyframi: 15 znaków bez prefiksu, a XSD TNrVatUE przyjmuje 12.
+    _cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn, nr_vat="DE123456789012345")
+    assert blad.value.kod == "rejestr_vat.nabycie_wnt_nr"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
+def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_baza):
+    # Wiersz z numerem spoza XSD (np. sprzed kontroli): VAT-UE odmawia z id, a po usunięciu okres jest pusty.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET nr_kontrahenta = '123456789012345'")
+    conn.commit()
+    with pytest.raises(VatUeError) as blad:
+        vat_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "vat_ue.wnt_zly_numer"
+    assert "id=1" in str(blad.value)
+    assert "rejestr-vat nabycie-usun --id 1" in str(blad.value)
+
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
+
+
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
     # Zlecenie: WDT z dowodami w terminie, lipiec 10 000 zł, sierpień 20 000 zł, wrzesień 30 000 zł.
     # Dowody 10.08, 10.09 i 10.10 są przed terminem pliku za dany miesiąc (25.08 i 25.09, a za wrzesień 26.10,
@@ -1109,3 +1150,106 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
         "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
     )
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
+def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:
+    """Wpisy dziennika jednej operacji, od najstarszego: (dane_przed, dane_po) jako słowniki."""
+    return [
+        (None if przed is None else json.loads(przed), None if po is None else json.loads(po))
+        for przed, po in conn.execute(
+            "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = ? ORDER BY id", (operacja,)
+        ).fetchall()
+    ]
+
+
+def test_wnt_zostawia_wpis_dziennika_z_kwota_i_vat(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+
+    # 1000 EUR x 4,30 = 4300,00 zł netto; 23 % = 989,00 zł VAT (liczone ręcznie).
+    uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-FV/2026/77",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="EUR",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="pelne",
+        kurs="4.30",
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_zapisane")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert przed is None
+    assert po["rodzaj"] == "WNT"
+    assert Decimal(po["netto_pln"]) == Decimal("4300.00")
+    assert Decimal(po["podatek_pln"]) == Decimal("989.00")
+
+
+def test_zmiana_odliczenia_zapisuje_wartosc_przed_i_po(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    wynik = uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-FV/2026/78",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="EUR",
+        kwota="1000",
+        stawka_vat="23",
+        odliczenie="brak",
+        kurs="4.30",
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+    uslugi_towary_ue.ustaw_odliczenie(conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, odliczenie="pelne")
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_odliczenie")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert przed["prawo_do_odliczenia"] == "brak"
+    assert przed["vat_do_odliczenia_pln"] is None
+    assert po["prawo_do_odliczenia"] == "pelne"
+    assert Decimal(po["vat_do_odliczenia_pln"]) == Decimal("989.00")
+
+
+def test_stawka_krajowa_nadpisana_zostawia_poprzednia_wartosc(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
+
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="5")
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_stawka_krajowa")
+    assert len(wpisy) == 2
+    assert wpisy[0][0] is None
+    assert wpisy[0][1]["stawka_vat"] == "23"
+    assert wpisy[1][0]["stawka_vat"] == "23"
+    assert wpisy[1][1]["stawka_vat"] == "5"
+
+
+def test_dowod_wywozu_zapisuje_wpis_dziennika(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
+    )
+
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_dowod_zapisany")
+    assert len(wpisy) == 1
+    assert wpisy[0][1] == {
+        "faktura_sprzedazy_id": faktura,
+        "rodzaj": "WDT",
+        "data_otrzymania": "2026-10-26",
+        "dokument": "CMR 17/2026",
+    }

@@ -158,6 +158,32 @@ def test_polowa_grosza_zaokragla_w_gore_nie_do_parzystej():
     assert wezwanie.rekompensata_zl(Decimal("70"), Decimal("4.3215")) == Decimal("302.51")
 
 
+def test_termin_w_sobote_przesuwa_wymagalnosc_na_poniedzialek_plus_jeden():
+    """Art. 115 KC: termin 30.05.2026 (sobota) upływa w poniedziałek 1.06, więc opóźnienie zaczyna się 2.06.
+    Odsetki, bramka „przed terminem” i kurs liczą się od tej samej daty, nie od surowego terminu."""
+    assert wezwanie.wymagalnosc(date(2026, 5, 30)) == date(2026, 6, 2)
+    assert wezwanie.wymagalnosc(date(2026, 5, 29)) == date(2026, 5, 30)
+
+
+def test_termin_w_swieto_przesuwa_wymagalnosc_za_weekend():
+    # 1.05.2026 to piątek, dzień ustawowo wolny od pracy. Termin upływa w poniedziałek 4.05 (pierwszy dzień
+    # roboczy po nim), więc opóźnienie zaczyna się we wtorek 5.05.
+    assert wezwanie.wymagalnosc(date(2026, 5, 1)) == date(2026, 5, 5)
+
+
+def test_odsetki_od_sobotniego_terminu_nie_zaczynaja_sie_dzien_wczesniej():
+    # Bez przesunięcia wymagalność to 31.05, więc naliczenie 1.06 dawałoby dwa dni odsetek za dużo.
+    with pytest.raises(ValueError, match="2026-06-02"):
+        wezwanie.odsetki_handlowe(Decimal("1000.00"), date(2026, 5, 30), date(2026, 6, 1))
+
+
+def test_kurs_wezwania_dla_sobotniego_terminu_z_maja_to_ostatni_dzien_roboczy_maja():
+    # Wymagalność 2.06.2026 to czerwiec, więc kurs pochodzi z ostatniego dnia roboczego maja: 31.05 to niedziela,
+    # 30.05 sobota, czyli 29.05 (piątek). Bez przesunięcia wybrano by kwiecień (30.04).
+    assert wezwanie.dzien_kursu_wezwania(date(2026, 5, 30)) == date(2026, 5, 29)
+    assert wezwanie.dzien_pobrania_kursu(date(2026, 5, 30)) == date(2026, 6, 1)
+
+
 def test_dzien_pobrania_kursu_to_pierwszy_dzien_miesiaca_wymagalnosci():
     """Moduł kursów NBP bierze kurs z ostatniego dnia roboczego
     poprzedzającego podany dzień, więc 1. miesiąca wymagalności daje

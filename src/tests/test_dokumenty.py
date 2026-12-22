@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.bledy import DuplikatDokumentuError
+from eliczydlo.bledy import DokumentyError, DuplikatDokumentuError
 from eliczydlo.dokumenty import model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 
@@ -81,14 +81,14 @@ def test_ten_sam_numer_ksef_to_odmowa_mimo_innych_bajtow(conn, tmp_path):
     Ponowne pobranie tej samej faktury, choćby z inną białą znakową
     otoczką XML-a, jest tym samym dokumentem."""
     _zarejestruj(
-        conn, _plik(tmp_path, "a.xml", b"<F/>"), nr_ksef="1111111111-20260827-AB-01"
+        conn, _plik(tmp_path, "a.xml", b"<F/>"), nr_ksef="1111111111-20260827-AB12CD-34EF56-0A"
     )
 
-    with pytest.raises(DuplikatDokumentuError, match="1111111111-20260827-AB-01"):
+    with pytest.raises(DuplikatDokumentuError, match="1111111111-20260827-AB12CD-34EF56-0A"):
         _zarejestruj(
             conn,
             _plik(tmp_path, "b.xml", b"<F/>  "),
-            nr_ksef="1111111111-20260827-AB-01",
+            nr_ksef="1111111111-20260827-AB12CD-34EF56-0A",
         )
 
 def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
@@ -101,7 +101,7 @@ def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
         _plik(tmp_path, "z-ksef.xml", b"<F/>"),
         numer_dokumentu="FV 123/08/2026",
         kontrahent_nip="1111111111",
-        nr_ksef="1111111111-20260827-AB-01",
+        nr_ksef="1111111111-20260827-AB12CD-34EF56-0A",
     )
 
     wynik = _zarejestruj(
@@ -114,7 +114,7 @@ def test_pdf_z_maila_obok_xml_z_ksef_przechodzi_z_ostrzezeniem(conn, tmp_path):
     assert wynik.dokument_id > 0, "dokument ma wejść, nie zostać odrzucony"
     assert len(wynik.ostrzezenia) == 1
     assert "MOŻLIWY DUPLIKAT" in wynik.ostrzezenia[0]
-    assert "KSeF 1111111111-20260827-AB-01" in wynik.ostrzezenia[0]
+    assert "KSeF 1111111111-20260827-AB12CD-34EF56-0A" in wynik.ostrzezenia[0]
 
 def test_ten_sam_numer_od_innego_kontrahenta_nie_niepokoi(conn, tmp_path):
     """Numery faktur powtarzają się między firmami na potęgę. Ostrzeżenie
@@ -209,10 +209,15 @@ def test_powiazanie_zdejmuje_dokument_z_listy_lezacych(conn, tmp_path):
     assert zapisany is not None and zapisany.zaksiegowany is True
 
 @pytest.mark.parametrize(
-    "encja_typ",
-    ["faktura_sprzedazy", "faktura_zakupu", "wyciag_bankowy", "srodek_trwaly"],
+    ("encja_typ", "rodzaj"),
+    [
+        ("faktura_sprzedazy", "faktura_sprzedazy"),
+        ("faktura_zakupu", "faktura_zakupu"),
+        ("wyciag_bankowy", "wyciag_bankowy"),
+        ("srodek_trwaly", "faktura_zakupu"),
+    ],
 )
-def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path, encja_typ):
+def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path, encja_typ, rodzaj):
     """: druga połowa pary z. `powiaz_z_encja` sprawdzała od 
     istnienie DOKUMENTU — nie sprawdzała istnienia ENCJI, z którą wiąże.
     Cztery `encja_typ` mieszkają w czterech różnych tabelach
@@ -220,7 +225,8 @@ def test_powiazanie_z_nieistniejaca_encja_odmawia_nazwanym_bledem(conn, tmp_path
     zapytanie napisane raz — cztery osobne przypadki, nie jeden
     reprezentatywny, bo każda tabela to inny sposób, w jaki zapytanie
     mogłoby być napisane źle."""
-    dokument = _zarejestruj(conn, _plik(tmp_path, f"dok-{encja_typ}.xml"))
+    # Dokument ma rodzaj tej encji: inaczej odmowa typu wyprzedza odmowę o braku encji.
+    dokument = _zarejestruj(conn, _plik(tmp_path, f"dok-{encja_typ}.xml"), rodzaj=rodzaj)
 
     with pytest.raises(
         uslugi_dokumenty.DokumentyError, match=f"{encja_typ} #999999"
@@ -336,3 +342,23 @@ def test_dwie_faktury_o_tym_samym_hashu_nie_wywracaja_zasiewu(conn):
     ]
     assert skroty == [None, None]
     assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 2
+
+
+def test_reczny_nr_ksef_w_zlym_wzorcu_odmawia_bez_wpisu(conn, tmp_path):
+    """Ręczny `--nr-ksef 123` trafiłby do rejestru, a z niego do KPiR i JPK (R004#5).
+    Odmowa przed zapisem: w rejestrze nie ma żadnego dokumentu."""
+    plik = _plik(tmp_path, "reczny.pdf", b"%PDF-1.4 reczny")
+
+    with pytest.raises(DokumentyError) as blad:
+        _zarejestruj(conn, plik, nr_ksef="123")
+
+    assert blad.value.kod == "dokumenty.nr_ksef"
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+
+
+def test_reczny_poprawny_nr_ksef_trafia_do_rejestru(conn, tmp_path):
+    wynik = _zarejestruj(
+        conn, _plik(tmp_path, "z-ksef.xml"), nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-01"
+    )
+
+    assert model.po_id(conn, wynik.dokument_id).nr_ksef == "1111111111-20260701-0A1B2C-3D4E5F-01"
