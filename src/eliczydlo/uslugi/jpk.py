@@ -450,6 +450,14 @@ def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres: str) -> No
         "AND NOT EXISTS (SELECT 1 FROM faktura_sprzedazy AS z WHERE z.zastepuje_fakture_id = f.id) "
         "ORDER BY f.id"
     ).fetchall()
+    # Faktura bez obu dat (uszkodzony wiersz) nie ma okresu, więc nie wchodzi do bramki po cichu: zostaje odrzucona.
+    for r in kandydaci:
+        if r[4] is None and r[5] is None:
+            raise VatJpkError(
+                f"Faktura {r[1]} odrzucona przez KSeF nie ma daty wystawienia ani sprzedaży, więc program nie ustala, "
+                f"do którego okresu należy. Popraw dane faktury przed wygenerowaniem JPK.",
+                kod="jpk.odrzucona_bez_daty",
+            )
     rzedy = [
         r for r in kandydaci
         if podatki_momenty.okres_miesieczny(
