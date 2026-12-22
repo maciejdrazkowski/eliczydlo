@@ -461,6 +461,37 @@ def _sprawdz_zaliczki_do_rozliczenia(
                 kod="faktury.wystaw_faktury")
 
 
+def sprawdz_tozsamosc_zaliczek(
+    conn: sqlite3.Connection,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    rodzaj_id: str,
+    kod_kraju: str,
+    waluta: str,
+) -> None:
+    """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
+    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
+    nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
+    for zaliczka_id in zaliczki_ids:
+        numer, zal_rodzaj, zal_kraj, zal_waluta = conn.execute(
+            "SELECT numer, nabywca_rodzaj_id, nabywca_kod_kraju, waluta FROM faktura_sprzedazy WHERE id = ?",
+            (zaliczka_id,),
+        ).fetchone()
+        if (zal_rodzaj, zal_kraj) != (rodzaj_id, kod_kraju):
+            raise FakturyError(
+                f"Zaliczka {numer} jest wystawiona innemu nabywcy niż faktura rozliczeniowa (inny rodzaj "
+                "identyfikatora albo kraj). Podaj zaliczkę tego nabywcy.",
+                kod="faktury.zaliczka_innego_nabywcy",
+            )
+        if zal_waluta != waluta:
+            raise FakturyError(
+                f"Zaliczka {numer} jest w walucie {zal_waluta}, a faktura rozliczeniowa w {waluta}. Program nie "
+                "przelicza kwot między walutami, więc zaliczka musi być w walucie rozliczenia.",
+                kod="faktury.zaliczka_inna_waluta",
+            )
+
+
 def _sprawdz_sprzedaz_poza_zawieszeniem(
     conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
 ) -> None:
@@ -677,6 +708,11 @@ def wystaw(
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    if seria == "ROZ":
+        sprawdz_tozsamosc_zaliczek(
+            conn, zaliczki_ids,
+            rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
+        )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     _sprawdz_rok_serii(probe, rok)
     if zastepuje_fakture_id is not None:

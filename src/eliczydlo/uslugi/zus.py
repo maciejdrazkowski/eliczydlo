@@ -512,7 +512,7 @@ def _zbuduj_dra(
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
     wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
     # Składka zdrowotna wspólnika jest odrębna od JDG i idzie do DRA przy każdym wyborze tytułu
-    # (wspólnik z tytułem JDG płaci tylko zdrowotną); okres wspólnika bez pełnego miesiąca odmawia w `skladka_zdrowotna_za_miesiac`.
+    # (wspólnik z tytułem JDG płaci tylko zdrowotną). Składka jest miesięczna i niepodzielna, więc okres nachodzący na miesiąc daje pełną kwotę.
     wspolnik_skladka = podatki_wspolnik.skladka_zdrowotna_za_miesiac(conn, pierwszy_dzien)
     zdrowotna_wspolnika = (
         None
@@ -1674,13 +1674,15 @@ def _zgloszona_osoba(
     umowa_id: int | None,
     kod_tytulu: str | None,
     data: date | None,
+    zakres: tuple[str, ...] | None = None,
 ) -> _Zgloszona:
     """Osoba, kod tytułu, pierwszy i ostatni dzień tytułu oraz klucz nazwy pliku. Bez `umowa_id` to właściciel,
     z okresu ubezpieczenia najnowszego w kartotece. Z `umowa_id` to osoba umowy z list płac (kod z umowy).
 
     Podane `kod_tytulu` i `data` zastępują kartotekę tytułu. Wtedy `data` jest zarówno pierwszym, jak i ostatnim
     dniem, a wołający bierze ją tam, gdzie jej potrzebuje (ZUA: początek, ZWUA: ostatni dzień). Osobę nadal
-    wyznacza kartoteka osób, bo PESEL i nazwisko są tylko tam."""
+    wyznacza kartoteka osób, bo PESEL i nazwisko są tylko tam. `zakres` dotyczy tylko właściciela z podanym
+    `kod_tytulu` (wspólnik); bez niego to `ZAKRES_WSPOLNIKA`."""
     if (kod_tytulu is None) != (data is None):
         raise NieprawidloweDaneError(
             "Kod tytułu i datę podaje się razem: bez obu zgłoszenie bierze tytuł z kartoteki.",
@@ -1690,7 +1692,8 @@ def _zgloszona_osoba(
         osoba = _platnik(conn)
         if kod_tytulu is not None and data is not None:
             return _zgloszona(
-                conn, osoba, kod_tytulu, data, data, "wlasciciel", ZAKRES_WSPOLNIKA, pracownik=False
+                conn, osoba, kod_tytulu, data, data, "wlasciciel",
+                ZAKRES_WSPOLNIKA if zakres is None else zakres, pracownik=False,
             )
         okresy = podatki_ubezpieczenie.okresy_osoby(conn, osoba.id)
         if not okresy:
@@ -1848,6 +1851,7 @@ def zgloszenie_do_ubezpieczen(
     kod_tytulu: str | None = None,
     data: date | None = None,
     klucz_pliku: str | None = None,
+    zakres: tuple[str, ...] | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
     obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
@@ -1858,7 +1862,7 @@ def zgloszenie_do_ubezpieczen(
         raise NieprawidloweDaneError(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
-    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
+    zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zakres)
     termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
     # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
     # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
@@ -2026,9 +2030,20 @@ def zgloszenie_wspolnika(
         )
     okres = podatki_wspolnik.okres_do_zgloszenia(conn)
     if rodzaj == "ZUA":
+        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa, a przy `jdg` składki
+        # społeczne płaci JDG, więc wspólnik zgłasza tylko zdrowotną (README zus, `tytul_skladek = jdg`).
+        if okres.tytul_skladek is None:
+            raise NieprawidloweDaneError(
+                "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
+                "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
+                kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
+            )
+        zakres = (
+            ZAKRES_WSPOLNIKA if okres.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
+        )
         return zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
-            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
         )
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(

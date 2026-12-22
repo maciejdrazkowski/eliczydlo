@@ -249,6 +249,8 @@ class EkranWspolnicySpolki(QWidget):
             self._nazwa.clear()
             self._udzial.clear()
             self._od.clear()
+            # Forma wraca do "wybierz formę", żeby następny wspólnik nie dziedziczył poprzedniego wyboru.
+            self._forma.setCurrentIndex(0)
             self.odswiez_liste()
         elif id_polecenia in (_POL_POPRAW, _POL_ZAKONCZ):
             self._do.clear()
