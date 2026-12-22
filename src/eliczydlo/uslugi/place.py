@@ -23,7 +23,7 @@ from pathlib import Path
 
 from typing import Callable, Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -6332,7 +6332,7 @@ def _odwroc_nkup_po_wplacie(
     roznica_id, _ = nkup
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
-    except NieprawidloweDaneError as blad:
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return None, (
             f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
             f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty pokrywają całość, odwróć go ręcznie w dniu wpłaty "
@@ -6365,6 +6365,18 @@ def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, i
     return roznica_id, okres_id
 
 
+def _korekta_nkup_w_zamknietym_roku(rok: int, *, zamkniety: bool, cit8: bool) -> str:
+    """Co zrobić z korektą nkup, której program nie zdejmuje: złożony CIT-8 za rok albo zamknięty okres obrotowy."""
+    if cit8 and zamkniety:
+        return (
+            f"za {rok} rok złożono CIT-8 i okres obrotowy jest zamknięty, więc potrzebna jest korekta CIT-8 "
+            f"za {rok} i korekta dochodu poza programem."
+        )
+    if cit8:
+        return f"za {rok} rok złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
+    return "okres obrotowy jest zamknięty, więc korektę trzeba ująć poza programem."
+
+
 def _zdejmij_nkup_zaplaconego_w_terminie(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, data: date
 ) -> str | None:
@@ -6382,11 +6394,22 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     if nkup is None:
         return None
     roznica_id, okres_id = nkup
+    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
+    rok = okres_obrotowy.data_od.year
+    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
     # Należność liczy się dopiero przy ujętym nkup: bez niego nie ma czego zdejmować.
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
-    except NieprawidloweDaneError as blad:
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         # Wpłata przechodzi bez względu na nkup: nie da się policzyć należnych, więc nie wiadomo, czy domyka.
+        # Zamknięty okres albo CIT-8 za rok wyklucza ręczne zdjęcie korekty, więc zdanie mówi o korekcie poza programem.
+        if zamkniety or cit8:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+                f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, "
+                f"{_korekta_nkup_w_zamknietym_roku(rok, zamkniety=zamkniety, cit8=cit8)}"
+            )
         return (
             f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
             f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
@@ -6394,10 +6417,6 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
         )
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
-    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
-    rok = okres_obrotowy.data_od.year
-    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
-    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
     if zamkniety or cit8:
         # Złożony CIT-8 za rok to zamknięcie: korekta jest już w zeznaniu, więc program jej nie zdejmuje.
         if cit8 and not zamkniety:
@@ -6879,6 +6898,19 @@ def ujmij_nkup_skladek_spolki(
     )
 
 
+def _okres_nkup_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> tuple[ksiegi_model.OkresObrotowy, date]:
+    """Okres obrotowy, do którego trafia nkup za listy DRA, i dzień ujęcia: ostatni dzień miesiąca należności
+    (`PODSTAWA_NKUP_SKLADEK`). Brak okresu obejmującego ten dzień to odmowa, bo nkup nie ma gdzie wejść."""
+    _, ostatni = kartoteka.granice_miesiaca(listy[0].miesiac_naleznosci)
+    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, ostatni)
+    if okres_obrotowy is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma okresu obrotowego obejmującego {ostatni:%d.%m.%Y}: nkup nie ma gdzie wejść.",
+            kod="place.nkup",
+        )
+    return okres_obrotowy, ostatni
+
+
 def _ujmij_nkup_skladek(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6893,13 +6925,7 @@ def _ujmij_nkup_skladek(
     wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`). Zwraca id różnicy."""
     kwota = _skladki_platnika_listy(conn, listy)
     miesiac = listy[0].miesiac_naleznosci
-    _, ostatni = kartoteka.granice_miesiaca(miesiac)
-    okres_obrotowy = ksiegi_model.okres_dla_daty(conn, ostatni)
-    if okres_obrotowy is None:
-        raise NieprawidloweDaneError(
-            f"Nie ma okresu obrotowego obejmującego {ostatni:%d.%m.%Y}: nkup nie ma gdzie wejść.",
-            kod="place.nkup",
-        )
+    okres_obrotowy, ostatni = _okres_nkup_listy(conn, listy)
     opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
     with transakcja(conn):
         roznica_id = uslugi_cit.zapisz_roznice(
@@ -6930,7 +6956,9 @@ def przywroc_nkup_po_usunieciu_wplaty(
     """Przywraca nkup DRA, który zdjęła wpłata w terminie `wplata`, gdy po jej usunięciu składki nie są
     opłacone w terminie (art. 15 ust. 4h CIT). Wołane w transakcji usunięcia wpłaty, po jej skasowaniu. Kwota
     i okres jak przy pierwszym ujęciu: te same listy i ta sama data ujęcia. Gdy warunki nie są spełnione, nic się
-    nie zapisuje, a zdanie mówi, co zrobić. Zwraca zdanie do komunikatu albo `None`, gdy nie ma czego przywracać."""
+    nie zapisuje, a zdanie mówi, co zrobić. Okres obrotowy zamknięty: nkup nie wchodzi, a zdanie mówi o korekcie
+    poza programem. Złożony CIT-8 za rok przy otwartym okresie: nkup wchodzi, a zdanie mówi o korekcie CIT-8.
+    Zwraca zdanie do komunikatu albo `None`, gdy nie ma czego przywracać."""
     if wplata.rodzaj != podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA or not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return None
     okres = wplata.okres
@@ -6945,23 +6973,39 @@ def przywroc_nkup_po_usunieciu_wplaty(
         return None
     try:
         nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
-    except NieprawidloweDaneError as blad:
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
         return f"Nkup za DRA {okres} nie został ujęty: nie da się policzyć należnych ({blad})."
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) >= nalezne:
         return None
     try:
         listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
         kwota = _skladki_platnika_listy(conn, listy)
+        okres_obrotowy, _ = _okres_nkup_listy(conn, listy)
+    except NieprawidloweDaneError as blad:
+        return f"Nkup za DRA {okres} nie został ujęty: {blad}"
+    # Zamknięty okres obrotowy nie przyjmie różnicy (trigger z 0037 przerywa i cofa całe usunięcie wpłaty),
+    # więc nkup nie wchodzi, a korektę trzeba ująć poza programem.
+    if ksiegi_zamkniecie.pieczec(conn, okres_obrotowy.id) is not None:
+        return (
+            f"Nkup za DRA {okres} nie został ujęty, bo okres obrotowy „{okres_obrotowy.nazwa}” jest zamknięty. "
+            "Korektę za ten okres trzeba ująć poza programem."
+        )
+    rok = okres_obrotowy.data_od.year
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    try:
         with transakcja(conn):
             roznica_id = _ujmij_nkup_skladek(
                 cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
             )
     except NieprawidloweDaneError as blad:
         return f"Nkup za DRA {okres} nie został ujęty: {blad}"
-    return (
+    zdanie = (
         f"Nkup nr {roznica_id} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
         f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
     )
+    if cit8:
+        zdanie += f" Za {rok} złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
+    return zdanie
 
 
 def dodaj_nkup_reczny(
