@@ -858,7 +858,7 @@ To pełna lista zmian wydania 0.2.0, a skrót jest w [CHANGELOG.md](../CHANGELOG
 ### Naprawiono
 - Anulowanie dokumentu wewnętrznego za miesiąc albo kwartał z przyjętym JPK kończy się przypomnieniem o korekcie ewidencji w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT). Okno, strona i CLI pokazują ten sam komunikat.
 - Wynagrodzenie w naturze można zdjąć: kwota 0 usuwa wpis i zostawia ślad w dzienniku; program pisze „usunięte”.
-- Anulowanie dokumentu wewnętrznego w oknie Faktury zakupu działa przy księdze na serwerze. Po kliknięciu Tak serwer dostaje potwierdzenie; wcześniej odmawiał z komunikatem „nic nie zostało wysłane”, choć użytkownik już potwierdził. Dokument nie zmienia się, dopóki nie przejdzie potwierdzenie.
+- Anulowanie dokumentu wewnętrznego w oknie Faktury zakupu działa przy księdze na serwerze. Po kliknięciu Tak serwer dostaje potwierdzenie. Dokument nie zmienia się, dopóki nie przejdzie potwierdzenie.
 - Import historii przyjmuje faktury bez NIP nabywcy (BrakID, konsument albo firma z UE). Wcześniej jedna taka faktura wycofywała całą partię. Migracja 0275.
 - Małżonek w zeznaniu PIT-36 z PESEL-em trafia do XML jako PESEL, a nie jako NIP, który XSD odrzuca. Rodzaj identyfikatora ustala się po długości numeru (11 cyfr to PESEL, 10 to NIP). Wpis małżonka zapisany przed tą zmianą z numerem o innej długości trzeba wpisać ponownie. Migracja 0275.
 - To samo dziecko nie może wejść do zeznania PIT-36 dwa razy: drugi wpis odmawia i podaje numer pierwszego. Powtórki zapisane przed aktualizacją: identyczne scalają się do jednego wpisu (ślad w dzienniku zdarzeń), a różniące się zeznanie odrzuca z numerami wpisów do usunięcia. Baza z takimi wpisami otwiera się normalnie. Migracja 0275.
