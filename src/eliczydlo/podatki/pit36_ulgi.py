@@ -21,7 +21,8 @@ Zasady, których program pilnuje, zamiast po cichu zmniejszać kwoty:
   samego dziecka u tego samego rodzica odmawia: ulga za każdy miesiąc liczy się raz (art. 27f ust. 2).
 
 Dochód małżonka do progu to przychód minus koszty z PIT-11 minus składki na ubezpieczenia społeczne,
-wpisane w `podatki pit36-dane` (art. 27f ust. 2a).
+wpisane w `podatki pit36-dane` (art. 27f ust. 2a). Wchodzi do progu tylko przy stanie `malzenstwo_caly_rok`;
+przy `slub_w_trakcie_roku` próg liczy się od dochodu podatnika (lit. b).
 """
 
 from __future__ import annotations
@@ -499,7 +500,8 @@ def _prog_dochodu_jednego_dziecka(
     """Próg dochodu ulgi na jedno dziecko (art. 27f ust. 2 pkt 1), `None` gdy progu nie ma.
 
     Lit. a: 112 000 zł łącznie dla małżonków pozostających w związku przez cały rok. Lit. b: 56 000 zł
-    dla podatnika bez małżonka, a 112 000 zł dla samotnie wychowującego (art. 6 ust. 4c i 4g).
+    dla podatnika niepozostającego w związku przez cały rok (także gdy ślub był w trakcie roku), a 112 000 zł
+    dla samotnie wychowującego (art. 6 ust. 4c i 4g).
     Ust. 2e: przy dziecku z orzeczeniem z art. 26 ust. 7d progu nie ma. Program nie zgaduje: samotne
     wychowywanie wpływa na próg tylko przy dochodzie powyżej 56 000 zł, a orzeczenie tylko
     przy dochodzie powyżej progu, więc brak tych danych w takim przypadku to odmowa.

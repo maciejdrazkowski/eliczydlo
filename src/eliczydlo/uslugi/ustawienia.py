@@ -91,7 +91,7 @@ def klucz_emaila(cfg: Konfiguracja) -> str:
     return "podatnik.email" if cfg.forma_prawna == "jdg" else "spolka.email"
 
 
-def _email_kontaktowy(cfg: Konfiguracja, firma: dict) -> object:
+def _email_kontaktowy(cfg: Konfiguracja, firma: dict[str, str]) -> object:
     """E-mail z sekcji zależnej od formy (odczyt, bez odmowy): brak formy albo formy spoza mapy to pusty napis."""
     sekcja = _SEKCJA_EMAILA.get(firma.get("forma_prawna", ""))
     return "" if sekcja is None else cfg.dane_surowe.get(sekcja, {}).get("email", "")

@@ -546,6 +546,62 @@ def test_jdg_mzp_styczen_2027_okno_pokazuje_wiersz_rca_cz2(qtbot, tmp_path, pomo
     assert PESEL_WLASCICIEL not in wydruk
 
 
+def test_ujecie_reczne_widac_na_swiezym_panelu_i_zapisuje_znacznik(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Wynagrodzenie z wcześniejszej sesji czeka w Skrzynce, a w tej sesji pliku DRA nie ma. Przycisk ujęcia
+    # ręcznego ma być widoczny na świeżym panelu i zapisać znacznik `ujete_recznie_ts`.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('zus_dra', 'ZUS DRA', ?, '2027-01-15', 'przyjete', 'recznie')",
+            (OKRES,),
+        )
+        zlozenie_id = conn.execute("SELECT id FROM zlozenie").fetchone()[0]
+        conn.execute(
+            "INSERT INTO wynagrodzenie_platnika_dra (okres, zlozenie_id, kwota, data_zdarzenia, przyczyna_braku) "
+            "VALUES (?, ?, '0.35', '2027-01-15', 'miesiąc zamknięty')",
+            (OKRES, zlozenie_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert panel._przycisk_ujeto.isVisibleTo(panel)
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk_ujeto.click()
+    qtbot.waitUntil(lambda: panel._wynik_ujeto.text() != "", timeout=10000)
+
+    assert "oznaczone jako ujęte ręcznie" in panel._wynik_ujeto.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        ujeto = conn.execute("SELECT ujete_recznie_ts FROM wynagrodzenie_platnika_dra").fetchone()[0]
+        dziennik = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert ujeto is not None and dziennik == 1
+
+
+def test_wyczysc_zdejmuje_wynik_ujecia_i_wlacza_przycisk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Po przejściu na inny podmiot komunikat ujęcia poprzedniej firmy nie zostaje na panelu.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._przycisk_ujeto.setEnabled(False)
+    panel._wynik_ujeto.setText("Wynagrodzenie firmy A oznaczone jako ujęte ręcznie")
+
+    panel.wyczysc()
+
+    assert panel._wynik_ujeto.text() == ""
+    assert panel._przycisk_ujeto.isEnabled()
+
+
 def _podmien_regule(monkeypatch, klucz: str, wartosc: Decimal) -> None:
     nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
     monkeypatch.setattr(rejestr_regul, "REGULY", nowe)

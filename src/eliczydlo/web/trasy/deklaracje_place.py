@@ -139,7 +139,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             polecenia.zestawienie_ift1r(
                 kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
             )
-            if rok_ok and spolka
+            if rok_ok
             else ()
         )
         rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(

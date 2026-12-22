@@ -37,7 +37,8 @@ from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027, spolka_pozostala_do_2025
-from tests.test_place_lista import PESEL_PRACOWNIK
+from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _stopa
+from tests.test_place_lista import _umowa as _umowa_placowa
 from tests.test_place_pit11 import KATALOG_XSD, _adres_pracownika, _wartosc, _wyplata_60000_z_zasilkiem
 from tests.test_place_pit4r import _pola as _pola_pit4r
 from tests.test_place_pit4r import _rok_2026
@@ -697,6 +698,76 @@ def test_jdg_nie_widzi_karty_spolki_i_wspolnika(qtbot, watek):
     # JDG nie ma wspólników: karta z dywidendą i pożyczką jest ukryta, a odmowa usługi zostaje
     # dla CLI i strony.
     assert ekran._karta_wspolnika.isHidden()
+    # Przyciski tej karty nie są widoczne, więc formularzy nie da się otworzyć kliknięciem.
+    for przycisk in (ekran._przycisk_dywidenda, ekran._przycisk_odsetki, ekran._przycisk_pozyczka):
+        assert not przycisk.isVisibleTo(ekran)
+    # Rezydencja i IFT zostają w osobnej karcie, z której korzysta JDG.
+    assert not ekran._karta_wspolnika.isAncestorOf(ekran._przycisk_rezydencja)
+    assert ekran._karta_rezydencji.isAncestorOf(ekran._przycisk_rezydencja)
+    assert ekran._karta_rezydencji.isAncestorOf(ekran._przycisk_ift)
+
+
+def _umowa_zlecenia_jdg(cfg, sciezka_bazy) -> tuple[int, int]:
+    """Zleceniobiorca JDG: stopa i umowa zlecenia, bez listy. Zwraca numer umowy i numer osoby z kartoteki."""
+    kontekst = kontekst_testowy("umowa zlecenia JDG", nip=cfg.firma_nip)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _stopa(cfg, conn, kontekst)
+        umowa_id = _umowa_placowa(
+            cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="200,00",
+        )
+        osoba_id = int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+    finally:
+        conn.close()
+    return umowa_id, osoba_id
+
+
+def _zatwierdz_liste_zlecenia_2026(cfg, sciezka_bazy, umowa_id: int) -> None:
+    """Zlecenie 200 zł wypłacone 20.11.2026 na zatwierdzonej liście: JDG ma wypłatę z umowy w roku 2026."""
+    kontekst = kontekst_testowy("lista zlecenia JDG", nip=cfg.firma_nip)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst="200,00", godziny_tekst="4",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg"])
+def test_jdg_rezydencja_zleceniobiorcy_w_oknie_i_zestawienie_ift(qtbot, watek, monkeypatch):
+    # Rezydencja idzie przed listą: podstawa zaliczki zapisuje się przy pozycji, więc późniejsza rezydencja
+    # zostawiłaby wypłatę w rozbieżnościach zamiast w IFT-1R.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    umowa_id, osoba_id = _umowa_zlecenia_jdg(cfg, sciezka_bazy)
+    ekran._pole_rok.setText("2026")
+    odpowiedzi = iter(["Anna Testowa", "de", "", "", str(osoba_id)])
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("fizyczna", True))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._rezydencja_odbiorcy()
+    _czekaj(qtbot, ekran)
+
+    assert "kraj DE" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT odbiorca, osoba, kraj, ubezpieczony_id FROM rezydencja_odbiorcy").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("Anna Testowa", "fizyczna", "DE", osoba_id)]
+
+    _zatwierdz_liste_zlecenia_2026(cfg, sciezka_bazy, umowa_id)
+    ekran._zestawienie_ift()
+    _czekaj(qtbot, ekran)
+
+    tekst = ekran._werdykt_wyniku.text()
+    assert "IFT-1R za 2026 r." in tekst
+    assert "kraj DE" in tekst
 
 
 def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, monkeypatch):

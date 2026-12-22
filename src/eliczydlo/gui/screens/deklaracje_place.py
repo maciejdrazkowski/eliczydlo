@@ -306,12 +306,18 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
-        pasek_wspolnika.addWidget(self._przycisk_rezydencja)
-        pasek_wspolnika.addWidget(self._przycisk_lista_rezydencji)
-        pasek_wspolnika.addWidget(self._przycisk_ift)
         pasek_wspolnika.addWidget(self._przycisk_wyplaty)
         pasek_wspolnika.addWidget(self._przycisk_usun_wyplate)
         pasek_wspolnika.addStretch()
+
+        # Rezydencja i IFT dotyczą też JDG: zleceniobiorca bez wspólników idzie tą samą usługą co wspólnik spółki.
+        pasek_rezydencji = QHBoxLayout()
+        pasek_rezydencji.addWidget(self._przycisk_rezydencja)
+        pasek_rezydencji.addWidget(self._przycisk_lista_rezydencji)
+        pasek_rezydencji.addWidget(self._przycisk_ift)
+        pasek_rezydencji.addStretch()
+        self._karta_rezydencji = Karta("Rezydencja odbiorcy i IFT")
+        self._karta_rezydencji.dodaj(_owin(pasek_rezydencji))
 
         # Dywidenda i pożyczka ze wspólnikiem dotyczą tylko spółki z o.o.; u JDG karta by kusiła do czynności, która zawsze kończy się odmową.
         self._karta_wspolnika = Karta("Spółka i wspólnik")
@@ -327,6 +333,7 @@ class EkranDeklaracjePlace(QWidget):
         uklad_tresci.addWidget(karta_pit4r)
         uklad_tresci.addWidget(karta_pit8ar)
         uklad_tresci.addWidget(karta_pit11)
+        uklad_tresci.addWidget(self._karta_rezydencji)
         uklad_tresci.addWidget(self._karta_wspolnika)
 
         # Obszar przewijania: karty razem mogą przerosnąć 1180 × 820.
