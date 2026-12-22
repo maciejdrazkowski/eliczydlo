@@ -583,7 +583,10 @@ def test_dostawa_towaru_art17_z_tego_samego_formularza_daje_k_31_k_32_i_k_42_k_4
 def test_faktura_zagraniczna_bez_wyboru_odliczenia_to_odmowa_i_brak_zapisu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
+    """Brak wyboru odliczenia odmawia tylko u czynnego podatnika. Nieczynny nie odlicza VAT wcale (art. 88 ust. 4),
+    więc pusty wybór jest dla niego poprawny: scena ustawia czynnego, żeby odmowa się wykonała."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odp = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, odliczenie=""))
 
@@ -2293,8 +2296,10 @@ def test_przejecie_po_terminie_zwalnia_token_i_poprawka_sie_uda(
 @pokrywa_mutacje("powrot_call_off")
 @JDG
 def test_powrot_po_terminie_zwalnia_token_i_poprawka_sie_uda(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
+    # Daty testu leżą w przyszłości względem zegara maszyny, więc dzień podmieniamy jak w innych testach zdarzeń.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     oznacz_profil_vat(baza_ksiegowa)
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-powrot-poprawka").status_code == 200
     dane = {**_podstawa(csrf_sesji, "token-call-off-powrot-poprawka"), "call_off_id": "1"}
