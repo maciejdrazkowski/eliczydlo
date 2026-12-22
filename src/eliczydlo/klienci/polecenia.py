@@ -4331,7 +4331,7 @@ def pobierz_dane_okresu_jpk(
     return jpk_zbierz(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7m(conn, okres),
     )
 
@@ -4349,7 +4349,7 @@ def pobierz_dane_kwartalu_v7k(
     return jpk_zbierz_kwartal(
         conn,
         okres,
-        korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
+        cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres),
         zwrot_termin=uslugi_jpk.zwrot_zapisany_v7k(conn, okres),
     )
 

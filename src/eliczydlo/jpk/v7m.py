@@ -585,7 +585,7 @@ def xml_okresu(
 ) -> bytes:
     """Bajty JPK_V7M, jakie `generuj` zapisałby z obecnych danych, bez zapisu pliku i wiersza.
     Wysyłka porównuje nimi plik na dysku, żeby nie wysłać deklaracji sprzed zmiany ewidencji (C119#1)."""
-    dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+    dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
     return budowniczy_xml(cfg)(
         dane,
         kod_urzedu=kod_urzedu_okresu(cfg, conn, okres, data_wytworzenia.date()),
@@ -667,7 +667,7 @@ def generuj(
     dysku XML z danymi, których w bazie nie ma — a przy powtórnym
     generowaniu poprzedni, poprawny plik byłby już nadpisany."""
     with transakcja(conn):
-        dane = jpk_dane.zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
+        dane = jpk_dane.zbierz(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
         wytworzenie = data_wytworzenia or zegar.teraz()
         podatki_postepowania.sprawdz_korekty(
             conn,
