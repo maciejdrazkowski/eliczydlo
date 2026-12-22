@@ -464,7 +464,7 @@ def _ulga_nadajaca(
 
 #: Składki preferencyjne (art. 18a ust. 1 u.s.u.s.) przysługują przez 24 miesiące kalendarzowe od
 #: rozpoczęcia działalności. Licznik idzie od miesiąca początku ulgi „preferencyjne_skladki” z kartoteki.
-PREFERENCJA_MIESIECY = 24
+PREFERENCJA_MIESIECY = podatki_ubezpieczenie.PREFERENCJA_MIESIECY
 
 
 def _miesiac_preferencji(poczatek: date, miesiac: date) -> int:
