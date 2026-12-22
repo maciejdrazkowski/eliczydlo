@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtCore import QDate  # noqa: E402
 from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox, QPushButton  # noqa: E402
 
 from eliczydlo.core import config as core_config  # noqa: E402
@@ -365,3 +366,42 @@ def test_odmowa_spisu_przywraca_wpisane_pozycje_w_dialogu(
     assert ekran._zakonczenie._spis_w_toku == ((wpisane,), False)
     kolejny = ekran_zakonczenia._DialogSpisu(ekran._zakonczenie, poprzednie=ekran._zakonczenie._spis_w_toku)
     assert kolejny._pozycje.toPlainText() == wpisane
+
+
+def test_dialog_daty_startuje_pusty_i_zamyka_sie_dopiero_z_wybrana_data(qtbot):
+    dialog = ekran_zakonczenia._DialogDaty()
+    qtbot.addWidget(dialog)
+    assert dialog._data.wartosc() is None
+    dialog._data.setDate(QDate(ROK, 12, 31))
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.data() == KONIEC
+
+
+def test_zapis_zakonczenia_bez_wybranej_daty_nie_pyta_i_nie_zapisuje(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Dzisiejsza data nie jest podstawiona za właściciela: bez wyboru dialog odmawia w `accept()`, nie pyta o zapis
+    i nie zostawia wpisu w dzienniku zdarzeń. `exec` woła `accept` tak jak przycisk OK, bez pętli modalnej."""
+    cfg, watek = uruchom_watek(tmp_path, z_zakonczeniem=False)
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: (self.accept(), self.result())[1])
+    pytania: list[str] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: (pytania.append(a[1]), QMessageBox.StandardButton.Yes)[1])
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+
+    ekran._zakonczenie._zapisz_zakonczenie()
+
+    assert pytania == []
+    assert len(ostrzezenia) == 1
+    assert "Nie wybrano daty" in ostrzezenia[0]
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        wpisy = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'dzialalnosc_zakonczenie'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert wpisy == 0

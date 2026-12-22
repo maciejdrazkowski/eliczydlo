@@ -11,10 +11,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
@@ -32,6 +31,7 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
 from eliczydlo.uslugi.przeksztalcenie import StanPrzeksztalcenia, WynikPrzeksztalcenia
@@ -70,8 +70,8 @@ class _DialogDaty(QDialog):
         self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
         uklad.addWidget(QLabel(etykieta))
-        self._data = QDateEdit(QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        # Pole startuje puste: dzień zakończenia wybiera właściciel, a dzisiejsza data byłaby zgadywaniem (reguła 5).
+        self._data = PoleDatyBezWartosciPoczatkowej(self)
         self._data.setDisplayFormat("yyyy-MM-dd")
         uklad.addWidget(self._data)
         uklad.addWidget(
@@ -85,8 +85,17 @@ class _DialogDaty(QDialog):
         przyciski.rejected.connect(self.reject)
         uklad.addWidget(przyciski)
 
+    def accept(self) -> None:
+        """Bez wybranej daty dialog zostaje otwarty i nic nie idzie do dziennika."""
+        if self._data.wartosc() is None:
+            QMessageBox.warning(self, "Brak daty", "Nie wybrano daty. Wybierz ją w polu, zanim zapiszesz.")
+            return
+        super().accept()
+
     def data(self) -> date:
-        return date(self._data.date().year(), self._data.date().month(), self._data.date().day())
+        wybrana = self._data.wartosc()
+        assert wybrana is not None
+        return wybrana
 
 
 class _DialogSpisu(QDialog):
