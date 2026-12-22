@@ -893,6 +893,8 @@ def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch,
             "waluta": "PLN",
             "nabywca_kod_kraju": "PL",
             "nabywca_rodzaj_id": "nip",
+            "jst": False,
+            "gv": False,
         },
         pozycje=[
             {

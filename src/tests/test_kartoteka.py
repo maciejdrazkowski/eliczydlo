@@ -98,6 +98,13 @@ def _szablon(conn, **nadpisania):
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        # Odpowiedzi na JST i GV są wymagane: „nie” bez podmiotu to odpowiedź, a brak odpowiedzi to odmowa.
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
     parametry.update(nadpisania)
     return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)
@@ -734,6 +741,8 @@ def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
             "waluta": "PLN",
             "nabywca_kod_kraju": "PL",
             "nabywca_rodzaj_id": "nip",
+            "jst": False,
+            "gv": False,
         },
         pozycje=[
             {
@@ -1159,7 +1168,7 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
         "--termin-dni", "7", "--gtu", "12,01", "--tp",
         "--z-kartoteki", "1:1",
         "--pozycja", "Najem biura:1:mies:3000.00:23",
-        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05", "--jst", "nie", "--gv", "nie",
     ) == 0
     # M7: dzień poza 1-28 jest odmawiany.
     assert _uruchom(
@@ -1169,7 +1178,7 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
         "--tryb-vat", "vat", "--miejsce", "Warszawa",
         "--sprzedawca-adres-l1", "c", "--sprzedawca-adres-l2", "d",
         "--pozycja", "Najem:1:mies:3000.00:23",
-        "--co-ile-miesiecy", "1", "--dzien", "31", "--od", "2026-01-31",
+        "--co-ile-miesiecy", "1", "--dzien", "31", "--od", "2026-01-31", "--jst", "nie", "--gv", "nie",
     ) == 1
     capsys.readouterr()
     # Ilość 0 i ujemna z kartoteki to odmowa usługi, a nie zapis szablonu (ta sama odmowa co w oknie i na stronie).
@@ -1182,7 +1191,7 @@ def test_cykliczne_dodaj_uruchom_wysyla_tylko_przez_plan(repo, capsys):
             "--sprzedawca-adres-l1", "ul. Własna 1", "--sprzedawca-adres-l2", "00-001 Warszawa",
             "--termin-dni", "7",
             "--z-kartoteki", f"1:{ilosc}",
-            "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+            "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05", "--jst", "nie", "--gv", "nie",
         ) == 1
         assert "ODMOWA: Pozycja 1 szablonu: Ilość pozycji musi być dodatnia." in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT count(*) AS n FROM szablon_cykliczny")[0]["n"] == 1
@@ -2056,7 +2065,7 @@ def test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu(repo, capsys):
         "--termin-dni", "7", "--gtu", "12,01", "--tp",
         "--z-kartoteki", "1:1",
         "--pozycja", "Najem biura:1:mies:3000.00:23",
-        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05",
+        "--co-ile-miesiecy", "1", "--dzien", "5", "--od", "2026-02-05", "--jst", "nie", "--gv", "nie",
     ) == 0
     assert _uruchom(repo, "pozycje", "cena", "--id", "1", "--cena", "99.00") == 0
     capsys.readouterr()

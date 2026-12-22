@@ -55,6 +55,8 @@ POLA = {
     "waluta": "PLN",
     "nabywca_kod_kraju": "PL",
     "nabywca_rodzaj_id": "nip",
+    "jst": "nie",
+    "gv": "nie",
 }
 POZYCJE = [
     {"nazwa": "Usługa testowa", "ilosc": "2", "jm": "szt", "cena_netto": "500,00", "stawka_vat": "zw", "zalacznik_15": False}

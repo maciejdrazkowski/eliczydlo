@@ -136,6 +136,11 @@ Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Pr
 Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
 konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. Szablon cykliczny
 przyjmuje NIP nabywcy tylko z dziesięcioma cyframi (myślniki i spacje zdejmuje) i tryb VAT zgodny ze stawkami.
+Szablon niesie odpowiedzi na znaczniki JST i GV (kolumny `jst`, `gv` i NIP oraz nazwy Podmiot3; NULL to brak
+odpowiedzi). Przy zakładaniu szablonu (`faktury cykliczne dodaj --jst tak|nie --gv tak|nie`) odpowiedź jest
+wymagana, a poleceniem `faktury cykliczne znaczniki --id N` uzupełnia się ją w starym szablonie. Plan bez
+odpowiedzi odmawia przed numerem i wskazuje to polecenie; plan z szablonu bierze brakującą odpowiedź z szablonu
+w chwili wystawienia. Rolę Podmiot3 ustala znacznik (8 dla JST, 10 dla GV).
 
 Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
 to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.

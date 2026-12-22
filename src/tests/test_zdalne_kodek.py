@@ -227,6 +227,13 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("DaneFaktury", "podmiot3"): (),
     ("PodmiotTrzeci", "rola"): 8,
     ("PodmiotTrzeci", "nip"): "1234563218",
+    # Odpowiedzi szablonu cyklicznego na JST i GV: „tak” niesie NIP podmiotu (10 cyfr), „nie” bez podmiotu.
+    ("SzablonCykliczny", "jst"): True,
+    ("SzablonCykliczny", "jst_nip"): "1234563218",
+    ("SzablonCykliczny", "jst_nazwa"): "Gmina Testowa",
+    ("SzablonCykliczny", "gv"): False,
+    ("SzablonCykliczny", "gv_nip"): None,
+    ("SzablonCykliczny", "gv_nazwa"): None,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.

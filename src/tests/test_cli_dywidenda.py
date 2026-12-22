@@ -13,6 +13,7 @@ import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
+from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
@@ -106,6 +107,72 @@ def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, ca
         assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def _zapisz_dywidende_10000_zl(plik: Path, capsys) -> None:
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+    assert kod == 0, capsys.readouterr().out
+    capsys.readouterr()
+
+
+def test_cli_cofnij_dywidende_kasuje_wpis_i_zapisuje_dziennik(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    _zapisz_dywidende_10000_zl(plik, capsys)
+
+    kod = main(_argv(plik, "cofnij-dywidende", "--nr", "1"))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Cofnięto dywidendę nr 1" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+        wpisy = conn.execute("SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'dywidenda_cofniecie'").fetchall()
+    finally:
+        conn.close()
+    assert len(wpisy) == 1
+    assert '"kwota_grosze": 1000000' in wpisy[0][0]
+    assert '"pit_grosze": 190000' in wpisy[0][0]
+
+
+def test_cli_cofnij_dywidende_w_zlozonym_pit8ar_odmawia_bez_zmiany(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    _zapisz_dywidende_10000_zl(plik, capsys)
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        zlozenia_model.zapisz(
+            conn, kanal="inny", rodzaj="PIT-8AR", okres="2027", zlozono="2028-01-20", status="przyjete"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    kod = main(_argv(plik, "cofnij-dywidende", "--nr", "1"))
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "ODMOWA:" in wyjscie
+    assert "złożonego PIT-8AR za 2027" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_cli_cofnij_nieistniejaca_dywidende_odmawia(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(_argv(plik, "cofnij-dywidende", "--nr", "9"))
+
+    assert kod == 1
+    assert "ODMOWA: Brak dywidendy nr 9." in capsys.readouterr().out
 
 
 def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:

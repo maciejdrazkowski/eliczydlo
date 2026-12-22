@@ -30,6 +30,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
+from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 NIP_NABYWCY = "1111111111"
@@ -48,6 +49,11 @@ _POLA = {
     "nabywca_adres_l2": "00-002 Warszawa",
     "tryb_vat": "vat",
     "usluga_budowlana": False,
+    "waluta": "PLN",
+    "nabywca_kod_kraju": "PL",
+    "nabywca_rodzaj_id": "nip",
+    "jst": False,
+    "gv": False,
 }
 
 
@@ -489,6 +495,12 @@ def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
 
 
@@ -619,6 +631,12 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "gtu": "",
         "tp": "nie",
         "usluga_budowlana": "nie",
+        "jst": "nie",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "nie",
+        "gv_nip": "",
+        "gv_nazwa": "",
         "miejsce_wystawienia": "Warszawa",
         "sprzedawca_adres_l1": "ul. Własna 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
@@ -645,6 +663,40 @@ def test_dodanie_szablonu_cyklicznego_na_stronie_zapisuje_szablon(klient, csrf_s
         ("Najem biura", 1, 5)
     ]
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_dodany'") == 1
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_bez_odpowiedzi_na_jst_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pytanie o JST jest wymagane przy zakładaniu, tak jak w formularzu faktury: pusty wybór to odmowa bez zapisu."""
+    odp = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sj", jst=""))
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+@pokrywa_mutacje("ustaw_znaczniki_szablonu_cyklicznego")
+def test_znaczniki_szablonu_na_stronie_zapisuja_jst_z_podmiotem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Stary szablon uzupełnia odpowiedź na JST na stronie: „tak” z NIP i nazwą jednostki, GV bez zmian na „nie”."""
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/znaczniki",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zn",
+            "jst": "tak",
+            "jst_nip": "1234563218",
+            "jst_nazwa": "Gmina Testowa",
+            "gv": "nie",
+            "gv_nip": "",
+            "gv_nazwa": "",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(
+        ustawienia, "SELECT jst, jst_nip, jst_nazwa, gv, gv_nip FROM szablon_cykliczny WHERE id = ?", (szablon_id,)
+    ) == [(1, "1234563218", "Gmina Testowa", 0, None)]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_znaczniki'") == 1
 
 
 @pokrywa_mutacje("dodaj_szablon_cykliczny")
