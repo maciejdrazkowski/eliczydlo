@@ -81,6 +81,9 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
+        "rozrachunki_lista",
+        "rozliczenia_rozrachunku",
+        "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
@@ -422,11 +425,14 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_zdarzenie_call_off",
     "zapisz_dowod_przemieszczenia",
     "zapisz_stawke_przemieszczenia",
+    "wycofaj_dostawe_art17",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
     "domknij_miesiac",
     "domknij_rozrachunki_z_wyciagu",
+    "rozlicz_rozrachunek",
+    "cofnij_rozliczenie",
     "ksieguj_ruch_zaliczki_z_wyciagu",
     "dopasuj_wyciag_i_eksportuj",
     "importuj_csv_wyciagu_z_bajtow",
@@ -709,6 +715,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaplac_skladki_platnika_z_bajtow",
     "zaplanuj_zmiane_profilu_podatkowego",
     "zarejestruj_zalacznik_roczny_z_bajtow",
+    "cofnij_przypisanie",
+    "rozdziel_wplate",
     "zatwierdz_dopasowanie",
     "zatwierdz_import_faktur",
     "zatwierdz_liste_plac",
@@ -887,6 +895,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
         # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
         "korekta_przeksztalcenia",
+        # Wycofanie dostawy z art. 17 zostawia wiersze rejestru VAT ze znacznikiem, wypada z JPK i stornuje koszt w KPiR,
+        # a cofnięcia nie ma, więc potwierdza się je przed zapisem.
+        "wycofaj_dostawe_art17",
     }
 )
 

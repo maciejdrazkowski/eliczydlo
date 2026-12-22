@@ -866,12 +866,10 @@ def test_zwua_po_zmianie_statusu_w_umowie_niesie_emeryture_a_zua_nie(tmp_path, c
     conn.commit()
 
     zua = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2026, 1, 5), kontekst=kontekst,
+        cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2026, 1, 5), kontekst=kontekst,
     )
     zwua = uslugi_zus.zgloszenie_zus(
-        cfg, conn, rodzaj="ZWUA", umowa_id=umowa_id, kod_przyczyny="100", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 7, 7), kontekst=kontekst,
+        cfg, conn, rodzaj="ZWUA", umowa_id=umowa_id, kod_przyczyny="100", dzis=date(2027, 7, 7), kontekst=kontekst,
     )
 
     assert zua.kod_tytulu == "041100"

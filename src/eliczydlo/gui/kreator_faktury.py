@@ -87,6 +87,7 @@ from eliczydlo.bledy import (
     FakturyError,
     NieprawidloweDaneError,
     OknoError,
+    OssError,
     PodatkiError,
     WynikNierozstrzygniety,
 )
@@ -102,7 +103,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.gui import polecenia, powloka, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_faktury import Modal9aDialog, PotwierdzenieWysylkiDialog
+from eliczydlo.gui.dialogi_faktury import Modal9aDialog, ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1111,8 +1112,11 @@ class KreatorFakturyDialog(QDialog):
         # Nie zużywamy id przy wysyłce: nieudana próba mogła mimo to dotrzeć do serwera, a nowy id zdubluje fakturę.
         self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a, command_id=self._ponow_command_id)
 
-    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool, command_id: str | None = None) -> None:
-        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
+    def _wyslij_ostatnia(
+        self, *, potwierdzono_9a: bool, command_id: str | None = None,
+        potwierdzono_przesuniecie_progu_oss: bool = False,
+    ) -> None:
+        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a albo modalu progu OSS idzie
         dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
         formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę.
         `command_id` nie należy do zlecenia: niesie go ponowienie po `brak` (i kolejne próby tej wysyłki). Po każdej
@@ -1129,6 +1133,7 @@ class KreatorFakturyDialog(QDialog):
             opis=zlecenie.opis,
             command_id=command_id,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             **zlecenie.kwargs,
         )
 
@@ -1743,6 +1748,13 @@ class KreatorFakturyDialog(QDialog):
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
                 self._wyslij_ostatnia(potwierdzono_9a=True)
+            return
+
+        if isinstance(wyjatek, OssError) and wyjatek.kod == "oss.prog_przesuniety":
+            # Odmowa przed numerem: zlecenie wraca do formularza, a potwierdzenie idzie tymi samymi danymi.
+            modal_progu = ModalProguOssDialog(str(wyjatek), parent=self)
+            if modal_progu.exec() == QDialog.DialogCode.Accepted:
+                self._wyslij_ostatnia(potwierdzono_9a=False, potwierdzono_przesuniecie_progu_oss=True)
             return
 
         if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):

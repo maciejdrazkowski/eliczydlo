@@ -12,6 +12,7 @@ wskazuje fakturę przyjętą w KSeF, a offline takiej nie ma. Żadnego ruchu sie
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -20,7 +21,8 @@ import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import FakturyError, KsiegiError
+from eliczydlo.bank import dopasowanie as bank_dopasowanie
+from eliczydlo.bledy import BankError, FakturyError, KsiegiError
 from eliczydlo.faktury import numeracja, wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury
@@ -1229,6 +1231,127 @@ def test_storno_zwrotu_zdejmuje_wiersz_i_pozycja_idzie_do_innej_zaliczki(spolka,
         assert ksiegi_dokumenty.nadplata_zaliczki(conn, zal2.wystawienie.faktura_id) == Decimal("0.00")
         assert ksiegi_dokumenty.nadplata_zaliczki(conn, zal1.wystawienie.faktura_id) == Decimal("615.00")
         _sprawdz_bilans(conn)
+
+
+def test_ruch_po_stornie_zastepuje_stary_wiersz_i_nie_liczy_go_dwa_razy(spolka, ksef) -> None:
+    """E-1: ZAL 1230,00 zł, korekta na 615,00 zł. Zwrot -615,00 z wyciągu (12.04.2027): nadpłata 0, 130 = +615, 201 = -500.
+    Storno zwrotu zdejmuje wiersz: nadpłata 615,00, 130 = +1230, 201 = -1115.
+    Wiersz z dekretem stornowanym zostaje w bazie tak, jak zostawiał go storno sprzed zdjęcia ruchu w `1ec57cb9e`
+    (wstawiony tu ręcznie po stornie). Taki wiersz nie liczy się do nadpłaty, ale zajmuje klucz pozycji. Ponowny zwrot
+    z tej samej pozycji zastępuje go: nadpłata 0, 130 = +615, 201 = -500, jeden wiersz z nowym dekretem i jeden wpis
+    `zaliczka_ruch_wyciagu_zastapienie` z dekretem starego wiersza. Bez zastąpienia ponowny zwrot pada IntegrityError."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    faktura_id = zal.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-zastap-615")
+    zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki"), pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+    assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("0")
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-500.00")
+
+    ksiegi_dziennik.stornuj_czerwonym(
+        conn, dekret_id=zwrot.dekret_id, data_zaksiegowania=date(2027, 4, 13), opis="Storno zwrotu zaliczki z wyciągu"
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("615.00")
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1115.00")
+
+    conn.execute(
+        "INSERT INTO zaliczka_ruch_wyciagu (pozycja_id, dekret_id, faktura_id, rodzaj, kwota_grosze) "
+        "VALUES (?, ?, ?, 'zwrot', 61500)",
+        (pozycja_id, zwrot.dekret_id, faktura_id),
+    )
+    assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("615.00")
+
+    ponowny = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki ponownie"), pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+    assert ponowny.rodzaj == "zwrot"
+    assert ponowny.dekret_id != zwrot.dekret_id
+    assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("0")
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-500.00")
+    _wn_rowna_ma(conn)
+    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+        (pozycja_id, ponowny.dekret_id)
+    ]
+    wpisy = conn.execute(
+        "SELECT encja_id, dane_przed FROM dziennik_zdarzen WHERE operacja = 'zaliczka_ruch_wyciagu_zastapienie'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    assert wpisy[0][0] == pozycja_id
+    assert json.loads(wpisy[0][1])["dekret_id"] == zwrot.dekret_id
+
+
+def test_ponowny_ruch_przy_czynnym_dekrecie_odmawia_i_nic_nie_zmienia(spolka, ksef) -> None:
+    """E-1, druga połowa: zwrot z czynnym dekretem nie księguje się drugi raz z tej samej pozycji. Odmowa
+    `ksiegi.pozycja_uzyta` pada przed dekretem: jeden wiersz z tym samym dekretem, zero nowych dekretów, zero wpisów
+    zastąpienia, nadpłata nadal 0."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    faktura_id = zal.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-odmowa-615")
+    zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki"), pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki drugi raz"), pozycja_id=pozycja_id, faktura_id=faktura_id
+        )
+
+    assert blad.value.kod == "ksiegi.pozycja_uzyta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+        (pozycja_id, zwrot.dekret_id)
+    ]
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zaliczka_ruch_wyciagu_zastapienie'"
+        ).fetchone()[0]
+        == 0
+    )
+    assert ksiegi_dokumenty.nadplata_zaliczki(conn, faktura_id) == Decimal("0")
+
+
+def test_ruch_zaliczki_blokuje_przypisanie_do_faktury_do_storna(spolka, ksef) -> None:
+    """E-3: ZAL 1230,00 zł, korekta na 615,00 zł, zwrot -615,00 z wyciągu (12.04.2027) z czynnym dekretem. Przypisanie tej
+    pozycji do faktury odmawia `bank.pozycja_juz_rozstrzygnieta` przed zapisem: bez przypisania, bez wiersza
+    przydziału, jeden wiersz ruchu. Po stornie dekretu zwrotu wiersz ruchu znika i `sprawdz_niezajeta`, czyli ta sama
+    blokada, którą przechodzi każde rozstrzygnięcie, przestaje odmawiać."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    _korekta_do_615(cfg, conn, ksef, zal)
+    faktura_id = zal.wystawienie.faktura_id
+    pozycja_id = _wstaw_pozycje_wyciagu(
+        conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-blokuje-przypisanie"
+    )
+    zwrot = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("zwrot zaliczki"), pozycja_id=pozycja_id, faktura_id=faktura_id
+    )
+
+    with pytest.raises(BankError) as blad:
+        bank_dopasowanie.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz")
+
+    assert blad.value.kod == "bank.pozycja_juz_rozstrzygnieta"
+    assert "ruch zaliczki" in str(blad.value)
+    assert conn.execute("SELECT faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone() == (None, None)
+    assert conn.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
+    assert conn.execute("SELECT pozycja_id, dekret_id FROM zaliczka_ruch_wyciagu").fetchall() == [
+        (pozycja_id, zwrot.dekret_id)
+    ]
+
+    ksiegi_dziennik.stornuj_czerwonym(
+        conn, dekret_id=zwrot.dekret_id, data_zaksiegowania=date(2027, 4, 13), opis="Storno zwrotu zaliczki z wyciągu"
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+    assert bank_dopasowanie.sprawdz_niezajeta(conn, pozycja_id) is None
 
 
 def test_zwrot_z_zaliczki_odrzuconej_w_ksef_odmawia(spolka, ksef) -> None:

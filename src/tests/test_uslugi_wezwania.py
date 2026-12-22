@@ -234,6 +234,32 @@ def test_przygotuj_odmawia_dla_oplaconej_faktury(conn, cfg, tmp_path):
         )
 
 
+def test_przygotuj_odmawia_dla_faktury_oplaconej_wplata_rozdzielona(conn, cfg, tmp_path):
+    """Wpłata 1000,00 zł z wyciągu rozdzielona przydziałem 1000,00 zł na fakturę 1000,00 zł.
+    FK `wyciag_pozycja.faktura_sprzedazy_id` jest NULL, więc odmowa idzie tylko przez przydział:
+    zaległość po wpłacie wynosi 1000,00 - 1000,00 = 0, wezwanie nie powstaje."""
+    faktura_id = _zasiej_fakture(conn, tmp_path)
+    pozycja_id = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+            typ_zrodla, hash_pozycji
+        ) VALUES ('PL61', '2026-07-05', '1000.00', 'zapłata rozdzielona', 'w.mt940',
+                  'mt940', 'hash-rozdzial')
+        """
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) "
+        "VALUES (?, ?, 100000)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+
+    with pytest.raises(FakturyError) as blad:
+        wezwania.przygotuj(cfg, conn, faktura_id, NA_DZIEN, kontekst=kontekst_testowy())
+    assert blad.value.kod == "wezwanie.oplacona"
+
+
 def test_przygotuj_odmawia_gdy_zaplata_jest_poza_wyciagiem(conn, cfg, tmp_path):
     """Zapłata gotówką z ewidencji metody kasowej nie ma wiersza w wyciągu, a wezwanie byłoby nieprawdziwe."""
     faktura_id = _zasiej_fakture(conn, tmp_path)

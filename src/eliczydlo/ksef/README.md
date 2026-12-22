@@ -322,7 +322,8 @@ self-signed dowodzi tylko formatu podpisu, nie łańcucha zaufania OCSP/CRL).
   kurs, tabelę i netto w złotych tak samo jak odbiór. Z XML zapisywana jest data wykonania (`data_wykonania`): P_6, a przy
   OkresFa jego koniec (P_6_Do); bez obu zostaje pusta, czyli wykonanie w dniu wystawienia.
 - **Wyjście**: XML w `20_BIEZACE/{rok}/koszty/{nr_ksef}.xml`, rekord w `faktura_zakupu`, indeks w
-  `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u), wpisy w
+  `dane/eksport/faktury-zakup.csv` (deterministyczny, regenerowany po każdym pull-u i po wycofaniu dostawy art. 17,
+  która ma w `status_ksiegowania` znacznik `wycofana`), wpisy w
   `dziennik_zdarzen` (`ksef_pull_start`, `ksef_pull_faktura`/`ksef_pull_kwarantanna`,
   `ksef_pull_skrot_niezgodny` (dowód), `ksef_pull_naprawa_skrotu`, `ksef_pull_koniec`).
 

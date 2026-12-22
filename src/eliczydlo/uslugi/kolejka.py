@@ -140,6 +140,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "pola": "obiekt",
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
         # Zadeklarowany przypadek trybu offline (NULL = offline24,
         # art. 106nda ustawy o VAT; 'awaria'/'niedostepnosc'/'komunikat'

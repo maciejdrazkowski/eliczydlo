@@ -154,6 +154,10 @@ def test_pdf_faktury_wdt_w_eur_powstaje_z_numerem_vat_ue(tmp_path):
     assert tresc[:5] == b"%PDF-"
     assert tresc.rstrip().endswith(b"%%EOF")
     assert sciezka.stat().st_size > 1000
+    # Nabywca z UE ma na PDF etykietę „NR VAT UE” i numer z prefiksem kraju (jak KodUE + NrVatUE).
+    # Sam numer bez prefiksu albo etykieta „NIP” to błąd, który ten test ma złapać.
+    assert b"NR VAT UE" in _tresc_pdf(sciezka)
+    assert b"DE123456789" in _tresc_pdf(sciezka)
 
 
 def test_kurs_nbp_odrzuca_pln_i_zly_numer_tabeli():

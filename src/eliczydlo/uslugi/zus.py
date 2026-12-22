@@ -913,10 +913,32 @@ def sprawdz_dra_wlasciciela(cfg: Konfiguracja, conn: sqlite3.Connection, okres: 
     )
 
 
+def _wakacje_rozpoznane(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """`wakacje_wlasciciela` dla kontroli ręcznego wpisu. Brak danych o składkach (brak właściciela, profilu,
+    okresu, rozjazd kartoteki) to nie wakacje: kontrola nie zna wtedy drogi, więc wpis idzie jak dotąd, bez wyjątku."""
+    try:
+        return wakacje_wlasciciela(cfg, conn, okres)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError):
+        return False
+
+
+def _zdanie_dra_wakacje(okres: str) -> str:
+    return (
+        f"Za {okres} właściciel ma wakacje składkowe (art. 17a): DRA z dwoma raportami RCA składa się drogą płatnika, "
+        "a ręczny wpis „ZUS DRA” nie sprawdza pliku i nie ujmuje wynagrodzenia płatnika (V.02). "
+        f"Plik: `zus dra-rca-kedu --okres {okres}`. Po imporcie odnotuj złożenie poleceniem "
+        f"`zus dra-rca-kedu-zlozenie --okres {okres} --zlozono RRRR-MM-DD "
+        "--sha256 <SHA-256 z wydruku zus dra-rca-kedu>`. "
+        "W oknie: ekran Podatki, grupa „DRA i RCA płatnika (KEDU 5.7) z osobami zgłoszonymi”, "
+        "przycisk „Odnotuj złożenie tego pliku”."
+    )
+
+
 def sprawdz_reczne_zlozenie(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kanal: str, rodzaj: str, okres: str | None
 ) -> None:
-    """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony: odmowa według
+    """`zlozenia dodaj --rodzaj 'ZUS DRA'` i ten sam wpis z okna i strony. Najpierw wakacje składkowe
+    właściciela (art. 17a): wtedy DRA składa płatnik, a ręczny wpis odmawia z poleceniem tej drogi. Potem
     `sprawdz_dra_wlasciciela`. Zły okres przepuszczamy, bo rejestr złożeń odrzuca go sam."""
     if kanal != KANAL_ZLOZENIA or klucz_rodzaju(rodzaj) != klucz_rodzaju(RODZAJ_ZLOZENIA) or okres is None:
         return
@@ -924,6 +946,8 @@ def sprawdz_reczne_zlozenie(
         kedu.sprawdz_format_okresu(okres)
     except NieprawidloweDaneError:
         return
+    if _wakacje_rozpoznane(cfg, conn, okres):
+        raise NieprawidloweDaneError(_zdanie_dra_wakacje(okres), kod="zus.dra_wakacje_inna_droga")
     sprawdz_dra_wlasciciela(cfg, conn, okres)
 
 

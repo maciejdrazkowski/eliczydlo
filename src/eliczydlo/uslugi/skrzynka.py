@@ -122,6 +122,7 @@ from eliczydlo.podatki import ordynacja as podatki_ordynacja
 from eliczydlo.podatki import ordynacja_terminy as podatki_ordynacja_terminy
 from eliczydlo.podatki import pcc as podatki_pcc
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
+from eliczydlo.podatki.momenty import dzien_w_polsce
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.terminarz.model import najblizsze
@@ -3589,13 +3590,14 @@ def _pozycje_nieudanych(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]
 
 
 def _koszt_zaksiegowany_z_faktury(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
-    """Koszt, który KPiR zaksięgował z faktury zakupu: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
-    faktury. Korekta zakupu ma własny wpis pod własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy
-    program nie zna kosztu i nie podaje kwoty."""
+    """Koszt, który KPiR ma z faktury zakupu netto: suma kolumn 12–15 wpisów o `zrodlo_id` równym id tej
+    faktury i wpisów storna tej faktury (`storno_faktury_zakupu_id`), które wchodzą z minusem. Storno wycofania
+    zdejmuje więc koszt, a wycofana faktura nie wygląda na dalej kosztowną. Korekta zakupu ma własny wpis pod
+    własnym id, więc tu się nie liczy. Brak wpisu daje None, bo wtedy program nie zna kosztu i nie podaje kwoty."""
     wiersze = conn.execute(
         "SELECT kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia, kol15_pozostale_wydatki "
-        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?",
-        (faktura_zakupu_id,),
+        "FROM kpir_wpis WHERE (zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?) OR storno_faktury_zakupu_id = ?",
+        (faktura_zakupu_id, faktura_zakupu_id),
     ).fetchall()
     if not wiersze:
         return None
@@ -3636,7 +3638,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     sankcja_wydana: set[int] = set()
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
-        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
+        "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, f.anulowano_data, p.rachunek_wlasny "
         "FROM wyciag_pozycja AS p "
         "JOIN faktura_zakupu AS f ON f.id = p.faktura_zakupu_id "
         "WHERE p.zaplata_mpp = 0 ORDER BY p.id"
@@ -3725,6 +3727,9 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 # więc płatność poza MPP nie ma czego wyłączać.
                 continue
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
+            # Wycofana faktura, z kosztem zdjętym przez storno albo bez wpisu w KPiR, nie ma kosztu do zmniejszenia.
+            if wiersz["anulowano_data"] is not None and (koszt_zaksiegowany is None or koszt_zaksiegowany <= 0):
+                continue
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
             zaplata_w_brutto = min(zaplata_koszt, brutto)
             # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
@@ -6103,7 +6108,8 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
                 f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
                 if b.numer_przemieszczenia is None
                 else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
-            ),
+            )
+            + ("" if b.okres_stawki_krajowej is None else f":{b.okres_stawki_krajowej}"),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -6118,6 +6124,73 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
             *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
         )
+    ) + _pozycje_korekt_ewidencji_wdt(conn)
+
+
+def _chwila_wpisu_dowodu(conn: sqlite3.Connection, numer: str) -> str | None:
+    """Chwila (UTC), w której dowód wywozu WEW `numer` wpisano do programu (dziennik `rejestr_vat.przemieszczenie.dowod`).
+    Brak wpisu to None: program nie zgaduje, kiedy dowód do niego trafił, więc pozycja zostaje."""
+    wiersz = conn.execute(
+        "SELECT d.ts FROM dziennik_zdarzen d "
+        "JOIN dowod_wywozu_przemieszczenia w ON w.id = d.encja_id "
+        "JOIN rejestr_vat_przemieszczenie p ON p.id = w.przemieszczenie_id "
+        "WHERE d.operacja = 'rejestr_vat.przemieszczenie.dowod' AND d.encja = 'dowod_wywozu_przemieszczenia' "
+        "AND p.dowod_sprzedazy = ? ORDER BY d.id DESC LIMIT 1",
+        (numer,),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
+def _zlozono_po_wpisie(zlozono: str, wpis: str) -> bool:
+    """Czy złożenie jest późniejsze niż chwila `wpis`. Wysyłka programu ma chwilę w UTC, więc porównuje się chwile, także
+    tego samego dnia. Wpis ręczny ma dzień albo dzień z godziną bez strefy, więc liczy się dopiero dzień po wpisie dowodu."""
+    if not zlozono.endswith("Z"):
+        return date.fromisoformat(zlozono[:10]) > dzien_w_polsce(wpis)
+    return datetime.fromisoformat(zlozono) > datetime.fromisoformat(wpis)
+
+
+def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_nabycie.KorektaEwidencjiWdt) -> bool:
+    """Czy po wpisie dowodu do programu złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
+    Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Porównanie
+    idzie z chwilą WPISU dowodu w dzienniku, nie z datą otrzymania: plik wysłany po otrzymaniu, ale przed wpisem, dowodu nie
+    niesie. Złożenie wpisane ręcznie z dniem wpisu dowodu nie zamyka pozycji, bo program nie wie, co było pierwsze.
+    Bez wpisu w dzienniku pozycja zostaje."""
+    wpis = _chwila_wpisu_dowodu(conn, korekta.dowod_sprzedazy)
+    if wpis is None:
+        return False
+    wiersze = conn.execute(
+        f"SELECT zlozono FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
+        "AND status <> 'odrzucone'",
+        (korekta.okres,),
+    ).fetchall()
+    return any(_zlozono_po_wpisie(str(zlozono), wpis) for (zlozono,) in wiersze)
+
+
+def _pozycje_korekt_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Kwartalnik: WDT z przemieszczenia, dowód po terminie ewidencji za miesiąc obowiązku, przed terminem deklaracji
+    kwartału. Pozycja jak korekta faktury z `brakujace_wywozu`; znika po złożeniu JPK_V7K za ten miesiąc po dowodzie."""
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"korekta-ewidencji-wdt:{k.okres}:{k.dowod_sprzedazy}",
+            kategoria="Do zatwierdzenia",
+            waga="Wysoki",
+            tytul=f"Korekta ewidencji JPK_V7K za {k.okres}: {k.dowod_sprzedazy}",
+            zdanie=(
+                f"WDT {k.dowod_sprzedazy} ({k.wartosc} zł) z {k.okres}: dowód wywozu przyszedł po terminie ewidencji "
+                f"za {k.okres}, a przed terminem deklaracji kwartału. Kwota {k.wartosc} zł wchodzi do JPK_V7K za "
+                f"{k.okres} korektą."
+            ),
+            termin=None,
+            termin_tekst="",
+            zrodlo="JPK",
+            cel_nawigacji="VAT i JPK",
+            naprawa=(
+                f"złóż korektę JPK_V7K za {k.okres} (jeśli plik już poszedł); złóż VAT-UE za {k.okres}, "
+                f"a jeśli była już złożona, korektę VAT-UEK za {k.okres}"
+            ),
+        )
+        for k in rv_nabycie.korekty_ewidencji_wdt(conn)
+        if not _korekta_ewidencji_zlozona(conn, k)
     )
 
 

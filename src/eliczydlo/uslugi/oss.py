@@ -57,10 +57,11 @@ def zarejestruj(
                 "zarejestrować dopiero po zakończeniu tego (`oss korekta`).",
                 kod="oss.juz_zarejestrowany",
             )
-        if okresy and data_rejestracji < okresy[-1][1]:
+        poprzedni_koniec = okresy[-1][1] if okresy else None
+        if poprzedni_koniec is not None and data_rejestracji < poprzedni_koniec:
             raise OssError(
                 f"Nowy okres rejestracji nie może zacząć się przed zakończeniem poprzedniego "
-                f"({okresy[-1][1].isoformat()}).",
+                f"({poprzedni_koniec.isoformat()}).",
                 kod="oss.rejestracja_przed_zakonczeniem",
             )
         przed_zmiana = _snapshot(conn)
@@ -112,9 +113,10 @@ def korekta_rejestracji(
         ).fetchone()[0]
         nowy_poczatek = data_rejestracji or poczatek
         nowy_koniec = None if usun_zakonczenie else (data_zakonczenia or koniec)
-        if len(okresy) > 1 and nowy_poczatek < okresy[-2][1]:
+        poprzedni_koniec = okresy[-2][1] if len(okresy) > 1 else None
+        if poprzedni_koniec is not None and nowy_poczatek < poprzedni_koniec:
             raise OssError(
-                f"Rejestracja nie może zacząć się przed zakończeniem poprzedniego okresu ({okresy[-2][1].isoformat()}).",
+                f"Rejestracja nie może zacząć się przed zakończeniem poprzedniego okresu ({poprzedni_koniec.isoformat()}).",
                 kod="oss.rejestracja_przed_zakonczeniem",
             )
         if nowy_koniec is not None and nowy_koniec <= nowy_poczatek:
@@ -360,7 +362,10 @@ def _przelicz_po_zmianie_dat(
 
 def _wiersz_faktury(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
     conn.row_factory = sqlite3.Row
-    return conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)).fetchone()
+    wiersz: sqlite3.Row = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    return wiersz
 
 
 def przelicz_wiersze(

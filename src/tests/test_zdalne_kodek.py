@@ -246,6 +246,8 @@ _POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
     "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
     # Stan zaliczki przed korektą tylko dla KOR_ZAL: spójność z `rodzaj_korygowanej` pilnuje `DaneKorekty`.
     "eliczydlo.faktury.model:DaneKorekty.zaliczka_przed",
+    # Kwota przed korektą tylko dla KOR_ROZ. Fikcja ma `rodzaj_korygowanej` = VAT, więc liczba zostałaby odrzucona.
+    "eliczydlo.faktury.model:DaneKorekty.kwota_przed",
 }
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:

@@ -202,6 +202,27 @@ def test_strata_50_zl_dekret_na_dzien_bilansowy_i_odwrocenie(spolka) -> None:
     assert ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_ODWROCENIE, konto_syntetyczne="210").zgodne
 
 
+def test_kotwica_przez_usluge_widzi_wycene_na_koncie(spolka) -> None:
+    """Droga, którą idzie zamknięcie roku (`_problemy_kontrola`): `uslugi.ksiegi.zgodnosc_rozrachunkow_z_ksiega`
+    po zapisanej wycenie. Składnik wyceny to -50,00 zł (dekret 755 Wn, 210 Ma 50,00), suma rozrachunków
+    -4300,00 zł, saldo konta -4350,00 zł: -4350 = -4300 + (-50), więc kotwica się zgadza."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+
+    zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(conn, na_dzien=_BILANS, konto_syntetyczne="210")
+
+    assert zgodnosc.saldo_ksiegi == Decimal("-4350.00")
+    assert zgodnosc.suma_rozrachunkow == Decimal("-4300.00")
+    assert zgodnosc.wycena == Decimal("-50.00")
+    zgodnosc.sprawdz()
+
+
 def test_zysk_50_zl_kurs_nizszy(spolka) -> None:
     cfg, conn = spolka
     _zadekretuj(cfg, conn)

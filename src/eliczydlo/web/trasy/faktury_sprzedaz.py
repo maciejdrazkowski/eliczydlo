@@ -1419,6 +1419,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "status_vat": ETYKIETY_TRYBOW.get(f.pola.get("tryb_vat", ""), ""),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
+            "ostrzezenie_oss": podsumowanie.ostrzezenie_oss or "",
             "tp": "tak" if f.tp else "nie",
             "gtu": ", ".join(f"GTU_{k}" for k in f.gtu) or "brak",
             "tryb": "offline24" if f.tryb == "offline" else "online",
@@ -1459,6 +1460,7 @@ def kreator_wystaw(
     token_operacji: str = Form(""),
     potwierdzenie: str = Form(""),
     potwierdzam_9a: str = Form(""),
+    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Krok 3: zlecenie wystawienia faktury workerowi. Każda odmowa (formularz,
     potwierdzenie, art. 9a) wychodzi PRZED kolejką i nie zużywa tokenu."""
@@ -1478,12 +1480,19 @@ def kreator_wystaw(
                 detail="Nabywca jest na liście pracodawców (art. 9a ust. 3 ustawy o PIT): zaznacz świadome "
                 "potwierdzenie ryzyka utraty podatku liniowego albo nie wystawiaj faktury.",
             )
+        if podsumowanie.ostrzezenie_oss and potwierdzam_przesuniecie_oss != "tak":
+            raise HTTPException(
+                status_code=400,
+                detail=f"{podsumowanie.ostrzezenie_oss} Zaznacz potwierdzenie przesunięcia progu OSS albo nie "
+                "wystawiaj faktury.",
+            )
         parametry: dict[str, Any] = {
             "rok": rok,
             "srodowisko": srodowisko,
             "pola": f.pola,
             "pozycje": f.pozycje,
             "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
+            "potwierdzono_przesuniecie_progu_oss": bool(podsumowanie.ostrzezenie_oss),
             "tp": f.tp,
             "zbycie_srodka_trwalego": f.zbycie_srodka_trwalego,
             "tryb": f.tryb,

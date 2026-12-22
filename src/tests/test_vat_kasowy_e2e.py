@@ -29,6 +29,10 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
+# Numery KSeF w formacie wzorca TNumerKSeF z XSD JPK (NIP-RRRRMMDD-6HEX-6HEX-2HEX), fikcyjne. Zakup i korekta maja
+# własne numery, a korekta wskazuje zakup, więc oba muszą być poprawne, gdy idą do JPK albo do XML korekty.
+_KSEF_ZAKUP = "1112223344-20270510-ABCDEF123456-A1"
+_KSEF_KOREKTA = "1112223344-20270615-FEDCBA654321-B2"
 
 
 @pytest.fixture
@@ -188,7 +192,7 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
     korekta_xml = repo / "korekta-czerwiec.xml"
     korekta_xml.write_text(
         f'<Faktura xmlns="{_NS_MAIN}"><Fa><RodzajFaktury>KOR</RodzajFaktury>'
-        "<DaneFaKorygowanej><NrKSeFFaKorygowanej>KSEF-ZAKUP-1</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{_KSEF_ZAKUP}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
         "</Fa></Faktura>",
         encoding="utf-8",
     )
@@ -198,7 +202,7 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
             "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
             "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
             "waluta, sciezka_xml, zrodlo, netto_pln, data_wykonania) "
-            "VALUES ('KSEF-ZAKUP-1', 'FV/ZAK/1', '1112223344', 'Dostawca Testowy', '1122003017', '2027-05-10', "
+            f"VALUES ('{_KSEF_ZAKUP}', 'FV/ZAK/1', '1112223344', 'Dostawca Testowy', '1122003017', '2027-05-10', "
             "'2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', "
             "'1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ksef', '1000.00', '2027-05-10')"
         ).lastrowid
@@ -212,7 +216,7 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
             "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
             "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
             "waluta, sciezka_xml, zrodlo, netto_pln, data_wykonania) "
-            "VALUES ('KSEF-ZAKUP-2', 'FV/ZAK/2', '1112223344', 'Dostawca Testowy', '1122003017', '2027-06-15', "
+            f"VALUES ('{_KSEF_KOREKTA}', 'FV/ZAK/2', '1112223344', 'Dostawca Testowy', '1122003017', '2027-06-15', "
             "'2027-06-15T10:00:05+00:00', '2027-06-15T10:00:05+00:00', '2027-06-15T10:00:05+00:00', "
             "'-500.00', '-115.00', '-615.00', 'PLN', ?, 'ksef', '-500.00', '2027-06-15')",
             (str(korekta_xml),),

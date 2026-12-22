@@ -253,7 +253,7 @@ class Sumy:
 class PodgladZaliczki:
     """Kwoty ZAL albo ROZ z usługi, które okno pokazuje przed wysyłką do KSeF. Sumy liczy
     `podsumuj_zaliczke` albo `podsumuj_rozliczenie`, a okno ich nie liczy. Typ niesie tylko
-    kwoty i napis P_18A, bo `Sumy` ma słownik per stawka, którego kodek zdalny nie przenosi."""
+    kwoty i napis P_18A, bo okno potwierdzenia pokazuje wyłącznie to (słownik per stawka z `Sumy` mu nie jest potrzebny)."""
 
     netto: Decimal
     vat: Decimal

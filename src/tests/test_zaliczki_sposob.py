@@ -38,6 +38,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
+def _remanenty_roku_2026(conn) -> None:
+    """Remanent początkowy i końcowy 2026. Sposób zaliczek roku to dane zeznania, a zeznanie liczy miesiące do końca
+    działalności, czyli do remanentu końcowego (`kpir.zamkniecie_roku.ostatni_dzien_jdg`). Zeznanie roku bez tego
+    remanentu nie istnieje, więc bez niego test nie opisuje żadnej ścieżki programu."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2025, 12, 31), wartosc=Decimal("0"))
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+
+
 def _profil(conn, *, od: date = date(2026, 1, 1), **nadpisz) -> int:
     pola = dict(
         obowiazuje_od=od,
@@ -265,6 +273,7 @@ def test_sposob_roku_startu_w_polowie_miesiaca_nie_daje_mieszanki(conn, monkeypa
     # Start 15.03.2026 z zaliczkami kwartalnymi: marzec bierze profil z 15.03 (nie z 1.03, przed profilem),
     # więc cały rok ma jeden sposób i zeznanie nie odmawia.
     _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    _remanenty_roku_2026(conn)
     monkeypatch.setattr(
         pit36l_xml.kpir_zamkniecie_roku,
         "miesiace_roku",
@@ -306,6 +315,7 @@ def test_sposob_zaliczek_roku_czyta_profil_dnia_startu(conn, monkeypatch):
         kpir_zamkniecie_roku, "miesiace_roku", lambda _conn, _rok: ["2026-03", "2026-04"]
     )
     _profil(conn, od=date(2026, 3, 15), zaliczki_sposob="kwartalne")
+    _remanenty_roku_2026(conn)
     assert pit36l_xml.sposob_zaliczek_roku(conn, 2026) == "kwartalne"
 
 

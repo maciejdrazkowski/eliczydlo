@@ -444,6 +444,32 @@ def test_zaplata_bez_rachunku_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     ]
 
 
+@DWA_TORY
+def test_zaplata_bez_rachunku_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """C038#9: strona pokazuje po zapisie gotówki za fakturę w EUR ostrzeżenie, że program nie liczy różnicy kursowej."""
+    _zasiej(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = 7")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu_id": "7",
+            "data_zaplaty": "2026-10-05",
+            "kwota": "24600,00",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Zapłata bez rachunku za fakturę w walucie EUR: program nie liczy różnicy kursowej" in odp.text
+    podstawa = "art. 15a ust. 7 ustawy o CIT" if forma_prawna == "sp_zoo" else "art. 24c ust. 7 ustawy o PIT"
+    assert podstawa in odp.text
+
+
 def test_komunikat_kosztu_na_stronie_to_tekst_adaptera(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     _zasiej(baza_ksiegowa)
     odp = klient.get("/kontrahenci/komunikat-kosztu", params={"faktura_zakupu_id": "7"})
