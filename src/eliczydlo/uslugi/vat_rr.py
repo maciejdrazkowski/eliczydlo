@@ -582,7 +582,7 @@ def zaplac_fakture(
     miesiac = data_zaplaty.strftime("%Y-%m")
     miesiac_wystawienia = data_wystawienia.strftime("%Y-%m")
     if not decyzja.ma_prawo and zwrot <= 0:
-        # Bez zwrotu nie ma czego zapisać w KPiR; zerowa faktura po korektach nie ma zapaty do wykonania.
+        # Bez zwrotu nie ma czego zapisać w KPiR; zerowa faktura po korektach nie ma zapłaty do wykonania.
         raise NieprawidloweDaneError(
             f"Faktura {numer} po korektach ma zwrot zero: nie ma czego zapisać jako zwrotu w KPiR. Faktura skorygowana "
             "do zera nie wymaga zapłaty.",
@@ -703,11 +703,11 @@ _WYJSCIE_DOPLATA_ZAMKNIETY_MIESIAC = (
     "dopłata bez odliczenia wchodzi w koszt KPiR w miesiącu korekty, który jest zamknięty, a program nie przenosi "
     "kosztu do innego miesiąca. Jeśli dopłata poszła na rachunek rolnika z numerem i datą korekty w tytule albo "
     "dokumencie, odliczenie idzie bez wpisu w KPiR (art. 116 ust. 6b i 6c ustawy o VAT): podaj te dane w `rr rozlicz-korekte`. "
-    "Jeśli nie, zgłoś to biuru rachunkowemu, bo ujecie dopłaty w zamkniętym miesiącu to decyzja księgowa."
+    "Jeśli nie, zgłoś to biuru rachunkowemu, bo ujęcie dopłaty w zamkniętym miesiącu to decyzja księgowa."
 )
 
 #: Zdanie rejestru dla korekt po zapłacie, które się znoszą (bez wiersza VAT).
-POWOD_KORECT_ZNOSZACYCH_SIE = (
+POWOD_KOREKT_ZNOSZACYCH_SIE = (
     "korekty po zapłacie znoszą się nawzajem: zwrot i dopłata nie zmieniają odliczenia ani KPiR, więc wiersz "
     "rejestru nie powstaje (art. 116 ust. 6a pkt 1 ustawy o VAT)"
 )
@@ -1148,7 +1148,7 @@ def rozlicz_korekte(
     dokument_ma_numer_korekty: bool,
     dzisiaj: date | None = None,
 ) -> WynikRozliczeniaKorektyRR:
-    """Rozlicza zwrót albo dopłatę różnicy zryczałtowanego zwrotu z korekty faktury zapłaconej z odliczeniem.
+    """Rozlicza zwrot albo dopłatę różnicy zryczałtowanego zwrotu z korekty faktury zapłaconej z odliczeniem.
     Wiersz rejestru VAT korekty powstaje w okresie `data_przeplywu` (art. 116 ust. 6a pkt 1 i ust. 6b).
 
     Zwrot zawsze zmniejsza odliczenie. Dopłata daje odliczenie tylko na rachunek rolnika z numerem i datą korekty
@@ -1243,7 +1243,7 @@ def rozlicz_korekte(
             for id_korekty in grupa_ids:
                 conn.execute(
                     "UPDATE faktura_rr SET data_przeplywu = ?, rozliczenie_powod = ? WHERE id = ?",
-                    (data_przeplywu.isoformat(), POWOD_KORECT_ZNOSZACYCH_SIE, id_korekty),
+                    (data_przeplywu.isoformat(), POWOD_KOREKT_ZNOSZACYCH_SIE, id_korekty),
                 )
             dziennik.zapisz(
                 conn,
@@ -1260,7 +1260,7 @@ def rozlicz_korekte(
             rodzaj="zwrot",
             zmiana_zwrotu=Decimal("0"),
             ma_prawo_odliczenia=True,
-            powod=POWOD_KORECT_ZNOSZACYCH_SIE,
+            powod=POWOD_KOREKT_ZNOSZACYCH_SIE,
             okres_vat=data_przeplywu.strftime("%Y-%m"),
             rejestr_zakup_id=None,
             kpir_wpis_id=None,
@@ -1337,7 +1337,7 @@ def rozlicz_korekte(
                 ogon=f", korekta VAT RR {numer_korekty} do faktury {numer}, zwrot części bez odliczenia (art. 23 ust. 1 pkt 43 lit. a PIT)",
             )
         if zwrot_wzrasta and prawo_pierwotnej == 0:
-            # Dopłata po zapłacie bez odliczenia już weszła do KPiR przy korekcie: odliczenie ja z niego zdejmuje.
+            # Dopłata po zapłacie bez odliczenia już weszła do KPiR przy korekcie: odliczenie ją z niego zdejmuje.
             kpir_wpis_id = kpir_model.zaksieguj_korekte_kosztu_rr(
                 conn,
                 faktura_zakupu_id=int(fz_wystawienia_id),

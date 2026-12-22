@@ -20,6 +20,8 @@ from eliczydlo.core import db
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import vat_rr
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -270,6 +272,37 @@ def test_faktura_bez_odliczenia_nie_ma_zwrotu_do_rozliczenia(cfg, conn):
     assert _kpir_koszt(conn, "2027-04") == Decimal("6420")
     with pytest.raises(NieprawidloweDaneError, match="nie ma zwrotu do rozliczenia"):
         _rozlicz(cfg, conn, korekta.id, tytul_przelewu=_tytul_korekty("RR/2027/0002", date(2027, 4, 25)))
+
+
+def test_doplata_z_odliczeniem_po_zaplacie_bez_odliczenia_liczy_sie_raz(cfg, conn):
+    # Ręcznie: netto 10 000, zwrot 700, przelew bez tytułu, więc bez odliczenia (gotówka nie przyjmuje korekty po
+    # zapłacie). Korekta w górę na 11 000 i 770, dopłata 1 070 na rachunek rolnika z numerem i datą korekty daje
+    # odliczenie i własny wiersz VATRRK 1 000 / 70. Wiersz wystawienia zostaje więc 10 000 / 700, a suma listy to
+    # 11 000 / 770. KPiR w kwietniu: 10 000 + 700 + 1 070 − 70 = 11 700 zł.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, tytul_przelewu=None)
+    korekta = _korekta(cfg, conn, wynik.id, ilosc="11")
+    rozliczenie = _rozlicz(
+        cfg,
+        conn,
+        korekta.id,
+        rachunek=RACHUNEK_ROLNIKA,
+        tytul_przelewu=_tytul_korekty("RR/2027/0002", date(2027, 4, 25)),
+    )
+    assert rozliczenie.ma_prawo_odliczenia is True
+
+    (fz_wystawienia,) = conn.execute(
+        "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (wynik.id,)
+    ).fetchone()
+    (fz_doplaty,) = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = 'VATRRK/RR/2027/0002'").fetchone()
+    wiersze = {w.id: (w.netto, w.vat) for w in ksef_widok.faktury_zakupu_roku(conn, 2027)}
+    assert wiersze == {
+        fz_wystawienia: (Decimal("10000"), Decimal("700")),
+        fz_doplaty: (Decimal("1000"), Decimal("70")),
+    }
+    assert rv_model.kwota_wiersza_zakupu(conn, fz_wystawienia) == Decimal("10700")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("11700")
 
 
 def test_druga_korekta_po_zaplacie_nie_czeka_na_rozliczenie_pierwszej(cfg, conn):

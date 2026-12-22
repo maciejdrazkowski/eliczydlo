@@ -667,29 +667,31 @@ def stan_rr_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> StanRR |
 
     Lista zakupów, CSV, JPK i VAT w zwolnieniu czytają ten stan. Różnicę korekty po zapłacie z odliczeniem niesie
     dopiero wiersz VATRRK, który powstaje przy `rozlicz_korekte` (zwrot albo dopłata w okresie przepływu, art. 116
-    ust. 6a pkt 1 i ust. 6b ustawy o VAT). Dlatego wiersz wystawienia odejmuje różnicę każdej korekty po zapłacie:
-    nierozliczonej też, bo jej zwrot jeszcze nie zmniejszył odliczenia. Suma wiersza i VATRRK daje stan bieżący
-    dopiero po rozliczeniu. Korekta przed zapłatą nie jest po zapłacie, więc wchodzi do wiersza wystawienia.
+    ust. 6a pkt 1 i ust. 6b ustawy o VAT). Dlatego przy zapłacie z odliczeniem wiersz wystawienia odejmuje różnicę
+    każdej korekty po zapłacie, nierozliczonej też, bo jej zwrot jeszcze nie zmniejszył odliczenia. Suma wiersza i
+    VATRRK daje stan bieżący dopiero po rozliczeniu. Korekta przed zapłatą nie jest po zapłacie, więc wchodzi do wiersza wystawienia.
     Korekta po zapłacie, która nie zmienia kwoty zwrotu, nie ma wiersza VATRRK i nic do rozliczenia, więc nie jest
     odejmowana: jej różnica zostaje w wierszu wystawienia.
 
-    Bez prawa do odliczenia zwrot idzie w KPiR od razu, a wiersz VAT nie niesie kwot (patrz `jpk.dane`), więc
-    wtedy wynikiem jest stan bieżący."""
+    Bez prawa do odliczenia zwrot idzie w KPiR od razu, więc wiersz wystawienia niesie stan bieżący. Wyjątkiem jest
+    dopłata, która po rozliczeniu daje odliczenie: ma własny wiersz VATRRK (`rozliczenie_zakup_id`), więc tylko jej
+    różnica jest odejmowana."""
     wiersz = conn.execute(
         "SELECT id, ma_prawo_odliczenia FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz is None:
         return None
     rr_id = int(wiersz[0])
+    z_odliczeniem = wiersz[1] == 1
     biezacy = stan_biezacy_rr(conn, rr_id)
-    if wiersz[1] != 1:
-        return biezacy
     netto, zwrot = biezacy.netto, biezacy.zwrot
-    for netto_po, netto_przed, zwrot_po, zwrot_przed in conn.execute(
-        "SELECT wartosc_netto, wartosc_netto_przed, kwota_zwrotu, kwota_zwrotu_przed FROM faktura_rr "
-        "WHERE korygowana_id = ? AND rodzaj = 'korekta' AND po_zaplacie = 1",
+    for netto_po, netto_przed, zwrot_po, zwrot_przed, rozliczenie_zakup_id in conn.execute(
+        "SELECT wartosc_netto, wartosc_netto_przed, kwota_zwrotu, kwota_zwrotu_przed, rozliczenie_zakup_id "
+        "FROM faktura_rr WHERE korygowana_id = ? AND rodzaj = 'korekta' AND po_zaplacie = 1",
         (rr_id,),
     ).fetchall():
+        if not z_odliczeniem and rozliczenie_zakup_id is None:
+            continue
         zmiana_zwrotu = Decimal(str(zwrot_po)) - Decimal(str(zwrot_przed))
         if zmiana_zwrotu == 0:
             continue

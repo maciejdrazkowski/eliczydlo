@@ -639,6 +639,41 @@ def test_rozliczenie_korekty_zapisuje_wiersz_rejestru_w_okresie_przeplywu(klient
     assert 'action="/faktury-zakup/rr/rozlicz-korekte"' not in klient.get("/faktury-zakup?rok=2026").text
 
 
+def test_rozliczenie_korekt_znoszacych_sie_nie_obiecuje_odliczenia(klient, csrf_sesji, ustawienia):
+    """Korekta RR/2026/0003 przywraca cenę 1000 zł, więc razem z RR/2026/0002 daje zmianę zero. Rozliczenie nie
+    tworzy wiersza rejestru i strona to mówi, zamiast wskazywać okres odliczenia."""
+    _zaplacona_korekta_2026(klient, csrf_sesji, ustawienia)
+    powrot = klient.post(
+        "/faktury-zakup/rr/korekta",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "d"),
+            "faktura_rr_id": "1",
+            "data_korekty": "2026-05-06",
+            "ilosc": "10",
+            "cena": "1000",
+            "oczywista_omylka": "nie",
+        },
+    )
+    assert powrot.status_code == 200
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rozlicz-korekte",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "p"),
+            "korekta_rr_id": "3",
+            "data_przeplywu": "2026-05-10",
+            "rachunek": "",
+            "tytul_przelewu": "",
+            "dokument_zaplaty": "",
+        },
+    )
+
+    assert odpowiedz.status_code == 200
+    assert "bez wiersza rejestru" in odpowiedz.text
+    assert "odliczenie w okresie" not in odpowiedz.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_zakup WHERE dowod_zakupu LIKE 'RR/2026/000%'") == 1
+
+
 def test_strona_przekazuje_potwierdzenie_numeru_korekty_do_uslugi(klient, csrf_sesji, ustawienia, monkeypatch):
     """Pole „dokument zapłaty zawiera numer i datę korekty” idzie do `rozlicz_korekte_rr` jako bool. Domyślnie
     puste, więc bez zaznaczenia przychodzi False. Pierwsza próba z dniem przed korektą odmawia i zwalnia token,

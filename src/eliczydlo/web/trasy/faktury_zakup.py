@@ -1705,11 +1705,12 @@ def rr_rozlicz_korekte(
                 dokument_zaplaty=dokument_zaplaty or None,
                 dokument_ma_numer_korekty=dokument_ma_numer_korekty == "tak",
             )
-            skutek = (
-                f"odliczenie w okresie {wynik.okres_vat}."
-                if wynik.ma_prawo_odliczenia
-                else "bez odliczenia, koszt w KPiR."
-            )
+            if not wynik.ma_prawo_odliczenia:
+                skutek = "bez odliczenia, koszt w KPiR."
+            elif wynik.rejestr_zakup_id is None:
+                skutek = "korekty po zapłacie znoszą się nawzajem, bez wiersza rejestru."
+            else:
+                skutek = f"odliczenie w okresie {wynik.okres_vat}."
             return {"wynik": f"Rozliczono korektę VAT RR {wynik.numer} ({wynik.rodzaj}): {skutek}"}
 
         wynik, stan = operacje.jednorazowo(
