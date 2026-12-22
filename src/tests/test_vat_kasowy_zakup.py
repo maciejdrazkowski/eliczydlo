@@ -122,6 +122,79 @@ def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawi
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'").fetchone()[0] == 1
 
 
+def _zaplata_gotowka(conn, faktura_id: int) -> int:
+    """Zapis gotowki 6150,00 z 10.05.2027 (`zaplata_bez_rachunku`), tak jak zapisuje go `kontrahenci zaplata-bez-rachunku`."""
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2027-05-10', '6150.00')",
+        (faktura_id,),
+    )
+    (zaplata_id,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
+    return zaplata_id
+
+
+def test_lista_zaplat_pokazuje_gotowke_za_zakup_obok_recznych(conn):
+    faktura_id = _zakup_kasowy(conn)
+    _zaplata_gotowka(conn, faktura_id)
+
+    zaplaty = uslugi_vat_kasowy.lista_zaplat(conn)
+
+    assert [(z.rodzaj, z.data_zaplaty, z.kwota_brutto) for z in zaplaty] == [
+        ("bez_rachunku", "2027-05-10", Decimal("6150.00"))
+    ]
+
+
+def test_cofniecie_zaplaty_gotowka_usuwa_wiersz_i_zostawia_slad_z_data_i_kwota(conn, cfg):
+    """C158#5: wycofanie błędnego wpisu gotowki idzie tą samą usługą co ręczna zapłata. Wiersz znika, a dziennik
+    niesie rodzaj, datę i kwotę sprzed cofnięcia: 6150,00 zł z 10.05.2027."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+
+    polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    (dane_przed,) = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'"
+    ).fetchone()
+    assert '"bez_rachunku"' in dane_przed
+    assert '"2027-05-10"' in dane_przed
+    assert '"6150.00"' in dane_przed
+
+
+def test_cofniecie_zaplaty_gotowka_odmawia_gdy_zakup_jest_w_kpir(conn, cfg):
+    """C158#5: zakup już zaksięgowany w KPiR ma koszt policzony z zapłaty w jej miesiącu. Cofnięcie zostawiłoby
+    ten koszt bez zapłaty, a program go nie przepisuje: odmowa, wiersz zostaje."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-05', '2027-05-10', 'Faktura zakupu', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="KPiR"):
+        polecenia.cofnij_zaplate_kasowa(
+            cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def test_cofniecie_zaplaty_gotowka_odmawia_w_zamknietym_miesiacu(conn, cfg):
+    """C158#5: zapłata z zamkniętego miesiąca nie wraca po cichu. Miesiąc 2027-05 zamknięty: odmowa, wiersz zostaje."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-05')")
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięt"):
+        polecenia.cofnij_zaplate_kasowa(
+            cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
 def _zakup_kasowy(conn) -> int:
     """Zakup z 15.03.2027 na metodzie kasowej nabywcy, zapisany w rejestrze zakupu."""
     _profil(conn, metoda_kasowa=True)

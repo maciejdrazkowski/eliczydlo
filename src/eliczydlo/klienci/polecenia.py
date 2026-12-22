@@ -3568,15 +3568,19 @@ def cofnij_zaplate_kasowa(
     zaplata_id: int,
 ) -> uslugi_vat_kasowy.ZaplataReczna:
     """Usuwa błędnie wpisaną zapłatę spoza wyciągu: ta sama usługa co `podatki vat-kasowy cofnij`, okno i strona.
-    Rodzaj to `sprzedaz` albo `zakup`; inny napis to odmowa przed szukaniem zapłaty."""
+    Rodzaj to `sprzedaz`, `zakup` albo `bez_rachunku` (zapłata gotówką za zakup); inny napis to odmowa przed szukaniem zapłaty."""
     if rodzaj == "sprzedaz":
         return uslugi_vat_kasowy.cofnij_zaplate(
             cfg, conn, kontekst=kontekst, rodzaj="sprzedaz", zaplata_id=zaplata_id
         )
     if rodzaj == "zakup":
         return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj="zakup", zaplata_id=zaplata_id)
+    if rodzaj == "bez_rachunku":
+        return uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=kontekst, rodzaj="bez_rachunku", zaplata_id=zaplata_id
+        )
     raise NieprawidloweDaneError(
-        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz albo zakup.", kod="podatki.vat_kasowy_rodzaj"
+        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz, zakup albo bez_rachunku.", kod="podatki.vat_kasowy_rodzaj"
     )
 
 

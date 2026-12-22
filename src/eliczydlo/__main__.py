@@ -18563,7 +18563,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     vat_kasowy_sub = vat_kasowy_parser.add_subparsers(dest="vat_kasowy_polecenie")
     vat_kasowy_sub.add_parser("lista", help="zapłaty wpisane ręcznie, z numerami do `cofnij`")
     vat_kasowy_cofnij = vat_kasowy_sub.add_parser("cofnij", help="usuń błędnie wpisaną zapłatę (numer z `lista`)")
-    vat_kasowy_cofnij.add_argument("--rodzaj", choices=["sprzedaz", "zakup"], required=True)
+    vat_kasowy_cofnij.add_argument("--rodzaj", choices=["sprzedaz", "zakup", "bez_rachunku"], required=True)
     vat_kasowy_cofnij.add_argument("--id", type=int, required=True, help="numer zapłaty z `podatki vat-kasowy lista`")
     vat_kasowy_zaplata = vat_kasowy_sub.add_parser(
         "zaplata",

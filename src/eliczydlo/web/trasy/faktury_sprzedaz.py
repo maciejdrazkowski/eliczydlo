@@ -197,7 +197,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "zaplaty": [
                 {
                     "rodzaj": z.rodzaj,
-                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "rodzaj_opis": {"sprzedaz": "sprzedaż", "zakup": "zakup", "bez_rachunku": "zakup, gotówka"}[z.rodzaj],
                     "id": str(z.id),
                     "data": z.data_zaplaty,
                     "kwota": kwota(z.kwota_brutto),
@@ -378,8 +378,8 @@ def cofnij_zaplate_kasowa(
     `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
     przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
     operacje.sprawdz_token(token_operacji)
-    if rodzaj not in ("sprzedaz", "zakup"):
-        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    if rodzaj not in ("sprzedaz", "zakup", "bez_rachunku"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż, zakup albo bez_rachunku.")
     nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
     sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
     with otworz(request, EKRAN) as kon:

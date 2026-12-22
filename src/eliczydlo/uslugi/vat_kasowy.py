@@ -18,7 +18,9 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
+from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie_okresu
 from eliczydlo.uslugi.wejscie import operacja
 
 
@@ -183,10 +185,17 @@ def zaplac_zakup(
             dane_po={"data_zaplaty": data_zaplaty.isoformat(), "kwota_brutto": str(kwota_zl)},
         )
 
-RodzajZaplaty = Literal["sprzedaz", "zakup"]
-_TABELE: dict[RodzajZaplaty, tuple[str, str, str, str]] = {
-    "sprzedaz": ("vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer"),
-    "zakup": ("vat_kasowy_zaplata_zakup", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury"),
+# `bez_rachunku` to zapłata gotówką za zakup (`kontrahenci zaplata-bez-rachunku`): ta sama lista i to samo cofnięcie,
+# bo to też zapłata spoza wyciągu, którą JPK liczy w okresie zapłaty.
+RodzajZaplaty = Literal["sprzedaz", "zakup", "bez_rachunku"]
+_TABELE: dict[RodzajZaplaty, tuple[str, str, str, str, str, str]] = {
+    "sprzedaz": (
+        "vat_kasowy_zaplata", "faktura_sprzedazy_id", "faktura_sprzedazy", "numer", "data_zaplaty", "kwota_brutto",
+    ),
+    "zakup": (
+        "vat_kasowy_zaplata_zakup", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury", "data_zaplaty", "kwota_brutto",
+    ),
+    "bez_rachunku": ("zaplata_bez_rachunku", "faktura_zakupu_id", "faktura_zakupu", "numer_faktury", "data", "kwota"),
 }
 
 
@@ -205,15 +214,38 @@ class ZaplataReczna:
 def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
     """Zapłaty wpisane ręcznie, sprzedaż i zakup, od najstarszej. Czysty odczyt."""
     wynik: list[ZaplataReczna] = []
-    for rodzaj, (tabela, klucz, faktury, numer) in _TABELE.items():
+    for rodzaj, (tabela, klucz, faktury, numer, kol_data, kol_kwota) in _TABELE.items():
         wynik += [
             ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), Decimal(str(w[4])))
             for w in conn.execute(
-                f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.data_zaplaty, z.kwota_brutto "
+                f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.{kol_data}, z.{kol_kwota} "
                 f"FROM {tabela} AS z JOIN {faktury} AS f ON f.id = z.{klucz}"
             ).fetchall()
         ]
     return tuple(sorted(wynik, key=lambda z: (z.data_zaplaty, z.rodzaj, z.id)))
+
+
+def _sprawdz_mozna_cofnac_zaplate_bez_rachunku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zaplata: ZaplataReczna
+) -> None:
+    """Zapłata gotówką już zasiliła zapisy: miesiąc zamknięty ma pieczęć, a zakup w KPiR albo z dekretem niesie koszt
+    policzony w miesiącu zapłaty. Cofnięcie zmieniłoby to, co zapisano, więc program odmawia i mówi, co blokuje."""
+    if uslugi_zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, zaplata.data_zaplaty[:7]):
+        raise NieprawidloweDaneError(
+            f"Zapłata z {zaplata.data_zaplaty} przypada w zamkniętym miesiącu. Zamkniętego miesiąca nie zmienia się "
+            "wstecz: cofnięcie zapłaty gotówką wymagałoby zmiany zamkniętych ksiąg.",
+            kod="podatki.vat_kasowy_miesiac_zamkniety",
+        )
+    w_kpir = conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ? LIMIT 1",
+        (zaplata.faktura_id,),
+    ).fetchone()
+    if w_kpir is not None or ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, zaplata.faktura_id):
+        raise NieprawidloweDaneError(
+            f"Zakup {zaplata.numer_faktury} jest już w KPiR albo w księgach, a zapłata z {zaplata.data_zaplaty} "
+            "weszła do kosztu. Program nie przepisuje zapisanego kosztu, więc zapłaty nie cofa.",
+            kod="podatki.vat_kasowy_zaplata_w_ksiegach",
+        )
 
 
 def cofnij_zaplate(
@@ -228,12 +260,18 @@ def cofnij_zaplate(
                 f"Nie ma ręcznej zapłaty nr {zaplata_id} ({rodzaj}). Numery pokazuje `podatki vat-kasowy lista`.",
                 kod="podatki.vat_kasowy_nieznana_zaplata",
             )
+        if rodzaj == "bez_rachunku":
+            _sprawdz_mozna_cofnac_zaplate_bez_rachunku(cfg, conn, zaplata)
         conn.execute(f"DELETE FROM {_TABELE[rodzaj][0]} WHERE id = ?", (zaplata_id,))
         dziennik.zapisz(
             conn,
             operacja="vat_kasowy_zaplata_cofnieta",
             encja=_TABELE[rodzaj][2],
             encja_id=zaplata.faktura_id,
-            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": str(zaplata.kwota_brutto)},
+            dane_przed={
+                "rodzaj": rodzaj,
+                "data_zaplaty": zaplata.data_zaplaty,
+                "kwota_brutto": str(zaplata.kwota_brutto),
+            },
         )
     return zaplata
