@@ -69,7 +69,7 @@ sed -i "s/eliczydlo\.kowalski\.example/$DOMENA/g" /var/lib/eliczydlo/config.toml
 Potem w edytorze wpisz dane swojej firmy w miejsce fikcyjnych: `[firma]` (nazwa, NIP bez kresek, REGON,
 PKD, adres), `[faktura] kontakt`, `[podatnik]` (imię, nazwisko, data urodzenia, e-mail, adres zamieszkania),
 `[dzialalnosc]` (data rozpoczęcia, status VAT: `czynny` dopiero po przyjęciu VAT-R) i pola oznaczone
-`DO UZUPEŁNIENIA`, w tym `[jpk]` (kwota przychodu za 2024 r. i kod urzędu skarbowego). Pole puste to odmowa
+`DO UZUPEŁNIENIA`, w tym `[jpk]` (kwota przychodu za rok o dwa lata wcześniejszy niż rok wysyłki, klucz `kwota_przychodu_RRRR`, i kod urzędu skarbowego). Pole puste to odmowa
 programu, nie wartość domyślna: krok, którego dotyczy (np. JPK_V7M, faktura), odmawia do czasu uzupełnienia. Logo i znak
 wodny faktury są nieobowiązkowe (puste to faktura w czerni). Pozostałe sekcje zostaw, jak są. `[ksef] srodowisko_domyslne` zostaje `"test"` do czasu świadomego
 przejścia na produkcję (punkt 9).
@@ -341,53 +341,166 @@ po stronie proxy, czyli zmiany poza tym wdrożeniem.
 
 ## Aktualizacja
 
-Polecenia z tej sekcji, także powrót do starszej wersji, używają zmiennej `NIP` z punktu 4. W nowej sesji ustaw ją najpierw poleceniem z końca punktu 4: `NIP="$(sed -n 's/^nip = "\([0-9]\{10\}\)"$/\1/p' /var/lib/eliczydlo/config.toml)"`. Bez niej nazwy timerów wyjdą z pustym NIP-em i `systemctl` nie znajdzie jednostek.
+Dotyczy aktualizacji z wydania 0.1.0 oraz z wersji z repozytorium sprzed 0.2.0. Kroki wykonuj po kolei, w jednej sesji roota, w podanej kolejności. Bloki `bash` wykonuje też test instalacji (`.github/workflows/serwer.yml`, kroki 13 i 14). Bloki `sh` robisz ręcznie, bo zależzą od Twoich danych.
 
-Z wydania 0.1.0 zacznij od kopii w starym programie, zanim przestawisz checkout: `eliczydlo backup zrzut` (polecenie `aktualizacja kopia` jest dopiero od 0.2.0, 0.1.0 go nie ma).
+W nowej sesji ustaw zmienne. `NIP` czytasz z configu, jak w punkcie 4. Bez `NIP` nazwy timerów wyjdą puste i `systemctl` nie znajdzie jednostek:
 
-`instaluj.sh` buduje nową wersję obok działającej i zatrzymuje usługi tylko na czas przełączenia;
-wypisuje, które zatrzymał. Po migracji bazy uruchom je ponownie:
+```sh
+DOMENA=eliczydlo.example.com
+NIP="$(sed -n 's/^nip = "\([0-9]\{10\}\)"$/\1/p' /var/lib/eliczydlo/config.toml)"
+```
+
+1. Kopia przed zmianą. `backup zrzut` kopiuje bazę, eksporty i załączniki, ale nie `config.toml`, więc config kopiujesz osobno. Zapisujesz też wersję kodu, do której wrócisz w razie potrzeby, i kasujesz zapisy z poprzedniej aktualizacji. Tego kroku nie powtarzasz w trakcie tej samej aktualizacji.
+
+```bash
+rm -f /root/instaluj-aktualizacja.txt /root/migracja-aktualizacja.txt
+eliczydlo backup zrzut
+install -o root -g root -m 0600 /var/lib/eliczydlo/config.toml /root/config-przed-aktualizacja.toml
+git -C /usr/local/src/eliczydlo rev-parse HEAD > /root/wersja-przed-aktualizacja.txt
+```
+
+2. Kod. Dla gałęzi `main` pobierasz zmiany tak:
 
 ```bash
 git -C /usr/local/src/eliczydlo pull --ff-only
-bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
-eliczydlo serwis migruj
-systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
 ```
 
-Aktualizacja do konkretnego wydania zamiast `main` idzie przez tag: `git fetch --tags`, potem `git checkout v0.2.0` zamiast `git pull --ff-only`, a dalej jak wyżej (`instaluj.sh`, `serwis migruj`, start). Na tagu `git pull` nie działa, bo checkout jest odłączony od gałęzi, więc następne wydanie zawsze ściągasz przez `fetch --tags` i `checkout <tag>`:
+Dla tagu, na przykład `v0.2.0`, najpierw pobierasz tagi, a potem przechodzisz na tag. Na tagu `pull` nie działa, bo checkout jest odłączony od gałęzi:
 
 ```sh
 git -C /usr/local/src/eliczydlo fetch --tags
 git -C /usr/local/src/eliczydlo checkout v0.2.0
 ```
 
-Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`); powrót do poprzedniej to
-`git checkout` starszego commita w `/usr/local/src/eliczydlo` i ponowne `instaluj.sh`. Samo przestawienie dowiązania `venv` nie wystarcza: lista domen wchodzi razem z kodem tylko
-przez `instaluj.sh`, a stary kod z nową listą nie wstaje. Gdy `instaluj.sh` przy powrocie padnie w połowie, nie startuj
-jednostek ręcznie: najpierw ponów `instaluj.sh` ze starego commita, aż wypisze `OK`, dopiero potem `systemctl start`. Okno na Windows
-pracujące z tym serwerem (punkt 10) trzeba potem zainstalować z tego samego wydania co serwer, bo okno
-z innej kompilacji nie wstaje (punkt 10, „Ta sama kompilacja”).
-Gdy nowa wersja zdążyła już zmigrować bazę, starszej wersji nie otworzy jej (odmowa `baza.nowsza_niz_program`)
-i sam powrót venva nie wystarczy: bazę trzeba odtworzyć ze zrzutu sprzed migracji. `eliczydlo serwis
-migruj` robi zrzut `VACUUM INTO` przed migracją, wypisuje jego ścieżkę i zapisuje ją w dzienniku
-zdarzeń (zrzut ląduje w `dane/backup/`, czyli w `/var/lib/eliczydlo/dane/backup/`). Odtworzenie gubi
-zapisy wykonane po migracji, więc zanim je zrobisz, upewnij się, że takie dane nie są już potrzebne.
-Przy zatrzymanych usługach i timerach. Timery kopii i pobierania z KSeF uruchamiają jednostki, które otwierają bazę,
-więc zatrzymujesz je przed podmianą (inaczej proces trzymający starą bazę zapisałby w usuniętym `-wal`), a po
-odtworzeniu uruchamiasz z powrotem:
+Gdy masz własną gałąź z wpisem domeny, zamiast `pull` postępuj według sekcji „Własna domena w liście proxy” niżej.
+
+3. Instalacja kodu. `instaluj.sh` buduje nowy program obok działającego i zatrzymuje wszystkie aktywne jednostki `eliczydlo-*`: usługi, timery, gniazda i slice. Wypisuje listę zatrzymanych. Wynik dopisujesz do pliku, z którego w kroku 7 bierzesz listę do startu. Gdy `instaluj.sh` padnie, usuń przyczynę i powtórz ten sam blok: `tee -a` zachowuje listę jednostek zatrzymanych za pierwszym razem. Przechodzisz dalej dopiero po linii `OK`.
 
 ```bash
-systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer" "eliczydlo-backup-$NIP.service" "eliczydlo-ksef-pull-$NIP.service" eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
-rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
-install -o eliczydlo -g eliczydlo -m 0660 /var/lib/eliczydlo/dane/backup/eliczydlo-NIP-ZRZUT.db /var/lib/eliczydlo/dane/eliczydlo.db
-stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
-systemctl start eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer"
+{
+bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+} | tee -a /root/instaluj-aktualizacja.txt
 ```
 
-`install` a nie `cp`: zrzut `VACUUM INTO` powstaje z trybem 0640, a web po takim odtworzeniu straciłby
-prawo zapisu do bazy, więc `stat` ma pokazać `660`. Potem wracasz do starszego commita (`git checkout`
-i ponowne `instaluj.sh`) albo naprawiasz nową wersję w miejscu.
+4. Config przed startem usług. Usługi są już zatrzymane, więc config poprawiasz teraz. Dla każdego punktu sprawdź wartość, a gdy brakuje albo jest stara, ustaw ją:
+
+```sh
+nano /var/lib/eliczydlo/config.toml
+```
+
+- `[jpk] srodowisko_domyslne` ma być `"test"` albo `"prod"`. Brak klucza to odmowa programu. Nie myl go z `srodowisko_domyslne` w `[ksef]`.
+- `[jpk.bramka]`: `base_url_test = "https://test-e-dokumenty.mf.gov.pl"` i `base_url_prod = "https://e-dokumenty.mf.gov.pl"`. Wartości z 0.1.0 z dopiskiem `/api` (`bramka-test.jpk.mf.gov.pl`) są stare. Klient sam dopisuje `/api/Storage/...`, więc `/api` w configu psuje adres.
+- `[jpk] kwota_przychodu_RRRR` to przychód z zeznania PIT za rok o dwa lata wcześniejszy niż rok wysyłki: w 2026 r. klucz `kwota_przychodu_2024`, w 2027 r. `kwota_przychodu_2025`. Wpisujesz kwotę z tego zeznania (e-Urząd Skarbowy). Pusta kwota to odmowa wysyłki. Kwoty z innego roku nie wpisuj.
+- `[jpk] kod_urzedu_skarbowego` jest wypełniony.
+- `[podatnik]`: `imie`, `nazwisko` i `data_urodzenia` są wypełnione. Bez nich bramka nie dostanie danych autoryzujących.
+- `[dzialalnosc]`: `data_rozpoczecia` w postaci `RRRR-MM-DD` (bez niej pulpit odmawia) i `status_vat` (`"czynny"` albo `"niezarejestrowany"`).
+- `[firma] adres` jest wypełniony.
+- `[podatki] brak_pracodawcow`: ustaw `true` tylko wtedy, gdy podatnik nigdy nie miał pracodawcy, a lista `nip_pracodawcow` jest pusta. W przeciwnym razie wpisz NIP-y pracodawców. Brak klucza znaczy `false`. To decyzja właściciela, program jej nie zgaduje.
+- `[zus] rachunek_skladkowy`: numer rachunku składkowego z decyzji ZUS. Config z 0.1.0 nie ma sekcji `[zus]`, więc ją dopisz. Bez numeru kod QR składki odmawia.
+- `[mail]`: potrzebna tylko przy wysyłce faktur e-mailem. Config z 0.1.0 jej nie ma.
+
+Dane autoryzujące JPK to NIP z `[firma]`, imię, nazwisko i data urodzenia z `[podatnik]` oraz kwota z `[jpk]`. Osobnego tokena nie ma. Token e-US nie jest już używany: program nie ma trybu `token_eus`, a ta nazwa została tylko w starych migracjach. Nie wpisujesz więc żadnego sekretu, ani do configu, ani do poświadczeń. Spółka (`forma_prawna = "sp_zoo"`) nie wysyła JPK z programu: program odmawia przed wysyłką, bo dane autoryzujące pochodzą z PIT-u osoby fizycznej. Droga dla spółki (podpis kwalifikowany albo pieczęć elektroniczna) w programie nie istnieje.
+
+5. Migracja bazy. Polecenie wypisuje `Zastosowano migracji:` i `Zrzut sprzed migracji: <ścieżka>`. Jeśli wypisało `Baza aktualna`, migracji nie było.
+
+```bash
+eliczydlo serwis migruj | tee -a /root/migracja-aktualizacja.txt
+```
+
+6. Status osoby właściciela. Po migracji osoby zapisane wcześniej mają prawo do emerytury lub renty „nie” i stopień niepełnosprawności 0. Gdy kod tytułu ubezpieczenia właściciela kończy się na 00, nic nie robisz. Gdy kończy się inaczej (np. `05 10 02`), program porównuje końcówkę ze statusem osoby i przy różnicy odmawia zgłoszenia, więc status trzeba wpisać zgodny z kodem. Pierwsza cyfra końcówki to prawo do emerytury lub renty (0 nie, 1 emerytura, 2 renta), druga to stopień niepełnosprawności (0 do 4). Dla `05 10 02` to `--prawo nie --stopien 2`.
+
+Datę `--od` ustaw na pierwszy dzień miesiąca, którego dotyczy zgłoszenie. PESEL program czyta z wejścia standardowego: po uruchomieniu polecenia wpisz go w jednej linii. Bez tego zgłoszenia ZUA, ZZA i ZWUA odmówią. W oknie służy do tego przycisk „Status osoby…”, na stronie sekcja „Status osoby: emerytura, renta, niepełnosprawność” na ekranie „Osoby i umowy”.
+
+```sh
+eliczydlo place osoba status --prawo nie --stopien 2 --od 2026-07-01
+```
+
+7. Start tylko tego, co zatrzymano. Lista pochodzi z linii `zatrzymuję na czas podmiany kodu:` z kroku 3. Gdy tej linii nie ma, nic nie zatrzymano i nic nie startujesz. Nie włączaj (`enable`) żadnych innych jednostek.
+
+```bash
+jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
+[ -z "$jednostki" ] || systemctl start $jednostki
+```
+
+8. Caddy. Fragment z domeną kopiujesz ponownie. Plik Caddy z 0.1.0 nie ma tras `/import-historii/*`, `/bank/csv`, `/dokumenty/umowa`, `/vat-jpk/podglad-plik` i `/dra-rca-platnika/wplata`, więc starsza kopia pliku ich nie zna. Polecenie jest to samo co w punkcie 6 nowej instalacji, z `DOMENA` z sesji. Odpowiedź to `303 https://<domena>/logowanie`.
+
+```bash
+sed "s/eliczydlo\.kowalski\.example/$DOMENA/" /usr/local/lib/eliczydlo/deploy/caddy/eliczydlo.caddy > /etc/caddy/sites/eliczydlo.caddy
+systemctl reload caddy
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://$DOMENA/"
+```
+
+9. Okno na Windows. Zainstaluj okno z tego samego wydania co serwer (punkt 10, „Ta sama kompilacja”). Okno z innej kompilacji nie wstaje. Zrób to zaraz po kroku 7.
+
+10. Własna domena. Jeśli masz własny wpis w liście proxy, sprawdź sekcję „Własna domena w liście proxy” przed następną aktualizacją.
+
+### Powrót do poprzedniej wersji
+
+Powrót wykonujesz po kolei. Wracasz do kodu z kroku 1 i przywracasz config z kroku 1. Gdy migracja zmieniła bazę, przywracasz też bazę ze zrzutu sprzed migracji. Gdy nowa wersja zdążyła już zmigrować bazę, starsza wersja jej nie otworzy (odmowa `baza.nowsza_niz_program`), a sam powrót kodu nie wystarczy. Przywrócenie bazy gubi zapisy wykonane po migracji, więc upewnij się, że ich nie potrzebujesz.
+
+Starszy kod instalujesz zawsze przez `instaluj.sh`. Samo przestawienie dowiązania `venv` nie wystarcza, bo lista domen wchodzi razem z kodem. Gdy `instaluj.sh` padnie w połowie, nie startuj jednostek ręcznie: ponawiaj `instaluj.sh` ze starego commita, aż wypisze `OK`.
+
+1. Kod wraca do commita z kroku 1.
+
+```bash
+poprzedni="$(cat /root/wersja-przed-aktualizacja.txt)"
+git -C /usr/local/src/eliczydlo checkout -q "$poprzedni"
+{
+bash /usr/local/src/eliczydlo/deploy/instaluj.sh /usr/local/src/eliczydlo
+} | tee /root/instaluj-powrot.txt
+```
+
+2. Zatrzymanie usług i timerów, które otwierają bazę. Timery kopii i pobierania z KSeF zatrzymujesz przed podmianą, bo proces trzymający starą bazę zapisałby w usuniętym `-wal`.
+
+```bash
+systemctl stop eliczydlo-zdalne.slice "eliczydlo-backup-$NIP.timer" "eliczydlo-ksef-pull-$NIP.timer" "eliczydlo-backup-$NIP.service" "eliczydlo-ksef-pull-$NIP.service" eliczydlo-proxy-most.socket eliczydlo-proxy.socket eliczydlo-worker.service eliczydlo-web.service
+```
+
+3. Baza ze zrzutu sprzed migracji. Ścieżkę zrzutu bierzesz z wyjścia `serwis migruj` z kroku 5 ostatniej aktualizacji. Ten krok robisz tylko wtedy, gdy `echo "$zrzut"` pokazuje ścieżkę. Gdy migracji nie było (`Baza aktualna`), pomijasz go i bazy nie ruszasz.
+
+```bash
+zrzut="$(sed -n '/^Zrzut sprzed migracji: /{s///p;q}' /root/migracja-aktualizacja.txt)"
+rm -f /var/lib/eliczydlo/dane/eliczydlo.db-wal /var/lib/eliczydlo/dane/eliczydlo.db-shm
+install -o eliczydlo -g eliczydlo -m 0660 "$zrzut" /var/lib/eliczydlo/dane/eliczydlo.db
+stat -c %a /var/lib/eliczydlo/dane/eliczydlo.db
+```
+
+`install` a nie `cp`: zrzut `VACUUM INTO` powstaje z trybem 0640, a web po takim odtworzeniu straciłby prawo zapisu do bazy. `stat` ma pokazać `660`.
+
+4. Config sprzed aktualizacji z kroku 1.
+
+```bash
+install -o eliczydlo -g eliczydlo -m 0660 /root/config-przed-aktualizacja.toml /var/lib/eliczydlo/config.toml
+```
+
+5. Start tego, co działało przed aktualizacją: lista z kroku 3 ostatniej aktualizacji.
+
+```bash
+jednostki="$(sed -n 's/^instaluj.sh: zatrzymuję na czas podmiany kodu://p' /root/instaluj-aktualizacja.txt)"
+[ -z "$jednostki" ] || systemctl start $jednostki
+```
+
+Trzy ostatnie wersje zostają w `/usr/local/lib/eliczydlo` (`venv-<commit>`). Po powrocie jesteś poza gałęzią. Następną aktualizację zaczynasz od `git -C /usr/local/src/eliczydlo switch main` (albo od swojej gałęzi, patrz niżej).
+
+## Własna domena w liście proxy
+
+`instaluj.sh` kopiuje `deploy/proxy-domeny.txt` z katalogu źródłowego przy każdej instalacji i nadpisuje nim `/etc/eliczydlo/proxy-domeny.txt`. Zmiana zrobiona w tym pliku na serwerze zginie przy następnym `instaluj.sh`. Kod odmawia też instalacji, gdy katalog źródłowy ma niezacommitowane zmiany. Dlatego własny wpis, na przykład serwer poczty z `[mail]`, dajesz w commicie na własnej gałęzi:
+
+```sh
+git -C /usr/local/src/eliczydlo switch -c wlasna-domena
+nano /usr/local/src/eliczydlo/deploy/proxy-domeny.txt
+git -C /usr/local/src/eliczydlo add deploy/proxy-domeny.txt
+git -C /usr/local/src/eliczydlo -c user.name=eliczydlo-serwer -c user.email=serwer@localhost commit -m "Własny serwer poczty w liście proxy"
+```
+
+W pliku zamień wpis `smtp.kowalski.example:587` na swój host i port z `[mail]`. Potem wykonujesz krok 3 (`instaluj.sh`). Przy każdej następnej aktualizacji wciągasz swoją gałąź na nowe wydanie zamiast `pull`. Dla tagu:
+
+```sh
+git -C /usr/local/src/eliczydlo fetch --tags origin
+git -C /usr/local/src/eliczydlo rebase v0.2.1
+```
+
+Dla gałęzi `main` zamiast tagu rebase idzie na `origin/main`. Gdy rebase zgłosi konflikt w `deploy/proxy-domeny.txt`, rozwiąż go, dodaj plik poleceniem `git add` i zakończ `git rebase --continue`. Dopóki rebase trwa, drzewo nie jest czyste i `instaluj.sh` odmawia pracy. Po powrocie do starszego commita gałąź zostaje: wracasz na nią poleceniem `git -C /usr/local/src/eliczydlo switch wlasna-domena`.
 
 ## Odinstalowanie
 

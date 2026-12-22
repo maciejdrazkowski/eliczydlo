@@ -47,7 +47,7 @@ oauth2.googleapis.com
 www.googleapis.com
 
 # Poczta wychodząca faktur (uslugi/mail.py: CONNECT na host:port z `[mail]` configu; wzorzec w deploy/config-serwer.toml).
-# Przy własnym serwerze poczty zmień ten wpis tak samo jak host i port w `[mail]` i zainstaluj listę ponownie.
+# Własny serwer poczty: wpis zmienia się w gałęzi własnej, nie w tym pliku na serwerze (docs/INSTALACJA-SERWERA.md, Aktualizacja).
 smtp.kowalski.example:587
 
 # Celowo BEZ qr.ksef.mf.gov.pl / qr-test.ksef.mf.gov.pl: kod tylko wpisuje ten adres w kod QR na wydruku
