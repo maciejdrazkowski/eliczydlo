@@ -79,6 +79,8 @@ _POL_OTWORZ = "ksiegi_dziennik_rozrachunek_otworz"
 _POL_ROZLICZ = "ksiegi_dziennik_rozrachunek_rozlicz"
 _POL_COFNIJ = "ksiegi_dziennik_rozrachunek_cofnij"
 _ZAPISY_DZIENNIKA = (_POL_ZAKSIEGUJ, _POL_STORNO, _POL_BILANS, _POL_STAWKA, _POL_OTWORZ, _POL_ROZLICZ, _POL_COFNIJ)
+#: Zapisy wpisywane przez formularz dekretu: po odmowie usługi formularz wraca z wartościami.
+_FORMULARZE_DEKRETU = (_POL_ZAKSIEGUJ, _POL_BILANS)
 
 _KOMUNIKATY_DZIENNIKA: dict[str, str] = {
     _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
@@ -230,6 +232,8 @@ class EkranDziennik(QWidget):
         )
         self._wiersze: tuple[WierszDziennika, ...] = ()
         self._okres_id: int | None = None
+        self._okres_pierwszy = False
+        self._ostatnia_proba: tuple | None = None
         self._zajety = False
 
         # Naprawa  — patrz identyczny komentarz w
@@ -405,6 +409,7 @@ class EkranDziennik(QWidget):
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._wiersze = ()
         self._okres_id = None
+        self._okres_pierwszy = False
         self._zajety = False
         self._ustaw_stan_akcji()
         self._tabela.setRowCount(0)
@@ -451,7 +456,8 @@ class EkranDziennik(QWidget):
         self._przycisk_osoba.setEnabled(aktywne)
         self._przycisk_wydruk.setEnabled(aktywne)
         self._przycisk_zaksieguj.setEnabled(aktywne and okres)
-        self._przycisk_bilans.setEnabled(aktywne and okres)
+        # Bilans otwarcia wpisuje się tylko do pierwszego okresu; usługa tak samo odmawia innego.
+        self._przycisk_bilans.setEnabled(aktywne and okres and self._okres_pierwszy)
         self._przycisk_storno.setEnabled(aktywne and okres and self._zaznaczony_dekret() is not None)
         self._przycisk_stawka.setEnabled(aktywne)
         self._przycisk_rozrachunki.setEnabled(aktywne)
@@ -508,17 +514,42 @@ class EkranDziennik(QWidget):
         )
 
     def zaksieguj(self) -> None:
-        dialog = FormularzDekretu("Nowy dekret", _POLA_DEKRET, z_opisem_pozycji=True, parent=self)
+        self._pokaz_formularz_dekretu(_POL_ZAKSIEGUJ, "Nowy dekret", _POLA_DEKRET, True, {}, [])
+
+    def _pokaz_formularz_dekretu(
+        self,
+        id_polecenia: str,
+        tytul: str,
+        pola: tuple[Pole, ...],
+        z_opisem: bool,
+        naglowek: dict[str, str],
+        pozycje: list[dict[str, str]],
+    ) -> None:
+        """Formularz dekretu albo bilansu. Zamknięcie formularza przed wysłaniem to nie koniec:
+        gdy usługa odmówi, `_blad_akcji` otwiera ten sam formularz z tymi samymi wartościami."""
+        dialog = FormularzDekretu(tytul, pola, z_opisem_pozycji=z_opisem, parent=self)
+        dialog.ustaw_wartosci(naglowek, pozycje)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         naglowek, pozycje = dialog.wartosci()
-        self._wyslij_akcje(
-            _POL_ZAKSIEGUJ,
-            polecenia.zaksieguj_dekret,
-            f"Zaksięgowanie dekretu: {naglowek['opis_dekretu']}.",
-            pozycje=pozycje,
-            **naglowek,
-        )
+        self._ostatnia_proba = (id_polecenia, tytul, pola, z_opisem, naglowek, pozycje)
+        if id_polecenia == _POL_ZAKSIEGUJ:
+            self._wyslij_akcje(
+                _POL_ZAKSIEGUJ,
+                polecenia.zaksieguj_dekret,
+                f"Zaksięgowanie dekretu: {naglowek['opis_dekretu']}.",
+                pozycje=pozycje,
+                **naglowek,
+            )
+        else:
+            self._wyslij_akcje(
+                _POL_BILANS,
+                polecenia.wprowadz_bilans_otwarcia,
+                "Bilans otwarcia.",
+                okres_id_tekst=str(self._okres_id),
+                pozycje=pozycje,
+                opis_bilansu=naglowek["opis_bilansu"],
+            )
 
     def storno(self) -> None:
         """Storno czerwone zaznaczonego dekretu; identyfikator idzie z wiersza, nie z tekstu."""
@@ -539,20 +570,9 @@ class EkranDziennik(QWidget):
         )
 
     def bilans(self) -> None:
-        if self._okres_id is None:
+        if self._okres_id is None or not self._okres_pierwszy:
             return
-        dialog = FormularzDekretu("Bilans otwarcia", _POLA_BILANS, z_opisem_pozycji=False, parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        naglowek, pozycje = dialog.wartosci()
-        self._wyslij_akcje(
-            _POL_BILANS,
-            polecenia.wprowadz_bilans_otwarcia,
-            "Bilans otwarcia.",
-            okres_id_tekst=str(self._okres_id),
-            pozycje=pozycje,
-            opis_bilansu=naglowek["opis_bilansu"],
-        )
+        self._pokaz_formularz_dekretu(_POL_BILANS, "Bilans otwarcia", _POLA_BILANS, False, {}, [])
 
     def stawka(self) -> None:
         dialog = FormularzZapisu("Stawka amortyzacji bilansowej", _POLA_STAWKA, parent=self)
@@ -568,6 +588,7 @@ class EkranDziennik(QWidget):
 
     def _pokaz(self, dziennik: DziennikOkresu) -> None:
         self._okres_id = dziennik.okres_id
+        self._okres_pierwszy = dziennik.okres_pierwszy
         self._tabela.clearSelection()
         self._ustaw_szczegoly(None)
         self._ustaw_stan_akcji()
@@ -650,3 +671,6 @@ class EkranDziennik(QWidget):
             return
         self._odblokuj_akcje()
         pokaz_blad_domenowy(self, wyjatek)
+        proba = self._ostatnia_proba
+        if id_polecenia in _FORMULARZE_DEKRETU and proba is not None and proba[0] == id_polecenia:
+            self._pokaz_formularz_dekretu(*proba)

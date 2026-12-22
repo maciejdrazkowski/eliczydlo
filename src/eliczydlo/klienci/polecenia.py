@@ -9116,6 +9116,8 @@ class DziennikOkresu:
     wiersze: tuple[WierszDziennika, ...]
     #: Identyfikator okresu, na który wskazuje ekran (bilans otwarcia wymaga pierwszego okresu).
     okres_id: int | None = None
+    #: Czy pokazany okres jest pierwszym okresem spółki: tylko on przyjmuje bilans otwarcia.
+    okres_pierwszy: bool = False
 
 
 def pobierz_dziennik(
@@ -9145,6 +9147,7 @@ def pobierz_dziennik(
         okres_status=okres.status,
         wiersze=wiersze,
         okres_id=okres.id,
+        okres_pierwszy=not any(o.data_od < okres.data_od for o in uslugi_ksiegi.okresy(conn)),
     )
 
 

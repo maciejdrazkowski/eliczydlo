@@ -276,3 +276,127 @@ def test_stawka_bilansowa_zapisuje_sie_w_skladniku(qtbot, przygotuj, monkeypatch
     assert _zapytaj(sciezka_bazy, "SELECT stawka_amortyzacji_bilansowa FROM srodek_trwaly WHERE id = ?", (srodek_id,)) == [
         ("0.30",)
     ]
+
+
+def _otworz_drugi_okres(sciezka_bazy: Path) -> None:
+    """Okres 2027 po zasianym 2026: bilans otwarcia wolno wpisać tylko do okresu pierwszego."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="test drugiego okresu", nip=NIP_TESTOWY_SPOLKA),
+            nazwa="2027",
+            data_od=date(2027, 1, 1),
+            data_do=date(2027, 12, 31),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_bilans_otwarcia_w_pierwszym_okresie_jest_dostepny(qtbot, przygotuj):
+    cfg, watek, _sciezka = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    assert ekran._przycisk_bilans.isEnabled() is True
+
+
+def test_bilans_otwarcia_w_drugim_okresie_jest_wylaczony(qtbot, przygotuj):
+    """Pokazany okres to ostatni (2027), a nie pierwszy: przycisk bilansu jest wyłączony, zapisy zostają."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    _otworz_drugi_okres(sciezka_bazy)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    assert ekran._przycisk_bilans.isEnabled() is False
+    assert ekran._przycisk_zaksieguj.isEnabled() is True
+
+
+def test_odmowa_dekretu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, monkeypatch):
+    """Użytkownik wpisuje dekret 100,00 Wn i 90,00 Ma. Usługa odmawia (niezbilansowany, różnica 10,00).
+    Formularz nie zamyka się bez śladu: wraca z tymi samymi polami i pozycjami, żeby poprawić jedną kwotę."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=True)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    pozycje_zle = [
+        {"konto": "130", "strona": "Wn", "kwota": "100,00", "opis": ""},
+        {"konto": "700", "strona": "Ma", "kwota": "90,00", "opis": ""},
+    ]
+    wywolania: list[tuple[dict[str, str], list[dict[str, str]]]] = []
+
+    def exec_formularza(self):
+        if not wywolania:
+            self.ustaw_wartosci(_NAGLOWEK, pozycje_zle)  # użytkownik wpisał dekret
+            wywolania.append(({}, []))
+            return QDialog.DialogCode.Accepted
+        wywolania.append(self.wartosci())  # formularz otwarty ponownie po odmowie
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(FormularzDekretu, "exec", exec_formularza)
+    odmowy: list[str] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(str(wyjatek)))
+    dekrety_przed = _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0]
+
+    ekran.zaksieguj()
+
+    qtbot.waitUntil(lambda: len(wywolania) == 2, timeout=5000)
+    assert "niezbilansowany" in odmowy[0]
+    naglowek, pozycje = wywolania[1]
+    assert naglowek["data_operacji_tekst"] == f"{ROK}-06-01"
+    assert naglowek["opis_dekretu"] == "Wpłata testowa"
+    assert pozycje == pozycje_zle
+    assert _zapytaj(sciezka_bazy, "SELECT count(*) FROM dekret")[0][0] == dekrety_przed
+
+
+def test_odmowa_bilansu_otwiera_formularz_z_tymi_samymi_wartosciami(qtbot, przygotuj, monkeypatch):
+    """Bilans 130 Wn 100,00 i 800 Ma 90,00: usługa odmawia, różnica 10,00. Formularz wraca z pozycjami."""
+    cfg, watek, sciezka_bazy = przygotuj(z_ksiegami=False)
+    _otworz_okres_pierwszy(sciezka_bazy)
+    ekran = EkranDziennik(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, watek, ekran)
+    pozycje_zle = [
+        {"konto": "130", "strona": "Wn", "kwota": "100,00"},
+        {"konto": "800", "strona": "Ma", "kwota": "90,00"},
+    ]
+    wywolania: list[tuple[dict[str, str], list[dict[str, str]]]] = []
+
+    def exec_formularza(self):
+        if not wywolania:
+            self.ustaw_wartosci({"opis_bilansu": "Bilans testowy"}, pozycje_zle)
+            wywolania.append(({}, []))
+            return QDialog.DialogCode.Accepted
+        wywolania.append(self.wartosci())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(FormularzDekretu, "exec", exec_formularza)
+    odmowy: list[str] = []
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(str(wyjatek)))
+
+    ekran.bilans()
+
+    qtbot.waitUntil(lambda: len(wywolania) == 2, timeout=5000)
+    assert "niezbilansowany" in odmowy[0]
+    naglowek, pozycje = wywolania[1]
+    assert naglowek["opis_bilansu"] == "Bilans testowy"
+    assert pozycje == pozycje_zle
+
+
+def _otworz_okres_pierwszy(sciezka_bazy: Path) -> None:
+    """Pierwszy okres 2026 i plan kont bez bilansu otwarcia: odmowa bilansu ma być tylko z bilansowania."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kontekst = kontekst_testowy(reason="test pierwszego okresu", nip=NIP_TESTOWY_SPOLKA)
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst,
+            nazwa=str(ROK),
+            data_od=date(ROK, 1, 1),
+            data_do=date(ROK, 12, 31),
+        )
+        uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+        conn.commit()
+    finally:
+        conn.close()
