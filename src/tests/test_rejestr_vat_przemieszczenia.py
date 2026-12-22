@@ -1128,6 +1128,60 @@ def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
     assert rv_przemieszczenia.otwarte(conn) == ()
 
 
+def _zloz_recznie(conn, rodzaj: str, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, '2027-04-20', 'przyjete', 'recznie')",
+        (rodzaj, okres),
+    )
+    conn.commit()
+
+
+def test_anulowanie_wysylki_z_marca_przy_zlozonym_vat_ue_mowi_o_korekcie_vat_ue_nie_jpk(cfg_i_baza, monkeypatch):
+    """JPK za marzec jest też złożony, a komunikat i tak mówi tylko o VAT-UE: wysyłka call-off idzie do grupy 4
+    VAT-UE, a nie do ewidencji JPK."""
+    cfg, conn = cfg_i_baza
+    _zloz_recznie(conn, "JPK_V7M", "2027-03")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, okres: okres == "2027-03")
+    _wysylka(cfg, conn, data_wysylki="2027-03-10", data_wprowadzenia="2027-03-10")
+
+    komunikat = uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert "korektę VAT-UE" in komunikat
+    assert "(art. 101 ustawy o VAT)" in komunikat
+    assert "JPK" not in komunikat
+    assert "art. 109" not in komunikat
+
+
+def test_anulowanie_wysylki_z_marca_bez_zlozonego_vat_ue_nie_dopisuje_korekty(cfg_i_baza, monkeypatch):
+    cfg, conn = cfg_i_baza
+    _zloz_recznie(conn, "JPK_V7M", "2027-03")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: False)
+    _wysylka(cfg, conn, data_wysylki="2027-03-10", data_wprowadzenia="2027-03-10")
+
+    komunikat = uslugi_rejestr_vat.anuluj_call_off(conn, kontekst=_kontekst(), call_off_id=1, powod="zły nabywca")
+
+    assert komunikat == "Anulowano wysyłkę call-off 1."
+
+
+def test_anulowanie_wylaczenia_nie_dopisuje_zdania_o_jpk_ani_vat_ue(cfg_i_baza, monkeypatch):
+    """Wyłączenie z art. 13 ust. 4 nie ma kwot i nie wchodzi do JPK ani VAT-UE, więc komunikat nie mówi o korekcie."""
+    cfg, conn = cfg_i_baza
+    uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
+        conn, kontekst=_kontekst(), rodzaj="wylaczenie", data="2027-05-02", kraj="DE", wartosc="3000,00",
+        punkt="6", opis="Maszyna", ilosc="1 szt.",
+    )
+    _zloz_recznie(conn, "JPK_V7M", "2027-05")
+    monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: True)
+
+    komunikat = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
+    )
+
+    assert komunikat == "Anulowano przemieszczenie WEW/2027/0001."
+
+
 def test_anulowany_powrot_wraca_do_pozostalej_wartosci_wysylki(cfg_i_baza):
     cfg, conn = cfg_i_baza
     id_wysylki = _wysylka(cfg, conn)  # 15 000 zł

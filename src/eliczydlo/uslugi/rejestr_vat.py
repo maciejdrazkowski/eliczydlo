@@ -39,6 +39,7 @@ from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -719,32 +720,44 @@ def rozlicz_call_off(
             )
 
 
-def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:
-    if not jpk_zlozony:
-        return tekst
-    return tekst + (
-        " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
-        " (art. 109 ust. 3e ustawy o VAT)."
-    )
+_KOREKTA_VAT_UE = (
+    "Za ten okres VAT-UE jest już złożony, więc korektę informacji podsumowującej trzeba wysłać niezwłocznie"
+    " (art. 101 ustawy o VAT). Program jej nie wysyła: złóż korektę VAT-UE poza programem."
+)
+
+
+def _uwaga_korekt(conn: sqlite3.Connection, okres: str, *, jpk: bool, vat_ue: bool) -> str | None:
+    """Zdania o korektach za `okres`, każde tylko wtedy, gdy dany plik jest złożony. `jpk` i `vat_ue` mówią,
+    czy zmieniony wpis wchodzi do tego pliku: JPK (ewidencja, art. 109 ust. 3e) albo VAT-UE (informacja, art. 101)."""
+    zdania: list[str] = []
+    if jpk and jpk_zlozony_za_okres(conn, okres):
+        zdania.append(_KOREKTA_JPK)
+    if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
+        zdania.append(_KOREKTA_VAT_UE)
+    return " ".join(zdania) or None
+
+
+def _dopisz_uwage(tekst: str, uwaga: str | None) -> str:
+    return tekst if uwaga is None else f"{tekst} {uwaga}"
 
 
 def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str) -> str:
     """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze `WEW/RRRR/NNNN`. Wysyłka call-off, z której
-    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc JPK jest już złożony, komunikat mówi o korekcie.
+    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc złożono JPK albo VAT-UE, komunikat mówi o korekcie tego pliku; wyłączenie nie wchodzi do żadnego z nich.
     Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca zdanie o anulowaniu z numerem
     `WEW/RRRR/NNNN` (CLI, okno i strona pokazują je wprost)."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             numer = rv_przemieszczenia.anuluj_przemieszczenie(conn, dowod=dowod, powod=powod)
-            okres = conn.execute(
-                "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
-            ).fetchone()[0]
-            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
-    return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
+            okres, rodzaj = conn.execute(
+                "SELECT okres, rodzaj FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+            ).fetchone()
+            uwaga = _uwaga_korekt(conn, okres, jpk=rodzaj != "wylaczenie", vat_ue=rodzaj in ("wdt", "wnt"))
+    return _dopisz_uwage(f"Anulowano przemieszczenie {numer}.", uwaga)
 
 
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
-    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
+    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4), nie JPK.
     Ta sama funkcja co `rejestr-vat call-off anuluj`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -752,8 +765,8 @@ def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id
             miesiac = conn.execute(
                 "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
             ).fetchone()[0]
-            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
-    return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
+            uwaga = _uwaga_korekt(conn, miesiac, jpk=False, vat_ue=True)
+    return _dopisz_uwage(f"Anulowano wysyłkę call-off {call_off_id}.", uwaga)
 
 
 def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, zdarzenie_id: int, powod: str) -> str:
@@ -765,8 +778,8 @@ def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, z
             rodzaj, data = conn.execute(
                 "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
             ).fetchone()
-            jpk_zlozony = rodzaj == "powrot" and jpk_zlozony_za_okres(conn, data[:7])
-    return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
+            uwaga = _uwaga_korekt(conn, data[:7], jpk=False, vat_ue=True) if rodzaj == "powrot" else None
+    return _dopisz_uwage(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", uwaga)
 
 
 def zamknij_wylaczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str) -> str:
