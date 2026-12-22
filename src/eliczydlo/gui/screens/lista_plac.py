@@ -1080,18 +1080,10 @@ class EkranListaPlac(QWidget):
         )
 
     def _rodzaj_pozycji(self) -> None:
-        """Wpisuje rodzaj umowy pozycji bez niego (pozycja sprzed migracji 0343). Ta sama usługa co CLI i strona."""
+        """Wpisuje albo poprawia rodzaj umowy pozycji. Odmowę (rodzaj z chwili naliczenia, ryczałt) mówi usługa, ta sama co CLI i strona."""
         lista = self._zaznaczona_lista()
         pozycja = self._zaznaczona_pozycja()
         if lista is None or pozycja is None:
-            return
-        if pozycja.rodzaj_umowy is not None:
-            QMessageBox.information(
-                self,
-                "Rodzaj umowy pozycji",
-                f"Pozycja nr {pozycja.id} ma już rodzaj umowy: {_RODZAJE[pozycja.rodzaj_umowy]}. "
-                "Rodzaju z chwili naliczenia to polecenie nie zmienia.",
-            )
             return
         etykiety = {etykieta: kod for kod, etykieta in _RODZAJE.items()}
         wybor, zatwierdzono = QInputDialog.getItem(

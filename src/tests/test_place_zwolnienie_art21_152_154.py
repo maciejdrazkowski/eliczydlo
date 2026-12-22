@@ -455,10 +455,18 @@ def test_rodzaj_pozycji_bez_rodzaju_wpisany_poleceniem_odblokowuje_pit8ar(jdg, r
     assert [w[0] for w in wpisy] == pozycje
     assert all(json.loads(w[1]) == {"rodzaj_umowy": None} for w in wpisy)
 
-    with pytest.raises(NieprawidloweDaneError, match="ma już rodzaj"):
-        uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
-            cfg, conn, kontekst=kontekst_testowy("rodzaj pozycji"), pozycja_id=pozycje[0], rodzaj="umowa_zlecenia"
-        )
+    # Rodzaj wpisany tym poleceniem poprawia się ze śladą: zlecenie zamiast etatu (wpis dziennika ma stary i nowy).
+    uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst_testowy("rodzaj pozycji"), pozycja_id=pozycje[0], rodzaj="umowa_zlecenia"
+    )
+    assert conn.execute(
+        "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycje[0],)
+    ).fetchone() == ("umowa_zlecenia",)
+    assert conn.execute(
+        "SELECT json_extract(dane_przed, '$.rodzaj_umowy'), json_extract(dane_po, '$.rodzaj_umowy') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_rodzaj_umowy' AND encja_id = ? ORDER BY id",
+        (pozycje[0],),
+    ).fetchall() == [(None, "umowa_o_prace"), ("umowa_o_prace", "umowa_zlecenia")]
     with pytest.raises(NieprawidloweDaneError, match="nie jest znany"):
         uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
             cfg, conn, kontekst=kontekst_testowy("rodzaj pozycji"), pozycja_id=pozycje[0], rodzaj="ryczalt"

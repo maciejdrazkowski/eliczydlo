@@ -25451,7 +25451,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
         "pozycja-rodzaj",
-        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+        help="wpisz albo popraw rodzaj umowy pozycji bez rodzaju; rodzaju z chwili naliczenia to polecenie nie zmienia",
     )
     place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
     place_lista_pozycja_rodzaj.add_argument(

@@ -4513,6 +4513,23 @@ def usun_pozycje_listy_plac(
         )
 
 
+#: Wpis dziennika, którym polecenie `place lista pozycja-rodzaj` wpisało rodzaj umowy pozycji. Tylko taki wpis
+#: pozwala ten rodzaj poprawić; rodzaju z chwili naliczenia wpisu nie ma i nie zmienia się.
+OPERACJA_RODZAJ_POZYCJI = "pozycja_listy_plac_rodzaj_umowy"
+
+
+def _wpisano_poleceniem(conn: sqlite3.Connection, pozycja_id: int, operacja_wpisu: str) -> bool:
+    """Czy pozycja ma wpis dziennika z poleceniem `operacja_wpisu`. Wartość z naliczenia takiego wpisu nie ma, więc
+    ten wpis odróżnia wartość wpisaną ręcznie (do poprawy ze śladem) od wartości z naliczenia (bez zmiany)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE encja = 'pozycja_listy_plac' AND encja_id = ? AND operacja = ? LIMIT 1",
+            (pozycja_id, operacja_wpisu),
+        ).fetchone()
+        is not None
+    )
+
+
 def ustaw_rodzaj_pozycji_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4521,10 +4538,11 @@ def ustaw_rodzaj_pozycji_listy_plac(
     pozycja_id: int,
     rodzaj: str,
 ) -> None:
-    """Wpisuje rodzaj umowy pozycji, której go brakuje: pozycja sprzed migracji 0343, po której zmieniono rodzaj na
-    karcie (dziennik to pokazuje, więc migracja go nie uzupełnia). Kwot nie rusza, także na zatwierdzonej liście:
-    deklaracje czytają rodzaj z pozycji. Pozycja z rodzajem to odmowa, bo kwoty liczono na tym, który jest zapisany.
-    Zapis idzie do dziennika z dawnym i nowym stanem."""
+    """Wpisuje albo poprawia rodzaj umowy pozycji bez rodzaju (sprzed migracji 0343 albo rodzaju zmienionego na karcie
+    po naliczeniu). Poprawka działa tylko na rodzaju wpisanym tą usugą (wpis dziennika), rodzaju z naliczenia nie
+    rusza. Kwot nie rusza, także na zatwierdzonej liście: deklaracje czytają rodzaj z pozycji. Umowa o pracy nie idzie
+    na pozycję z ryczałtem 12 % ani 20 %: ryczałt jest w PIT-8AR, etat w PIT-4R i PIT-11. Zapis idzie do dziennika
+    z dawnym i nowym rodzajem."""
     if rodzaj not in kartoteka.RODZAJE_UMOWY:
         raise NieprawidloweDaneError(
             f"Rodzaj „{rodzaj}” nie jest znany. Dopuszczalne: " + ", ".join(kartoteka.RODZAJE_UMOWY) + ".",
@@ -4532,31 +4550,40 @@ def ustaw_rodzaj_pozycji_listy_plac(
         )
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status "
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status, "
+            "p.ryczalt_zlecenia, p.podstawa_zaliczki "
             "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id WHERE p.id = ?",
             (pozycja_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
-        lista_id, umowa_id, obecny, rodzaj_karty, status = wiersz
-        if obecny is not None:
+        lista_id, umowa_id, obecny, rodzaj_karty, status, ryczalt, podstawa = wiersz
+        if obecny is not None and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_RODZAJ_POZYCJI):
             raise NieprawidloweDaneError(
-                f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
+                f"Pozycja nr {pozycja_id} ma rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
                 "nie zmienia się poleceniem.",
                 kod="place.rodzaj",
             )
-        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj) != 1:
+        if rodzaj == obecny:
+            raise NieprawidloweDaneError(f"Pozycja nr {pozycja_id} ma już rodzaj „{rodzaj}”.", kod="place.rodzaj")
+        if rodzaj == "umowa_o_prace" and (ryczalt or podstawa == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} idzie ryczałtem (zlecenie 12 % albo nierezydent 20 %), a umowa o pracy idzie "
+                "etatem: PIT-4R i PIT-11 zamiast PIT-8AR. Na tę pozycję wpisz rodzaj zlecenia, dzieła albo powołania.",
+                kod="place.rodzaj",
+            )
+        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj, obecny) != 1:
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu rodzaju. Sprawdź ją i spróbuj ponownie.",
                 kod="place.rodzaj",
             )
         dziennik.zapisz(
             conn,
-            operacja="pozycja_listy_plac_rodzaj_umowy",
+            operacja=OPERACJA_RODZAJ_POZYCJI,
             encja="pozycja_listy_plac",
             encja_id=pozycja_id,
-            dane_przed={"rodzaj_umowy": None},
+            dane_przed={"rodzaj_umowy": obecny},
             dane_po={
                 "rodzaj_umowy": rodzaj,
                 "rodzaj_na_karcie": rodzaj_karty,

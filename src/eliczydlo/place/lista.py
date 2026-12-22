@@ -704,12 +704,13 @@ def zasilek_w_zatwierdzonej_liscie(
     return None if w is None else int(w[0])
 
 
-def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str) -> int:
-    """Wpisuje rodzaj umowy pozycji, która go nie ma. Zwraca liczbę zmienionych wierszy: 0, gdy pozycja ma już rodzaj.
-    Kwot pozycji nie rusza; rodzaju z karty też nie kopiuje (to robi migracja 0343 tylko tam, gdzie dziennik na to pozwala)."""
+def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str, obecny: str | None) -> int:
+    """Zapisuje rodzaj umowy pozycji, o ile nadal ma rodzaj `obecny` (None: brak rodzaju). Zwraca liczbę zmienionych
+    wierszy: 0, gdy rodzaj zmienił się od odczytu. Kwot pozycji nie rusza; rodzaju z karty też nie kopiuje (to robi
+    migracja 0343 tylko tam, gdzie dziennik na to pozwala)."""
     kursor = conn.execute(
-        "UPDATE pozycja_listy_plac SET rodzaj_umowy = ? WHERE id = ? AND rodzaj_umowy IS NULL",
-        (rodzaj, pozycja_id),
+        "UPDATE pozycja_listy_plac SET rodzaj_umowy = ? WHERE id = ? AND rodzaj_umowy IS ?",
+        (rodzaj, pozycja_id, obecny),
     )
     return kursor.rowcount
 
