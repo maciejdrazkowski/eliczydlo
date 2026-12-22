@@ -1292,3 +1292,28 @@ def test_nazwa_ktorej_toml_nie_przyjmie_odmawia_przed_katalogiem(
 
     assert "config.toml" in str(e.value)
     assert not (tmp_path / "podmioty").exists()
+
+
+def test_spolka_cywilna_prowadzi_kpir_spolki_i_wpisuje_wspolnikow(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Spółka cywilna prowadzi KPiR, więc procedura idzie gałęzią KPiR, ale PIT
+    płacą wspólnicy od swoich udziałów. Lista czynności ma ich wymienić przed
+    zaliczkami i nie zostawiać tego tekstowi jednoosobowej działalności."""
+    wynik = _zaloz(
+        tmp_path,
+        rejestr,
+        katalog=tmp_path / "podmioty" / "cywilna",
+        nazwa="Spółka Cywilna Alfa",
+        forma_prawna="sp_cywilna",
+    )
+
+    assert wynik.rodzaj_ksiegi == "kpir"
+    czynnosci = wynik.czynnosci_wlasciciela
+    wspolnicy = [c for c in czynnosci if "spolka wspolnik dodaj" in c]
+    assert len(wspolnicy) == 1
+    assert "--forma liniowy albo skala" in wspolnicy[0]
+    assert "spolka zaliczki policz" in wspolnicy[0]
+    assert any(c.startswith("Wprowadź spis z natury") for c in czynnosci)
+    assert not any("ksiegi okres otworz" in c for c in czynnosci)
+    assert not any("ksiegi konto" in c for c in czynnosci)
