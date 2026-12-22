@@ -5,6 +5,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- MDR-1 korzystającego poinformowanego o obowiązku po terminie: termin to 14 dni od daty otrzymania informacji (art. 86c § 5 Ordynacji, od 1.10.2026), a nie 30 dni od zdarzenia. Pole „Data otrzymania informacji o obowiązku” w CLI (`ordynacja mdr schemat --data-otrzymania`), w oknie, na stronie i w trybie zdalnym (migracja 0428). Wpisy sprzed migracji bez tej daty nie dostają wyliczonego terminu: skrzynka prosi o datę, a `ordynacja mdr otrzymano --id N --data RRRR-MM-DD` ją wpisuje.
+- IOSS: status „niezarejestrowany” od 1.01.2027 blokuje zgłoszenie IOSS i wpis sprzedaży tak samo jak „zwolniony” (art. 138b ust. 1a ustawy o VAT). Komunikat mówi, że trzeba złożyć VAT-R i ustawić status „czynny”, albo poprawić status zgodnie z faktami.
+- Oś podatków (skala, danina): strata z lat ubiegłych schodzi raz od wyniku, a prognoza progu liczy się z dochodu przed stratą. Wcześniej strata pomniejszała tempo, więc prognoza końca roku i miesiąc przekroczenia były zaniżone.
+- Oś podatków: dochód z zamkniętych miesięcy liczy się tą samą funkcją co zaliczka PIT (składki społeczne zapłacone, nie należne; korekta remanentowa). Oś i silnik zaliczki nie rozjeżdżają się.
 - Składki za miesiąc, którego wynik rocznego limitu 30-krotności zależy od miesięcy z nieznaną podstawą, można wpisać sumą (`podatki skladka-reczna`, okno, strona): zaliczka PIT i karta liczy się z tej sumy, zamiast odmawiać do końca roku. Program nie wyznacza z sumy podstawy, bo różne podstawy dają po zaokrągleniu tę samą sumę.
 - DRA za miesiąc po wyczerpaniu rocznego limitu 30-krotności podstawy liczy emerytalne i rentowe od przyciętej podstawy, czyli zero, i nie odmawia zerowych składek; X.02 niesie tę podstawę, a wypadkowa i X.04 idą od pełnej podstawy.
 - Ryczałt: cofnięcie błędnie zapisanej wpłaty z pozycji, z której wypłacono dywidendę, nie jest odmawiane, bo dywidenda liczy się z ryczałtu pozycji, a nie z wpłat. Komunikat przy usuwaniu takiej pozycji nie odsyła już do cofnięcia dywidendy, którego program nie ma.

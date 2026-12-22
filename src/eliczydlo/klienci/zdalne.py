@@ -561,6 +561,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "uniewaznij_wpis",
     "zalatw_pismo",
     "zapisz_mdr_schemat",
+    "zapisz_mdr_otrzymano",
     "zapisz_mdr_stosowanie",
     "zapisz_przekazanie_mdr",
     "zapisz_podstawe_zaliczek_uproszczonych",

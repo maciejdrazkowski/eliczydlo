@@ -169,7 +169,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "rodzaj": "schemat (MDR-1)" if m.rodzaj == "schemat" else "stosowanie (MDR-3)",
                 "kto": (dict(ROLE_MDR)[m.rola] if m.rola else f"rok {m.rok}"),
                 "nsp": m.nsp or "—",
-                "termin": m.termin.isoformat(),
+                "termin": m.termin.isoformat() if m.termin is not None else "brak daty otrzymania",
                 "przekazano": m.przekazano.isoformat() if m.przekazano else "nie",
                 "uniewaznienie": podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania),
             }
@@ -211,6 +211,9 @@ def korespondencja_urzedu(request: Request) -> Response:
                     [(w.id, f"{w.id}: {w.znak}, {w.sposob}") for w in do_odbioru],
                 ),
                 "opcje_mdr": _opcje([(m.id, f"{m.id}: {'schemat' if m.rodzaj == 'schemat' else 'stosowanie'}") for m in mdr]),
+                "opcje_otrzymania_mdr": _opcje([
+                    (m.id, f"{m.id}: schemat bez daty otrzymania") for m in mdr if m.termin is None
+                ]),
                 "sposoby_od_organu": SPOSOBY_OD_ORGANU,
                 "sposoby_do_organu": SPOSOBY_DO_ORGANU,
                 "rodzaje_terminu": RODZAJE_TERMINU,
@@ -249,6 +252,7 @@ def korespondencja_urzedu(request: Request) -> Response:
                 "token_mdr_schemat": operacje.nowy_token(),
                 "token_mdr_stosowanie": operacje.nowy_token(),
                 "token_mdr_przekaz": operacje.nowy_token(),
+                "token_mdr_otrzymano": operacje.nowy_token(),
             },
         )
 
@@ -575,16 +579,36 @@ def dodaj_mdr_schemat(
     rola: str = Form(""),
     zdarzenie: str = Form(""),
     podstawa: str = Form(""),
+    otrzymano: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"rola": rola, "data zdarzenia": zdarzenie})
         nowy_id = polecenia.zapisz_mdr_schemat(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: schemat podatkowy MDR-1"),
             rola=rola, data_zdarzenia=zdarzenie, podstawa=podstawa or None,
+            data_otrzymania=otrzymano or None,
         )
         return f"Zapisano schemat podatkowy nr {nowy_id}."
 
     return _uruchom_zapis(request, token_operacji, "mdr_schemat", "Schemat podatkowy", wykonaj)
+
+
+@router.post(f"{EKRAN.sciezka}/mdr/otrzymano")
+def otrzymano_mdr(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    data_otrzymania: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"data otrzymania": data_otrzymania})
+        polecenia.zapisz_mdr_otrzymano(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: data otrzymania MDR {wpis_id}"),
+            wpis_id=wpis_id, data_otrzymania=data_otrzymania,
+        )
+        return f"Zapisano datę otrzymania informacji MDR nr {wpis_id}."
+
+    return _uruchom_zapis(request, token_operacji, "mdr_otrzymano", "Data otrzymania informacji MDR", wykonaj)
 
 
 @router.post(f"{EKRAN.sciezka}/mdr/stosowanie")

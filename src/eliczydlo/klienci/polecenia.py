@@ -13574,12 +13574,22 @@ def zapisz_mdr_schemat(
     rola: str,
     data_zdarzenia: str,
     podstawa: str | None = None,
+    data_otrzymania: str | None = None,
 ) -> int:
     """„+ Schemat podatkowy (MDR-1)” (ekran, strona, CLI `ordynacja mdr schemat`): ta sama funkcja co
     `uslugi.ordynacja.zapisz_mdr_schemat`. Zwraca id wpisu."""
     return uslugi_ordynacja.zapisz_mdr_schemat(
-        conn, kontekst, rola=rola, data_zdarzenia=data_zdarzenia, podstawa=podstawa
+        conn, kontekst, rola=rola, data_zdarzenia=data_zdarzenia, podstawa=podstawa,
+        data_otrzymania=data_otrzymania,
     )
+
+
+def zapisz_mdr_otrzymano(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_otrzymania: str
+) -> None:
+    """„Wpisz datę otrzymania informacji o obowiązku” (ekran, strona, CLI `ordynacja mdr otrzymano`): dla
+    wpisów sprzed migracji 0428, którym program nie zgadnie daty."""
+    uslugi_ordynacja.zapisz_mdr_otrzymano(conn, kontekst, wpis_id=wpis_id, data_otrzymania=data_otrzymania)
 
 
 def zapisz_mdr_stosowanie(

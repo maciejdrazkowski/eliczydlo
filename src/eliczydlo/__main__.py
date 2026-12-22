@@ -3621,6 +3621,7 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     rola=args.rola,
                     data_zdarzenia=args.zdarzenie,
                     podstawa=args.podstawa,
+                    data_otrzymania=args.data_otrzymania,
                 )
                 print(f"Zapisano schemat podatkowy nr {id_nowy}.")
             elif args.mdr_polecenie == "stosowanie":
@@ -3632,6 +3633,14 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
                     korzysc=args.korzysc,
                 )
                 print(f"Zapisano stosowanie schematu nr {id_nowy}.")
+            elif args.mdr_polecenie == "otrzymano":
+                uslugi_ordynacja.zapisz_mdr_otrzymano(
+                    conn,
+                    _kontekst(cfg, f"ordynacja mdr otrzymano {args.id}"),
+                    wpis_id=args.id,
+                    data_otrzymania=args.data,
+                )
+                print(f"Zapisano datę otrzymania informacji o obowiązku nr {args.id}: {args.data}.")
             elif args.mdr_polecenie == "przekaz":
                 uslugi_ordynacja.zapisz_przekazanie_mdr(
                     conn,
@@ -3653,18 +3662,22 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
             elif args.mdr_polecenie == "lista":
                 for m in podatki_ordynacja.lista_mdr(conn):
                     uniewaznienie = podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania)
+                    termin = "brak daty otrzymania (wpisz `ordynacja mdr otrzymano`)" if m.termin is None else (
+                        f"termin {m.termin.isoformat()}"
+                    )
                     if m.rodzaj == "schemat":
                         # CHECK w migracji 0242: schemat zawsze ma datę zdarzenia.
                         assert m.data_zdarzenia is not None
                         print(
                             f"{m.id}: schemat, rola {m.rola}, zdarzenie {m.data_zdarzenia.isoformat()}, "
-                            f"termin {m.termin.isoformat()}, przekazano: "
+                            f"otrzymano {m.otrzymano.isoformat() if m.otrzymano else 'nie dotyczy'}, "
+                            f"{termin}, przekazano: "
                             f"{m.przekazano.isoformat() if m.przekazano else 'nie'}, unieważnienie: {uniewaznienie}"
                         )
                     else:
                         print(
                             f"{m.id}: stosowanie za {m.rok}, NSP {m.nsp}, korzyść {m.korzysc or 'brak'}, "
-                            f"termin {m.termin.isoformat()}, przekazano: "
+                            f"{termin}, przekazano: "
                             f"{m.przekazano.isoformat() if m.przekazano else 'nie'}, unieważnienie: {uniewaznienie}"
                         )
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -19042,6 +19055,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--podstawa", choices=["promotor_nie_wystepuje", "nie_poinformowany", "poinformowany_o_obowiazku"],
         help="tylko dla korzystającego, art. 86c § 1 pkt 1-3",
     )
+    ord_mdr_schemat.add_argument(
+        "--data-otrzymania", metavar="RRRR-MM-DD",
+        help="dzień, w którym korzystający otrzymał informację o obowiązku (podstawa poinformowany_o_obowiazku); "
+             "od niej 14 dni (art. 86c § 5)",
+    )
     ord_mdr_stosowanie = ord_mdr_sub.add_parser("stosowanie", help="MDR-3: korzystanie ze schematu za rok")
     ord_mdr_stosowanie.add_argument(
         "--koniec-okresu", required=True, metavar="RRRR-MM-DD",
@@ -19049,6 +19067,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ord_mdr_stosowanie.add_argument("--nsp", required=True, help="numer schematu podatkowego")
     ord_mdr_stosowanie.add_argument("--korzysc", metavar="KWOTA", help="korzyść w zł, gdy wystąpiła")
+    ord_mdr_otrzymano = ord_mdr_sub.add_parser(
+        "otrzymano", help="wpisz datę otrzymania informacji o obowiązku (wpisy sprzed migracji 0428)"
+    )
+    ord_mdr_otrzymano.add_argument("--id", required=True, type=int)
+    ord_mdr_otrzymano.add_argument("--data", required=True, metavar="RRRR-MM-DD")
     ord_mdr_przekaz = ord_mdr_sub.add_parser("przekaz", help="wpisz datę przekazania informacji")
     ord_mdr_przekaz.add_argument("--id", required=True, type=int)
     ord_mdr_przekaz.add_argument("--data", required=True, metavar="RRRR-MM-DD")

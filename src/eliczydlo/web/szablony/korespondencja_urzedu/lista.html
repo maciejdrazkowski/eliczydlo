@@ -131,6 +131,7 @@
     {{ wybor("rola", "Rola", role_mdr, pusta="wybierz", radio_do=0) }}
     {{ pole("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", "", typ="date") }}
     {{ wybor("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", podstawy_korzystajacego, pusta="nie dotyczy", radio_do=0, wymagane=False) }}
+    {{ pole("otrzymano", "Data otrzymania informacji o obowiązku (RRRR-MM-DD), tylko przy poinformowaniu", "", typ="date", wymagane=False) }}
   {% endcall %}
   {% call formularz("/korespondencja-urzedu/mdr/stosowanie", "wynik-mdr-stosowanie", token_mdr_stosowanie, "Zapisz stosowanie (MDR-3)") %}
     {{ pole("koniec_okresu", "Koniec roku podatkowego albo kalendarzowego (RRRR-MM-DD)", "", typ="date") }}
@@ -141,6 +142,12 @@
   {% call formularz("/korespondencja-urzedu/mdr/przekaz", "wynik-mdr-przekaz", token_mdr_przekaz, "Wpisz przekazanie informacji") %}
     {{ wybor("wpis_id", "Informacja", opcje_mdr, pusta="wybierz", radio_do=0) }}
     {{ pole("data_przekazania", "Data przekazania (RRRR-MM-DD)", "", typ="date") }}
+  {% endcall %}
+  {% endif %}
+  {% if opcje_otrzymania_mdr %}
+  {% call formularz("/korespondencja-urzedu/mdr/otrzymano", "wynik-mdr-otrzymano", token_mdr_otrzymano, "Wpisz datę otrzymania informacji") %}
+    {{ wybor("wpis_id", "Informacja", opcje_otrzymania_mdr, pusta="wybierz", radio_do=0) }}
+    {{ pole("data_otrzymania", "Data otrzymania informacji o obowiązku (RRRR-MM-DD)", "", typ="date") }}
   {% endcall %}
   {% endif %}
   {% if opcje_uniewaznienia_mdr %}
