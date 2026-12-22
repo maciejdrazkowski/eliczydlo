@@ -384,6 +384,34 @@ def test_dywidenda_bez_daty_wyplaty_to_odmowa_bez_wiersza(klient, konto, csrf_se
     assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
 
 
+@pokrywa_mutacje("usun_wpis_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_wyplaty_wspolnika_zostawia_slad_i_usuwa_wiersz(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+    assert odp.status_code == 200, odp.text
+    numer = wiersze(ustawienia, "SELECT id FROM dywidenda")[0][0]
+
+    odp = _post(klient, csrf_sesji, "/wyplata/usun", tabela="dywidenda", wpis=str(numer))
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    # Wynik to samo potwierdzenie, więc widok przeładowuje się: lista wpisów i token formularza są nowe.
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert wiersze(ustawienia, "SELECT count(*) FROM dywidenda") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wyplata_wspolnika_usuniecie'") == [(1,)]
+
+
 def _likwidacja_otwarta_30_09_2026(ustawienia, baza_ksiegowa) -> None:
     """Okres 2026, polityka i otwarcie likwidacji 30.09.2026, wpisane tą samą usługą co CLI."""
     kontekst = kontekst_testowy("przygotowanie likwidacji")
@@ -875,3 +903,69 @@ def test_pozyczka_od_wspolnika_przechodzi_bez_pola_oprocentowana(klient, konto, 
     assert "zwolniona z PCC" in tekst_widoczny(odp.text)
     assert odnowiony_token(odp.text, "tok-wynik-pozyczka") != TOKEN
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawiony_formularz_dywidendy_po_odmowie_zapisuje_bez_starej_odmowy(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Odmowa „wymaga podziału” nie zamyka tokenu: ten sam token z podziałem i udziałem zapisuje wypłatę.
+    Bez `odmowa_zwalnia_token` druga odpowiedź byłaby tą samą odmową i zero wierszy. Liczby: 100 000 zł, PIT 19 000 zł
+    minus 90 % z ryczałtu 9 000 zł = 10 000 zł, czyli 1 000 000 groszy."""
+    podzial = ryczalt_z_podzialem_2027(baza_ksiegowa)
+    pola = dict(
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="100000",
+        wyplata="2027-07-15",
+    )
+    odp = _post(klient, csrf_sesji, "/dywidenda/zapisz", **pola)
+    assert "wymaga podziału" in tekst_widoczny(odp.text)
+
+    odp = _post(klient, csrf_sesji, "/dywidenda/zapisz", **pola, podzial=str(podzial), udzial="100")
+
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT pit_grosze, podzial_id FROM dywidenda") == [(1000000, podzial)]
+
+
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_druga_wyplata_odsetek_na_stronie_wymaga_potwierdzenia_i_idzie_z_tym_samym_formularzem(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Odsetki 5 000 zł, wypłata 10.03.2027, PIT 950 zł. Ten sam wpis bez potwierdzenia to odmowa z tokenem zwolnionym,
+    więc poprawiony formularz z tym samym wysłaniem i polem „tak” zapisuje drugą, odrębną wypłatę."""
+    pola = dict(wspolnik="Wspólnik Pierwszy", kwota="5000", wyplata="2027-03-10")
+    odp = _post(klient, csrf_sesji, "/odsetki/zapisz", token=TOKEN, **pola)
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+
+    odp = _post(klient, csrf_sesji, "/odsetki/zapisz", token=f"{TOKEN}-2", **pola)
+    assert "komunikat-blad" in odp.text
+    assert "już jest w rejestrze" in tekst_widoczny(odp.text)
+
+    odp = _post(klient, csrf_sesji, "/odsetki/zapisz", token=f"{TOKEN}-2", druga_wyplata="tak", **pola)
+
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT pit_grosze FROM odsetki_wspolnika ORDER BY id") == [(95000,), (95000,)]
+
+
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_druga_wyplata_odsetek_pole_z_innym_napisem_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/odsetki/zapisz",
+        wspolnik="Wspólnik Pierwszy",
+        kwota="5000",
+        wyplata="2027-03-10",
+        druga_wyplata="chyba",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM odsetki_wspolnika") == [(0,)]

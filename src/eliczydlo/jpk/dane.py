@@ -137,6 +137,8 @@ class WierszSprzedazy:
     termin_platnosci: str | None = None
     #: Korekta z zapłaty po złożeniu deklaracji (art. 89a ust. 4): dzień zapłaty, czyli `DataZaplaty`.
     data_zaplaty: str | None = None
+    #: Faktura sprzedaży, z której pochodzi wiersz (krajowy, WDT/eksport, część kasowa); `None` bez faktury (RO, WEW).
+    faktura_sprzedazy_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -904,6 +906,7 @@ def _zbierz(
                 znacznik=znacznik_sprzedazy(
                     nr_ksef=nr_ksef, off=w["off"], offline_przypadek=w["offline_przypadek"]
                 ),
+                faktura_sprzedazy_id=w["faktura_sprzedazy_id"],
             )
         )
 

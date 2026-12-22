@@ -407,6 +407,9 @@ MAPA: dict[str, Wpis] = {
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
     "zapisz_odsetki_wspolnika": Wpis("deklaracje_place", "5d"),
     "zapisz_rezydencje_odbiorcy": Wpis("deklaracje_place", "5d"),
+    # Usunięcie błędnego wpisu wspólnika (ślad w dzienniku): ten sam ekran płatnika. Lista wpisów
+    # (`wpisy_wspolnikow`) jest odczytem, więc nie należy do mapy mutacji.
+    "usun_wpis_wspolnika": Wpis("deklaracje_place", "5d"),
     # Pożyczka między spółką a wspólnikiem (PCC art. 9 pkt 10 lit. i, art. 4 pkt 7): ten sam ekran płatnika.
     "zapisz_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
     "usun_pozyczke_wspolnika": Wpis("deklaracje_place", "5d"),
