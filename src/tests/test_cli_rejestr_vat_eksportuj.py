@@ -26,6 +26,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from tests.conftest import NIP_TESTOWY
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 
 @pytest.fixture
@@ -67,6 +68,8 @@ def _wiersze_csv(sciezka: Path) -> list[dict[str, str]]:
 def _wstaw_fakture_zakupu(repo: Path, *, faktura_id: int = 1) -> None:
     conn = db.polacz(repo / "dane" / "k.db")
     try:
+        # Zakup z KSeF z prawem pełnym: zasilanie odmawia bez czytelnego pliku FA(3).
+        sciezka_xml = plik_xml_zakupu(conn, f"zakup-{faktura_id}")
         conn.execute(
             """
             INSERT INTO faktura_zakupu (
@@ -75,9 +78,9 @@ def _wstaw_fakture_zakupu(repo: Path, *, faktura_id: int = 1) -> None:
                 data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
             ) VALUES (?, 'NR-KSEF-ZAKUP-1', 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy',
                       ?, '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
-                      1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml', 'ok')
+                      1000.00, 230.00, 1230.00, 'PLN', ?, 'ok')
             """,
-            (faktura_id, NIP_TESTOWY),
+            (faktura_id, NIP_TESTOWY, sciezka_xml),
         )
         conn.commit()
     finally:
