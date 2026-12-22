@@ -5,6 +5,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Dokończenie księgowania faktury sprzedaży na stronie przyjmuje „Faktura bez GTU” przy pustym polu kodów GTU. Wcześniej strona odmawiała, więc taką fakturę dało się domknąć tylko w oknie albo w CLI.
+- Wznowiony szkic przerwanej faktury offline24 otwiera kreator z trybem offline24 zaznaczonym. Wcześniej wracał jako online, więc „Dalej” i potwierdzenie wysłałyby fakturę do KSeF.
+- Zapis wpłaty podatku i wskazanie okresu obrotowego zaliczki CIT po odmowie przyjmują poprawione dane tym samym formularzem. Wcześniej poprawiony formularz dostawał starą odmowę i wpłaty nie zapisywał.
+- Składki wspólnika spółki cywilnej zapisują się za każdym razem, gdy zmienisz miesiąc albo kwotę w tym samym formularzu. Wynik zostaje na stronie z odsyłaczem do miesiąca. Miesiąc w adresie, np. `2027-13`, daje komunikat na stronie zamiast pustego odczytu.
+- Poprawa kartoteki statusu VAT spółki i zmiana przeznaczenia środka po odmowie przyjmują poprawione dane tym samym formularzem. Harmonogram K_44 po zapisanej zmianie pokazuje treść odmowy, a nie błąd strony.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.
 - Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Faktura zagraniczna spoza KSeF jeszcze niezapłacona (import usług i dostawa towaru z art. 17) ma znacznik „niezapłacona” w oknie i na stronie oraz `--niezaplacona` w CLI. Obowiązek VAT przypada wtedy z wykonaniem usługi albo dostawą i kurs VAT da się pobrać. Pusta data zapłaty bez znacznika to odmowa. Wcześniej import usług bez zapłaty nie dawał się zapisać.
