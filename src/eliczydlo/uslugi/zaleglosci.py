@@ -1010,7 +1010,7 @@ def _zaleglosci_ryczaltu(
         if termin.data > wczoraj:
             return
         if kwartalna:
-            # Rozjazd daty końca (`KpirError`) trafia do `nie_sprawdzono`: bez daty nie wiadomo, czy kwartał ma zaliczkę.
+            # Rozjazd daty końca nie dochodzi aż tutaj: pętla miesięczna pomija taki miesiąc, a powód stoi raz w `nie_sprawdzono`.
             uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
             rok = int(okres[:4])
             # Limit 200 000 euro (art. 21 ust. 1b) liczy się kursem potwierdzonym na rok, a nie z pytania przy wyliczeniu.
@@ -1188,11 +1188,14 @@ def zaleglosci(
                     okresy_kwartalne.add(okres)
         for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_DRA):
             zawieszony = podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres))
+            rozjazd_miesiaca = False
             try:
                 koniec_dzialalnosci = uslugi_okres_dzialalnosci.zakonczenie_przed_okresem(cfg, conn, okres)
             except KpirError:
-                # Rozjazd daty końca: DRA zostaje jak dla trwającej działalności, a powód trafia niżej do `nie_sprawdzono`.
+                # Rozjazd daty końca: DRA zostaje jak dla trwającej działalności. Powód stoi raz w `nie_sprawdzono`
+                # (`rozjazd_konca_podmiotu`), więc zaliczka i składka za ten miesiąc nie liczą się ani wg jednej, ani wg drugiej daty.
                 koniec_dzialalnosci = None
+                rozjazd_miesiaca = True
             # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości albo za miesiąc po końcu działalności (nie ma
             # wtedy składek) właściciel za siebie DRA nie składa. Płatnik z osobami zgłoszonymi albo z wypłatą z listy
             # składa DRA za te osoby, więc ani zawieszenie, ani koniec działalności go nie zwalnia. Po końcu działalności
@@ -1215,6 +1218,8 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(cfg, conn, okres),
                     )
                 )
+            if rozjazd_miesiaca:
+                continue
             # Po końcu działalności właściciel nie ma zaliczki ani składki, oprócz miesiąca 3 kwartału przy wpłatach
             # kwartalnych (art. 44 ust. 3g-3h ustawy o PIT, art. 21 ust. 1a ustawy o ryczałcie).
             if (
@@ -1632,7 +1637,10 @@ def zaleglosci(
                 # Po końcu działalności nie ma składek właściciela, także przy otwartym okresie ubezpieczenia.
                 continue
             nalezne = uslugi_zus.skladki_spoleczne_jdg_do_zaplaty(cfg, conn, okres)
-        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError, KpirError) as blad:
+        except KpirError:
+            # Rozjazd daty końca ma jeden powód w `nie_sprawdzono` (`rozjazd_konca_podmiotu`), bez powtórki za każdy miesiąc.
+            continue
+        except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
             nazwa = uslugi_rozliczenie.NAZWA_SKLADEK_SPOLECZNYCH_WLASCICIELA
             nie_sprawdzono.append(Nieustalone(okres, nazwa, f"{nazwa}: {blad}"))
             continue

@@ -2288,6 +2288,30 @@ def test_rozjazd_daty_konca_nie_tnie_i_zglasza_powod(tmp_path, conn, monkeypatch
     ]
 
 
+@pytest.mark.parametrize("sposob_wplat", ["miesieczna", "kwartalna"])
+def test_rozjazd_daty_konca_nie_daje_skladki_ani_zaliczki_ryczaltu_i_powod_stoi_raz(
+    tmp_path, conn, monkeypatch, sposob_wplat
+):
+    # Ten sam rozjazd: `koniec_jdg` rzuca KpirError. Za lipiec–wrzesień ryczałt nie ma ani składki, ani zaliczki, bo nie wiadomo,
+    # którą datą końca liczyć. Powodu nie wolno powtarzać za każdy miesiąc: stoi raz jako "Koniec działalności" za 2026-09.
+    # Przed poprawką miesięczny ryczałt liczył zaliczkę i składkę, a kwartalny dokładał powod zaliczki drugi raz.
+    def rozjazd(_cfg, _conn):
+        raise uslugi_zaleglosci.KpirError("config i wpis przekształcenia podają różne dni", kod="kpir.koniec_rozjazd")
+
+    monkeypatch.setattr(uslugi_zaleglosci.uslugi_okres_dzialalnosci, "koniec_jdg", rozjazd)
+    _profil_ryczaltu(conn, sposob_wplat)
+    _ewidencja(_cfg(tmp_path), conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    assert [z for z in wynik.pozycje if z.obowiazek in (OB_ZALICZKA_RYCZALTU, OB_SKLADKA)] == []
+    assert [(n.okres, n.obowiazek) for n in wynik.nie_sprawdzono if n.obowiazek == "Koniec działalności"] == [
+        ("2026-09", "Koniec działalności")
+    ]
+    assert OB_ZALICZKA_RYCZALTU not in [n.obowiazek for n in wynik.nie_sprawdzono]
+
+
 def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
     # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
     # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień
