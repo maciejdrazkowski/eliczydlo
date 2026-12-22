@@ -112,6 +112,21 @@ def konsekwencje(rodzaj_ksiegi: str, data_wpisu: date, koniec_9: date | None) ->
     return tuple(zdania)
 
 
+def _okres_niezgodny_z_wpisem(cfg: Konfiguracja, conn: sqlite3.Connection, wpis: date) -> tuple[str, ...]:
+    """Pierwszy okres obrotowy spółki, który nie zaczyna się w dniu wpisu do KRS. Liczony z bazy, a nie z korekty,
+    więc widać go w stanie także po kolejnej korekcie. Program nie ma polecenia zmiany ani usunięcia okresu."""
+    if cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+        return ()
+    pierwszy = conn.execute("SELECT nazwa, data_od FROM okres_obrotowy ORDER BY data_od LIMIT 1").fetchone()
+    if pierwszy is None or pierwszy[1] == wpis.isoformat():
+        return ()
+    return (
+        f"Niezgodny okres: pierwszy okres obrotowy „{pierwszy[0]}” zaczyna się {pierwszy[1]}, a spółka zaczyna się "
+        f"{wpis.isoformat()} (wpis do KRS). Program nie ma polecenia zmiany ani usunięcia okresu, więc okres zostaje; "
+        "zgodność trzeba sprawdzić w księgach.",
+    )
+
+
 def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
     """Czysty odczyt: data wpisu z bazy i skutki dla rodzaju ksiąg tej bazy."""
     wpis = podatki_cit.wpis_przeksztalcenia(conn)
@@ -119,7 +134,10 @@ def stan(cfg: Konfiguracja, conn: sqlite3.Connection) -> StanPrzeksztalcenia:
         data_wpisu=wpis,
         jdg=cfg.rodzaj_ksiegi == "kpir",
         konsekwencje=(
-            konsekwencje(cfg.rodzaj_ksiegi, wpis, podatki_cit.koniec_wylaczenia_9_procent(conn, wpis))
+            (
+                *_okres_niezgodny_z_wpisem(cfg, conn, wpis),
+                *konsekwencje(cfg.rodzaj_ksiegi, wpis, podatki_cit.koniec_wylaczenia_9_procent(conn, wpis)),
+            )
             if wpis is not None
             else ()
         ),
@@ -209,8 +227,9 @@ def zapisz(
             )
     return WynikPrzeksztalcenia(
         data_wpisu=data_wpisu,
-        konsekwencje=konsekwencje(
-            cfg.rodzaj_ksiegi, data_wpisu, podatki_cit.koniec_wylaczenia_9_procent(conn, data_wpisu)
+        konsekwencje=(
+            *_okres_niezgodny_z_wpisem(cfg, conn, data_wpisu),
+            *konsekwencje(cfg.rodzaj_ksiegi, data_wpisu, podatki_cit.koniec_wylaczenia_9_procent(conn, data_wpisu)),
         ),
         dziennik_id=wpis_id,
     )
@@ -225,23 +244,6 @@ def _wymagaj_wpisu(conn: sqlite3.Connection) -> date:
             kod="przeksztalcenie.brak_wpisu",
         )
     return wpis
-
-
-def _okresy_niezgodne_z_wpisem(
-    cfg: Konfiguracja, conn: sqlite3.Connection, stara: date, nowa: date
-) -> tuple[str, ...]:
-    """Okres obrotowy spółki, który zaczyna się na dotychczasowej dacie wpisu, po korekcie nie zgadza się z początkiem
-    spółki. Program nie ma polecenia zmiany ani usunięcia okresu, więc go nie rusza i zapisuje niezgodność w wyniku."""
-    if cfg.rodzaj_ksiegi != "ksiegi_handlowe":
-        return ()
-    return tuple(
-        f"Niezgodny okres: okres obrotowy „{nazwa}” zaczyna się {stara.isoformat()}, a po korekcie spółka zaczyna "
-        f"się {nowa.isoformat()}. Program nie ma polecenia zmiany ani usunięcia okresu, więc okres zostaje od "
-        "dotychczasowej daty; zgodność trzeba sprawdzić w księgach."
-        for (nazwa,) in conn.execute(
-            "SELECT nazwa FROM okres_obrotowy WHERE data_od = ? ORDER BY data_od", (stara.isoformat(),)
-        ).fetchall()
-    )
 
 
 def korekta(
@@ -274,7 +276,6 @@ def korekta(
             "remanentu, więc nie zmieni daty wpisu, na której stoi spis.",
             kod="przeksztalcenie.korekta_spis_zapisany",
         )
-    niezgodne = _okresy_niezgodne_z_wpisem(cfg, conn, stara, data_nowa)
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
@@ -292,7 +293,7 @@ def korekta(
         data_poprzednia=stara,
         data_wpisu=data_nowa,
         konsekwencje=(
-            *niezgodne,
+            *_okres_niezgodny_z_wpisem(cfg, conn, data_nowa),
             *konsekwencje(cfg.rodzaj_ksiegi, data_nowa, podatki_cit.koniec_wylaczenia_9_procent(conn, data_nowa)),
         ),
         dziennik_id=wpis_id,

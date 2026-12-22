@@ -565,11 +565,27 @@ def test_korekta_spolki_z_okresem_na_stara_date_zapisuje_i_wypisuje_niezgodnosc(
     wynik = uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 6, 15), kontekst=kontekst_testowy("korekta wpisu"))
     assert podatki_cit.wpis_przeksztalcenia(conn) == date(2026, 6, 15)
     assert wynik.konsekwencje[0].startswith(
-        "Niezgodny okres: okres obrotowy „2026/2027” zaczyna się 2026-07-01, a po korekcie spółka zaczyna się 2026-06-15."
+        "Niezgodny okres: pierwszy okres obrotowy „2026/2027” zaczyna się 2026-07-01, a spółka zaczyna się 2026-06-15"
     )
     assert conn.execute(
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie.korekta'"
     ).fetchone()[0] == 1
+
+
+def test_niezgodny_okres_widac_po_drugiej_korekcie_i_w_stanie(tmp_path, conn: sqlite3.Connection):
+    """Okres od 1.07.2026, korekty na 15.07 i 20.07.2026. Po drugiej korekcie okres dalej zaczyna się w złym dniu,
+    więc wynik i stan nadal o nim mówią; po powrocie na 1.07 zdanie znika."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn, WPIS_SPOLKI)
+    _ksiegi_spolki(conn)
+    assert not any(z.startswith("Niezgodny okres") for z in uslugi_przeksztalcenie.stan(cfg, conn).konsekwencje)
+    for dzien in (date(2026, 7, 15), date(2026, 7, 20)):
+        wynik = uslugi_przeksztalcenie.korekta(cfg, conn, dzien, kontekst=kontekst_testowy("korekta wpisu"))
+        zdanie = f"zaczyna się 2026-07-01, a spółka zaczyna się {dzien.isoformat()}"
+        assert zdanie in wynik.konsekwencje[0]
+        assert zdanie in uslugi_przeksztalcenie.stan(cfg, conn).konsekwencje[0]
+    uslugi_przeksztalcenie.korekta(cfg, conn, WPIS_SPOLKI, kontekst=kontekst_testowy("korekta wpisu"))
+    assert not any(z.startswith("Niezgodny okres") for z in uslugi_przeksztalcenie.stan(cfg, conn).konsekwencje)
 
 
 def test_korekta_spolki_bez_okresu_na_stara_date_nie_wypisuje_niezgodnosci(tmp_path, conn: sqlite3.Connection):
