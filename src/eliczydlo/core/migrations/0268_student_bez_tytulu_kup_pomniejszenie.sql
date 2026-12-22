@@ -100,12 +100,12 @@ CREATE TABLE umowa_placowa_nowa (
     CHECK (oswiadczenie_innego_tytulu IS NULL OR rodzaj = 'umowa_zlecenia'),
     CHECK (obowiazuje_do IS NULL OR obowiazuje_do >= obowiazuje_od),
     CHECK (rodzaj = 'powolanie' OR wynagradzany = 1),
-    -- `IS`, a nie `=`: przy `kod_tytulu` NULL porównanie `=` dawałoby NULL,
-    -- a CHECK z NULL przechodzi, czyli umowa o pracę bez kodu by weszła.
+    -- `IS`, a nie `=`: przy `kod_tytulu` albo oświadczeniu NULL porównanie `=` dawałoby NULL,
+    -- a CHECK z NULL przechodzi, czyli umowa bez kodu (albo zlecenie bez oświadczenia) by weszła.
     CHECK (
         (rodzaj = 'umowa_o_prace' AND kod_tytulu IS '011000')
      OR (rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu IS NOT 'student_do_26' AND kod_tytulu IS '041100')
-     OR (rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu = 'student_do_26' AND kod_tytulu IS NULL)
+     OR (rodzaj = 'umowa_zlecenia' AND oswiadczenie_innego_tytulu IS 'student_do_26' AND kod_tytulu IS NULL)
      OR (rodzaj = 'powolanie' AND wynagradzany = 1 AND kod_tytulu IS '225000')
      OR (rodzaj = 'powolanie' AND wynagradzany = 0 AND kod_tytulu IS NULL)
      OR (rodzaj = 'umowa_o_dzielo' AND wynagradzany = 1 AND kod_tytulu IS NULL)
