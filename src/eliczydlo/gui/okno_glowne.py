@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from eliczydlo import __version__
 from eliczydlo.core.config import FORMY_PRAWNE, Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.logowanie import znajdz_katalog_logow
@@ -1490,6 +1491,16 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
             )
         elif id_polecenia == _POL_KOREKTA_VAT:
+            if isinstance(wynik, uslugi_kpir.WynikKorektyVatPoUtracie):
+                # Wpis korekty idzie do miesiąca po utracie zwolnienia, a przy utracie w grudniu
+                # do stycznia następnego roku, więc księga roku bieżącego go nie pokaże. Miesiąc
+                # i kwoty muszą być więc widoczne od razu, jak przy przychodzie ręcznym.
+                QMessageBox.information(
+                    self,
+                    "Korekta kosztu o VAT zapisana",
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {formatuj_kwote(wynik.kwota_vat)} zł, "
+                    f"koszty zmniejszone o {formatuj_kwote(wynik.redukcja)} zł, przychód {formatuj_kwote(wynik.przychod)} zł.",
+                )
             self._naglowek.status.gotowe("Korekta kosztu o VAT zapisana w KPiR.")
             self.kontekst_powloki.wyslij(
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, self._stan.rok_podatkowy
