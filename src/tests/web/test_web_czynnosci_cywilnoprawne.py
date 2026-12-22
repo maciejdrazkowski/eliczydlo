@@ -102,6 +102,30 @@ def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, 
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
 
 
+def test_po_zapisie_formularz_dostaje_nowy_token(klient, csrf_sesji, baza_ksiegowa):
+    # Po zapisie odpowiedź niesie nowy token w polu formularza (hx-swap-oob), stary nie wraca: następna czynność
+    # nie dostaje odpowiedzi "zakończonej" z poprzedniego zapisu.
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 200
+    assert 'id="tok-wynik-czynnosci-cywilnoprawne"' in odp.text
+    assert TOKEN not in odp.text
+
+
+def test_odmowa_zwalnia_token_i_poprawka_idzie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    # Zla data to odmowa przed zapisem: token wraca i poprawione dane z tym samym tokenem przechodzą (2 % z 3500 zł
+    # = 70 zł; 10.03.2027 + 14 dni = 24.03.2027).
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
+    odmowa = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500", data="10.03.2027")
+    assert "RRRR-MM-DD" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    assert "PCC 70 zł, zapłata do 24.03.2027." in odp.text
+    assert "wcześniejszego wysyłania" not in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed + 1
+
+
 def test_pozyczka_wspolnika_w_jdg_nie_zostawia_wiersza(klient, csrf_sesji, baza_ksiegowa):
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
 

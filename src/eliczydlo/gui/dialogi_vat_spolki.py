@@ -35,6 +35,7 @@ from eliczydlo.uslugi.vat_spolki import DaneKartoteki
 _MIEJSCE = "vat_spolki"
 _POL_DANE = "dane"
 _POL_USTAL = "ustal"
+_POL_POPRAW = "popraw"
 _STATUSY = (
     ("czynny", "Czynny"),
     ("zwolniony", "Zwolniony"),
@@ -71,8 +72,13 @@ class PanelKartotekiVatSpolki(QGroupBox):
         self._pole_podstawa = QLineEdit()
         self._pole_podstawa.setObjectName("vat_spolki_podstawa")
         self._pole_podstawa.setPlaceholderText("skąd wiadomo, np. zgłoszenie VAT-R albo zwolnienie z art. 113")
+        self._pole_powod = QLineEdit()
+        self._pole_powod.setObjectName("vat_spolki_powod")
+        self._pole_powod.setPlaceholderText("powód korekty (wymagany przy poprawie wpisu)")
         self._przycisk = QPushButton("Zapisz kartotekę statusu VAT")
         self._przycisk.setObjectName("vat_spolki_zapisz")
+        self._przycisk_popraw = QPushButton("Popraw wpis od tej daty")
+        self._przycisk_popraw.setObjectName("vat_spolki_popraw")
         self._wynik = QLabel()
         self._wynik.setObjectName("vat_spolki_wynik")
         self._wynik.setWordWrap(True)
@@ -82,7 +88,9 @@ class PanelKartotekiVatSpolki(QGroupBox):
         formularz.addWidget(self._pole_od)
         formularz.addWidget(self._wybor)
         formularz.addWidget(self._pole_podstawa, 1)
+        formularz.addWidget(self._pole_powod, 1)
         formularz.addWidget(self._przycisk)
+        formularz.addWidget(self._przycisk_popraw)
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._zrodlo)
@@ -91,8 +99,9 @@ class PanelKartotekiVatSpolki(QGroupBox):
         uklad.addWidget(self._wynik)
 
         self._przycisk.clicked.connect(self._zapisz)
+        self._przycisk_popraw.clicked.connect(self._popraw)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_DANE, _POL_USTAL):
+        for pole in (_POL_DANE, _POL_USTAL, _POL_POPRAW):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
         self.odswiez()
 
@@ -109,7 +118,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
             )
 
     def _zapisz(self) -> None:
-        self._przycisk.setEnabled(False)
+        self._zablokuj_przyciski()
         self._kontekst.wyslij(
             self._watek,
             self._id(_POL_USTAL),
@@ -120,6 +129,27 @@ class PanelKartotekiVatSpolki(QGroupBox):
             opis="Zapis kartoteki statusu VAT spółki",
         )
 
+    def _popraw(self) -> None:
+        self._zablokuj_przyciski()
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_POPRAW),
+            polecenia.popraw_kartoteke_vat_spolki,
+            obowiazuje_od_tekst=self._pole_od.text(),
+            status_vat=str(self._wybor.currentData()),
+            podstawa=self._pole_podstawa.text(),
+            powod=self._pole_powod.text(),
+            opis="Poprawa wpisu kartoteki statusu VAT społki",
+        )
+
+    def _zablokuj_przyciski(self) -> None:
+        self._przycisk.setEnabled(False)
+        self._przycisk_popraw.setEnabled(False)
+
+    def _odblokuj_przyciski(self) -> None:
+        self._przycisk.setEnabled(True)
+        self._przycisk_popraw.setEnabled(True)
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         pole = self._pole(id_polecenia)
         if pole is None or not self._kontekst.przyjmij(id_polecenia):
@@ -128,8 +158,12 @@ class PanelKartotekiVatSpolki(QGroupBox):
             assert isinstance(wynik, DaneKartoteki)
             self._pokaz(wynik)
         else:
-            self._przycisk.setEnabled(True)
-            self._wynik.setText(f"Zapisano kartotekę statusu VAT spółki nr {wynik}.")
+            self._odblokuj_przyciski()
+            self._wynik.setText(
+                f"Zapisano kartotekę statusu VAT spółki nr {wynik}."
+                if pole == _POL_USTAL
+                else f"Poprawiono wpis kartoteki statusu VAT spółki nr {wynik}. Zmiana jest w dzienniku."
+            )
             self.odswiez()
 
     def _pokaz(self, dane: DaneKartoteki) -> None:
@@ -146,7 +180,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
         if pole == _POL_DANE:
             self._zrodlo.setText(f"Kartoteka statusu VAT spółki nie wczytana. {wyjatek}")
         else:
-            self._przycisk.setEnabled(True)
+            self._odblokuj_przyciski()
             self._wynik.setText(f"Kartoteka nie zapisana. {wyjatek}")
 
     def _id(self, pole: str) -> tuple[str, str]:

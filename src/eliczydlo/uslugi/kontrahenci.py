@@ -214,7 +214,10 @@ def faktury_wymagajace_sprawdzenia(
 
     Lista jest liczona z bazy, bez żadnego znacznika „sprawdzone" na
     fakturze: znacznik trzeba by utrzymywać, a wynik i tak da się
-    policzyć z zapisanych dowodów."""
+    policzyć z zapisanych dowodów.
+
+    Próg liczy się w złotych (`_brutto_pln`): faktura w walucie obcej bez kursu
+    zostaje na liście, bo nie wiadomo, czy próg przekracza."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
     bez_sprawdzenia = _faktury_zakupu(
@@ -383,6 +386,7 @@ def liczniki_bialej_listy(
         wiersze = conn.execute(
             """
             SELECT
+                f.brutto, f.waluta, f.kurs_nbp,
                 EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
@@ -392,13 +396,16 @@ def liczniki_bialej_listy(
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 0
                 ) AS ma_negatywne
             FROM faktura_zakupu AS f
-            WHERE CAST(f.brutto AS REAL) > ?
-              AND substr(f.data_wystawienia, 1, 7) = ?
+            WHERE substr(f.data_wystawienia, 1, 7) = ?
             """,
-            (float(prog), okres),
+            (okres,),
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
+
+    # Próg w złotych, tak jak w `faktury_wymagajace_sprawdzenia`: bez kursu faktura liczy się jak ponad próg.
+    brutto_pln = [_brutto_pln(Decimal(str(w["brutto"])), w["waluta"], w["kurs_nbp"]) for w in wiersze]
+    wiersze = [w for w, kwota in zip(wiersze, brutto_pln) if kwota is None or kwota > prog]
 
     sprawdzone = sum(1 for w in wiersze if w["ma_pozytywne"])
     ostrzezenie = sum(

@@ -227,7 +227,7 @@ def test_odpis_zaksiegowany_w_kpir_za_rok_blokuje_zmiane(conn, cfg_jdg):
     ("stawka", "podstawa", "kod"),
     [
         ("0.30", "szybki_postep", "podatki.zmiana_stawki_poza_granicami"),  # 14 % × 2,0 = 28 %
-        ("0.20", "intensywne", "podatki.zmiana_stawki_grupa_poza_przypadkiem"),  # 803 to grupa 8
+        ("0.20", "intensywne", "podatki.zmiana_stawki_poza_granicami"),  # 803 to grupa 8: 14 % × 1,4 = 19,6 %
         ("0.20", None, "podatki.zmiana_stawki_brak_podstawy"),
         ("0.20", "budynki_zle", "podatki.zmiana_stawki_grupa_poza_przypadkiem"),  # 803 to nie budynek
         ("0.14", None, "podatki.zmiana_stawki_bez_zmiany"),
@@ -256,6 +256,16 @@ def test_intensywne_granica_1_4_dla_grupy_4(conn, cfg_jdg):
     assert conn.execute(
         "SELECT stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
     ).fetchone()[0] == "0.42"
+
+
+def test_intensywne_obejmuje_grupe_8_z_granica_1_4(conn, cfg_jdg):
+    # 803 (grupa 8, Wykaz 14 %): 14 % × 1,4 = 19,6 % jest granicą przypadku intensywnego.
+    # Grupa 8 była odrzucana kodem zmiana_stawki_grupa_poza_przypadkiem.
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.196", podstawa="intensywne")
+    assert conn.execute(
+        "SELECT stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == "0.196"
 
 
 def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
@@ -363,3 +373,66 @@ def test_walidator_przypadek_nie_pasuje_do_grupy_budynkow():
             grupa_kst="8",
         )
     assert blad.value.kod == "podatki.zmiana_stawki_grupa_poza_przypadkiem"
+
+
+# --- stawka obniżona przy przyjęciu (art. 22i ust. 5 i 9) ---
+#
+# 491 (komputer, Wykaz 30 %, grupa 4) nie jest wierszem węższym, więc punktem zmiany jest
+# stawka z Wykazu. Składnik 100 000 zł przyjęty z 20 % (obniżenie z Wykazu) rodzajem `obnizona`.
+
+
+def _obnizony(conn: sqlite3.Connection, rodzaj: str | None = "obnizona") -> int:
+    return kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Komputer",
+        "491",
+        date(2026, 1, 15),
+        Decimal("100000"),
+        Decimal("0.20"),
+        rodzaj_stawki=rodzaj,
+    )
+
+
+def test_obnizona_stawka_wraca_do_wykazu_na_2027(conn, cfg_jdg):
+    # Wykaz 30 % × 100 000 zł = 30 000,00 zł za 2027: powrót do stawki z Wykazu, bez przypadku.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("30000.00")
+
+
+def test_obnizona_stawka_podwyzszana_do_granicy_od_wykazu(conn, cfg_jdg):
+    # Granica liczy się od Wykazu, nie od obniżonych 20 %: 30 % × 1,4 = 42 %, czyli 42 000,00 zł.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.42", podstawa="intensywne")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("42000.00")
+
+
+def test_obnizona_stawka_powyzej_granicy_od_wykazu_jest_odmowa(conn, cfg_jdg):
+    srodek_id = _obnizony(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.45", podstawa="intensywne")
+    assert blad.value.kod == "podatki.zmiana_stawki_poza_granicami"
+
+
+def test_stawka_indywidualna_nie_podlega_zmianie_na_rok(conn, cfg_jdg):
+    srodek_id = _obnizony(conn, rodzaj="indywidualna")
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
+
+
+def test_przyjecie_obnizonej_stawki_nie_moze_byc_rowna_wykazowi(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), Decimal("0.30"),
+            rodzaj_stawki="obnizona",
+        )
+    assert blad.value.kod == "kpir.stawka_nie_obnizona"
+
+
+def test_rodzaj_stawki_bez_podanej_stawki_jest_odmowa(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), rodzaj_stawki="obnizona"
+        )
+    assert blad.value.kod == "kpir.rodzaj_stawki_bez_stawki"

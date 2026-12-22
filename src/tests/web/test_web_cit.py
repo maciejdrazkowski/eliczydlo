@@ -20,6 +20,7 @@ from datetime import date
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
@@ -78,7 +79,7 @@ def test_bez_kartoteki_nie_liczy_tylko_komunikat(klient, konto, zegar, ustawieni
 
 @SPOLKA
 def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
-    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     kontekst = _kontekst(ustawienia)
     profil = polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
@@ -87,6 +88,10 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert odp.status_code == 200
     for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
         assert html.escape(napis) in odp.text
+    # Bez wybranego okresu strona nie czyta ewidencji sama: prosi o wybór, a nie pokazuje okresu ostatniego.
+    assert "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic" in odp.text
+    odp = klient.get(f"/cit?okres_id={okres_id}")
+    assert odp.status_code == 200
     historia = polecenia.pobierz_historie_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     assert len(historia) == 1
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text
@@ -242,6 +247,43 @@ def test_korekta_na_stronie_zapisuje_wiersz_i_dziennik(
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_roznicy_podatkowej'",
     ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_ewidencja_roznic_idzie_za_wybranym_okresem_a_nie_ostatnim(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Korekta z okresu ROK wraca na stronie po wskazaniu tego okresu, mimo że poźniej otwarto ROK+1.
+    Dawny `pobierz_roznice_cit` pokazywał tylko ostatni okres, więc korekta znikała z ekranu (C145#2)."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_2026,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        nazwa=str(ROK + 1),
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 1, 12, 31),
+    )
+    zaloguj(klient, zegar)
+    odp_2026 = klient.get(f"/cit?okres_id={okres_2026}")
+    assert "Dywidenda" in html.unescape(odp_2026.text)
+    kontekst = _kontekst(ustawienia)
+    wiersze_2027 = polecenia.pobierz_roznice_cit(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_obrotowy_id=okres_2027
+    ).wiersze
+    assert wiersze_2027 == ()
 
 
 @SPOLKA
@@ -417,6 +459,64 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 
 
 @SPOLKA
+def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Sukces odsyła HX-Refresh, więc formularz dostaje nowy token; bez tego kolejne wysłanie z innymi danymi
+    dostaje zapisany wynik pierwszego i nic nie zapisuje."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
+    odp = klient.post(
+        "/cit/art38ae/odpowiedz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "profil_id": str(profil_id), "odpowiedz": "tak"},
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
+
+
+@SPOLKA
+def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_odswieza_widok(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Odmowa nkupu nic nie zapisuje, więc zwalnia token: poprawione wysłanie z tym samym tokenem się wykonuje.
+    Sukces odsyła HX-Refresh, jak przy pozostałych formularzach z odmową (CIT, zespół formularzy różnic)."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    wolania: list[str] = []
+
+    def szpieg(cfg, conn, *, kontekst, kwota_tekst, **kwargs):
+        wolania.append(kwota_tekst)
+        if not kwota_tekst.strip():
+            raise NieprawidloweDaneError("Podaj kwotę kosztu.", kod="cit.samochod_kwota_brak")
+        return 7
+
+    monkeypatch.setattr(polecenia, "ujmij_koszt_samochodu", szpieg)
+    dane = {
+        "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id), "data_ujecia": "2027-03-31",
+        "rodzaj": "leasing", "opis": "Leasing", "naped": "elektryczny", "emisja_co2": "", "wartosc": "",
+        "czesc": "",
+    }
+    odmowa = klient.post("/cit/samochod/nkup", data={**dane, "kwota": ""})
+    assert odmowa.status_code == 409
+
+    sukces = klient.post("/cit/samochod/nkup", data={**dane, "kwota": "4000,00"})
+    assert wolania == ["", "4000,00"]
+    assert sukces.status_code == 200
+    assert sukces.headers.get("HX-Refresh") == "true"
+
+
+@SPOLKA
+def test_pobierz_xml_cit8_zly_skrot_to_400(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Plik CIT-8 oddaje się tylko z SHA-256 z wydruku; zły skrót to 400, zanim program cokolwiek zapisze."""
+    odp = klient.post(
+        "/cit/cit8/pobierz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rok": str(ROK), "sha256": "nie-skrot"},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'") == 0
+
+
 @pokrywa_mutacje("zapisz_kurs_roku_art38ae_cit")
 def test_kurs_art38ae_na_stronie_zleca_zadanie_do_kolejki(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna

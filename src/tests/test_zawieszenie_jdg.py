@@ -38,6 +38,8 @@ from eliczydlo.uslugi import zakupy_zagraniczne
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import zus as uslugi_zus
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_faktury_wystaw import _klient_offline_bez_sesji_ksef, _zbuduj_dane, cfg, conn
+from tests.test_skladki_spoleczne import _baza, _okres
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 
 OD_DZIALALNOSCI = date(2026, 7, 14)
@@ -318,24 +320,46 @@ def test_uslugi_odmawia_bez_podstawy_i_z_koncem_przed_poczatkiem(miesieczny):
         )
 
 
-def test_sprzedaz_w_zawieszeniu_odmawia_przed_numerem(miesieczny):
-    _cfg, conn = miesieczny
-    _wpisz(conn, "2027-02-01", "2027-03-31")
-    with pytest.raises(FakturyError, match="zawieszeniu"):
-        faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FV", date(2027, 2, 15))
-    # Sprzedaż sprzed zawieszenia (29.01) przechodzi, nawet gdy faktura wystawiona w lutym.
-    faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FV", date(2027, 1, 29))
-    # Korekta poprawia sprzedaż sprzed zawieszenia, więc przechodzi także w zawieszeniu.
-    faktury_wystaw._sprawdz_sprzedaz_poza_zawieszeniem(conn, "FK", date(2027, 2, 15))
+def test_sprzedaz_w_zawieszeniu_odmawia_przed_numerem(conn, cfg):
+    """Publiczne `wystaw` z datą sprzedaży w zawieszeniu odmawia przed rezerwacją numeru: FakturyError,
+    zero wierszy w `faktura_sprzedazy`, a licznik numeracji nietknięty, bo sprzedaż spoza zawieszenia
+    dostaje FV/2026/1. Tryb offline nie dotyka KSeF, więc klient odpowiada tylko na białą listę, a każde
+    inne żądanie wywala test. Bez odmowy w `wystaw` faktura poszłaby do numeracji."""
+    _wpisz(conn, "2026-08-01", "2026-08-31")
+    with _klient_offline_bez_sesji_ksef() as klient:
+        with pytest.raises(FakturyError, match="zawieszeniu"):
+            faktury_wystaw.wystaw(
+                cfg,
+                conn,
+                zbuduj_dane=_zbuduj_dane,
+                rok=2026,
+                nabywca_nip="1111111111",
+                tryb="offline",
+                http=klient,
+            )
+        assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+        przed_zawieszeniem = faktury_wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=lambda numer: dataclasses.replace(_zbuduj_dane(numer), data_sprzedazy=date(2026, 7, 20)),
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="offline",
+            http=klient,
+        )
+    assert przed_zawieszeniem.numer == "FV/2026/1"
 
 
-def test_miesiac_w_zawieszeniu_bez_skladek_i_bez_okresu(miesieczny):
-    _cfg, conn = miesieczny
-    _wpisz(conn, "2027-02-01", "2027-03-31")
-    # Brak okresu ubezpieczenia w bazie: w zawieszeniu to nie jest błąd, bo
-    # składek za zawieszony miesiąc nie ma.
-    odliczenie = skladki_spoleczne.odliczenie_miesiaca(conn, "2027-03")
-    assert odliczenie.odliczenie_pit == Decimal("0.00")
+def test_miesiac_w_zawieszeniu_bez_skladek_pelny_zus(tmp_path):
+    """Pełny ZUS z podstawą 5 652 zł w 2026 r. (jak w `test_pelny_zus_2026_kwoty_recznie_i_fp`). Poza zawieszeniem
+    odliczenie PIT za lipiec to E 1 103,27 + R 452,16 + W 94,39 + chorobowa 138,47 = 1 788,29 zł. W zawieszonym
+    sierpniu składek nie ma, więc 0,00. Bez reguły o zawieszeniu sierpień też dałby 1 788,29 zł."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", podstawa="5652.00", od=date(2026, 1, 1))
+    _wpisz(conn, "2026-08-01", "2026-08-31")
+    assert skladki_spoleczne.odliczenie_miesiaca(conn, "2026-07").odliczenie_pit == Decimal("1788.29")
+    assert skladki_spoleczne.odliczenie_miesiaca(conn, "2026-08").odliczenie_pit == Decimal("0.00")
+    conn.close()
 
 
 def test_skladka_zdrowotna_za_zawieszony_miesiac_jest_zero(miesieczny):
@@ -611,8 +635,10 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         data_zaplaty=dzien,
         waluta="EUR",
         kwota_netto="1000.00",
+        stawka_vat="23",
         kurs_nbp="4,3000",
         tabela_nbp="233/A/NBP/2026",
+        potwierdzam_art_28b=True,
         kurs_vat="4,2000",
         tabela_vat="232/A/NBP/2026",
     )
@@ -886,3 +912,30 @@ def test_cli_kontrahent_powiazany_potwierdza_zapis_i_odrzuca_zly_identyfikator(t
     assert main([*konfiguracja, "podatki", "zawieszenie", "kontrahent-powiazany",
                  "--identyfikator", "1234567890", "--podmiot-powiazany", "nie"]) == 1
     assert "BŁĄD: „1234567890” nie jest identyfikatorem kontrahenta" in capsys.readouterr().out
+
+
+def test_import_towarow_w_zawieszonym_miesiacu_jest_art_99_ust_7b_pkt_5(miesieczny):
+    """Import towarów w zawieszonym miesiącu (art. 33a, czynność z art. 5 ust. 1 pkt 3) to obowiązek
+    rozliczenia czynności opodatkowanej, więc JPK_V7M za ten miesiąc się składa (art. 99 ust. 7b pkt 5).
+    Podatek z importu liczony ręcznie: 1000 zł x 23% = 230,00 zł (kwota z dokumentu celnego, bez kursu).
+    Wrzesień bez importu zostaje bez JPK. Przed poprawką rejestr importu towarów nie był brany pod uwagę,
+    więc sierpień dawał False."""
+    cfg, conn = miesieczny
+    _wpisz(conn, "2026-08-01", "2026-09-30")
+    dotyczy = lambda okres: podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, OD_DZIALALNOSCI)
+    assert dotyczy("2026-08") is False
+
+    nabycie.zapisz_import(
+        conn,
+        dowod="IMP-ZAW-1",
+        nazwa_dostawcy="Port Gdynia, zgłaszający testowy",
+        data_dopuszczenia=date(2026, 8, 10),
+        kwota=Decimal("1000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+    )
+
+    wiersze = conn.execute("SELECT rodzaj, okres, podatek_pln FROM rejestr_vat_nabycie_towarow").fetchall()
+    assert [(w[0], w[1], Decimal(w[2])) for w in wiersze] == [("IMP", "2026-08", Decimal("230.00"))]
+    assert dotyczy("2026-08") is True
+    assert dotyczy("2026-09") is False

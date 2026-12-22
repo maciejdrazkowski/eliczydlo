@@ -40,8 +40,9 @@ _POL_ZAW = "estonski.zawiadomienie"
 _POL_PODSTAWA = "estonski.podstawa"
 _POL_USUN = "estonski.podstawa_usun"
 _POL_ZAPLATA = "estonski.zaplata"
+_POL_COFNIJ = "estonski.wplata_cofnij"
 _POL_CIT8E = "estonski.cit8e"
-_ZAPISY = (_POL_STATUS, _POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_CIT8E)
+_ZAPISY = (_POL_STATUS, _POL_WARUNKI, _POL_ZAW, _POL_PODSTAWA, _POL_USUN, _POL_ZAPLATA, _POL_COFNIJ, _POL_CIT8E)
 
 
 def _data(tekst: str, nazwa: str) -> date:
@@ -107,7 +108,9 @@ class EkranEstonski(QWidget):
         self._przycisk_status = QPushButton("Zapisz status stawki za rok")
 
         # 3. Podstawa ryczałtu i wpłaty
+        # Bez domyślnego wyboru, jak stawka: pozycja podstawy z pierwszym rodzajem zapisałaby się cicho.
         self._rodzaj = QComboBox()
+        self._rodzaj.addItem("— wybierz rodzaj —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_RODZAJU.items():
             self._rodzaj.addItem(nazwa, userData=kod)
         self._data_podstawy = QLineEdit()
@@ -122,6 +125,8 @@ class EkranEstonski(QWidget):
         self._kwota_wplaty = QLineEdit()
         self._kwota_wplaty.setPlaceholderText("pełne złote")
         self._przycisk_zaplata = QPushButton("Zapisz wpłatę")
+        self._przycisk_cofnij = QPushButton("Cofnij wpłatę")
+        self._przycisk_cofnij.setToolTip("Cofa błędnie wpisaną wpłatę od pozycji; nie więcej, niż wpłacono.")
         self._przycisk_usun = QPushButton("Usuń pozycję")
         self._przycisk_usun.setToolTip("Usuwa pozycję bez wpłaty i bez dywidendy; zostaje w dzienniku.")
 
@@ -172,6 +177,7 @@ class EkranEstonski(QWidget):
         uklad.addWidget(self._nr_pozycji)
         uklad.addWidget(self._kwota_wplaty)
         uklad.addWidget(self._przycisk_zaplata)
+        uklad.addWidget(self._przycisk_cofnij)
         uklad.addWidget(self._przycisk_usun)
         uklad.addWidget(QLabel("4. Deklaracja CIT-8E (osoba do kontaktu)"))
         uklad.addWidget(self._imie)
@@ -189,6 +195,7 @@ class EkranEstonski(QWidget):
         self._przycisk_status.clicked.connect(self._zapisz_status)
         self._przycisk_podstawa.clicked.connect(self._dodaj_podstawe)
         self._przycisk_zaplata.clicked.connect(self._zaplac)
+        self._przycisk_cofnij.clicked.connect(self._cofnij_wplate)
         self._przycisk_usun.clicked.connect(self._usun_pozycje)
         self._przycisk_cit8e.clicked.connect(self._cit8e)
         self._rok.valueChanged.connect(lambda _wartosc: self.odswiez_stan())
@@ -256,6 +263,9 @@ class EkranEstonski(QWidget):
         except (NieprawidloweDaneError, ValueError) as blad:
             pokaz_blad_domenowy(self, blad)
             return
+        if not self._rodzaj.currentData():
+            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz rodzaj pozycji ryczałtu."))
+            return
         self._zaslona.pokaz("Zapisywanie pozycji…")
         polecenie = functools.partial(
             polecenia.dodaj_podstawe_estonski,
@@ -275,6 +285,19 @@ class EkranEstonski(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_ZAPLATA, polecenia.zaplac_podstawe_estonski,
             podstawa_id=pozycja, kwota_zl=kwota, opis=f"Wpłata ryczałtu, pozycja {pozycja}",
+        )
+
+    def _cofnij_wplate(self) -> None:
+        try:
+            pozycja = _liczba(self._nr_pozycji.text(), "nr pozycji")
+            kwota = _liczba(self._kwota_wplaty.text(), "kwota")
+        except NieprawidloweDaneError as blad:
+            pokaz_blad_domenowy(self, blad)
+            return
+        self._zaslona.pokaz("Cofanie wpłaty…")
+        self._kontekst.wyslij(
+            self._watek, _POL_COFNIJ, polecenia.cofnij_wplate_estonski,
+            podstawa_id=pozycja, kwota_zl=kwota, opis=f"Cofnięcie wpłaty ryczałtu, pozycja {pozycja}",
         )
 
     def _cit8e(self, *_args: object, nadpisz: bool = False) -> None:
@@ -313,7 +336,7 @@ class EkranEstonski(QWidget):
             self._kwota.clear()
             self._rok_zysku.clear()
             self._opis.clear()
-        elif id_polecenia == _POL_ZAPLATA:
+        elif id_polecenia in (_POL_ZAPLATA, _POL_COFNIJ):
             self._nr_pozycji.clear()
             self._kwota_wplaty.clear()
         elif id_polecenia == _POL_USUN:

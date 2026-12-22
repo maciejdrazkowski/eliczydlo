@@ -117,6 +117,8 @@ _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
+_POL_ZDARZENIA_WPISANE = "skrzynka_zdarzenia_wpisane"
+_POL_WYCOFANIE = "skrzynka_zdarzenie_wycofanie"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 _POL_ZAWIESZENIA = "skrzynka_zawieszenia"
@@ -298,6 +300,8 @@ class EkranSkrzynka(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._skrzynka: Skrzynka | None = None
+        # Etykiety celów, które okno umie otworzyć dla tego podmiotu (`okno_glowne.cele_skrzynki`).
+        self._cele_otwieralne: frozenset[str] = frozenset()
         self._zawieszenia: tuple[Zawieszenie, ...] = ()
         #: Pozycje POKAZANE w tabeli, w kolejności wierszy — po zawężeniu
         #: zakładką. Wiersz tabeli nie może szukać swojej pozycji po
@@ -422,6 +426,8 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZDARZENIA_WPISANE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_WYCOFANIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
         self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
 
@@ -655,6 +661,12 @@ class EkranSkrzynka(QWidget):
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAWIESZENIA:
             self._pokaz_zawieszenia(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZDARZENIA_WPISANE:
+            self._ustaw_zajety(False)
+            self._pokaz_liste_zdarzen(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WYCOFANIE:
+            self._potwierdzono()
+            self._pokaz_zapisane_zdarzenia()
         elif id_polecenia in (
             _POL_POTWIERDZ,
             _POL_PKD,
@@ -859,6 +871,12 @@ class EkranSkrzynka(QWidget):
                 return
         self._ustaw_szczegoly(None)
 
+    def ustaw_cele_otwieralne(self, cele: frozenset[str]) -> None:
+        """Przycisk „Przejdź do ekranu” działa tylko dla celu z tego zbioru. Cel spoza niego
+        zostaje wyłączony, bo kliknięcie nie miałoby dokąd prowadzić."""
+        self._cele_otwieralne = cele
+        self._ustaw_szczegoly(self._zaznaczona)
+
     def zaznaczona_pozycja(self) -> PozycjaSkrzynki | None:
         """Pozycja pokazana w panelu szczegółów albo `None`."""
         return self._zaznaczona
@@ -900,10 +918,19 @@ class EkranSkrzynka(QWidget):
         )
 
         cel = pozycja.cel_nawigacji
-        if cel:
+        if cel and cel in self._cele_otwieralne:
             self._przycisk_przejdz.setText(f"Przejdź do ekranu: {cel}")
             self._przycisk_przejdz.setEnabled(True)
             self._przycisk_przejdz.setToolTip("")
+        elif cel:
+            # Usługa nadała etykietę, której okno nie zna dla tej formy prawnej. Przycisk zostaje
+            # widoczny i wyłączony z powodem, tak samo jak przy pustym celu.
+            self._przycisk_przejdz.setText("Przejdź do ekranu")
+            self._przycisk_przejdz.setEnabled(False)
+            self._przycisk_przejdz.setToolTip(
+                f"Okno nie ma ekranu „{cel}” dla tego podmiotu — zdejmij ją poleceniem "
+                "opisanym wyżej."
+            )
         else:
             # Pusty `cel_nawigacji` znaczy „tej pozycji nie da się
             # UCZCIWIE przypiąć do ekranu" (docstring `PozycjaSkrzynki`).
@@ -942,11 +969,15 @@ class EkranSkrzynka(QWidget):
         """Wpis daty zdarzenia podmiotu (KRS, umowa, uchwała). Terminy liczy skrzynka."""
         grupa = QGroupBox("Zdarzenia podmiotu")
         formularz = QFormLayout(grupa)
+        # Ani rodzaj, ani data nie są zgadywane: start z pustą pozycją, a zapis bez obu odmawia.
         self._zdarzenie_rodzaj = QComboBox()
+        self._zdarzenie_rodzaj.addItem("— wybierz rodzaj —", "")
         for kod, opis in uslugi_zdarzenia.RODZAJE.items():
             self._zdarzenie_rodzaj.addItem(opis, kod)
-        self._zdarzenie_data = QDateEdit(QDate.currentDate())
+        self._zdarzenie_data = QDateEdit()
         self._zdarzenie_data.setCalendarPopup(True)
+        self._zdarzenie_data.setSpecialValueText("— wpisz datę —")
+        self._zdarzenie_data.setDate(self._zdarzenie_data.minimumDate())
         self._zdarzenie_forma = QComboBox()
         self._zdarzenie_forma.addItem("nie dotyczy", "")
         for forma in uslugi_zdarzenia.FORMY_UMOWY:
@@ -966,23 +997,75 @@ class EkranSkrzynka(QWidget):
         self._przycisk_zdarzenie = QPushButton("Zapisz datę")
         self._przycisk_zdarzenie.clicked.connect(self._zapisz_zdarzenie)
         formularz.addRow(self._przycisk_zdarzenie)
+        self._wycofanie_wybor = QComboBox()
+        self._przycisk_daty = QPushButton("Pokaż zapisane daty")
+        self._przycisk_daty.clicked.connect(self._pokaz_zapisane_zdarzenia)
+        self._przycisk_wycofaj = QPushButton("Wycofaj wybraną datę")
+        self._przycisk_wycofaj.setEnabled(False)
+        self._przycisk_wycofaj.clicked.connect(self._wycofaj_zdarzenie)
+        formularz.addRow("Zapisana data", self._wycofanie_wybor)
+        formularz.addRow(self._przycisk_daty)
+        formularz.addRow(self._przycisk_wycofaj)
         return grupa
 
     def _zapisz_zdarzenie(self) -> None:
         if self._zajety:
+            return
+        rodzaj = self._zdarzenie_rodzaj.currentData()
+        qdata = self._zdarzenie_data.date()
+        if not rodzaj or qdata == self._zdarzenie_data.minimumDate():
+            QMessageBox.warning(
+                self,
+                "Zdarzenie podmiotu",
+                "Wybierz rodzaj zdarzenia i wpisz jego datę. Program nie zakłada ani rodzaju, ani daty.",
+            )
+            return
+        data = date(qdata.year(), qdata.month(), qdata.day())
+        odpowiedz = QMessageBox.question(
+            self,
+            "Zapis zdarzenia podmiotu",
+            f"Zapisać zdarzenie „{self._zdarzenie_rodzaj.currentText()}” z datą {data.isoformat()}? "
+            "Z tego okna nie da się go cofnąć.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZDARZENIE,
             polecenia.zapisz_zdarzenie_podmiotu,
-            rodzaj=self._zdarzenie_rodzaj.currentData(),
-            data=self._zdarzenie_data.date().toPython(),
+            rodzaj=rodzaj,
+            data=data,
             forma=self._zdarzenie_forma.currentData(),
             kapital=self._zdarzenie_kapital.text(),
             udzial=self._zdarzenie_udzial.text(),
             oplaty=self._zdarzenie_oplaty.text(),
             bilans_tekst=self._zdarzenie_bilans.text(),
+        )
+
+    def _pokaz_zapisane_zdarzenia(self) -> None:
+        """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
+
+    def _pokaz_liste_zdarzen(self, wynik: object) -> None:
+        self._wycofanie_wybor.clear()
+        for wpis_id, zdarzenie in wynik:  # type: ignore[attr-defined]
+            self._wycofanie_wybor.addItem(f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}", wpis_id)
+        self._przycisk_wycofaj.setEnabled(self._wycofanie_wybor.count() > 0)
+
+    def _wycofaj_zdarzenie(self) -> None:
+        """Wycofuje wybraną datę: ta sama funkcja co CLI `zdarzenia wycofaj` i strona."""
+        if self._zajety or self._wycofanie_wybor.currentData() is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE,
+            polecenia.wycofaj_zdarzenie,
+            wpis_id=int(self._wycofanie_wybor.currentData()),
         )
 
     def _blad_zdarzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:

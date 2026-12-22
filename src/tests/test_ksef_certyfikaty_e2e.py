@@ -25,13 +25,14 @@ pytestmark = pytest.mark.ksef_test
 
 def _losowy_nip() -> str:
     """Syntetyczny NIP z poprawną sumą kontrolną (wagi 6,5,7,2,3,4,5,6,7,
-    ostatnia cyfra dopełnia do wielokrotności 11) — środowisko TE nie jest
-    odizolowane między integratorami, więc testy używają losowych NIP."""
+    ostatnia cyfra dopełnia do wielokrotności 11), a cyfry 2 i 3 nie są obie zerem (TNrNIP
+    ze schematu FA(3)) — środowisko TE nie jest odizolowane między integratorami, więc testy
+    używają losowych NIP."""
     while True:
         cyfry = [random.randint(1, 9)] + [random.randint(0, 9) for _ in range(8)]
         suma = sum(w * c for w, c in zip((6, 5, 7, 2, 3, 4, 5, 6, 7), cyfry))
         kontrolna = suma % 11
-        if kontrolna < 10:
+        if kontrolna < 10 and (cyfry[1], cyfry[2]) != (0, 0):
             return "".join(str(c) for c in cyfry) + str(kontrolna)
 
 

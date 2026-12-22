@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -264,7 +265,9 @@ def _tabele(sciezka: Path) -> dict[str, int]:
 
 
 def test_kopia_jest_spojna_i_nie_zostawia_sladu(repo: Path, tmp_path: Path) -> None:
-    assert _wykonaj(repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": IBAN_TESTOWY})[1]["ok"]
+    assert _wykonaj(
+        repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": IBAN_TESTOWY, "waluta": "PLN"}
+    )[1]["ok"]
     wierszy_przed = _dziennik_wierszy(repo)
     naglowek, bajty = _kopia(repo)
     assert _dziennik_wierszy(repo) == wierszy_przed
@@ -332,7 +335,7 @@ def test_kopia_odmawia_przy_rozjezdzie_wersji_i_nieznanym_podmiocie(repo: Path) 
     assert reszta == b""
     _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": NIP_TESTOWY, "wersja_programu": __version__, "migracje": _migracje()[:-1], "skrot_rejestru": kodek.skrot_rejestru()})
     _odmowa(naglowek, KOD_ROZJAZD_WERSJI)
-    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988884", **_zgodnosc()})
+    _, naglowek, _ = wywolaj(repo, {"op": "kopia", "podmiot": "1132988888", **_zgodnosc()})
     _odmowa(naglowek, KOD_PODMIOT)
 
 
@@ -498,12 +501,15 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
-        "zamknij_probe_jpk_odrzucona",
+        "zamknij_probe_jpk",
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
+        "usun_strate_cit8",
         "usun_strate",
         "usun_raport_kasy",
+        "storno_raportu_kasy",
+        "cofnij_zaplate_kasowa",
         "zasiej_plan_kont",
         "stornuj_dekret",
         "anuluj_dokument_wewnetrzny",
@@ -754,7 +760,10 @@ def test_katalog_probny_wybiera_serwer_a_okno_go_nie_przesyla(repo: Path, monkey
 def test_wyjatek_adaptera_wraca_jako_typ_a_nic_nie_zostaje(repo: Path) -> None:
     command_id = str(uuid.uuid4())
     _, naglowek = _wykonaj(
-        repo, "dodaj_rachunek", nazwane={"wlasciciel_nazwa": "Testowa", "iban": "PL00"}, command_id=command_id
+        repo,
+        "dodaj_rachunek",
+        nazwane={"wlasciciel_nazwa": "Testowa", "iban": "PL00", "waluta": "PLN"},
+        command_id=command_id,
     )
     assert naglowek["ok"] is False and naglowek["kod"] == KOD_WYJATEK
     assert isinstance(naglowek["wyjatek"], BaseException)
@@ -1178,6 +1187,49 @@ def test_stan_odroznia_brak_polecenia_w_toku_i_zakonczone(repo: Path, monkeypatc
     ]
 
 
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="dziennik syslog to gniazdo AF_UNIX")
+def test_wyjatek_zdalnie_trafia_do_dziennika_procesu_a_nie_do_stderr(repo: Path, tmp_path: Path) -> None:
+    """Prawdziwy proces `zdalnie` z wyjątkiem spoza pakietu: stderr jest odrzucany, a `systemd-run --pipe` kieruje go do
+    ssh, więc treść wyjątku ma iść do dziennika (tu gniazdo testowe). Na wyjściu protokołu zostaje tylko odmowa."""
+    gniazdo = tmp_path / "dziennik.gniazdo"
+    odbiorca = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    odbiorca.bind(str(gniazdo))
+    kod = (
+        "import sys\n"
+        "from eliczydlo.klienci import wykonawca_zdalny as w\n"
+        f"w.GNIAZDO_DZIENNIKA = {str(gniazdo)!r}\n"
+        "def pada(wejscie):\n"
+        "    raise RuntimeError('awaria bazy')\n"
+        "w._wczytaj_zadanie = pada\n"
+        f"sys.exit(w.uruchom(sciezka_config={str(repo / 'config.toml')!r}))\n"
+    )
+    try:
+        wynik = subprocess.run(
+            [sys.executable, "-c", kod],
+            input=b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONPATH": str(SRC)},
+            check=False,
+            timeout=120,
+        )
+        odbiorca.settimeout(5)
+        wiadomosci: list[str] = []
+        while True:
+            try:
+                wiadomosci.append(odbiorca.recv(65536).decode("utf-8"))
+            except TimeoutError:
+                break
+    finally:
+        odbiorca.close()
+
+    assert wynik.returncode == 0
+    dziennik = "\n".join(wiadomosci)
+    assert "zdalnie: wyjątek builtins.RuntimeError: awaria bazy" in dziennik
+    assert "Traceback" in dziennik
+    assert b"awaria bazy" not in wynik.stdout
+
+
 def test_nieudany_adapter_zostawia_polecenie_zakonczone_a_command_id_zajety(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1282,7 +1334,7 @@ def test_zmiana_srodowiska_ksef_przyjmuje_tylko_test_i_prod(repo: Path) -> None:
 
 def test_wyjatek_w_argumentach_zadania_jest_odrzucany(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     wywolania = _podstaw_adapter(monkeypatch, "dodaj_rachunek")
-    pelne = {"wlasciciel_nazwa": "Testowa", "iban": "PL61109010140000071219812874"}
+    pelne = {"wlasciciel_nazwa": "Testowa", "iban": "PL61109010140000071219812874", "waluta": "PLN"}
     for podmiana in (
         {"nazwa_banku": ValueError("x")},
         {"nazwa_banku": [1, (ValueError("x"),)]},

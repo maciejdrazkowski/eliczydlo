@@ -33,9 +33,6 @@ PYTHON_UV=$LIB/python
 PY=""
 #: Resolver z /etc/resolv.conf decyduje o drop-inie DNS proxy (`dns_proxy`).
 RESOLV=/etc/resolv.conf
-#: Jednostki zatrzymywane na czas podmiany kodu (procesy z kodem z venv nie mogą doczytać modułów nowej wersji).
-#: Gniazdo proxy razem z usługą: inaczej połączenie w trakcie podmiany obudziłoby proxy ze starego venv.
-JEDNOSTKI_KODU="eliczydlo-web.service eliczydlo-worker.service eliczydlo-proxy.socket eliczydlo-proxy.service"
 
 blad() {
 	echo "instaluj.sh: BŁĄD: $*" >&2
@@ -47,11 +44,13 @@ info() { echo "instaluj.sh: $*"; }
 zainstaluj_plik() {
 	local zrodlo="$1" cel="$2" tryb="$3" wl="${4:-root:root}"
 	if [ -f "$cel" ] && cmp -s "$zrodlo" "$cel"; then
-		chown "$wl" "$cel"
-		chmod "$tryb" "$cel"
+		chown "$wl" "$cel" || blad "nie ustawiłem właściciela $cel"
+		chmod "$tryb" "$cel" || blad "nie ustawiłem praw $cel"
 		return 1
 	fi
-	install -o "${wl%%:*}" -g "${wl##*:}" -m "$tryb" "$zrodlo" "$cel"
+	# `blad` przerywa skrypt także wtedy, gdy wywołanie stoi za `|| true`: błąd zapisu nie może
+	# zostać po cichu, bo stara jednostka albo lista domen i tak zostałaby na dysku.
+	install -o "${wl%%:*}" -g "${wl##*:}" -m "$tryb" "$zrodlo" "$cel" || blad "nie zapisałem $cel"
 	return 0
 }
 
@@ -136,11 +135,14 @@ znajdz_pythona() {
 	esac
 }
 
-# Zatrzymuje aktywne jednostki księgowości (kod i timery) przed podmianą venv; wypisuje, co zatrzymano.
+# Zatrzymuje wszystkie aktywne jednostki eliczydlo-* przed podmianą venv i wypisuje, co zatrzymano: usługi kodu
+# i podmiotów (worker, web, ksef-pull, backup, cli@), timery, gniazda i slice. Proces, który zostaje przy starym
+# kodzie, doczytuje moduły z dowiązania już po przełączeniu i może mieszać wersje. Jednostki przejściowe
+# wrappera (run-*.service) stoją w eliczydlo-zdalne.slice, więc zatrzymanie slice je obejmuje.
 zatrzymaj_aktywne() {
 	local u aktywne=""
-	for u in $JEDNOSTKI_KODU $(systemctl list-units --plain --no-legend 'eliczydlo-*.timer' | awk '{print $1}'); do
-		if systemctl is-active --quiet "$u"; then aktywne="$aktywne $u"; fi
+	for u in $(systemctl list-units --plain --no-legend --state=active 'eliczydlo-*' | awk '{print $1}'); do
+		aktywne="$aktywne $u"
 	done
 	if [ -n "$aktywne" ]; then
 		info "zatrzymuję na czas podmiany kodu:$aktywne"
@@ -350,9 +352,10 @@ unity() {
 odinstaluj() {
 	local plik pliki=""
 	systemctl stop 'eliczydlo-*.timer' 'eliczydlo-*.socket' 'eliczydlo-*.service'
-	# Slice wywołań okna zostaje aktywny po usunięciu pliku, dopóki go nie zatrzymamy.
-	systemctl stop 'eliczydlo-*.slice'
-	for plik in "$UNITY"/eliczydlo-*; do
+	# Slice wywołań okna i jego rodzic `eliczydlo.slice` zostają aktywne po usunięciu pliku, dopóki ich nie zatrzymamy.
+	# Wzorzec `eliczydlo-*` nie łapie rodzica, bo nazwa nie ma myślnika.
+	systemctl stop 'eliczydlo-*.slice' eliczydlo.slice
+	for plik in "$UNITY"/eliczydlo-* "$UNITY"/eliczydlo.slice; do
 		[ -e "$plik" ] || continue
 		case "$plik" in *.d) ;; *) pliki="$pliki $(basename "$plik")" ;; esac
 	done
@@ -360,7 +363,7 @@ odinstaluj() {
 		# shellcheck disable=SC2086
 		systemctl disable --quiet $pliki
 	fi
-	rm -rf "$UNITY"/eliczydlo-* /usr/local/bin/eliczydlo /etc/tmpfiles.d/eliczydlo.conf "$LIB"
+	rm -rf "$UNITY"/eliczydlo-* "$UNITY"/eliczydlo.slice /usr/local/bin/eliczydlo /etc/tmpfiles.d/eliczydlo.conf "$LIB"
 	systemctl daemon-reload
 	systemctl reset-failed 'eliczydlo-*'
 	if [ -e /run/netns/eliczydlo ]; then ip netns delete eliczydlo; fi

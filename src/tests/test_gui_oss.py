@@ -13,6 +13,7 @@ pytest.importorskip("PySide6", reason="test okna OSS wymaga PySide6 (extras `gui
 pytestmark = pytest.mark.gui
 
 from eliczydlo.core import db  # noqa: E402
+from eliczydlo.gui.screens import oss as ekran_oss  # noqa: E402
 from eliczydlo.gui.screens.oss import (  # noqa: E402
     _POL_DEKLARACJA,
     _POL_KURS,
@@ -87,19 +88,38 @@ def test_zarejestruj_bez_dnia_nie_idzie_do_bazy(qtbot, watek_oss):
     assert ekran._przycisk_rejestracja.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
 
 
-def test_rejestracja_przez_okno_zapisuje_date(qtbot, watek_oss, pomost_zadan):
+def test_rejestracja_przez_okno_zapisuje_date(qtbot, watek_oss, pomost_zadan, monkeypatch):
     cfg, watek, sciezka_bazy = watek_oss
     ekran = EkranOss(cfg, watek)
     qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: True)
 
     ekran._dzien_rejestracji.setText("2026-01-01")
     with pomost_zadan.czekaj_na(qtbot, _POL_REJESTRACJA, timeout=5000):
         ekran.zarejestruj()
 
-    assert "Rejestracja w OSS zapisana." in ekran._wynik.toPlainText()
+    assert "Rejestracja w OSS od 2026-01-01 zapisana." in ekran._wynik.toPlainText()
     conn = db.polacz(sciezka_bazy)
     try:
         assert conn.execute("SELECT data_rejestracji FROM oss_rejestracja").fetchall() == [("2026-01-01",)]
+    finally:
+        conn.close()
+
+
+def test_rejestracja_bez_potwierdzenia_nie_idzie_do_bazy(qtbot, watek_oss, monkeypatch):
+    """Rejestracji nie da się cofnąć, więc odmowa w oknie potwierdzenia nie zapisuje nic i nie blokuje ekranu."""
+    cfg, watek, sciezka_bazy = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran_oss, "potwierdz_nieodwracalne", lambda *_a, **_k: False)
+
+    ekran._dzien_rejestracji.setText("2026-01-01")
+    ekran.zarejestruj()
+
+    assert ekran._przycisk_rejestracja.isEnabled(), "odmowa potwierdzenia nie może zostawić ekranu zajętego"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM oss_rejestracja").fetchone()[0] == 0
     finally:
         conn.close()
 
@@ -144,11 +164,11 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
     assert "Kurs EBC zapisany." in ekran._wynik.toPlainText()
 
     ekran._rok_zlozenia.setText("2027")
-    ekran._kwartal_zlozenia.setCurrentIndex(0)
+    ekran._kwartal_zlozenia.setCurrentIndex(1)  # I kwartał; pozycja 0 to pusty wybór
     ekran._dzien_zlozenia.setText("2027-04-20")
     with pomost_zadan.czekaj_na(qtbot, _POL_ZLOZENIE, timeout=5000):
         ekran.odnotuj_zlozenie()
-    assert "Złożenie VIU-DO odnotowane" in ekran._wynik.toPlainText()
+    assert "Złożenie VIU-DO odnotowane za 1. kwartał 2027 r." in ekran._wynik.toPlainText()
 
     conn = db.polacz(sciezka_bazy)
     try:
@@ -257,3 +277,17 @@ def test_zestawienie_ioss_w_oknie_dodaje_wpis_i_pokazuje_go(qtbot, watek_oss, po
     with pomost_zadan.czekaj_na(qtbot, _POL_IOSS_ZESTAWIENIE_LISTA, timeout=5000):
         ekran.pokaz_ioss_zestawienie()
     assert "  nr 1: DE, stawka 19%: netto 120.00 EUR" in ekran._wynik.toPlainText()
+
+
+def test_odnotowanie_bez_kwartalu_odmawia(qtbot, watek_oss):
+    """Bez wybranego kwartału ekran nie zgaduje I kwartału: odmowa przed wysłaniem polecenia."""
+    cfg, watek, _ = watek_oss
+    ekran = EkranOss(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._rok_zlozenia.setText("2027")
+    ekran._dzien_zlozenia.setText("2027-04-20")
+    ekran.odnotuj_zlozenie()
+
+    assert "Wybierz kwartał" in ekran._wynik.toPlainText()
+    assert ekran._przycisk_zlozenie.isEnabled(), "odmowa nie może zostawić ekranu zajętego"

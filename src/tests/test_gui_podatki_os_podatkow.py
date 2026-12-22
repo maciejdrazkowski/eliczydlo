@@ -8,10 +8,11 @@ pozycjami z gotowymi napisami, pokazuje założenie prognozy i terminy,
 a rok bez wartości na rok 2028 wyświetla się jako „nieznany" z powodem,
 nie jako błąd.
 
-Dzień odczytu jest `date.today()` z adaptera (fakt czasu wykonania), więc
-rok testowy 2026 z zamkniętymi miesiącami styczeń–marzec liczy się tak samo
-niezależnie od zegara maszyny, na której biegnie test — zamknięcia są w
-przeszłości względem każdego sensownego dnia biegów (repo zakłada rok ≥ 2026).
+Adapter `klienci.polecenia.pobierz_os_podatkow` bierze dzień odczytu z `date.today()`,
+więc test podmienia `date` w tym module na dzień 2026-05-10 (`_dzien_odczytu_osi`).
+Dopiero wtedy wynik nie zależy od zegara maszyny. Bez tego test z 1 stycznia 2027 r.
+dostaje `rok_zakonczony=True`, prognoza nie podaje miesiąca przekroczenia i asercja
+`"2026-07"` pada (R068).
 """
 
 from __future__ import annotations
@@ -36,10 +37,25 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
+DZIEN_ODCZYTU = date(2026, 5, 10)
+
+
+class _DzienOdczytu(date):
+    """`date` z ustalonym `today()`: adapter czyta dzień z zegara, a test ma mieć wynik niezależny od zegara."""
+
+    @classmethod
+    def today(cls) -> date:
+        return DZIEN_ODCZYTU
+
+
+@pytest.fixture(autouse=True)
+def _dzien_odczytu_osi(monkeypatch):
+    monkeypatch.setattr(klienci_polecenia, "date", _DzienOdczytu)
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:

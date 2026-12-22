@@ -70,6 +70,7 @@
     <input type="text" id="rok-zlozenia-oss" name="rok" inputmode="numeric" required>
     <label for="kwartal-zlozenia-oss">Kwartał</label>
     <select id="kwartal-zlozenia-oss" name="kwartal">
+      <option value="">— wybierz —</option>
       {% for k in kwartaly %}<option value="{{ k }}">{{ k }}</option>{% endfor %}
     </select>
     <label for="zlozono-oss">Data złożenia (RRRR-MM-DD)</label>

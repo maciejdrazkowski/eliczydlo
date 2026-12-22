@@ -1,5 +1,5 @@
 """`backup pliki`: kopia `20_BIEZACE` i
-`dane/eksport` do celu crypt z weryfikacją `rclone check`.
+`dane/eksport` do celu crypt z weryfikacją `rclone cryptcheck`.
 
 Testy bez sieci podstawiają `subprocess.run` fałszywym rclone i sprawdzają
 KOLEJNOŚĆ wywołań oraz wiersz w `dziennik_zdarzen`. Prawdziwy rclone
@@ -86,7 +86,7 @@ def _falszywe_rclone(wywolania: list[list[str]], *, kod_check: int = 0):
             return subprocess.CompletedProcess(argumenty, 0, stdout="gdrive-crypt: crypt\n", stderr="")
         if argumenty[1] == "copy":
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
-        if argumenty[1] == "check":
+        if argumenty[1] == "cryptcheck":
             return subprocess.CompletedProcess(
                 argumenty, kod_check, stdout="", stderr="1 differences found" if kod_check else ""
             )
@@ -105,9 +105,9 @@ def test_kopiuje_oba_katalogi_weryfikuje_i_zapisuje_dziennik(repo, monkeypatch):
     assert [w[1:] for w in wywolania] == [
         ["listremotes", "--long"],
         ["copy", str(repo / "20_BIEZACE"), f"{gniazdo}/biezace"],
-        ["check", "--one-way", str(repo / "20_BIEZACE"), f"{gniazdo}/biezace"],
+        ["cryptcheck", "--one-way", str(repo / "20_BIEZACE"), f"{gniazdo}/biezace"],
         ["copy", str(repo / "dane" / "eksport"), f"{gniazdo}/eksport"],
-        ["check", "--one-way", str(repo / "dane" / "eksport"), f"{gniazdo}/eksport"],
+        ["cryptcheck", "--one-way", str(repo / "dane" / "eksport"), f"{gniazdo}/eksport"],
     ]
     wpisy = _dziennik(repo, "backup_pliki")
     assert len(wpisy) == 1
@@ -187,7 +187,7 @@ def test_brak_klucza_biezace_to_odmowa(repo, monkeypatch, capsys):
 def test_zrzut_z_wysylka_wysyla_tez_zalaczniki(repo, monkeypatch):
     """Plik przyjęty przez `uslugi.dokumenty.zarejestruj_kopie` (potwierdzenie
     przelewu, skan polisy) leży w `dane/zalaczniki/`; `backup zrzut --wyslij`
-    wysyła ten katalog obok zrzutu i eksportów, z weryfikacją `rclone check`."""
+    wysyła ten katalog obok zrzutu i eksportów, z weryfikacją `rclone cryptcheck`."""
     zalaczniki = repo / "dane" / "zalaczniki"
     zalaczniki.mkdir()
     (zalaczniki / "0123456789abcdef-potwierdzenie.pdf").write_bytes(b"%PDF")
@@ -199,7 +199,7 @@ def test_zrzut_z_wysylka_wysyla_tez_zalaczniki(repo, monkeypatch):
     gniazdo = f"gdrive-crypt:/{NIP_TESTOWY}"
     polecenia = [w[1:] for w in wywolania]
     assert ["copy", str(zalaczniki), f"{gniazdo}/zalaczniki"] in polecenia
-    assert ["check", "--one-way", str(zalaczniki), f"{gniazdo}/zalaczniki"] in polecenia
+    assert ["cryptcheck", "--one-way", str(zalaczniki), f"{gniazdo}/zalaczniki"] in polecenia
 
 
 def test_zrzut_z_wysylka_bez_zalacznikow_nie_wola_rclone_dla_katalogu(repo, monkeypatch):
