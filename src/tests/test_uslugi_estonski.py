@@ -406,6 +406,12 @@ def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn, cfg):
     assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
+def _okres_roku(_conn, dzien: date) -> SimpleNamespace:
+    """Atrapa okresu ksiąg kalendarzowego roku dnia. `_wymagaj_roku_uchwaly_kalendarzowego` czyta `data_do`,
+    więc okres bez niego nie przechodzi, a 31 grudnia to koniec roku, jak w scenie z ryczałtem od 1 stycznia."""
+    return SimpleNamespace(id=1, nazwa=str(dzien.year), data_do=date(dzien.year, 12, 31))
+
+
 def _podzial(conn, *, data=date(2027, 6, 30), kwota=Decimal("100000"), opis="Uchwała nr 1/2027"):
     return uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=data,
@@ -452,7 +458,7 @@ def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
     # byłby w limicie, ale limit dotyczy sumy podziałów roku zysku.
     _ryczalt(conn)
     monkeypatch.setattr(
-        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", _okres_roku
     )
     monkeypatch.setattr(
         uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
@@ -469,7 +475,7 @@ def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
 
 def _ksiegi_z_wynikiem(monkeypatch, wynik: str) -> None:
     monkeypatch.setattr(
-        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", _okres_roku
     )
     monkeypatch.setattr(
         uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
