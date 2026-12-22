@@ -1775,6 +1775,9 @@ def wystaw_fakture_z_planu(
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
     data_sprzedazy_nadpisana: date | None = None,
+    okres_od: date | None = None,
+    okres_do: date | None = None,
+    potwierdzenie_wywozu: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Zatwierdzenie planu (`plan_faktury`, stan `czeka`) — JEDYNA droga
@@ -1795,7 +1798,10 @@ def wystaw_fakture_z_planu(
        na księgach handlowych pyta `uslugi.zamkniecie_okresu
        .czy_miesiac_zamkniety`, kod `kartoteka.plan_okres_zamkniety`,
        na torze KPiR dochodzi brak remanentu roku przychodu);
-    4. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
+    4. okres rozliczeniowy usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 (`okres_od`, `okres_do` przy zatwierdzeniu,
+       albo okres z planu cyklicznego): bez niego odmowa przed numerem, z miejscem, gdzie go podać; tak samo
+       potwierdzenie wywozu poza UE (`potwierdzenie_wywozu`) przy 0 EX do nabywcy z UE, bo plan go nie niesie;
+    5. cały formularz i GTU (`_przygotuj_dane_z_formularza`), art. 9a
        i rachunek własny — w `wystaw_fakture`.
 
     Przed numerem biegnie też wspólne sprawdzenie przedstartowe
@@ -1877,6 +1883,26 @@ def wystaw_fakture_z_planu(
             "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
             "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
             "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
+        )
+    if okres_od is not None:
+        pola["okres_od"] = okres_od.isoformat()
+    if okres_do is not None:
+        pola["okres_do"] = okres_do.isoformat()
+    # Potwierdzenie wywozu podaje człowiek przy zatwierdzeniu, nie z planu: plan nowej dostawy go nie niesie, a 0 EX bez
+    # niego dla nabywcy z UE odmawia przed numerem.
+    pola["potwierdzenie_wywozu"] = potwierdzenie_wywozu
+    okresowa = _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)) or _wartosc_logiczna(
+        "usluga_art19a_ust3_4", pola.get("usluga_art19a_ust3_4", False)
+    )
+    if okresowa and not (pola.get("okres_od") and pola.get("okres_do")):
+        raise BladFormularzaFakturyError(
+            "okres rozliczeniowy",
+            f"usługa z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 wymaga okresu rozliczeniowego, a plan nr {plan_id} go nie ma. "
+            "Program nie zgaduje okresu z daty sprzedaży. Podaj go przy zatwierdzeniu: "
+            f"`faktury wystaw-z-planu --plan {plan_id} --okres-od RRRR-MM-DD --okres-do RRRR-MM-DD` "
+            "(koniec okresu równy dacie sprzedaży, także po `--data-sprzedazy`); w oknie: Plany faktur, pola "
+            "„Okres od” i „Okres do” przy wystawieniu; na stronie: plan nr "
+            f"{plan_id}, pola „Okres od” i „Okres do” przy „Wystaw i wyślij”. Plan nie zostaje zablokowany.",
         )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
@@ -6779,7 +6805,7 @@ def odwiaz_dokument_z_encja(
 ) -> None:
     """Zdejmuje błędne powiązanie dokumentu (`dokumenty odwiaz`, przycisk w oknie, POST na stronie). Odmowa, gdy
     zapis w księgach jest oparty na tym dokumencie, zanim cokolwiek zmieni."""
-    uslugi_dokumenty.odwiaz(conn, dokument_id, kontekst=kontekst)
+    uslugi_dokumenty.odwiaz(cfg, conn, dokument_id, kontekst=kontekst)
 
 
 # --- Bank ---
@@ -6834,6 +6860,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
     zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6860,7 +6887,17 @@ def zatwierdz_dopasowanie(
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
         zgoda_na_nadplate=zgoda_na_nadplate,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int, kontekst: Kontekst
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` z tym typem i fakturą pobierze kurs NBP. Strona tak zleca zapis workerowi
+    (rodzaj `bank_rozstrzygnij`), a okno i CLI wołają `zatwierdz_dopasowanie` wprost. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.rozstrzygniecie_wymaga_kursu_nbp(cfg, conn, pozycja_id, typ=typ, faktura_id=faktura_id)
 
 
 def _data_zlecenia(tekst: str) -> date:
@@ -6919,6 +6956,15 @@ def pobierz_zaplaty_bez_znacznika_mpp(
     return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
 
 
+def uzupelnienie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` dla tej pozycji pobierze kurs NBP. Strona zleca wtedy rodzajem
+    `bank_roznica_uzupelnij`. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.uzupelnienie_wymaga_kursu_nbp(cfg, conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6927,6 +6973,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: str | None = None,
     kwota_waluty: str | None = None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu bez wpisu: CLI `bank roznica-kursowa uzupelnij`, okno i
     strona wołają tę samą usługę `uslugi.bank.uzupelnij_roznice_kursowa`. Kurs i kwota w walucie przechodzą przez
@@ -6938,6 +6985,7 @@ def uzupelnij_roznice_kursowa(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         kontekst=kontekst,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
 
 
@@ -13517,6 +13565,15 @@ def zapisz_dra_rca_kedu(
     return uslugi_zus.dra_rca_kedu_platnika(
         cfg, conn, okres, dzis=date.today(), stanowiska_fep_tekst=stanowiska_fep_tekst
     )
+
+
+def potwierdz_brak_wyplat_zus(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
+) -> None:
+    """Potwierdzenie płatnika, że za `okres` nie było wypłat: ta sama funkcja co CLI
+    `zus potwierdz-brak-wyplat --okres`. Zapis to wpis w dzienniku zdarzeń; bez niego DRA płatnika z umową
+    w tym miesiącu odmawia. Odmowa wychodzi wyjątkiem i nie zostawia wpisu."""
+    uslugi_zus.potwierdz_brak_wyplat(cfg, conn, okres, kontekst=kontekst)
 
 
 def wydruk_kontrolny_dra_rca_kedu(wynik: uslugi_zus.PlikDraRcaKedu) -> str:

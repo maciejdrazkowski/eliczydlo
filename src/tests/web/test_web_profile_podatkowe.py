@@ -127,10 +127,12 @@ def test_bez_formy_opodatkowania_odmowa_bez_zapisu(klient, konto, csrf_sesji, us
 def test_przelaczniki_wyboru_sa_wymagane_zeby_brak_wyboru_nie_wyslal_nic(klient, konto, csrf_sesji):
     """Radio bez `required` i bez zaznaczenia nie wysyła pola wcale; każdy
     przełącznik segmentowy formularza kartotek ma więc `required`. Pusta kartoteka nie ma zapisanej
-    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem."""
+    odpowiedzi, więc żaden przycisk nie jest zaznaczony: pierwsza pozycja nie jest wyborem. Wyjątek to wpłaty
+    ryczałtu w nowym profilu: miesięczne są regułą (art. 21 ust. 1), a kwartalne wyborem podatnika (ust. 1a)."""
     radia = re.findall(r'<input type="radio"[^>]*>', klient.get("/profile-podatkowe").text)
     assert radia and all(" required" in r for r in radia)
-    assert not any(" checked" in r for r in radia)
+    zaznaczone = [r for r in radia if " checked" in r]
+    assert all('name="wplaty_ryczaltu" value="miesieczna"' in r for r in zaznaczone), zaznaczone
 
 
 def test_widok_zgodny_z_adapterem_i_historia(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -1104,6 +1106,9 @@ def test_strona_ma_wyczyszczenie_i_podstawe_w_zmianie_i_korekcie(klient, konto, 
     """Wyczyszczenie NIP i odpowiedzi o wyłączeniach to jawne zaznaczenia w formularzu zmiany i w korekcie, a podstawa
     przejścia jest w obu. Formularz dodania ich nie ma, bo nie zmienia zapisanego profilu."""
     tekst = klient.get("/profile-podatkowe").text
+    # Zmiana nie ma „brak odpowiedzi”: pusty wybór metody kasowej znaczy „bez zmian”, a nie miesięczny JPK.
+    zmiana = tekst.split("Zaplanuj zmianę profilu</summary>")[1].split("</details>")[0]
+    assert "brak odpowiedzi (miesięczny JPK)" not in zmiana
     assert tekst.count('name="wyczysc_nip"') == 2
     assert tekst.count('name="wyczysc_wylaczenia_art113"') == 2
     assert tekst.count("Podstawa przejścia (powrót z kwartalnych na miesięczne") == 2
@@ -1116,6 +1121,9 @@ def test_zaplanuj_ze_strony_dziedziczy_nip_a_wyczyszczenie_idzie_flaga(klient, k
         klient, csrf_sesji, "/profile-podatkowe/zaplanuj", token=operacje.nowy_token(), obowiazuje_od="2026-07-01",
     )
     assert "Zaplanowano zmianę profilu" in odp.text
+    # Zdania o domkniętym profilu niesie wynik bez ostrzeżeń: strona ma je pokazać, a nie odświeżać widoku.
+    assert "HX-Refresh" not in odp.headers
+    assert "wcześniej okres od 2026-01-01 bez końca" in odp.text
     assert wiersze(ustawienia, "SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od") == [
         ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
     ]

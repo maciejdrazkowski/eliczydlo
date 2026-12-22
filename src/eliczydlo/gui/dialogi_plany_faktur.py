@@ -104,6 +104,8 @@ class PlanyFakturDialog(QDialog):
         self._plany: list = []
         # Dane kroku pośredniego, zanim plan dostanie wynik z wątku roboczego.
         self._oczekujace_wystawienie: tuple[Any, date | None, date | None] | None = None
+        # Okres i potwierdzenie wywozu z pól zatwierdzenia: idą do zlecenia po podglądzie, nie do krotki planu.
+        self._dodatki_wystawienia: tuple[date | None, date | None, bool] = (None, None, False)
         # Argumenty ostatniego zlecenia wystawienia: ponowienie po modalu progu OSS idzie tymi samymi danymi.
         self._zlecenie_wystawienia: dict[str, Any] | None = None
         self._oczekujace_cykliczne: date | None = None
@@ -171,6 +173,19 @@ class PlanyFakturDialog(QDialog):
         pasek.addWidget(self._przycisk_odswiez)
         pasek.addWidget(self._przycisk_zamknij)
 
+        self._pole_okres_od = QLineEdit()
+        self._pole_okres_od.setPlaceholderText("RRRR-MM-DD")
+        self._pole_okres_do = QLineEdit()
+        self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, równy dacie sprzedaży")
+        self._pole_potwierdzenie_wywozu = QCheckBox("Potwierdzam wywóz poza UE (0 EX do nabywcy z UE)")
+        zatwierdzenie = QHBoxLayout()
+        zatwierdzenie.addWidget(QLabel("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo 5 pkt 4):"))
+        zatwierdzenie.addWidget(self._pole_okres_od)
+        zatwierdzenie.addWidget(QLabel("do:"))
+        zatwierdzenie.addWidget(self._pole_okres_do)
+        zatwierdzenie.addWidget(self._pole_potwierdzenie_wywozu)
+        zatwierdzenie.addStretch()
+
         self._pole_numer = QLineEdit()
         self._pole_numer.setPlaceholderText("numer faktury źródłowej")
         self._pole_data_wystawienia = QLineEdit()
@@ -211,6 +226,7 @@ class PlanyFakturDialog(QDialog):
         uklad.addWidget(self._tabela)
         uklad.addWidget(self._etykieta_status)
         uklad.addLayout(pasek)
+        uklad.addLayout(zatwierdzenie)
         uklad.addLayout(podobna)
         uklad.addLayout(cykliczne)
 
@@ -391,6 +407,22 @@ class PlanyFakturDialog(QDialog):
                     "Data sprzedaży nie jest napisem RRRR-MM-DD — nic nie zostało zlecone.",
                 )
                 return
+        okresy: list[date | None] = []
+        for pole, nazwa in ((self._pole_okres_od, "Okres od"), (self._pole_okres_do, "Okres do")):
+            tekst = pole.text().strip()
+            if not tekst:
+                okresy.append(None)
+                continue
+            try:
+                okresy.append(date.fromisoformat(tekst))
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Zła data okresu",
+                    f"{nazwa} nie jest napisem RRRR-MM-DD — nic nie zostało zlecone.",
+                )
+                return
+        self._dodatki_wystawienia = (okresy[0], okresy[1], self._pole_potwierdzenie_wywozu.isChecked())
         # Podgląd planu idzie przed pytaniem o wysyłkę: ostrzeżenie art. 9a jest
         # z niego, a zlecenie wysyłki dopiero po odpowiedzi na nie.
         self._oczekujace_wystawienie = (plan, nadpisana, nadpisana_sprzedazy)
@@ -411,6 +443,8 @@ class PlanyFakturDialog(QDialog):
             return
         plan, nadpisana, nadpisana_sprzedazy = oczekujace
         self._oczekujace_wystawienie = None
+        okres_od, okres_do, potwierdzenie_wywozu = self._dodatki_wystawienia
+        self._dodatki_wystawienia = (None, None, False)
         self._ustaw_zajety(False)
         potwierdzono_9a = False
         if podglad.ostrzezenie_9a:
@@ -427,6 +461,13 @@ class PlanyFakturDialog(QDialog):
         # i daty po nadpisaniu (nadpisana data wystawienia nie rusza sprzedaży).
         data_wystawienia = nadpisana or date.fromisoformat(str(plan.pola["data_wystawienia"]))
         data_sprzedazy = nadpisana_sprzedazy or date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        okres_zdanie = (
+            f"Okres rozliczeniowy od {okres_od.isoformat() if okres_od else 'brak'} do "
+            f"{okres_do.isoformat() if okres_do else 'brak'}.\n"
+            if okres_od or okres_do
+            else ""
+        )
+        wywoz_zdanie = "Potwierdzony wywóz poza UE (0 EX).\n" if potwierdzenie_wywozu else ""
         skutki = (
             f"Plan nr {plan.id} ({_zrodlo_planu(plan)}) dla {plan.pola['nabywca_nazwa']} "
             f"(NIP {plan.nabywca_nip}) zostanie wystawiony i WYSŁANY do KSeF "
@@ -434,6 +475,7 @@ class PlanyFakturDialog(QDialog):
             f"Data wystawienia: {data_wystawienia.isoformat()}, "
             f"data sprzedaży: {data_sprzedazy.isoformat()}.\n"
             f"JST: {podglad.jst.opis()}; GV: {podglad.gv.opis()}.\n"
+            f"{okres_zdanie}{wywoz_zdanie}"
             f"Netto {formatuj_kwote(podglad.netto)} zł, VAT {formatuj_kwote(podglad.vat)} zł, "
             f"brutto {formatuj_kwote(podglad.brutto)} zł.\n"
             "Wysłanej do KSeF faktury nie da się cofnąć."
@@ -453,6 +495,9 @@ class PlanyFakturDialog(QDialog):
             "potwierdzono_9a": potwierdzono_9a,
             "data_wystawienia_nadpisana": nadpisana,
             "data_sprzedazy_nadpisana": nadpisana_sprzedazy,
+            "okres_od": okres_od,
+            "okres_do": okres_do,
+            "potwierdzenie_wywozu": potwierdzenie_wywozu,
         }
         self._wyslij_wystawienie()
 

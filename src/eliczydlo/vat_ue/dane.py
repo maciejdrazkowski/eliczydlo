@@ -123,9 +123,11 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
                         "stawkę faktury na krajową."
                     )
                 else:
+                    # Znak kwoty korekty mówi, czy zmniejsza dostawę, czy ją zwiększa.
+                    zmiana = "zmniejszenie" if Decimal(k_21) < 0 else "zwiększenie"
                     wykluczone.append(
                         f"Korekta {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: w łańcuchu "
-                        "nie ma dowodu wywozu w terminie, więc zwiększenie idzie ze stawką krajową."
+                        f"nie ma dowodu wywozu w terminie, więc {zmiana} idzie ze stawką krajową."
                     )
             k_21 = None
         if k_21 is not None and okres_pozycji != okres:

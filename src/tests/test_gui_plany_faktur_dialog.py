@@ -222,6 +222,42 @@ def test_art_9a_ze_zgoda_zleca_wystawienie_z_potwierdzeniem_i_data_sprzedazy(
     assert kwargs["data_sprzedazy_nadpisana"] == date(2026, 7, 3)
 
 
+def test_okres_i_wywoz_z_pol_zatwierdzenia_trafiaja_do_zlecenia(dialog, zlecenia, monkeypatch):
+    """Okres art. 19a ust. 3 i 4 oraz potwierdzenie wywozu wpisane przy zatwierdzeniu idą do zlecenia tymi nazwami, które
+    przyjmuje adapter `wystaw_fakture_z_planu`. Potwierdzenie pokazuje je przed wysyłką. Ręcznie: okres 1.06.2026 do 30.06.2026."""
+    dialog._zaznaczony_plan = lambda: _plan()
+    dialog._pole_okres_od.setText("2026-06-01")
+    dialog._pole_okres_do.setText("2026-06-30")
+    dialog._pole_potwierdzenie_wywozu.setChecked(True)
+    _pytania(monkeypatch, [])
+    potwierdzenia = _potwierdzenia_nieodwracalne(monkeypatch, [True])
+
+    dialog._wystaw()
+    dialog._dokoncz_wystawienie(_podglad(None))
+
+    assert len(potwierdzenia) == 1
+    skutki = potwierdzenia[0][1]
+    assert "Okres rozliczeniowy od 2026-06-01 do 2026-06-30." in skutki
+    assert "Potwierdzony wywóz poza UE (0 EX)." in skutki
+    (id_polecenia, _funkcja, _args, kwargs) = zlecenia[-1]
+    assert id_polecenia == "plany_faktur_wystaw"
+    assert kwargs["okres_od"] == date(2026, 6, 1)
+    assert kwargs["okres_do"] == date(2026, 6, 30)
+    assert kwargs["potwierdzenie_wywozu"] is True
+
+
+def test_zla_data_okresu_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    dialog._zaznaczony_plan = lambda: _plan()
+    dialog._pole_okres_do.setText("2026-02-30")
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]))
+
+    dialog._wystaw()
+
+    assert ostrzezenia == ["Zła data okresu"]
+    assert zlecenia == []
+
+
 def _odmowa_progu_oss() -> OssError:
     return OssError(
         "Dostawa z 2027-03-01 przesuwa próg na wystawione wcześniej faktury: FV/2027/1 z 2027-03-31.",

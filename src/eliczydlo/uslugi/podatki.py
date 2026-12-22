@@ -53,6 +53,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -2062,6 +2063,15 @@ def dane_platnosci(
     kwota_vat: Decimal | None
     symbol_vat: str
     instrukcja_vat: str
+    # Próg z załącznika nr 15 zamyka kwartalną metodę od miesiąca przekroczenia: ten miesiąc płaci VAT miesięcznie.
+    naruszenie_zal15 = None
+    powod_zal15: str | None = None
+    if metoda:
+        try:
+            naruszenie_zal15 = jpk_v7k.naruszenie_progu_dla_okresu(conn, okres)
+        except BladProgramuError as blad:
+            # Brak kursu faktury w walucie obcej: próg nie da się policzyć, więc kwota VAT jest nieznana z powodem.
+            powod_zal15 = str(blad)
     if dotyczy is False:
         # VAT nie dotyczy: kwota ZNANE zero (nie „—”), wiersz niesie zdanie,
         # że wpłaty nie ma. `_pozycja_kwotowa` pokaże status „Nie dotyczy”.
@@ -2078,7 +2088,13 @@ def dane_platnosci(
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT). Uzupełnij profil w kartoteki (ekran „Profile podatkowe”)."
         )
-    elif metoda:
+    elif powod_zal15 is not None or (naruszenie_zal15 is not None and not naruszenie_zal15.pewne):
+        kwota_vat = None
+        symbol_vat = "—"
+        instrukcja_vat = (
+            str(powod_zal15) if naruszenie_zal15 is None else jpk_v7k.opis_naruszenia_zal15(naruszenie_zal15, okres)
+        )
+    elif metoda and naruszenie_zal15 is None:
         # Kwartalnik: miesiące 1 i 2 kwartału wpłaty NIE mają (art. 103
         # ust. 2 ustawy o VAT), więc kwota jest ZNANĄ zerem, nie „—” — i
         # `_pozycja_kwotowa` pokaże status „Nie dotyczy”. Miesiąc 3 kwartału
@@ -2124,6 +2140,8 @@ def dane_platnosci(
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
+        if naruszenie_zal15 is not None:
+            instrukcja_vat = f"{jpk_v7k.opis_naruszenia_zal15(naruszenie_zal15, okres)} {instrukcja_vat}"
 
     nazwa_pit, symbol_pit = nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
@@ -2427,9 +2445,9 @@ class WynikZapisuProfilu:
 
     profil_id: int
     ostrzezenia: tuple[str, ...]
-    #: Zdania o profilach, które zaplanowanie zmiany zapisało (numer, okres, forma przed i po): najpierw istniejące,
-    #: potem nowy profil. Wypełnia je tylko `zaplanuj_zmiane_profilu`, bo zapis i korekta zmieniają jeden profil,
-    #: który formularz już pokazuje. Klienci wypisują te zdania bez przerabiania.
+    #: Zdania o profilach, które zmiana zapisała (numer, okres, forma przed i po): najpierw istniejące, potem nowy profil.
+    #: Wypełnia je `zaplanuj_zmiane_profilu` oraz korekta, gdy forma roku przestawia inne profile. Zwykły zapis i korekta
+    #: jednego profilu zostawiają pusto, bo formularz już pokazuje ten profil. Klienci wypisują te zdania bez przerabiania.
     zmiany: tuple[str, ...] = ()
 
 
@@ -2610,6 +2628,7 @@ def popraw_profil(
     `podatki.profil.popraw`). Dziennik zapisuje stan przed i po."""
     uslugi_kpir.wymagaj_kpir(cfg)
     with operacja(conn, kontekst), transakcja(conn):
+        stan_przed = podatki_profil.stan_profili(conn)
         przed, po = podatki_profil.popraw(
             conn,
             profil_id=profil_id,
@@ -2643,18 +2662,42 @@ def popraw_profil(
             dane_przed=podatki_profil.pola_do_dziennika(przed),
             dane_po=dane_po,
         )
+        # Forma roku z dnia rozpoczęcia działalności przestawia też inne profile tego roku (`popraw` przez
+        # `_ustaw_forme_roku_rozpoczecia`). Każdy taki profil ma własny wpis dziennika, jak przy zmianie od 1 stycznia.
+        inne = podatki_profil.zmienione_profile(conn, stan_przed, pomijany_id=po.id)
+        for przed_inny, po_inny in inne:
+            dziennik.zapisz(
+                conn,
+                operacja="profil_podatkowy_poprawiony",
+                encja="profil_podatkowy",
+                encja_id=przed_inny.id,
+                dane_przed=podatki_profil.pola_do_dziennika(przed_inny),
+                dane_po=podatki_profil.pola_do_dziennika(po_inny),
+            )
         dra = (
-            podatki_profil.dra_do_korekty(conn, po)
+            tuple(
+                sorted(
+                    {m for profil in (po, *(q for _, q in inne)) for m in podatki_profil.dra_do_korekty(conn, profil)}
+                )
+            )
             if przed.forma_opodatkowania != po.forma_opodatkowania
             else ()
         )
         sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
+        # Korekta w miejscu zaczyna się od początku profilu, więc obowiązkowe przejście liczy się od tego dnia.
+        przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
+            conn, dzien=po.obowiazuje_od, podstawa=podstawa_przejscia
+        )
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, po.kod_urzedu_skarbowego, po.nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
-    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
+    return WynikZapisuProfilu(
+        profil_id=profil_id,
+        ostrzezenia=(*ostrzezenia, *przejscie_v7k),
+        zmiany=tuple(_zdanie_zmiany_profilu(przed_inny, po_inny) for przed_inny, po_inny in inne),
+    )
 
 
 def ustaw_metode_kasowa(
@@ -2817,6 +2860,15 @@ def zaplanuj_zmiane_profilu(
         przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
             conn, dzien=obowiazuje_od, podstawa=podstawa_przejscia
         )
+        # Powrót na kwartalne po obowiązkowym przejściu z dziennika: program ostrzega, bo nie zna daty importu ani stwierdzenia.
+        powrot_kwartalny: tuple[str, ...] = ()
+        if czestotliwosc_jpk == "kwartalna":
+            for przed, _po in zmiana.pary:
+                if przed.czestotliwosc_jpk == "miesieczna":
+                    powrot_kwartalny = (
+                        *powrot_kwartalny,
+                        *podatki_profil.ostrzezenia_powrotu_na_kwartalne(conn, profil_miesieczny_id=przed.id),
+                    )
         zmiany = tuple(_zdanie_zmiany_profilu(przed, po) for przed, po in zmiana.pary)
         if zmiana.nowy:
             zmiany = (*zmiany, _zdanie_nowego_profilu(zmiana))
@@ -2824,7 +2876,7 @@ def zaplanuj_zmiane_profilu(
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     return WynikZapisuProfilu(
-        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k), zmiany=zmiany
+        profil_id=zmiana.profil.id, ostrzezenia=(*ostrzezenia, *przejscie_v7k, *powrot_kwartalny), zmiany=zmiany
     )
 
 

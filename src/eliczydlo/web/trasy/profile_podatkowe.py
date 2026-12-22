@@ -581,7 +581,8 @@ def zaplanuj(
         )
         return Wynik(
             ("Zaplanowano zmianę profilu.", *wynik.zmiany, *wynik.ostrzezenia),
-            ostrzezenia=bool(wynik.ostrzezenia),
+            # Zmiany wymieniają profile, które zostały przestawione; bez tego HX-Refresh skasowałby je przed odczytem.
+            ostrzezenia=bool(wynik.ostrzezenia or wynik.zmiany),
         )
 
     return uruchom(
@@ -650,8 +651,8 @@ def popraw(
             podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
-            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),
-            ostrzezenia=bool(wynik.ostrzezenia),
+            (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.zmiany, *wynik.ostrzezenia),
+            ostrzezenia=bool(wynik.ostrzezenia or wynik.zmiany),
         )
 
     return uruchom(

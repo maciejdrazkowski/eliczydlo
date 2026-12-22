@@ -112,6 +112,7 @@ def test_cena_z_kropka_w_kartotece_zapisuje_sie_w_szablonie_jako_przecinek():
         cena_netto=Decimal("6.459"),
         stawka_vat="23",
         zalacznik_15=False,
+        towar_zal15=None,
         aktywna=True,
         utworzono_ts="2026-12-22T00:00:00Z",
         zaktualizowano_ts="2026-12-22T00:00:00Z",
