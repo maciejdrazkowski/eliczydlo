@@ -7,13 +7,15 @@ Test od strony właściciela: skutek w wierszu bazy i komunikat na wyjściu. Lic
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 
 def _config_spolka(katalog: Path) -> Path:
@@ -78,7 +80,7 @@ def test_cli_dywidenda_z_wyplaty_w_czerwcu_2026_podaje_pit8ar_w_dniu_roboczym(tm
     kod = main(
         _argv(
             plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
-            "--rok-obrotowy", "2026", "--uchwala", "2026-06-01", "--dzien-dywidendy", "2026-06-02",
+            "--rok-obrotowy", "2025", "--uchwala", "2026-06-01", "--dzien-dywidendy", "2026-06-02",
             "--kwota", "10000", "--wyplata", "2026-06-15",
         )
     )
@@ -108,6 +110,26 @@ def test_cli_dywidenda_bez_wyplaty_odmawia_i_nic_nie_zapisuje(tmp_path: Path, ca
         conn.close()
 
 
+def test_cli_dywidenda_za_rok_ktory_trwa_odmawia_i_nic_nie_zapisuje(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2027", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+
+    assert kod == 1
+    assert "ODMOWA: Dywidenda za rok obrotowy 2027" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
     plik = _config_spolka(tmp_path)
 
@@ -122,6 +144,38 @@ def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
     assert kod == 0, wyjscie
     assert "podatek 19 % 950.00 zł" in wyjscie
     assert "wpłata do 20.04.2027" in wyjscie
+
+
+def test_cli_druga_taka_sama_wyplata_odsetek_przechodzi_tylko_z_flaga_druga_wyplata(
+    tmp_path: Path, capsys
+) -> None:
+    # Dwa razy te same 5 000 zł z 10.03.2027: bez flagi to powtórka bez wiersza, z flagą dwa wiersze po 950 zł.
+    plik = _config_spolka(tmp_path)
+    argv = _argv(
+        plik, "odsetki-wspolnika", "--wspolnik", "Wspólnik Pierwszy", "--kwota", "5000", "--wyplata", "2027-03-10",
+    )
+
+    def pit_wpisow() -> list[int]:
+        conn = db.polacz(tmp_path / "dane" / "k.db")
+        try:
+            return [w[0] for w in conn.execute("SELECT pit_grosze FROM odsetki_wspolnika ORDER BY id")]
+        finally:
+            conn.close()
+
+    assert main(argv) == 0, capsys.readouterr().out
+    capsys.readouterr()
+
+    kod = main(argv)
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Taka wypłata odsetek już jest w rejestrze" in wyjscie
+    assert pit_wpisow() == [95000]
+
+    kod = main([*argv, "--druga-wyplata"])
+
+    assert kod == 0, capsys.readouterr().out
+    assert pit_wpisow() == [95000, 95000]
 
 
 def test_cli_pozyczka_od_wspolnika_zwolniona_bez_pozycji(tmp_path: Path, capsys) -> None:
@@ -252,3 +306,72 @@ def test_cli_wspolnik_u_jdg_to_odmowa_bez_zapisu(dwa_podmioty_jdg_i_spolka, caps
     finally:
         conn.close()
     assert zapisane == [0, 0, 0]
+
+
+def _okres_w_bazie(katalog: Path, *, nazwa: str, od: date, do: date) -> None:
+    conn = db.polacz(katalog / "dane" / "k.db")
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres", nip=NIP_TESTOWY), nazwa=nazwa, data_od=od, data_do=do,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_cli_dywidenda_podaje_okres_roku_obrotowego_innego_niz_kalendarzowy(tmp_path: Path, capsys) -> None:
+    """Pierwszy rok spółki 1.07.2026 do 30.06.2027 wpisany jako 2026. Uchwała 1.07.2027 jest dzień po końcu okresu,
+    więc zapis, a wyjście mówi, za jaki okres zapisano wypłatę."""
+    plik = _config_spolka(tmp_path)
+    _okres_w_bazie(tmp_path, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-07-01", "--dzien-dywidendy", "2027-07-01",
+            "--kwota", "10000", "--wyplata", "2027-07-15",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0, wyjscie
+    assert "Rok obrotowy 2026 to okres od 01.07.2026 do 30.06.2027." in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        wiersze = conn.execute("SELECT rok_obrotowy, pit_grosze FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(2026, 190000)]
+
+
+def test_cli_dywidenda_uchwala_w_dniu_konca_okresu_odmawia_z_okresem_i_nic_nie_zapisuje(
+    tmp_path: Path, capsys
+) -> None:
+    plik = _config_spolka(tmp_path)
+    _okres_w_bazie(tmp_path, nazwa="2026/2027", od=date(2026, 7, 1), do=date(2027, 6, 30))
+
+    kod = main(
+        _argv(
+            plik, "dywidenda", "--rodzaj", "dywidenda", "--wspolnik", "Wspólnik Pierwszy",
+            "--rok-obrotowy", "2026", "--uchwala", "2027-06-30", "--dzien-dywidendy", "2027-06-30",
+            "--kwota", "10000", "--wyplata", "2027-06-30",
+        )
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: Dywidenda za rok obrotowy 2026" in wyjscie
+    assert "od 01.07.2026 do 30.06.2027" in wyjscie
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM dywidenda").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_dywidenda_rok_obrotowy_ma_opis_konca_roku_w_pomocy(capsys) -> None:
+    with pytest.raises(SystemExit) as koniec:
+        main(["place", "dywidenda", "--help"])
+    assert koniec.value.code == 0
+    tekst = " ".join(capsys.readouterr().out.split())
+    assert "rok, w którym kończy się rok obrotowy, np. 2026 dla roku od 1.07.2025 do 30.06.2026" in tekst

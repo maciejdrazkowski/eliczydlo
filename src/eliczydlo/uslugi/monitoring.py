@@ -17,9 +17,9 @@ potwierdzeń (migracja 0064). Potwierdzenie przeglądu ucisza pozycję do dnia
 odmowy, a potem pozycja wraca. Rok następny dostaje własny identyfikator, więc
 potwierdzenie ucisza wyłącznie rok, którego dotyczyło.
 
-Kalendarz prowadzi wyłącznie publikacje zasilające KLUCZE REJESTRU i tylko
-dla osoby fizycznej: spółka czyta księgi handlowe, a te klucze jej nie
-dotyczą. Kwoty ZUS składkowe, progi ryczałtu, 30-krotność i wskaźnik
+Kalendarz prowadzi publikacje zasilające KLUCZE REJESTRU. Spółka dostaje tylko klucze
+oznaczone `wspolny` (minimalne wynagrodzenie, które czyta lista płac), a klucz kwoty zdrowotnej
+dotyczy osoby fizycznej i spółki nie dotyczy. Kwoty ZUS składkowe, progi ryczałtu, 30-krotność i wskaźnik
 waloryzacji nie mają klucza w rejestrze, więc ich braku ten moduł nie widzi:
 pilnuje ich czujka i karty gotowości roku (`podatki.stawki.gotowosc_roku`)."""
 

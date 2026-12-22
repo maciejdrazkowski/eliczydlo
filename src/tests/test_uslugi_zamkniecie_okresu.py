@@ -387,6 +387,75 @@ def test_zamkniecie_odmawia_gdy_faktura_zakupu_z_ksef_nie_zaksiegowana(spolka, m
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
 
 
+def _zakup_bez_dekretu(conn: sqlite3.Connection, *, numer: str, wystawienie: str, wykonanie: str) -> None:
+    """Faktura zakupu z KSeF, netto 1000,00 zł, VAT 230,00 zł, bez dekretu. Dzień operacji to wykonanie."""
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """,
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie),
+    )
+    conn.commit()
+
+
+def test_zamkniecie_odmawia_gdy_usluga_z_2026_wystawiona_w_2027(spolka, monkeypatch):
+    """Usługa wykonana 31.12.2026, faktura z 5.01.2027 bez dekretu: dzień operacji to 31.12.2026
+    (wykonanie wcześniejsze od wystawienia), więc koszt należy do 2026 i okres się nie zamyka.
+    Odmowa przed pieczęcią: po niej dekret do 2026 już by nie wszedł."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/5", wystawienie="2027-01-05", wykonanie="2026-12-31")
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/5" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zamkniecie_nie_blokuje_zakupu_wykonanego_w_2027(spolka, monkeypatch):
+    """Zakup wykonany 4.01.2027 i wystawiony 5.01.2027 należy do 2027, więc nie blokuje zamknięcia 2026."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/6", wystawienie="2027-01-05", wykonanie="2027-01-04")
+    _zamknij_okres_2026(spolka)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def test_zamkniecie_odmawia_gdy_sprzedaz_z_2026_wystawiona_w_2027(spolka, monkeypatch):
+    """Sprzedaż z 31.12.2026 wystawiona 5.01.2027 bez dekretu: dekret datuje się sprzedażą (2026),
+    więc wejdzie do ksiąg 2026 tylko przed pieczęcią. Samo wystawienie jej nie widzi."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    spolka.conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES ('FV/2027/1', 2027, 1, '2027-01-05', '2026-12-31', ?, '1111111111',
+                  'Gmina Testowa', 'vat', '1000.00', '230.00', '1230.00', 'przyjeta', 'online',
+                  '20_BIEZACE/2027/sprzedaz/FV_2027_1.xml')
+        """,
+        (NIP_TESTOWY,),
+    )
+    spolka.conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_niezaksiegowane"
+    assert "FV/2027/1" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_bramka_miesiaca_pokazuje_zakup_wykonany_w_grudniu_wystawiony_w_styczniu(spolka):
+    """Bramka miesięczna spółki liczy zakup w miesiącu dnia operacji: grudzień 2026, nie styczeń 2027."""
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/7", wystawienie="2027-01-05", wykonanie="2026-12-31")
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    assert "zakup_niezaksiegowany" in {p.kod for p in stan.problemy}
+
+
 def test_zamkniecie_odmawia_gdy_rata_bilansowa_nie_jest_zaksiegowana(spolka, monkeypatch):
     """Brakująca rata bilansowa blokuje zamknięcie: po pieczęci nie da się jej już wpisać.
 

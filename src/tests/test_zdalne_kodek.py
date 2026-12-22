@@ -54,7 +54,7 @@ GUI = PAKIET / "gui"
 #: przesłać, a jego zdalnym odpowiednikiem jest `wystaw_fakture_z_formularza`.
 ADAPTERY_ZDALNE = (
     "eksportuj_ksiege", "dopasuj_wyciag_i_eksportuj", "domknij_rozrachunki_z_wyciagu",
-    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "zrob_kopie_zapasowa",
+    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "ustaw_date_zlecenia", "zrob_kopie_zapasowa",
     "sprawdz_integralnosc_bazy", "testuj_odtworzenie_kopii", "wyslij_kopie_do_celow",
     "zapisz_ustawienia_firmy", "zmien_srodowisko_ksef", "ustaw_date_dokumentu",
     "powiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",

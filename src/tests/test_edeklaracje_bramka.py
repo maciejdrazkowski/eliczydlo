@@ -747,16 +747,22 @@ def test_blad_zapisu_upo_nie_zostawia_w_dzienniku_sciezki_do_nieistniejacego_pli
     assert [p.name for p in plik_xml.parent.iterdir()] == ["PIT-36L_2026.xml"]
 
 
-def test_kwota_autoryzujaca_domyslnie_z_konfiguracji_dla_roku_2024(tmp_path):
+def test_kwota_autoryzujaca_domyslnie_z_konfiguracji_dla_roku_kwoty(tmp_path):
     cfg = _cfg(tmp_path)
-    cfg.dane_surowe["jpk"] = {"kwota_przychodu_2024": "777.10"}
+    cfg.dane_surowe["jpk"] = {"kwota_przychodu_2024": "777.10", "kwota_przychodu_2025": "1234.50"}
     dane = uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2026)
     assert dane.kwota == Decimal("777.10")
-
-    with pytest.raises(NieprawidloweDaneError, match="--kwota-przychodu"):
-        uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2027)
+    dane = uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2027)
+    assert dane.kwota == Decimal("1234.50")
     argument = uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, "5", rok_skladania=2027)
     assert argument.kwota == Decimal("5")
+
+
+def test_kwota_autoryzujaca_brak_klucza_roku_kwoty_nazywa_ten_klucz(tmp_path):
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["jpk"] = {"kwota_przychodu_2024": "777.10"}
+    with pytest.raises(KonfiguracjaError, match="kwota_przychodu_2025"):
+        uslugi_edeklaracje.dane_autoryzujace_z_konfiguracji(cfg, None, rok_skladania=2027)
 
 
 def test_kwota_autoryzujaca_brak_w_konfiguracji_to_blad_nie_zero(tmp_path):
@@ -1026,12 +1032,14 @@ def test_cli_wyslij_test_zapisuje_upo_i_nie_wypisuje_danych_autoryzujacych(repo,
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
-        powody = [r[0] for r in conn.execute("SELECT reason FROM dziennik_zdarzen").fetchall() if r[0]]
-    except Exception:
-        powody = []
+        wiersze = conn.execute("SELECT * FROM dziennik_zdarzen").fetchall()
     finally:
         conn.close()
-    assert all(_KWOTA not in p for p in powody)
+    assert wiersze, "wysyłka testowa zostawia ślad w dzienniku"
+    for wiersz in wiersze:
+        for pole in tuple(wiersz):
+            for wartosc in (_IMIE, _NAZWISKO, _KWOTA):
+                assert wartosc not in str(pole), (wartosc, tuple(wiersz))
 
 
 def test_cli_odrzucenie_bramki_to_kod_1(repo, capsys, monkeypatch):
@@ -1126,9 +1134,44 @@ def test_cli_bez_kwoty_przychodu_bierze_ja_z_konfiguracji(repo, capsys, monkeypa
     assert b"<podp:Kwota>321.00</podp:Kwota>" in _tresc_wyslana(atrapa)
 
 
+def test_cli_w_2027_bierze_kwote_roku_kwoty_2025_z_konfiguracji(repo, capsys, monkeypatch):
+    from eliczydlo.klienci import edeklaracje_cli
+
+    class Rok2027(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[override]
+            return datetime(2027, 1, 5, 12, 0)
+
+    monkeypatch.setattr(edeklaracje_cli, "datetime", Rok2027)
+    konfiguracja = repo / "config.toml"
+    konfiguracja.write_text(
+        konfiguracja.read_text(encoding="utf-8").replace(
+            '[jpk]\n', '[jpk]\nkwota_przychodu_2025 = "654.00"\n'
+        ),
+        encoding="utf-8",
+    )
+    plik = repo / "z.xml"
+    plik.write_bytes(_XML_ZEZNANIA)
+    atrapa = _przyjecie()
+    _podstaw_klienta(monkeypatch, atrapa)
+
+    kod = _uruchom(repo, "edeklaracje", "wyslij", "--plik", str(plik))
+
+    assert kod == 0, capsys.readouterr().err
+    assert b"<podp:Kwota>654.00</podp:Kwota>" in _tresc_wyslana(atrapa)
+
+
 def test_cli_brak_kwoty_przychodu_w_argumencie_i_konfiguracji_to_blad_nie_cichy_zero(
     repo, capsys, monkeypatch
 ):
+    from eliczydlo.klienci import edeklaracje_cli
+
+    class Rok2026(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[override]
+            return datetime(2026, 11, 5, 12, 0)
+
+    monkeypatch.setattr(edeklaracje_cli, "datetime", Rok2026)
     plik = repo / "z.xml"
     plik.write_bytes(_XML_ZEZNANIA)
     straznik = _NigdyNieWolaj()
@@ -1139,6 +1182,34 @@ def test_cli_brak_kwoty_przychodu_w_argumencie_i_konfiguracji_to_blad_nie_cichy_
     assert kod == 1
     assert "kwota_przychodu_2024" in capsys.readouterr().err
     assert straznik.wywolania == 0
+
+
+def _wynik_wysylki(**pola) -> uslugi_edeklaracje.WynikWyslania:
+    baza = dict(
+        srodowisko="test", ref_id=_REF, status=0, status_opis="", przyjete=False,
+        odrzucone=False, sciezka_upo=None, odnotowano_zlozenie=False,
+    )
+    baza.update(pola)
+    return uslugi_edeklaracje.WynikWyslania(**baza)
+
+
+@pytest.mark.parametrize(
+    ("pola", "stan"),
+    [
+        ({"przyjete": True, "sciezka_upo": Path("upo.xml"), "status": 200}, "przyjete"),
+        ({"przyjete": True, "blad_zapisu_upo": "No space", "status": 200}, "blad_zapisu_upo"),
+        ({"odrzucone": True, "status": 412}, "odrzucone"),
+        ({"blad_zadania": True, "status": 101}, "blad_zadania"),
+        ({"blad_zadania": True, "status": 1}, "blad_zadania"),
+        ({"upo_niedostepne": True, "status": 200}, "upo_niedostepne"),
+        ({"w_trakcie": True, "status": 301}, "w_trakcie"),
+        ({"w_trakcie": True, "status": 102}, "w_trakcie"),
+        ({"status": 300}, "nieobslugiwany"),
+        ({"status": 500}, "nieobslugiwany"),
+    ],
+)
+def test_stan_wyniku_wybiera_jeden_stan_dla_kazdego_kodu_bramki(pola, stan):
+    assert _wynik_wysylki(**pola).stan == stan
 
 
 # ---------------------------------------------------------------------------

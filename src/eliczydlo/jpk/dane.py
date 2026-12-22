@@ -137,6 +137,8 @@ class WierszSprzedazy:
     termin_platnosci: str | None = None
     #: Korekta z zapłaty po złożeniu deklaracji (art. 89a ust. 4): dzień zapłaty, czyli `DataZaplaty`.
     data_zaplaty: str | None = None
+    #: Faktura sprzedaży, z której pochodzi wiersz (krajowy, WDT/eksport, część kasowa); `None` bez faktury (RO, WEW).
+    faktura_sprzedazy_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -904,6 +906,7 @@ def _zbierz(
                 znacznik=znacznik_sprzedazy(
                     nr_ksef=nr_ksef, off=w["off"], offline_przypadek=w["offline_przypadek"]
                 ),
+                faktura_sprzedazy_id=w["faktura_sprzedazy_id"],
             )
         )
 
@@ -1012,19 +1015,25 @@ def _zbierz(
     # Przemieszczenia bez faktury (art. 11 ust. 1 i 13 ust. 3 ustawy o VAT): WDT i WNT z dokumentem
     # WEW. Wylaczenie z art. 13 ust. 4 nie ma kwot, więc nie wchodzi do wierszy (ma tylko ewidencję).
     zakup_przemieszczen: list[WierszZakupu] = []
-    for p in conn.execute(
-        "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
-        (okres,),
-    ).fetchall():
+    # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
+    # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
+        conn, okres, kwartalny=kwartalny
+    )
+    odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
+    wnt_przemieszczen = [
+        (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
+        for p in conn.execute(
+            "SELECT * FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj = 'wnt' AND anulowany_powod IS NULL ORDER BY id",
+            (okres,),
+        ).fetchall()
+    ]
+    # Kolejność wierszy po id przemieszczenia, jak wcześniej (WDT i WNT w jednym ciągu).
+    for p, kwoty_sprzedazy in sorted([*wnt_przemieszczen, *wdt_przemieszczen], key=lambda para: para[0]["id"]):
         nazwa = (
             f"Przemieszczenie własnego towaru do {p['kraj']}"
             if p["rodzaj"] == "wdt"
             else f"Przemieszczenie własnego towaru z {p['kraj']}"
-        )
-        kwoty_sprzedazy = (
-            {"k_21": _dec(p["k_21"])}
-            if p["rodzaj"] == "wdt"
-            else {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])}
         )
         sprzedaz.append(
             WierszSprzedazy(

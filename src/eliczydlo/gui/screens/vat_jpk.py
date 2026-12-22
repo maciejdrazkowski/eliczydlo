@@ -33,14 +33,14 @@ tego ekranu, przez wątek roboczy, nie synchronicznie w konstruktorze.
 
 Jedyne wywołanie sieciowe na tym ekranie to `_wyslij` (wysyłka JPK_V7M do
 e-bramki MF) — rejestry, generacja plików i uzgodnienie czytają wyłącznie
-bazę lokalną. Gdy bramka nie odpowiada (`httpx.RequestError` — zerwane
-połączenie, timeout, DNS), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
+bazę lokalną. Gdy bramka nie odpowiada (zerwane połączenie, timeout, DNS;
+usługa oddaje `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY`), `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia próbę
 OTWARTĄ (`proba_wysylki_jpk.zakonczono_ts IS NULL`) zamiast zapisać wynik —
 program nie wie, czy żądanie dotarło do urzędu (komentarz w
 `uslugi/jpk.py`: timeout i zerwane połączenie wyglądają po stronie klienta
 identycznie). `_blad` odróżnia to od zwykłej odmowy bramki (`jpk.bramka`)
 (bramka ODPOWIEDZIAŁA odrzuceniem i zapisuje wiersz 'odrzucone' w
-`jpk_v7m_wysylka`, to zwykły błąd domenowy, stan 5; próba zostaje otwarta): dla `httpx.RequestError`
+`jpk_v7m_wysylka`, to zwykły błąd domenowy, stan 5; próba zostaje otwarta): dla `KOD_WYNIK_NIEZNANY`
 ekran NIE pokazuje modalnego okna, tylko trwałe zdanie przy przycisku
 `Wyślij do e-bramki` i wyłącza go, żeby nie dać wysłać na ślepo drugi raz.
 Rejestry i wygenerowany plik XML zostają na ekranie bez zmian — to dane
@@ -50,7 +50,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import httpx
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -95,12 +94,14 @@ from eliczydlo.jpk.uzgodnienie import RaportUzgodnienia
 from eliczydlo.jpk.v7k import WYKLUCZENIA_KWARTALNE, WynikGeneracjiV7K
 from eliczydlo.jpk.v7m import WynikGeneracji
 from eliczydlo.uslugi.jpk import (
+    KOD_WYNIK_NIEZNANY,
     NAZWA_NALICZONEGO_MIESIACA,
     UWAGA_SRODOWISKO_TEST,
     WynikWysylkiIZapisu,
     srodowisko_wysylki_jpk,
 )
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_STATUS_VAT = "vat_jpk_status_vat"
 _POL_REJESTRY = "vat_jpk_rejestry"
@@ -154,9 +155,9 @@ _NIE_DOTYCZY_HTML = (
 
 #: Dodatek na etykietę statusu VAT przy metodyce kwartalnej: wyłączenia z
 #: metody, których program NIE MA JAK sprawdzić (`jpk.v7k
-#: .WYKLUCZENIA_KWARTALNE`) — zdanie zamiast milczenia, bo program nie
-#: trzyma danych o załączniku nr 15, importach art. 33a ani instrumentach
-#: płatniczych.
+#: .WYKLUCZENIA_KWARTALNE`): dostawy towarów z załącznika nr 15 powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z
+#: art. 19a ustawy Prawo przedsiębiorców. Zdanie zamiast
+#: milczenia, bo program nie trzyma o tym danych. Pozostałe wyjątki program sprawdza przed generacją.
 _WYKLUCZENIA_HTML = f"<br>{WYKLUCZENIA_KWARTALNE}"
 
 
@@ -402,6 +403,8 @@ class EkranVatJpk(QWidget):
         pasek_zwrotu = QHBoxLayout()
         pasek_zwrotu.addWidget(self._wybor_zwrotu)
         pasek_zwrotu.addWidget(self._przycisk_uzgodnij)
+        #: Uzgodnienie zestawia KPiR, której spółka z o.o. nie prowadzi: przycisk tylko tam, gdzie jest KPiR.
+        self._przycisk_uzgodnij.setVisible(not prowadzi_ksiegi_handlowe(cfg))
         pasek_zwrotu.addStretch()
 
         #: Stan 6 — bramka JPK nie odpowiedziała, wysyłka nie ma
@@ -1491,8 +1494,8 @@ class EkranVatJpk(QWidget):
             self._ustaw_przyciski_generowania()
         elif id_polecenia == _POL_WYSLIJ:
             # Stan 6 (docstring modułu): bramka nie ODPOWIEDZIAŁA wcale —
-            # `httpx.RequestError` i jego podklasy (`ConnectError`,
-            # `TimeoutException`, ...) — odróżnione od odmowy `jpk.bramka`,
+            # usługa oddaje wtedy `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY`,
+            # odróżniony od odmowy `jpk.bramka`,
             # które opisuje ODPOWIEDŹ bramki (odrzucenie), zawsze już
             # zapisaną w `jpk_v7m_wysylka`. Tylko ten pierwszy przypadek
             # dostaje trwałe zdanie na ekranie zamiast modalnego okna —
@@ -1500,7 +1503,7 @@ class EkranVatJpk(QWidget):
             zlecona = self._zlecona_wysylka
             if zlecona is not None:
                 okres, rodzaj = zlecona
-                if isinstance(wyjatek, httpx.RequestError):
+                if getattr(wyjatek, "kod", None) == KOD_WYNIK_NIEZNANY:
                     self._pokaz_wysylke_nierozstrzygnieta(wyjatek, okres=okres, rodzaj=rodzaj)
                     return
                 # Inne błędy zostawiają próbę otwartą albo nie, zależnie od miejsca awarii w `uslugi.jpk`:

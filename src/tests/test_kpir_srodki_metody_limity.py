@@ -324,6 +324,17 @@ def test_symbol_bez_stawki_w_wykazie_jest_odmowa():
     assert blad.value.kod == "kpir.kst_bez_stawki"
 
 
+def test_wiersz_582_ma_pelna_nazwe_z_aktu_z_obiema_progami():
+    # Wiersz 582 (10 %) z załącznika nr 1 (poz. 582): pojemniki do bitumu i odśnieżarki. Stara nazwa kończyła się
+    # dwukropkiem, więc odmowa dla KŚT 582 nie mówiła, czego wiersz dotyczy. Pełna nazwa ma oba progi: 20 000 l i 120 KM.
+    wiersz = next(w for w in rejestr_regul.WYKAZ_STAWEK_AMORTYZACYJNYCH if w.symbol_kst == "582" and w.stawka == Decimal("0.1"))
+    assert "20 000 l" in wiersz.nazwa and "120 KM" in wiersz.nazwa
+    with pytest.raises(KpirError) as blad:
+        kst_slownik.stawka_z_wykazu("582", DZIEN)
+    assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
+    assert "120 KM" in str(blad.value)
+
+
 def test_przyjecie_bez_stawki_bierze_stawke_z_wykazu(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Komputer", "491", date(2026, 7, 15), Decimal("5000")
