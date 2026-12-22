@@ -32,6 +32,10 @@
     <p class="komunikat komunikat-blad" role="alert" id="ostrzezenie-9a">{{ s.ostrzezenie_9a }}</p>
     <label><input type="checkbox" name="potwierdzam_9a" value="tak" required> Rozumiem ryzyko i świadomie wystawiam fakturę (art. 9a ust. 3 ustawy o PIT)</label>
     {% endif %}
+    {% if s.ostrzezenie_oss %}
+    <p class="komunikat komunikat-blad" role="alert" id="ostrzezenie-oss">{{ s.ostrzezenie_oss }}</p>
+    <label><input type="checkbox" name="potwierdzam_przesuniecie_oss" value="tak" required> Potwierdzam: wystawiam krajową sprzedaż, a późniejsze faktury wymagają korekty po przekroczeniu progu (art. 22a ust. 2 ustawy o VAT)</label>
+    {% endif %}
     <label for="potwierdzenie">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
     <input type="text" id="potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Wystaw fakturę i wyślij do KSeF</button>

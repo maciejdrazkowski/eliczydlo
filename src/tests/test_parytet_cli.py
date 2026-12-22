@@ -84,6 +84,11 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
+        "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
+        "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
+        "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
+    ),
     ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
         "odczyt powodu blokady przycisku remanentu końcowego; tylko odczyt. "
         "CLI dostaje tę samą odmowę przy zapisie remanentu."
@@ -177,6 +182,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "predykat „DRA i RCA płatnika wchodzi za miesiąc” (okno i strona pokazują zdanie przed "
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
+    ),
+    ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
+        "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
+        "odnotowania DRA płatnika; CLI dla takiego miesiąca ma to samo w `zus dra-rca-kedu-zlozenie`, które woła "
+        "`odnotuj_zlozenie_dra_rca`."
     ),
     ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
         "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
@@ -844,6 +854,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
         (_MODUL_ADAPTERA, "wpisy_wspolnikow"),
         (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
+        # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
+        (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
     }
 )
 

@@ -26,6 +26,7 @@ from eliczydlo.bledy import (
     KpirError,
     KsefError,
     KsiegiError,
+    OssError,
     PodatkiError,
     PrzeniesienieError,
     RejestrError,
@@ -4726,6 +4727,7 @@ def _wystaw_fakture_w_ksiegach(
             srodowisko=args.srodowisko,
             zastepuje_fakture_id=zastepowana_id,
             potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
+            potwierdzono_przesuniecie_progu_oss=args.potwierdzam_przesuniecie_progu_oss,
             gtu=gtu,
             tp=args.tp,
             zbycie_srodka_trwalego=args.zbycie_srodka_trwalego,
@@ -4743,6 +4745,13 @@ def _wystaw_fakture_w_ksiegach(
         return 1
     except (FakturyError, BladFormularzaFakturyError) as e:
         print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    except OssError as e:
+        if e.kod != "oss.prog_przesuniety":
+            raise
+        print(f"BŁĄD: {e}")
+        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
 
@@ -4969,6 +4978,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             rok=args.rok,
             zastepuje_fakture_id=zastepowana_id,
             potwierdzono_zmiane_daty=args.potwierdzam_zmiane_daty_sprzedazy,
+            potwierdzono_przesuniecie_progu_oss=args.potwierdzam_przesuniecie_progu_oss,
             nabywca_nip=args.nip,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
@@ -4999,6 +5009,13 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
             f"--zastepuje {e.numer}. Numer {e.numer} jest zużyty i nie wraca "
             "do puli."
         )
+        conn.close()
+        return 1
+    except OssError as e:
+        if e.kod != "oss.prog_przesuniety":
+            raise
+        print(f"BŁĄD: {e}")
+        print("Aby wystawić mimo to, dodaj --potwierdzam-przesuniecie-progu-oss.")
         conn.close()
         return 1
     except FakturyError as e:
@@ -21709,6 +21726,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "zastępcza z inną datą sprzedaży niż odrzucona, gdy odrzucona jest ujęta w księgach: "
             "sprzedaż przechodzi do innego okresu, a program sprawdza zamknięte okresy i wysłany JPK dla obu miesięcy"
+        ),
+    )
+    wystaw_parser.add_argument(
+        "--potwierdzam-przesuniecie-progu-oss",
+        action="store_true",
+        help=(
+            "wystaw krajową sprzedaż, która przesuwa próg OSS na wcześniej wystawione faktury krajowe; "
+            "program wymienia je w odmowie, a korektę tych faktur wystawia się poza programem (art. 22a ust. 2)"
         ),
     )
     wystaw_parser.add_argument(
