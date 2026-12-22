@@ -5127,6 +5127,31 @@ def czy_zaksiegowana(lista: ListaPlac) -> bool:
     )
 
 
+#: Stany księgowania listy, których tekst pokazują okno, strona i `place lista spis`.
+STAN_NIE_ZAKSIEGOWANA = "nie zaksięgowana"
+STAN_NIE_MA_CZEGO_KSIEGOWAC = "nie ma czego księgować"
+
+
+def stan_ksiegowania(cfg: Konfiguracja, conn: sqlite3.Connection, lista: ListaPlac) -> str:
+    """Stan księgowania listy. Zatwierdzona lista spółki, której żadna kwota pozycji nie trafia do dekretu,
+    to „nie ma czego księgować”: `zaksieguj_liste_plac` odmawia jej przed zapisem, a dekret bez zapisów
+    nie wchodzi do dziennika. W JDG wpis KPiR idzie także z zerową kwotą, więc taki stan tam nie występuje."""
+    if czy_zaksiegowana(lista):
+        return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
+    if lista.status != STATUS_ZATWIERDZONA:
+        return "—"
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg) and not _pozycje_dekretu(
+        lista_plac.pozycje_listy(conn, lista.id)
+    ):
+        return STAN_NIE_MA_CZEGO_KSIEGOWAC
+    return STAN_NIE_ZAKSIEGOWANA
+
+
+def listy_ze_stanem_ksiegowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[tuple[ListaPlac, str]]:
+    """Listy płac od najnowszej, każda z tekstem stanu księgowania. Czysty odczyt dla okna, strony i CLI."""
+    return [(lista, stan_ksiegowania(cfg, conn, lista)) for lista in lista_list_plac(conn)]
+
+
 #: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
 #: niewypłacone nie jest kosztem (art. 16 ust. 1 pkt 57, także zlecenie, dzieło i zarząd z art. 13 ustawy o PIT).
 PODSTAWA_POZNEJ_WYPLATY = "art. 15 ust. 4g i art. 16 ust. 1 pkt 57 ustawy o CIT"
@@ -5228,6 +5253,11 @@ def zaksieguj_liste_plac(
         dekret = _pozycje_dekretu(
             pozycje, konto_emerytalne=None if polityka_dnia is None else polityka_dnia.konto_emerytalne
         )
+        if not dekret:
+            raise NieprawidloweDaneError(
+                f"Lista płac nr {lista_id} nie ma czego księgować: żadna kwota pozycji nie trafia do dekretu.",
+                kod="place.ksiegowanie",
+            )
         with operacja(conn, kontekst), transakcja(conn):
             dekret_id = ksiegi_dziennik.zaksieguj(
                 conn,

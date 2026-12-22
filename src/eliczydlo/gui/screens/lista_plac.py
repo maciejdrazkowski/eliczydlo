@@ -59,8 +59,8 @@ from eliczydlo.uslugi.place import (
     PozycjaListy,
     UmowaPlacowa,
     WynikEkwiwalentu,
+    STAN_NIE_ZAKSIEGOWANA,
     WynikNieobecnosci,
-    czy_zaksiegowana,
 )
 
 _POL_LISTY = "lista_plac_listy"
@@ -119,12 +119,6 @@ def _data_tekst(dzien: date | None) -> str:
 
 def _status_tekst(lista: ListaPlac) -> str:
     return "robocza" if lista.status == STATUS_ROBOCZY else "zatwierdzona"
-
-
-def _ksiegowanie_tekst(lista: ListaPlac) -> str:
-    if czy_zaksiegowana(lista):
-        return "KPiR" if lista.dekret_id is None else "księgi (dekret)"
-    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
 
 
 def _opis_listy(lista: ListaPlac) -> str:
@@ -511,6 +505,8 @@ class EkranListaPlac(QWidget):
         self._watek = watek
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._listy: tuple[ListaPlac, ...] = ()
+        # Tekst stanu księgowania każdej listy z usługi (`listy_ze_stanem_ksiegowania`), po id listy.
+        self._stany: dict[int, str] = {}
         self._pozycje: tuple[PozycjaListy, ...] = ()
         self._umowy: tuple[UmowaPlacowa, ...] = ()
         #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy przyjdą
@@ -663,7 +659,7 @@ class EkranListaPlac(QWidget):
     def _pokaz(self) -> None:
         self._oczekiwane = {_POL_LISTY, _POL_UMOWY}
         self._ustaw_zajety(True)
-        self._kontekst.wyslij(self._watek, _POL_LISTY, polecenia.lista_list_plac)
+        self._kontekst.wyslij(self._watek, _POL_LISTY, polecenia.lista_list_plac_ze_stanem)
         self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow_placowych)
 
     def _czytaj_wybrana(self) -> None:
@@ -690,6 +686,7 @@ class EkranListaPlac(QWidget):
         self._zaslona.ukryj()
         self._oczekiwane.clear()
         self._listy = ()
+        self._stany = {}
         self._pozycje = ()
         self._umowy = ()
         self._wyczysc_widoki()
@@ -759,7 +756,9 @@ class EkranListaPlac(QWidget):
         if not self._oczekiwane:
             self._ustaw_zajety(False)
 
-    def _pokaz_listy(self, listy: tuple[ListaPlac, ...]) -> None:
+    def _pokaz_listy(self, pary: list[tuple[ListaPlac, str]]) -> None:
+        listy = tuple(lista for lista, _stan in pary)
+        self._stany = {lista.id: stan for lista, stan in pary}
         poprzednia = self._zaznaczona_lista()
         zaznacz_id = self._zaznacz_po_utworzeniu if self._zaznacz_po_utworzeniu is not None else (
             None if poprzednia is None else poprzednia.id
@@ -776,7 +775,7 @@ class EkranListaPlac(QWidget):
                 lista.data_wyplaty.isoformat(),
                 _status_tekst(lista),
                 _data_tekst(lista.zatwierdzono_dnia),
-                _ksiegowanie_tekst(lista),
+                self._stany.get(lista.id, "—"),
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_list.setItem(i, kolumna, QTableWidgetItem(tekst))
@@ -866,7 +865,7 @@ class EkranListaPlac(QWidget):
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
-            wolne and zatwierdzona and lista is not None and not czy_zaksiegowana(lista)
+            wolne and zatwierdzona and lista is not None and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
         )
 
     def _ustaw_zajety(self, zajety: bool) -> None:
@@ -1052,7 +1051,7 @@ class EkranListaPlac(QWidget):
 
     def _zaksieguj(self) -> None:
         lista = self._zaznaczona_lista()
-        if lista is None or lista.status != STATUS_ZATWIERDZONA or czy_zaksiegowana(lista):
+        if lista is None or lista.status != STATUS_ZATWIERDZONA or self._stany.get(lista.id) != STAN_NIE_ZAKSIEGOWANA:
             return
         odpowiedz = QMessageBox.question(
             self,

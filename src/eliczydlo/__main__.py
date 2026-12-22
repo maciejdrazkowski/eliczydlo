@@ -14987,19 +14987,20 @@ def _polecenie_place_lista_spis(args: argparse.Namespace) -> int:
     """`place lista spis` — listy płac, od najnowszej; czysty odczyt."""
     from eliczydlo.uslugi import place as uslugi_place
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        listy = uslugi_place.lista_list_plac(conn)
+        listy = uslugi_place.listy_ze_stanem_ksiegowania(cfg, conn)
     finally:
         conn.close()
     if not listy:
         print("Brak list płac w kartotece.")
         return 0
-    for l in listy:
+    for l, stan in listy:
         print(
             f"#{l.id}  {l.miesiac_naleznosci}  wypłata {l.data_wyplaty.isoformat()}"
             f"  {l.status}"
             + (f"  nr {l.numer}" if l.numer else "")
+            + f"  księgowanie: {stan}"
         )
     return 0
 

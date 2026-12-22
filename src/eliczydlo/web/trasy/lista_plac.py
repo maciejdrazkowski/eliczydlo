@@ -19,8 +19,8 @@ from eliczydlo.uslugi.place import (
     OPISY_PRZYCZYN_CHOROBY_LISTY,
     STATUS_ROBOCZY,
     STATUS_ZATWIERDZONA,
-    ListaPlac,
-    czy_zaksiegowana,
+    STAN_NIE_MA_CZEGO_KSIEGOWAC,
+    STAN_NIE_ZAKSIEGOWANA,
 )
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import uruchom, uzupelnij
@@ -76,18 +76,14 @@ def _odswiez_listy(lista_id: str) -> str:
     return f"{EKRAN.sciezka}?lista={lid}" if lid.isdigit() else EKRAN.sciezka
 
 
-def _ksiegowanie(lista: ListaPlac) -> str:
-    if czy_zaksiegowana(lista):
-        return "księgi (dekret)" if lista.dekret_id is not None else "KPiR"
-    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
-
-
 @router.get(EKRAN.sciezka)
 def lista_plac(request: Request, lista: str = Query("")) -> Response:
     with otworz(request, EKRAN) as kon:
-        listy = polecenia.lista_list_plac(
+        pary = polecenia.lista_list_plac_ze_stanem(
             kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: listy")
         )
+        listy = [lista for lista, _stan in pary]
+        stany = {lista.id: stan for lista, stan in pary}
         umowy = polecenia.lista_umow_placowych(
             kon.cfg, kon.conn, kontekst=kon.kontekst("lista płac: umowy")
         )
@@ -117,7 +113,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 "wyplata": l.data_wyplaty.isoformat(),
                 "status": "robocza" if l.status == STATUS_ROBOCZY else "zatwierdzona",
                 "zatwierdzono": "—" if l.zatwierdzono_dnia is None else l.zatwierdzono_dnia.isoformat(),
-                "ksiegowanie": _ksiegowanie(l),
+                "ksiegowanie": stany[l.id],
                 "id": str(l.id),
             }
             for l in listy
@@ -165,7 +161,9 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
                 "miesiac": wybrana.miesiac_naleznosci,
                 "robocza": robocza,
                 "zatwierdzona": zatwierdzona,
-                "zaksiegowana": czy_zaksiegowana(wybrana),
+                "ksiegowanie": stany[wybrana.id],
+                "moze_zaksiegowac": stany[wybrana.id] == STAN_NIE_ZAKSIEGOWANA,
+                "nie_ma_czego_ksiegowac": stany[wybrana.id] == STAN_NIE_MA_CZEGO_KSIEGOWAC,
                 "pusta": not pozycje,
             },
             "kolumny_pozycji": KOLUMNY_POZYCJI,

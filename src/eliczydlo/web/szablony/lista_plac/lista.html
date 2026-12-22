@@ -172,9 +172,13 @@
   </details>
   {% endif %}
 
-  {% if wybrana and wybrana.zatwierdzona and not wybrana.zaksiegowana %}
+  {% if wybrana and wybrana.nie_ma_czego_ksiegowac %}
+  {{ komunikat("uwaga", "Lista nie ma czego księgować: żadna kwota pozycji nie trafia do dekretu, więc program nie zapisuje pustego dekretu.") }}
+  {% endif %}
+
+  {% if wybrana and wybrana.moze_zaksiegowac %}
   <details class="sekcja">
-    <summary>Zaksięgłać listę</summary>
+    <summary>Zaksięgować listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
     {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
